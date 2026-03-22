@@ -192,18 +192,39 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     }
   },
   async onRiskIntentQueued(intent: PrivateRiskIntentV1) {
-    console.info('[kt3-desktop] private-risk-intent', {
-      intentId: intent.intentId,
-      severity: intent.severity,
-      conversationId: intent.conversationId
-    });
+    await privateServiceClient.dispatchRiskIntents(
+      {
+        deviceId: runtimeContext.identity.deviceId,
+        intents: [
+          {
+            intentId: intent.intentId,
+            eventId: intent.eventId,
+            conversationId: intent.conversationId,
+            severity: intent.severity,
+            ruleId: intent.ruleId,
+            createdAt: intent.createdAt
+          }
+        ]
+      },
+      `risk-${intent.intentId}`
+    );
   },
   async onNotificationIntentQueued(intent: PrivateNotificationIntentV1) {
-    console.info('[kt3-desktop] private-notification-intent', {
-      intentId: intent.intentId,
-      kind: intent.kind,
-      conversationId: intent.conversationId
-    });
+    await privateServiceClient.dispatchNotificationIntents(
+      {
+        deviceId: runtimeContext.identity.deviceId,
+        intents: [
+          {
+            intentId: intent.intentId,
+            eventId: intent.eventId,
+            conversationId: intent.conversationId,
+            kind: intent.kind,
+            createdAt: intent.createdAt
+          }
+        ]
+      },
+      `notify-${intent.intentId}`
+    );
   }
 });
 

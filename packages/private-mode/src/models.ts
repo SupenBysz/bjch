@@ -1,5 +1,7 @@
 import type {
   ConversationEventV1,
+  PrivateNotificationKindV1,
+  PrivateRiskSeverityV1,
   PrivateSendGatePolicyV1,
   TranslationModeV1,
   TranslationProviderIdV1
@@ -10,9 +12,7 @@ export type PrivateRuntimeModeV1 = 'official' | 'private';
 
 export type PrivateDispatchStatusV1 = 'queued' | 'sent' | 'failed';
 
-export type PrivateRiskSeverityV1 = 'low' | 'medium' | 'high' | 'critical';
-
-export type PrivateNotificationIntentKindV1 = 'risk_alert' | 'delivery_guard';
+export type { PrivateRiskSeverityV1, PrivateNotificationKindV1 } from '@kt3/contracts';
 
 export type PrivatePolicySourceV1 = 'local-default' | 'service-context';
 
@@ -43,7 +43,7 @@ export interface PrivateNotificationIntentV1 {
   intentId: string;
   eventId: string;
   conversationId: string;
-  kind: PrivateNotificationIntentKindV1;
+  kind: PrivateNotificationKindV1;
   createdAt: string;
   status: PrivateDispatchStatusV1;
   lastError?: string;

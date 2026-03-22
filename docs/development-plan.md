@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P6-04 Private mode complete chain`
+`P6-05 Remaining platforms expansion`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -89,17 +89,17 @@
   - `private-service session/context` 已扩成可选策略契约
   - private mode 现在会按服务端会话上下文覆盖 runtime mode / send gate policy，缺失时回退本地默认
   - renderer 可看到策略来源、服务端租户与最近同步状态
+  - 风险 / 通知意图已切到 `private-service` typed gateway
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
 - P6 能力扩展尚未开始：
-  - private mode 风险 / 通知意图与服务端真实协议联动
   - remaining platforms
 
 ## 下一步
 
-1. 推进 `private mode` 的风险 / 通知意图与服务端真实协议联动
-2. 再推进 `remaining platforms`
+1. 推进 `remaining platforms`
+2. 先选定第三个平台试点边界
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片

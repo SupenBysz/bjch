@@ -1,6 +1,9 @@
 import type {
   ConversationEventBatchResultV1,
   ConversationEventBatchV1,
+  PrivateIntentDispatchResultV1,
+  PrivateNotificationIntentDispatchBatchV1,
+  PrivateRiskIntentDispatchBatchV1,
   PrivateSessionContextV1
 } from '@kt3/contracts';
 import {
@@ -14,6 +17,11 @@ import {
 export interface PrivateServiceClient extends ServiceClient {
   getSessionContext(correlationId: string): Promise<PrivateSessionContextV1>;
   mirrorConversationEvents(batch: ConversationEventBatchV1, correlationId: string): Promise<ConversationEventBatchResultV1>;
+  dispatchRiskIntents(batch: PrivateRiskIntentDispatchBatchV1, correlationId: string): Promise<PrivateIntentDispatchResultV1>;
+  dispatchNotificationIntents(
+    batch: PrivateNotificationIntentDispatchBatchV1,
+    correlationId: string
+  ): Promise<PrivateIntentDispatchResultV1>;
 }
 
 export function createPrivateServiceClient(options: ServiceClientFactoryOptions): PrivateServiceClient {
@@ -38,6 +46,24 @@ export function createPrivateServiceClient(options: ServiceClientFactoryOptions)
       );
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'private_event_mirror_failed');
+      }
+      return response.data;
+    },
+    async dispatchRiskIntents(batch, correlationId) {
+      const response = await gateway.send<PrivateRiskIntentDispatchBatchV1, PrivateIntentDispatchResultV1>(
+        createPostRequest('/api/privacy/v1/intents/risk', correlationId, batch)
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'private_risk_intent_dispatch_failed');
+      }
+      return response.data;
+    },
+    async dispatchNotificationIntents(batch, correlationId) {
+      const response = await gateway.send<PrivateNotificationIntentDispatchBatchV1, PrivateIntentDispatchResultV1>(
+        createPostRequest('/api/privacy/v1/intents/notifications', correlationId, batch)
+      );
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'private_notification_intent_dispatch_failed');
       }
       return response.data;
     }

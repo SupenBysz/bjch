@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P6-04 Private mode complete chain`
+- 当前阶段：`P6-05 Remaining platforms expansion`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -140,11 +140,11 @@
     - `private-service session/context` 已扩成可选策略契约
     - private mode 现在会用服务端会话上下文覆盖 runtime mode / send gate policy，缺失时回退本地默认
     - runtime summary 现在会显示策略来源、服务端会话租户和最近同步状态
+    - 风险 / 通知意图已切到 `private-service` typed gateway，不再停留在本地 console 占位
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - private mode 风险 / 通知意图与服务端真实协议联动
     - remaining platforms
 
 ## 目录结构

@@ -37,3 +37,40 @@ export interface ConversationEventBatchResultV1 {
   acceptedCount: number;
   rejectedCount: number;
 }
+
+export type PrivateRiskSeverityV1 = 'low' | 'medium' | 'high' | 'critical';
+
+export type PrivateNotificationKindV1 = 'risk_alert' | 'delivery_guard';
+
+export interface PrivateRiskIntentDispatchItemV1 {
+  intentId: string;
+  eventId: string;
+  conversationId: string;
+  severity: PrivateRiskSeverityV1;
+  ruleId?: string;
+  createdAt: string;
+}
+
+export interface PrivateRiskIntentDispatchBatchV1 {
+  deviceId: string;
+  intents: PrivateRiskIntentDispatchItemV1[];
+}
+
+export interface PrivateNotificationIntentDispatchItemV1 {
+  intentId: string;
+  eventId: string;
+  conversationId: string;
+  kind: PrivateNotificationKindV1;
+  createdAt: string;
+}
+
+export interface PrivateNotificationIntentDispatchBatchV1 {
+  deviceId: string;
+  intents: PrivateNotificationIntentDispatchItemV1[];
+}
+
+export interface PrivateIntentDispatchResultV1 {
+  accepted: boolean;
+  acceptedCount: number;
+  rejectedCount: number;
+}
