@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P3-02 runtime scaffold`
+- 当前阶段：`P3-03 client gateways`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
