@@ -1,0 +1,102 @@
+# kt3-desktop
+
+## 项目概述
+
+`kt3-desktop` 是 `kt3` 新一代桌面宿主，面向多平台社交运营场景，承接新的插件运行时、模块运行时和 React 壳。
+
+它不是 `kt-desktop` 的 Vue 迁移分支，而是全新重构的宿主工程。旧 `kt-desktop` 继续进入存量维护模式。
+
+## 核心职责
+
+- 提供 Electron 主宿主与 React 壳。
+- 提供 BrowserView / webview 运行时。
+- 提供 plugin host / module host。
+- 提供统一的 communication / storage / logging / debug-agent 基础层。
+- 提供 conversation event pipeline。
+- 承载 translation / proxy / automation / private-mode 等业务模块。
+- 作为 `kt3-plugin-registry` 的客户端消费方，加载最终插件集合。
+
+## 核心功能特性
+
+- React-based shell。
+- 插件运行时与模块运行时分层。
+- 多平台插件优先迁移顺序：
+  - Telegram
+  - WhatsApp
+  - 其它平台
+- 远程单点调试被控端。
+- 本地 Google 翻译、P2P 翻译支援、代理池等基础模块。
+- 私有化模式显式支持。
+
+## 依赖关系
+
+### 强依赖服务
+
+- `kt3-plugin-registry`
+  - 提供插件解析与版本分发协议。
+- `kt3-auth-service`
+  - 提供鉴权与会话换票。
+- `kt3-bus`
+  - 提供实时总线与私有化同步协调。
+
+### 协作服务
+
+- `kt3-plugin-admin`
+  - 人操作插件控制面，不被客户端直接消费。
+- `kt3-plugin-control-service`
+  - 远程单点调试控制面。
+- `kt3-private-service`
+  - 私有化归档、风控、通知与查询数据面。
+
+### 基础设施与运行环境
+
+- Electron
+- React
+- Node.js
+- 本地持久化存储
+
+## 服务停止影响
+
+- 新一代桌面宿主不可开发、不可运行。
+- 新插件体系、远程单点调试、统一事件流水线、翻译/代理模块都无法落地。
+- 不影响旧 `kt-desktop` 当前存量版本运行，但会阻断新主线建设。
+
+## 多开与互斥说明
+
+当前阶段尚未定义正式多开策略。后续需要明确：
+- 正式版与测试版是否并存
+- 官方模式与私有化模式是否同机并存
+- 单实例或多实例 session 隔离策略
+
+## 边界与非职责
+
+- 不承担插件人工编辑与版本发布后台，这属于 `kt3-plugin-admin`。
+- 不承担插件分发决策与发布态只读索引，这属于 `kt3-plugin-registry`。
+- 不承担远程调试会话控制面，这属于 `kt3-plugin-control-service`。
+- 当前阶段不负责旧 `kt-desktop` 的直接迁移兼容层。
+
+## 当前开发状态
+
+- 当前阶段：`P2-01 仓库初始化`
+- 已落地：
+  - 新仓创建
+  - README / docs 骨架
+- 未落地：
+  - workspace skeleton
+  - contracts 包
+  - host-core / plugin-host / debug-agent 骨架
+  - Telegram 试点插件
+
+## 目录结构
+
+```text
+docs/    阶段计划与本地开发文档
+```
+
+## 本地开发
+
+当前仓库还处于初始化阶段，尚未落正式 workspace 和构建脚手架。
+
+参考文档：
+- [docs/development-plan.md](docs/development-plan.md)
+- [docs/local-development.md](docs/local-development.md)
