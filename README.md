@@ -77,20 +77,22 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P2-01 仓库初始化`
+- 当前阶段：`P2-02 workspace skeleton`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
+  - npm workspace 根配置
+  - `@kt3/contracts` 包骨架
+  - 第一批共享协议类型
 - 未落地：
-  - workspace skeleton
-  - contracts 包
   - host-core / plugin-host / debug-agent 骨架
   - Telegram 试点插件
 
 ## 目录结构
 
 ```text
-docs/    阶段计划与本地开发文档
+docs/                阶段计划与本地开发文档
+packages/contracts/  共享协议类型包
 ```
 
 ## 本地开发

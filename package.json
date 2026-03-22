@@ -3,5 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "description": "Next-generation KT desktop host",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:contracts": "npm run build -w @kt3/contracts",
+    "type-check:contracts": "npm run type-check -w @kt3/contracts"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  }
 }

@@ -5,7 +5,6 @@
 `kt3-desktop` 目前仍处于仓库初始化阶段。
 
 当前还没有：
-- package manager workspace
 - Electron main 入口
 - React renderer 入口
 - 本地启动脚本
@@ -15,9 +14,9 @@
 后续需要逐步补齐：
 
 1. workspace 根配置
-2. Electron 主进程入口
-3. React renderer 入口
-4. contracts 包
+2. contracts 包
+3. Electron 主进程入口
+4. React renderer 入口
 5. host/module/plugin skeleton
 
 ## 约束
