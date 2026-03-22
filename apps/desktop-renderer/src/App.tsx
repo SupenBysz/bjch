@@ -1,33 +1,123 @@
+import { useEffect, useState } from 'react';
+
+type DesktopBridgeApi = {
+  version: string;
+  ping(): string;
+  getRuntimeSummary(): Promise<{
+    identity: { appName: string; appVersion: string; deviceId: string };
+    options: { mode: 'development' | 'production' | 'test'; runtimeMode: 'official' | 'private' };
+    services: Array<{ serviceName: string; baseUrl: string }>;
+    modules: Array<{ moduleId: string; version: string }>;
+    plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
+    debug: { state: 'idle' | 'attached'; pluginId?: string; sessionId?: string };
+    translation?: { primaryProvider: string; fallbackProvider?: string };
+    proxy?: { mode: string; selectedNodeId?: string | null; candidateNodeIds: string[] };
+    conversationPipeline: { attached: boolean; sendGateDefaultMode: string };
+  }>;
+};
+
+type RuntimeSummary = Awaited<ReturnType<DesktopBridgeApi['getRuntimeSummary']>>;
+
+declare global {
+  interface Window {
+    kt3Desktop?: DesktopBridgeApi;
+  }
+}
+
 export function App() {
-  const bridgeVersion = (globalThis as { kt3Desktop?: { version?: string } }).kt3Desktop?.version ?? 'unavailable';
+  const bridge = window.kt3Desktop;
+  const bridgeVersion = bridge?.version ?? 'unavailable';
+  const [summary, setSummary] = useState<RuntimeSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function load() {
+      if (!bridge) {
+        setError('preload bridge unavailable');
+        return;
+      }
+
+      try {
+        const runtimeSummary = await bridge.getRuntimeSummary();
+        if (active) {
+          setSummary(runtimeSummary);
+        }
+      } catch (loadError) {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : 'runtime summary load failed');
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [bridge]);
 
   return (
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>React runtime scaffold is ready</h1>
+        <h1>Telegram pilot host seam is attached</h1>
         <p className="app-copy">
-          This shell only proves the new renderer boundary. Business pages, plugin workspace and session views are not
-          landed yet.
+          当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
+          已经通过 Telegram 试点 contract 接上第一条宿主缝。
         </p>
         <dl className="app-grid">
-          <div>
-            <dt>Renderer</dt>
-            <dd>@kt3/desktop-renderer</dd>
-          </div>
           <div>
             <dt>Preload bridge</dt>
             <dd>{bridgeVersion}</dd>
           </div>
           <div>
             <dt>Host mode</dt>
-            <dd>{import.meta.env.DEV ? 'development' : 'production build'}</dd>
+            <dd>{summary ? `${summary.options.mode} / ${summary.options.runtimeMode}` : import.meta.env.DEV ? 'development' : 'production build'}</dd>
           </div>
           <div>
-            <dt>Next focus</dt>
-            <dd>registry/plugin-control/private-service client gateways</dd>
+            <dt>Loaded modules</dt>
+            <dd>{summary ? summary.modules.map((module) => module.moduleId).join(', ') || '-' : 'loading'}</dd>
+          </div>
+          <div>
+            <dt>Loaded plugins</dt>
+            <dd>{summary ? summary.plugins.map((plugin) => `${plugin.pluginId}@${plugin.version}`).join(', ') || '-' : 'loading'}</dd>
           </div>
         </dl>
+
+        {error ? <p className="app-error">{error}</p> : null}
+
+        {summary ? (
+          <section className="app-panels">
+            <article className="app-panel">
+              <h2>Telegram Pilot</h2>
+              <p>平台：{summary.plugins[0]?.platform ?? '-'}</p>
+              <p>目标视图：{summary.plugins[0]?.targetViewId ?? '-'}</p>
+              <p>生命周期：{summary.plugins[0]?.lifecycleStages.join(' -> ') ?? '-'}</p>
+              <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>
+            </article>
+
+            <article className="app-panel">
+              <h2>Translation / Proxy</h2>
+              <p>默认翻译：{summary.translation?.primaryProvider ?? '-'}</p>
+              <p>翻译回退：{summary.translation?.fallbackProvider ?? '-'}</p>
+              <p>代理模式：{summary.proxy?.mode ?? '-'}</p>
+              <p>当前代理：{summary.proxy?.selectedNodeId ?? '-'}</p>
+            </article>
+
+            <article className="app-panel">
+              <h2>Service Gateways</h2>
+              <ul className="app-list">
+                {summary.services.map((service) => (
+                  <li key={service.serviceName}>
+                    <strong>{service.serviceName}</strong>
+                    <span>{service.baseUrl}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </section>
+        ) : null}
       </section>
     </main>
   );

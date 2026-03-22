@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P4-02 Telegram plugin host integration`
+`P4-03 Telegram event pipeline + translation/private sync first closure`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -43,14 +43,18 @@
   - `telegram`
   - Telegram 试点 manifest 示例
   - Telegram 试点边界文档
+- Telegram 试点宿主接线：
+  - `desktop-main` 真实装配 `host-core / plugin-host / module-host`
+  - preload 暴露 runtime summary
+  - renderer 可读取 Telegram 试点 runtime 状态
 
 ## 当前缺口
 
-- 没有 Telegram 试点插件与宿主真正接线
+- 没有 Telegram 事件流水线与 translation/private sync 第一条闭环
 - 没有 Telegram runtime 注入与消息采集实现
 
 ## 下一步
 
-1. 让运行脚手架接上 host/plugin/module 基础装配
-2. 补 Telegram plugin host integration seam
-3. 再进入 Telegram 事件流水线、翻译与 private sync 第一条闭环
+1. 让 Telegram 试点向 conversation pipeline 发第一条标准事件
+2. 让 translation / private-service gateway 参与第一条闭环
+3. 再决定 Telegram DOM/runtime 注入的最小实现切片

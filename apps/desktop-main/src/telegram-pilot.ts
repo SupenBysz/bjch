@@ -1,0 +1,96 @@
+import type {
+  PluginHostApiV1,
+  PluginManifestV1,
+  ResolvedPluginV1,
+  TelegramPluginContractV1,
+  TranslationRequestV1
+} from '@kt3/contracts';
+
+const telegramPilotManifest: PluginManifestV1 = {
+  pluginId: 'telegram',
+  platform: 'telegram',
+  version: '0.1.0',
+  entry: 'runtime.js',
+  style: 'styles.css',
+  hostVersionRange: '>=0.1.0 <1.0.0',
+  pluginApiVersion: '1.x',
+  capabilities: [
+    'session.identify',
+    'session.list',
+    'message.read',
+    'message.send',
+    'message.delete',
+    'auth.state',
+    'private.sync'
+  ],
+  permissions: [
+    'dom.full',
+    'network.platform-origin',
+    'storage.plugin-cache',
+    'debug.plugin-log',
+    'debug.runtime-state'
+  ],
+  checksum: '<sha256>',
+  releaseChannel: 'stable',
+  runtimeModes: ['official', 'private']
+};
+
+export const telegramPilotContract: TelegramPluginContractV1 = {
+  platform: 'telegram',
+  authState: 'logged_in',
+  capabilities: {
+    sessionIdentify: true,
+    sessionList: true,
+    messageRead: true,
+    messageSend: true,
+    messageDelete: true,
+    authState: true,
+    privateSync: true
+  }
+};
+
+export function createTelegramPilotResolvedPlugin(): ResolvedPluginV1 {
+  return {
+    pluginId: 'telegram',
+    platform: 'telegram',
+    version: telegramPilotManifest.version,
+    manifest: telegramPilotManifest,
+    artifacts: [
+      {
+        kind: 'script',
+        url: 'local://plugins/telegram/runtime.js',
+        checksum: '<sha256>'
+      },
+      {
+        kind: 'style',
+        url: 'local://plugins/telegram/styles.css',
+        checksum: '<sha256>'
+      }
+    ],
+    updateAction: 'install'
+  };
+}
+
+function createPilotTranslationRequest(): TranslationRequestV1 {
+  return {
+    requestId: 'telegram-pilot-bootstrap-translation',
+    conversationId: 'telegram-pilot-conversation',
+    provider: 'google-local',
+    mode: 'translate',
+    targetLang: 'zh-CN',
+    text: 'Telegram pilot bootstrap handshake'
+  };
+}
+
+export function createTelegramPilotAdapter() {
+  return {
+    async bootstrap(args: { hostApi: PluginHostApiV1 }) {
+      await args.hostApi.log('info', 'telegram pilot bootstrap attached', {
+        plugin: 'telegram',
+        contract: telegramPilotContract
+      });
+
+      await args.hostApi.requestTranslation(createPilotTranslationRequest());
+    }
+  };
+}

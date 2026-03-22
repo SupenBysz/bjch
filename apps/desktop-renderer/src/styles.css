@@ -47,7 +47,7 @@ body {
 
 .app-copy {
   margin: 16px 0 0;
-  max-width: 720px;
+  max-width: 760px;
   color: #475569;
   line-height: 1.6;
 }
@@ -81,6 +81,64 @@ body {
   font-weight: 600;
 }
 
+.app-error {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-weight: 600;
+}
+
+.app-panels {
+  margin: 28px 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.app-panel {
+  border-radius: 18px;
+  padding: 18px 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(240, 246, 255, 0.92) 100%);
+  border: 1px solid #d7e3f5;
+}
+
+.app-panel h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.app-panel p {
+  margin: 10px 0 0;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.app-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 12px;
+}
+
+.app-list li {
+  display: grid;
+  gap: 4px;
+}
+
+.app-list strong {
+  font-size: 13px;
+}
+
+.app-list span {
+  color: #475569;
+  word-break: break-all;
+  font-size: 13px;
+}
+
 @media (max-width: 720px) {
   .app-card {
     padding: 24px;
@@ -91,6 +149,10 @@ body {
   }
 
   .app-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-panels {
     grid-template-columns: 1fr;
   }
 }

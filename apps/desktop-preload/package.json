@@ -7,5 +7,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@kt3/host-core": "0.1.0"
   }
 }

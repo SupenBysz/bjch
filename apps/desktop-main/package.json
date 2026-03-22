@@ -9,6 +9,10 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kt3/host-core": "0.1.0"
+    "@kt3/communication": "0.1.0",
+    "@kt3/contracts": "0.1.0",
+    "@kt3/host-core": "0.1.0",
+    "@kt3/proxy": "0.1.0",
+    "@kt3/translation": "0.1.0"
   }
 }

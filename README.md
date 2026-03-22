@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P4-02 Telegram plugin host integration`
+- 当前阶段：`P4-03 Telegram event pipeline + translation/private sync first closure`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -93,8 +93,12 @@
     - Telegram contract
     - Telegram 试点 manifest 示例
     - Telegram 试点边界文档
+  - Telegram 试点宿主接线：
+    - `desktop-main` 装配 `host-core / plugin-host / module-host`
+    - preload 暴露 runtime summary bridge
+    - React shell 可读取 Telegram 试点装配状态
 - 未落地：
-  - Telegram 试点插件与宿主真正接线
+  - Telegram 事件流水线与 translation/private sync 第一条闭环
   - Telegram runtime 注入与消息采集实现
 
 ## 目录结构
