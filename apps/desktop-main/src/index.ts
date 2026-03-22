@@ -5,14 +5,22 @@ import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-co
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
-import type { ConversationEventV1, PluginHostApiV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
+import type {
+  ConversationEventV1,
+  PluginHostApiV1,
+  RuntimeBridgeLogSignalV1,
+  RuntimeInjectionSignalV1,
+  RuntimeSendGateRequestV1,
+  SendGateDecisionV1,
+  TranslationRequestV1
+} from '@kt3/contracts';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
-import { createTelegramRuntimeInjectionSnapshot } from './telegram-runtime-injection';
+import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 import { createWhatsAppRuntimeInjectionSnapshot } from './whatsapp-runtime-injection';
 
@@ -162,11 +170,7 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
 const conversationPipeline = createConversationPipelineSkeleton();
-const runtimeInjections = [createTelegramRuntimeInjectionSnapshot(), createWhatsAppRuntimeInjectionSnapshot()];
-const debugAgent = createDebugAgentSkeleton({
-  getExpectedPlatforms: () => ['telegram', 'whatsapp', 'line'],
-  getRuntimeInjections: () => runtimeInjections
-});
+
 const privateModeModule = createPrivateModeModuleSkeleton({
   runtimeMode: runtimeContext.options.runtimeMode,
   sendGatePolicy: {
@@ -250,6 +254,7 @@ let privateSyncSnapshot: {
   lastBatchSize: 0
 };
 let lastPrivateServiceContextSyncAt = 0;
+let telegramRuntimeWindow: BrowserWindow | null = null;
 
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
@@ -347,6 +352,40 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   };
 }
 
+const telegramBinding: PilotHostBinding = {
+  platform: 'telegram',
+  accountId: 'telegram-pilot-account'
+};
+
+const whatsappBinding: PilotHostBinding = {
+  platform: 'whatsapp',
+  accountId: 'whatsapp-pilot-account'
+};
+
+const lineBinding: PilotHostBinding = {
+  platform: 'line',
+  accountId: 'line-pilot-account'
+};
+
+const telegramHostApi = createPilotHostApi(telegramBinding);
+const whatsappHostApi = createPilotHostApi(whatsappBinding);
+const lineHostApi = createPilotHostApi(lineBinding);
+
+const telegramRuntimeInjection = createTelegramRuntimeInjectionController({
+  accountId: telegramBinding.accountId,
+  viewId: 'telegram-runtime-view',
+  hostApi: telegramHostApi
+});
+
+function getRuntimeInjections() {
+  return [telegramRuntimeInjection.snapshot(), createWhatsAppRuntimeInjectionSnapshot()];
+}
+
+const debugAgent = createDebugAgentSkeleton({
+  getExpectedPlatforms: () => ['telegram', 'whatsapp', 'line'],
+  getRuntimeInjections
+});
+
 const runtime = createHostRuntimeSkeleton(runtimeContext, {
   modules: [
     {
@@ -392,10 +431,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         viewId: 'telegram-pilot-view',
         sessionId: 'telegram-pilot-session'
       },
-      hostApi: createPilotHostApi({
-        platform: 'telegram',
-        accountId: 'telegram-pilot-account'
-      }),
+      hostApi: telegramHostApi,
       adapter: createTelegramPilotAdapter()
     },
     {
@@ -409,10 +445,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         viewId: 'whatsapp-pilot-view',
         sessionId: 'whatsapp-pilot-session'
       },
-      hostApi: createPilotHostApi({
-        platform: 'whatsapp',
-        accountId: 'whatsapp-pilot-account'
-      }),
+      hostApi: whatsappHostApi,
       adapter: createWhatsAppPilotAdapter()
     },
     {
@@ -426,10 +459,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         viewId: 'line-pilot-view',
         sessionId: 'line-pilot-session'
       },
-      hostApi: createPilotHostApi({
-        platform: 'line',
-        accountId: 'line-pilot-account'
-      }),
+      hostApi: lineHostApi,
       adapter: createLinePilotAdapter()
     }
   ],
@@ -439,7 +469,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     selectedNodeId: proxyPolicy.nodes[0]?.id ?? null,
     candidateNodeIds: proxyPolicy.nodes.map((node) => node.id)
   },
-  runtimeInjections,
+  getRuntimeInjections,
   services: [
     registryClient.info(),
     pluginControlClient.info(),
@@ -458,6 +488,39 @@ function resolveRendererEntry(): string {
 
 function resolvePreloadEntry(): string {
   return path.resolve(__dirname, '../../desktop-preload/dist/index.js');
+}
+
+function createFixtureUrl(html: string): string {
+  return `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`;
+}
+
+async function createTelegramRuntimeWindow(): Promise<BrowserWindow> {
+  if (telegramRuntimeWindow && !telegramRuntimeWindow.isDestroyed()) {
+    return telegramRuntimeWindow;
+  }
+
+  const runtimeWindow = new BrowserWindow({
+    show: false,
+    width: 480,
+    height: 720,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      additionalArguments: telegramRuntimeInjection.additionalArguments
+    }
+  });
+
+  runtimeWindow.on('closed', () => {
+    telegramRuntimeWindow = null;
+  });
+
+  await runtimeWindow.loadURL(createFixtureUrl(telegramRuntimeInjection.fixtureHtml));
+  await runtimeWindow.webContents.executeJavaScript(telegramRuntimeInjection.buildInjectionScript(), true);
+  telegramRuntimeWindow = runtimeWindow;
+  return runtimeWindow;
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {
@@ -484,6 +547,18 @@ async function createMainWindow(): Promise<BrowserWindow> {
   return mainWindow;
 }
 
+ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
+  await telegramRuntimeInjection.handleSignal(signal);
+});
+
+ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
+  return telegramRuntimeInjection.handleSendGateRequest(request);
+});
+
+ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
+  await telegramRuntimeInjection.handleLog(signal);
+});
+
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
   await syncPrivateServiceContext();
   const selectedNode = await proxySelector.select({
@@ -509,6 +584,7 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
 app.whenReady().then(async () => {
   await syncPrivateServiceContext(true);
   await runtime.start();
+  await createTelegramRuntimeWindow();
   await createMainWindow();
 
   app.on('activate', async () => {

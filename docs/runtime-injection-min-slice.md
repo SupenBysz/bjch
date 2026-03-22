@@ -19,6 +19,7 @@
   - 先 Telegram
   - 再 WhatsApp
   - LINE 延后到 Telegram / WhatsApp 真注入后再决定实现时点
+- `P8-02` 已把 Telegram 推进到新 runtime bridge + hidden fixture 的真实注入链，不迁移旧平台大脚本。
 
 这份文档不定义：
 - 全量平台功能迁移
@@ -241,7 +242,7 @@ LINE 注入第一阶段只做：
 当前已进入 `P8 Runtime injection implementation`：
 
 - `P8-01` 冻结实施顺序
-- `P8-02` 落 Telegram actual runtime injection
+- `P8-02` Telegram actual runtime injection 已完成
 - `P8-03` 落 WhatsApp actual runtime injection
 - `P8-04` 根据 Telegram / WhatsApp 结果决定 LINE descriptor 是否进入实现
 

@@ -79,7 +79,7 @@
 
 - 阶段范围：`P0-P8（共 9 段，含 P0 基础冻结阶段）`
 - 当前业务阶段：`P8/8`
-- 当前任务：`P8-02 Telegram actual runtime injection`
+- 当前任务：`P8-03 WhatsApp actual runtime injection`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -149,6 +149,13 @@
     - 已冻结真实 runtime injection 实施顺序
     - 顺序固定为 `Telegram -> WhatsApp -> LINE`
     - `LINE` 继续保持 descriptor/host seam 基线，延后到 Telegram / WhatsApp 真实注入后再决定是否立即实现
+  - `P8-02` 已完成：
+    - Telegram 已落地 `native-design` runtime injection controller
+    - preload 已暴露 `kt3RuntimeBridge`，支持 signal / send gate / log IPC
+    - `desktop-main` 已创建隐藏 Telegram fixture window，并执行真实注入脚本
+    - `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片已进入真实运行链
+    - runtime summary / debug-agent 现在读的是动态注入快照，不再是静态 descriptor
+    - 这条实现明确不迁移旧 `TelegramKT-Alpha` 脚本，只保留行为锚点作参考
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -179,11 +186,10 @@
     - runtime summary 现在会显示策略来源、服务端会话租户和最近同步状态
     - 风险 / 通知意图已切到 `private-service` typed gateway，不再停留在本地 console 占位
 - 未落地：
-  - Telegram runtime 注入与消息采集实现
+  - Telegram 真实平台页面接入
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
 - 下一阶段已冻结：
-  - `P8-02` Telegram actual runtime injection
   - `P8-03` WhatsApp actual runtime injection
   - `P8-04` 根据 Telegram / WhatsApp 落地情况决定 LINE descriptor 是否进入实现
 

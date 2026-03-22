@@ -58,6 +58,18 @@
 - UI 增强
 - 复杂编辑器增强
 
+当前已落地：
+- `native-design` runtime injection controller
+- preload `kt3RuntimeBridge`
+- hidden Telegram fixture runtime window
+- signal / send gate / log IPC
+- 动态 runtime summary 和 debug-agent 注入状态
+
+当前仍未落地：
+- 真实 Telegram 平台页面接入
+- `appImManager` 等真实页面对象对接
+- 真实账号环境下的消息采集/发送验证
+
 ## P8-03：WhatsApp actual runtime injection
 
 只有在 Telegram 至少完成以下两项后才开始：
@@ -75,6 +87,7 @@ WhatsApp 第一条真实实现仍然只做 5 个切片：
 - 复用 Telegram 已验证的宿主 seam
 - 不复制旧 `WhatsAppKT-Alpha` 的整段能力
 - 不抢先做 moduleRaid/WWebJS 高级能力
+- 同样不迁移旧平台大脚本，只实现新的 runtime bridge/injection framework
 
 ## P8-04：LINE 决策点
 

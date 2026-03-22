@@ -11,10 +11,15 @@
 - `desktop-main / desktop-preload / desktop-renderer`
 - `registry / plugin-control / private-service` typed clients
 - Telegram / WhatsApp / LINE 的 pilot contract、host seam、runtime injection descriptor
+- Telegram 的实际 runtime injection fixture：
+  - hidden runtime window
+  - runtime bridge preload
+  - signal / send gate / log IPC seam
 
 当前还没有：
 - 一条命令启动完整 Electron + React 集成桌面端
-- Telegram / WhatsApp / LINE 真实 DOM/runtime 注入实现
+- Telegram 真实平台页面接入
+- WhatsApp / LINE 真实 DOM/runtime 注入实现
 - 可直接拿来做业务操作的桌面可执行预览
 
 ## 当前可运行方式
@@ -47,17 +52,18 @@ npm run dev -w @kt3/desktop-renderer
 
 说明：
 - 这个命令当前只能体验新壳和 runtime summary。
-- 不能真实接入 Telegram / WhatsApp / LINE 页面。
-- 真正的页面运行时接入从 `P8-02` 开始。
+- Telegram 已接入隐藏 fixture runtime，可验证新的注入桥与宿主 seam。
+- 还不能真实接入 Telegram / WhatsApp / LINE 的正式平台页面。
+- 当前真实平台页面接入只推进到 `P8-02 Telegram actual runtime injection fixture`。
 
 ## 下一阶段开发重点
 
-1. `P8-02` Telegram actual runtime injection
-2. `P8-03` WhatsApp actual runtime injection
-3. `P8-04` LINE 实现顺序决策
+1. `P8-03` WhatsApp actual runtime injection
+2. `P8-04` LINE 实现顺序决策
 
 ## 约束
 
 - 不从旧 `kt-desktop` 整仓复制
+- 不迁移旧平台大脚本，只允许参考行为锚点
 - 先建新宿主边界，再逐步提取旧能力
 - README 和 docs 必须跟随阶段演进同步更新

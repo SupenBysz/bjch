@@ -143,6 +143,7 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    let timer: number | undefined;
 
     async function load() {
       if (!bridge) {
@@ -154,6 +155,7 @@ export function App() {
         const runtimeSummary = await bridge.getRuntimeSummary();
         if (active) {
           setSummary(runtimeSummary);
+          setError(null);
         }
       } catch (loadError) {
         if (active) {
@@ -163,8 +165,15 @@ export function App() {
     }
 
     void load();
+    timer = window.setInterval(() => {
+      void load();
+    }, 1500);
+
     return () => {
       active = false;
+      if (timer) {
+        window.clearInterval(timer);
+      }
     };
   }, [bridge]);
 
@@ -172,11 +181,11 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram / WhatsApp / LINE first loops are closed</h1>
+        <h1>Telegram runtime injection is now running on the new bridge</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经先通过 Telegram 跑通第一条闭环，让 WhatsApp 和 LINE 复用同一套 conversation pipeline / translation / private-service mirror seam，
-          先把三条试点运行链闭合，再决定后续的 DOM/runtime 注入切片。
+          已经把 Telegram 推进到真实 runtime bridge + hidden fixture 注入；WhatsApp 和 LINE 仍保持 pilot seam / descriptor 基线，
+          后续继续按 Telegram {'->'} WhatsApp {'->'} LINE 的顺序推进真实页面运行时接入。
         </p>
         <dl className="app-grid">
           <div>

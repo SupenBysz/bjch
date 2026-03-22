@@ -1,10 +1,8 @@
 import type {
-  ConversationEventV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
-  TelegramPluginContractV1,
-  TranslationRequestV1
+  TelegramPluginContractV1
 } from '@kt3/contracts';
 
 const telegramPilotManifest: PluginManifestV1 = {
@@ -72,36 +70,6 @@ export function createTelegramPilotResolvedPlugin(): ResolvedPluginV1 {
   };
 }
 
-function createPilotTranslationRequest(): TranslationRequestV1 {
-  return {
-    requestId: 'telegram-pilot-bootstrap-translation',
-    conversationId: 'telegram-pilot-conversation',
-    mode: 'reply_suggest',
-    targetLang: 'zh-CN',
-    text: 'Telegram pilot bootstrap handshake',
-    contextMessages: ['对方：你好，我们想确认下明天的安排。', '我方：可以，先把具体需求发我。']
-  };
-}
-
-function createPilotIncomingEvent(): ConversationEventV1 {
-  return {
-    eventId: 'telegram-pilot-message-incoming',
-    conversationId: 'telegram-pilot-conversation',
-    platform: 'telegram',
-    accountId: 'telegram-pilot-account',
-    eventType: 'message.incoming',
-    direction: 'incoming',
-    messageId: 'telegram-pilot-message-1',
-    seq: 1,
-    occurredAt: new Date().toISOString(),
-    payload: {
-      text: 'Telegram pilot bootstrap handshake',
-      senderId: 'telegram-pilot-user',
-      conversationTitle: 'Telegram Pilot'
-    }
-  };
-}
-
 export function createTelegramPilotAdapter() {
   return {
     async bootstrap(args: { hostApi: PluginHostApiV1 }) {
@@ -109,9 +77,6 @@ export function createTelegramPilotAdapter() {
         plugin: 'telegram',
         contract: telegramPilotContract
       });
-
-      await args.hostApi.emitConversationEvent(createPilotIncomingEvent());
-      await args.hostApi.requestTranslation(createPilotTranslationRequest());
     }
   };
 }

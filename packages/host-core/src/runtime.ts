@@ -75,6 +75,7 @@ export interface HostRuntimeBootstrap {
   getTranslationSnapshot?: () => HostTranslationSnapshot | undefined;
   proxy?: HostProxySnapshot;
   runtimeInjections?: PlatformRuntimeInjectionSnapshotV1[];
+  getRuntimeInjections?: () => PlatformRuntimeInjectionSnapshotV1[] | undefined;
   services?: HostServiceEndpoint[];
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
@@ -184,7 +185,7 @@ export function createHostRuntimeSkeleton(
         debug,
         translation: bootstrap.getTranslationSnapshot?.() ?? bootstrap.translation,
         proxy: bootstrap.proxy,
-        runtimeInjections: bootstrap.runtimeInjections,
+        runtimeInjections: bootstrap.getRuntimeInjections?.() ?? bootstrap.runtimeInjections,
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         privateMode: await bootstrap.getPrivateModeSnapshot?.(),
         conversationPipeline: {

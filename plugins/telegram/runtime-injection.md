@@ -2,24 +2,30 @@
 
 ## 目标
 
-把 Telegram 的最小 runtime 注入切片从规划文档落到 `kt3-desktop` 代码化 descriptor，作为后续真正实现 DOM/runtime 注入的第一条基线。
+把 Telegram 的最小 runtime 注入切片从规划文档推进到可运行的 `native-design` 注入框架：
+- hidden fixture runtime window
+- preload runtime bridge
+- signal / send gate / log IPC
+- 动态 runtime summary
 
 ## 当前已落地
 
 - 宿主 runtime summary 已能暴露 Telegram runtime injection snapshot。
-- 该 snapshot 已冻结 6 个阶段：
+- 该 snapshot 已冻结并真实接通 6 个阶段：
   - `auth_detect`
   - `session_detect`
   - `input_runtime`
   - `send_gate`
   - `message_observer`
   - `checkpoint`
+- 注入脚本运行在独立 fixture 页面里，经 `kt3RuntimeBridge` 回传信号。
+- `send_gate` 已通过 IPC 请求宿主并回流到 `conversation pipeline`。
 
 ## 当前未落地
 
-- 真实 webview DOM 注入
+- 真实 Telegram 平台页面 DOM 注入
 - 真实 `appImManager` 对接
-- 真实消息观察与去重落库
+- 真实账号环境下的消息观察与发送
 
 ## 旧代码提取锚点
 
@@ -37,6 +43,7 @@
 - 发送前 send gate hook
 - 最基础文本消息观察
 - 最小 checkpoint / dedupe key
+- 明确用新 runtime bridge 验证宿主 seam，不迁移旧脚本实现
 
 ## 第一阶段不做什么
 
