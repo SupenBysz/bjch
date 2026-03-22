@@ -136,11 +136,12 @@
     - mirror / risk / notification intent 模型
     - module skeleton
     - 已在 `desktop-main` 注册并进入 runtime summary
+    - private sync / risk / notification 已回收到 private-mode callbacks，同一条 seam 不再直接散调
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - private mode 完整链路
+    - private mode 严格发送策略与服务端真实协议联动
     - remaining platforms
 
 ## 目录结构

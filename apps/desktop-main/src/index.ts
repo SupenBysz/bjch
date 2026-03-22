@@ -5,6 +5,7 @@ import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-co
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { ConversationEventV1, PluginHostApiV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
+import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
@@ -162,6 +163,45 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     requireTranslationBeforeSend: runtimeContext.options.runtimeMode === 'private',
     blockOnHighRisk: runtimeContext.options.runtimeMode === 'private',
     notifyOnRisk: runtimeContext.options.runtimeMode === 'private'
+  },
+  async onMirrorIntentQueued(intent: PrivateMirrorIntentV1) {
+    try {
+      const result = await privateServiceClient.mirrorConversationEvents(
+        {
+          deviceId: runtimeContext.identity.deviceId,
+          events: [intent.conversationEvent]
+        },
+        `mirror-${intent.intentId}`
+      );
+
+      privateSyncSnapshot = {
+        status: 'success',
+        lastBatchSize: 1,
+        acceptedCount: result.acceptedCount,
+        rejectedCount: result.rejectedCount
+      };
+    } catch (error) {
+      privateSyncSnapshot = {
+        status: 'failed',
+        lastBatchSize: 1,
+        lastError: error instanceof Error ? error.message : 'private_event_mirror_failed'
+      };
+      throw error;
+    }
+  },
+  async onRiskIntentQueued(intent: PrivateRiskIntentV1) {
+    console.info('[kt3-desktop] private-risk-intent', {
+      intentId: intent.intentId,
+      severity: intent.severity,
+      conversationId: intent.conversationId
+    });
+  },
+  async onNotificationIntentQueued(intent: PrivateNotificationIntentV1) {
+    console.info('[kt3-desktop] private-notification-intent', {
+      intentId: intent.intentId,
+      kind: intent.kind,
+      conversationId: intent.conversationId
+    });
   }
 });
 
@@ -178,35 +218,17 @@ let privateSyncSnapshot: {
   lastBatchSize: 0
 };
 
-async function mirrorConversationEvent(event: ConversationEventV1) {
+async function processConversationEvent(event: ConversationEventV1) {
+  await conversationPipeline.append(event);
   try {
-    const result = await privateServiceClient.mirrorConversationEvents(
-      {
-        deviceId: runtimeContext.identity.deviceId,
-        events: [event]
-      },
-      `mirror-${event.eventId}`
-    );
-
-    privateSyncSnapshot = {
-      status: 'success',
-      lastBatchSize: 1,
-      acceptedCount: result.acceptedCount,
-      rejectedCount: result.rejectedCount
-    };
+    await privateModeModule.ingest(event);
   } catch (error) {
     privateSyncSnapshot = {
       status: 'failed',
       lastBatchSize: 1,
-      lastError: error instanceof Error ? error.message : 'private_event_mirror_failed'
+      lastError: error instanceof Error ? error.message : 'private_mode_ingest_failed'
     };
   }
-}
-
-async function processConversationEvent(event: ConversationEventV1) {
-  await conversationPipeline.append(event);
-  await privateModeModule.ingest(event);
-  await mirrorConversationEvent(event);
 }
 
 async function requestTranslationWithPipeline(request: TranslationRequestV1, binding: PilotHostBinding) {

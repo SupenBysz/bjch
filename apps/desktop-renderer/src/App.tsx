@@ -39,8 +39,14 @@ type DesktopBridgeApi = {
         notifyOnRisk: boolean;
       };
       mirrorIntentCount: number;
+      mirrorSentCount: number;
+      mirrorFailedCount: number;
       riskIntentCount: number;
+      riskSentCount: number;
+      riskFailedCount: number;
       notificationIntentCount: number;
+      notificationSentCount: number;
+      notificationFailedCount: number;
       lastBlockedReason?: string;
     };
     conversationPipeline: { attached: boolean; sendGateDefaultMode: string; eventCount: number; lastEventType?: string; lastConversationId?: string };
@@ -156,9 +162,9 @@ export function App() {
               <p>镜像错误：{summary.privateSync?.lastError ?? '-'}</p>
               <p>私有模式：{summary.privateMode?.runtimeMode ?? '-'}</p>
               <p>发送策略：{summary.privateMode?.sendGatePolicy.mode ?? '-'}</p>
-              <p>镜像意图：{summary.privateMode?.mirrorIntentCount ?? 0}</p>
-              <p>风险意图：{summary.privateMode?.riskIntentCount ?? 0}</p>
-              <p>通知意图：{summary.privateMode?.notificationIntentCount ?? 0}</p>
+              <p>镜像意图：{summary.privateMode ? `${summary.privateMode.mirrorIntentCount}/${summary.privateMode.mirrorSentCount}/${summary.privateMode.mirrorFailedCount}` : '-'}</p>
+              <p>风险意图：{summary.privateMode ? `${summary.privateMode.riskIntentCount}/${summary.privateMode.riskSentCount}/${summary.privateMode.riskFailedCount}` : '-'}</p>
+              <p>通知意图：{summary.privateMode ? `${summary.privateMode.notificationIntentCount}/${summary.privateMode.notificationSentCount}/${summary.privateMode.notificationFailedCount}` : '-'}</p>
               <p>最近阻断：{summary.privateMode?.lastBlockedReason ?? '-'}</p>
               <ul className="app-list">
                 {summary.services.map((service) => (

@@ -85,17 +85,18 @@
   - mirror / risk / notification intent 模型
   - module skeleton
   - 已进入 runtime summary
+  - private sync / risk / notification 已回收到 private-mode callback seam
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
 - P6 能力扩展尚未开始：
-  - private mode complete chain
+  - private mode 严格发送策略与服务端协议联动
   - remaining platforms
 
 ## 下一步
 
-1. 推进 `private mode` 与 conversation pipeline / send gate 的统一接线
+1. 推进 `private mode` 的严格发送策略与服务端协议联动
 2. 再推进 `remaining platforms`
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片

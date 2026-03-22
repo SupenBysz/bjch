@@ -12,8 +12,14 @@ export interface PrivateModeSnapshot {
   runtimeMode: PrivateRuntimeModeV1;
   sendGatePolicy: PrivateSendGatePolicyV1;
   mirrorIntentCount: number;
+  mirrorSentCount: number;
+  mirrorFailedCount: number;
   riskIntentCount: number;
+  riskSentCount: number;
+  riskFailedCount: number;
   notificationIntentCount: number;
+  notificationSentCount: number;
+  notificationFailedCount: number;
   lastMirrorIntent?: PrivateMirrorIntentV1;
   lastRiskIntent?: PrivateRiskIntentV1;
   lastNotificationIntent?: PrivateNotificationIntentV1;
@@ -78,6 +84,72 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
     };
   }
 
+  async function dispatchMirrorIntent(intent: PrivateMirrorIntentV1) {
+    try {
+      await options.onMirrorIntentQueued?.(intent);
+      intent.status = 'sent';
+      intent.lastError = undefined;
+    } catch (error) {
+      intent.status = 'failed';
+      intent.lastError = error instanceof Error ? error.message : 'mirror_dispatch_failed';
+    }
+  }
+
+  async function dispatchRiskIntent(intent: PrivateRiskIntentV1) {
+    try {
+      await options.onRiskIntentQueued?.(intent);
+      intent.status = 'sent';
+      intent.lastError = undefined;
+    } catch (error) {
+      intent.status = 'failed';
+      intent.lastError = error instanceof Error ? error.message : 'risk_dispatch_failed';
+    }
+  }
+
+  async function dispatchNotificationIntent(intent: PrivateNotificationIntentV1) {
+    try {
+      await options.onNotificationIntentQueued?.(intent);
+      intent.status = 'sent';
+      intent.lastError = undefined;
+    } catch (error) {
+      intent.status = 'failed';
+      intent.lastError = error instanceof Error ? error.message : 'notification_dispatch_failed';
+    }
+  }
+
+  async function enqueueRiskIntent(
+    event: ConversationEventV1,
+    severity: PrivateRiskSeverityV1,
+    ruleId?: string,
+    notify = false,
+    notificationKind: PrivateNotificationIntentV1['kind'] = 'risk_alert'
+  ) {
+    const riskIntent: PrivateRiskIntentV1 = {
+      intentId: createIntentId('risk', event.eventId),
+      eventId: event.eventId,
+      conversationId: event.conversationId,
+      severity,
+      ruleId,
+      createdAt: event.occurredAt,
+      status: 'queued'
+    };
+    riskIntents.push(riskIntent);
+    await dispatchRiskIntent(riskIntent);
+
+    if (notify && options.sendGatePolicy.notifyOnRisk) {
+      const notificationIntent: PrivateNotificationIntentV1 = {
+        intentId: createIntentId('notify', event.eventId),
+        eventId: event.eventId,
+        conversationId: event.conversationId,
+        kind: notificationKind,
+        createdAt: event.occurredAt,
+        status: 'queued'
+      };
+      notificationIntents.push(notificationIntent);
+      await dispatchNotificationIntent(notificationIntent);
+    }
+  }
+
   return {
     async ingest(event) {
       if (options.runtimeMode !== 'private') {
@@ -92,36 +164,22 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
           platform: event.platform,
           accountId: event.accountId,
           createdAt: event.occurredAt,
+          conversationEvent: event,
           status: 'queued'
         };
         mirrorIntents.push(mirrorIntent);
-        await options.onMirrorIntentQueued?.(mirrorIntent);
+        await dispatchMirrorIntent(mirrorIntent);
       }
 
       if (event.eventType === 'risk.hit') {
         const severity = normalizeRiskSeverity(event.payload.severity) ?? 'medium';
-        const riskIntent: PrivateRiskIntentV1 = {
-          intentId: createIntentId('risk', event.eventId),
-          eventId: event.eventId,
-          conversationId: event.conversationId,
+        await enqueueRiskIntent(
+          event,
           severity,
-          ruleId: typeof event.payload.ruleId === 'string' ? event.payload.ruleId : undefined,
-          createdAt: event.occurredAt
-        };
-        riskIntents.push(riskIntent);
-        await options.onRiskIntentQueued?.(riskIntent);
-
-        if (options.sendGatePolicy.notifyOnRisk) {
-          const notificationIntent: PrivateNotificationIntentV1 = {
-            intentId: createIntentId('notify', event.eventId),
-            eventId: event.eventId,
-            conversationId: event.conversationId,
-            kind: 'risk_alert',
-            createdAt: event.occurredAt
-          };
-          notificationIntents.push(notificationIntent);
-          await options.onNotificationIntentQueued?.(notificationIntent);
-        }
+          typeof event.payload.ruleId === 'string' ? event.payload.ruleId : undefined,
+          true,
+          'risk_alert'
+        );
       }
     },
     async decideSendGate(event) {
@@ -144,10 +202,33 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       const riskSeverity = normalizeRiskSeverity(event.payload.riskSeverity);
 
       if (options.sendGatePolicy.requireTranslationBeforeSend && (translationStatus === 'failed' || !translatedText)) {
-        return buildDecision('translation_required', '当前私有化策略要求翻译成功后再发送。');
+        const decision = buildDecision('translation_required', '当前私有化策略要求翻译成功后再发送。');
+        if (options.sendGatePolicy.notifyOnRisk) {
+          const notificationIntent: PrivateNotificationIntentV1 = {
+            intentId: createIntentId('notify', `${event.eventId}:translation_required`),
+            eventId: event.eventId,
+            conversationId: event.conversationId,
+            kind: 'delivery_guard',
+            createdAt: event.occurredAt,
+            status: 'queued'
+          };
+          notificationIntents.push(notificationIntent);
+          await dispatchNotificationIntent(notificationIntent);
+        }
+        return decision;
       }
 
       if (options.sendGatePolicy.blockOnHighRisk && (riskSeverity === 'high' || riskSeverity === 'critical')) {
+        await enqueueRiskIntent(
+          {
+            ...event,
+            eventId: `${event.eventId}:risk_blocked`
+          },
+          riskSeverity,
+          typeof event.payload.ruleId === 'string' ? event.payload.ruleId : undefined,
+          true,
+          'risk_alert'
+        );
         return buildDecision('high_risk_blocked', '当前消息命中高风险策略，已按私有化规则拦截。');
       }
 
@@ -162,8 +243,14 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         runtimeMode: options.runtimeMode,
         sendGatePolicy: options.sendGatePolicy,
         mirrorIntentCount: mirrorIntents.length,
+        mirrorSentCount: mirrorIntents.filter((intent) => intent.status === 'sent').length,
+        mirrorFailedCount: mirrorIntents.filter((intent) => intent.status === 'failed').length,
         riskIntentCount: riskIntents.length,
+        riskSentCount: riskIntents.filter((intent) => intent.status === 'sent').length,
+        riskFailedCount: riskIntents.filter((intent) => intent.status === 'failed').length,
         notificationIntentCount: notificationIntents.length,
+        notificationSentCount: notificationIntents.filter((intent) => intent.status === 'sent').length,
+        notificationFailedCount: notificationIntents.filter((intent) => intent.status === 'failed').length,
         lastMirrorIntent: mirrorIntents.at(-1),
         lastRiskIntent: riskIntents.at(-1),
         lastNotificationIntent: notificationIntents.at(-1),

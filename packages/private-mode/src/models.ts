@@ -1,8 +1,9 @@
 import type { SendGateModeV1 } from '@kt3/contracts';
+import type { ConversationEventV1 } from '@kt3/contracts';
 
 export type PrivateRuntimeModeV1 = 'official' | 'private';
 
-export type PrivateMirrorIntentStatusV1 = 'queued' | 'sent' | 'failed';
+export type PrivateDispatchStatusV1 = 'queued' | 'sent' | 'failed';
 
 export type PrivateRiskSeverityV1 = 'low' | 'medium' | 'high' | 'critical';
 
@@ -15,7 +16,9 @@ export interface PrivateMirrorIntentV1 {
   platform: string;
   accountId: string;
   createdAt: string;
-  status: PrivateMirrorIntentStatusV1;
+  conversationEvent: ConversationEventV1;
+  status: PrivateDispatchStatusV1;
+  lastError?: string;
 }
 
 export interface PrivateRiskIntentV1 {
@@ -25,6 +28,8 @@ export interface PrivateRiskIntentV1 {
   severity: PrivateRiskSeverityV1;
   ruleId?: string;
   createdAt: string;
+  status: PrivateDispatchStatusV1;
+  lastError?: string;
 }
 
 export interface PrivateNotificationIntentV1 {
@@ -33,6 +38,8 @@ export interface PrivateNotificationIntentV1 {
   conversationId: string;
   kind: PrivateNotificationIntentKindV1;
   createdAt: string;
+  status: PrivateDispatchStatusV1;
+  lastError?: string;
 }
 
 export interface PrivateSendGatePolicyV1 {
