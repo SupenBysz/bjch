@@ -8,3 +8,4 @@ export * from './debug';
 export * from './private-service';
 export * from './telegram';
 export * from './whatsapp';
+export * from './line';

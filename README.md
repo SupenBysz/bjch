@@ -112,6 +112,11 @@
     - conversation pipeline 已接收标准事件
     - translation request/completed 已进入统一流水线
     - private-service mirror 已通过统一 seam best-effort 发起
+  - LINE 第三平台试点 contract：
+    - LINE platform contract
+    - LINE 试点 manifest 示例
+    - LINE 试点边界文档
+    - 明确继续沿用 Telegram / WhatsApp 已验证的宿主 seam，不直接复刻旧 `LineKT-Alpha`
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -168,6 +173,7 @@ packages/lead-gen/               接粉/获客模块骨架
 packages/automation/             自动化模块骨架
 plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例
 plugins/whatsapp/                WhatsApp 试点插件 contract 与 manifest 示例
+plugins/line/                    LINE 第三平台试点 contract 与 manifest 示例
 ```
 
 ## 本地开发

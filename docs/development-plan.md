@@ -62,6 +62,11 @@
   - WhatsApp pilot 向 conversation pipeline 发第一条标准事件
   - translation.requested / translation.completed 通过统一 seam 流转
   - private-service mirror 通过统一 gateway best-effort 发起
+- LINE 第三平台试点 contract：
+  - `line`
+  - LINE 试点 manifest 示例
+  - LINE 试点边界文档
+  - 明确后续继续复用 Telegram / WhatsApp 已有 host seam 与统一流水线
 - `lead-gen` 模块骨架：
   - 线索来源模型
   - 线索候选模型
@@ -100,6 +105,6 @@
 
 ## 下一步
 
-1. 推进 `remaining platforms`
-2. 先选定第三个平台试点边界
+1. 推进 LINE 的 host seam
+2. 再决定 LINE 是否需要和 Telegram / WhatsApp 一样先闭第一条统一事件流水线
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片
