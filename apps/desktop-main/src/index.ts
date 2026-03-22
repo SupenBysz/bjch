@@ -5,6 +5,7 @@ import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-co
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { ConversationEventV1, PluginHostApiV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
+import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
@@ -154,6 +155,15 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
 const conversationPipeline = createConversationPipelineSkeleton();
+const privateModeModule = createPrivateModeModuleSkeleton({
+  runtimeMode: runtimeContext.options.runtimeMode,
+  sendGatePolicy: {
+    mode: runtimeContext.options.runtimeMode === 'private' ? 'strict' : 'assist',
+    requireTranslationBeforeSend: runtimeContext.options.runtimeMode === 'private',
+    blockOnHighRisk: runtimeContext.options.runtimeMode === 'private',
+    notifyOnRisk: runtimeContext.options.runtimeMode === 'private'
+  }
+});
 
 let translationSnapshot = translationOrchestrator.snapshot();
 
@@ -195,6 +205,7 @@ async function mirrorConversationEvent(event: ConversationEventV1) {
 
 async function processConversationEvent(event: ConversationEventV1) {
   await conversationPipeline.append(event);
+  await privateModeModule.ingest(event);
   await mirrorConversationEvent(event);
 }
 
@@ -250,6 +261,10 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       return requestTranslationWithPipeline(request, binding);
     },
     async requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
+      const privateDecision = await privateModeModule.decideSendGate(event);
+      if (!privateDecision.allowed || privateDecision.reasonCode) {
+        return privateDecision;
+      }
       return conversationPipeline.decideOutgoing(event);
     },
     async log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
@@ -283,6 +298,12 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
       displayName: 'Proxy Module',
       version: '0.1.0',
       capabilities: ['proxy.pool', 'proxy.routing']
+    },
+    {
+      moduleId: 'private-mode',
+      displayName: 'Private Mode Module',
+      version: '0.1.0',
+      capabilities: ['private.sync.intent', 'private.send-gate', 'private.notification.intent']
     }
   ],
   plugins: [
@@ -332,7 +353,8 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     pluginControlClient.info(),
     privateServiceClient.info()
   ],
-  getPrivateSyncSnapshot: async () => privateSyncSnapshot
+  getPrivateSyncSnapshot: async () => privateSyncSnapshot,
+  getPrivateModeSnapshot: async () => privateModeModule.snapshot()
 }, {
   conversationPipeline
 });

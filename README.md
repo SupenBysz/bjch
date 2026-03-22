@@ -131,6 +131,11 @@
     - translation metering totals
     - runtime translation snapshot
     - Telegram/WhatsApp pilot 已分别命中 `reply_suggest / translate_with_context`
+  - `private-mode` 模块骨架：
+    - runtime mode / send gate policy 模型
+    - mirror / risk / notification intent 模型
+    - module skeleton
+    - 已在 `desktop-main` 注册并进入 runtime summary
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
@@ -154,6 +159,7 @@ packages/debug-agent/            远程单点调试被控端骨架
 packages/conversation-pipeline/  会话事件流水线骨架
 packages/translation/            翻译模块骨架
 packages/proxy/                  代理模块骨架
+packages/private-mode/           私有化模式模块骨架
 packages/lead-gen/               接粉/获客模块骨架
 packages/automation/             自动化模块骨架
 plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例

@@ -80,6 +80,11 @@
   - 按 mode 选择 provider
   - metering totals 与 runtime snapshot
   - Telegram/WhatsApp pilot 分别命中 `reply_suggest / translate_with_context`
+- `private-mode` 模块骨架：
+  - runtime mode / send gate policy 模型
+  - mirror / risk / notification intent 模型
+  - module skeleton
+  - 已进入 runtime summary
 
 ## 当前缺口
 
@@ -91,6 +96,6 @@
 
 ## 下一步
 
-1. 推进 `private mode complete chain`
+1. 推进 `private mode` 与 conversation pipeline / send gate 的统一接线
 2. 再推进 `remaining platforms`
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片

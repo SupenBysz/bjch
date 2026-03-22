@@ -6,6 +6,7 @@ import type { DebugAgent, RuntimeSnapshot } from '@kt3/debug-agent';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/conversation-pipeline';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
+import type { PrivateModeSnapshot } from '@kt3/private-mode';
 import type { ProxyAssignmentMode } from '@kt3/proxy';
 import type { TranslationModeV1 } from '@kt3/contracts';
 import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
@@ -67,6 +68,7 @@ export interface HostRuntimeBootstrap {
   proxy?: HostProxySnapshot;
   services?: HostServiceEndpoint[];
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
+  getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
 }
 
 export interface HostPrivateSyncSnapshot {
@@ -76,6 +78,8 @@ export interface HostPrivateSyncSnapshot {
   rejectedCount?: number;
   lastError?: string;
 }
+
+export interface HostPrivateModeSnapshot extends PrivateModeSnapshot {}
 
 export interface HostRuntimeSnapshot {
   identity: HostIdentity;
@@ -87,6 +91,7 @@ export interface HostRuntimeSnapshot {
   translation?: HostTranslationSnapshot;
   proxy?: HostProxySnapshot;
   privateSync?: HostPrivateSyncSnapshot;
+  privateMode?: HostPrivateModeSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
 }
 
@@ -170,6 +175,7 @@ export function createHostRuntimeSkeleton(
         translation: bootstrap.getTranslationSnapshot?.() ?? bootstrap.translation,
         proxy: bootstrap.proxy,
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
+        privateMode: await bootstrap.getPrivateModeSnapshot?.(),
         conversationPipeline: {
           attached: Boolean(conversationPipeline),
           sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',

@@ -17,6 +17,7 @@
     "@kt3/conversation-pipeline": "0.1.0",
     "@kt3/debug-agent": "0.1.0",
     "@kt3/module-host": "0.1.0",
+    "@kt3/private-mode": "0.1.0",
     "@kt3/plugin-host": "0.1.0",
     "@kt3/proxy": "0.1.0",
     "@kt3/translation": "0.1.0"
