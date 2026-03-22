@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P3-01 foundation modules`
+- 当前阶段：`P3-02 runtime scaffold`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -85,9 +85,9 @@
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包
+  - `module-host / translation / proxy` skeleton 包
 - 未落地：
   - Electron + React 最小运行脚手架
-  - translation / proxy / module-host skeleton
   - Telegram 试点插件
 
 ## 目录结构
@@ -98,8 +98,11 @@ packages/contracts/              共享协议类型包
 packages/host-core/              宿主内核骨架
 packages/communication/          通讯层骨架
 packages/plugin-host/            插件宿主骨架
+packages/module-host/            业务模块宿主骨架
 packages/debug-agent/            远程单点调试被控端骨架
 packages/conversation-pipeline/  会话事件流水线骨架
+packages/translation/            翻译模块骨架
+packages/proxy/                  代理模块骨架
 ```
 
 ## 本地开发
