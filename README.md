@@ -78,8 +78,11 @@
 ## 当前开发状态
 
 - 阶段范围：`P0-P8（共 9 段，含 P0 基础冻结阶段）`
-- 当前业务阶段：`P8/8`
-- 当前任务：`P8-04 LINE descriptor vs implementation decision`
+- 当前业务阶段：`P8 已完成`
+- 当前结论：
+  - Telegram / WhatsApp 已完成新 `runtime bridge + hidden fixture` 的实现基线。
+  - LINE 当前明确停留在 `descriptor + host seam + first closure`。
+  - 下一阶段等待新的插件脚本方案冻结后再定义。
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -162,6 +165,10 @@
     - WhatsApp 也已接通 `auth/session/input/send_gate/message_observer/checkpoint`
     - runtime bridge 路由现在支持 Telegram / WhatsApp 两个平台
     - 这条实现同样不迁移旧 `WhatsAppKT-Alpha` 脚本，只保留行为锚点作参考
+  - `P8-04` 已完成：
+    - 基于 Telegram / WhatsApp 已落地的新 bridge 结果，决定 LINE 保持 `descriptor + host seam + first closure`
+    - `P8` 不继续推进 LINE 的真实 runtime 注入实现
+    - post-`P8` 的平台实现顺序等待新的插件脚本方案冻结后再定义
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -193,10 +200,11 @@
     - 风险 / 通知意图已切到 `private-service` typed gateway，不再停留在本地 console 占位
 - 未落地：
   - Telegram 真实平台页面接入
-  - WhatsApp runtime 注入与消息采集实现
-  - LINE runtime 注入与消息采集实现
-- 下一阶段已冻结：
-  - `P8-04` 根据 Telegram / WhatsApp 落地情况决定 LINE descriptor 是否进入实现
+  - WhatsApp 真实平台页面接入
+  - 基于新插件脚本方案的 LINE/runtime 实现
+  - post-`P8` 的平台真实注入阶段定义
+- 下一阶段：
+  - 等待新的插件脚本方案冻结后，再定义 post-`P8` 的平台注入与业务回填阶段
 
 ## 目录结构
 

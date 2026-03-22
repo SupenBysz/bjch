@@ -9,6 +9,16 @@
 - 平台能力与 Telegram / WhatsApp 足够接近
 - 适合验证第三个平台如何复用新宿主 seam，而不是继续复制旧脚本结构
 
+## P8 决策结论
+
+- `P8` 只要求 LINE 完成：
+  - contract
+  - manifest
+  - host seam
+  - first runtime loop closure
+- `P8` 不要求 LINE 进入真实 runtime 注入实现
+- post-`P8` 是否继续实现 LINE，取决于新的插件脚本方案冻结结果
+
 ## 插件职责
 
 LINE 插件只负责：

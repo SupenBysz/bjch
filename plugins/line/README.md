@@ -6,16 +6,21 @@
 
 ## 当前阶段
 
-- 当前阶段：`P8-01 implementation order frozen`
+- 当前阶段：`P8 completed`
 - 已落地：
   - LINE 试点 contract 文档
   - manifest 示例
   - 宿主/插件接缝说明
   - LINE host seam + first pipeline/translation/private-sync closure
 - 未落地：
-  - runtime 注入实现
+  - 基于新插件脚本方案的 runtime 注入实现
   - DOM 适配逻辑
   - 真正的消息采集与发送
+
+当前结论：
+- LINE 不进入 `P8` 的真实 runtime 注入实现
+- 继续保留 `descriptor + host seam + first closure`
+- 等待新的插件脚本方案冻结后，再定义 post-`P8` 的实现顺序
 
 ## 试点目标
 

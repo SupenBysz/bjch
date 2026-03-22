@@ -96,7 +96,7 @@ WhatsApp 第一条真实实现仍然只做 5 个切片：
 - signal / send gate / log IPC
 - 动态 runtime summary 和 debug-agent 注入状态
 
-## P8-04：LINE 决策点
+## P8-04：LINE 决策结论
 
 LINE 当前保留：
 - contract
@@ -105,15 +105,14 @@ LINE 当前保留：
 - first runtime loop closure
 - runtime injection descriptor
 
-P8-04 决策只看两个条件：
-- Telegram 真注入是否稳定
-- WhatsApp 真注入是否稳定
-
-如果两者稳定：
-- 再决定 LINE 是否进入真实注入实现
-
-如果两者仍在波动：
-- LINE 继续只保留 descriptor，不进入实现
+P8-04 实际结论：
+- Telegram / WhatsApp 已在新 bridge 上完成 actual runtime injection baseline
+- LINE 不在 `P8` 继续进入真实 runtime 注入
+- LINE 继续只保留：
+  - descriptor
+  - host seam
+  - first runtime loop closure
+- `P8` 到此收口，post-`P8` 的平台真实注入顺序等待新的插件脚本方案冻结后再定义
 
 ## 范围控制
 
@@ -137,3 +136,9 @@ P8 明确不做：
 
 `P8-04` 完成标准：
 - 对 LINE 是否进入真实实现给出明确结论
+- 明确 `P8` 是否到此收口
+
+当前结果：
+- `P8` 已收口
+- Telegram / WhatsApp 已完成 actual runtime injection baseline
+- LINE 留待下一阶段按新插件脚本方案再决策

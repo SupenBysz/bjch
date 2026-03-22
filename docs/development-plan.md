@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P8 Telegram / WhatsApp actual runtime injection landed`
+`P8 runtime injection baseline completed`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -145,16 +145,22 @@
     已全部接入
   - runtime bridge 路由不再只支持 Telegram，而是 Telegram / WhatsApp 共用
   - 这一步不迁移旧 `WhatsAppKT-Alpha` 脚本，只使用新注入框架和 fixture 页面验证宿主 seam
+- `P8-04` LINE descriptor vs implementation：
+  - 基于 Telegram / WhatsApp 已落地的 bridge 结果，决定 LINE 保持 `descriptor + host seam + first closure`
+  - `P8` 不继续推进 LINE 的真实 runtime 注入实现
+  - post-`P8` 的平台实现顺序等待新的插件脚本方案冻结后再定义
 
 ## 当前缺口
 
 - 还没有 Telegram 真实平台页面接入
 - 还没有 WhatsApp 真实平台页面接入
-- 没有 LINE runtime 注入与消息采集实现
+- 基于新插件脚本方案的 LINE/runtime 实现还未开始
+- post-`P8` 阶段还未定义
 
 ## 下一步
 
-1. `P8-04` 根据 Telegram / WhatsApp 实现结果决定 LINE 是否立即进入真实注入
+1. 等待新的插件脚本方案冻结后，定义 post-`P8` 平台真实注入阶段
+2. 在新方案下重排 Telegram / WhatsApp / LINE 的真实页面接入顺序与实现范围
 
 参考：
 - [runtime-injection-min-slice.md](runtime-injection-min-slice.md)
