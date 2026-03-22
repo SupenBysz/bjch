@@ -10,7 +10,9 @@
   ],
   "scripts": {
     "build:contracts": "npm run build -w @kt3/contracts",
-    "type-check:contracts": "npm run type-check -w @kt3/contracts"
+    "type-check:contracts": "npm run type-check -w @kt3/contracts",
+    "build:packages": "npm run build --workspaces --if-present",
+    "type-check:packages": "npm run type-check --workspaces --if-present"
   },
   "devDependencies": {
     "typescript": "^5.9.2"

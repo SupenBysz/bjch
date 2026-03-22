@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P2-02 workspace skeleton`
+`P3-01 foundation modules`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -20,14 +20,21 @@
   - translation
   - send gate
   - debug command
+- 宿主基础 skeleton 包：
+  - `@kt3/host-core`
+  - `@kt3/communication`
+  - `@kt3/plugin-host`
+  - `@kt3/debug-agent`
+  - `@kt3/conversation-pipeline`
 
 ## 当前缺口
 
-- 没有 host-core / communication / plugin-host / debug-agent 骨架
 - 没有 Electron + React 的最小运行脚手架
+- 没有 translation / proxy / module-host skeleton
+- 没有 Telegram 试点插件
 
 ## 下一步
 
-1. 建 `host-core / communication / plugin-host / debug-agent / conversation-pipeline` 空骨架
-2. 建 Electron + React 最小运行脚手架
+1. 建 Electron + React 最小运行脚手架
+2. 建 translation / proxy / module-host skeleton
 3. 再开始 Telegram 试点宿主落地

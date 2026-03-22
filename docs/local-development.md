@@ -15,9 +15,10 @@
 
 1. workspace 根配置
 2. contracts 包
-3. Electron 主进程入口
-4. React renderer 入口
-5. host/module/plugin skeleton
+3. host skeleton 包
+4. Electron 主进程入口
+5. React renderer 入口
+6. module/plugin skeleton
 
 ## 约束
 

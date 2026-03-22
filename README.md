@@ -77,22 +77,29 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P2-02 workspace skeleton`
+- 当前阶段：`P3-01 foundation modules`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
   - npm workspace 根配置
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
+  - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包
 - 未落地：
-  - host-core / plugin-host / debug-agent 骨架
+  - Electron + React 最小运行脚手架
+  - translation / proxy / module-host skeleton
   - Telegram 试点插件
 
 ## 目录结构
 
 ```text
-docs/                阶段计划与本地开发文档
-packages/contracts/  共享协议类型包
+docs/                            阶段计划与本地开发文档
+packages/contracts/              共享协议类型包
+packages/host-core/              宿主内核骨架
+packages/communication/          通讯层骨架
+packages/plugin-host/            插件宿主骨架
+packages/debug-agent/            远程单点调试被控端骨架
+packages/conversation-pipeline/  会话事件流水线骨架
 ```
 
 ## 本地开发
