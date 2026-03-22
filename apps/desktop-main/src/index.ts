@@ -9,11 +9,12 @@ import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskInt
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
+import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 
 interface PilotHostBinding {
-  platform: 'telegram' | 'whatsapp';
+  platform: 'telegram' | 'whatsapp' | 'line';
   accountId: string;
 }
 
@@ -405,6 +406,23 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         accountId: 'whatsapp-pilot-account'
       }),
       adapter: createWhatsAppPilotAdapter()
+    },
+    {
+      plugin: createLinePilotResolvedPlugin(),
+      targetViewId: 'line-pilot-view',
+      executionContext: {
+        pluginId: 'line',
+        platform: 'line',
+        runtimeMode: runtimeContext.options.runtimeMode,
+        deviceId: runtimeContext.identity.deviceId,
+        viewId: 'line-pilot-view',
+        sessionId: 'line-pilot-session'
+      },
+      hostApi: createPilotHostApi({
+        platform: 'line',
+        accountId: 'line-pilot-account'
+      }),
+      adapter: createLinePilotAdapter()
     }
   ],
   getTranslationSnapshot: () => translationSnapshot,

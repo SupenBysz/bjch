@@ -79,6 +79,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const telegramPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'telegram');
   const whatsappPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'whatsapp');
+  const linePlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'line');
 
   useEffect(() => {
     let active = true;
@@ -111,10 +112,11 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram and WhatsApp runtime loops are closed</h1>
+        <h1>Telegram / WhatsApp loops are closed, LINE shares the host seam</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经先通过 Telegram 跑通第一条闭环，并让 WhatsApp 复用同一套 conversation pipeline / translation / private-service mirror seam。
+          已经先通过 Telegram 跑通第一条闭环，让 WhatsApp 复用同一套 conversation pipeline / translation / private-service mirror seam，
+          同时把 LINE 接到同一条 host seam 上，后续再决定是否补它的第一条事件闭环。
         </p>
         <dl className="app-grid">
           <div>
@@ -145,6 +147,8 @@ export function App() {
               <p>Telegram 生命周期：{telegramPlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
               <p>WhatsApp 视图：{whatsappPlugin?.targetViewId ?? '-'}</p>
               <p>WhatsApp 生命周期：{whatsappPlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
+              <p>LINE 视图：{linePlugin?.targetViewId ?? '-'}</p>
+              <p>LINE 生命周期：{linePlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
               <p>事件数：{summary.conversationPipeline.eventCount}</p>
               <p>最近事件：{summary.conversationPipeline.lastEventType ?? '-'}</p>
               <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>

@@ -117,6 +117,10 @@
     - LINE 试点 manifest 示例
     - LINE 试点边界文档
     - 明确继续沿用 Telegram / WhatsApp 已验证的宿主 seam，不直接复刻旧 `LineKT-Alpha`
+  - LINE 第三平台试点宿主接线：
+    - `desktop-main` 已装配 LINE pilot plugin plan
+    - renderer 可读取 LINE 试点 runtime 状态
+    - 当前先只验证 host seam，不提前承诺 LINE 第一条事件闭环
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -149,6 +153,7 @@
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
+  - LINE runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
     - remaining platforms
 

@@ -67,6 +67,10 @@
   - LINE 试点 manifest 示例
   - LINE 试点边界文档
   - 明确后续继续复用 Telegram / WhatsApp 已有 host seam 与统一流水线
+- LINE 第三平台试点宿主接线：
+  - `desktop-main` 已装配 LINE pilot plugin plan
+  - renderer 可读取 LINE 试点 runtime 状态
+  - 当前先只验证 host seam，不提前承诺 LINE 第一条事件闭环
 - `lead-gen` 模块骨架：
   - 线索来源模型
   - 线索候选模型
@@ -100,11 +104,11 @@
 
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
+- 没有 LINE runtime 注入与消息采集实现
 - P6 能力扩展尚未开始：
   - remaining platforms
 
 ## 下一步
 
-1. 推进 LINE 的 host seam
-2. 再决定 LINE 是否需要和 Telegram / WhatsApp 一样先闭第一条统一事件流水线
-3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片
+1. 再决定 LINE 是否需要和 Telegram / WhatsApp 一样先闭第一条统一事件流水线
+2. 之后再决定 Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小实现切片
