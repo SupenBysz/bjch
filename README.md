@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P0-P6 baseline completed`
+- 当前阶段：`P7 Runtime injection discovery`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -158,8 +158,8 @@
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
 - 下一阶段待定义：
-  - Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小切片
-  - post-P6 的运行时能力扩展计划
+  - Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小切片已冻结
+  - 正在进入 `P7 Runtime injection discovery`
 
 ## 目录结构
 
@@ -191,4 +191,5 @@ plugins/line/                    LINE 第三平台试点 contract 与 manifest �
 
 参考文档：
 - [docs/development-plan.md](docs/development-plan.md)
+- [docs/runtime-injection-min-slice.md](docs/runtime-injection-min-slice.md)
 - [docs/local-development.md](docs/local-development.md)

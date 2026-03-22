@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P0-P6 baseline completed`
+`P7 Runtime injection discovery`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -111,5 +111,5 @@
 
 ## 下一步
 
-1. 定义 Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小实现切片
-2. 再决定下一阶段是否单独开启 post-P6 的 runtime injection 计划
+1. 按 [runtime-injection-min-slice.md](runtime-injection-min-slice.md) 开始 Telegram minimal runtime injection
+2. 再按同一切片推进 WhatsApp / LINE
