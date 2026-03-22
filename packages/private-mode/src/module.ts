@@ -1,16 +1,19 @@
-import type { ConversationEventV1, SendGateDecisionV1 } from '@kt3/contracts';
+import type { ConversationEventV1, PrivateSessionContextV1, SendGateDecisionV1 } from '@kt3/contracts';
 import type {
   PrivateMirrorIntentV1,
   PrivateNotificationIntentV1,
+  PrivatePolicySourceV1,
   PrivateRiskIntentV1,
   PrivateRiskSeverityV1,
   PrivateRuntimeModeV1,
-  PrivateSendGatePolicyV1
+  PrivateSendGatePolicyV1,
+  PrivateServiceContextStateV1
 } from './models';
 
 export interface PrivateModeSnapshot {
   runtimeMode: PrivateRuntimeModeV1;
   sendGatePolicy: PrivateSendGatePolicyV1;
+  policySource: PrivatePolicySourceV1;
   mirrorIntentCount: number;
   mirrorSentCount: number;
   mirrorFailedCount: number;
@@ -20,6 +23,8 @@ export interface PrivateModeSnapshot {
   notificationIntentCount: number;
   notificationSentCount: number;
   notificationFailedCount: number;
+  serviceContext?: PrivateServiceContextStateV1;
+  serviceContextLastError?: string;
   lastMirrorIntent?: PrivateMirrorIntentV1;
   lastRiskIntent?: PrivateRiskIntentV1;
   lastNotificationIntent?: PrivateNotificationIntentV1;
@@ -29,6 +34,8 @@ export interface PrivateModeSnapshot {
 export interface PrivateModeModule {
   ingest(event: ConversationEventV1): Promise<void>;
   decideSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
+  applyServiceContext(context: PrivateSessionContextV1): Promise<void>;
+  recordServiceContextError(message: string): Promise<void>;
   snapshot(): Promise<PrivateModeSnapshot>;
 }
 
@@ -52,6 +59,12 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
   const mirrorIntents: PrivateMirrorIntentV1[] = [];
   const riskIntents: PrivateRiskIntentV1[] = [];
   const notificationIntents: PrivateNotificationIntentV1[] = [];
+  const localDefaultPolicy = options.sendGatePolicy;
+  let runtimeMode = options.runtimeMode;
+  let sendGatePolicy = options.sendGatePolicy;
+  let policySource: PrivatePolicySourceV1 = 'local-default';
+  let serviceContext: PrivateServiceContextStateV1 | undefined;
+  let serviceContextLastError: string | undefined;
   let lastBlockedReason: string | undefined;
 
   function createIntentId(prefix: string, eventId: string) {
@@ -67,10 +80,10 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
 
   function buildDecision(reasonCode: string, message: string): SendGateDecisionV1 {
     lastBlockedReason = reasonCode;
-    if (options.sendGatePolicy.mode === 'strict') {
+    if (sendGatePolicy.mode === 'strict') {
       return {
         allowed: false,
-        mode: options.sendGatePolicy.mode,
+        mode: sendGatePolicy.mode,
         reasonCode,
         message
       };
@@ -78,10 +91,14 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
 
     return {
       allowed: true,
-      mode: options.sendGatePolicy.mode,
+      mode: sendGatePolicy.mode,
       reasonCode,
       message
     };
+  }
+
+  function resolveRuntimeModeFromContext(context: PrivateSessionContextV1): PrivateRuntimeModeV1 {
+    return context.privateEnabled && context.runtimeMode === 'private' ? 'private' : 'official';
   }
 
   async function dispatchMirrorIntent(intent: PrivateMirrorIntentV1) {
@@ -136,7 +153,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
     riskIntents.push(riskIntent);
     await dispatchRiskIntent(riskIntent);
 
-    if (notify && options.sendGatePolicy.notifyOnRisk) {
+    if (notify && sendGatePolicy.notifyOnRisk) {
       const notificationIntent: PrivateNotificationIntentV1 = {
         intentId: createIntentId('notify', event.eventId),
         eventId: event.eventId,
@@ -150,9 +167,20 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
     }
   }
 
+  function applyPolicy(policy?: PrivateSendGatePolicyV1) {
+    if (policy) {
+      sendGatePolicy = policy;
+      policySource = 'service-context';
+      return;
+    }
+
+    sendGatePolicy = localDefaultPolicy;
+    policySource = 'local-default';
+  }
+
   return {
     async ingest(event) {
-      if (options.runtimeMode !== 'private') {
+      if (runtimeMode !== 'private') {
         return;
       }
 
@@ -183,7 +211,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       }
     },
     async decideSendGate(event) {
-      if (options.runtimeMode !== 'private') {
+      if (runtimeMode !== 'private') {
         return {
           allowed: true,
           mode: 'assist'
@@ -193,7 +221,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       if (event.eventType !== 'message.outgoing.draft' && event.eventType !== 'message.outgoing.preflight') {
         return {
           allowed: true,
-          mode: options.sendGatePolicy.mode
+          mode: sendGatePolicy.mode
         };
       }
 
@@ -201,9 +229,9 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       const translatedText = typeof event.payload.translatedText === 'string' ? event.payload.translatedText : undefined;
       const riskSeverity = normalizeRiskSeverity(event.payload.riskSeverity);
 
-      if (options.sendGatePolicy.requireTranslationBeforeSend && (translationStatus === 'failed' || !translatedText)) {
+      if (sendGatePolicy.requireTranslationBeforeSend && (translationStatus === 'failed' || !translatedText)) {
         const decision = buildDecision('translation_required', '当前私有化策略要求翻译成功后再发送。');
-        if (options.sendGatePolicy.notifyOnRisk) {
+        if (sendGatePolicy.notifyOnRisk) {
           const notificationIntent: PrivateNotificationIntentV1 = {
             intentId: createIntentId('notify', `${event.eventId}:translation_required`),
             eventId: event.eventId,
@@ -218,7 +246,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         return decision;
       }
 
-      if (options.sendGatePolicy.blockOnHighRisk && (riskSeverity === 'high' || riskSeverity === 'critical')) {
+      if (sendGatePolicy.blockOnHighRisk && (riskSeverity === 'high' || riskSeverity === 'critical')) {
         await enqueueRiskIntent(
           {
             ...event,
@@ -235,13 +263,34 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       lastBlockedReason = undefined;
       return {
         allowed: true,
-        mode: options.sendGatePolicy.mode
+        mode: sendGatePolicy.mode
       };
+    },
+    async applyServiceContext(context) {
+      runtimeMode = resolveRuntimeModeFromContext(context);
+      applyPolicy(context.privateModePolicy?.sendGate);
+      serviceContext = {
+        tenantId: context.tenantId,
+        tenantSlug: context.tenantSlug,
+        runtimeMode: context.runtimeMode,
+        privateEnabled: context.privateEnabled,
+        updatedAt: new Date().toISOString(),
+        translationDefaultProvider: context.privateModePolicy?.translation?.defaultProvider,
+        translationModeProviders: context.privateModePolicy?.translation?.modeProviders
+      };
+      serviceContextLastError = undefined;
+      if (runtimeMode !== 'private') {
+        lastBlockedReason = undefined;
+      }
+    },
+    async recordServiceContextError(message) {
+      serviceContextLastError = message;
     },
     async snapshot() {
       return {
-        runtimeMode: options.runtimeMode,
-        sendGatePolicy: options.sendGatePolicy,
+        runtimeMode,
+        sendGatePolicy,
+        policySource,
         mirrorIntentCount: mirrorIntents.length,
         mirrorSentCount: mirrorIntents.filter((intent) => intent.status === 'sent').length,
         mirrorFailedCount: mirrorIntents.filter((intent) => intent.status === 'failed').length,
@@ -251,6 +300,8 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         notificationIntentCount: notificationIntents.length,
         notificationSentCount: notificationIntents.filter((intent) => intent.status === 'sent').length,
         notificationFailedCount: notificationIntents.filter((intent) => intent.status === 'failed').length,
+        serviceContext,
+        serviceContextLastError,
         lastMirrorIntent: mirrorIntents.at(-1),
         lastRiskIntent: riskIntents.at(-1),
         lastNotificationIntent: notificationIntents.at(-1),

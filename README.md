@@ -137,11 +137,14 @@
     - module skeleton
     - 已在 `desktop-main` 注册并进入 runtime summary
     - private sync / risk / notification 已回收到 private-mode callbacks，同一条 seam 不再直接散调
+    - `private-service session/context` 已扩成可选策略契约
+    - private mode 现在会用服务端会话上下文覆盖 runtime mode / send gate policy，缺失时回退本地默认
+    - runtime summary 现在会显示策略来源、服务端会话租户和最近同步状态
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - private mode 严格发送策略与服务端真实协议联动
+    - private mode 风险 / 通知意图与服务端真实协议联动
     - remaining platforms
 
 ## 目录结构

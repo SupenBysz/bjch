@@ -38,6 +38,7 @@ type DesktopBridgeApi = {
         blockOnHighRisk: boolean;
         notifyOnRisk: boolean;
       };
+      policySource: 'local-default' | 'service-context';
       mirrorIntentCount: number;
       mirrorSentCount: number;
       mirrorFailedCount: number;
@@ -47,6 +48,16 @@ type DesktopBridgeApi = {
       notificationIntentCount: number;
       notificationSentCount: number;
       notificationFailedCount: number;
+      serviceContext?: {
+        tenantId: string;
+        tenantSlug: string;
+        runtimeMode: 'official' | 'private';
+        privateEnabled: boolean;
+        updatedAt: string;
+        translationDefaultProvider?: string;
+        translationModeProviders?: Record<string, string>;
+      };
+      serviceContextLastError?: string;
       lastBlockedReason?: string;
     };
     conversationPipeline: { attached: boolean; sendGateDefaultMode: string; eventCount: number; lastEventType?: string; lastConversationId?: string };
@@ -162,9 +173,26 @@ export function App() {
               <p>镜像错误：{summary.privateSync?.lastError ?? '-'}</p>
               <p>私有模式：{summary.privateMode?.runtimeMode ?? '-'}</p>
               <p>发送策略：{summary.privateMode?.sendGatePolicy.mode ?? '-'}</p>
+              <p>策略来源：{summary.privateMode?.policySource ?? '-'}</p>
               <p>镜像意图：{summary.privateMode ? `${summary.privateMode.mirrorIntentCount}/${summary.privateMode.mirrorSentCount}/${summary.privateMode.mirrorFailedCount}` : '-'}</p>
               <p>风险意图：{summary.privateMode ? `${summary.privateMode.riskIntentCount}/${summary.privateMode.riskSentCount}/${summary.privateMode.riskFailedCount}` : '-'}</p>
               <p>通知意图：{summary.privateMode ? `${summary.privateMode.notificationIntentCount}/${summary.privateMode.notificationSentCount}/${summary.privateMode.notificationFailedCount}` : '-'}</p>
+              <p>服务端租户：{summary.privateMode?.serviceContext?.tenantSlug ?? '-'}</p>
+              <p>服务端模式：{summary.privateMode?.serviceContext ? `${summary.privateMode.serviceContext.runtimeMode}/${summary.privateMode.serviceContext.privateEnabled ? 'enabled' : 'disabled'}` : '-'}</p>
+              <p>服务端同步：{summary.privateMode?.serviceContext?.updatedAt ?? '-'}</p>
+              <p>
+                服务端翻译提示：
+                {summary.privateMode?.serviceContext?.translationDefaultProvider
+                  ? `${summary.privateMode.serviceContext.translationDefaultProvider} / ${
+                      summary.privateMode.serviceContext.translationModeProviders
+                        ? Object.entries(summary.privateMode.serviceContext.translationModeProviders)
+                            .map(([mode, provider]) => `${mode}:${provider}`)
+                            .join(', ')
+                        : '-'
+                    }`
+                  : '-'}
+              </p>
+              <p>服务端错误：{summary.privateMode?.serviceContextLastError ?? '-'}</p>
               <p>最近阻断：{summary.privateMode?.lastBlockedReason ?? '-'}</p>
               <ul className="app-list">
                 {summary.services.map((service) => (

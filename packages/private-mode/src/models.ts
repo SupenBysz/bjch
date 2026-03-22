@@ -1,5 +1,10 @@
-import type { SendGateModeV1 } from '@kt3/contracts';
-import type { ConversationEventV1 } from '@kt3/contracts';
+import type {
+  ConversationEventV1,
+  PrivateSendGatePolicyV1,
+  TranslationModeV1,
+  TranslationProviderIdV1
+} from '@kt3/contracts';
+export type { PrivateSendGatePolicyV1 } from '@kt3/contracts';
 
 export type PrivateRuntimeModeV1 = 'official' | 'private';
 
@@ -8,6 +13,8 @@ export type PrivateDispatchStatusV1 = 'queued' | 'sent' | 'failed';
 export type PrivateRiskSeverityV1 = 'low' | 'medium' | 'high' | 'critical';
 
 export type PrivateNotificationIntentKindV1 = 'risk_alert' | 'delivery_guard';
+
+export type PrivatePolicySourceV1 = 'local-default' | 'service-context';
 
 export interface PrivateMirrorIntentV1 {
   intentId: string;
@@ -42,9 +49,12 @@ export interface PrivateNotificationIntentV1 {
   lastError?: string;
 }
 
-export interface PrivateSendGatePolicyV1 {
-  mode: SendGateModeV1;
-  requireTranslationBeforeSend: boolean;
-  blockOnHighRisk: boolean;
-  notifyOnRisk: boolean;
+export interface PrivateServiceContextStateV1 {
+  tenantId: string;
+  tenantSlug: string;
+  runtimeMode: PrivateRuntimeModeV1;
+  privateEnabled: boolean;
+  updatedAt: string;
+  translationDefaultProvider?: TranslationProviderIdV1;
+  translationModeProviders?: Partial<Record<TranslationModeV1, TranslationProviderIdV1>>;
 }

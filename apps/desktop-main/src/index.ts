@@ -41,6 +41,8 @@ const privateServiceClient = createPrivateServiceClient({
   baseUrl: process.env.KT3_PRIVATE_SERVICE_URL ?? 'http://127.0.0.1:9513'
 });
 
+const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
+
 const googleLocalTranslationProvider: TranslationProvider = {
   id: 'google-local',
   capabilities: {
@@ -217,6 +219,25 @@ let privateSyncSnapshot: {
   status: 'idle',
   lastBatchSize: 0
 };
+let lastPrivateServiceContextSyncAt = 0;
+
+async function syncPrivateServiceContext(force = false) {
+  const now = Date.now();
+  if (!force && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS) {
+    return;
+  }
+
+  lastPrivateServiceContextSyncAt = now;
+
+  try {
+    const sessionContext = await privateServiceClient.getSessionContext('private-session-context');
+    await privateModeModule.applyServiceContext(sessionContext);
+  } catch (error) {
+    await privateModeModule.recordServiceContextError(
+      error instanceof Error ? error.message : 'private_session_context_failed'
+    );
+  }
+}
 
 async function processConversationEvent(event: ConversationEventV1) {
   await conversationPipeline.append(event);
@@ -283,6 +304,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       return requestTranslationWithPipeline(request, binding);
     },
     async requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
+      await syncPrivateServiceContext();
       const privateDecision = await privateModeModule.decideSendGate(event);
       if (!privateDecision.allowed || privateDecision.reasonCode) {
         return privateDecision;
@@ -414,6 +436,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
 }
 
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
+  await syncPrivateServiceContext();
   const selectedNode = await proxySelector.select({
     platform: 'telegram',
     sessionId: 'telegram-pilot-session'
@@ -435,6 +458,7 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
 });
 
 app.whenReady().then(async () => {
+  await syncPrivateServiceContext(true);
   await runtime.start();
   await createMainWindow();
 
