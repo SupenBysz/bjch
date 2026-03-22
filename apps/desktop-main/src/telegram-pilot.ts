@@ -76,10 +76,10 @@ function createPilotTranslationRequest(): TranslationRequestV1 {
   return {
     requestId: 'telegram-pilot-bootstrap-translation',
     conversationId: 'telegram-pilot-conversation',
-    provider: 'google-local',
-    mode: 'translate',
+    mode: 'reply_suggest',
     targetLang: 'zh-CN',
-    text: 'Telegram pilot bootstrap handshake'
+    text: 'Telegram pilot bootstrap handshake',
+    contextMessages: ['对方：你好，我们想确认下明天的安排。', '我方：可以，先把具体需求发我。']
   };
 }
 

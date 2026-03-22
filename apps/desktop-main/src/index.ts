@@ -39,8 +39,13 @@ const privateServiceClient = createPrivateServiceClient({
   baseUrl: process.env.KT3_PRIVATE_SERVICE_URL ?? 'http://127.0.0.1:9513'
 });
 
-const translationProvider: TranslationProvider = {
+const googleLocalTranslationProvider: TranslationProvider = {
   id: 'google-local',
+  capabilities: {
+    modes: ['translate'],
+    supportsContext: false,
+    supportsReplySuggestions: false
+  },
   async translate(request) {
     return {
       requestId: request.requestId,
@@ -61,13 +66,77 @@ const translationProvider: TranslationProvider = {
   }
 };
 
+const peerAssistTranslationProvider: TranslationProvider = {
+  id: 'p2p-assist',
+  capabilities: {
+    modes: ['translate'],
+    supportsContext: false,
+    supportsReplySuggestions: false
+  },
+  async translate(request) {
+    return {
+      requestId: request.requestId,
+      translatedText: `[p2p-assist] ${request.text}`,
+      detectedSourceLang: request.sourceLang ?? 'auto',
+      confidence: 0.4,
+      contextUsed: false,
+      usage: {
+        sourceCharCount: request.text.length,
+        resultCharCount: request.text.length + 13,
+        billableCharCount: request.text.length,
+        provider: 'p2p-assist',
+        mode: request.mode,
+        latencyMs: 5,
+        success: true
+      }
+    };
+  }
+};
+
+const aiContextTranslationProvider: TranslationProvider = {
+  id: 'ai-context',
+  capabilities: {
+    modes: ['translate_with_context', 'reply_suggest'],
+    supportsContext: true,
+    supportsReplySuggestions: true
+  },
+  async translate(request) {
+    return {
+      requestId: request.requestId,
+      translatedText: `[ai-context] ${request.text}`,
+      replySuggestions:
+        request.mode === 'reply_suggest'
+          ? ['收到，我先确认下细节。', '可以，我稍后给你回复。']
+          : ['建议回复：收到，我先处理。'],
+      detectedSourceLang: request.sourceLang ?? 'auto',
+      confidence: 0.82,
+      contextUsed: (request.contextMessages?.length ?? 0) > 0 || request.mode !== 'translate',
+      usage: {
+        sourceCharCount: request.text.length,
+        resultCharCount: request.text.length + 12,
+        billableCharCount: request.text.length + (request.contextMessages?.join('').length ?? 0),
+        provider: 'ai-context',
+        mode: request.mode,
+        latencyMs: 9,
+        success: true
+      }
+    };
+  }
+};
+
 const translationOrchestrator = createTranslationOrchestratorSkeleton({
   providers: {
-    'google-local': translationProvider
+    'google-local': googleLocalTranslationProvider,
+    'p2p-assist': peerAssistTranslationProvider,
+    'ai-context': aiContextTranslationProvider
   },
   policy: {
-    primary: 'google-local',
-    fallback: 'p2p-assist'
+    defaultProvider: 'google-local',
+    fallbackChain: ['p2p-assist'],
+    modeProviders: {
+      translate_with_context: 'ai-context',
+      reply_suggest: 'ai-context'
+    }
   }
 });
 
@@ -86,16 +155,7 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
 const conversationPipeline = createConversationPipelineSkeleton();
 
-let translationSnapshot: {
-  primaryProvider: 'google-local' | 'p2p-assist' | 'ai-context';
-  fallbackProvider?: 'google-local' | 'p2p-assist' | 'ai-context';
-  lastRequestId?: string;
-  lastTranslatedText?: string;
-  lastMode?: 'translate' | 'translate_with_context' | 'reply_suggest';
-} = {
-  primaryProvider: 'google-local',
-  fallbackProvider: 'p2p-assist'
-};
+let translationSnapshot = translationOrchestrator.snapshot();
 
 let privateSyncSnapshot: {
   status: 'idle' | 'success' | 'failed';
@@ -156,12 +216,7 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1, bin
   });
 
   const result = await translationOrchestrator.translate(request);
-  translationSnapshot = {
-    ...translationSnapshot,
-    lastRequestId: result.requestId,
-    lastTranslatedText: result.translatedText,
-    lastMode: result.usage.mode
-  };
+  translationSnapshot = translationOrchestrator.snapshot();
 
   await processConversationEvent({
     eventId: `${request.requestId}:completed`,
@@ -266,10 +321,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
       adapter: createWhatsAppPilotAdapter()
     }
   ],
-  translation: {
-    primaryProvider: translationSnapshot.primaryProvider,
-    fallbackProvider: translationSnapshot.fallbackProvider
-  },
+  getTranslationSnapshot: () => translationSnapshot,
   proxy: {
     mode: proxyPolicy.mode,
     selectedNodeId: proxyPolicy.nodes[0]?.id ?? null,

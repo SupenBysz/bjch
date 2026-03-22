@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P6-03 AI/context translation expansion`
+- 当前阶段：`P6-04 Private mode complete chain`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -124,11 +124,17 @@
     - 自动化任务模型
     - module skeleton
     - 已在 `desktop-main` 注册为业务模块
+  - `translation` 扩展：
+    - 显式多 provider orchestrator
+    - `google-local / p2p-assist / ai-context` provider 位点
+    - mode-based provider chain
+    - translation metering totals
+    - runtime translation snapshot
+    - Telegram/WhatsApp pilot 已分别命中 `reply_suggest / translate_with_context`
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - AI/context translation
     - private mode 完整链路
     - remaining platforms
 

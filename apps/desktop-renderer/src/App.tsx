@@ -10,7 +10,24 @@ type DesktopBridgeApi = {
     modules: Array<{ moduleId: string; version: string }>;
     plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
     debug: { state: 'idle' | 'attached'; pluginId?: string; sessionId?: string };
-    translation?: { primaryProvider: string; fallbackProvider?: string; lastRequestId?: string; lastTranslatedText?: string; lastMode?: string };
+    translation?: {
+      defaultProvider: string;
+      fallbackChain: string[];
+      modeProviders: Record<string, string>;
+      availableProviders: string[];
+      lastRequestId?: string;
+      lastResolvedProvider?: string;
+      lastTranslatedText?: string;
+      lastReplySuggestionCount?: number;
+      lastMode?: string;
+      lastContextUsed?: boolean;
+      meteringTotals: {
+        requestCount: number;
+        successCount: number;
+        failureCount: number;
+        billableCharCount: number;
+      };
+    };
     proxy?: { mode: string; selectedNodeId?: string | null; candidateNodeIds: string[] };
     privateSync?: { status: 'idle' | 'success' | 'failed'; lastBatchSize: number; acceptedCount?: number; rejectedCount?: number; lastError?: string };
     conversationPipeline: { attached: boolean; sendGateDefaultMode: string; eventCount: number; lastEventType?: string; lastConversationId?: string };
@@ -105,9 +122,15 @@ export function App() {
 
             <article className="app-panel">
               <h2>Translation / Proxy</h2>
-              <p>默认翻译：{summary.translation?.primaryProvider ?? '-'}</p>
-              <p>翻译回退：{summary.translation?.fallbackProvider ?? '-'}</p>
+              <p>默认翻译：{summary.translation?.defaultProvider ?? '-'}</p>
+              <p>翻译回退链：{summary.translation?.fallbackChain.join(' -> ') ?? '-'}</p>
+              <p>模式覆盖：{summary.translation ? Object.entries(summary.translation.modeProviders).map(([mode, provider]) => `${mode}:${provider}`).join(', ') || '-' : '-'}</p>
+              <p>已装配 provider：{summary.translation?.availableProviders.join(', ') ?? '-'}</p>
+              <p>最近命中 provider：{summary.translation?.lastResolvedProvider ?? '-'}</p>
               <p>最近翻译：{summary.translation?.lastTranslatedText ?? '-'}</p>
+              <p>最近上下文：{summary.translation?.lastContextUsed ? 'yes' : 'no'}</p>
+              <p>最近回复建议数：{summary.translation?.lastReplySuggestionCount ?? 0}</p>
+              <p>累计计量：{summary.translation ? `${summary.translation.meteringTotals.requestCount}/${summary.translation.meteringTotals.successCount}/${summary.translation.meteringTotals.failureCount}/${summary.translation.meteringTotals.billableCharCount}` : '-'}</p>
               <p>代理模式：{summary.proxy?.mode ?? '-'}</p>
               <p>当前代理：{summary.proxy?.selectedNodeId ?? '-'}</p>
             </article>

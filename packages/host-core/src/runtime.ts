@@ -7,7 +7,8 @@ import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/conversation-pipeline';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { ProxyAssignmentMode } from '@kt3/proxy';
-import type { TranslationProviderId } from '@kt3/translation';
+import type { TranslationModeV1 } from '@kt3/contracts';
+import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
 
 export interface HostIdentity {
   appName: string;
@@ -31,11 +32,17 @@ export interface HostServiceEndpoint {
 }
 
 export interface HostTranslationSnapshot {
-  primaryProvider: TranslationProviderId;
-  fallbackProvider?: TranslationProviderId;
+  defaultProvider: TranslationProviderId;
+  fallbackChain: TranslationProviderId[];
+  modeProviders: Partial<Record<TranslationModeV1, TranslationProviderId>>;
+  availableProviders: TranslationProviderId[];
   lastRequestId?: string;
+  lastResolvedProvider?: TranslationProviderId;
   lastTranslatedText?: string;
-  lastMode?: 'translate' | 'translate_with_context' | 'reply_suggest';
+  lastReplySuggestionCount?: number;
+  lastMode?: TranslationModeV1;
+  lastContextUsed?: boolean;
+  meteringTotals: TranslationMeteringTotals;
 }
 
 export interface HostProxySnapshot {
@@ -56,6 +63,7 @@ export interface HostRuntimeBootstrap {
   modules?: ModuleDescriptor[];
   plugins?: PluginLoadPlan[];
   translation?: HostTranslationSnapshot;
+  getTranslationSnapshot?: () => HostTranslationSnapshot | undefined;
   proxy?: HostProxySnapshot;
   services?: HostServiceEndpoint[];
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
@@ -159,7 +167,7 @@ export function createHostRuntimeSkeleton(
         modules: moduleHandles,
         plugins: pluginHandles,
         debug,
-        translation: bootstrap.translation,
+        translation: bootstrap.getTranslationSnapshot?.() ?? bootstrap.translation,
         proxy: bootstrap.proxy,
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         conversationPipeline: {

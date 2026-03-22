@@ -90,10 +90,10 @@ function createPilotTranslationRequest(): TranslationRequestV1 {
   return {
     requestId: 'whatsapp-pilot-bootstrap-translation',
     conversationId: 'whatsapp-pilot-conversation',
-    provider: 'google-local',
-    mode: 'translate',
+    mode: 'translate_with_context',
     targetLang: 'zh-CN',
-    text: 'WhatsApp pilot bootstrap handshake'
+    text: 'WhatsApp pilot bootstrap handshake',
+    contextMessages: ['对方：请问今天可以发货吗？', '我方：可以，我先确认库存。']
   };
 }
 

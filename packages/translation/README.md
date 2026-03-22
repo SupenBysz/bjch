@@ -6,13 +6,16 @@
 
 ## 当前状态
 
-- 当前阶段：`P3-01 skeleton`
+- 当前阶段：`P6-03 AI/context translation expansion`
 - 已落地：
   - provider 接口
-  - orchestrator 骨架
+  - 多 provider orchestrator
+  - mode-based provider chain
   - usage metering 边界
+  - runtime snapshot
+  - `google-local / p2p-assist / ai-context` provider 位点
 - 未落地：
-  - google-local provider
-  - p2p-assist broker client
-  - ai-context provider
-  - cache / policy / retry
+  - 真实 Google Web 逆向调用
+  - brokered P2P assist 协调
+  - AI 上下文 provider 的真实服务接入
+  - cache / retry / failure policy

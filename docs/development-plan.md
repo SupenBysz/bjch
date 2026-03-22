@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P6-03 AI/context translation expansion`
+`P6-04 Private mode complete chain`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -74,18 +74,23 @@
   - 自动化任务模型
   - module skeleton
   - 已在 `desktop-main` 注册
+- `translation` 扩展：
+  - 多 provider orchestrator
+  - `google-local / p2p-assist / ai-context` provider 位点
+  - 按 mode 选择 provider
+  - metering totals 与 runtime snapshot
+  - Telegram/WhatsApp pilot 分别命中 `reply_suggest / translate_with_context`
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
 - P6 能力扩展尚未开始：
-  - AI/context translation
   - private mode complete chain
   - remaining platforms
 
 ## 下一步
 
-1. 推进 `AI/context translation` 扩展
-2. 再推进 `private mode complete chain`
+1. 推进 `private mode complete chain`
+2. 再推进 `remaining platforms`
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片

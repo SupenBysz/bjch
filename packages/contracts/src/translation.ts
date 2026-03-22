@@ -1,9 +1,11 @@
+export type TranslationProviderIdV1 = 'google-local' | 'p2p-assist' | 'ai-context';
+
 export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'reply_suggest';
 
 export interface TranslationRequestV1 {
   requestId: string;
   conversationId: string;
-  provider: 'google-local' | 'p2p-assist' | 'ai-context';
+  provider?: TranslationProviderIdV1;
   mode: TranslationModeV1;
   sourceLang?: string;
   targetLang: string;
@@ -15,7 +17,7 @@ export interface TranslationUsageV1 {
   sourceCharCount: number;
   resultCharCount: number;
   billableCharCount: number;
-  provider: string;
+  provider: TranslationProviderIdV1;
   mode: TranslationModeV1;
   latencyMs: number;
   success: boolean;
