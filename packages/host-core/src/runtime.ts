@@ -4,7 +4,7 @@ import type { PluginHost, PluginLoadPlan, PluginRuntimeHandle } from '@kt3/plugi
 import { createPluginHostSkeleton } from '@kt3/plugin-host';
 import type { DebugAgent, RuntimeSnapshot } from '@kt3/debug-agent';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
-import type { ConversationPipeline } from '@kt3/conversation-pipeline';
+import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/conversation-pipeline';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { ProxyAssignmentMode } from '@kt3/proxy';
 import type { TranslationProviderId } from '@kt3/translation';
@@ -33,6 +33,9 @@ export interface HostServiceEndpoint {
 export interface HostTranslationSnapshot {
   primaryProvider: TranslationProviderId;
   fallbackProvider?: TranslationProviderId;
+  lastRequestId?: string;
+  lastTranslatedText?: string;
+  lastMode?: 'translate' | 'translate_with_context' | 'reply_suggest';
 }
 
 export interface HostProxySnapshot {
@@ -44,6 +47,9 @@ export interface HostProxySnapshot {
 export interface HostConversationPipelineSnapshot {
   attached: boolean;
   sendGateDefaultMode: 'assist' | 'warn' | 'strict';
+  eventCount: number;
+  lastEventType?: string;
+  lastConversationId?: string;
 }
 
 export interface HostRuntimeBootstrap {
@@ -52,6 +58,15 @@ export interface HostRuntimeBootstrap {
   translation?: HostTranslationSnapshot;
   proxy?: HostProxySnapshot;
   services?: HostServiceEndpoint[];
+  getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
+}
+
+export interface HostPrivateSyncSnapshot {
+  status: 'idle' | 'success' | 'failed';
+  lastBatchSize: number;
+  acceptedCount?: number;
+  rejectedCount?: number;
+  lastError?: string;
 }
 
 export interface HostRuntimeSnapshot {
@@ -63,6 +78,7 @@ export interface HostRuntimeSnapshot {
   debug: RuntimeSnapshot;
   translation?: HostTranslationSnapshot;
   proxy?: HostProxySnapshot;
+  privateSync?: HostPrivateSyncSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
 }
 
@@ -134,6 +150,7 @@ export function createHostRuntimeSkeleton(
     },
     async snapshot() {
       const debug = await debugAgent.snapshot();
+      const pipelineSnapshot: ConversationPipelineSnapshot = await conversationPipeline.snapshot();
 
       return {
         identity: context.identity,
@@ -144,9 +161,13 @@ export function createHostRuntimeSkeleton(
         debug,
         translation: bootstrap.translation,
         proxy: bootstrap.proxy,
+        privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         conversationPipeline: {
           attached: Boolean(conversationPipeline),
-          sendGateDefaultMode: 'assist'
+          sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',
+          eventCount: pipelineSnapshot.eventCount,
+          lastEventType: pipelineSnapshot.lastEvent?.eventType,
+          lastConversationId: pipelineSnapshot.lastEvent?.conversationId
         }
       };
     }

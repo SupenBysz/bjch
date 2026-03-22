@@ -10,9 +10,10 @@ type DesktopBridgeApi = {
     modules: Array<{ moduleId: string; version: string }>;
     plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
     debug: { state: 'idle' | 'attached'; pluginId?: string; sessionId?: string };
-    translation?: { primaryProvider: string; fallbackProvider?: string };
+    translation?: { primaryProvider: string; fallbackProvider?: string; lastRequestId?: string; lastTranslatedText?: string; lastMode?: string };
     proxy?: { mode: string; selectedNodeId?: string | null; candidateNodeIds: string[] };
-    conversationPipeline: { attached: boolean; sendGateDefaultMode: string };
+    privateSync?: { status: 'idle' | 'success' | 'failed'; lastBatchSize: number; acceptedCount?: number; rejectedCount?: number; lastError?: string };
+    conversationPipeline: { attached: boolean; sendGateDefaultMode: string; eventCount: number; lastEventType?: string; lastConversationId?: string };
   }>;
 };
 
@@ -94,6 +95,8 @@ export function App() {
               <p>平台：{summary.plugins[0]?.platform ?? '-'}</p>
               <p>目标视图：{summary.plugins[0]?.targetViewId ?? '-'}</p>
               <p>生命周期：{summary.plugins[0]?.lifecycleStages.join(' -> ') ?? '-'}</p>
+              <p>事件数：{summary.conversationPipeline.eventCount}</p>
+              <p>最近事件：{summary.conversationPipeline.lastEventType ?? '-'}</p>
               <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>
             </article>
 
@@ -101,12 +104,17 @@ export function App() {
               <h2>Translation / Proxy</h2>
               <p>默认翻译：{summary.translation?.primaryProvider ?? '-'}</p>
               <p>翻译回退：{summary.translation?.fallbackProvider ?? '-'}</p>
+              <p>最近翻译：{summary.translation?.lastTranslatedText ?? '-'}</p>
               <p>代理模式：{summary.proxy?.mode ?? '-'}</p>
               <p>当前代理：{summary.proxy?.selectedNodeId ?? '-'}</p>
             </article>
 
             <article className="app-panel">
-              <h2>Service Gateways</h2>
+              <h2>Service Gateways / Private Sync</h2>
+              <p>镜像状态：{summary.privateSync?.status ?? '-'}</p>
+              <p>镜像批次：{summary.privateSync?.lastBatchSize ?? 0}</p>
+              <p>镜像结果：{summary.privateSync ? `${summary.privateSync.acceptedCount ?? 0}/${summary.privateSync.rejectedCount ?? 0}` : '-'}</p>
+              <p>镜像错误：{summary.privateSync?.lastError ?? '-'}</p>
               <ul className="app-list">
                 {summary.services.map((service) => (
                   <li key={service.serviceName}>

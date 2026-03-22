@@ -1,4 +1,5 @@
 import type {
+  ConversationEventV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
@@ -82,6 +83,25 @@ function createPilotTranslationRequest(): TranslationRequestV1 {
   };
 }
 
+function createPilotIncomingEvent(): ConversationEventV1 {
+  return {
+    eventId: 'telegram-pilot-message-incoming',
+    conversationId: 'telegram-pilot-conversation',
+    platform: 'telegram',
+    accountId: 'telegram-pilot-account',
+    eventType: 'message.incoming',
+    direction: 'incoming',
+    messageId: 'telegram-pilot-message-1',
+    seq: 1,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      text: 'Telegram pilot bootstrap handshake',
+      senderId: 'telegram-pilot-user',
+      conversationTitle: 'Telegram Pilot'
+    }
+  };
+}
+
 export function createTelegramPilotAdapter() {
   return {
     async bootstrap(args: { hostApi: PluginHostApiV1 }) {
@@ -90,6 +110,7 @@ export function createTelegramPilotAdapter() {
         contract: telegramPilotContract
       });
 
+      await args.hostApi.emitConversationEvent(createPilotIncomingEvent());
       await args.hostApi.requestTranslation(createPilotTranslationRequest());
     }
   };

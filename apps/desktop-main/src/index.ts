@@ -3,6 +3,8 @@ import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
+import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
+import type { ConversationEventV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
@@ -76,6 +78,103 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 };
 
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
+const conversationPipeline = createConversationPipelineSkeleton();
+
+let translationSnapshot: {
+  primaryProvider: 'google-local' | 'p2p-assist' | 'ai-context';
+  fallbackProvider?: 'google-local' | 'p2p-assist' | 'ai-context';
+  lastRequestId?: string;
+  lastTranslatedText?: string;
+  lastMode?: 'translate' | 'translate_with_context' | 'reply_suggest';
+} = {
+  primaryProvider: 'google-local',
+  fallbackProvider: 'p2p-assist'
+};
+
+let privateSyncSnapshot: {
+  status: 'idle' | 'success' | 'failed';
+  lastBatchSize: number;
+  acceptedCount?: number;
+  rejectedCount?: number;
+  lastError?: string;
+} = {
+  status: 'idle',
+  lastBatchSize: 0
+};
+
+async function mirrorConversationEvent(event: ConversationEventV1) {
+  try {
+    const result = await privateServiceClient.mirrorConversationEvents(
+      {
+        deviceId: runtimeContext.identity.deviceId,
+        events: [event]
+      },
+      `mirror-${event.eventId}`
+    );
+
+    privateSyncSnapshot = {
+      status: 'success',
+      lastBatchSize: 1,
+      acceptedCount: result.acceptedCount,
+      rejectedCount: result.rejectedCount
+    };
+  } catch (error) {
+    privateSyncSnapshot = {
+      status: 'failed',
+      lastBatchSize: 1,
+      lastError: error instanceof Error ? error.message : 'private_event_mirror_failed'
+    };
+  }
+}
+
+async function processConversationEvent(event: ConversationEventV1) {
+  await conversationPipeline.append(event);
+  await mirrorConversationEvent(event);
+}
+
+async function requestTranslationWithPipeline(request: TranslationRequestV1) {
+  await processConversationEvent({
+    eventId: `${request.requestId}:requested`,
+    conversationId: request.conversationId,
+    platform: 'telegram',
+    accountId: 'telegram-pilot-account',
+    eventType: 'translation.requested',
+    seq: Date.now(),
+    occurredAt: new Date().toISOString(),
+    payload: {
+      provider: request.provider,
+      mode: request.mode,
+      targetLang: request.targetLang,
+      text: request.text
+    }
+  });
+
+  const result = await translationOrchestrator.translate(request);
+  translationSnapshot = {
+    ...translationSnapshot,
+    lastRequestId: result.requestId,
+    lastTranslatedText: result.translatedText,
+    lastMode: result.usage.mode
+  };
+
+  await processConversationEvent({
+    eventId: `${request.requestId}:completed`,
+    conversationId: request.conversationId,
+    platform: 'telegram',
+    accountId: 'telegram-pilot-account',
+    eventType: 'translation.completed',
+    seq: Date.now() + 1,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      translatedText: result.translatedText,
+      provider: result.usage.provider,
+      mode: result.usage.mode,
+      billableCharCount: result.usage.billableCharCount
+    }
+  });
+
+  return result;
+}
 
 const runtime = createHostRuntimeSkeleton(runtimeContext, {
   modules: [
@@ -109,16 +208,14 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
           console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
         },
         async emitConversationEvent(event) {
+          await processConversationEvent(event);
           console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
         },
         async requestTranslation(request) {
-          return translationOrchestrator.translate(request);
+          return requestTranslationWithPipeline(request);
         },
-        async requestSendGate() {
-          return {
-            allowed: true,
-            mode: 'assist'
-          };
+        async requestSendGate(event): Promise<SendGateDecisionV1> {
+          return conversationPipeline.decideOutgoing(event);
         },
         async log(level, message, extra) {
           console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
@@ -128,8 +225,8 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     }
   ],
   translation: {
-    primaryProvider: 'google-local',
-    fallbackProvider: 'p2p-assist'
+    primaryProvider: translationSnapshot.primaryProvider,
+    fallbackProvider: translationSnapshot.fallbackProvider
   },
   proxy: {
     mode: proxyPolicy.mode,
@@ -140,7 +237,10 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     registryClient.info(),
     pluginControlClient.info(),
     privateServiceClient.info()
-  ]
+  ],
+  getPrivateSyncSnapshot: async () => privateSyncSnapshot
+}, {
+  conversationPipeline
 });
 
 function resolveRendererEntry(): string {
@@ -183,6 +283,10 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
   const snapshot = await runtime.snapshot();
   return {
     ...snapshot,
+    translation: {
+      ...snapshot.translation,
+      ...translationSnapshot
+    },
     proxy: snapshot.proxy
       ? {
           ...snapshot.proxy,

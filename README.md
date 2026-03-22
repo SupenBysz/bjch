@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P4-03 Telegram event pipeline + translation/private sync first closure`
+- 当前阶段：`P5-02 WhatsApp plugin host integration`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -97,9 +97,18 @@
     - `desktop-main` 装配 `host-core / plugin-host / module-host`
     - preload 暴露 runtime summary bridge
     - React shell 可读取 Telegram 试点装配状态
+  - Telegram 第一条闭环：
+    - conversation pipeline 已接收标准事件
+    - translation request/completed 已进入统一流水线
+    - private-service mirror 已通过统一 seam best-effort 发起
+  - WhatsApp 试点 contract：
+    - WhatsApp platform contract
+    - WhatsApp 试点 manifest 示例
+    - WhatsApp 试点边界文档
 - 未落地：
-  - Telegram 事件流水线与 translation/private sync 第一条闭环
   - Telegram runtime 注入与消息采集实现
+  - WhatsApp 宿主接线
+  - WhatsApp 事件流水线与 translation/private sync 第一条闭环
 
 ## 目录结构
 
@@ -118,6 +127,7 @@ packages/conversation-pipeline/  会话事件流水线骨架
 packages/translation/            翻译模块骨架
 packages/proxy/                  代理模块骨架
 plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例
+plugins/whatsapp/                WhatsApp 试点插件 contract 与 manifest 示例
 ```
 
 ## 本地开发
