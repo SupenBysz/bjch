@@ -4,6 +4,7 @@ import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
+import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type { ConversationEventV1, PluginHostApiV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
@@ -161,6 +162,11 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
 const conversationPipeline = createConversationPipelineSkeleton();
+const runtimeInjections = [createTelegramRuntimeInjectionSnapshot(), createWhatsAppRuntimeInjectionSnapshot()];
+const debugAgent = createDebugAgentSkeleton({
+  getExpectedPlatforms: () => ['telegram', 'whatsapp', 'line'],
+  getRuntimeInjections: () => runtimeInjections
+});
 const privateModeModule = createPrivateModeModuleSkeleton({
   runtimeMode: runtimeContext.options.runtimeMode,
   sendGatePolicy: {
@@ -433,7 +439,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     selectedNodeId: proxyPolicy.nodes[0]?.id ?? null,
     candidateNodeIds: proxyPolicy.nodes.map((node) => node.id)
   },
-  runtimeInjections: [createTelegramRuntimeInjectionSnapshot(), createWhatsAppRuntimeInjectionSnapshot()],
+  runtimeInjections,
   services: [
     registryClient.info(),
     pluginControlClient.info(),
@@ -442,7 +448,8 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot()
 }, {
-  conversationPipeline
+  conversationPipeline,
+  debugAgent
 });
 
 function resolveRendererEntry(): string {

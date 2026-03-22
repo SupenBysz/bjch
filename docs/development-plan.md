@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P7 Runtime injection discovery`
+`P7 Runtime injection discovery completed`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -89,6 +89,10 @@
   - 已按 `platform + accountId + conversationId` 统一分区
   - 已按 `messageId / clientMessageId / eventId` 统一去重
   - renderer 可看到 checkpoint 和 dedupe 状态
+- debug-agent 注入诊断：
+  - 已输出 expected / covered / missing platforms
+  - 已输出每个平台的 coverage、stage 数和 missing stages
+  - 当前能识别 `LINE` 注入切片仍停留在文档冻结
 - `lead-gen` 模块骨架：
   - 线索来源模型
   - 线索候选模型
@@ -126,5 +130,5 @@
 
 ## 下一步
 
-1. 按同一切片推进 LINE minimal runtime injection
-2. 再把注入诊断收进 debug-agent
+1. 定义 `P8 runtime injection implementation` 的平台顺序和实现切片
+2. 决定 `LINE` 是先补 descriptor 还是后置到 `Telegram / WhatsApp` 真注入实现之后

@@ -14,6 +14,7 @@
 - WhatsApp minimal runtime injection descriptor 已落到代码。
 - LINE 仍停留在文档切片冻结，尚未代码化。
 - 三平台的 checkpoint / dedupe 已收成统一模型。
+- debug-agent 已能输出 expected / covered / missing injection diagnostics。
 
 这份文档不定义：
 - 全量平台功能迁移

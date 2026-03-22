@@ -9,7 +9,28 @@ type DesktopBridgeApi = {
     services: Array<{ serviceName: string; baseUrl: string }>;
     modules: Array<{ moduleId: string; version: string }>;
     plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
-    debug: { state: 'idle' | 'attached'; pluginId?: string; sessionId?: string };
+    debug: {
+      state: 'idle' | 'attached';
+      pluginId?: string;
+      sessionId?: string;
+      runtimeInjectionDiagnostics?: {
+        expectedPlatforms: string[];
+        coveredPlatforms: string[];
+        missingPlatforms: string[];
+        platformDiagnostics: Array<{
+          platform: string;
+          expected: boolean;
+          available: boolean;
+          coverage: 'missing' | 'partial' | 'full';
+          injectionStatus: 'planned' | 'wired' | 'validated' | 'missing';
+          source?: 'legacy-extraction' | 'native-design';
+          stageCount: number;
+          wiredStageCount: number;
+          validatedStageCount: number;
+          missingStages: string[];
+        }>;
+      };
+    };
     translation?: {
       defaultProvider: string;
       fallbackChain: string[];
@@ -218,6 +239,32 @@ export function App() {
                         </li>
                       ))}
                     </ul>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="app-panel">
+              <h2>Debug Agent</h2>
+              <p>状态：{summary.debug.state}</p>
+              <p>预期平台：{summary.debug.runtimeInjectionDiagnostics?.expectedPlatforms.join(', ') ?? '-'}</p>
+              <p>已覆盖平台：{summary.debug.runtimeInjectionDiagnostics?.coveredPlatforms.join(', ') ?? '-'}</p>
+              <p>缺失平台：{summary.debug.runtimeInjectionDiagnostics?.missingPlatforms.join(', ') ?? '-'}</p>
+              <ul className="app-list">
+                {(summary.debug.runtimeInjectionDiagnostics?.platformDiagnostics ?? []).map((diagnostic) => (
+                  <li key={diagnostic.platform}>
+                    <strong>
+                      {diagnostic.platform} / {diagnostic.coverage}
+                    </strong>
+                    <span>
+                      {diagnostic.injectionStatus}
+                      {diagnostic.source ? ` / ${diagnostic.source}` : ''}
+                    </span>
+                    <span>
+                      stages: {diagnostic.stageCount}, wired: {diagnostic.wiredStageCount}, validated:{' '}
+                      {diagnostic.validatedStageCount}
+                    </span>
+                    <span>missing: {diagnostic.missingStages.join(', ') || '-'}</span>
                   </li>
                 ))}
               </ul>

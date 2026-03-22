@@ -139,6 +139,10 @@
     - 已按 `platform + accountId + conversationId` 统一分区
     - 已按 `messageId / clientMessageId / eventId` 统一去重
     - runtime summary 已显示 checkpoint 和 dedupe 状态
+  - debug-agent 注入诊断：
+    - 已输出 expected / covered / missing platforms
+    - 已输出每个平台的 coverage、stage 数和 missing stages
+    - 当前能直接识别 `LINE` 注入切片尚未代码化
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -175,8 +179,8 @@
 - 下一阶段待定义：
   - Telegram / WhatsApp 的 DOM/runtime 注入最小切片已冻结并代码化
   - LINE 的最小切片仍待落到代码
-  - debug-agent 的注入诊断仍待补齐
-  - 当前处于 `P7 Runtime injection discovery`
+  - P7 Runtime injection discovery 已完成
+  - 下一阶段待进入真实 runtime injection implementation
 
 ## 目录结构
 

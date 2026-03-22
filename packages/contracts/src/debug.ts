@@ -1,3 +1,5 @@
+import type { PlatformRuntimeInjectionSnapshotV1, RuntimeInjectionStageIdV1 } from './runtime-injection';
+
 export interface DebugSessionTargetV1 {
   deviceId: string;
   pluginId: string;
@@ -29,4 +31,24 @@ export interface DebugCommandResultV1 {
   accepted: boolean;
   sessionId?: string;
   message?: string;
+}
+
+export interface DebugRuntimeInjectionPlatformDiagnosticV1 {
+  platform: string;
+  expected: boolean;
+  available: boolean;
+  coverage: 'missing' | 'partial' | 'full';
+  injectionStatus: PlatformRuntimeInjectionSnapshotV1['status'] | 'missing';
+  source?: PlatformRuntimeInjectionSnapshotV1['source'];
+  stageCount: number;
+  wiredStageCount: number;
+  validatedStageCount: number;
+  missingStages: RuntimeInjectionStageIdV1[];
+}
+
+export interface DebugRuntimeInjectionDiagnosticsV1 {
+  expectedPlatforms: string[];
+  coveredPlatforms: string[];
+  missingPlatforms: string[];
+  platformDiagnostics: DebugRuntimeInjectionPlatformDiagnosticV1[];
 }
