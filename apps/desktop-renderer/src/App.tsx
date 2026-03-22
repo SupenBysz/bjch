@@ -30,6 +30,8 @@ export function App() {
   const bridgeVersion = bridge?.version ?? 'unavailable';
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const telegramPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'telegram');
+  const whatsappPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'whatsapp');
 
   useEffect(() => {
     let active = true;
@@ -62,10 +64,10 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram pilot host seam is attached</h1>
+        <h1>Telegram runtime loop is closed, WhatsApp host seam is attached</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经通过 Telegram 试点 contract 接上第一条宿主缝。
+          已经先通过 Telegram 跑通第一条闭环，并把 WhatsApp 试点接到同一条宿主缝上。
         </p>
         <dl className="app-grid">
           <div>
@@ -91,10 +93,11 @@ export function App() {
         {summary ? (
           <section className="app-panels">
             <article className="app-panel">
-              <h2>Telegram Pilot</h2>
-              <p>平台：{summary.plugins[0]?.platform ?? '-'}</p>
-              <p>目标视图：{summary.plugins[0]?.targetViewId ?? '-'}</p>
-              <p>生命周期：{summary.plugins[0]?.lifecycleStages.join(' -> ') ?? '-'}</p>
+              <h2>Pilot Plugins</h2>
+              <p>Telegram 视图：{telegramPlugin?.targetViewId ?? '-'}</p>
+              <p>Telegram 生命周期：{telegramPlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
+              <p>WhatsApp 视图：{whatsappPlugin?.targetViewId ?? '-'}</p>
+              <p>WhatsApp 生命周期：{whatsappPlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
               <p>事件数：{summary.conversationPipeline.eventCount}</p>
               <p>最近事件：{summary.conversationPipeline.lastEventType ?? '-'}</p>
               <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>

@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P5-02 WhatsApp plugin host integration`
+`P5-03 WhatsApp event pipeline + translation/private sync first closure`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -55,15 +55,16 @@
   - `whatsapp`
   - WhatsApp 试点 manifest 示例
   - WhatsApp 试点边界文档
+- WhatsApp 试点宿主接线：
+  - `desktop-main` 已装配 WhatsApp pilot plugin plan
+  - renderer 可读取 WhatsApp 试点 runtime 状态
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
-- 没有 WhatsApp 宿主接线
 - 没有 WhatsApp 事件流水线与 translation/private sync 第一条闭环
 
 ## 下一步
 
-1. 让 WhatsApp 试点接入 host runtime seam
-2. 让 WhatsApp 复用同一套 conversation pipeline / translation / private-service closure
-3. 再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片
+1. 让 WhatsApp 复用同一套 conversation pipeline / translation / private-service closure
+2. 再决定 WhatsApp DOM/runtime 注入的最小实现切片

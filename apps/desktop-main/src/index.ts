@@ -8,6 +8,7 @@ import type { ConversationEventV1, SendGateDecisionV1, TranslationRequestV1 } fr
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
+import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 
 const runtimeContext: HostRuntimeContext = {
   identity: {
@@ -222,6 +223,37 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         }
       },
       adapter: createTelegramPilotAdapter()
+    },
+    {
+      plugin: createWhatsAppPilotResolvedPlugin(),
+      targetViewId: 'whatsapp-pilot-view',
+      executionContext: {
+        pluginId: 'whatsapp',
+        platform: 'whatsapp',
+        runtimeMode: runtimeContext.options.runtimeMode,
+        deviceId: runtimeContext.identity.deviceId,
+        viewId: 'whatsapp-pilot-view',
+        sessionId: 'whatsapp-pilot-session'
+      },
+      hostApi: {
+        async emitLifecycle(event) {
+          console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
+        },
+        async emitConversationEvent(event) {
+          await processConversationEvent(event);
+          console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
+        },
+        async requestTranslation(request) {
+          return requestTranslationWithPipeline(request);
+        },
+        async requestSendGate(event): Promise<SendGateDecisionV1> {
+          return conversationPipeline.decideOutgoing(event);
+        },
+        async log(level, message, extra) {
+          console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
+        }
+      },
+      adapter: createWhatsAppPilotAdapter()
     }
   ],
   translation: {
