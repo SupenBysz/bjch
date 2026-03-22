@@ -1,5 +1,11 @@
 import type { SendGateDecisionV1 } from './send-gate';
 import type { TelegramAccountSnapshotV1, TelegramAuthStateV1, TelegramConversationSnapshotV1, TelegramMessageSnapshotV1 } from './telegram';
+import type {
+  WhatsAppAccountSnapshotV1,
+  WhatsAppAuthStateV1,
+  WhatsAppConversationSnapshotV1,
+  WhatsAppMessageSnapshotV1
+} from './whatsapp';
 
 export interface RuntimeBridgeTargetMetaV1 {
   platform: string;
@@ -57,6 +63,59 @@ export type RuntimeInjectionSignalV1 =
     }
   | {
       platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'checkpoint';
+      payload: {
+        conversationId: string;
+        messageId?: string;
+        clientMessageId?: string;
+        seq: number;
+      };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'auth_state';
+      payload: {
+        authState: WhatsAppAuthStateV1;
+        account?: WhatsAppAccountSnapshotV1;
+      };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'session_snapshot';
+      payload: WhatsAppConversationSnapshotV1;
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'input_ready';
+      payload: {
+        selector: string;
+        inputKind: 'contenteditable' | 'textarea' | 'plaintext';
+      };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'message_observed';
+      payload: WhatsAppMessageSnapshotV1 & {
+        conversationTitle?: string;
+      };
+    }
+  | {
+      platform: 'whatsapp';
       viewId: string;
       accountId: string;
       occurredAt: string;

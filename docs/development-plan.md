@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P8 Telegram actual runtime injection landed`
+`P8 Telegram / WhatsApp actual runtime injection landed`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -138,17 +138,23 @@
     - `requestSendGate`
   - runtime summary / debug-agent 现在消费的是动态注入快照
   - 这一步不迁移旧 `TelegramKT-Alpha` 脚本，只使用新注入框架和 fixture 页面验证宿主 seam
+- `P8-03` WhatsApp actual runtime injection：
+  - WhatsApp 已复用同一套 `runtime-bridge` 协议
+  - `desktop-main` 已装配 WhatsApp hidden fixture runtime window
+  - `auth_state / session_snapshot / input_ready / message_observed / checkpoint / requestSendGate`
+    已全部接入
+  - runtime bridge 路由不再只支持 Telegram，而是 Telegram / WhatsApp 共用
+  - 这一步不迁移旧 `WhatsAppKT-Alpha` 脚本，只使用新注入框架和 fixture 页面验证宿主 seam
 
 ## 当前缺口
 
 - 还没有 Telegram 真实平台页面接入
-- 没有 WhatsApp runtime 注入与消息采集实现
+- 还没有 WhatsApp 真实平台页面接入
 - 没有 LINE runtime 注入与消息采集实现
 
 ## 下一步
 
-1. `P8-03` 落 WhatsApp 真实 runtime injection
-2. `P8-04` 根据 Telegram / WhatsApp 实现结果决定 LINE 是否立即进入真实注入
+1. `P8-04` 根据 Telegram / WhatsApp 实现结果决定 LINE 是否立即进入真实注入
 
 参考：
 - [runtime-injection-min-slice.md](runtime-injection-min-slice.md)

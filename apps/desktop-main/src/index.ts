@@ -22,7 +22,7 @@ import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pi
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
-import { createWhatsAppRuntimeInjectionSnapshot } from './whatsapp-runtime-injection';
+import { createWhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
@@ -255,6 +255,7 @@ let privateSyncSnapshot: {
 };
 let lastPrivateServiceContextSyncAt = 0;
 let telegramRuntimeWindow: BrowserWindow | null = null;
+let whatsappRuntimeWindow: BrowserWindow | null = null;
 
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
@@ -377,8 +378,16 @@ const telegramRuntimeInjection = createTelegramRuntimeInjectionController({
   hostApi: telegramHostApi
 });
 
+const whatsappRuntimeInjection = createWhatsAppRuntimeInjectionController({
+  accountId: whatsappBinding.accountId,
+  viewId: 'whatsapp-runtime-view',
+  hostApi: whatsappHostApi
+});
+
+const runtimeInjectionControllers = [telegramRuntimeInjection, whatsappRuntimeInjection];
+
 function getRuntimeInjections() {
-  return [telegramRuntimeInjection.snapshot(), createWhatsAppRuntimeInjectionSnapshot()];
+  return runtimeInjectionControllers.map((controller) => controller.snapshot());
 }
 
 const debugAgent = createDebugAgentSkeleton({
@@ -523,6 +532,44 @@ async function createTelegramRuntimeWindow(): Promise<BrowserWindow> {
   return runtimeWindow;
 }
 
+async function createWhatsAppRuntimeWindow(): Promise<BrowserWindow> {
+  if (whatsappRuntimeWindow && !whatsappRuntimeWindow.isDestroyed()) {
+    return whatsappRuntimeWindow;
+  }
+
+  const runtimeWindow = new BrowserWindow({
+    show: false,
+    width: 480,
+    height: 720,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+      additionalArguments: whatsappRuntimeInjection.additionalArguments
+    }
+  });
+
+  runtimeWindow.on('closed', () => {
+    whatsappRuntimeWindow = null;
+  });
+
+  await runtimeWindow.loadURL(createFixtureUrl(whatsappRuntimeInjection.fixtureHtml));
+  await runtimeWindow.webContents.executeJavaScript(whatsappRuntimeInjection.buildInjectionScript(), true);
+  whatsappRuntimeWindow = runtimeWindow;
+  return runtimeWindow;
+}
+
+function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
+  return runtimeInjectionControllers.find(
+    (controller) =>
+      controller.platform === target.platform &&
+      controller.additionalArguments.includes(`--kt3-runtime-view=${target.viewId}`) &&
+      controller.additionalArguments.includes(`--kt3-runtime-account=${target.accountId}`)
+  );
+}
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const mainWindow = new BrowserWindow({
     width: 1360,
@@ -548,15 +595,30 @@ async function createMainWindow(): Promise<BrowserWindow> {
 }
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
-  await telegramRuntimeInjection.handleSignal(signal);
+  const controller = findRuntimeInjectionController(signal);
+  if (!controller) {
+    throw new Error(`runtime injection controller not found: ${signal.platform}:${signal.viewId}:${signal.accountId}`);
+  }
+
+  await controller.handleSignal(signal);
 });
 
 ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
-  return telegramRuntimeInjection.handleSendGateRequest(request);
+  const controller = findRuntimeInjectionController(request);
+  if (!controller) {
+    throw new Error(`runtime injection controller not found: ${request.platform}:${request.viewId}:${request.accountId}`);
+  }
+
+  return controller.handleSendGateRequest(request);
 });
 
 ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
-  await telegramRuntimeInjection.handleLog(signal);
+  const controller = findRuntimeInjectionController(signal);
+  if (!controller) {
+    throw new Error(`runtime injection controller not found: ${signal.platform}:${signal.viewId}:${signal.accountId}`);
+  }
+
+  await controller.handleLog(signal);
 });
 
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
@@ -585,6 +647,7 @@ app.whenReady().then(async () => {
   await syncPrivateServiceContext(true);
   await runtime.start();
   await createTelegramRuntimeWindow();
+  await createWhatsAppRuntimeWindow();
   await createMainWindow();
 
   app.on('activate', async () => {

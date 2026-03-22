@@ -15,11 +15,16 @@
   - hidden runtime window
   - runtime bridge preload
   - signal / send gate / log IPC seam
+- WhatsApp 的实际 runtime injection fixture：
+  - hidden runtime window
+  - runtime bridge preload
+  - signal / send gate / log IPC seam
 
 当前还没有：
 - 一条命令启动完整 Electron + React 集成桌面端
 - Telegram 真实平台页面接入
-- WhatsApp / LINE 真实 DOM/runtime 注入实现
+- WhatsApp 真实平台页面接入
+- LINE 真实 DOM/runtime 注入实现
 - 可直接拿来做业务操作的桌面可执行预览
 
 ## 当前可运行方式
@@ -52,14 +57,13 @@ npm run dev -w @kt3/desktop-renderer
 
 说明：
 - 这个命令当前只能体验新壳和 runtime summary。
-- Telegram 已接入隐藏 fixture runtime，可验证新的注入桥与宿主 seam。
+- Telegram / WhatsApp 已接入隐藏 fixture runtime，可验证新的注入桥与宿主 seam。
 - 还不能真实接入 Telegram / WhatsApp / LINE 的正式平台页面。
-- 当前真实平台页面接入只推进到 `P8-02 Telegram actual runtime injection fixture`。
+- 当前真实平台页面接入已推进到 `P8-03 WhatsApp actual runtime injection fixture`。
 
 ## 下一阶段开发重点
 
-1. `P8-03` WhatsApp actual runtime injection
-2. `P8-04` LINE 实现顺序决策
+1. `P8-04` LINE 实现顺序决策
 
 ## 约束
 

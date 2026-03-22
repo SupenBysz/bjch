@@ -79,7 +79,7 @@
 
 - 阶段范围：`P0-P8（共 9 段，含 P0 基础冻结阶段）`
 - 当前业务阶段：`P8/8`
-- 当前任务：`P8-03 WhatsApp actual runtime injection`
+- 当前任务：`P8-04 LINE descriptor vs implementation decision`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -156,6 +156,12 @@
     - `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片已进入真实运行链
     - runtime summary / debug-agent 现在读的是动态注入快照，不再是静态 descriptor
     - 这条实现明确不迁移旧 `TelegramKT-Alpha` 脚本，只保留行为锚点作参考
+  - `P8-03` 已完成：
+    - WhatsApp 已落地 `native-design` runtime injection controller
+    - `desktop-main` 已装配第二个 hidden fixture runtime window
+    - WhatsApp 也已接通 `auth/session/input/send_gate/message_observer/checkpoint`
+    - runtime bridge 路由现在支持 Telegram / WhatsApp 两个平台
+    - 这条实现同样不迁移旧 `WhatsAppKT-Alpha` 脚本，只保留行为锚点作参考
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -190,7 +196,6 @@
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
 - 下一阶段已冻结：
-  - `P8-03` WhatsApp actual runtime injection
   - `P8-04` 根据 Telegram / WhatsApp 落地情况决定 LINE descriptor 是否进入实现
 
 ## 目录结构

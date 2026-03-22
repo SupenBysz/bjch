@@ -89,6 +89,13 @@ WhatsApp 第一条真实实现仍然只做 5 个切片：
 - 不抢先做 moduleRaid/WWebJS 高级能力
 - 同样不迁移旧平台大脚本，只实现新的 runtime bridge/injection framework
 
+当前已落地：
+- `native-design` runtime injection controller
+- hidden WhatsApp fixture runtime window
+- `contenteditable` 输入 seam
+- signal / send gate / log IPC
+- 动态 runtime summary 和 debug-agent 注入状态
+
 ## P8-04：LINE 决策点
 
 LINE 当前保留：

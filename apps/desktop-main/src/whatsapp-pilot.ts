@@ -1,9 +1,7 @@
 import type {
-  ConversationEventV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
-  TranslationRequestV1,
   WhatsAppPluginContractV1
 } from '@kt3/contracts';
 
@@ -79,39 +77,6 @@ export function createWhatsAppPilotAdapter() {
         plugin: 'whatsapp',
         contract: whatsappPilotContract
       });
-
-      await args.hostApi.emitConversationEvent(createPilotIncomingEvent());
-      await args.hostApi.requestTranslation(createPilotTranslationRequest());
-    }
-  };
-}
-
-function createPilotTranslationRequest(): TranslationRequestV1 {
-  return {
-    requestId: 'whatsapp-pilot-bootstrap-translation',
-    conversationId: 'whatsapp-pilot-conversation',
-    mode: 'translate_with_context',
-    targetLang: 'zh-CN',
-    text: 'WhatsApp pilot bootstrap handshake',
-    contextMessages: ['对方：请问今天可以发货吗？', '我方：可以，我先确认库存。']
-  };
-}
-
-function createPilotIncomingEvent(): ConversationEventV1 {
-  return {
-    eventId: 'whatsapp-pilot-message-incoming',
-    conversationId: 'whatsapp-pilot-conversation',
-    platform: 'whatsapp',
-    accountId: 'whatsapp-pilot-account',
-    eventType: 'message.incoming',
-    direction: 'incoming',
-    messageId: 'whatsapp-pilot-message-1',
-    seq: 1,
-    occurredAt: new Date().toISOString(),
-    payload: {
-      text: 'WhatsApp pilot bootstrap handshake',
-      senderId: 'whatsapp-pilot-user',
-      conversationTitle: 'WhatsApp Pilot'
     }
   };
 }

@@ -181,10 +181,10 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram runtime injection is now running on the new bridge</h1>
+        <h1>Telegram and WhatsApp runtime injection are now running on the new bridge</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经把 Telegram 推进到真实 runtime bridge + hidden fixture 注入；WhatsApp 和 LINE 仍保持 pilot seam / descriptor 基线，
+          已经把 Telegram 和 WhatsApp 都推进到真实 runtime bridge + hidden fixture 注入；LINE 仍保持 pilot seam / descriptor 基线，
           后续继续按 Telegram {'->'} WhatsApp {'->'} LINE 的顺序推进真实页面运行时接入。
         </p>
         <dl className="app-grid">
