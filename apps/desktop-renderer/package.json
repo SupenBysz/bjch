@@ -1,0 +1,11 @@
+{
+  "name": "@kt3/desktop-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "React renderer scaffold for kt3-desktop",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  }
+}

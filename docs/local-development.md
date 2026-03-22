@@ -5,9 +5,9 @@
 `kt3-desktop` 目前仍处于仓库初始化阶段。
 
 当前还没有：
-- Electron main 入口
-- React renderer 入口
 - 本地启动脚本
+- registry / plugin-control / private-service client gateways
+- 真正的 host/plugin/module 装配
 
 ## 后续本地开发目标
 
@@ -19,6 +19,7 @@
 4. Electron 主进程入口
 5. React renderer 入口
 6. module/plugin skeleton
+7. gateways 与试点插件
 
 ## 约束
 

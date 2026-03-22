@@ -86,13 +86,17 @@
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包
   - `module-host / translation / proxy` skeleton 包
+  - `desktop-main / desktop-preload / desktop-renderer` 最小运行脚手架
 - 未落地：
-  - Electron + React 最小运行脚手架
+  - registry / plugin-control / private-service client gateways
   - Telegram 试点插件
 
 ## 目录结构
 
 ```text
+apps/desktop-main/               Electron 主进程脚手架
+apps/desktop-preload/            preload 脚手架
+apps/desktop-renderer/           React renderer 脚手架
 docs/                            阶段计划与本地开发文档
 packages/contracts/              共享协议类型包
 packages/host-core/              宿主内核骨架

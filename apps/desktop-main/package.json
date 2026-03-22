@@ -1,0 +1,14 @@
+{
+  "name": "@kt3/desktop-main",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron main process scaffold for kt3-desktop",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@kt3/host-core": "0.1.0"
+  }
+}

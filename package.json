@@ -12,9 +12,19 @@
     "build:contracts": "npm run build -w @kt3/contracts",
     "type-check:contracts": "npm run type-check -w @kt3/contracts",
     "build:packages": "npm run build --workspaces --if-present",
-    "type-check:packages": "npm run type-check --workspaces --if-present"
+    "type-check:packages": "npm run type-check --workspaces --if-present",
+    "build:apps": "npm run build -w @kt3/desktop-main && npm run build -w @kt3/desktop-preload && npm run build -w @kt3/desktop-renderer",
+    "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer"
   },
   "devDependencies": {
-    "typescript": "^5.9.2"
+    "@types/node": "^24.5.2",
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9",
+    "@vitejs/plugin-react": "^5.0.2",
+    "electron": "^38.1.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.5"
   }
 }

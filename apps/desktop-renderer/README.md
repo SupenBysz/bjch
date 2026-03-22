@@ -1,0 +1,15 @@
+# @kt3/desktop-renderer
+
+## 项目概述
+
+`@kt3/desktop-renderer` 是 `kt3-desktop` 的 React 壳最小脚手架，用于承接新的 renderer shell，而不是从旧 Vue 页面直接迁移。
+
+## 当前状态
+
+- 当前阶段：`P3-02 scaffold`
+- 已落地：
+  - Vite + React 入口
+  - 基础运行状态展示页
+- 未落地：
+  - layout / routing / workspace shell
+  - session / plugin / module UI

@@ -1,0 +1,11 @@
+{
+  "name": "@kt3/desktop-preload",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron preload scaffold for kt3-desktop",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  }
+}

@@ -30,14 +30,18 @@
 - 基础模块 skeleton 包：
   - `@kt3/translation`
   - `@kt3/proxy`
+- 最小运行脚手架：
+  - `@kt3/desktop-main`
+  - `@kt3/desktop-preload`
+  - `@kt3/desktop-renderer`
 
 ## 当前缺口
 
-- 没有 Electron + React 的最小运行脚手架
+- 没有 registry / plugin-control / private-service client gateways
 - 没有 Telegram 试点插件
 
 ## 下一步
 
-1. 建 Electron + React 最小运行脚手架
-2. 建第一批 client gateways
+1. 建第一批 client gateways
+2. 让运行脚手架接上 host/plugin/module 基础装配
 3. 再开始 Telegram 试点宿主落地
