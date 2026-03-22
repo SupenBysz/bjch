@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P3-03 client gateways`
+- 当前阶段：`P4-01 Telegram pilot contract landing`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -87,9 +87,9 @@
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包
   - `module-host / translation / proxy` skeleton 包
   - `desktop-main / desktop-preload / desktop-renderer` 最小运行脚手架
+  - `registry / plugin-control / private-service` client gateway skeleton
 - 未落地：
-  - registry / plugin-control / private-service client gateways
-  - Telegram 试点插件
+  - Telegram 试点插件与宿主接线
 
 ## 目录结构
 

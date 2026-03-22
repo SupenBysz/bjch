@@ -10,6 +10,7 @@
 - 已落地：
   - 通讯请求基础类型
   - 客户端 gateway 边界
+  - `registry / plugin-control / private-service` typed client skeleton
 - 未落地：
   - 真实 HTTP/WS 实现
   - 重试、鉴权、代理路由

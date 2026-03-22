@@ -11,8 +11,8 @@
   "scripts": {
     "build:contracts": "npm run build -w @kt3/contracts",
     "type-check:contracts": "npm run type-check -w @kt3/contracts",
-    "build:packages": "npm run build --workspaces --if-present",
-    "type-check:packages": "npm run type-check --workspaces --if-present",
+    "build:packages": "npm run build -w @kt3/contracts && npm run build -w @kt3/host-core && npm run build -w @kt3/communication && npm run build -w @kt3/plugin-host && npm run build -w @kt3/module-host && npm run build -w @kt3/debug-agent && npm run build -w @kt3/conversation-pipeline && npm run build -w @kt3/translation && npm run build -w @kt3/proxy",
+    "type-check:packages": "npm run build -w @kt3/contracts && npm run type-check -w @kt3/host-core && npm run type-check -w @kt3/communication && npm run type-check -w @kt3/plugin-host && npm run type-check -w @kt3/module-host && npm run type-check -w @kt3/debug-agent && npm run type-check -w @kt3/conversation-pipeline && npm run type-check -w @kt3/translation && npm run type-check -w @kt3/proxy",
     "build:apps": "npm run build -w @kt3/desktop-main && npm run build -w @kt3/desktop-preload && npm run build -w @kt3/desktop-renderer",
     "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer"
   },

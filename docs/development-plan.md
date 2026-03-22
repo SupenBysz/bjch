@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P3-03 client gateways`
+`P4-01 Telegram pilot contract landing`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -34,14 +34,17 @@
   - `@kt3/desktop-main`
   - `@kt3/desktop-preload`
   - `@kt3/desktop-renderer`
+- 第一批 client gateways：
+  - `registry client`
+  - `plugin-control client`
+  - `private-service client`
 
 ## 当前缺口
 
-- 没有 registry / plugin-control / private-service client gateways
-- 没有 Telegram 试点插件
+- 没有 Telegram 试点插件与宿主接线
 
 ## 下一步
 
-1. 建 registry / plugin-control / private-service client gateways
+1. 定 Telegram 试点 plugin contract 落点
 2. 让运行脚手架接上 host/plugin/module 基础装配
-3. 再开始 Telegram 试点宿主落地
+3. 再补更细的 gateway 鉴权/重试/代理策略
