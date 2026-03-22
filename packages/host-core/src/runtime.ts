@@ -8,7 +8,7 @@ import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/co
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { PrivateModeSnapshot } from '@kt3/private-mode';
 import type { ProxyAssignmentMode } from '@kt3/proxy';
-import type { TranslationModeV1 } from '@kt3/contracts';
+import type { PlatformRuntimeInjectionSnapshotV1, TranslationModeV1 } from '@kt3/contracts';
 import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
 
 export interface HostIdentity {
@@ -66,6 +66,7 @@ export interface HostRuntimeBootstrap {
   translation?: HostTranslationSnapshot;
   getTranslationSnapshot?: () => HostTranslationSnapshot | undefined;
   proxy?: HostProxySnapshot;
+  runtimeInjections?: PlatformRuntimeInjectionSnapshotV1[];
   services?: HostServiceEndpoint[];
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
@@ -90,6 +91,7 @@ export interface HostRuntimeSnapshot {
   debug: RuntimeSnapshot;
   translation?: HostTranslationSnapshot;
   proxy?: HostProxySnapshot;
+  runtimeInjections?: PlatformRuntimeInjectionSnapshotV1[];
   privateSync?: HostPrivateSyncSnapshot;
   privateMode?: HostPrivateModeSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
@@ -174,6 +176,7 @@ export function createHostRuntimeSkeleton(
         debug,
         translation: bootstrap.getTranslationSnapshot?.() ?? bootstrap.translation,
         proxy: bootstrap.proxy,
+        runtimeInjections: bootstrap.runtimeInjections,
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         privateMode: await bootstrap.getPrivateModeSnapshot?.(),
         conversationPipeline: {

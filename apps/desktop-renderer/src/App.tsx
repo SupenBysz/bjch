@@ -29,6 +29,19 @@ type DesktopBridgeApi = {
       };
     };
     proxy?: { mode: string; selectedNodeId?: string | null; candidateNodeIds: string[] };
+    runtimeInjections?: Array<{
+      platform: string;
+      status: 'planned' | 'wired' | 'validated';
+      source: 'legacy-extraction' | 'native-design';
+      stages: Array<{
+        stageId: string;
+        status: 'planned' | 'wired' | 'validated';
+        selectorHints?: string[];
+        hostSeams?: string[];
+        legacyAnchors?: string[];
+        notes?: string[];
+      }>;
+    }>;
     privateSync?: { status: 'idle' | 'success' | 'failed'; lastBatchSize: number; acceptedCount?: number; rejectedCount?: number; lastError?: string };
     privateMode?: {
       runtimeMode: 'official' | 'private';
@@ -80,6 +93,7 @@ export function App() {
   const telegramPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'telegram');
   const whatsappPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'whatsapp');
   const linePlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'line');
+  const telegramInjection = summary?.runtimeInjections?.find((item) => item.platform === 'telegram');
 
   useEffect(() => {
     let active = true;
@@ -152,6 +166,24 @@ export function App() {
               <p>事件数：{summary.conversationPipeline.eventCount}</p>
               <p>最近事件：{summary.conversationPipeline.lastEventType ?? '-'}</p>
               <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>
+            </article>
+
+            <article className="app-panel">
+              <h2>Telegram Runtime Injection</h2>
+              <p>状态：{telegramInjection?.status ?? '-'}</p>
+              <p>来源：{telegramInjection?.source ?? '-'}</p>
+              <p>阶段数：{telegramInjection?.stages.length ?? 0}</p>
+              <ul className="app-list">
+                {(telegramInjection?.stages ?? []).map((stage) => (
+                  <li key={stage.stageId}>
+                    <strong>{stage.stageId}</strong>
+                    <span>
+                      {stage.status}
+                      {stage.selectorHints?.length ? ` / ${stage.selectorHints.join(', ')}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </article>
 
             <article className="app-panel">

@@ -101,6 +101,10 @@
     - conversation pipeline 已接收标准事件
     - translation request/completed 已进入统一流水线
     - private-service mirror 已通过统一 seam best-effort 发起
+  - Telegram minimal runtime injection：
+    - runtime injection descriptor 已进入宿主 runtime summary
+    - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
+    - 后续 DOM/runtime 注入按该切片逐段落地
   - WhatsApp 试点 contract：
     - WhatsApp platform contract
     - WhatsApp 试点 manifest 示例

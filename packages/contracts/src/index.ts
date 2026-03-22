@@ -9,3 +9,4 @@ export * from './private-service';
 export * from './telegram';
 export * from './whatsapp';
 export * from './line';
+export * from './runtime-injection';

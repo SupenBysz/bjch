@@ -6,11 +6,12 @@
 
 ## 当前阶段
 
-- 当前阶段：`P4-01 contract landing`
+- 当前阶段：`P7-02 minimal runtime injection`
 - 已落地：
   - Telegram 试点 contract 文档
   - manifest 示例
   - 宿主/插件接缝说明
+  - Telegram minimal runtime injection descriptor
 - 未落地：
   - runtime 注入实现
   - DOM 适配逻辑
@@ -33,3 +34,4 @@ Telegram 一期只验证这些边界：
 参考：
 - [contract.md](contract.md)
 - [manifest.example.json](manifest.example.json)
+- [runtime-injection.md](runtime-injection.md)

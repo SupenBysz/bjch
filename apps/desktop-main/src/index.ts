@@ -11,6 +11,7 @@ import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/pr
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
+import { createTelegramRuntimeInjectionSnapshot } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 
 interface PilotHostBinding {
@@ -431,6 +432,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     selectedNodeId: proxyPolicy.nodes[0]?.id ?? null,
     candidateNodeIds: proxyPolicy.nodes.map((node) => node.id)
   },
+  runtimeInjections: [createTelegramRuntimeInjectionSnapshot()],
   services: [
     registryClient.info(),
     pluginControlClient.info(),
