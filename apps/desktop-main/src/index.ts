@@ -218,6 +218,12 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
       capabilities: ['lead.capture', 'lead.qualify', 'lead.route']
     },
     {
+      moduleId: 'automation',
+      displayName: 'Automation Module',
+      version: '0.1.0',
+      capabilities: ['automation.intent', 'automation.queue', 'automation.approval']
+    },
+    {
       moduleId: 'proxy',
       displayName: 'Proxy Module',
       version: '0.1.0',

@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P6-02 Automation module foundation`
+- 当前阶段：`P6-03 AI/context translation expansion`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -118,13 +118,19 @@
     - 接粉模式模型
     - module skeleton
     - 已在 `desktop-main` 注册为业务模块
+  - `automation` 模块骨架：
+    - 自动化执行模式模型
+    - 自动化意图模型
+    - 自动化任务模型
+    - module skeleton
+    - 已在 `desktop-main` 注册为业务模块
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - automation
     - AI/context translation
     - private mode 完整链路
+    - remaining platforms
 
 ## 目录结构
 
@@ -143,6 +149,7 @@ packages/conversation-pipeline/  会话事件流水线骨架
 packages/translation/            翻译模块骨架
 packages/proxy/                  代理模块骨架
 packages/lead-gen/               接粉/获客模块骨架
+packages/automation/             自动化模块骨架
 plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例
 plugins/whatsapp/                WhatsApp 试点插件 contract 与 manifest 示例
 ```

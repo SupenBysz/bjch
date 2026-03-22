@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P6-02 Automation module foundation`
+`P6-03 AI/context translation expansion`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -68,19 +68,24 @@
   - 接粉模式模型
   - module skeleton
   - 已在 `desktop-main` 注册
+- `automation` 模块骨架：
+  - 自动化执行模式模型
+  - 自动化意图模型
+  - 自动化任务模型
+  - module skeleton
+  - 已在 `desktop-main` 注册
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
 - P6 能力扩展尚未开始：
-  - automation
   - AI/context translation
   - private mode complete chain
   - remaining platforms
 
 ## 下一步
 
-1. 补 `automation` 模块骨架和运行时边界
-2. 再推进 `AI/context translation` 扩展
+1. 推进 `AI/context translation` 扩展
+2. 再推进 `private mode complete chain`
 3. 之后再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片
