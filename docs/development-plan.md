@@ -66,6 +66,10 @@
   - WhatsApp pilot 向 conversation pipeline 发第一条标准事件
   - translation.requested / translation.completed 通过统一 seam 流转
   - private-service mirror 通过统一 gateway best-effort 发起
+- WhatsApp minimal runtime injection：
+  - runtime injection descriptor 已进入宿主 runtime summary
+  - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
+  - 后续 DOM/runtime 注入按该切片逐段落地
 - LINE 第三平台试点 contract：
   - `line`
   - LINE 试点 manifest 示例
@@ -115,5 +119,5 @@
 
 ## 下一步
 
-1. 按同一切片推进 WhatsApp minimal runtime injection
-2. 再推进 LINE minimal runtime injection
+1. 按同一切片推进 LINE minimal runtime injection
+2. 再把三平台的 checkpoint / dedupe 收成同一套模型

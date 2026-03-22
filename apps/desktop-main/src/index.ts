@@ -13,6 +13,7 @@ import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pi
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionSnapshot } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
+import { createWhatsAppRuntimeInjectionSnapshot } from './whatsapp-runtime-injection';
 
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
@@ -432,7 +433,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     selectedNodeId: proxyPolicy.nodes[0]?.id ?? null,
     candidateNodeIds: proxyPolicy.nodes.map((node) => node.id)
   },
-  runtimeInjections: [createTelegramRuntimeInjectionSnapshot()],
+  runtimeInjections: [createTelegramRuntimeInjectionSnapshot(), createWhatsAppRuntimeInjectionSnapshot()],
   services: [
     registryClient.info(),
     pluginControlClient.info(),

@@ -93,7 +93,7 @@ export function App() {
   const telegramPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'telegram');
   const whatsappPlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'whatsapp');
   const linePlugin = summary?.plugins.find((plugin) => plugin.pluginId === 'line');
-  const telegramInjection = summary?.runtimeInjections?.find((item) => item.platform === 'telegram');
+  const runtimeInjections = summary?.runtimeInjections ?? [];
 
   useEffect(() => {
     let active = true;
@@ -169,18 +169,26 @@ export function App() {
             </article>
 
             <article className="app-panel">
-              <h2>Telegram Runtime Injection</h2>
-              <p>状态：{telegramInjection?.status ?? '-'}</p>
-              <p>来源：{telegramInjection?.source ?? '-'}</p>
-              <p>阶段数：{telegramInjection?.stages.length ?? 0}</p>
+              <h2>Runtime Injections</h2>
+              <p>已接平台：{runtimeInjections.map((item) => item.platform).join(', ') || '-'}</p>
               <ul className="app-list">
-                {(telegramInjection?.stages ?? []).map((stage) => (
-                  <li key={stage.stageId}>
-                    <strong>{stage.stageId}</strong>
-                    <span>
-                      {stage.status}
-                      {stage.selectorHints?.length ? ` / ${stage.selectorHints.join(', ')}` : ''}
-                    </span>
+                {runtimeInjections.map((injection) => (
+                  <li key={injection.platform}>
+                    <strong>
+                      {injection.platform} / {injection.status}
+                    </strong>
+                    <span>{injection.source}</span>
+                    <ul className="app-list">
+                      {injection.stages.map((stage) => (
+                        <li key={`${injection.platform}-${stage.stageId}`}>
+                          <strong>{stage.stageId}</strong>
+                          <span>
+                            {stage.status}
+                            {stage.selectorHints?.length ? ` / ${stage.selectorHints.join(', ')}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </li>
                 ))}
               </ul>

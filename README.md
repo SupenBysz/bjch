@@ -116,6 +116,10 @@
     - conversation pipeline 已接收标准事件
     - translation request/completed 已进入统一流水线
     - private-service mirror 已通过统一 seam best-effort 发起
+  - WhatsApp minimal runtime injection：
+    - runtime injection descriptor 已进入宿主 runtime summary
+    - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
+    - 后续 DOM/runtime 注入按该切片逐段落地
   - LINE 第三平台试点 contract：
     - LINE platform contract
     - LINE 试点 manifest 示例
@@ -162,8 +166,9 @@
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
 - 下一阶段待定义：
-  - Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小切片已冻结
-  - 正在进入 `P7 Runtime injection discovery`
+  - Telegram / WhatsApp 的 DOM/runtime 注入最小切片已冻结并代码化
+  - LINE 的最小切片仍待落到代码
+  - 当前处于 `P7 Runtime injection discovery`
 
 ## 目录结构
 

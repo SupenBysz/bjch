@@ -9,6 +9,11 @@
 - 哪些旧逻辑允许提取
 - 哪些旧逻辑禁止直接搬运
 
+当前进度：
+- Telegram minimal runtime injection descriptor 已落到代码。
+- WhatsApp minimal runtime injection descriptor 已落到代码。
+- LINE 仍停留在文档切片冻结，尚未代码化。
+
 这份文档不定义：
 - 全量平台功能迁移
 - 大而全的旧插件脚本兼容层

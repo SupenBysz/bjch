@@ -2,17 +2,17 @@
 
 ## 项目概述
 
-这是 `kt3-desktop` 的 WhatsApp 试点插件占位目录，用来冻结 WhatsApp 在新插件体系里的最小 contract、manifest 结构和宿主接缝。
+这是 `kt3-desktop` 的 WhatsApp 试点插件占位目录，用来冻结 WhatsApp 在新插件体系里的最小 contract、manifest 结构、宿主接缝和 runtime injection 最小切片。
 
 ## 当前阶段
 
-- 当前阶段：`P5-01 contract landing`
+- 当前阶段：`P7-03 minimal runtime injection`
 - 已落地：
   - WhatsApp 试点 contract 文档
   - manifest 示例
   - 宿主/插件接缝说明
+  - WhatsApp minimal runtime injection descriptor
 - 未落地：
-  - host integration
   - runtime 注入实现
   - DOM 适配逻辑
   - 真正的消息采集与发送
@@ -34,3 +34,4 @@ WhatsApp 一期只验证这些边界：
 参考：
 - [contract.md](contract.md)
 - [manifest.example.json](manifest.example.json)
+- [runtime-injection.md](runtime-injection.md)
