@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P5-03 WhatsApp event pipeline + translation/private sync first closure`
+- 当前阶段：`P6-01 Capability expansion planning`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -108,9 +108,18 @@
   - WhatsApp 试点宿主接线：
     - `desktop-main` 已装配 WhatsApp pilot plugin plan
     - React shell 可读取 WhatsApp 试点 runtime 状态
+  - WhatsApp 第一条闭环：
+    - conversation pipeline 已接收标准事件
+    - translation request/completed 已进入统一流水线
+    - private-service mirror 已通过统一 seam best-effort 发起
 - 未落地：
   - Telegram runtime 注入与消息采集实现
-  - WhatsApp 事件流水线与 translation/private sync 第一条闭环
+  - WhatsApp runtime 注入与消息采集实现
+  - P6 能力扩展模块尚未落地：
+    - lead-gen
+    - automation
+    - AI/context translation
+    - private mode 完整链路
 
 ## 目录结构
 

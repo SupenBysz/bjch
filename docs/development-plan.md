@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P5-03 WhatsApp event pipeline + translation/private sync first closure`
+`P6-01 Capability expansion planning`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -58,13 +58,24 @@
 - WhatsApp 试点宿主接线：
   - `desktop-main` 已装配 WhatsApp pilot plugin plan
   - renderer 可读取 WhatsApp 试点 runtime 状态
+- WhatsApp 第一条运行时闭环：
+  - WhatsApp pilot 向 conversation pipeline 发第一条标准事件
+  - translation.requested / translation.completed 通过统一 seam 流转
+  - private-service mirror 通过统一 gateway best-effort 发起
 
 ## 当前缺口
 
 - 没有 Telegram runtime 注入与消息采集实现
-- 没有 WhatsApp 事件流水线与 translation/private sync 第一条闭环
+- 没有 WhatsApp runtime 注入与消息采集实现
+- P6 能力扩展尚未开始：
+  - lead-gen
+  - automation
+  - AI/context translation
+  - private mode complete chain
+  - remaining platforms
 
 ## 下一步
 
-1. 让 WhatsApp 复用同一套 conversation pipeline / translation / private-service closure
-2. 再决定 WhatsApp DOM/runtime 注入的最小实现切片
+1. 冻结 P6 capability expansion 顺序和最小切片
+2. 先确定 lead-gen / automation / AI-context translation / private mode 的先后顺序与切片边界
+3. 再决定 Telegram / WhatsApp DOM/runtime 注入的最小实现切片

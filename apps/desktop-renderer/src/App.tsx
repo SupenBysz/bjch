@@ -64,10 +64,10 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram runtime loop is closed, WhatsApp host seam is attached</h1>
+        <h1>Telegram and WhatsApp runtime loops are closed</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经先通过 Telegram 跑通第一条闭环，并把 WhatsApp 试点接到同一条宿主缝上。
+          已经先通过 Telegram 跑通第一条闭环，并让 WhatsApp 复用同一套 conversation pipeline / translation / private-service mirror seam。
         </p>
         <dl className="app-grid">
           <div>

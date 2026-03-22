@@ -4,11 +4,16 @@ import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
 import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
-import type { ConversationEventV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
+import type { ConversationEventV1, PluginHostApiV1, SendGateDecisionV1, TranslationRequestV1 } from '@kt3/contracts';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
+
+interface PilotHostBinding {
+  platform: 'telegram' | 'whatsapp';
+  accountId: string;
+}
 
 const runtimeContext: HostRuntimeContext = {
   identity: {
@@ -133,12 +138,12 @@ async function processConversationEvent(event: ConversationEventV1) {
   await mirrorConversationEvent(event);
 }
 
-async function requestTranslationWithPipeline(request: TranslationRequestV1) {
+async function requestTranslationWithPipeline(request: TranslationRequestV1, binding: PilotHostBinding) {
   await processConversationEvent({
     eventId: `${request.requestId}:requested`,
     conversationId: request.conversationId,
-    platform: 'telegram',
-    accountId: 'telegram-pilot-account',
+    platform: binding.platform,
+    accountId: binding.accountId,
     eventType: 'translation.requested',
     seq: Date.now(),
     occurredAt: new Date().toISOString(),
@@ -161,8 +166,8 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1) {
   await processConversationEvent({
     eventId: `${request.requestId}:completed`,
     conversationId: request.conversationId,
-    platform: 'telegram',
-    accountId: 'telegram-pilot-account',
+    platform: binding.platform,
+    accountId: binding.accountId,
     eventType: 'translation.completed',
     seq: Date.now() + 1,
     occurredAt: new Date().toISOString(),
@@ -175,6 +180,27 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1) {
   });
 
   return result;
+}
+
+function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
+  return {
+    async emitLifecycle(event) {
+      console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
+    },
+    async emitConversationEvent(event: ConversationEventV1) {
+      await processConversationEvent(event);
+      console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
+    },
+    async requestTranslation(request: TranslationRequestV1) {
+      return requestTranslationWithPipeline(request, binding);
+    },
+    async requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
+      return conversationPipeline.decideOutgoing(event);
+    },
+    async log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
+      console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
+    }
+  };
 }
 
 const runtime = createHostRuntimeSkeleton(runtimeContext, {
@@ -204,24 +230,10 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         viewId: 'telegram-pilot-view',
         sessionId: 'telegram-pilot-session'
       },
-      hostApi: {
-        async emitLifecycle(event) {
-          console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
-        },
-        async emitConversationEvent(event) {
-          await processConversationEvent(event);
-          console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
-        },
-        async requestTranslation(request) {
-          return requestTranslationWithPipeline(request);
-        },
-        async requestSendGate(event): Promise<SendGateDecisionV1> {
-          return conversationPipeline.decideOutgoing(event);
-        },
-        async log(level, message, extra) {
-          console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
-        }
-      },
+      hostApi: createPilotHostApi({
+        platform: 'telegram',
+        accountId: 'telegram-pilot-account'
+      }),
       adapter: createTelegramPilotAdapter()
     },
     {
@@ -235,24 +247,10 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
         viewId: 'whatsapp-pilot-view',
         sessionId: 'whatsapp-pilot-session'
       },
-      hostApi: {
-        async emitLifecycle(event) {
-          console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
-        },
-        async emitConversationEvent(event) {
-          await processConversationEvent(event);
-          console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
-        },
-        async requestTranslation(request) {
-          return requestTranslationWithPipeline(request);
-        },
-        async requestSendGate(event): Promise<SendGateDecisionV1> {
-          return conversationPipeline.decideOutgoing(event);
-        },
-        async log(level, message, extra) {
-          console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
-        }
-      },
+      hostApi: createPilotHostApi({
+        platform: 'whatsapp',
+        accountId: 'whatsapp-pilot-account'
+      }),
       adapter: createWhatsAppPilotAdapter()
     }
   ],
