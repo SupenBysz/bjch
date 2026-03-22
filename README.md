@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P4-01 Telegram pilot contract landing`
+- 当前阶段：`P4-02 Telegram plugin host integration`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -88,8 +88,14 @@
   - `module-host / translation / proxy` skeleton 包
   - `desktop-main / desktop-preload / desktop-renderer` 最小运行脚手架
   - `registry / plugin-control / private-service` client gateway skeleton
+  - Telegram 试点 contract：
+    - plugin runtime contract
+    - Telegram contract
+    - Telegram 试点 manifest 示例
+    - Telegram 试点边界文档
 - 未落地：
-  - Telegram 试点插件与宿主接线
+  - Telegram 试点插件与宿主真正接线
+  - Telegram runtime 注入与消息采集实现
 
 ## 目录结构
 
@@ -107,11 +113,12 @@ packages/debug-agent/            远程单点调试被控端骨架
 packages/conversation-pipeline/  会话事件流水线骨架
 packages/translation/            翻译模块骨架
 packages/proxy/                  代理模块骨架
+plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例
 ```
 
 ## 本地开发
 
-当前仓库还处于初始化阶段，尚未落正式 workspace 和构建脚手架。
+当前仓库已具备 workspace、packages 与 apps 基础脚手架，但还没有接入真正的平台 runtime。
 
 参考文档：
 - [docs/development-plan.md](docs/development-plan.md)

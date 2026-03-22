@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "1.0",
+  "pluginId": "telegram",
+  "kind": "platform-plugin",
+  "platform": "telegram",
+  "version": "0.1.0",
+  "displayName": "Telegram Plugin",
+  "description": "Telegram platform adapter pilot for kt3-desktop",
+  "entry": {
+    "runtime": "runtime.js",
+    "styles": "styles.css"
+  },
+  "hostCompatibility": {
+    "desktop": ">=0.1.0 <1.0.0",
+    "pluginApi": "1.x"
+  },
+  "capabilities": [
+    "session.identify",
+    "session.list",
+    "message.read",
+    "message.send",
+    "message.delete",
+    "auth.state",
+    "private.sync"
+  ],
+  "permissions": {
+    "domAccess": "full",
+    "network": [
+      "platform-origin"
+    ],
+    "storage": [
+      "plugin-cache"
+    ],
+    "debug": [
+      "plugin-log",
+      "runtime-state"
+    ]
+  },
+  "artifacts": [
+    {
+      "type": "runtime-js",
+      "path": "runtime.js",
+      "sha256": "<sha256>"
+    },
+    {
+      "type": "styles-css",
+      "path": "styles.css",
+      "sha256": "<sha256>"
+    }
+  ],
+  "integrity": {
+    "packageSha256": "<sha256>"
+  },
+  "release": {
+    "channel": "stable",
+    "status": "published"
+  },
+  "targetModes": [
+    "official",
+    "private"
+  ],
+  "dependsOnModules": [
+    "translation",
+    "proxy",
+    "private-mode"
+  ]
+}

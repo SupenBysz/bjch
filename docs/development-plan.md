@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P4-01 Telegram pilot contract landing`
+`P4-02 Telegram plugin host integration`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -38,13 +38,19 @@
   - `registry client`
   - `plugin-control client`
   - `private-service client`
+- Telegram 试点 contract：
+  - `plugin-runtime`
+  - `telegram`
+  - Telegram 试点 manifest 示例
+  - Telegram 试点边界文档
 
 ## 当前缺口
 
-- 没有 Telegram 试点插件与宿主接线
+- 没有 Telegram 试点插件与宿主真正接线
+- 没有 Telegram runtime 注入与消息采集实现
 
 ## 下一步
 
-1. 定 Telegram 试点 plugin contract 落点
-2. 让运行脚手架接上 host/plugin/module 基础装配
-3. 再补更细的 gateway 鉴权/重试/代理策略
+1. 让运行脚手架接上 host/plugin/module 基础装配
+2. 补 Telegram plugin host integration seam
+3. 再进入 Telegram 事件流水线、翻译与 private sync 第一条闭环
