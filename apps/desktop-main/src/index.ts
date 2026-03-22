@@ -212,6 +212,12 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
       capabilities: ['translate', 'metering', 'reply-suggest']
     },
     {
+      moduleId: 'lead-gen',
+      displayName: 'Lead Generation Module',
+      version: '0.1.0',
+      capabilities: ['lead.capture', 'lead.qualify', 'lead.route']
+    },
+    {
       moduleId: 'proxy',
       displayName: 'Proxy Module',
       version: '0.1.0',

@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P6-01 Capability expansion planning`
+- 当前阶段：`P6-02 Automation module foundation`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -112,11 +112,16 @@
     - conversation pipeline 已接收标准事件
     - translation request/completed 已进入统一流水线
     - private-service mirror 已通过统一 seam best-effort 发起
+  - `lead-gen` 模块骨架：
+    - 线索来源模型
+    - 线索候选模型
+    - 接粉模式模型
+    - module skeleton
+    - 已在 `desktop-main` 注册为业务模块
 - 未落地：
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - P6 能力扩展模块尚未落地：
-    - lead-gen
     - automation
     - AI/context translation
     - private mode 完整链路
@@ -137,6 +142,7 @@ packages/debug-agent/            远程单点调试被控端骨架
 packages/conversation-pipeline/  会话事件流水线骨架
 packages/translation/            翻译模块骨架
 packages/proxy/                  代理模块骨架
+packages/lead-gen/               接粉/获客模块骨架
 plugins/telegram/                Telegram 试点插件 contract 与 manifest 示例
 plugins/whatsapp/                WhatsApp 试点插件 contract 与 manifest 示例
 ```
