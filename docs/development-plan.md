@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P7 Runtime injection discovery completed`
+`P8 Runtime injection implementation planning frozen`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -121,6 +121,10 @@
   - private mode 现在会按服务端会话上下文覆盖 runtime mode / send gate policy，缺失时回退本地默认
   - renderer 可看到策略来源、服务端租户与最近同步状态
   - 风险 / 通知意图已切到 `private-service` typed gateway
+- `P8-01` 实施顺序已冻结：
+  - 先做 Telegram 真实 runtime injection
+  - 再做 WhatsApp 真实 runtime injection
+  - LINE 保持 descriptor + host seam 基线，待 Telegram / WhatsApp 稳定后再决定是否立即实现
 
 ## 当前缺口
 
@@ -130,5 +134,10 @@
 
 ## 下一步
 
-1. 定义 `P8 runtime injection implementation` 的平台顺序和实现切片
-2. 决定 `LINE` 是先补 descriptor 还是后置到 `Telegram / WhatsApp` 真注入实现之后
+1. `P8-02` 落 Telegram 真实 runtime injection
+2. `P8-03` 落 WhatsApp 真实 runtime injection
+3. `P8-04` 根据 Telegram / WhatsApp 实现结果决定 LINE 是否立即进入真实注入
+
+参考：
+- [runtime-injection-min-slice.md](runtime-injection-min-slice.md)
+- [runtime-injection-implementation-plan.md](runtime-injection-implementation-plan.md)

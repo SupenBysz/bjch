@@ -6,10 +6,10 @@
 
 ## 当前状态
 
-- 当前阶段：`P3-02 scaffold`
+- 当前阶段：`P8 preload bridge scaffold`
 - 已落地：
   - 基础 preload 入口
-  - bridge API 占位
+  - runtime summary bridge
 - 未落地：
   - capability 分层
   - debug / plugin / storage / communication bridge

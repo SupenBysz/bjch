@@ -6,11 +6,15 @@
 
 ## 当前状态
 
-- 当前阶段：`P3-02 scaffold`
+- 当前阶段：`P8 skeleton + pilot host runtime`
 - 已落地：
   - Electron 主入口
   - BrowserWindow 最小加载逻辑
   - preload 接入占位
+  - `host-core / plugin-host / module-host` 装配
+  - Telegram / WhatsApp / LINE pilot host seam
+  - runtime summary 输出
 - 未落地：
-  - view/runtime 管理
-  - session/auth/private sync 接入
+  - 真正的 BrowserView / WebContents runtime 管理
+  - Telegram / WhatsApp / LINE 真实 DOM/runtime 注入
+  - 完整 session/auth/private sync 执行链

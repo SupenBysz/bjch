@@ -6,12 +6,13 @@
 
 ## 当前阶段
 
-- 当前阶段：`P7-02 minimal runtime injection`
+- 当前阶段：`P8-01 implementation order frozen`
 - 已落地：
   - Telegram 试点 contract 文档
   - manifest 示例
   - 宿主/插件接缝说明
   - Telegram minimal runtime injection descriptor
+  - Telegram host seam + first pipeline/translation/private-sync closure
 - 未落地：
   - runtime 注入实现
   - DOM 适配逻辑

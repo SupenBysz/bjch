@@ -6,13 +6,13 @@
 
 ## 当前阶段
 
-- 当前阶段：`P6-05 contract landing`
+- 当前阶段：`P8-01 implementation order frozen`
 - 已落地：
   - LINE 试点 contract 文档
   - manifest 示例
   - 宿主/插件接缝说明
+  - LINE host seam + first pipeline/translation/private-sync closure
 - 未落地：
-  - host seam 装配
   - runtime 注入实现
   - DOM 适配逻辑
   - 真正的消息采集与发送
@@ -29,7 +29,7 @@ LINE 一期只验证这些边界：
 
 - 不在这一阶段实现完整平台适配
 - 不在这一阶段接 DOM 采集
-- 不在这一阶段接 host seam
+- 不在这一阶段落真实 runtime injection
 - 不在这一阶段迁全部旧 LINE 逻辑
 
 参考：

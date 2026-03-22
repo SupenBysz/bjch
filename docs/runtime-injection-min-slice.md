@@ -12,9 +12,13 @@
 当前进度：
 - Telegram minimal runtime injection descriptor 已落到代码。
 - WhatsApp minimal runtime injection descriptor 已落到代码。
-- LINE 仍停留在文档切片冻结，尚未代码化。
+- LINE minimal runtime injection descriptor 已落到代码。
 - 三平台的 checkpoint / dedupe 已收成统一模型。
 - debug-agent 已能输出 expected / covered / missing injection diagnostics。
+- `P8-01` 已冻结真实实施顺序：
+  - 先 Telegram
+  - 再 WhatsApp
+  - LINE 延后到 Telegram / WhatsApp 真注入后再决定实现时点
 
 这份文档不定义：
 - 全量平台功能迁移
@@ -234,14 +238,15 @@ LINE 注入第一阶段只做：
 
 ## 下一阶段建议
 
-post-P6 建议开新阶段，而不是继续塞进 `P6`：
+当前已进入 `P8 Runtime injection implementation`：
 
-- `P7 Runtime injection discovery`
-  - `P7-01` Telegram minimal runtime injection
-  - `P7-02` WhatsApp minimal runtime injection
-  - `P7-03` LINE minimal runtime injection
-  - `P7-04` 统一 checkpoint / dedupe 机制
-  - `P7-05` 注入期观测和 debug tooling
+- `P8-01` 冻结实施顺序
+- `P8-02` 落 Telegram actual runtime injection
+- `P8-03` 落 WhatsApp actual runtime injection
+- `P8-04` 根据 Telegram / WhatsApp 结果决定 LINE descriptor 是否进入实现
+
+具体顺序见：
+- [runtime-injection-implementation-plan.md](runtime-injection-implementation-plan.md)
 
 ## 结论
 

@@ -77,7 +77,9 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P7 Runtime injection discovery`
+- 阶段范围：`P0-P8（共 9 段，含 P0 基础冻结阶段）`
+- 当前业务阶段：`P8/8`
+- 当前任务：`P8-02 Telegram actual runtime injection`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -142,7 +144,11 @@
   - debug-agent 注入诊断：
     - 已输出 expected / covered / missing platforms
     - 已输出每个平台的 coverage、stage 数和 missing stages
-    - 当前能直接识别 `LINE` 注入切片尚未代码化
+    - 当前能直接识别三平台的 descriptor 覆盖情况
+  - `P8-01` 已完成：
+    - 已冻结真实 runtime injection 实施顺序
+    - 顺序固定为 `Telegram -> WhatsApp -> LINE`
+    - `LINE` 继续保持 descriptor/host seam 基线，延后到 Telegram / WhatsApp 真实注入后再决定是否立即实现
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -176,11 +182,10 @@
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
-- 下一阶段待定义：
-  - Telegram / WhatsApp 的 DOM/runtime 注入最小切片已冻结并代码化
-  - LINE 的最小切片仍待落到代码
-  - P7 Runtime injection discovery 已完成
-  - 下一阶段待进入真实 runtime injection implementation
+- 下一阶段已冻结：
+  - `P8-02` Telegram actual runtime injection
+  - `P8-03` WhatsApp actual runtime injection
+  - `P8-04` 根据 Telegram / WhatsApp 落地情况决定 LINE descriptor 是否进入实现
 
 ## 目录结构
 
@@ -208,9 +213,28 @@ plugins/line/                    LINE 第三平台试点 contract 与 manifest �
 
 ## 本地开发
 
-当前仓库已具备 workspace、packages 与 apps 基础脚手架，但还没有接入真正的平台 runtime。
+当前仓库已经可以本地构建，并可单独预览 `React renderer shell`。但它还不是可直接体验 Telegram / WhatsApp / LINE 真实页面接入的桌面成品。
+
+当前可做：
+- workspace 全量 type-check / build
+- 单独启动 renderer 壳预览运行态面板
+
+当前不能做：
+- 一条命令启动完整 Electron + React 集成桌面端
+- 真实体验 Telegram / WhatsApp / LINE 的 DOM/runtime 注入链
+
+常用命令：
+
+```bash
+npm install
+npm run type-check:packages
+npm run type-check:apps
+npm run build:apps
+npm run dev -w @kt3/desktop-renderer
+```
 
 参考文档：
 - [docs/development-plan.md](docs/development-plan.md)
 - [docs/runtime-injection-min-slice.md](docs/runtime-injection-min-slice.md)
+- [docs/runtime-injection-implementation-plan.md](docs/runtime-injection-implementation-plan.md)
 - [docs/local-development.md](docs/local-development.md)

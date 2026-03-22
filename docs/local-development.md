@@ -2,24 +2,59 @@
 
 ## 当前状态
 
-`kt3-desktop` 目前仍处于仓库初始化阶段。
+`kt3-desktop` 已完成 `P0-P7` 基线，当前进入 `P8 runtime injection implementation`。
+
+当前已经有：
+- npm workspace
+- `contracts / host-core / communication / plugin-host / module-host`
+- `translation / proxy / private-mode / lead-gen / automation`
+- `desktop-main / desktop-preload / desktop-renderer`
+- `registry / plugin-control / private-service` typed clients
+- Telegram / WhatsApp / LINE 的 pilot contract、host seam、runtime injection descriptor
 
 当前还没有：
-- 本地启动脚本
-- registry / plugin-control / private-service client gateways
-- 真正的 host/plugin/module 装配
+- 一条命令启动完整 Electron + React 集成桌面端
+- Telegram / WhatsApp / LINE 真实 DOM/runtime 注入实现
+- 可直接拿来做业务操作的桌面可执行预览
 
-## 后续本地开发目标
+## 当前可运行方式
 
-后续需要逐步补齐：
+1. 安装依赖：
 
-1. workspace 根配置
-2. contracts 包
-3. host skeleton 包
-4. Electron 主进程入口
-5. React renderer 入口
-6. module/plugin skeleton
-7. gateways 与试点插件
+```bash
+npm install
+```
+
+2. 跑全量检查：
+
+```bash
+npm run type-check:packages
+npm run type-check:apps
+```
+
+3. 构建 packages 和 apps：
+
+```bash
+npm run build:packages
+npm run build:apps
+```
+
+4. 只预览 React renderer 壳：
+
+```bash
+npm run dev -w @kt3/desktop-renderer
+```
+
+说明：
+- 这个命令当前只能体验新壳和 runtime summary。
+- 不能真实接入 Telegram / WhatsApp / LINE 页面。
+- 真正的页面运行时接入从 `P8-02` 开始。
+
+## 下一阶段开发重点
+
+1. `P8-02` Telegram actual runtime injection
+2. `P8-03` WhatsApp actual runtime injection
+3. `P8-04` LINE 实现顺序决策
 
 ## 约束
 
