@@ -105,6 +105,7 @@
     - runtime injection descriptor 已进入宿主 runtime summary
     - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
     - 后续 DOM/runtime 注入按该切片逐段落地
+    - 已接入统一 checkpoint / dedupe 模型，按 `platform + accountId + conversationId` 分区
   - WhatsApp 试点 contract：
     - WhatsApp platform contract
     - WhatsApp 试点 manifest 示例
@@ -120,6 +121,7 @@
     - runtime injection descriptor 已进入宿主 runtime summary
     - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
     - 后续 DOM/runtime 注入按该切片逐段落地
+    - 已接入统一 checkpoint / dedupe 模型，按 `platform + accountId + conversationId` 分区
   - LINE 第三平台试点 contract：
     - LINE platform contract
     - LINE 试点 manifest 示例
@@ -132,6 +134,11 @@
     - LINE pilot 向 conversation pipeline 发第一条标准事件
     - translation request/completed 通过统一 seam 流转
     - private-service mirror 通过统一 gateway best-effort 发起
+  - conversation pipeline checkpoint / dedupe：
+    - 已定义统一 contract
+    - 已按 `platform + accountId + conversationId` 统一分区
+    - 已按 `messageId / clientMessageId / eventId` 统一去重
+    - runtime summary 已显示 checkpoint 和 dedupe 状态
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -168,6 +175,7 @@
 - 下一阶段待定义：
   - Telegram / WhatsApp 的 DOM/runtime 注入最小切片已冻结并代码化
   - LINE 的最小切片仍待落到代码
+  - debug-agent 的注入诊断仍待补齐
   - 当前处于 `P7 Runtime injection discovery`
 
 ## 目录结构

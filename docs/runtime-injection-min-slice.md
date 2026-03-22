@@ -13,6 +13,7 @@
 - Telegram minimal runtime injection descriptor 已落到代码。
 - WhatsApp minimal runtime injection descriptor 已落到代码。
 - LINE 仍停留在文档切片冻结，尚未代码化。
+- 三平台的 checkpoint / dedupe 已收成统一模型。
 
 这份文档不定义：
 - 全量平台功能迁移
@@ -223,6 +224,12 @@ LINE 注入第一阶段只做：
 - 消息区 observer
 - 最基础文本消息映射
 - current conversation checkpoint
+
+### Slice D：unified checkpoint / dedupe
+- 按 `platform + accountId + conversationId` 统一分区
+- 按 `messageId / clientMessageId / eventId` 统一 dedupe key
+- 先在 `conversation-pipeline` 内维护最小 checkpoint snapshot
+- 不在这一阶段引入真实持久化或历史补偿
 
 ## 下一阶段建议
 

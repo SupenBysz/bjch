@@ -55,6 +55,7 @@
   - runtime injection descriptor 已进入宿主 runtime summary
   - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
   - 后续 DOM/runtime 注入按该切片逐段落地
+  - 已接入统一 checkpoint / dedupe 模型，按 `platform + accountId + conversationId` 分区
 - WhatsApp 试点 contract：
   - `whatsapp`
   - WhatsApp 试点 manifest 示例
@@ -70,6 +71,7 @@
   - runtime injection descriptor 已进入宿主 runtime summary
   - 已冻结 `auth/session/input/send_gate/message_observer/checkpoint` 六段最小切片
   - 后续 DOM/runtime 注入按该切片逐段落地
+  - 已接入统一 checkpoint / dedupe 模型，按 `platform + accountId + conversationId` 分区
 - LINE 第三平台试点 contract：
   - `line`
   - LINE 试点 manifest 示例
@@ -82,6 +84,11 @@
   - LINE pilot 向 conversation pipeline 发第一条标准事件
   - translation.requested / translation.completed 通过统一 seam 流转
   - private-service mirror 通过统一 gateway best-effort 发起
+- conversation pipeline checkpoint / dedupe：
+  - 已定义统一 contract
+  - 已按 `platform + accountId + conversationId` 统一分区
+  - 已按 `messageId / clientMessageId / eventId` 统一去重
+  - renderer 可看到 checkpoint 和 dedupe 状态
 - `lead-gen` 模块骨架：
   - 线索来源模型
   - 线索候选模型
@@ -120,4 +127,4 @@
 ## 下一步
 
 1. 按同一切片推进 LINE minimal runtime injection
-2. 再把三平台的 checkpoint / dedupe 收成同一套模型
+2. 再把注入诊断收进 debug-agent

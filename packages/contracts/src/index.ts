@@ -2,6 +2,7 @@ export * from './plugin-manifest';
 export * from './registry-resolve';
 export * from './plugin-runtime';
 export * from './conversation-event';
+export * from './checkpoint';
 export * from './translation';
 export * from './send-gate';
 export * from './debug';

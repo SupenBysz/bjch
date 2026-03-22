@@ -73,7 +73,32 @@ type DesktopBridgeApi = {
       serviceContextLastError?: string;
       lastBlockedReason?: string;
     };
-    conversationPipeline: { attached: boolean; sendGateDefaultMode: string; eventCount: number; lastEventType?: string; lastConversationId?: string };
+    conversationPipeline: {
+      attached: boolean;
+      sendGateDefaultMode: string;
+      eventCount: number;
+      checkpointCount: number;
+      lastEventType?: string;
+      lastConversationId?: string;
+      lastCheckpoint?: {
+        partitionKey: string;
+        checkpointKey: string;
+        dedupeKey: string;
+        lastEventId: string;
+        lastEventType: string;
+        lastMessageId?: string;
+        lastClientMessageId?: string;
+        lastSeq: number;
+        updatedAt: string;
+      };
+      dedupe: {
+        rule: string;
+        keyCount: number;
+        duplicateCount: number;
+        lastAcceptedKey?: string;
+        lastDuplicateKey?: string;
+      };
+    };
   }>;
 };
 
@@ -164,7 +189,11 @@ export function App() {
               <p>LINE 视图：{linePlugin?.targetViewId ?? '-'}</p>
               <p>LINE 生命周期：{linePlugin?.lifecycleStages.join(' -> ') ?? '-'}</p>
               <p>事件数：{summary.conversationPipeline.eventCount}</p>
+              <p>Checkpoint 数：{summary.conversationPipeline.checkpointCount}</p>
               <p>最近事件：{summary.conversationPipeline.lastEventType ?? '-'}</p>
+              <p>最近 checkpoint：{summary.conversationPipeline.lastCheckpoint?.partitionKey ?? '-'}</p>
+              <p>去重规则：{summary.conversationPipeline.dedupe.rule}</p>
+              <p>去重命中：{summary.conversationPipeline.dedupe.duplicateCount}</p>
               <p>发送拦截默认模式：{summary.conversationPipeline.sendGateDefaultMode}</p>
             </article>
 

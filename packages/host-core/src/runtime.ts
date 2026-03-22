@@ -8,7 +8,12 @@ import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/co
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import type { PrivateModeSnapshot } from '@kt3/private-mode';
 import type { ProxyAssignmentMode } from '@kt3/proxy';
-import type { PlatformRuntimeInjectionSnapshotV1, TranslationModeV1 } from '@kt3/contracts';
+import type {
+  ConversationCheckpointSnapshotV1,
+  ConversationDedupeSnapshotV1,
+  PlatformRuntimeInjectionSnapshotV1,
+  TranslationModeV1
+} from '@kt3/contracts';
 import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
 
 export interface HostIdentity {
@@ -56,8 +61,11 @@ export interface HostConversationPipelineSnapshot {
   attached: boolean;
   sendGateDefaultMode: 'assist' | 'warn' | 'strict';
   eventCount: number;
+  checkpointCount: number;
   lastEventType?: string;
   lastConversationId?: string;
+  lastCheckpoint?: ConversationCheckpointSnapshotV1;
+  dedupe: ConversationDedupeSnapshotV1;
 }
 
 export interface HostRuntimeBootstrap {
@@ -183,8 +191,11 @@ export function createHostRuntimeSkeleton(
           attached: Boolean(conversationPipeline),
           sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',
           eventCount: pipelineSnapshot.eventCount,
+          checkpointCount: pipelineSnapshot.checkpointCount,
           lastEventType: pipelineSnapshot.lastEvent?.eventType,
-          lastConversationId: pipelineSnapshot.lastEvent?.conversationId
+          lastConversationId: pipelineSnapshot.lastEvent?.conversationId,
+          lastCheckpoint: pipelineSnapshot.lastCheckpoint,
+          dedupe: pipelineSnapshot.dedupe
         }
       };
     }
