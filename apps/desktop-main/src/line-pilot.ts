@@ -1,8 +1,10 @@
 import type {
+  ConversationEventV1,
   LinePluginContractV1,
   PluginHostApiV1,
   PluginManifestV1,
-  ResolvedPluginV1
+  ResolvedPluginV1,
+  TranslationRequestV1
 } from '@kt3/contracts';
 
 const linePilotManifest: PluginManifestV1 = {
@@ -77,6 +79,39 @@ export function createLinePilotAdapter() {
         plugin: 'line',
         contract: linePilotContract
       });
+
+      await args.hostApi.emitConversationEvent(createPilotIncomingEvent());
+      await args.hostApi.requestTranslation(createPilotTranslationRequest());
+    }
+  };
+}
+
+function createPilotTranslationRequest(): TranslationRequestV1 {
+  return {
+    requestId: 'line-pilot-bootstrap-translation',
+    conversationId: 'line-pilot-conversation',
+    mode: 'translate',
+    targetLang: 'zh-CN',
+    text: 'LINE pilot bootstrap handshake',
+    contextMessages: ['对方：今天下午方便确认活动细节吗？', '我方：可以，我先整理需求。']
+  };
+}
+
+function createPilotIncomingEvent(): ConversationEventV1 {
+  return {
+    eventId: 'line-pilot-message-incoming',
+    conversationId: 'line-pilot-conversation',
+    platform: 'line',
+    accountId: 'line-pilot-account',
+    eventType: 'message.incoming',
+    direction: 'incoming',
+    messageId: 'line-pilot-message-1',
+    seq: 1,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      text: 'LINE pilot bootstrap handshake',
+      senderId: 'line-pilot-user',
+      conversationTitle: 'LINE Pilot'
     }
   };
 }

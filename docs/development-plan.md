@@ -2,7 +2,7 @@
 
 ## 当前阶段
 
-`P6-05 Remaining platforms expansion`
+`P0-P6 baseline completed`
 
 目标是先把 `kt3-desktop` 作为独立新宿主仓收口，不把旧 `kt-desktop` 的历史耦合直接搬进来。
 
@@ -70,7 +70,10 @@
 - LINE 第三平台试点宿主接线：
   - `desktop-main` 已装配 LINE pilot plugin plan
   - renderer 可读取 LINE 试点 runtime 状态
-  - 当前先只验证 host seam，不提前承诺 LINE 第一条事件闭环
+- LINE 第一条运行时闭环：
+  - LINE pilot 向 conversation pipeline 发第一条标准事件
+  - translation.requested / translation.completed 通过统一 seam 流转
+  - private-service mirror 通过统一 gateway best-effort 发起
 - `lead-gen` 模块骨架：
   - 线索来源模型
   - 线索候选模型
@@ -105,10 +108,8 @@
 - 没有 Telegram runtime 注入与消息采集实现
 - 没有 WhatsApp runtime 注入与消息采集实现
 - 没有 LINE runtime 注入与消息采集实现
-- P6 能力扩展尚未开始：
-  - remaining platforms
 
 ## 下一步
 
-1. 再决定 LINE 是否需要和 Telegram / WhatsApp 一样先闭第一条统一事件流水线
-2. 之后再决定 Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小实现切片
+1. 定义 Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小实现切片
+2. 再决定下一阶段是否单独开启 post-P6 的 runtime injection 计划

@@ -112,11 +112,11 @@ export function App() {
     <main className="app-shell">
       <section className="app-card">
         <p className="app-eyebrow">KT3 Desktop</p>
-        <h1>Telegram / WhatsApp loops are closed, LINE shares the host seam</h1>
+        <h1>Telegram / WhatsApp / LINE first loops are closed</h1>
         <p className="app-copy">
           当前页面不展示业务工作台，而是验证 `desktop-main / preload / renderer / host-core / plugin-host / module-host`
-          已经先通过 Telegram 跑通第一条闭环，让 WhatsApp 复用同一套 conversation pipeline / translation / private-service mirror seam，
-          同时把 LINE 接到同一条 host seam 上，后续再决定是否补它的第一条事件闭环。
+          已经先通过 Telegram 跑通第一条闭环，让 WhatsApp 和 LINE 复用同一套 conversation pipeline / translation / private-service mirror seam，
+          先把三条试点运行链闭合，再决定后续的 DOM/runtime 注入切片。
         </p>
         <dl className="app-grid">
           <div>

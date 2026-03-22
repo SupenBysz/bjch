@@ -77,7 +77,7 @@
 
 ## 当前开发状态
 
-- 当前阶段：`P6-05 Remaining platforms expansion`
+- 当前阶段：`P0-P6 baseline completed`
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -120,7 +120,10 @@
   - LINE 第三平台试点宿主接线：
     - `desktop-main` 已装配 LINE pilot plugin plan
     - renderer 可读取 LINE 试点 runtime 状态
-    - 当前先只验证 host seam，不提前承诺 LINE 第一条事件闭环
+  - LINE 第一条运行时闭环：
+    - LINE pilot 向 conversation pipeline 发第一条标准事件
+    - translation request/completed 通过统一 seam 流转
+    - private-service mirror 通过统一 gateway best-effort 发起
   - `lead-gen` 模块骨架：
     - 线索来源模型
     - 线索候选模型
@@ -154,8 +157,9 @@
   - Telegram runtime 注入与消息采集实现
   - WhatsApp runtime 注入与消息采集实现
   - LINE runtime 注入与消息采集实现
-  - P6 能力扩展模块尚未落地：
-    - remaining platforms
+- 下一阶段待定义：
+  - Telegram / WhatsApp / LINE 的 DOM/runtime 注入最小切片
+  - post-P6 的运行时能力扩展计划
 
 ## 目录结构
 
