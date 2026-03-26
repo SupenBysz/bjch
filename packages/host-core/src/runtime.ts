@@ -11,6 +11,7 @@ import type { ProxyAssignmentMode } from '@kt3/proxy';
 import type {
   ConversationCheckpointSnapshotV1,
   ConversationDedupeSnapshotV1,
+  DesktopAuthSnapshotV1,
   PlatformRuntimeInjectionSnapshotV1,
   TranslationModeV1
 } from '@kt3/contracts';
@@ -71,6 +72,7 @@ export interface HostConversationPipelineSnapshot {
 export interface HostRuntimeBootstrap {
   modules?: ModuleDescriptor[];
   plugins?: PluginLoadPlan[];
+  getAuthSnapshot?: () => Promise<DesktopAuthSnapshotV1 | undefined>;
   translation?: HostTranslationSnapshot;
   getTranslationSnapshot?: () => HostTranslationSnapshot | undefined;
   proxy?: HostProxySnapshot;
@@ -94,6 +96,7 @@ export interface HostPrivateModeSnapshot extends PrivateModeSnapshot {}
 export interface HostRuntimeSnapshot {
   identity: HostIdentity;
   options: HostBootstrapOptions;
+  auth?: DesktopAuthSnapshotV1;
   services: HostServiceEndpoint[];
   modules: ModuleRuntimeHandle[];
   plugins: PluginRuntimeHandle[];
@@ -179,6 +182,7 @@ export function createHostRuntimeSkeleton(
       return {
         identity: context.identity,
         options: context.options,
+        auth: await bootstrap.getAuthSnapshot?.(),
         services: bootstrap.services ?? [],
         modules: moduleHandles,
         plugins: pluginHandles,

@@ -34,6 +34,11 @@
   - `@kt3/desktop-main`
   - `@kt3/desktop-preload`
   - `@kt3/desktop-renderer`
+- 登录壳与 `kt3` 会话链：
+  - renderer 已有普通业务用户登录表单
+  - `desktop-main` 已接 `kt3-auth-service /login`
+  - main 进程已本地持久化 `access / refresh / session`
+  - preload 已暴露 `getAuthSnapshot / login / logout`
 - 第一批 client gateways：
   - `registry client`
   - `plugin-control client`
@@ -156,11 +161,29 @@
 - 还没有 WhatsApp 真实平台页面接入
 - 基于新插件脚本方案的 LINE/runtime 实现还未开始
 - post-`P8` 阶段还未定义
+- `kt3-desktop` 的消费模式/额度运行时还未接入
+- 面向 `kt3-desktop` 的统一额度聚合服务尚未创建
+- 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
 
 ## 下一步
 
 1. 等待新的插件脚本方案冻结后，定义 post-`P8` 平台真实注入阶段
 2. 在新方案下重排 Telegram / WhatsApp / LINE 的真实页面接入顺序与实现范围
+3. 在不改现有数据库表的前提下，为 `kt3-desktop` 增加消费模式运行时与新额度服务
+4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流
+
+## Post-P8 跨阶段设计
+
+已冻结但尚未实现：
+
+- [Consumption Mode Runtime](consumption-mode-runtime.md)
+- [Desktop Entitlement Service V1](desktop-entitlement-service-v1.md)
+
+这条设计的原则是：
+
+- 不改现有数据库表
+- 最多新建服务
+- `kt3-desktop` 只消费统一额度契约，不直接耦合旧登录返回结构
 
 参考：
 - [runtime-injection-min-slice.md](runtime-injection-min-slice.md)

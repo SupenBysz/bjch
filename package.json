@@ -1,8 +1,9 @@
 {
   "name": "kt3-desktop",
-  "version": "0.1.0",
+  "version": "3.6.0",
   "private": true,
   "description": "Next-generation KT desktop host",
+  "main": "apps/desktop-main/dist/index.js",
   "license": "UNLICENSED",
   "workspaces": [
     "apps/*",
@@ -14,9 +15,13 @@
     "build:packages": "npm run build -w @kt3/contracts && npm run build -w @kt3/plugin-host && npm run build -w @kt3/module-host && npm run build -w @kt3/debug-agent && npm run build -w @kt3/conversation-pipeline && npm run build -w @kt3/translation && npm run build -w @kt3/proxy && npm run build -w @kt3/private-mode && npm run build -w @kt3/lead-gen && npm run build -w @kt3/automation && npm run build -w @kt3/communication && npm run build -w @kt3/host-core",
     "type-check:packages": "npm run build:packages && npm run type-check -w @kt3/host-core && npm run type-check -w @kt3/communication && npm run type-check -w @kt3/plugin-host && npm run type-check -w @kt3/module-host && npm run type-check -w @kt3/debug-agent && npm run type-check -w @kt3/conversation-pipeline && npm run type-check -w @kt3/translation && npm run type-check -w @kt3/proxy && npm run type-check -w @kt3/private-mode && npm run type-check -w @kt3/lead-gen && npm run type-check -w @kt3/automation",
     "build:apps": "npm run build -w @kt3/desktop-main && npm run build -w @kt3/desktop-preload && npm run build -w @kt3/desktop-renderer",
-    "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer"
+    "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer",
+    "build:desktop-shell": "npm run build:packages && npm run build:apps",
+    "start:desktop-shell": "npm run build:desktop-shell && electron apps/desktop-main/dist/index.js",
+    "package:mac:dir": "npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT3 Desktop\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt3desktop --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
   },
   "devDependencies": {
+    "@electron/packager": "^18.4.4",
     "@types/node": "^24.5.2",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",

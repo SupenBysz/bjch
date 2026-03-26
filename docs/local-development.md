@@ -2,10 +2,13 @@
 
 ## 当前状态
 
-`kt3-desktop` 已完成 `P0-P7` 基线，当前进入 `P8 runtime injection implementation`。
+`kt3-desktop` 已完成 `P0-P8` 基线，当前处于 `post-P8` 等待新插件脚本方案阶段。
 
 当前已经有：
 - npm workspace
+- 普通业务用户登录壳
+- 登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示
+- 直接走 `kt3-auth-service /api/auth/v1/login`
 - `contracts / host-core / communication / plugin-host / module-host`
 - `translation / proxy / private-mode / lead-gen / automation`
 - `desktop-main / desktop-preload / desktop-renderer`
@@ -19,9 +22,11 @@
   - hidden runtime window
   - runtime bridge preload
   - signal / send gate / log IPC seam
+- 本机最小 Electron + React 集成启动链
 
 当前还没有：
-- 一条命令启动完整 Electron + React 集成桌面端
+- 智能域名切换登录
+- 管理员登录模式
 - Telegram 真实平台页面接入
 - WhatsApp 真实平台页面接入
 - LINE 真实 DOM/runtime 注入实现
@@ -61,9 +66,31 @@ npm run dev -w @kt3/desktop-renderer
 - 还不能真实接入 Telegram / WhatsApp / LINE 的正式平台页面。
 - 当前真实平台页面接入已推进到 `P8-03 WhatsApp actual runtime injection fixture`。
 
+5. 启动本机 Electron + React 集成壳：
+
+```bash
+npm run start:desktop-shell
+```
+
+说明：
+- 这个命令会先构建 `packages + apps`，再启动 Electron 主进程。
+- 当前可以体验普通业务用户登录壳、`kt3` 会话换票结果、新宿主壳、runtime summary、hidden fixture 注入状态。
+- 当前还不能进行真实 Telegram / WhatsApp / LINE 平台登录和业务操作。
+
+6. 打本机 macOS `.app` 预览包：
+
+```bash
+npm run package:mac:dir
+```
+
+说明：
+- 这个命令会先构建 `packages + apps`，再产出 unsigned 的本地 `.app`。
+- 当前只适合做新宿主壳和 runtime 状态验证。
+- 当前不代表已经具备真实平台登录和业务操作能力。
+
 ## 下一阶段开发重点
 
-1. `P8-04` LINE 实现顺序决策
+1. 等待新的插件脚本方案冻结后，定义 post-`P8` 阶段
 
 ## 约束
 

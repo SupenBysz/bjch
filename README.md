@@ -12,6 +12,8 @@
 - 提供 BrowserView / webview 运行时。
 - 提供 plugin host / module host。
 - 提供统一的 communication / storage / logging / debug-agent 基础层。
+- 提供新登录壳与 `kt3` 会话持久化。
+  - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
 - 提供 conversation event pipeline。
 - 承载 translation / proxy / automation / private-mode 等业务模块。
 - 作为 `kt3-plugin-registry` 的客户端消费方，加载最终插件集合。
@@ -19,6 +21,7 @@
 ## 核心功能特性
 
 - React-based shell。
+- 业务作业账号直接登录 `kt3-auth-service /api/auth/v1/login`。
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
   - Telegram
@@ -80,12 +83,23 @@
 - 阶段范围：`P0-P8（共 9 段，含 P0 基础冻结阶段）`
 - 当前业务阶段：`P8 已完成`
 - 当前结论：
+  - 已接入 `kt3-auth-service /api/auth/v1/login` 业务作业账号登录链。
   - Telegram / WhatsApp 已完成新 `runtime bridge + hidden fixture` 的实现基线。
   - LINE 当前明确停留在 `descriptor + host seam + first closure`。
   - 下一阶段等待新的插件脚本方案冻结后再定义。
+  - `post-P8` 已冻结消费模式/额度运行时设计：
+    - `1=按天`
+    - `2=按字符`
+    - `3=按端口（可登录社交账号数配额）`
+    - 不改现有数据库表，优先通过新薄服务为 `kt3-desktop` 提供稳定额度契约。
 - 已落地：
   - 新仓创建
   - README / docs 骨架
+  - 登录壳与 `kt3` 会话持久化：
+    - renderer 已有普通业务用户登录页
+    - 直接调用 `kt3-auth-service /api/auth/v1/login`
+    - Electron main 持久化 `access/refresh/session`
+    - preload 已暴露 `getAuthSnapshot / login / logout`
   - npm workspace 根配置
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
@@ -203,8 +217,16 @@
   - WhatsApp 真实平台页面接入
   - 基于新插件脚本方案的 LINE/runtime 实现
   - post-`P8` 的平台真实注入阶段定义
+- 当前本机可运行：
+  - 可以通过 `npm run start:desktop-shell` 启动本机 Electron + React 壳
+  - 当前可以体验普通业务用户登录壳和 `kt3` 会话状态
+  - 但当前仍然只能体验宿主壳、runtime summary 和 hidden fixture 注入状态
+  - 不能真实登录 Telegram / WhatsApp / LINE 平台页面
 - 下一阶段：
   - 等待新的插件脚本方案冻结后，再定义 post-`P8` 的平台注入与业务回填阶段
+  - 消费模式/额度链路作为跨阶段设计补充，已冻结：
+    - [Consumption Mode Runtime](docs/consumption-mode-runtime.md)
+    - [Desktop Entitlement Service V1](docs/desktop-entitlement-service-v1.md)
 
 ## 目录结构
 
@@ -232,14 +254,16 @@ plugins/line/                    LINE 第三平台试点 contract 与 manifest �
 
 ## 本地开发
 
-当前仓库已经可以本地构建，并可单独预览 `React renderer shell`。但它还不是可直接体验 Telegram / WhatsApp / LINE 真实页面接入的桌面成品。
+当前仓库已经可以本地构建，并可启动最小 Electron + React 桌面壳。但它还不是可直接体验 Telegram / WhatsApp / LINE 真实页面接入的桌面成品。
 
 当前可做：
 - workspace 全量 type-check / build
 - 单独启动 renderer 壳预览运行态面板
+- 启动本机 Electron + React 集成壳
+- 打一个本机可双击启动的 macOS `.app` 预览包
 
 当前不能做：
-- 一条命令启动完整 Electron + React 集成桌面端
+- 真实登录 Telegram / WhatsApp / LINE
 - 真实体验 Telegram / WhatsApp / LINE 的 DOM/runtime 注入链
 
 常用命令：
@@ -248,9 +272,16 @@ plugins/line/                    LINE 第三平台试点 contract 与 manifest �
 npm install
 npm run type-check:packages
 npm run type-check:apps
+npm run build:packages
 npm run build:apps
 npm run dev -w @kt3/desktop-renderer
+npm run start:desktop-shell
+npm run package:mac:dir
 ```
+
+说明：
+- `npm run package:mac:dir` 会生成本机 unsigned 的 macOS `.app` 预览包。
+- 当前只适合本地架构壳验证，不代表已经具备真实平台登录能力。
 
 参考文档：
 - [docs/development-plan.md](docs/development-plan.md)

@@ -3,7 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "description": "Conversation event pipeline skeleton for kt3-desktop",
-  "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [

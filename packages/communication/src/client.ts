@@ -8,6 +8,7 @@ export interface RequestEnvelope<TPayload = unknown> {
   endpoint: string;
   payload?: TPayload;
   query?: Record<string, string | number | boolean | undefined>;
+  headers?: Record<string, string>;
   context: RequestContext;
 }
 
@@ -25,6 +26,15 @@ export interface CommunicationGateway {
 export interface CommunicationGatewayOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
+}
+
+interface StandardResponseEnvelope<TData = unknown> {
+  success?: boolean;
+  code?: number;
+  data?: TData;
+  msg?: string;
+  error?: string;
+  message?: string;
 }
 
 function buildUrl(baseUrl: string, endpoint: string, query?: Record<string, string | number | boolean | undefined>) {
@@ -58,20 +68,34 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
           headers: {
             'Content-Type': 'application/json',
             'X-Correlation-Id': request.context.correlationId,
-            ...(options.defaultHeaders ?? {})
+            ...(options.defaultHeaders ?? {}),
+            ...(request.headers ?? {})
           },
           body: request.payload === undefined || request.method === 'GET' ? undefined : JSON.stringify(request.payload),
           signal: controller.signal
         });
 
         const text = await response.text();
-        const parsed = text ? (JSON.parse(text) as TResponse) : undefined;
+        const contentType = response.headers.get('content-type') ?? '';
+        const looksLikeJSON = contentType.includes('application/json') || /^[\[{]/.test(text.trim());
+        const parsed = text && looksLikeJSON ? (JSON.parse(text) as StandardResponseEnvelope<TResponse> | TResponse) : undefined;
+        const standard =
+          parsed && typeof parsed === 'object' && 'success' in parsed ? (parsed as StandardResponseEnvelope<TResponse>) : undefined;
+
+        if (standard) {
+          return {
+            success: Boolean(standard.success),
+            status: response.status,
+            data: standard.data,
+            error: standard.success ? undefined : (standard.msg ?? standard.error ?? standard.message ?? text ?? response.statusText)
+          };
+        }
 
         return {
           success: response.ok,
           status: response.status,
-          data: parsed,
-          error: response.ok ? undefined : text || response.statusText
+          data: parsed as TResponse | undefined,
+          error: response.ok ? undefined : text || `${response.status} ${response.statusText}`.trim()
         };
       } catch (error) {
         return {

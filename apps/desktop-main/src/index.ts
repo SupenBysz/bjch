@@ -1,12 +1,13 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
-import { createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
+import { createAuthClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
   ConversationEventV1,
+  DesktopAuthSnapshotV1,
   PluginHostApiV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
@@ -18,11 +19,17 @@ import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskInt
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
+import { createAuthRuntime } from './auth-runtime';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 import { createWhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
+
+const APP_DISPLAY_NAME = '控天AI智能拓客';
+const APP_VERSION = '3.6.0';
+
+app.setName(APP_DISPLAY_NAME);
 
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
@@ -31,8 +38,8 @@ interface PilotHostBinding {
 
 const runtimeContext: HostRuntimeContext = {
   identity: {
-    appName: 'kt3-desktop',
-    appVersion: '0.1.0',
+    appName: APP_DISPLAY_NAME,
+    appVersion: APP_VERSION,
     deviceId: 'bootstrap-device'
   },
   options: {
@@ -41,8 +48,18 @@ const runtimeContext: HostRuntimeContext = {
   }
 };
 
+const authBaseUrl = process.env.KT3_AUTH_BASE_URL ?? 'https://bus3.ktapi.org';
+const loginProbeTargetUrl = 'https://bus3.ktapi.org/healthz';
+
 const registryClient = createRegistryClient({
   baseUrl: process.env.KT3_PLUGIN_REGISTRY_URL ?? 'http://127.0.0.1:9511'
+});
+
+const authClient = createAuthClient({
+  authBaseUrl,
+  clientMode: runtimeContext.options.runtimeMode,
+  clientTag: 'kt3-desktop',
+  clientBranch: 'kt3-desktop'
 });
 
 const pluginControlClient = createPluginControlClient({
@@ -52,6 +69,71 @@ const pluginControlClient = createPluginControlClient({
 const privateServiceClient = createPrivateServiceClient({
   baseUrl: process.env.KT3_PRIVATE_SERVICE_URL ?? 'http://127.0.0.1:9513'
 });
+
+const authRuntime = createAuthRuntime({
+  authBaseUrl,
+  clientMode: runtimeContext.options.runtimeMode,
+  clientTag: 'kt3-desktop',
+  clientBranch: 'kt3-desktop'
+});
+runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
+
+async function measureEndpointLatency(
+  probeId: 'kt3-auth',
+  label: string,
+  targetUrl: string
+): Promise<{
+  probeId: 'kt3-auth';
+  label: string;
+  latencyMs?: number;
+  status: 'ok' | 'timeout' | 'failed';
+  error?: string;
+}> {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_000);
+
+  try {
+    await fetch(targetUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'Cache-Control': 'no-cache'
+      }
+    });
+
+    return {
+      probeId,
+      label,
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
+      probeId,
+      label,
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'network_probe_failed'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function measureLoginDiagnostics() {
+  const probes = await Promise.all([
+    measureEndpointLatency('kt3-auth', '统一入口', loginProbeTargetUrl)
+  ]);
+
+  return {
+    appName: APP_DISPLAY_NAME,
+    appVersion: APP_VERSION,
+    probes,
+    measuredAt: new Date().toISOString()
+  };
+}
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 
@@ -256,6 +338,8 @@ let privateSyncSnapshot: {
 let lastPrivateServiceContextSyncAt = 0;
 let telegramRuntimeWindow: BrowserWindow | null = null;
 let whatsappRuntimeWindow: BrowserWindow | null = null;
+let primaryWindow: BrowserWindow | null = null;
+let isQuitting = false;
 
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
@@ -480,10 +564,12 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   },
   getRuntimeInjections,
   services: [
+    authClient.info(),
     registryClient.info(),
     pluginControlClient.info(),
     privateServiceClient.info()
   ],
+  getAuthSnapshot: async () => authRuntime.snapshot(),
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot()
 }, {
@@ -512,6 +598,7 @@ async function createTelegramRuntimeWindow(): Promise<BrowserWindow> {
     show: false,
     width: 480,
     height: 720,
+    title: APP_DISPLAY_NAME,
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -541,6 +628,7 @@ async function createWhatsAppRuntimeWindow(): Promise<BrowserWindow> {
     show: false,
     width: 480,
     height: 720,
+    title: APP_DISPLAY_NAME,
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -576,6 +664,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     height: 860,
     minWidth: 1100,
     minHeight: 720,
+    title: APP_DISPLAY_NAME,
     autoHideMenuBar: true,
     webPreferences: {
       preload: resolvePreloadEntry(),
@@ -591,7 +680,60 @@ async function createMainWindow(): Promise<BrowserWindow> {
     await mainWindow.loadFile(resolveRendererEntry());
   }
 
+  primaryWindow = mainWindow;
+
+  mainWindow.on('closed', () => {
+    if (primaryWindow === mainWindow) {
+      primaryWindow = null;
+    }
+  });
+
+  mainWindow.on('close', (event) => {
+    if (isQuitting) {
+      return;
+    }
+
+    event.preventDefault();
+    void handlePrimaryWindowClose(mainWindow);
+  });
+
   return mainWindow;
+}
+
+async function exitApplication() {
+  isQuitting = true;
+
+  try {
+    await runtime.stop();
+  } catch {
+    // best effort
+  }
+
+  app.exit(0);
+}
+
+async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
+  const authSnapshot = authRuntime.snapshot();
+
+  if (authSnapshot.status !== 'authenticated') {
+    await exitApplication();
+    return;
+  }
+
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['取消', '退出'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+    title: APP_DISPLAY_NAME,
+    message: '确认退出控天AI智能拓客？',
+    detail: '当前已登录，退出后会关闭聊天作业端。'
+  });
+
+  if (response === 1) {
+    await exitApplication();
+  }
 }
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
@@ -643,7 +785,34 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
   };
 });
 
+ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
+  return authRuntime.snapshot();
+});
+
+ipcMain.handle('kt3-desktop:get-login-diagnostics', async () => {
+  return measureLoginDiagnostics();
+});
+
+ipcMain.handle(
+  'kt3-desktop:auth-login',
+  async (
+    _event,
+    args: {
+      username: string;
+      password: string;
+    }
+  ): Promise<DesktopAuthSnapshotV1> => {
+    return authRuntime.login(args);
+  }
+);
+
+ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
+  return authRuntime.logout();
+});
+
 app.whenReady().then(async () => {
+  const restoredAuth = await authRuntime.restore();
+  runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await syncPrivateServiceContext(true);
   await runtime.start();
   await createTelegramRuntimeWindow();
@@ -658,8 +827,12 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
-  if (process.platform !== 'darwin') {
-    await runtime.stop();
+  if (isQuitting || process.platform !== 'darwin') {
+    try {
+      await runtime.stop();
+    } catch {
+      // best effort
+    }
     app.quit();
   }
 });

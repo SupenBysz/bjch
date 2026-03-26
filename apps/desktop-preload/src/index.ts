@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import type {
+  DesktopAuthSnapshotV1,
+  DesktopLoginDiagnosticsV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
@@ -10,6 +12,10 @@ import type {
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
+  getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
+  login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  logout(): Promise<DesktopAuthSnapshotV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -49,9 +55,21 @@ function resolveRuntimeTargetMeta(): RuntimeBridgeTargetMetaV1 | null {
 const runtimeTarget = resolveRuntimeTargetMeta();
 
 const bridgeApi: DesktopBridgeApi = {
-  version: '0.1.0',
+  version: '3.6.0',
   ping() {
     return 'kt3-desktop-preload-ok';
+  },
+  async getAuthSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-auth-snapshot');
+  },
+  async getLoginDiagnostics() {
+    return ipcRenderer.invoke('kt3-desktop:get-login-diagnostics');
+  },
+  async login(args) {
+    return ipcRenderer.invoke('kt3-desktop:auth-login', args);
+  },
+  async logout() {
+    return ipcRenderer.invoke('kt3-desktop:auth-logout');
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

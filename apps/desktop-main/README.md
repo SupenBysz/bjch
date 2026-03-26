@@ -11,10 +11,13 @@
   - Electron 主入口
   - BrowserWindow 最小加载逻辑
   - preload 接入占位
+  - `kt3-auth-service /api/auth/v1/login` 登录运行时
+  - 本地 `kt3` 会话持久化
   - `host-core / plugin-host / module-host` 装配
   - Telegram / WhatsApp / LINE pilot host seam
   - runtime summary 输出
 - 未落地：
   - 真正的 BrowserView / WebContents runtime 管理
   - Telegram / WhatsApp / LINE 真实 DOM/runtime 注入
-  - 完整 session/auth/private sync 执行链
+  - 管理员登录和智能域名切换
+  - 完整真实平台 session/auth/private sync 执行链

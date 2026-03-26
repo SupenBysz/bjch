@@ -10,6 +10,7 @@
 - 已落地：
   - 基础 preload 入口
   - runtime summary bridge
+  - auth snapshot / login / logout bridge
 - 未落地：
   - capability 分层
   - debug / plugin / storage / communication bridge
