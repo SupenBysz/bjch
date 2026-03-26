@@ -14,6 +14,7 @@
 - 提供统一的 communication / storage / logging / debug-agent 基础层。
 - 提供新登录壳与 `kt3` 会话持久化。
   - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
+  - 登录后已切到聊天作业台第一版，而不是继续停在纯 runtime 卡片页。
 - 提供 conversation event pipeline。
 - 承载 translation / proxy / automation / private-mode 等业务模块。
 - 作为 `kt3-plugin-registry` 的客户端消费方，加载最终插件集合。
@@ -21,6 +22,15 @@
 ## 核心功能特性
 
 - React-based shell。
+- 登录后的宿主外层壳当前使用 Mantine 默认组件体系。
+- 登录后的工作台壳当前收成：
+  - Top 全局通栏
+  - 左侧一级纯图标栏 + 条件二级工作区
+    - 首页态不显示二级区
+    - 平台/设置/团队态显示二级区
+  - 中间原生社交平台工作区占位
+  - 右侧平台上下文区
+  - Bottom 全局状态栏
 - 业务作业账号直接登录 `kt3-auth-service /api/auth/v1/login`。
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
@@ -100,6 +110,11 @@
     - 直接调用 `kt3-auth-service /api/auth/v1/login`
     - Electron main 持久化 `access/refresh/session`
     - preload 已暴露 `getAuthSnapshot / login / logout`
+    - 登录后 renderer 已切到聊天作业台第一版：
+      - 左侧平台工作区
+      - 中间原生平台主区占位
+      - 右侧推荐回复/联系人画像/快捷动作/会话状态
+      - 当前这层宿主外壳已切到 Mantine 默认布局，不对中间原生平台区做重绘
   - npm workspace 根配置
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
@@ -219,8 +234,8 @@
   - post-`P8` 的平台真实注入阶段定义
 - 当前本机可运行：
   - 可以通过 `npm run start:desktop-shell` 启动本机 Electron + React 壳
-  - 当前可以体验普通业务用户登录壳和 `kt3` 会话状态
-  - 但当前仍然只能体验宿主壳、runtime summary 和 hidden fixture 注入状态
+  - 当前可以体验普通业务用户登录壳、`kt3` 会话状态和聊天作业台第一版
+  - 但当前仍然只能体验宿主壳、原生平台主区占位和 hidden fixture 注入状态
   - 不能真实登录 Telegram / WhatsApp / LINE 平台页面
 - 下一阶段：
   - 等待新的插件脚本方案冻结后，再定义 post-`P8` 的平台注入与业务回填阶段

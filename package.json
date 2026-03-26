@@ -20,6 +20,11 @@
     "start:desktop-shell": "npm run build:desktop-shell && electron apps/desktop-main/dist/index.js",
     "package:mac:dir": "npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT3 Desktop\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt3desktop --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
   },
+  "dependencies": {
+    "@mantine/core": "^8.3.18",
+    "@mantine/hooks": "^8.3.18",
+    "@tabler/icons-react": "^3.34.1"
+  },
   "devDependencies": {
     "@electron/packager": "^18.4.4",
     "@types/node": "^24.5.2",

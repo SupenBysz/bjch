@@ -6,13 +6,17 @@
 
 ## 当前状态
 
-- 当前阶段：`P8 renderer shell preview`
+- 当前阶段：`post-P8 renderer workbench shell v1`
 - 已落地：
   - Vite + React 入口
   - 普通业务用户登录壳
-  - 基础运行状态展示页
-  - runtime summary / debug-agent / pipeline / private-mode 面板
+  - 登录后聊天作业台第一版
+  - 登录后工作台外层壳已改成 Mantine 默认组件布局
+  - 已具备 Top 通栏、左侧纯图标一级导航、条件二级区、中间原生平台区占位、右侧上下文区、Bottom 状态栏
+    - 首页态不显示二级区
+    - 平台/设置/团队态显示二级区
+  - 原生平台主区占位 + 右侧助手栏
+  - runtime summary 已压缩进聊天作业台状态区
 - 未落地：
-  - layout / routing / workspace shell
   - 真实平台登录后作业工作台
   - session / plugin / module UI

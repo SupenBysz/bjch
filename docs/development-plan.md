@@ -39,6 +39,15 @@
   - `desktop-main` 已接 `kt3-auth-service /login`
   - main 进程已本地持久化 `access / refresh / session`
   - preload 已暴露 `getAuthSnapshot / login / logout`
+    - 登录后 renderer 已切到聊天作业台第一版：
+      - Top 全局通栏
+      - 左侧一级纯图标栏 + 条件二级工作区
+        - 首页态不显示二级区
+        - 平台/设置/团队态显示二级区
+      - 中间原生平台主区占位
+      - 右侧助手栏
+      - Bottom 全局状态栏
+      - 当前宿主外层壳已切到 Mantine 默认组件，不再继续手写一整套工作台基础组件样式
 - 第一批 client gateways：
   - `registry client`
   - `plugin-control client`
@@ -171,6 +180,7 @@
 2. 在新方案下重排 Telegram / WhatsApp / LINE 的真实页面接入顺序与实现范围
 3. 在不改现有数据库表的前提下，为 `kt3-desktop` 增加消费模式运行时与新额度服务
 4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流
+5. 在不重绘平台会话列表和聊天区的前提下，把聊天作业台第一版替换成真实 BrowserView 工作区
 
 ## Post-P8 跨阶段设计
 
