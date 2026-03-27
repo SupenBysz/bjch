@@ -22,6 +22,7 @@ import { createTranslationOrchestratorSkeleton, type TranslationProvider } from 
 import { createAuthRuntime } from './auth-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
+import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
@@ -91,6 +92,9 @@ const authRuntime = createAuthRuntime({
 const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
   authRuntime
+});
+const localPersistenceRuntime = createLocalPersistenceRuntime({
+  defaultSecondaryNavMode: 'fixed'
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
@@ -588,6 +592,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   ],
   getAuthSnapshot: async () => authRuntime.snapshot(),
   getEntitlementSnapshot: async () => entitlementRuntime.snapshot(),
+  getLocalPersistenceSnapshot: async () => localPersistenceRuntime.snapshot(),
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot()
 }, {
@@ -883,6 +888,9 @@ ipcMain.handle(
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
     if (snapshot.status === 'authenticated') {
+      await localPersistenceRuntime.restore({
+        userId: snapshot.userId
+      });
       await entitlementRuntime.sync('desktop-entitlement-login');
     } else {
       entitlementRuntime.clear();
@@ -893,6 +901,7 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
+  await localPersistenceRuntime.clear();
   entitlementRuntime.clear();
   return snapshot;
 });
@@ -957,6 +966,9 @@ ipcMain.handle('kt3-window:close', async () => {
 app.whenReady().then(async () => {
   const restoredAuth = await authRuntime.restore();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
+  await localPersistenceRuntime.restore({
+    userId: restoredAuth.userId
+  });
   if (restoredAuth.status === 'authenticated') {
     await entitlementRuntime.sync('desktop-entitlement-restore');
   } else {

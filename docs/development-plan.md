@@ -179,6 +179,7 @@
 - post-`P8` 阶段还未定义
 - `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
 - 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
+- 本地持久化当前仍停留在 runtime skeleton，尚未落 `SQLite` registry 和稳定实例恢复
 
 ## 下一步
 
@@ -187,6 +188,49 @@
 3. 在不改现有数据库表的前提下，把 `kt3-entitlement-service` 从 stub source 推到真实只读额度快照
 4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流
 5. 在不重绘平台会话列表和聊天区的前提下，把聊天作业台第一版替换成真实 BrowserView 工作区
+
+## Post-P8 本地持久化基础
+
+这条工作独立于迁移/备份/导出，当前只做本地基础能力。
+
+### P1 本地持久化边界冻结
+
+- 目标：
+  - 冻结 metadata registry / browser-session 两层边界
+  - 冻结稳定 `partition` 规则
+  - 固定启动恢复顺序
+- 已落地：
+  - `DesktopLocalPersistenceSnapshotV1`
+  - `desktop-main` local persistence runtime skeleton
+  - `persist:kt3.<userId>.<platform>.<instanceId>` 规则
+  - 启动恢复顺序：
+    - `auth`
+    - `local persistence`
+    - `entitlement`
+- 未落地：
+  - `SQLite` registry
+  - 实例 CRUD
+  - 真实实例恢复
+  - BrowserView/WebContents partition 绑定
+
+### P2 实例注册表
+
+- 在 `desktop-main` 落 `SQLite` registry
+- 管理平台/账号实例元数据
+- 首页和一级导航开始读本地真实实例注册表
+
+### P3 稳定会话容器
+
+- 为实例分配固定 partition
+- 后续 BrowserView/WebContents 统一使用该 partition
+- 提供单实例清理/失效标记
+
+### P4 启动恢复与本地运维
+
+- 固定恢复顺序
+- 恢复实例元数据
+- 单实例重置
+- 本地诊断和清理策略
 
 ## Post-P8 跨阶段设计
 

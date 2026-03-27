@@ -13,6 +13,8 @@
 - 提供 plugin host / module host。
 - 提供统一的 communication / storage / logging / debug-agent 基础层。
 - 提供新登录壳与 `kt3` 会话持久化。
+- 提供本地持久化基础能力。
+  - 当前已冻结本地 metadata registry 与稳定 `persist:` partition 规则。
   - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
   - 登录后已切到聊天作业台第一版，而不是继续停在纯 runtime 卡片页。
 - 提供自绘窗口外壳。
@@ -36,6 +38,12 @@
   - 右侧平台上下文区
   - Bottom 全局状态栏
 - 业务作业账号直接登录 `kt3-auth-service /api/auth/v1/login`。
+- `desktop-main` 当前已接本地持久化 runtime 骨架。
+  - 当前只定义：
+    - 本地 registry 边界
+    - 稳定 `partitionKey` 规则
+    - 启动恢复顺序
+  - 尚未落地 `SQLite` 实例注册表与真实实例恢复
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
   - Telegram
@@ -108,6 +116,9 @@
     - `3=按端口（可登录社交账号数配额）`
     - 不改现有数据库表，优先通过 `kt3-entitlement-service` 为 `kt3-desktop` 提供稳定额度契约。
     - 当前只展示权威额度快照，不展示伪造的运行态剩余端口数。
+  - `post-P8` 已启动本地持久化基础阶段：
+    - 目标是先落平台/账号实例 registry 与稳定 `persist:` partition
+    - 当前明确不做导出 / 备份 / 跨机迁移
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -127,6 +138,14 @@
       - 右侧推荐回复/联系人画像/快捷动作/会话状态
       - 当前这层宿主外壳已切到 Mantine 默认布局，不对中间原生平台区做重绘
   - npm workspace 根配置
+  - 本地持久化基础骨架：
+    - 已定义本地 metadata / browser-session 两层边界
+    - 已定义稳定 `persist:kt3.<userId>.<platform>.<instanceId>` 规则
+    - `desktop-main` 已接本地持久化 runtime 骨架
+    - 启动恢复顺序已固定为：
+      - auth
+      - local persistence
+      - entitlement
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包
@@ -251,8 +270,9 @@
 - 下一阶段：
   - 等待新的插件脚本方案冻结后，再定义 post-`P8` 的平台注入与业务回填阶段
   - 消费模式/额度链路作为跨阶段设计补充，已冻结：
-    - [Consumption Mode Runtime](docs/consumption-mode-runtime.md)
-    - [Desktop Entitlement Service V1](docs/desktop-entitlement-service-v1.md)
+  - [Consumption Mode Runtime](docs/consumption-mode-runtime.md)
+  - [Desktop Entitlement Service V1](docs/desktop-entitlement-service-v1.md)
+  - [Local Persistence Foundation](docs/local-persistence-foundation.md)
 
 ## 目录结构
 

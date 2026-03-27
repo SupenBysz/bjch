@@ -1,0 +1,40 @@
+export type DesktopPlatformInstanceStatusV1 =
+  | 'placeholder'
+  | 'initialized'
+  | 'authenticated'
+  | 'expired'
+  | 'archived';
+
+export interface DesktopPlatformInstanceV1 {
+  instanceId: string;
+  userId: string;
+  platform: string;
+  displayName: string;
+  partitionKey: string;
+  status: DesktopPlatformInstanceStatusV1;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  lastOpenedAt?: string;
+  archivedAt?: string | null;
+}
+
+export interface DesktopWorkspacePreferenceSnapshotV1 {
+  secondaryNavMode: 'fixed' | 'floating';
+}
+
+export interface DesktopLocalPersistenceSnapshotV1 {
+  status: 'idle' | 'ready' | 'failed';
+  registryBackend: 'sqlite';
+  storageVersion: number;
+  registryRelativePath: string;
+  partitionPattern: string;
+  restoreOrder: Array<'auth' | 'registry' | 'workspace-preference'>;
+  currentUserId?: string;
+  instanceCount: number;
+  activeInstanceCount: number;
+  workspacePreference?: DesktopWorkspacePreferenceSnapshotV1;
+  instances: DesktopPlatformInstanceV1[];
+  lastRestoreAt?: string;
+  lastError?: string;
+}
