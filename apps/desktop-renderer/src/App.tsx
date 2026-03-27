@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type FormEvent } from 'react';
 import {
   ActionIcon,
   Badge,
@@ -31,10 +31,11 @@ import {
   IconBrandWhatsapp,
   IconBrain,
   IconLanguage,
-  IconLayoutSidebarRightCollapse,
   IconHome2,
   IconMoon,
   IconPhone,
+  IconPinned,
+  IconPinnedOff,
   IconSettings,
   IconSparkles,
   IconSunHigh,
@@ -56,6 +57,7 @@ import telegramCnIcon from './assets/platform-icons/telegram-cn.svg?raw';
 import telegramIcon from './assets/platform-icons/telegram.svg?raw';
 import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
 import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
+import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 
 type DesktopBridgeApi = {
   version: string;
@@ -143,10 +145,16 @@ type LoginProxyConfig = {
 };
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'settings';
 type WorkspaceSection = 'home' | 'platform' | 'user' | 'settings' | 'teams';
+type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection = 'network' | 'appearance' | 'notifications' | 'shortcuts';
 type TeamSection = 'member' | 'owner' | 'admin';
-type SecondaryNavMode = 'sidebar' | 'menu';
+type SecondaryNavMode = 'fixed' | 'floating';
+type FloatingSecondaryNavState = {
+  section: SecondaryNavSection;
+  platformId?: string;
+  pinned: boolean;
+};
 const FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
 const SECONDARY_NAV_MODE_STORAGE_KEY = 'kt3-desktop-secondary-nav-mode';
 
@@ -769,15 +777,19 @@ export function App() {
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
   const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>(() => {
     if (typeof window === 'undefined') {
-      return 'sidebar';
+      return 'fixed';
     }
     const persisted = window.localStorage.getItem(SECONDARY_NAV_MODE_STORAGE_KEY);
-    return persisted === 'menu' ? 'menu' : 'sidebar';
+    if (persisted === 'floating' || persisted === 'menu') {
+      return 'floating';
+    }
+    return 'fixed';
   });
-  const [secondaryMenuKey, setSecondaryMenuKey] = useState<string | null>(null);
+  const [floatingNav, setFloatingNav] = useState<FloatingSecondaryNavState | null>(null);
   const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
+  const floatingNavCloseTimerRef = useRef<number | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
     if (typeof window === 'undefined') {
       return 'zh-CN';
@@ -849,10 +861,18 @@ export function App() {
 
   useEffect(() => {
     window.localStorage.setItem(SECONDARY_NAV_MODE_STORAGE_KEY, secondaryNavMode);
-    if (secondaryNavMode === 'sidebar') {
-      setSecondaryMenuKey(null);
+    if (secondaryNavMode === 'fixed') {
+      setFloatingNav(null);
     }
   }, [secondaryNavMode]);
+
+  useEffect(() => {
+    return () => {
+      if (floatingNavCloseTimerRef.current) {
+        window.clearTimeout(floatingNavCloseTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -1052,18 +1072,68 @@ export function App() {
   }
 
   function handleToggleSecondaryNavMode() {
-    setSecondaryNavMode((current) => (current === 'sidebar' ? 'menu' : 'sidebar'));
+    setSecondaryNavMode((current) => (current === 'fixed' ? 'floating' : 'fixed'));
   }
 
+  function clearFloatingNavCloseTimer() {
+    if (floatingNavCloseTimerRef.current) {
+      window.clearTimeout(floatingNavCloseTimerRef.current);
+      floatingNavCloseTimerRef.current = null;
+    }
+  }
+
+  function scheduleFloatingNavClose() {
+    clearFloatingNavCloseTimer();
+    floatingNavCloseTimerRef.current = window.setTimeout(() => {
+      setFloatingNav((current) => (current?.pinned ? current : null));
+      floatingNavCloseTimerRef.current = null;
+    }, 120);
+  }
+
+  function openFloatingNav(section: SecondaryNavSection, options?: { platformId?: string; pinned?: boolean }) {
+    clearFloatingNavCloseTimer();
+    setFloatingNav({
+      section,
+      platformId: options?.platformId,
+      pinned: options?.pinned ?? false
+    });
+  }
+
+  function closeFloatingNav(force = false) {
+    clearFloatingNavCloseTimer();
+    setFloatingNav((current) => {
+      if (!current) {
+        return null;
+      }
+      if (force || !current.pinned) {
+        return null;
+      }
+      return current;
+    });
+  }
+
+  function togglePinnedFloatingNav(section: SecondaryNavSection, options?: { platformId?: string }) {
+    const isSamePinned =
+      floatingNav?.pinned &&
+      floatingNav.section === section &&
+      (section !== 'platform' || floatingNav.platformId === options?.platformId);
+
+    if (isSamePinned) {
+      setFloatingNav(null);
+      return;
+    }
+
+    openFloatingNav(section, {
+      platformId: options?.platformId,
+      pinned: true
+    });
+  }
+
+  const supportedPlatformMap = new Map(SUPPORTED_PLATFORMS.map((platform) => [platform.id, platform]));
+  const resolvePlatformLabel = (platformId: string) => supportedPlatformMap.get(platformId)?.label ?? platformId;
+
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
-  const selectedRuntimePlatformLabel =
-    selectedPlatform === 'telegram'
-      ? 'Telegram'
-      : selectedPlatform === 'whatsapp'
-        ? 'WhatsApp'
-        : selectedPlatform === 'line'
-          ? 'LINE'
-          : selectedPlatform;
+  const selectedRuntimePlatformLabel = resolvePlatformLabel(selectedPlatform);
   const coveredPlatforms = summary?.debug.runtimeInjectionDiagnostics?.coveredPlatforms ?? [];
   const missingPlatforms = summary?.debug.runtimeInjectionDiagnostics?.missingPlatforms ?? [];
   const platformCountMap = new Map<string, number>();
@@ -1098,8 +1168,9 @@ export function App() {
     USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentTeamLabel =
     TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
-  const showFixedSecondaryNav =
-    selectedSection !== 'home' && (secondaryNavMode === 'sidebar' || selectedSection === 'user');
+  const showFixedSecondaryNav = selectedSection !== 'home' && secondaryNavMode === 'fixed';
+  const floatingPlatformId = floatingNav?.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : selectedPlatform;
+  const floatingPlatformLabel = resolvePlatformLabel(floatingPlatformId);
   const currentMainLabel =
     selectedSection === 'home'
       ? locale === 'zh-CN'
@@ -1137,6 +1208,166 @@ export function App() {
     color: active ? '#ffffff' : 'var(--mantine-color-gray-7)',
     background: active ? accentColor : 'transparent'
   });
+
+  function renderSecondaryNavContent(
+    section: SecondaryNavSection,
+    options?: { platformId?: string; closeOnSelect?: boolean; showModeToggle?: boolean }
+  ) {
+    const closeOnSelect = options?.closeOnSelect ?? false;
+    const showModeToggle = options?.showModeToggle ?? false;
+    const closeIfNeeded = () => {
+      if (closeOnSelect) {
+        setFloatingNav(null);
+      }
+    };
+    const modeToggle = showModeToggle ? (
+      <Tooltip
+        label={
+          secondaryNavMode === 'fixed'
+            ? locale === 'zh-CN'
+              ? '已钉住，点击切换为悬浮二级导航'
+              : 'Pinned. Click to switch to floating secondary nav'
+            : locale === 'zh-CN'
+              ? '未钉住，点击切换为固定二级导航'
+              : 'Unpinned. Click to switch to fixed secondary nav'
+        }
+        position="left"
+      >
+        <ActionIcon size={28} radius="md" variant="subtle" color="gray" onClick={handleToggleSecondaryNavMode}>
+          {secondaryNavMode === 'fixed' ? (
+            <IconPinned size={16} stroke={1.6} />
+          ) : (
+            <IconPinnedOff size={16} stroke={1.6} />
+          )}
+        </ActionIcon>
+      </Tooltip>
+    ) : null;
+
+    if (section === 'platform') {
+      const platformId = options?.platformId ?? selectedPlatform;
+      const platformLabel = resolvePlatformLabel(platformId);
+      const instanceCount = Math.max(platformCountMap.get(platformId) ?? 0, 1);
+
+      return (
+        <Stack gap="sm" h="100%">
+          <Group justify="space-between">
+            <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+              {platformLabel}
+            </Text>
+            <Group gap="xs" wrap="nowrap">
+              <Badge variant="light">{platformCountMap.get(platformId) ?? 0}</Badge>
+              {modeToggle}
+            </Group>
+          </Group>
+          <ScrollArea h="100%">
+            <Stack gap="xs">
+              {Array.from({ length: instanceCount }).map((_, index) => (
+                <NavLink
+                  key={`${platformId}-instance-${index + 1}`}
+                  active={index === 0 && selectedSection === 'platform' && selectedPlatform === platformId}
+                  label={`${platformLabel} 实例 ${index + 1}`}
+                  description={locale === 'zh-CN' ? '已实例化' : 'Instantiated'}
+                  onClick={() => {
+                    setSelectedSection('platform');
+                    setSelectedPlatform(platformId);
+                    closeIfNeeded();
+                  }}
+                />
+              ))}
+              <Divider my="xs" />
+              <NavLink
+                label={`${platformLabel} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`}
+                onClick={() => {
+                  setSelectedSection('platform');
+                  setSelectedPlatform(platformId);
+                  closeIfNeeded();
+                }}
+              />
+            </Stack>
+          </ScrollArea>
+        </Stack>
+      );
+    }
+
+    if (section === 'user') {
+      return (
+        <Stack gap="sm" h="100%">
+          <Group justify="space-between" align="center">
+            <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+              {locale === 'zh-CN' ? '用户信息' : 'User'}
+            </Text>
+            {modeToggle}
+          </Group>
+          <Stack gap="xs">
+            {USER_NAV.map((item) => (
+              <NavLink
+                key={item.id}
+                active={selectedUserSection === item.id}
+                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                onClick={() => {
+                  setSelectedSection('user');
+                  setSelectedUserSection(item.id);
+                  closeIfNeeded();
+                }}
+              />
+            ))}
+          </Stack>
+        </Stack>
+      );
+    }
+
+    if (section === 'settings') {
+      return (
+        <Stack gap="sm" h="100%">
+          <Group justify="space-between" align="center">
+            <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+              {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
+            </Text>
+            {modeToggle}
+          </Group>
+          <Stack gap="xs">
+            {SETTINGS_NAV.map((item) => (
+              <NavLink
+                key={item.id}
+                active={selectedSettingsSection === item.id}
+                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                onClick={() => {
+                  setSelectedSection('settings');
+                  setSelectedSettingsSection(item.id);
+                  closeIfNeeded();
+                }}
+              />
+            ))}
+          </Stack>
+        </Stack>
+      );
+    }
+
+    return (
+      <Stack gap="sm" h="100%">
+        <Group justify="space-between" align="center">
+          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+            {locale === 'zh-CN' ? '团队' : 'Teams'}
+          </Text>
+          {modeToggle}
+        </Group>
+        <Stack gap="xs">
+          {TEAM_NAV.map((item) => (
+            <NavLink
+              key={item.id}
+              active={selectedTeamSection === item.id}
+              label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+              onClick={() => {
+                setSelectedSection('teams');
+                setSelectedTeamSection(item.id);
+                closeIfNeeded();
+              }}
+            />
+          ))}
+        </Stack>
+      </Stack>
+    );
+  }
 
   if (!bridge) {
     return (
@@ -1390,7 +1621,11 @@ export function App() {
 
         <Box className="workspace-content-shell">
           <Box className="workspace-content-main">
-            <Box className="workspace-primary-nav">
+            <Box
+              className="workspace-primary-nav"
+              onMouseEnter={secondaryNavMode === 'floating' ? clearFloatingNavCloseTimer : undefined}
+              onMouseLeave={secondaryNavMode === 'floating' ? scheduleFloatingNavClose : undefined}
+            >
             <Stack gap="xs" align="center" className="workspace-primary-nav__top">
               <Tooltip label={locale === 'zh-CN' ? '首页' : 'Home'} position="right">
                 <ActionIcon
@@ -1398,7 +1633,10 @@ export function App() {
                   radius="md"
                   variant="transparent"
                   style={navActionStyles(selectedSection === 'home')}
-                  onClick={() => setSelectedSection('home')}
+                  onClick={() => {
+                    setSelectedSection('home');
+                    setFloatingNav(null);
+                  }}
                 >
                   <PlatformGlyph
                     label={locale === 'zh-CN' ? '首页' : 'Home'}
@@ -1413,9 +1651,8 @@ export function App() {
 
               {primaryPlatformNav.map((platform) => {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
-                const menuKey = `platform:${platform.id}`;
-                const trigger = (
-                  <Tooltip key={platform.id} label={platform.label} position="right">
+                return (
+                  <Box key={platform.id}>
                     <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
                       <ActionIcon
                         className="workspace-platform-nav-action"
@@ -1428,11 +1665,21 @@ export function App() {
                           ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
                           ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
                         }}
+                        onMouseEnter={() => {
+                          if (secondaryNavMode === 'floating') {
+                            if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
+                              return;
+                            }
+                            openFloatingNav('platform', { platformId: platform.id, pinned: false });
+                          }
+                        }}
                         onClick={() => {
-                          setSelectedPlatform(platform.id);
-                          setSelectedSection('platform');
-                          if (secondaryNavMode === 'menu') {
-                            setSecondaryMenuKey((current) => (current === menuKey ? null : menuKey));
+                          if (secondaryNavMode === 'floating') {
+                            togglePinnedFloatingNav('platform', { platformId: platform.id });
+                          } else {
+                            setSelectedPlatform(platform.id);
+                            setSelectedSection('platform');
+                            setFloatingNav(null);
                           }
                         }}
                       >
@@ -1446,159 +1693,115 @@ export function App() {
                         />
                       </ActionIcon>
                     </Indicator>
-                  </Tooltip>
-                );
-
-                if (secondaryNavMode !== 'menu') {
-                  return trigger;
-                }
-
-                return (
-                  <Menu
-                    key={platform.id}
-                    shadow="md"
-                    position="right-start"
-                    width={260}
-                    opened={secondaryMenuKey === menuKey}
-                    onChange={(opened) => setSecondaryMenuKey(opened ? menuKey : null)}
-                  >
-                    <Menu.Target>{trigger}</Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Label>{platform.label}</Menu.Label>
-                      {Array.from({ length: Math.max(platform.count, 1) }).map((_, index) => (
-                        <Menu.Item key={`${platform.id}-instance-${index + 1}`} onClick={() => setSecondaryMenuKey(null)}>
-                          {`${platform.label} 实例 ${index + 1}`}
-                        </Menu.Item>
-                      ))}
-                      <Menu.Divider />
-                      <Menu.Item onClick={() => setSecondaryMenuKey(null)}>
-                        {`${platform.label} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`}
-                      </Menu.Item>
-                    </Menu.Dropdown>
-                  </Menu>
+                  </Box>
                 );
               })}
             </Stack>
 
             <Stack gap="xs" align="center" className="workspace-primary-nav__bottom">
-              <Tooltip
-                label={secondaryNavMode === 'sidebar'
-                  ? locale === 'zh-CN' ? '切换为弹出菜单' : 'Switch to popup menu'
-                  : locale === 'zh-CN' ? '切换为固定边栏' : 'Switch to fixed sidebar'}
-                position="right"
-              >
-                <ActionIcon
-                  size={36}
-                  radius="md"
-                  variant="transparent"
-                  style={navActionStyles(false)}
-                  onClick={handleToggleSecondaryNavMode}
-                >
-                  <IconLayoutSidebarRightCollapse size={22} stroke={1.35} />
-                </ActionIcon>
-              </Tooltip>
-
               <Tooltip label={locale === 'zh-CN' ? '用户信息' : 'User'} position="right">
                 <ActionIcon
                   size={56}
                   radius="md"
                   variant="transparent"
                   style={navActionStyles(selectedSection === 'user')}
+                  onMouseEnter={() => {
+                    if (secondaryNavMode === 'floating') {
+                      if (floatingNav?.pinned && floatingNav.section === 'user') {
+                        return;
+                      }
+                      openFloatingNav('user', { pinned: false });
+                    }
+                  }}
                   onClick={() => {
-                    setSelectedSection('user');
-                    setSecondaryMenuKey(null);
+                    if (secondaryNavMode === 'floating') {
+                      togglePinnedFloatingNav('user');
+                    } else {
+                      setSelectedSection('user');
+                      setFloatingNav(null);
+                    }
                   }}
                 >
                   <IconUserCircle size={40} stroke={1.35} style={{ color: selectedSection === 'user' ? '#ffffff' : undefined }} />
                 </ActionIcon>
               </Tooltip>
 
-              <Menu
-                shadow="md"
-                width={220}
-                position="right-start"
-                opened={secondaryNavMode === 'menu' && secondaryMenuKey === 'settings'}
-                onChange={(opened) => setSecondaryMenuKey(opened ? 'settings' : null)}
-              >
-                <Menu.Target>
-                  <Tooltip label={locale === 'zh-CN' ? '设置' : 'Settings'} position="right">
-                    <ActionIcon
-                      size={56}
-                      radius="md"
-                      variant="transparent"
-                      style={navActionStyles(selectedSection === 'settings')}
-                      onClick={() => {
-                        setSelectedSection('settings');
-                        if (secondaryNavMode === 'menu') {
-                          setSecondaryMenuKey((current) => (current === 'settings' ? null : 'settings'));
-                        }
-                      }}
-                    >
-                      <IconSettings size={40} stroke={1.35} style={{ color: selectedSection === 'settings' ? '#ffffff' : undefined }} />
-                    </ActionIcon>
-                  </Tooltip>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Label>{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Menu.Label>
-                  {SETTINGS_NAV.map((item) => (
-                    <Menu.Item
-                      key={item.id}
-                      onClick={() => {
-                        setSelectedSection('settings');
-                        setSelectedSettingsSection(item.id);
-                        setSecondaryMenuKey(null);
-                      }}
-                    >
-                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
-                    </Menu.Item>
-                  ))}
-                </Menu.Dropdown>
-              </Menu>
+              <Tooltip label={locale === 'zh-CN' ? '设置' : 'Settings'} position="right">
+                <ActionIcon
+                  size={56}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(selectedSection === 'settings')}
+                  onMouseEnter={() => {
+                    if (secondaryNavMode === 'floating') {
+                      if (floatingNav?.pinned && floatingNav.section === 'settings') {
+                        return;
+                      }
+                      openFloatingNav('settings', { pinned: false });
+                    }
+                  }}
+                  onClick={() => {
+                    if (secondaryNavMode === 'floating') {
+                      togglePinnedFloatingNav('settings');
+                    } else {
+                      setSelectedSection('settings');
+                      setFloatingNav(null);
+                    }
+                  }}
+                >
+                  <IconSettings size={40} stroke={1.35} style={{ color: selectedSection === 'settings' ? '#ffffff' : undefined }} />
+                </ActionIcon>
+              </Tooltip>
 
-              <Menu
-                shadow="md"
-                width={220}
-                position="right-start"
-                opened={secondaryNavMode === 'menu' && secondaryMenuKey === 'teams'}
-                onChange={(opened) => setSecondaryMenuKey(opened ? 'teams' : null)}
-              >
-                <Menu.Target>
-                  <Tooltip label={locale === 'zh-CN' ? '团队' : 'Teams'} position="right">
-                    <ActionIcon
-                      size={56}
-                      radius="md"
-                      variant="transparent"
-                      style={navActionStyles(selectedSection === 'teams')}
-                      onClick={() => {
-                        setSelectedSection('teams');
-                        if (secondaryNavMode === 'menu') {
-                          setSecondaryMenuKey((current) => (current === 'teams' ? null : 'teams'));
-                        }
-                      }}
-                    >
-                      <IconUsersGroup size={40} stroke={1.35} style={{ color: selectedSection === 'teams' ? '#ffffff' : undefined }} />
-                    </ActionIcon>
-                  </Tooltip>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Label>{locale === 'zh-CN' ? '团队' : 'Teams'}</Menu.Label>
-                  {TEAM_NAV.map((item) => (
-                    <Menu.Item
-                      key={item.id}
-                      onClick={() => {
-                        setSelectedSection('teams');
-                        setSelectedTeamSection(item.id);
-                        setSecondaryMenuKey(null);
-                      }}
-                    >
-                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
-                    </Menu.Item>
-                  ))}
-                </Menu.Dropdown>
-              </Menu>
+              <Tooltip label={locale === 'zh-CN' ? '团队' : 'Teams'} position="right">
+                <ActionIcon
+                  size={56}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(selectedSection === 'teams')}
+                  onMouseEnter={() => {
+                    if (secondaryNavMode === 'floating') {
+                      if (floatingNav?.pinned && floatingNav.section === 'teams') {
+                        return;
+                      }
+                      openFloatingNav('teams', { pinned: false });
+                    }
+                  }}
+                  onClick={() => {
+                    if (secondaryNavMode === 'floating') {
+                      togglePinnedFloatingNav('teams');
+                    } else {
+                      setSelectedSection('teams');
+                      setFloatingNav(null);
+                    }
+                  }}
+                >
+                  <IconUsersGroup size={40} stroke={1.35} style={{ color: selectedSection === 'teams' ? '#ffffff' : undefined }} />
+                </ActionIcon>
+              </Tooltip>
             </Stack>
             </Box>
             <Box className="workspace-center-shell">
+              {secondaryNavMode === 'floating' && floatingNav ? (
+                <Box
+                  className="workspace-floating-secondary-nav"
+                  onMouseEnter={clearFloatingNavCloseTimer}
+                  onMouseLeave={() => {
+                    if (floatingNav.pinned) {
+                      return;
+                    }
+                    closeFloatingNav(true);
+                  }}
+                >
+                  <Box className="workspace-secondary-nav" p="sm">
+                    {renderSecondaryNavContent(floatingNav.section, {
+                      platformId: floatingNav.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : undefined,
+                      closeOnSelect: true,
+                      showModeToggle: true
+                    })}
+                  </Box>
+                </Box>
+              ) : null}
               <Box
                 className="workspace-middle-shell"
                 style={{
@@ -1607,86 +1810,10 @@ export function App() {
               >
                 {showFixedSecondaryNav ? (
                   <Box className="workspace-secondary-nav" p="sm">
-                    <Stack gap="sm" h="100%">
-                      {selectedSection === 'platform' ? (
-                        <>
-                          <Group justify="space-between">
-                            <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                              {selectedRuntimePlatformLabel}
-                            </Text>
-                            <Badge variant="light">{platformCountMap.get(selectedPlatform) ?? 0}</Badge>
-                          </Group>
-                          <ScrollArea h="100%">
-                            <Stack gap="xs">
-                              {Array.from({ length: Math.max(platformCountMap.get(selectedPlatform) ?? 0, 1) }).map((_, index) => (
-                                <NavLink
-                                  key={`${selectedPlatform}-instance-${index + 1}`}
-                                  active={index === 0}
-                                  label={`${selectedRuntimePlatformLabel} 实例 ${index + 1}`}
-                                  description={locale === 'zh-CN' ? '已实例化' : 'Instantiated'}
-                                />
-                              ))}
-                              <Divider my="xs" />
-                              <NavLink label={`${selectedRuntimePlatformLabel} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`} />
-                            </Stack>
-                          </ScrollArea>
-                        </>
-                      ) : null}
-
-                      {selectedSection === 'user' ? (
-                        <>
-                          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                            {locale === 'zh-CN' ? '用户信息' : 'User'}
-                          </Text>
-                          <Stack gap="xs">
-                            {USER_NAV.map((item) => (
-                              <NavLink
-                                key={item.id}
-                                active={selectedUserSection === item.id}
-                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
-                                onClick={() => setSelectedUserSection(item.id)}
-                              />
-                            ))}
-                          </Stack>
-                        </>
-                      ) : null}
-
-                      {selectedSection === 'settings' ? (
-                        <>
-                          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                            {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
-                          </Text>
-                          <Stack gap="xs">
-                            {SETTINGS_NAV.map((item) => (
-                              <NavLink
-                                key={item.id}
-                                active={selectedSettingsSection === item.id}
-                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
-                                onClick={() => setSelectedSettingsSection(item.id)}
-                              />
-                            ))}
-                          </Stack>
-                        </>
-                      ) : null}
-
-                      {selectedSection === 'teams' ? (
-                        <>
-                          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                            {locale === 'zh-CN' ? '团队' : 'Teams'}
-                          </Text>
-                          <Stack gap="xs">
-                            {TEAM_NAV.map((item) => (
-                              <NavLink
-                                key={item.id}
-                                active={selectedTeamSection === item.id}
-                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
-                                onClick={() => setSelectedTeamSection(item.id)}
-                              />
-                            ))}
-                          </Stack>
-                        </>
-                      ) : null}
-                    </Stack>
+                    {renderSecondaryNavContent(selectedSection as SecondaryNavSection, {
+                      platformId: selectedSection === 'platform' ? selectedPlatform : undefined,
+                      showModeToggle: true
+                    })}
                   </Box>
                 ) : null}
                 <Box className="workspace-center-pane">
@@ -1694,7 +1821,11 @@ export function App() {
                     {selectedSection === 'home' ? (
                       <>
                         <Paper withBorder p="lg">
-                          <Title order={3}>{locale === 'zh-CN' ? '平台入口总览' : 'Platform Overview'}</Title>
+                          <MobileSectionTitle
+                            className="mobile-section-title--page"
+                            icon={<IconHome2 size={18} stroke={1.55} />}
+                            title={locale === 'zh-CN' ? '平台入口总览' : 'Platform Overview'}
+                          />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
                               ? '首页按“社交平台”和“工具入口”分组展示。平台右上角数字表示当前已开通的矩阵端口或实例数量。'
@@ -1703,9 +1834,10 @@ export function App() {
                         </Paper>
 
                         <Paper withBorder p="lg">
-                          <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
-                            {workspaceCopy.platformLabel}
-                          </Text>
+                          <MobileSectionTitle
+                            className="mobile-section-title--section"
+                            title={workspaceCopy.platformLabel}
+                          />
                           <SimpleGrid cols={5} spacing={10}>
                             {homeSocialPlatformCards.map((platform) => (
                               <Card
@@ -1749,9 +1881,11 @@ export function App() {
                         </Paper>
 
                         <Paper withBorder p="lg">
-                          <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
-                            {workspaceCopy.toolsLabel}
-                          </Text>
+                          <MobileSectionTitle
+                            className="mobile-section-title--section"
+                            icon={<IconSparkles size={16} stroke={1.6} />}
+                            title={workspaceCopy.toolsLabel}
+                          />
                           <SimpleGrid cols={4} spacing={10}>
                             {homeToolCards.map((platform) => (
                               <Card key={platform.id} withBorder padding={12}>
@@ -1883,7 +2017,11 @@ export function App() {
                     {selectedSection === 'user' ? (
                       <>
                         <Paper withBorder p="lg">
-                          <Title order={3}>{locale === 'zh-CN' ? '用户工作区' : 'User Workspace'}</Title>
+                          <MobileSectionTitle
+                            className="mobile-section-title--page"
+                            icon={<IconUserCircle size={18} stroke={1.55} />}
+                            title={locale === 'zh-CN' ? '用户工作区' : 'User Workspace'}
+                          />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
                               ? '用户信息不再通过弹出菜单承载，而是进入独立工作区，通过二级菜单查看基本信息、作业信息和会话信息。'
@@ -1917,7 +2055,11 @@ export function App() {
                     {selectedSection === 'settings' ? (
                       <>
                         <Paper withBorder p="lg">
-                          <Title order={3}>{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Title>
+                          <MobileSectionTitle
+                            className="mobile-section-title--page"
+                            icon={<IconSettings size={18} stroke={1.55} />}
+                            title={locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
+                          />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
                               ? '这里承载客户端全局设置，不进入平台内设置，也不展示监管和私有化管理。'
@@ -1950,7 +2092,11 @@ export function App() {
                     {selectedSection === 'teams' ? (
                       <>
                         <Paper withBorder p="lg">
-                          <Title order={3}>{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Title>
+                          <MobileSectionTitle
+                            className="mobile-section-title--page"
+                            icon={<IconUsersGroup size={18} stroke={1.55} />}
+                            title={locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}
+                          />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
                               ? '团队模块暂时只展示基本信息和基础管理入口，不展开复杂作业统计。'
@@ -2002,7 +2148,11 @@ export function App() {
                   {selectedSection === 'home' ? (
                     <>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+                        <MobileSectionTitle
+                          className="mobile-section-title--card"
+                          icon={<IconUserCircle size={16} stroke={1.55} />}
+                          title={locale === 'zh-CN' ? '今日概览' : 'Today Overview'}
+                        />
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
@@ -2025,7 +2175,11 @@ export function App() {
                         </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}</Text>
+                        <MobileSectionTitle
+                          className="mobile-section-title--card"
+                          icon={<IconBell size={16} stroke={1.55} />}
+                          title={locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}
+                        />
                         <Stack gap={6} mt="sm">
                           {ANNOUNCEMENTS[locale].map((item) => (
                             <Text key={item} size="sm">
@@ -2035,7 +2189,11 @@ export function App() {
                         </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
+                        <MobileSectionTitle
+                          className="mobile-section-title--card"
+                          icon={<IconSparkles size={16} stroke={1.55} />}
+                          title={locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}
+                        />
                         <Stack gap={6} mt="sm">
                           <Text size="sm">{locale === 'zh-CN' ? '最近使用平台' : 'Recent Platforms'}</Text>
                           <Text size="sm">{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Text>

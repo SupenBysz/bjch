@@ -42,6 +42,75 @@ body {
   -webkit-app-region: no-drag;
 }
 
+.mobile-section-title {
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mobile-section-title__main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-section-title__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ff9a54;
+}
+
+.mobile-section-title__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--fluent-text);
+}
+
+.mobile-section-title--page {
+  margin-bottom: 8px;
+}
+
+.mobile-section-title--page .mobile-section-title__title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.mobile-section-title--section {
+  margin-bottom: 10px;
+}
+
+.mobile-section-title--section .mobile-section-title__title {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fluent-text-subtle);
+}
+
+.mobile-section-title--section .mobile-section-title__icon {
+  color: var(--fluent-accent);
+}
+
+.mobile-section-title--card {
+  margin-bottom: 6px;
+}
+
+.mobile-section-title--card .mobile-section-title__title {
+  font-size: 15px;
+}
+
 button,
 input,
 select {
@@ -397,11 +466,24 @@ select {
 }
 
 .workspace-center-shell {
+  position: relative;
   min-width: 0;
   min-height: 0;
   height: 100%;
   overflow: hidden;
   background: #f8fafc;
+}
+
+.workspace-floating-secondary-nav {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 280px;
+  z-index: 4;
+  background: #ffffff;
+  border-right: 1px solid #edebe9;
+  box-shadow: 8px 0 24px rgba(15, 23, 42, 0.08);
 }
 
 .workspace-secondary-nav {
