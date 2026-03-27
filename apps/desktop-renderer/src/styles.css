@@ -19,11 +19,27 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  min-height: 100vh;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   color: var(--fluent-text);
   background: transparent;
+}
+
+.window-drag-region {
+  -webkit-app-region: drag;
+}
+
+.window-no-drag,
+.window-no-drag * {
+  -webkit-app-region: no-drag;
 }
 
 button,
@@ -161,6 +177,7 @@ select {
 }
 
 .login-pane {
+  position: relative;
   display: flex;
   align-items: center;
   padding: 24px 32px 22px;
@@ -175,9 +192,60 @@ select {
 .login-form__toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin-bottom: 18px;
+}
+
+.login-window-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+}
+
+.window-controls {
+  flex-shrink: 0;
+  flex-direction: row;
+}
+
+.window-control-button {
+  width: 46px;
+  height: 29px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-left: 1px solid var(--fluent-stroke);
+  border-bottom: 1px solid var(--fluent-stroke);
+  border-radius: 0;
+  background: #ffffff;
+  color: var(--fluent-text-muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.window-control-button:hover {
+  background: #f3f4f6;
+}
+
+.window-control-button-danger {
+  background: #d92d20;
+  color: #ffffff;
+}
+
+.window-control-button-danger:hover {
+  background: #b42318;
+}
+
+.window-control-button-close {
+  border-top-right-radius: 14px;
+}
+
+.window-control-button-minimize {
+  border-bottom-left-radius: 5px;
 }
 
 .locale-switch {
@@ -229,6 +297,195 @@ select {
   box-shadow: var(--fluent-shadow);
 }
 
+.workspace-shell-frame {
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: 76px minmax(0, 1fr);
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.workspace-screen-shell {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.workspace-primary-nav {
+  position: relative;
+  border-right: 1px solid #edebe9;
+  background: #ffffff;
+  padding: 16px 10px;
+  overflow: hidden;
+}
+
+.workspace-primary-nav__top {
+  position: relative;
+  z-index: 1;
+}
+
+.workspace-platform-nav-action {
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.workspace-platform-nav-action[data-active='false']:hover {
+  background: var(--platform-nav-hover) !important;
+}
+
+.workspace-primary-nav__bottom {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 16px;
+  z-index: 1;
+}
+
+.workspace-content-shell {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 44px;
+  background: #ffffff;
+  min-height: 0;
+}
+
+.workspace-content-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) 320px;
+}
+
+.workspace-top-shell {
+  position: relative;
+  border-bottom: 1px solid #edebe9;
+  background: #ffffff;
+}
+
+.workspace-window-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+}
+
+.workspace-utility-controls {
+  position: absolute;
+  top: 50%;
+  right: 144px;
+  z-index: 2;
+  transform: translateY(-50%);
+}
+
+.workspace-branding {
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.workspace-middle-shell {
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  display: grid;
+  background: #f8fafc;
+}
+
+.workspace-center-shell {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.workspace-secondary-nav {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #edebe9;
+  background: #ffffff;
+}
+
+.workspace-center-pane {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 16px;
+}
+
+.workspace-aside-shell {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border-left: 1px solid #edebe9;
+  background: #ffffff;
+}
+
+.workspace-bottom-shell {
+  border-top: 1px solid #edebe9;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+}
+
+.workspace-bottom-scroll {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.workspace-statusbar {
+  height: 100%;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.workspace-statusbar__segment {
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+}
+
+.workspace-statusbar__item {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fluent-text-muted);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.workspace-statusbar__label {
+  color: var(--fluent-text-subtle);
+  margin-right: 6px;
+}
+
+.workspace-statusbar__value {
+  color: var(--fluent-text-muted);
+  font-weight: 600;
+}
+
+.workspace-statusbar__separator {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fluent-text-subtle);
+  font-size: 12px;
+  line-height: 1;
+}
+
 .workspace-topbar {
   display: flex;
   align-items: flex-start;
@@ -236,6 +493,10 @@ select {
   gap: 24px;
   padding-bottom: 16px;
   border-bottom: 1px solid #edebe9;
+}
+
+.workspace-header {
+  user-select: none;
 }
 
 .workspace-topbar__left {
@@ -976,6 +1237,7 @@ select {
   .login-form__toolbar {
     flex-direction: column;
     align-items: flex-start;
+    padding-right: 0;
   }
 
   .login-stage__aside h1 {

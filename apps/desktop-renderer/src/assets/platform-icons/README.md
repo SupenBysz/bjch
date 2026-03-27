@@ -12,11 +12,9 @@
 - `line.svg`
 - `tiktok.svg`
 - `instagram.svg`
-
-## 待补齐
-
-- `Google Voice`
-- `Skype`
+- `chatgpt.svg`
+- `google-voice.svg`
+- `skype.svg`
 
 ## 当前口径
 

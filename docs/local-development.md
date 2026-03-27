@@ -9,6 +9,9 @@
 - 普通业务用户登录壳
 - 登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示
 - 直接走 `kt3-auth-service /api/auth/v1/login`
+- 主窗口混合原生窗口壳
+  - macOS `hiddenInset`
+  - Windows `frame: false + titleBarOverlay`
 - `contracts / host-core / communication / plugin-host / module-host`
 - `translation / proxy / private-mode / lead-gen / automation`
 - `desktop-main / desktop-preload / desktop-renderer`

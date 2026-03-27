@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
@@ -28,6 +28,12 @@ import { createWhatsAppRuntimeInjectionController } from './whatsapp-runtime-inj
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
+interface DesktopWindowState {
+  platform: NodeJS.Platform;
+  isMaximized: boolean;
+  isFullScreen: boolean;
+  isFocused: boolean;
+}
 
 app.setName(APP_DISPLAY_NAME);
 
@@ -658,20 +664,62 @@ function findRuntimeInjectionController(target: { platform: string; viewId: stri
   );
 }
 
-async function createMainWindow(): Promise<BrowserWindow> {
-  const mainWindow = new BrowserWindow({
+function buildPrimaryWindowState(window: BrowserWindow): DesktopWindowState {
+  return {
+    platform: process.platform,
+    isMaximized: window.isMaximized(),
+    isFullScreen: window.isFullScreen(),
+    isFocused: window.isFocused()
+  };
+}
+
+function emitPrimaryWindowState(window: BrowserWindow) {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+    return;
+  }
+
+  window.webContents.send('kt3-window:state-changed', buildPrimaryWindowState(window));
+}
+
+function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
+  const baseOptions: BrowserWindowConstructorOptions = {
     width: 1360,
     height: 860,
     minWidth: 1100,
     minHeight: 720,
     title: APP_DISPLAY_NAME,
     autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
     }
+  };
+
+  if (process.platform === 'darwin') {
+    return {
+      ...baseOptions,
+      frame: false
+    };
+  }
+
+  if (process.platform === 'win32') {
+    return {
+      ...baseOptions,
+      frame: false
+    };
+  }
+
+  return baseOptions;
+}
+
+async function createMainWindow(): Promise<BrowserWindow> {
+  const mainWindow = new BrowserWindow(resolveMainWindowOptions());
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    emitPrimaryWindowState(mainWindow);
   });
 
   if (process.env.KT3_RENDERER_DEV_URL) {
@@ -686,6 +734,25 @@ async function createMainWindow(): Promise<BrowserWindow> {
     if (primaryWindow === mainWindow) {
       primaryWindow = null;
     }
+  });
+
+  mainWindow.on('maximize', () => {
+    emitPrimaryWindowState(mainWindow);
+  });
+  mainWindow.on('unmaximize', () => {
+    emitPrimaryWindowState(mainWindow);
+  });
+  mainWindow.on('enter-full-screen', () => {
+    emitPrimaryWindowState(mainWindow);
+  });
+  mainWindow.on('leave-full-screen', () => {
+    emitPrimaryWindowState(mainWindow);
+  });
+  mainWindow.on('focus', () => {
+    emitPrimaryWindowState(mainWindow);
+  });
+  mainWindow.on('blur', () => {
+    emitPrimaryWindowState(mainWindow);
   });
 
   mainWindow.on('close', (event) => {
@@ -808,6 +875,63 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.logout();
+});
+
+ipcMain.handle('kt3-window:get-state', async (): Promise<DesktopWindowState> => {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    return {
+      platform: process.platform,
+      isMaximized: false,
+      isFullScreen: false,
+      isFocused: false
+    };
+  }
+
+  return buildPrimaryWindowState(primaryWindow);
+});
+
+ipcMain.handle('kt3-window:minimize', async () => {
+  primaryWindow?.minimize();
+});
+
+ipcMain.handle('kt3-window:maximize', async () => {
+  if (primaryWindow && !primaryWindow.isMaximized()) {
+    primaryWindow.maximize();
+  }
+});
+
+ipcMain.handle('kt3-window:unmaximize', async () => {
+  if (primaryWindow && primaryWindow.isMaximized()) {
+    primaryWindow.unmaximize();
+  }
+});
+
+ipcMain.handle('kt3-window:toggle-maximize', async (): Promise<DesktopWindowState> => {
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    if (primaryWindow.isMaximized()) {
+      primaryWindow.unmaximize();
+    } else {
+      primaryWindow.maximize();
+    }
+
+    return buildPrimaryWindowState(primaryWindow);
+  }
+
+  return {
+    platform: process.platform,
+    isMaximized: false,
+    isFullScreen: false,
+    isFocused: false
+  };
+});
+
+ipcMain.handle('kt3-window:close', async () => {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    await exitApplication();
+    return;
+  }
+
+  await handlePrimaryWindowClose(primaryWindow);
 });
 
 app.whenReady().then(async () => {

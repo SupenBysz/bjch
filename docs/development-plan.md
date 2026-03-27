@@ -39,6 +39,10 @@
   - `desktop-main` 已接 `kt3-auth-service /login`
   - main 进程已本地持久化 `access / refresh / session`
   - preload 已暴露 `getAuthSnapshot / login / logout`
+  - 主窗口已接入混合原生窗口壳：
+    - macOS `hiddenInset`
+    - Windows `frame: false + titleBarOverlay`
+    - preload 已暴露 `kt3Window` 基础窗口状态与控制 bridge
     - 登录后 renderer 已切到聊天作业台第一版：
       - Top 全局通栏
       - 左侧一级纯图标栏 + 条件二级工作区

@@ -1,10 +1,8 @@
 import { useEffect, useState, type ComponentType, type CSSProperties, type FormEvent } from 'react';
 import {
   ActionIcon,
-  AppShell,
   Badge,
   Box,
-  Button,
   Card,
   Divider,
   Group,
@@ -18,7 +16,6 @@ import {
   Text,
   TextInput,
   UnstyledButton,
-  ThemeIcon,
   Title,
   Tooltip
 } from '@mantine/core';
@@ -34,26 +31,31 @@ import {
   IconBrandWhatsapp,
   IconBrain,
   IconLanguage,
+  IconLayoutSidebarRightCollapse,
   IconHome2,
-  IconLogout,
   IconMoon,
   IconPhone,
   IconSettings,
   IconSparkles,
   IconSunHigh,
+  IconUserCircle,
   IconUsersGroup,
   IconVolume,
   IconVolumeOff
 } from '@tabler/icons-react';
 import type { DesktopAuthSnapshotV1, DesktopLoginDiagnosticsV1 } from '@kt3/contracts';
-import facebookIcon from './assets/platform-icons/facebook.svg';
-import instagramIcon from './assets/platform-icons/instagram.svg';
-import lineIcon from './assets/platform-icons/line.svg';
-import messengerIcon from './assets/platform-icons/messenger.svg';
-import telegramCnIcon from './assets/platform-icons/telegram-cn.svg';
-import telegramIcon from './assets/platform-icons/telegram.svg';
-import tiktokIcon from './assets/platform-icons/tiktok.svg';
-import whatsappIcon from './assets/platform-icons/whatsapp.svg';
+import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
+import facebookIcon from './assets/platform-icons/facebook.svg?raw';
+import googleVoiceIcon from './assets/platform-icons/google-voice.svg?raw';
+import homeIcon from './assets/platform-icons/home.svg?raw';
+import instagramIcon from './assets/platform-icons/instagram.svg?raw';
+import lineIcon from './assets/platform-icons/line.svg?raw';
+import messengerIcon from './assets/platform-icons/messenger.svg?raw';
+import skypeIcon from './assets/platform-icons/skype.svg?raw';
+import telegramCnIcon from './assets/platform-icons/telegram-cn.svg?raw';
+import telegramIcon from './assets/platform-icons/telegram.svg?raw';
+import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
+import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
 
 type DesktopBridgeApi = {
   version: string;
@@ -112,6 +114,23 @@ type DesktopBridgeApi = {
   }>;
 };
 
+type DesktopWindowState = {
+  platform: NodeJS.Platform;
+  isMaximized: boolean;
+  isFullScreen: boolean;
+  isFocused: boolean;
+};
+
+type DesktopWindowApi = {
+  getState(): Promise<DesktopWindowState>;
+  minimize(): Promise<void>;
+  maximize(): Promise<void>;
+  unmaximize(): Promise<void>;
+  toggleMaximize(): Promise<DesktopWindowState>;
+  close(): Promise<void>;
+  onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
+};
+
 type RuntimeSummary = Awaited<ReturnType<DesktopBridgeApi['getRuntimeSummary']>>;
 type Locale = 'zh-CN' | 'en-US';
 type LoginProxyConfig = {
@@ -123,13 +142,18 @@ type LoginProxyConfig = {
   password: string;
 };
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'settings';
-type WorkspaceSection = 'home' | 'platform' | 'settings' | 'teams';
+type WorkspaceSection = 'home' | 'platform' | 'user' | 'settings' | 'teams';
+type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection = 'network' | 'appearance' | 'notifications' | 'shortcuts';
 type TeamSection = 'member' | 'owner' | 'admin';
+type SecondaryNavMode = 'sidebar' | 'menu';
+const FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
+const SECONDARY_NAV_MODE_STORAGE_KEY = 'kt3-desktop-secondary-nav-mode';
 
 declare global {
   interface Window {
     kt3Desktop?: DesktopBridgeApi;
+    kt3Window?: DesktopWindowApi;
   }
 }
 
@@ -381,22 +405,23 @@ type SupportedPlatform = {
   label: string;
   icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
   brandAsset?: string;
+  brandColor?: string;
 };
 
 const SUPPORTED_PLATFORMS: SupportedPlatform[] = [
-  { id: 'chatgpt', label: 'ChatGPT', icon: IconBrain },
-  { id: 'whatsapp', label: 'WhatsApp', icon: IconBrandWhatsapp, brandAsset: whatsappIcon },
-  { id: 'facebook', label: 'FaceBook', icon: IconBrandFacebook, brandAsset: facebookIcon },
-  { id: 'messenger', label: 'Messenger', icon: IconBrandMessenger, brandAsset: messengerIcon },
-  { id: 'telegram', label: 'Telegram', icon: IconBrandTelegram, brandAsset: telegramIcon },
-  { id: 'telegram-cn', label: '电报中文版', icon: IconBrandTelegram, brandAsset: telegramCnIcon },
-  { id: 'line', label: 'Line', icon: IconBrandLine, brandAsset: lineIcon },
-  { id: 'tiktok', label: 'Tiktok', icon: IconBrandTiktok, brandAsset: tiktokIcon },
-  { id: 'google-voice', label: 'Google Voice', icon: IconPhone },
-  { id: 'instagram', label: 'Instagram', icon: IconBrandInstagram, brandAsset: instagramIcon },
+  { id: 'chatgpt', label: 'ChatGPT', icon: IconBrain, brandAsset: chatgptIcon, brandColor: '#333333' },
+  { id: 'whatsapp', label: 'WhatsApp', icon: IconBrandWhatsapp, brandAsset: whatsappIcon, brandColor: '#25D366' },
+  { id: 'facebook', label: 'FaceBook', icon: IconBrandFacebook, brandAsset: facebookIcon, brandColor: '#1877F2' },
+  { id: 'messenger', label: 'Messenger', icon: IconBrandMessenger, brandAsset: messengerIcon, brandColor: '#0084FF' },
+  { id: 'telegram', label: 'Telegram', icon: IconBrandTelegram, brandAsset: telegramIcon, brandColor: '#2AABEE' },
+  { id: 'telegram-cn', label: '电报中文版', icon: IconBrandTelegram, brandAsset: telegramCnIcon, brandColor: '#2AABEE' },
+  { id: 'line', label: 'Line', icon: IconBrandLine, brandAsset: lineIcon, brandColor: '#06C755' },
+  { id: 'tiktok', label: 'Tiktok', icon: IconBrandTiktok, brandAsset: tiktokIcon, brandColor: '#252F3F' },
+  { id: 'google-voice', label: 'Google Voice', icon: IconPhone, brandAsset: googleVoiceIcon, brandColor: '#34A853' },
+  { id: 'instagram', label: 'Instagram', icon: IconBrandInstagram, brandAsset: instagramIcon, brandColor: '#EF3C3C' },
   { id: 'custom', label: 'Custom', icon: IconBrandChrome },
   { id: 'ip-check', label: 'IP检测', icon: IconSparkles },
-  { id: 'skype', label: 'Skype', icon: IconSparkles },
+  { id: 'skype', label: 'Skype', icon: IconSparkles, brandAsset: skypeIcon, brandColor: '#1B92D0' },
   { id: 'group-create', label: '创建分组', icon: IconSparkles }
 ] as const;
 
@@ -405,31 +430,76 @@ function PlatformGlyph({
   asset,
   Icon,
   size,
-  muted = false
+  muted = false,
+  active = false,
+  accentColor = '#228be6'
 }: {
   label: string;
   asset?: string;
   Icon: SupportedPlatform['icon'];
   size: number;
   muted?: boolean;
+  active?: boolean;
+  accentColor?: string;
 }) {
+  function isWhiteColor(value: string) {
+    const normalized = value.trim().toLowerCase().replace(/\s+/g, '');
+    return (
+      normalized === '#fff' ||
+      normalized === '#ffffff' ||
+      normalized === 'white' ||
+      normalized === 'rgb(255,255,255)' ||
+      normalized === 'rgba(255,255,255,1)'
+    );
+  }
+
+  function transformSvgMarkup(markup: string) {
+    const sanitized = markup.replace(/<svg\b([^>]*)>/i, (_, attrs: string) => {
+      const cleanedAttrs = attrs.replace(/\s(?:width|height)="[^"]*"/gi, '');
+      return `<svg${cleanedAttrs} width="100%" height="100%" focusable="false" aria-hidden="true">`;
+    });
+
+    if (!active) {
+      return sanitized;
+    }
+
+    const replacePaint = (rawValue: string) => {
+      const value = rawValue.trim();
+      const normalized = value.toLowerCase().replace(/\s+/g, '');
+      if (normalized === 'none' || normalized.startsWith('url(') || normalized === 'currentcolor') {
+        return value;
+      }
+      return isWhiteColor(value) ? accentColor : '#ffffff';
+    };
+
+    return sanitized
+      .replace(/fill="([^"]+)"/gi, (_, value: string) => `fill="${replacePaint(value)}"`)
+      .replace(/stroke="([^"]+)"/gi, (_, value: string) => `stroke="${replacePaint(value)}"`);
+  }
+
   if (asset) {
     return (
-      <img
-        src={asset}
-        alt={label}
+      <Box
+        aria-hidden="true"
         style={{
           width: size,
           height: size,
           display: 'block',
-          objectFit: 'contain',
+          lineHeight: 0,
           opacity: muted ? 0.72 : 1
         }}
+        dangerouslySetInnerHTML={{ __html: transformSvgMarkup(asset) }}
       />
     );
   }
 
-  return <Icon size={size} stroke={1.8} style={{ opacity: muted ? 0.72 : 1 }} />;
+  return (
+    <Icon
+      size={size}
+      stroke={1.8}
+      style={{ opacity: muted ? 0.72 : 1, color: active ? '#ffffff' : undefined }}
+    />
+  );
 }
 
 const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string }> = [
@@ -443,6 +513,12 @@ const TEAM_NAV: Array<{ id: TeamSection; zh: string; en: string }> = [
   { id: 'member', zh: '我所在团队', en: 'Teams I belong to' },
   { id: 'owner', zh: '我负责的团队', en: 'Teams I lead' },
   { id: 'admin', zh: '我管理的团队', en: 'Teams I manage' }
+];
+
+const USER_NAV: Array<{ id: UserSection; zh: string; en: string }> = [
+  { id: 'profile', zh: '基本信息', en: 'Profile' },
+  { id: 'workspace', zh: '作业信息', en: 'Workspace' },
+  { id: 'session', zh: '会话信息', en: 'Session' }
 ];
 
 const ANNOUNCEMENTS: Record<Locale, string[]> = {
@@ -538,6 +614,41 @@ function resolveLocaleLabel(locale: Locale) {
   return locale === 'zh-CN' ? '简体中文' : 'English';
 }
 
+function resolveFirstLoginStorageKey(userId?: string, username?: string) {
+  const identity = userId?.trim() || username?.trim();
+  return identity ? `${FIRST_LOGIN_AT_KEY_PREFIX}${identity}` : null;
+}
+
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function resolveJourneyDay(firstLoginAt: string | null) {
+  if (!firstLoginAt) {
+    return 1;
+  }
+
+  const parsed = new Date(firstLoginAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return 1;
+  }
+
+  const diff = Math.floor((startOfDay(new Date()) - startOfDay(parsed)) / 86_400_000);
+  return Math.max(1, diff + 1);
+}
+
+function hexToRgba(hex: string, alpha: number) {
+  const normalized = hex.replace('#', '');
+  if (normalized.length !== 6) {
+    return `rgba(34, 139, 230, ${alpha})`;
+  }
+
+  const r = Number.parseInt(normalized.slice(0, 2), 16);
+  const g = Number.parseInt(normalized.slice(2, 4), 16);
+  const b = Number.parseInt(normalized.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function LocaleMenuColumns({
   locale,
   onSelect,
@@ -599,11 +710,52 @@ function LocaleMenuColumns({
   );
 }
 
+function WindowControlButtons({
+  windowBridge,
+  windowState
+}: {
+  windowBridge?: DesktopWindowApi;
+  windowState: DesktopWindowState | null;
+}) {
+  const isMaximized = Boolean(windowState?.isMaximized);
+
+  return (
+    <Group gap={0} wrap="nowrap" className="window-no-drag window-controls">
+      <button
+        type="button"
+        className="window-control-button window-control-button-minimize"
+        aria-label="Minimize window"
+        onClick={() => void windowBridge?.minimize()}
+      >
+        <span aria-hidden="true">−</span>
+      </button>
+      <button
+        type="button"
+        className="window-control-button window-control-button-toggle"
+        aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
+        onClick={() => void windowBridge?.toggleMaximize()}
+      >
+        <span aria-hidden="true">{isMaximized ? '❐' : '□'}</span>
+      </button>
+      <button
+        type="button"
+        className="window-control-button window-control-button-danger window-control-button-close"
+        aria-label="Close window"
+        onClick={() => void windowBridge?.close()}
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </Group>
+  );
+}
+
 export function App() {
   const bridge = window.kt3Desktop;
+  const windowBridge = window.kt3Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
+  const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -612,8 +764,18 @@ export function App() {
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
+  const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('network');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
+  const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>(() => {
+    if (typeof window === 'undefined') {
+      return 'sidebar';
+    }
+    const persisted = window.localStorage.getItem(SECONDARY_NAV_MODE_STORAGE_KEY);
+    return persisted === 'menu' ? 'menu' : 'sidebar';
+  });
+  const [secondaryMenuKey, setSecondaryMenuKey] = useState<string | null>(null);
+  const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>(() => {
@@ -630,6 +792,8 @@ export function App() {
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
   const workspaceCopy = WORKBENCH_COPY[locale];
+  const isMac = windowState?.platform === 'darwin';
+  const isWindows = windowState?.platform === 'win32';
 
   useEffect(() => {
     let active = true;
@@ -682,6 +846,74 @@ export function App() {
   useEffect(() => {
     window.localStorage.setItem('kt3-desktop-locale', locale);
   }, [locale]);
+
+  useEffect(() => {
+    window.localStorage.setItem(SECONDARY_NAV_MODE_STORAGE_KEY, secondaryNavMode);
+    if (secondaryNavMode === 'sidebar') {
+      setSecondaryMenuKey(null);
+    }
+  }, [secondaryNavMode]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setFirstLoginAt(null);
+      return;
+    }
+
+    const currentUserId = auth?.userId ?? auth?.session?.userId;
+    const currentUsername = auth?.username ?? auth?.session?.username;
+    const storageKey = resolveFirstLoginStorageKey(currentUserId, currentUsername);
+
+    if (!storageKey) {
+      setFirstLoginAt(null);
+      return;
+    }
+
+    const persisted = window.localStorage.getItem(storageKey);
+    const candidate = auth?.lastLoginAt ?? new Date().toISOString();
+
+    if (!persisted) {
+      window.localStorage.setItem(storageKey, candidate);
+      setFirstLoginAt(candidate);
+      return;
+    }
+
+    const persistedTime = new Date(persisted).getTime();
+    const candidateTime = new Date(candidate).getTime();
+    if (!Number.isNaN(candidateTime) && (Number.isNaN(persistedTime) || candidateTime < persistedTime)) {
+      window.localStorage.setItem(storageKey, candidate);
+      setFirstLoginAt(candidate);
+      return;
+    }
+
+    setFirstLoginAt(persisted);
+  }, [auth, isAuthenticated]);
+
+  useEffect(() => {
+    if (!windowBridge) {
+      return;
+    }
+
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void windowBridge.getState().then((state) => {
+      if (active) {
+        setWindowState(state);
+      }
+    });
+
+    unsubscribe = windowBridge.onStateChanged((state) => {
+      if (active) {
+        setWindowState(state);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [windowBridge]);
 
   useEffect(() => {
     const platforms = Array.from(new Set((summary?.plugins ?? []).map((plugin) => plugin.platform)));
@@ -819,6 +1051,10 @@ export function App() {
     setError(null);
   }
 
+  function handleToggleSecondaryNavMode() {
+    setSecondaryNavMode((current) => (current === 'sidebar' ? 'menu' : 'sidebar'));
+  }
+
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
   const selectedRuntimePlatformLabel =
     selectedPlatform === 'telegram'
@@ -838,6 +1074,9 @@ export function App() {
     ...platform,
     count: platformCountMap.get(platform.id) ?? 0
   }));
+  const toolPlatformIds = new Set(['chatgpt', 'custom', 'ip-check', 'group-create']);
+  const homeSocialPlatformCards = homePlatformCards.filter((platform) => !toolPlatformIds.has(platform.id));
+  const homeToolCards = homePlatformCards.filter((platform) => toolPlatformIds.has(platform.id));
   const platformCards = Array.from(
     new Map(
       (summary?.plugins ?? []).map((plugin) => [
@@ -855,8 +1094,12 @@ export function App() {
   const primaryPlatformNav = homePlatformCards.filter((platform) => platform.count > 0);
   const currentSettingsLabel =
     SETTINGS_NAV.find((item) => item.id === selectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+  const currentUserLabel =
+    USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentTeamLabel =
     TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+  const showFixedSecondaryNav =
+    selectedSection !== 'home' && (secondaryNavMode === 'sidebar' || selectedSection === 'user');
   const currentMainLabel =
     selectedSection === 'home'
       ? locale === 'zh-CN'
@@ -864,6 +1107,10 @@ export function App() {
         : 'Home'
       : selectedSection === 'platform'
         ? selectedRuntimePlatformLabel
+        : selectedSection === 'user'
+          ? locale === 'zh-CN'
+            ? '用户'
+            : 'User'
         : selectedSection === 'settings'
           ? locale === 'zh-CN'
             ? '设置'
@@ -871,7 +1118,25 @@ export function App() {
           : locale === 'zh-CN'
             ? '团队'
             : 'Teams';
-  const navbarWidth = selectedSection === 'home' ? 72 : 352;
+  const navAccentColor = '#228be6';
+  const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
+  const navActionStyles = (active: boolean, danger = false): CSSProperties => ({
+    width: 56,
+    height: 56,
+    minWidth: 56,
+    minHeight: 56,
+    borderRadius: 14,
+    padding: 0,
+    color: active ? '#ffffff' : danger ? 'var(--mantine-color-red-6)' : 'var(--mantine-color-gray-7)',
+    background: active ? navAccentColor : 'transparent',
+    border: 'none',
+    boxShadow: 'none'
+  });
+  const platformNavActionStyles = (active: boolean, accentColor: string): CSSProperties => ({
+    ...navActionStyles(active),
+    color: active ? '#ffffff' : 'var(--mantine-color-gray-7)',
+    background: active ? accentColor : 'transparent'
+  });
 
   if (!bridge) {
     return (
@@ -886,8 +1151,8 @@ export function App() {
 
   if (!isAuthenticated) {
     return (
-      <main className="screen-shell login-shell">
-        <section className="login-stage">
+      <main className="screen-shell login-shell window-drag-region">
+        <section className="login-stage window-no-drag">
           <aside className="login-stage__aside">
             <div>
               <p className="eyebrow login-stage__eyebrow">{copy.eyebrow}</p>
@@ -911,22 +1176,27 @@ export function App() {
           </aside>
 
           <section className="login-pane">
+            <div className="login-window-controls window-no-drag">
+              <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
+            </div>
             <form className="login-form" onSubmit={handleLogin}>
               <div className="login-form__toolbar">
-                <Menu shadow="md" width={840} position="bottom-start">
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" color="gray" size={36} aria-label={copy.languageMenu}>
-                      <IconLanguage size={18} />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Label>{copy.languageMenu}</Menu.Label>
-                    <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
-                  </Menu.Dropdown>
-                </Menu>
-                <button className="settings-icon-button" type="button" onClick={() => setIsProxyModalOpen(true)} aria-label={copy.proxySettings}>
-                  <span aria-hidden="true">⚙</span>
-                </button>
+                <Group gap="xs" wrap="nowrap">
+                  <Menu shadow="md" width={840} position="bottom-start">
+                    <Menu.Target>
+                      <ActionIcon variant="subtle" color="gray" size={36} aria-label={copy.languageMenu}>
+                        <IconLanguage size={18} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Label>{copy.languageMenu}</Menu.Label>
+                      <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
+                    </Menu.Dropdown>
+                  </Menu>
+                  <button className="settings-icon-button" type="button" onClick={() => setIsProxyModalOpen(true)} aria-label={copy.proxySettings}>
+                    <span aria-hidden="true">⚙</span>
+                  </button>
+                </Group>
               </div>
 
               <label className="field">
@@ -1043,651 +1313,951 @@ export function App() {
   }
 
   return (
-    <main className="screen-shell">
-      <Box style={{ width: 'min(1480px, 100%)', height: 'calc(100vh - 32px)' }}>
-        <AppShell
-          header={{ height: 72 }}
-          navbar={{ width: navbarWidth, breakpoint: 'sm' }}
-          aside={{ width: 320, breakpoint: 'lg' }}
-          footer={{ height: 44 }}
-          padding="md"
-          styles={{
-            root: { background: 'transparent' },
-            main: { background: 'transparent' },
-            header: { background: 'white' },
-            navbar: { background: 'white' },
-            aside: { background: 'white' },
-            footer: { background: 'white' }
-          }}
-        >
-          <AppShell.Header>
-            <Group justify="space-between" h="100%" px="md" wrap="nowrap">
-              <Group gap="sm" wrap="nowrap">
-                <ThemeIcon size={38} radius="md" variant="light" color="blue">
-                  <IconSparkles size={20} stroke={1.8} />
-                </ThemeIcon>
-                <Box>
-                  <Text size="sm" fw={700}>
-                    控天AI智能拓客
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    Business Workspace
-                  </Text>
-                </Box>
-              </Group>
+    <main className="screen-shell workspace-screen-shell">
+      <Box className="workspace-shell workspace-shell-frame" style={{ width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}>
+        <Box className="workspace-top-shell window-drag-region workspace-header">
+          <Box className="workspace-window-controls window-no-drag">
+            <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
+          </Box>
+          <Box className="workspace-utility-controls window-no-drag">
+            <Group gap={6} wrap="nowrap">
+              <Tooltip label={isMuted ? '取消静音' : '静音'}>
+                <ActionIcon size={42} variant="subtle" color={isMuted ? 'red' : 'gray'} onClick={() => setIsMuted((value) => !value)}>
+                  {isMuted ? <IconVolumeOff size={26} stroke={1.35} /> : <IconVolume size={26} stroke={1.35} />}
+                </ActionIcon>
+              </Tooltip>
 
-              <Group gap="xs" wrap="nowrap">
-                <Tooltip label={isMuted ? '取消静音' : '静音'}>
-                  <ActionIcon variant="subtle" color={isMuted ? 'red' : 'gray'} onClick={() => setIsMuted((value) => !value)}>
-                    {isMuted ? <IconVolumeOff size={18} /> : <IconVolume size={18} />}
+              <Menu shadow="md" width={840} position="bottom-start">
+                <Menu.Target>
+                  <ActionIcon variant="subtle" color="gray" size={42} aria-label={copy.languageMenu}>
+                    <IconLanguage size={26} stroke={1.35} />
                   </ActionIcon>
-                </Tooltip>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{copy.languageMenu}</Menu.Label>
+                  <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
+                </Menu.Dropdown>
+              </Menu>
 
-                <Menu shadow="md" width={840} position="bottom-start">
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" color="gray" size={36} aria-label={copy.languageMenu}>
-                      <IconLanguage size={18} />
+              <Menu shadow="md" width={260} position="bottom-end">
+                <Menu.Target>
+                  <Indicator inline processing size={8} offset={5} color="blue">
+                    <ActionIcon size={42} variant="subtle" color="gray">
+                      <IconBell size={26} stroke={1.35} />
                     </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Label>{copy.languageMenu}</Menu.Label>
-                    <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
-                  </Menu.Dropdown>
-                </Menu>
+                  </Indicator>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{locale === 'zh-CN' ? '平台通知' : 'Announcements'}</Menu.Label>
+                  {ANNOUNCEMENTS[locale].map((item) => (
+                    <Menu.Item key={item}>{item}</Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
 
-                <Menu shadow="md" width={260} position="bottom-end">
-                  <Menu.Target>
-                    <Indicator inline processing size={8} offset={5} color="blue">
-                      <ActionIcon variant="subtle" color="gray">
-                        <IconBell size={18} />
+              <Tooltip label={colorMode === 'light' ? '切换暗色' : '切换亮色'}>
+                <ActionIcon size={42} variant="subtle" color="gray" onClick={() => setColorMode((value) => (value === 'light' ? 'dark' : 'light'))}>
+                  {colorMode === 'light' ? <IconMoon size={26} stroke={1.35} /> : <IconSunHigh size={26} stroke={1.35} />}
+                </ActionIcon>
+              </Tooltip>
+            </Group>
+          </Box>
+          <Box className="workspace-branding" pl={16} pr={8}>
+            <Group gap={12} wrap="nowrap">
+              <Box
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 11,
+                  background: 'var(--mantine-color-blue-light)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--mantine-color-blue-6)',
+                  flexShrink: 0
+                }}
+              >
+                <IconSparkles size={24} stroke={1.8} />
+              </Box>
+              <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
+                {locale === 'zh-CN'
+                  ? `控天AI智能拓客-助您不断变富的第${wealthJourneyDay}天`
+                  : `Kontian AI Smart Growth - Day ${wealthJourneyDay} of growing your business`}
+              </Text>
+            </Group>
+          </Box>
+        </Box>
+
+        <Box className="workspace-content-shell">
+          <Box className="workspace-content-main">
+            <Box className="workspace-primary-nav">
+            <Stack gap="xs" align="center" className="workspace-primary-nav__top">
+              <Tooltip label={locale === 'zh-CN' ? '首页' : 'Home'} position="right">
+                <ActionIcon
+                  size={56}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(selectedSection === 'home')}
+                  onClick={() => setSelectedSection('home')}
+                >
+                  <PlatformGlyph
+                    label={locale === 'zh-CN' ? '首页' : 'Home'}
+                    asset={homeIcon}
+                    Icon={IconHome2}
+                    size={40}
+                    active={false}
+                    accentColor={navAccentColor}
+                  />
+                </ActionIcon>
+              </Tooltip>
+
+              {primaryPlatformNav.map((platform) => {
+                const active = selectedSection === 'platform' && selectedPlatform === platform.id;
+                const menuKey = `platform:${platform.id}`;
+                const trigger = (
+                  <Tooltip key={platform.id} label={platform.label} position="right">
+                    <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
+                      <ActionIcon
+                        className="workspace-platform-nav-action"
+                        data-active={active ? 'true' : 'false'}
+                        size={56}
+                        radius="md"
+                        variant="transparent"
+                        style={{
+                          ...platformNavActionStyles(active, platform.brandColor ?? navAccentColor),
+                          ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
+                          ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
+                        }}
+                        onClick={() => {
+                          setSelectedPlatform(platform.id);
+                          setSelectedSection('platform');
+                          if (secondaryNavMode === 'menu') {
+                            setSecondaryMenuKey((current) => (current === menuKey ? null : menuKey));
+                          }
+                        }}
+                      >
+                        <PlatformGlyph
+                          label={platform.label}
+                          asset={platform.brandAsset}
+                          Icon={platform.icon}
+                          size={40}
+                          active={active}
+                          accentColor={navAccentColor}
+                        />
                       </ActionIcon>
                     </Indicator>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Label>{locale === 'zh-CN' ? '平台通知' : 'Announcements'}</Menu.Label>
-                    {ANNOUNCEMENTS[locale].map((item) => (
-                      <Menu.Item key={item}>{item}</Menu.Item>
-                    ))}
-                  </Menu.Dropdown>
-                </Menu>
-
-                <Tooltip label={colorMode === 'light' ? '切换暗色' : '切换亮色'}>
-                  <ActionIcon variant="subtle" color="gray" onClick={() => setColorMode((value) => (value === 'light' ? 'dark' : 'light'))}>
-                    {colorMode === 'light' ? <IconMoon size={18} /> : <IconSunHigh size={18} />}
-                  </ActionIcon>
-                </Tooltip>
-
-                <Menu shadow="md" width={220} position="bottom-end">
-                  <Menu.Target>
-                    <Button variant="subtle" color="gray" rightSection={<span aria-hidden="true">▾</span>}>
-                      {auth?.username ?? summary?.auth?.username ?? '-'}
-                    </Button>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Label>{locale === 'zh-CN' ? '用户信息' : 'User'}</Menu.Label>
-                    <Menu.Item>{summary?.options.runtimeMode === 'private' ? workspaceCopy.privateMode : workspaceCopy.officialMode}</Menu.Item>
-                    <Menu.Item>{workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}</Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item color="red" leftSection={<IconLogout size={16} />} onClick={handleLogout}>
-                      {workspaceCopy.logout}
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
-              </Group>
-            </Group>
-          </AppShell.Header>
-
-          <AppShell.Navbar p={0}>
-            <Group gap={0} align="stretch" wrap="nowrap" h="100%">
-              <Box
-                w={72}
-                px="sm"
-                py="md"
-                style={{ borderRight: '1px solid var(--mantine-color-gray-3)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-              >
-                <Stack gap="xs" align="center">
-                  <Tooltip label={locale === 'zh-CN' ? '首页' : 'Home'} position="right">
-                    <ActionIcon
-                      size={42}
-                      radius="md"
-                      variant={selectedSection === 'home' ? 'filled' : 'subtle'}
-                      onClick={() => setSelectedSection('home')}
-                    >
-                      <IconHome2 size={20} />
-                    </ActionIcon>
                   </Tooltip>
+                );
 
-                  {primaryPlatformNav.map((platform) => {
-                    const active = selectedSection === 'platform' && selectedPlatform === platform.id;
-                    return (
-                      <Tooltip key={platform.id} label={platform.label} position="right">
-                        <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
-                          <ActionIcon
-                            size={42}
-                            radius="md"
-                            variant={active ? 'filled' : 'subtle'}
-                            onClick={() => {
-                              setSelectedPlatform(platform.id);
-                              setSelectedSection('platform');
-                            }}
-                          >
-                            <PlatformGlyph
-                              label={platform.label}
-                              asset={platform.brandAsset}
-                              Icon={platform.icon}
-                              size={20}
-                            />
-                          </ActionIcon>
-                        </Indicator>
-                      </Tooltip>
-                    );
-                  })}
-                </Stack>
+                if (secondaryNavMode !== 'menu') {
+                  return trigger;
+                }
 
-                <Stack gap="xs" align="center">
+                return (
+                  <Menu
+                    key={platform.id}
+                    shadow="md"
+                    position="right-start"
+                    width={260}
+                    opened={secondaryMenuKey === menuKey}
+                    onChange={(opened) => setSecondaryMenuKey(opened ? menuKey : null)}
+                  >
+                    <Menu.Target>{trigger}</Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Label>{platform.label}</Menu.Label>
+                      {Array.from({ length: Math.max(platform.count, 1) }).map((_, index) => (
+                        <Menu.Item key={`${platform.id}-instance-${index + 1}`} onClick={() => setSecondaryMenuKey(null)}>
+                          {`${platform.label} 实例 ${index + 1}`}
+                        </Menu.Item>
+                      ))}
+                      <Menu.Divider />
+                      <Menu.Item onClick={() => setSecondaryMenuKey(null)}>
+                        {`${platform.label} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`}
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                );
+              })}
+            </Stack>
+
+            <Stack gap="xs" align="center" className="workspace-primary-nav__bottom">
+              <Tooltip
+                label={secondaryNavMode === 'sidebar'
+                  ? locale === 'zh-CN' ? '切换为弹出菜单' : 'Switch to popup menu'
+                  : locale === 'zh-CN' ? '切换为固定边栏' : 'Switch to fixed sidebar'}
+                position="right"
+              >
+                <ActionIcon
+                  size={36}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(false)}
+                  onClick={handleToggleSecondaryNavMode}
+                >
+                  <IconLayoutSidebarRightCollapse size={22} stroke={1.35} />
+                </ActionIcon>
+              </Tooltip>
+
+              <Tooltip label={locale === 'zh-CN' ? '用户信息' : 'User'} position="right">
+                <ActionIcon
+                  size={56}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(selectedSection === 'user')}
+                  onClick={() => {
+                    setSelectedSection('user');
+                    setSecondaryMenuKey(null);
+                  }}
+                >
+                  <IconUserCircle size={40} stroke={1.35} style={{ color: selectedSection === 'user' ? '#ffffff' : undefined }} />
+                </ActionIcon>
+              </Tooltip>
+
+              <Menu
+                shadow="md"
+                width={220}
+                position="right-start"
+                opened={secondaryNavMode === 'menu' && secondaryMenuKey === 'settings'}
+                onChange={(opened) => setSecondaryMenuKey(opened ? 'settings' : null)}
+              >
+                <Menu.Target>
                   <Tooltip label={locale === 'zh-CN' ? '设置' : 'Settings'} position="right">
                     <ActionIcon
-                      size={42}
+                      size={56}
                       radius="md"
-                      variant={selectedSection === 'settings' ? 'filled' : 'subtle'}
-                      onClick={() => setSelectedSection('settings')}
+                      variant="transparent"
+                      style={navActionStyles(selectedSection === 'settings')}
+                      onClick={() => {
+                        setSelectedSection('settings');
+                        if (secondaryNavMode === 'menu') {
+                          setSecondaryMenuKey((current) => (current === 'settings' ? null : 'settings'));
+                        }
+                      }}
                     >
-                      <IconSettings size={20} />
+                      <IconSettings size={40} stroke={1.35} style={{ color: selectedSection === 'settings' ? '#ffffff' : undefined }} />
                     </ActionIcon>
                   </Tooltip>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Menu.Label>
+                  {SETTINGS_NAV.map((item) => (
+                    <Menu.Item
+                      key={item.id}
+                      onClick={() => {
+                        setSelectedSection('settings');
+                        setSelectedSettingsSection(item.id);
+                        setSecondaryMenuKey(null);
+                      }}
+                    >
+                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
+
+              <Menu
+                shadow="md"
+                width={220}
+                position="right-start"
+                opened={secondaryNavMode === 'menu' && secondaryMenuKey === 'teams'}
+                onChange={(opened) => setSecondaryMenuKey(opened ? 'teams' : null)}
+              >
+                <Menu.Target>
                   <Tooltip label={locale === 'zh-CN' ? '团队' : 'Teams'} position="right">
                     <ActionIcon
-                      size={42}
+                      size={56}
                       radius="md"
-                      variant={selectedSection === 'teams' ? 'filled' : 'subtle'}
-                      onClick={() => setSelectedSection('teams')}
+                      variant="transparent"
+                      style={navActionStyles(selectedSection === 'teams')}
+                      onClick={() => {
+                        setSelectedSection('teams');
+                        if (secondaryNavMode === 'menu') {
+                          setSecondaryMenuKey((current) => (current === 'teams' ? null : 'teams'));
+                        }
+                      }}
                     >
-                      <IconUsersGroup size={20} />
+                      <IconUsersGroup size={40} stroke={1.35} style={{ color: selectedSection === 'teams' ? '#ffffff' : undefined }} />
                     </ActionIcon>
                   </Tooltip>
-                  <Tooltip label={workspaceCopy.logout} position="right">
-                    <ActionIcon size={42} radius="md" variant="subtle" color="red" onClick={handleLogout}>
-                      <IconLogout size={20} />
-                    </ActionIcon>
-                  </Tooltip>
-                </Stack>
-              </Box>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Label>{locale === 'zh-CN' ? '团队' : 'Teams'}</Menu.Label>
+                  {TEAM_NAV.map((item) => (
+                    <Menu.Item
+                      key={item.id}
+                      onClick={() => {
+                        setSelectedSection('teams');
+                        setSelectedTeamSection(item.id);
+                        setSecondaryMenuKey(null);
+                      }}
+                    >
+                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
+                    </Menu.Item>
+                  ))}
+                </Menu.Dropdown>
+              </Menu>
+            </Stack>
+            </Box>
+            <Box className="workspace-center-shell">
+              <Box
+                className="workspace-middle-shell"
+                style={{
+                  gridTemplateColumns: showFixedSecondaryNav ? '280px minmax(0, 1fr)' : 'minmax(0, 1fr)'
+                }}
+              >
+                {showFixedSecondaryNav ? (
+                  <Box className="workspace-secondary-nav" p="sm">
+                    <Stack gap="sm" h="100%">
+                      {selectedSection === 'platform' ? (
+                        <>
+                          <Group justify="space-between">
+                            <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+                              {selectedRuntimePlatformLabel}
+                            </Text>
+                            <Badge variant="light">{platformCountMap.get(selectedPlatform) ?? 0}</Badge>
+                          </Group>
+                          <ScrollArea h="100%">
+                            <Stack gap="xs">
+                              {Array.from({ length: Math.max(platformCountMap.get(selectedPlatform) ?? 0, 1) }).map((_, index) => (
+                                <NavLink
+                                  key={`${selectedPlatform}-instance-${index + 1}`}
+                                  active={index === 0}
+                                  label={`${selectedRuntimePlatformLabel} 实例 ${index + 1}`}
+                                  description={locale === 'zh-CN' ? '已实例化' : 'Instantiated'}
+                                />
+                              ))}
+                              <Divider my="xs" />
+                              <NavLink label={`${selectedRuntimePlatformLabel} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`} />
+                            </Stack>
+                          </ScrollArea>
+                        </>
+                      ) : null}
 
-              {selectedSection !== 'home' ? (
-                <Box p="sm" style={{ flex: 1 }}>
-                  <Stack gap="sm" h="100%">
-                    {selectedSection === 'platform' ? (
-                      <>
-                        <Group justify="space-between">
+                      {selectedSection === 'user' ? (
+                        <>
                           <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                            {selectedRuntimePlatformLabel}
+                            {locale === 'zh-CN' ? '用户信息' : 'User'}
                           </Text>
-                          <Badge variant="light">{platformCountMap.get(selectedPlatform) ?? 0}</Badge>
-                        </Group>
-                        <ScrollArea h="100%">
                           <Stack gap="xs">
-                            {Array.from({ length: Math.max(platformCountMap.get(selectedPlatform) ?? 0, 1) }).map((_, index) => (
+                            {USER_NAV.map((item) => (
                               <NavLink
-                                key={`${selectedPlatform}-instance-${index + 1}`}
-                                active={index === 0}
-                                label={`${selectedRuntimePlatformLabel} 实例 ${index + 1}`}
-                                description={locale === 'zh-CN' ? '已实例化' : 'Instantiated'}
+                                key={item.id}
+                                active={selectedUserSection === item.id}
+                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                                onClick={() => setSelectedUserSection(item.id)}
                               />
                             ))}
-                            <Divider my="xs" />
-                            <NavLink label={`${selectedRuntimePlatformLabel} ${locale === 'zh-CN' ? '待实例化占位' : 'Pending Slot'}`} />
                           </Stack>
-                        </ScrollArea>
+                        </>
+                      ) : null}
+
+                      {selectedSection === 'settings' ? (
+                        <>
+                          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+                            {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
+                          </Text>
+                          <Stack gap="xs">
+                            {SETTINGS_NAV.map((item) => (
+                              <NavLink
+                                key={item.id}
+                                active={selectedSettingsSection === item.id}
+                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                                onClick={() => setSelectedSettingsSection(item.id)}
+                              />
+                            ))}
+                          </Stack>
+                        </>
+                      ) : null}
+
+                      {selectedSection === 'teams' ? (
+                        <>
+                          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+                            {locale === 'zh-CN' ? '团队' : 'Teams'}
+                          </Text>
+                          <Stack gap="xs">
+                            {TEAM_NAV.map((item) => (
+                              <NavLink
+                                key={item.id}
+                                active={selectedTeamSection === item.id}
+                                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                                onClick={() => setSelectedTeamSection(item.id)}
+                              />
+                            ))}
+                          </Stack>
+                        </>
+                      ) : null}
+                    </Stack>
+                  </Box>
+                ) : null}
+                <Box className="workspace-center-pane">
+                  <Stack gap="md" h="100%">
+                    {selectedSection === 'home' ? (
+                      <>
+                        <Paper withBorder p="lg">
+                          <Title order={3}>{locale === 'zh-CN' ? '平台入口总览' : 'Platform Overview'}</Title>
+                          <Text c="dimmed" mt="sm">
+                            {locale === 'zh-CN'
+                              ? '首页按“社交平台”和“工具入口”分组展示。平台右上角数字表示当前已开通的矩阵端口或实例数量。'
+                              : 'The home view groups items into social platforms and tools. Numbers indicate active matrix ports or instantiated entries.'}
+                          </Text>
+                        </Paper>
+
+                        <Paper withBorder p="lg">
+                          <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
+                            {workspaceCopy.platformLabel}
+                          </Text>
+                          <SimpleGrid cols={5} spacing={10}>
+                            {homeSocialPlatformCards.map((platform) => (
+                              <Card
+                                key={platform.id}
+                                withBorder
+                                padding={12}
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => {
+                                  setSelectedPlatform(platform.id);
+                                  setSelectedSection('platform');
+                                }}
+                              >
+                                <Group justify="space-between" align="flex-start">
+                                  <Text fw={700}>{platform.label}</Text>
+                                  {platform.count > 0 ? <Badge variant="outline">{platform.count}</Badge> : null}
+                                </Group>
+                                <Group justify="center" py={10}>
+                                  <Box
+                                    style={{
+                                      width: 60,
+                                      height: 60,
+                                      borderRadius: 16,
+                                      background: 'var(--mantine-color-gray-0)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      boxShadow: 'inset 0 0 0 1px var(--mantine-color-gray-2)'
+                                    }}
+                                  >
+                                    <PlatformGlyph
+                                      label={platform.label}
+                                      asset={platform.brandAsset}
+                                      Icon={platform.icon}
+                                      size={38}
+                                    />
+                                  </Box>
+                                </Group>
+                              </Card>
+                            ))}
+                          </SimpleGrid>
+                        </Paper>
+
+                        <Paper withBorder p="lg">
+                          <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
+                            {workspaceCopy.toolsLabel}
+                          </Text>
+                          <SimpleGrid cols={4} spacing={10}>
+                            {homeToolCards.map((platform) => (
+                              <Card key={platform.id} withBorder padding={12}>
+                                <Group justify="space-between" align="flex-start">
+                                  <Text fw={700}>{platform.label}</Text>
+                                  {platform.count > 0 ? <Badge variant="outline">{platform.count}</Badge> : null}
+                                </Group>
+                                <Group justify="center" py={10}>
+                                  <Box
+                                    style={{
+                                      width: 60,
+                                      height: 60,
+                                      borderRadius: 16,
+                                      background: 'var(--mantine-color-gray-0)',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      boxShadow: 'inset 0 0 0 1px var(--mantine-color-gray-2)'
+                                    }}
+                                  >
+                                    <PlatformGlyph
+                                      label={platform.label}
+                                      asset={platform.brandAsset}
+                                      Icon={platform.icon}
+                                      size={38}
+                                    />
+                                  </Box>
+                                </Group>
+                              </Card>
+                            ))}
+                          </SimpleGrid>
+                        </Paper>
+                      </>
+                    ) : null}
+
+                    {selectedSection === 'platform' ? (
+                      <>
+                        <Paper withBorder p="lg">
+                          <Group justify="space-between" align="flex-start">
+                            <Box maw={680}>
+                              <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+                                {selectedRuntimePlatformLabel}
+                              </Text>
+                              <Title order={3} mt={4}>
+                                {selectedPlugin?.targetViewId ?? workspaceCopy.emptyLine}
+                              </Title>
+                              <Text c="dimmed" mt="sm">
+                                {workspaceCopy.workbenchLead}
+                              </Text>
+                            </Box>
+                            <Group grow style={{ minWidth: 320, flex: 1, maxWidth: 420 }}>
+                              <Card withBorder padding="sm">
+                                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
+                                  {workspaceCopy.lifecycle}
+                                </Text>
+                                <Text fw={700} mt={8}>
+                                  {selectedPlugin?.lifecycleStages.length ?? 0} stages
+                                </Text>
+                              </Card>
+                              <Card withBorder padding="sm">
+                                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
+                                  {workspaceCopy.injection}
+                                </Text>
+                                <Text fw={700} mt={8}>
+                                  {coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
+                                </Text>
+                              </Card>
+                            </Group>
+                          </Group>
+                        </Paper>
+
+                        <Paper withBorder style={{ overflow: 'hidden', flex: 1 }}>
+                          <Group gap={0} align="stretch" wrap="nowrap" h="100%">
+                            <Box w={240} p="md">
+                              <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
+                                {workspaceCopy.nativeList}
+                              </Text>
+                              <Stack gap="xs">
+                                <NavLink active label={`${selectedRuntimePlatformLabel} / Current`} />
+                                <NavLink label="Recent Session A" />
+                                <NavLink label="Recent Session B" />
+                                <NavLink label="Recent Session C" />
+                              </Stack>
+                            </Box>
+
+                            <Divider orientation="vertical" />
+
+                            <Stack gap={0} style={{ flex: 1 }}>
+                              <Group justify="space-between" px="md" py="sm">
+                                <Text fw={600}>{workspaceCopy.nativeChat}</Text>
+                                <Text size="sm" c="dimmed">
+                                  {selectedPlugin?.pluginId ?? '-'}
+                                </Text>
+                              </Group>
+
+                              <Divider />
+
+                              <Box p="xl" style={{ minHeight: 520, flex: 1 }}>
+                                <Stack gap="lg" justify="center" h="100%">
+                                  <Card withBorder maw={420}>
+                                    <Text fw={600}>{workspaceCopy.nativeChat}</Text>
+                                    <Text size="sm" c="dimmed" mt="xs">
+                                      {selectedRuntimePlatformLabel} Web will stay native here
+                                    </Text>
+                                  </Card>
+                                  <Card withBorder maw={420} ml="auto">
+                                    <Text fw={600}>{workspaceCopy.nativeInput}</Text>
+                                    <Text size="sm" c="dimmed" mt="xs">
+                                      {workspaceCopy.seamReady}
+                                    </Text>
+                                  </Card>
+                                </Stack>
+                              </Box>
+
+                              <Divider />
+
+                              <Group justify="space-between" px="md" py="sm">
+                                <Text fw={600}>{workspaceCopy.nativeInput}</Text>
+                                <Text size="sm" c="dimmed">
+                                  {workspaceCopy.pipelineState}: {summary?.conversationPipeline.eventCount ?? 0}
+                                </Text>
+                              </Group>
+                            </Stack>
+                          </Group>
+                        </Paper>
+                      </>
+                    ) : null}
+
+                    {selectedSection === 'user' ? (
+                      <>
+                        <Paper withBorder p="lg">
+                          <Title order={3}>{locale === 'zh-CN' ? '用户工作区' : 'User Workspace'}</Title>
+                          <Text c="dimmed" mt="sm">
+                            {locale === 'zh-CN'
+                              ? '用户信息不再通过弹出菜单承载，而是进入独立工作区，通过二级菜单查看基本信息、作业信息和会话信息。'
+                              : 'User information now lives in a dedicated workspace instead of a popup menu.'}
+                          </Text>
+                        </Paper>
+                        <Paper withBorder p="lg" style={{ flex: 1 }}>
+                          <Text fw={700}>{currentUserLabel}</Text>
+                          <Stack gap="sm" mt="sm">
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '用户名' : 'Username'}</Text>
+                              <Text>{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '运行模式' : 'Runtime Mode'}</Text>
+                              <Text>{summary?.options.runtimeMode === 'private' ? workspaceCopy.privateMode : workspaceCopy.officialMode}</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '翻译提供方' : 'Translation Provider'}</Text>
+                              <Text>{summary?.translation?.defaultProvider ?? '-'}</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '设备 ID' : 'Device ID'}</Text>
+                              <Text>{summary?.identity.deviceId ?? '-'}</Text>
+                            </Group>
+                          </Stack>
+                        </Paper>
                       </>
                     ) : null}
 
                     {selectedSection === 'settings' ? (
                       <>
-                        <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                          {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
-                        </Text>
-                        <Stack gap="xs">
-                          {SETTINGS_NAV.map((item) => (
-                            <NavLink
-                              key={item.id}
-                              active={selectedSettingsSection === item.id}
-                              label={item[locale === 'zh-CN' ? 'zh' : 'en']}
-                              onClick={() => setSelectedSettingsSection(item.id)}
-                            />
-                          ))}
-                        </Stack>
+                        <Paper withBorder p="lg">
+                          <Title order={3}>{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Title>
+                          <Text c="dimmed" mt="sm">
+                            {locale === 'zh-CN'
+                              ? '这里承载客户端全局设置，不进入平台内设置，也不展示监管和私有化管理。'
+                              : 'This workspace holds client-wide settings only, not platform-internal settings or supervision views.'}
+                          </Text>
+                        </Paper>
+                        <Paper withBorder p="lg" style={{ flex: 1 }}>
+                          <Text fw={700}>{currentSettingsLabel}</Text>
+                          <Text c="dimmed" mt="sm">
+                            {selectedSettingsSection === 'network'
+                              ? locale === 'zh-CN'
+                                ? '网络与代理设置会落在这里。'
+                                : 'Network and proxy settings will live here.'
+                              : selectedSettingsSection === 'appearance'
+                                ? locale === 'zh-CN'
+                                  ? '外观与语言设置会落在这里。'
+                                  : 'Appearance and locale settings will live here.'
+                                : selectedSettingsSection === 'notifications'
+                                  ? locale === 'zh-CN'
+                                    ? '通知与声音设置会落在这里。'
+                                    : 'Notification and audio settings will live here.'
+                                  : locale === 'zh-CN'
+                                    ? '快捷键设置会落在这里。'
+                                    : 'Shortcut settings will live here.'}
+                          </Text>
+                        </Paper>
                       </>
                     ) : null}
 
                     {selectedSection === 'teams' ? (
                       <>
-                        <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                          {locale === 'zh-CN' ? '团队' : 'Teams'}
-                        </Text>
-                        <Stack gap="xs">
-                          {TEAM_NAV.map((item) => (
-                            <NavLink
-                              key={item.id}
-                              active={selectedTeamSection === item.id}
-                              label={item[locale === 'zh-CN' ? 'zh' : 'en']}
-                              onClick={() => setSelectedTeamSection(item.id)}
-                            />
-                          ))}
-                        </Stack>
+                        <Paper withBorder p="lg">
+                          <Title order={3}>{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Title>
+                          <Text c="dimmed" mt="sm">
+                            {locale === 'zh-CN'
+                              ? '团队模块暂时只展示基本信息和基础管理入口，不展开复杂作业统计。'
+                              : 'The team workspace currently shows only basic information and entry actions.'}
+                          </Text>
+                        </Paper>
+                        <Paper withBorder p="lg" style={{ flex: 1 }}>
+                          <Stack gap="sm">
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '当前分组' : 'Current Group'}</Text>
+                              <Text>{currentTeamLabel}</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '负责人' : 'Owner'}</Text>
+                              <Text>{auth?.username ?? '-'}</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '成员数量' : 'Member Count'}</Text>
+                              <Text>18</Text>
+                            </Group>
+                            <Group justify="space-between">
+                              <Text c="dimmed">{locale === 'zh-CN' ? '当前角色' : 'Role'}</Text>
+                              <Text>
+                                {selectedTeamSection === 'owner'
+                                  ? locale === 'zh-CN'
+                                    ? '负责人'
+                                    : 'Owner'
+                                  : selectedTeamSection === 'admin'
+                                    ? locale === 'zh-CN'
+                                      ? '管理员'
+                                      : 'Admin'
+                                    : locale === 'zh-CN'
+                                      ? '成员'
+                                      : 'Member'}
+                              </Text>
+                            </Group>
+                          </Stack>
+                        </Paper>
                       </>
                     ) : null}
                   </Stack>
                 </Box>
-              ) : null}
-            </Group>
-          </AppShell.Navbar>
+              </Box>
+            </Box>
 
-          <AppShell.Aside p="sm">
-            <ScrollArea h="100%">
-              <Stack gap="sm">
-                {selectedSection === 'home' ? (
-                  <>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}</Text>
-                      <Stack gap={6} mt="sm">
-                        {ANNOUNCEMENTS[locale].map((item) => (
-                          <Text key={item} size="sm">
-                            {item}
-                          </Text>
-                        ))}
-                      </Stack>
-                    </Card>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '最近活动' : 'Recent Activity'}</Text>
-                      <Text size="sm" c="dimmed" mt="sm">
-                        {locale === 'zh-CN'
-                          ? '首页态只展示平台总览和基础状态，不进入具体社交平台作业。'
-                          : 'Home shows the platform overview and basic state without entering a platform workspace.'}
-                      </Text>
-                    </Card>
-                  </>
-                ) : null}
-
-                {selectedSection === 'platform' ? (
-                  <>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
-                      <Stack gap="xs" mt="sm">
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN' ? '平台' : 'Platform'}
-                          </Text>
-                          <Text size="sm">{selectedRuntimePlatformLabel}</Text>
-                        </Group>
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN' ? '实例' : 'Instance'}
-                          </Text>
-                          <Text size="sm">{selectedPlugin?.targetViewId ?? workspaceCopy.emptyLine}</Text>
-                        </Group>
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {workspaceCopy.injection}
-                          </Text>
-                          <Text size="sm">{coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}</Text>
-                        </Group>
-                      </Stack>
-                    </Card>
-
-                    <Card withBorder>
-                      <Text fw={700}>{workspaceCopy.replySuggestions}</Text>
-                      <Stack gap={6} mt="sm">
-                        {workspaceCopy.suggestionItems.map((item) => (
-                          <Text key={item} size="sm">
-                            {item}
-                          </Text>
-                        ))}
-                      </Stack>
-                    </Card>
-
-                    <Card withBorder>
-                      <Text fw={700}>{workspaceCopy.contactProfile}</Text>
-                      <Text size="sm" c="dimmed" mt="sm">
-                        {workspaceCopy.profileSummary}
-                      </Text>
-                      <Text size="sm" c="dimmed" mt="xs">
-                        {workspaceCopy.profileDetail}
-                      </Text>
-                    </Card>
-
-                    <Card withBorder>
-                      <Text fw={700}>{workspaceCopy.quickActions}</Text>
-                      <Stack gap={6} mt="sm">
-                        {workspaceCopy.quickActionsItems.map((item) => (
-                          <Text key={item} size="sm">
-                            {item}
-                          </Text>
-                        ))}
-                      </Stack>
-                    </Card>
-                  </>
-                ) : null}
-
-                {selectedSection === 'settings' ? (
-                  <>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '当前设置分组' : 'Current Setting Group'}</Text>
-                      <Text size="sm" mt="sm">
-                        {currentSettingsLabel}
-                      </Text>
-                    </Card>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '说明' : 'Notes'}</Text>
-                      <Text size="sm" c="dimmed" mt="sm">
-                        {locale === 'zh-CN'
-                          ? '设置只承载客户端全局配置，例如网络与代理、外观与语言、通知与声音、快捷键。'
-                          : 'Settings only contain client-wide configuration such as network, appearance, notifications, and shortcuts.'}
-                      </Text>
-                    </Card>
-                  </>
-                ) : null}
-
-                {selectedSection === 'teams' ? (
-                  <>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '团队基本信息' : 'Team Basics'}</Text>
-                      <Stack gap="xs" mt="sm">
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN' ? '当前入口' : 'Current Group'}
-                          </Text>
-                          <Text size="sm">{currentTeamLabel}</Text>
-                        </Group>
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN' ? '负责人' : 'Owner'}
-                          </Text>
-                          <Text size="sm">{auth?.username ?? '-'}</Text>
-                        </Group>
-                        <Group justify="space-between">
-                          <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN' ? '成员数' : 'Members'}
-                          </Text>
-                          <Text size="sm">18</Text>
-                        </Group>
-                      </Stack>
-                    </Card>
-                    <Card withBorder>
-                      <Text fw={700}>{locale === 'zh-CN' ? '团队操作' : 'Team Actions'}</Text>
-                      <Stack gap={6} mt="sm">
-                        <Text size="sm">{locale === 'zh-CN' ? '创建团队' : 'Create team'}</Text>
-                        <Text size="sm">{locale === 'zh-CN' ? '创建成员' : 'Create member'}</Text>
-                        <Text size="sm">{locale === 'zh-CN' ? '设置管理员' : 'Set administrators'}</Text>
-                      </Stack>
-                    </Card>
-                  </>
-                ) : null}
-              </Stack>
-            </ScrollArea>
-          </AppShell.Aside>
-
-          <AppShell.Main>
-            <Stack gap="md" h="100%">
-              {selectedSection === 'home' ? (
-                <>
-                  <Paper withBorder p="lg">
-                    <Title order={3}>{locale === 'zh-CN' ? '平台入口总览' : 'Platform Overview'}</Title>
-                    <Text c="dimmed" mt="sm">
-                      {locale === 'zh-CN'
-                        ? '首页展示全部支持的平台卡片。平台右上角数字表示该平台当前已开通的矩阵端口或实例数量。'
-                        : 'The home view shows all supported platform cards. Numbers indicate active matrix ports or instantiated entries.'}
-                    </Text>
-                  </Paper>
-                  <SimpleGrid cols={5} spacing={10}>
-                    {homePlatformCards.map((platform) => {
-                      return (
-                        <Card
-                          key={platform.id}
-                          withBorder
-                          padding={12}
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => {
-                            setSelectedPlatform(platform.id);
-                            setSelectedSection('platform');
-                          }}
-                        >
-                          <Group justify="space-between" align="flex-start">
-                            <Text fw={700}>{platform.label}</Text>
-                            {platform.count > 0 ? <Badge variant="outline">{platform.count}</Badge> : null}
+            <Box className="workspace-aside-shell" p="sm">
+              <ScrollArea h="100%">
+                <Stack gap="sm">
+                  {selectedSection === 'home' ? (
+                    <>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+                        <Stack gap="xs" mt="sm">
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '当前账号' : 'Current Account'}
+                            </Text>
+                            <Text size="sm">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
                           </Group>
-                          <Group justify="center" py={10}>
-                            <Box
-                              style={{
-                                width: 60,
-                                height: 60,
-                                borderRadius: 16,
-                                background: 'var(--mantine-color-gray-0)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                boxShadow: 'inset 0 0 0 1px var(--mantine-color-gray-2)'
-                              }}
-                            >
-                              <PlatformGlyph
-                                label={platform.label}
-                                asset={platform.brandAsset}
-                                Icon={platform.icon}
-                                size={38}
-                              />
-                            </Box>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '当前团队' : 'Current Team'}
+                            </Text>
+                            <Text size="sm">{locale === 'zh-CN' ? '公司团队111' : 'Company Team 111'}</Text>
                           </Group>
-                        </Card>
-                      );
-                    })}
-                  </SimpleGrid>
-                </>
-              ) : null}
-
-              {selectedSection === 'platform' ? (
-                <>
-                  <Paper withBorder p="lg">
-                    <Group justify="space-between" align="flex-start">
-                      <Box maw={680}>
-                        <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                          {selectedRuntimePlatformLabel}
-                        </Text>
-                        <Title order={3} mt={4}>
-                          {selectedPlugin?.targetViewId ?? workspaceCopy.emptyLine}
-                        </Title>
-                        <Text c="dimmed" mt="sm">
-                          {workspaceCopy.workbenchLead}
-                        </Text>
-                      </Box>
-                      <Group grow style={{ minWidth: 320, flex: 1, maxWidth: 420 }}>
-                        <Card withBorder padding="sm">
-                          <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                            {workspaceCopy.lifecycle}
-                          </Text>
-                          <Text fw={700} mt={8}>
-                            {selectedPlugin?.lifecycleStages.length ?? 0} stages
-                          </Text>
-                        </Card>
-                        <Card withBorder padding="sm">
-                          <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                            {workspaceCopy.injection}
-                          </Text>
-                          <Text fw={700} mt={8}>
-                            {coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
-                          </Text>
-                        </Card>
-                      </Group>
-                    </Group>
-                  </Paper>
-
-                  <Paper withBorder style={{ overflow: 'hidden', flex: 1 }}>
-                    <Group gap={0} align="stretch" wrap="nowrap" h="100%">
-                      <Box w={240} p="md">
-                        <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
-                          {workspaceCopy.nativeList}
-                        </Text>
-                        <Stack gap="xs">
-                          <NavLink active label={`${selectedRuntimePlatformLabel} / Current`} />
-                          <NavLink label="Recent Session A" />
-                          <NavLink label="Recent Session B" />
-                          <NavLink label="Recent Session C" />
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '已开通平台' : 'Opened Platforms'}
+                            </Text>
+                            <Text size="sm">{primaryPlatformNav.length}</Text>
+                          </Group>
                         </Stack>
-                      </Box>
+                      </Card>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}</Text>
+                        <Stack gap={6} mt="sm">
+                          {ANNOUNCEMENTS[locale].map((item) => (
+                            <Text key={item} size="sm">
+                              {item}
+                            </Text>
+                          ))}
+                        </Stack>
+                      </Card>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
+                        <Stack gap={6} mt="sm">
+                          <Text size="sm">{locale === 'zh-CN' ? '最近使用平台' : 'Recent Platforms'}</Text>
+                          <Text size="sm">{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Text>
+                          <Text size="sm">{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Text>
+                        </Stack>
+                      </Card>
+                    </>
+                  ) : null}
 
-                      <Divider orientation="vertical" />
+                  {selectedSection === 'platform' ? (
+                    <>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
+                        <Stack gap="xs" mt="sm">
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '平台' : 'Platform'}
+                            </Text>
+                            <Text size="sm">{selectedRuntimePlatformLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '实例' : 'Instance'}
+                            </Text>
+                            <Text size="sm">{selectedPlugin?.targetViewId ?? workspaceCopy.emptyLine}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {workspaceCopy.injection}
+                            </Text>
+                            <Text size="sm">{coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}</Text>
+                          </Group>
+                        </Stack>
+                      </Card>
 
-                      <Stack gap={0} style={{ flex: 1 }}>
-                        <Group justify="space-between" px="md" py="sm">
-                          <Text fw={600}>{workspaceCopy.nativeChat}</Text>
-                          <Text size="sm" c="dimmed">
-                            {selectedPlugin?.pluginId ?? '-'}
-                          </Text>
-                        </Group>
+                      <Card withBorder>
+                        <Text fw={700}>{workspaceCopy.replySuggestions}</Text>
+                        <Stack gap={6} mt="sm">
+                          {workspaceCopy.suggestionItems.map((item) => (
+                            <Text key={item} size="sm">
+                              {item}
+                            </Text>
+                          ))}
+                        </Stack>
+                      </Card>
 
-                        <Divider />
-
-                        <Box p="xl" style={{ minHeight: 520, flex: 1 }}>
-                          <Stack gap="lg" justify="center" h="100%">
-                            <Card withBorder maw={420}>
-                              <Text fw={600}>{workspaceCopy.nativeChat}</Text>
-                              <Text size="sm" c="dimmed" mt="xs">
-                                {selectedRuntimePlatformLabel} Web will stay native here
-                              </Text>
-                            </Card>
-                            <Card withBorder maw={420} ml="auto">
-                              <Text fw={600}>{workspaceCopy.nativeInput}</Text>
-                              <Text size="sm" c="dimmed" mt="xs">
-                                {workspaceCopy.seamReady}
-                              </Text>
-                            </Card>
-                          </Stack>
-                        </Box>
-
-                        <Divider />
-
-                        <Group justify="space-between" px="md" py="sm">
-                          <Text fw={600}>{workspaceCopy.nativeInput}</Text>
-                          <Text size="sm" c="dimmed">
-                            {workspaceCopy.pipelineState}: {summary?.conversationPipeline.eventCount ?? 0}
-                          </Text>
-                        </Group>
-                      </Stack>
-                    </Group>
-                  </Paper>
-                </>
-              ) : null}
-
-              {selectedSection === 'settings' ? (
-                <>
-                  <Paper withBorder p="lg">
-                    <Title order={3}>{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Title>
-                    <Text c="dimmed" mt="sm">
-                      {locale === 'zh-CN'
-                        ? '这里承载客户端全局设置，不进入平台内设置，也不展示监管和私有化管理。'
-                        : 'This workspace holds client-wide settings only, not platform-internal settings or supervision views.'}
-                    </Text>
-                  </Paper>
-                  <Paper withBorder p="lg" style={{ flex: 1 }}>
-                    <Text fw={700}>{currentSettingsLabel}</Text>
-                    <Text c="dimmed" mt="sm">
-                      {selectedSettingsSection === 'network'
-                        ? locale === 'zh-CN'
-                          ? '网络与代理设置会落在这里。'
-                          : 'Network and proxy settings will live here.'
-                        : selectedSettingsSection === 'appearance'
-                          ? locale === 'zh-CN'
-                            ? '外观与语言设置会落在这里。'
-                            : 'Appearance and locale settings will live here.'
-                          : selectedSettingsSection === 'notifications'
-                            ? locale === 'zh-CN'
-                              ? '通知与声音设置会落在这里。'
-                              : 'Notification and audio settings will live here.'
-                            : locale === 'zh-CN'
-                              ? '快捷键设置会落在这里。'
-                              : 'Shortcut settings will live here.'}
-                    </Text>
-                  </Paper>
-                </>
-              ) : null}
-
-              {selectedSection === 'teams' ? (
-                <>
-                  <Paper withBorder p="lg">
-                    <Title order={3}>{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Title>
-                    <Text c="dimmed" mt="sm">
-                      {locale === 'zh-CN'
-                        ? '团队模块暂时只展示基本信息和基础管理入口，不展开复杂作业统计。'
-                        : 'The team workspace currently shows only basic information and entry actions.'}
-                    </Text>
-                  </Paper>
-                  <Paper withBorder p="lg" style={{ flex: 1 }}>
-                    <Stack gap="sm">
-                      <Group justify="space-between">
-                        <Text c="dimmed">{locale === 'zh-CN' ? '当前分组' : 'Current Group'}</Text>
-                        <Text>{currentTeamLabel}</Text>
-                      </Group>
-                      <Group justify="space-between">
-                        <Text c="dimmed">{locale === 'zh-CN' ? '负责人' : 'Owner'}</Text>
-                        <Text>{auth?.username ?? '-'}</Text>
-                      </Group>
-                      <Group justify="space-between">
-                        <Text c="dimmed">{locale === 'zh-CN' ? '成员数量' : 'Member Count'}</Text>
-                        <Text>18</Text>
-                      </Group>
-                      <Group justify="space-between">
-                        <Text c="dimmed">{locale === 'zh-CN' ? '当前角色' : 'Role'}</Text>
-                        <Text>
-                          {selectedTeamSection === 'owner'
-                            ? locale === 'zh-CN'
-                              ? '负责人'
-                              : 'Owner'
-                            : selectedTeamSection === 'admin'
-                              ? locale === 'zh-CN'
-                                ? '管理员'
-                                : 'Admin'
-                              : locale === 'zh-CN'
-                                ? '成员'
-                                : 'Member'}
+                      <Card withBorder>
+                        <Text fw={700}>{workspaceCopy.contactProfile}</Text>
+                        <Text size="sm" c="dimmed" mt="sm">
+                          {workspaceCopy.profileSummary}
                         </Text>
-                      </Group>
-                    </Stack>
-                  </Paper>
-                </>
-              ) : null}
-            </Stack>
-          </AppShell.Main>
+                        <Text size="sm" c="dimmed" mt="xs">
+                          {workspaceCopy.profileDetail}
+                        </Text>
+                      </Card>
 
-          <AppShell.Footer>
-            <Group justify="space-between" h="100%" px="md" wrap="nowrap">
-              <Group gap="md" wrap="nowrap">
-                <Text size="sm" c="dimmed">
-                  {resolveNetworkText()}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {copy.version} {diagnostics?.appVersion ?? bridge.version}
-                </Text>
-              </Group>
+                      <Card withBorder>
+                        <Text fw={700}>{workspaceCopy.quickActions}</Text>
+                        <Stack gap={6} mt="sm">
+                          {workspaceCopy.quickActionsItems.map((item) => (
+                            <Text key={item} size="sm">
+                              {item}
+                            </Text>
+                          ))}
+                        </Stack>
+                      </Card>
+                    </>
+                  ) : null}
 
-              <Group gap="md" wrap="nowrap">
-                <Text size="sm" c="dimmed">
-                  {locale === 'zh-CN' ? '当前区域' : 'Current'}: {currentMainLabel}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {locale === 'zh-CN' ? '账号' : 'Account'}: {auth?.username ?? summary?.auth?.username ?? '-'}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {locale === 'zh-CN' ? '登录状态' : 'Auth'}: {auth?.status ?? '-'}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {workspaceCopy.proxyMode}: {summary?.proxy?.mode ?? '-'}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {workspaceCopy.injection}: {selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
-                </Text>
+                  {selectedSection === 'user' ? (
+                    <>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '账号摘要' : 'Account Summary'}</Text>
+                        <Stack gap="xs" mt="sm">
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '账号' : 'Account'}
+                            </Text>
+                            <Text size="sm">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '登录状态' : 'Status'}
+                            </Text>
+                            <Text size="sm">{auth?.status ?? '-'}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '当前角色' : 'Current Scope'}
+                            </Text>
+                            <Text size="sm">{currentUserLabel}</Text>
+                          </Group>
+                        </Stack>
+                      </Card>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '工作区状态' : 'Workspace State'}</Text>
+                        <Stack gap={6} mt="sm">
+                          <Text size="sm">{workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}</Text>
+                          <Text size="sm">{workspaceCopy.proxyMode}: {summary?.proxy?.mode ?? '-'}</Text>
+                          <Text size="sm">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
+                        </Stack>
+                      </Card>
+                    </>
+                  ) : null}
+
+                  {selectedSection === 'settings' ? (
+                    <>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '当前设置分组' : 'Current Setting Group'}</Text>
+                        <Text size="sm" mt="sm">
+                          {currentSettingsLabel}
+                        </Text>
+                      </Card>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '说明' : 'Notes'}</Text>
+                        <Text size="sm" c="dimmed" mt="sm">
+                          {locale === 'zh-CN'
+                            ? '设置只承载客户端全局配置，例如网络与代理、外观与语言、通知与声音、快捷键。'
+                            : 'Settings only contain client-wide configuration such as network, appearance, notifications, and shortcuts.'}
+                        </Text>
+                      </Card>
+                    </>
+                  ) : null}
+
+                  {selectedSection === 'teams' ? (
+                    <>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '团队基本信息' : 'Team Basics'}</Text>
+                        <Stack gap="xs" mt="sm">
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '当前入口' : 'Current Group'}
+                            </Text>
+                            <Text size="sm">{currentTeamLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '负责人' : 'Owner'}
+                            </Text>
+                            <Text size="sm">{auth?.username ?? '-'}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '成员数' : 'Members'}
+                            </Text>
+                            <Text size="sm">18</Text>
+                          </Group>
+                        </Stack>
+                      </Card>
+                      <Card withBorder>
+                        <Text fw={700}>{locale === 'zh-CN' ? '团队操作' : 'Team Actions'}</Text>
+                        <Stack gap={6} mt="sm">
+                          <Text size="sm">{locale === 'zh-CN' ? '创建团队' : 'Create team'}</Text>
+                          <Text size="sm">{locale === 'zh-CN' ? '创建成员' : 'Create member'}</Text>
+                          <Text size="sm">{locale === 'zh-CN' ? '设置管理员' : 'Set administrators'}</Text>
+                        </Stack>
+                      </Card>
+                    </>
+                  ) : null}
+                </Stack>
+              </ScrollArea>
+            </Box>
+          </Box>
+
+          <Box className="workspace-bottom-shell">
+            <Box className="workspace-bottom-scroll">
+              <Group className="workspace-statusbar" h="100%" px="md" wrap="nowrap" style={{ minWidth: 1120 }}>
+                <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '网络' : 'Network'}</Text>
+                    <Text span className="workspace-statusbar__value">{resolveNetworkText()}</Text>
+                  </Text>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '代理' : 'Proxy'}</Text>
+                    <Text span className="workspace-statusbar__value">{summary?.proxy?.mode ?? '-'}</Text>
+                  </Text>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{copy.version}</Text>
+                    <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
+                  </Text>
+                </Group>
+
+                <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__value">{currentMainLabel}</Text>
+                  </Text>
+                  {selectedSection === 'platform' ? (
+                    <>
+                      <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                      <Text className="workspace-statusbar__item" size="sm">
+                        <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '实例' : 'Instance'}</Text>
+                        <Text span className="workspace-statusbar__value">{selectedPlugin?.targetViewId ?? '-'}</Text>
+                      </Text>
+                    </>
+                  ) : null}
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '账号' : 'Account'}</Text>
+                    <Text span className="workspace-statusbar__value">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
+                  </Text>
+                </Group>
+
+                <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '认证' : 'Auth'}</Text>
+                    <Text span className="workspace-statusbar__value">{auth?.status ?? '-'}</Text>
+                  </Text>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Text className="workspace-statusbar__item" size="sm">
+                    <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
+                    <Text span className="workspace-statusbar__value">
+                      {selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
+                    </Text>
+                  </Text>
+                </Group>
               </Group>
-            </Group>
-          </AppShell.Footer>
-        </AppShell>
-      </Box>
+            </Box>
+          </Box>
+          </Box>
+        </Box>
     </main>
   );
 }

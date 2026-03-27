@@ -10,6 +10,9 @@
 - 已落地：
   - Electron 主入口
   - BrowserWindow 最小加载逻辑
+  - 主窗口混合原生窗口壳
+    - macOS `hiddenInset`
+    - Windows `frame: false + titleBarOverlay`
   - preload 接入占位
   - `kt3-auth-service /api/auth/v1/login` 登录运行时
   - 本地 `kt3` 会话持久化

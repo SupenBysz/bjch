@@ -19,6 +19,23 @@ export interface DesktopBridgeApi {
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
+export interface DesktopWindowState {
+  platform: NodeJS.Platform;
+  isMaximized: boolean;
+  isFullScreen: boolean;
+  isFocused: boolean;
+}
+
+export interface DesktopWindowApi {
+  getState(): Promise<DesktopWindowState>;
+  minimize(): Promise<void>;
+  maximize(): Promise<void>;
+  unmaximize(): Promise<void>;
+  toggleMaximize(): Promise<DesktopWindowState>;
+  close(): Promise<void>;
+  onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
+}
+
 export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
@@ -116,5 +133,38 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
   }
 };
 
+const windowApi: DesktopWindowApi = {
+  async getState() {
+    return ipcRenderer.invoke('kt3-window:get-state');
+  },
+  async minimize() {
+    await ipcRenderer.invoke('kt3-window:minimize');
+  },
+  async maximize() {
+    await ipcRenderer.invoke('kt3-window:maximize');
+  },
+  async unmaximize() {
+    await ipcRenderer.invoke('kt3-window:unmaximize');
+  },
+  async toggleMaximize() {
+    return ipcRenderer.invoke('kt3-window:toggle-maximize');
+  },
+  async close() {
+    await ipcRenderer.invoke('kt3-window:close');
+  },
+  onStateChanged(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, state: DesktopWindowState) => {
+      listener(state);
+    };
+
+    ipcRenderer.on('kt3-window:state-changed', handler);
+
+    return () => {
+      ipcRenderer.removeListener('kt3-window:state-changed', handler);
+    };
+  }
+};
+
 contextBridge.exposeInMainWorld('kt3Desktop', bridgeApi);
 contextBridge.exposeInMainWorld('kt3RuntimeBridge', runtimeBridgeApi);
+contextBridge.exposeInMainWorld('kt3Window', windowApi);

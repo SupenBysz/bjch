@@ -15,6 +15,10 @@
 - 提供新登录壳与 `kt3` 会话持久化。
   - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
   - 登录后已切到聊天作业台第一版，而不是继续停在纯 runtime 卡片页。
+- 提供混合原生窗口壳。
+  - macOS 使用 `hiddenInset`，保留 traffic lights 与系统关闭/缩放/全屏语义。
+  - Windows 使用 `frame: false + titleBarOverlay`，保留系统标题栏控制区。
+  - preload 已暴露 `kt3Window` 基础窗口状态与控制桥。
 - 提供 conversation event pipeline。
 - 承载 translation / proxy / automation / private-mode 等业务模块。
 - 作为 `kt3-plugin-registry` 的客户端消费方，加载最终插件集合。
@@ -23,6 +27,7 @@
 
 - React-based shell。
 - 登录后的宿主外层壳当前使用 Mantine 默认组件体系。
+- 登录后的主窗口当前使用混合原生窗口壳，而不是全自绘无边框方案。
 - 登录后的工作台壳当前收成：
   - Top 全局通栏
   - 左侧一级纯图标栏 + 条件二级工作区
