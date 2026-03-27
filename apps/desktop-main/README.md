@@ -10,11 +10,11 @@
 - 已落地：
   - Electron 主入口
   - BrowserWindow 最小加载逻辑
-  - 主窗口混合原生窗口壳
-    - macOS `hiddenInset`
-    - Windows `frame: false + titleBarOverlay`
+  - 主窗口统一自绘窗口外壳
+    - 主窗口当前统一使用 `frame: false`
   - preload 接入占位
   - `kt3-auth-service /api/auth/v1/login` 登录运行时
+  - `kt3-entitlement-service /api/desktop/v1/entitlement` 额度快照同步
   - 本地 `kt3` 会话持久化
   - `host-core / plugin-host / module-host` 装配
   - Telegram / WhatsApp / LINE pilot host seam

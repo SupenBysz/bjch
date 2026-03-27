@@ -15,9 +15,8 @@
 - 提供新登录壳与 `kt3` 会话持久化。
   - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
   - 登录后已切到聊天作业台第一版，而不是继续停在纯 runtime 卡片页。
-- 提供混合原生窗口壳。
-  - macOS 使用 `hiddenInset`，保留 traffic lights 与系统关闭/缩放/全屏语义。
-  - Windows 使用 `frame: false + titleBarOverlay`，保留系统标题栏控制区。
+- 提供自绘窗口外壳。
+  - 主窗口当前统一使用 `frame: false`。
   - preload 已暴露 `kt3Window` 基础窗口状态与控制桥。
 - 提供 conversation event pipeline。
 - 承载 translation / proxy / automation / private-mode 等业务模块。
@@ -27,7 +26,7 @@
 
 - React-based shell。
 - 登录后的宿主外层壳当前使用 Mantine 默认组件体系。
-- 登录后的主窗口当前使用混合原生窗口壳，而不是全自绘无边框方案。
+- 登录后的主窗口当前使用统一自绘窗口壳。
 - 登录后的工作台壳当前收成：
   - Top 全局通栏
   - 左侧一级纯图标栏 + 条件二级工作区
@@ -99,6 +98,7 @@
 - 当前业务阶段：`P8 已完成`
 - 当前结论：
   - 已接入 `kt3-auth-service /api/auth/v1/login` 业务作业账号登录链。
+  - 已接入 `kt3-entitlement-service` 额度快照同步链。
   - Telegram / WhatsApp 已完成新 `runtime bridge + hidden fixture` 的实现基线。
   - LINE 当前明确停留在 `descriptor + host seam + first closure`。
   - 下一阶段等待新的插件脚本方案冻结后再定义。
@@ -106,7 +106,8 @@
     - `1=按天`
     - `2=按字符`
     - `3=按端口（可登录社交账号数配额）`
-    - 不改现有数据库表，优先通过新薄服务为 `kt3-desktop` 提供稳定额度契约。
+    - 不改现有数据库表，优先通过 `kt3-entitlement-service` 为 `kt3-desktop` 提供稳定额度契约。
+    - 当前只展示权威额度快照，不展示伪造的运行态剩余端口数。
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -115,6 +116,11 @@
     - 直接调用 `kt3-auth-service /api/auth/v1/login`
     - Electron main 持久化 `access/refresh/session`
     - preload 已暴露 `getAuthSnapshot / login / logout`
+    - 登录成功和会话恢复后会同步调用 `kt3-entitlement-service /api/desktop/v1/entitlement`
+    - renderer 已显示：
+      - 消费模式
+      - 主额度标签
+      - 主额度值
     - 登录后 renderer 已切到聊天作业台第一版：
       - 左侧平台工作区
       - 中间原生平台主区占位

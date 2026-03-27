@@ -1,6 +1,7 @@
 export * from './plugin-manifest';
 export * from './registry-resolve';
 export * from './auth';
+export * from './entitlement';
 export * from './plugin-runtime';
 export * from './conversation-event';
 export * from './checkpoint';

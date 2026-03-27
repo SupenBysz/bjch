@@ -9,9 +9,11 @@
 - 普通业务用户登录壳
 - 登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示
 - 直接走 `kt3-auth-service /api/auth/v1/login`
-- 主窗口混合原生窗口壳
-  - macOS `hiddenInset`
-  - Windows `frame: false + titleBarOverlay`
+- 主窗口统一自绘窗口外壳
+  - 主窗口当前统一使用 `frame: false`
+- 登录成功后会调用 `kt3-entitlement-service /api/desktop/v1/entitlement`
+  - 默认本地地址通过 `KT3_ENTITLEMENT_SERVICE_URL` 配置
+  - 未配置时默认 `http://127.0.0.1:8095`
 - `contracts / host-core / communication / plugin-host / module-host`
 - `translation / proxy / private-mode / lead-gen / automation`
 - `desktop-main / desktop-preload / desktop-renderer`

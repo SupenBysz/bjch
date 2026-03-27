@@ -12,6 +12,7 @@ import type {
   ConversationCheckpointSnapshotV1,
   ConversationDedupeSnapshotV1,
   DesktopAuthSnapshotV1,
+  Kt3EntitlementSnapshotV1,
   PlatformRuntimeInjectionSnapshotV1,
   TranslationModeV1
 } from '@kt3/contracts';
@@ -58,6 +59,13 @@ export interface HostProxySnapshot {
   candidateNodeIds: string[];
 }
 
+export interface HostEntitlementSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  snapshot?: Kt3EntitlementSnapshotV1;
+  lastSyncAt?: string;
+  lastError?: string;
+}
+
 export interface HostConversationPipelineSnapshot {
   attached: boolean;
   sendGateDefaultMode: 'assist' | 'warn' | 'strict';
@@ -79,6 +87,7 @@ export interface HostRuntimeBootstrap {
   runtimeInjections?: PlatformRuntimeInjectionSnapshotV1[];
   getRuntimeInjections?: () => PlatformRuntimeInjectionSnapshotV1[] | undefined;
   services?: HostServiceEndpoint[];
+  getEntitlementSnapshot?: () => Promise<HostEntitlementSnapshot | undefined>;
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
 }
@@ -97,6 +106,7 @@ export interface HostRuntimeSnapshot {
   identity: HostIdentity;
   options: HostBootstrapOptions;
   auth?: DesktopAuthSnapshotV1;
+  entitlement?: HostEntitlementSnapshot;
   services: HostServiceEndpoint[];
   modules: ModuleRuntimeHandle[];
   plugins: PluginRuntimeHandle[];
@@ -183,6 +193,7 @@ export function createHostRuntimeSkeleton(
         identity: context.identity,
         options: context.options,
         auth: await bootstrap.getAuthSnapshot?.(),
+        entitlement: await bootstrap.getEntitlementSnapshot?.(),
         services: bootstrap.services ?? [],
         modules: moduleHandles,
         plugins: pluginHandles,

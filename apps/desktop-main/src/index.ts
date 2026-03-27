@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, type BrowserWindowConstructorOptio
 import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
-import { createAuthClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
+import { createAuthClient, createEntitlementClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
@@ -20,6 +20,7 @@ import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
+import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
@@ -55,6 +56,7 @@ const runtimeContext: HostRuntimeContext = {
 };
 
 const authBaseUrl = process.env.KT3_AUTH_BASE_URL ?? 'https://bus3.ktapi.org';
+const entitlementBaseUrl = process.env.KT3_ENTITLEMENT_SERVICE_URL ?? 'http://127.0.0.1:8095';
 const loginProbeTargetUrl = 'https://bus3.ktapi.org/healthz';
 
 const registryClient = createRegistryClient({
@@ -66,6 +68,10 @@ const authClient = createAuthClient({
   clientMode: runtimeContext.options.runtimeMode,
   clientTag: 'kt3-desktop',
   clientBranch: 'kt3-desktop'
+});
+
+const entitlementClient = createEntitlementClient({
+  baseUrl: entitlementBaseUrl
 });
 
 const pluginControlClient = createPluginControlClient({
@@ -81,6 +87,10 @@ const authRuntime = createAuthRuntime({
   clientMode: runtimeContext.options.runtimeMode,
   clientTag: 'kt3-desktop',
   clientBranch: 'kt3-desktop'
+});
+const entitlementRuntime = createEntitlementRuntime({
+  client: entitlementClient,
+  authRuntime
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
@@ -571,11 +581,13 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getRuntimeInjections,
   services: [
     authClient.info(),
+    entitlementClient.info(),
     registryClient.info(),
     pluginControlClient.info(),
     privateServiceClient.info()
   ],
   getAuthSnapshot: async () => authRuntime.snapshot(),
+  getEntitlementSnapshot: async () => entitlementRuntime.snapshot(),
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot()
 }, {
@@ -869,12 +881,20 @@ ipcMain.handle(
       password: string;
     }
   ): Promise<DesktopAuthSnapshotV1> => {
-    return authRuntime.login(args);
+    const snapshot = await authRuntime.login(args);
+    if (snapshot.status === 'authenticated') {
+      await entitlementRuntime.sync('desktop-entitlement-login');
+    } else {
+      entitlementRuntime.clear();
+    }
+    return snapshot;
   }
 );
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
-  return authRuntime.logout();
+  const snapshot = await authRuntime.logout();
+  entitlementRuntime.clear();
+  return snapshot;
 });
 
 ipcMain.handle('kt3-window:get-state', async (): Promise<DesktopWindowState> => {
@@ -937,6 +957,11 @@ ipcMain.handle('kt3-window:close', async () => {
 app.whenReady().then(async () => {
   const restoredAuth = await authRuntime.restore();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
+  if (restoredAuth.status === 'authenticated') {
+    await entitlementRuntime.sync('desktop-entitlement-restore');
+  } else {
+    entitlementRuntime.clear();
+  }
   await syncPrivateServiceContext(true);
   await runtime.start();
   await createTelegramRuntimeWindow();

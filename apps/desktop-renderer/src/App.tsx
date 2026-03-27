@@ -44,7 +44,7 @@ import {
   IconVolume,
   IconVolumeOff
 } from '@tabler/icons-react';
-import type { DesktopAuthSnapshotV1, DesktopLoginDiagnosticsV1 } from '@kt3/contracts';
+import type { DesktopAuthSnapshotV1, DesktopLoginDiagnosticsV1, Kt3EntitlementSnapshotV1 } from '@kt3/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/facebook.svg?raw';
 import googleVoiceIcon from './assets/platform-icons/google-voice.svg?raw';
@@ -70,6 +70,12 @@ type DesktopBridgeApi = {
     identity: { appName: string; appVersion: string; deviceId: string };
     options: { mode: 'development' | 'production' | 'test'; runtimeMode: 'official' | 'private' };
     auth?: DesktopAuthSnapshotV1;
+    entitlement?: {
+      status: 'idle' | 'ready' | 'failed';
+      snapshot?: Kt3EntitlementSnapshotV1;
+      lastSyncAt?: string;
+      lastError?: string;
+    };
     services: Array<{ serviceName: string; baseUrl: string }>;
     modules: Array<{ moduleId: string; version: string }>;
     plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
@@ -1168,6 +1174,24 @@ export function App() {
     USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentTeamLabel =
     TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+  const entitlementState = summary?.entitlement;
+  const entitlementSnapshot = entitlementState?.snapshot;
+  const entitlementModeLabel =
+    entitlementSnapshot?.consumeMode === 1
+      ? locale === 'zh-CN'
+        ? '按天'
+        : 'By day'
+      : entitlementSnapshot?.consumeMode === 2
+        ? locale === 'zh-CN'
+          ? '按字符'
+          : 'By characters'
+        : entitlementSnapshot?.consumeMode === 3
+          ? locale === 'zh-CN'
+            ? '按端口'
+            : 'By ports'
+          : '-';
+  const entitlementPrimaryLabel = entitlementSnapshot?.primaryDisplay.label ?? '-';
+  const entitlementPrimaryValue = entitlementSnapshot?.primaryDisplay.value ?? '-';
   const showFixedSecondaryNav = selectedSection !== 'home' && secondaryNavMode === 'fixed';
   const floatingPlatformId = floatingNav?.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : selectedPlatform;
   const floatingPlatformLabel = resolvePlatformLabel(floatingPlatformId);
@@ -2172,6 +2196,18 @@ export function App() {
                             </Text>
                             <Text size="sm">{primaryPlatformNav.length}</Text>
                           </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '消费模式' : 'Consume Mode'}
+                            </Text>
+                            <Text size="sm">{entitlementModeLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {entitlementPrimaryLabel}
+                            </Text>
+                            <Text size="sm">{entitlementPrimaryValue}</Text>
+                          </Group>
                         </Stack>
                       </Card>
                       <Card withBorder>
@@ -2285,6 +2321,18 @@ export function App() {
                               {locale === 'zh-CN' ? '当前角色' : 'Current Scope'}
                             </Text>
                             <Text size="sm">{currentUserLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '消费模式' : 'Consume Mode'}
+                            </Text>
+                            <Text size="sm">{entitlementModeLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {entitlementPrimaryLabel}
+                            </Text>
+                            <Text size="sm">{entitlementPrimaryValue}</Text>
                           </Group>
                         </Stack>
                       </Card>

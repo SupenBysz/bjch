@@ -39,10 +39,13 @@
   - `desktop-main` 已接 `kt3-auth-service /login`
   - main 进程已本地持久化 `access / refresh / session`
   - preload 已暴露 `getAuthSnapshot / login / logout`
-  - 主窗口已接入混合原生窗口壳：
-    - macOS `hiddenInset`
-    - Windows `frame: false + titleBarOverlay`
+  - 主窗口已接入自绘窗口外壳：
+    - 主窗口统一使用 `frame: false`
     - preload 已暴露 `kt3Window` 基础窗口状态与控制 bridge
+  - 已接入 `kt3-entitlement-service` 的额度快照运行时：
+    - 登录成功后拉取 `GET /api/desktop/v1/entitlement`
+    - 会话恢复后再次同步额度快照
+    - renderer 已显示消费模式和主额度
     - 登录后 renderer 已切到聊天作业台第一版：
       - Top 全局通栏
       - 左侧一级纯图标栏 + 条件二级工作区
@@ -174,15 +177,14 @@
 - 还没有 WhatsApp 真实平台页面接入
 - 基于新插件脚本方案的 LINE/runtime 实现还未开始
 - post-`P8` 阶段还未定义
-- `kt3-desktop` 的消费模式/额度运行时还未接入
-- 面向 `kt3-desktop` 的统一额度聚合服务尚未创建
+- `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
 - 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
 
 ## 下一步
 
 1. 等待新的插件脚本方案冻结后，定义 post-`P8` 平台真实注入阶段
 2. 在新方案下重排 Telegram / WhatsApp / LINE 的真实页面接入顺序与实现范围
-3. 在不改现有数据库表的前提下，为 `kt3-desktop` 增加消费模式运行时与新额度服务
+3. 在不改现有数据库表的前提下，把 `kt3-entitlement-service` 从 stub source 推到真实只读额度快照
 4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流
 5. 在不重绘平台会话列表和聊天区的前提下，把聊天作业台第一版替换成真实 BrowserView 工作区
 

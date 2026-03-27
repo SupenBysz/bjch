@@ -37,6 +37,7 @@ export interface AuthRuntime {
   restore(): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  getAccessToken(): string | undefined;
 }
 
 function buildSnapshot(
@@ -190,6 +191,9 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       };
       await persist();
       return buildSnapshot(state, options, { status: 'anonymous' });
+    },
+    getAccessToken() {
+      return state.accessToken;
     }
   };
 }
