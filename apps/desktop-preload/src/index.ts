@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import type {
   DesktopAuthSnapshotV1,
+  DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
@@ -16,6 +17,7 @@ export interface DesktopBridgeApi {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -87,6 +89,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return ipcRenderer.invoke('kt3-desktop:auth-logout');
+  },
+  async setSecondaryNavMode(mode) {
+    return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

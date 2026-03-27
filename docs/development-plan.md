@@ -179,7 +179,7 @@
 - post-`P8` 阶段还未定义
 - `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
 - 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
-- 本地持久化当前仍停留在 runtime skeleton，尚未落 `SQLite` registry 和稳定实例恢复
+- 本地持久化已进入 `SQLite` runtime 阶段，但实例数据还未接入首页/一级导航
 
 ## 下一步
 
@@ -215,9 +215,13 @@
 
 ### P2 实例注册表
 
-- 在 `desktop-main` 落 `SQLite` registry
-- 管理平台/账号实例元数据
-- 首页和一级导航开始读本地真实实例注册表
+- 已落地：
+  - `desktop-main` `SQLite` registry runtime
+  - `storage_meta / workspace_preference / platform_instance` 表初始化
+  - `secondaryNavMode` 已持久化到本地 registry
+- 未落地：
+  - 平台/账号实例元数据真实接线
+  - 首页和一级导航开始读本地真实实例注册表
 
 ### P3 稳定会话容器
 

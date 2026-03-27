@@ -94,12 +94,34 @@
   - `entitlement sync`
 
 当前仍未落地：
-- `SQLite` 实例注册表
+- `SQLite` registry runtime
+- workspace preference 真正落本地数据库
 - 实例 CRUD
 - 真实实例列表恢复
 - BrowserView/WebContents 与稳定 partition 的绑定
 
-## 表结构草案
+## P2 交付
+
+当前已落地：
+
+- `SQLite` registry runtime
+- 初始化表：
+  - `storage_meta`
+  - `workspace_preference`
+  - `platform_instance`
+- 启动恢复时已读取：
+  - 当前用户的 `workspace_preference`
+  - 当前用户的 `platform_instance` 列表
+- `secondaryNavMode` 已从 renderer `localStorage` 回收到主进程本地 registry
+- runtime summary 已可携带 `localPersistence` 快照
+
+当前仍未落地：
+- `SQLite` 实例注册表
+- 实例 CRUD 的 UI 接线
+- 首页和一级导航读取真实实例注册表
+- BrowserView/WebContents 与稳定 partition 的绑定
+
+## 表结构
 
 当前建议首批表：
 

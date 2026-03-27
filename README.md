@@ -39,11 +39,15 @@
   - Bottom 全局状态栏
 - 业务作业账号直接登录 `kt3-auth-service /api/auth/v1/login`。
 - `desktop-main` 当前已接本地持久化 runtime 骨架。
-  - 当前只定义：
-    - 本地 registry 边界
+  - 当前已落地：
+    - 本地 `SQLite` registry runtime
     - 稳定 `partitionKey` 规则
     - 启动恢复顺序
-  - 尚未落地 `SQLite` 实例注册表与真实实例恢复
+    - `secondaryNavMode` 工作区偏好已回收到主进程本地 registry
+  - 尚未落地：
+    - 真实平台实例 CRUD
+    - 首页/一级导航读取真实实例注册表
+    - BrowserView/WebContents 与稳定 partition 的绑定
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
   - Telegram
@@ -141,11 +145,12 @@
   - 本地持久化基础骨架：
     - 已定义本地 metadata / browser-session 两层边界
     - 已定义稳定 `persist:kt3.<userId>.<platform>.<instanceId>` 规则
-    - `desktop-main` 已接本地持久化 runtime 骨架
+    - `desktop-main` 已接本地持久化 `SQLite` registry runtime
     - 启动恢复顺序已固定为：
       - auth
       - local persistence
       - entitlement
+    - `secondaryNavMode` 已开始持久化到本地 registry
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包

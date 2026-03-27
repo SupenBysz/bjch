@@ -16,10 +16,11 @@
   - `kt3-auth-service /api/auth/v1/login` 登录运行时
   - `kt3-entitlement-service /api/desktop/v1/entitlement` 额度快照同步
   - 本地 `kt3` 会话持久化
-  - 本地持久化 runtime 骨架
+  - 本地持久化 `SQLite` runtime
     - metadata registry 边界
     - 稳定 `persist:` partition 规则
-    - 启动恢复顺序骨架
+    - 启动恢复顺序
+    - `secondaryNavMode` 工作区偏好持久化
   - `host-core / plugin-host / module-host` 装配
   - Telegram / WhatsApp / LINE pilot host seam
   - runtime summary 输出
@@ -28,5 +29,6 @@
   - Telegram / WhatsApp / LINE 真实 DOM/runtime 注入
   - 管理员登录和智能域名切换
   - 完整真实平台 session/auth/private sync 执行链
-  - `SQLite` 实例注册表
+  - 真实平台实例 CRUD
+  - 首页/一级导航与真实实例注册表联动
   - 真实平台实例恢复与 partition 绑定

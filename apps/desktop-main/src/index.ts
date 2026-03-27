@@ -873,6 +873,13 @@ ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
   return authRuntime.snapshot();
 });
 
+ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    secondaryNavMode: mode
+  });
+});
+
 ipcMain.handle('kt3-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });

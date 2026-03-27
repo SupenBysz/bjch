@@ -44,7 +44,12 @@ import {
   IconVolume,
   IconVolumeOff
 } from '@tabler/icons-react';
-import type { DesktopAuthSnapshotV1, DesktopLoginDiagnosticsV1, Kt3EntitlementSnapshotV1 } from '@kt3/contracts';
+import type {
+  DesktopAuthSnapshotV1,
+  DesktopLocalPersistenceSnapshotV1,
+  DesktopLoginDiagnosticsV1,
+  Kt3EntitlementSnapshotV1
+} from '@kt3/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/facebook.svg?raw';
 import googleVoiceIcon from './assets/platform-icons/google-voice.svg?raw';
@@ -66,6 +71,7 @@ type DesktopBridgeApi = {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   getRuntimeSummary(): Promise<{
     identity: { appName: string; appVersion: string; deviceId: string };
     options: { mode: 'development' | 'production' | 'test'; runtimeMode: 'official' | 'private' };
@@ -76,6 +82,7 @@ type DesktopBridgeApi = {
       lastSyncAt?: string;
       lastError?: string;
     };
+    localPersistence?: DesktopLocalPersistenceSnapshotV1;
     services: Array<{ serviceName: string; baseUrl: string }>;
     modules: Array<{ moduleId: string; version: string }>;
     plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
@@ -162,7 +169,6 @@ type FloatingSecondaryNavState = {
   pinned: boolean;
 };
 const FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
-const SECONDARY_NAV_MODE_STORAGE_KEY = 'kt3-desktop-secondary-nav-mode';
 
 declare global {
   interface Window {
@@ -781,16 +787,7 @@ export function App() {
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('network');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
-  const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>(() => {
-    if (typeof window === 'undefined') {
-      return 'fixed';
-    }
-    const persisted = window.localStorage.getItem(SECONDARY_NAV_MODE_STORAGE_KEY);
-    if (persisted === 'floating' || persisted === 'menu') {
-      return 'floating';
-    }
-    return 'fixed';
-  });
+  const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>('fixed');
   const [floatingNav, setFloatingNav] = useState<FloatingSecondaryNavState | null>(null);
   const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -837,6 +834,10 @@ export function App() {
           if (!active) {
             return;
           }
+          const persistedNavMode = runtimeSummary.localPersistence?.workspacePreference?.secondaryNavMode;
+          if (persistedNavMode === 'fixed' || persistedNavMode === 'floating') {
+            setSecondaryNavMode(persistedNavMode);
+          }
           setSummary(runtimeSummary);
         } else {
           setSummary(null);
@@ -866,7 +867,6 @@ export function App() {
   }, [locale]);
 
   useEffect(() => {
-    window.localStorage.setItem(SECONDARY_NAV_MODE_STORAGE_KEY, secondaryNavMode);
     if (secondaryNavMode === 'fixed') {
       setFloatingNav(null);
     }
@@ -1077,8 +1077,20 @@ export function App() {
     setError(null);
   }
 
-  function handleToggleSecondaryNavMode() {
-    setSecondaryNavMode((current) => (current === 'fixed' ? 'floating' : 'fixed'));
+  async function handleToggleSecondaryNavMode() {
+    const nextMode: SecondaryNavMode = secondaryNavMode === 'fixed' ? 'floating' : 'fixed';
+    setSecondaryNavMode(nextMode);
+
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setSecondaryNavMode(nextMode);
+      setSummary((current) => (current ? { ...current, localPersistence } : current));
+    } catch {
+      // keep local UI responsive even if persistence write fails
+    }
   }
 
   function clearFloatingNavCloseTimer() {
