@@ -45,6 +45,7 @@ export interface DesktopBridgeApi {
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -128,6 +129,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async archivePlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:archive-platform-instance', args);
+  },
+  async activatePlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:activate-platform-instance', args);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

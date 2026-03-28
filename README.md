@@ -38,19 +38,21 @@
   - 右侧平台上下文区
   - Bottom 全局状态栏
 - 业务作业账号直接登录 `kt3-auth-service /api/auth/v1/login`。
-- `desktop-main` 当前已接本地持久化 runtime 骨架。
+  - `desktop-main` 当前已接本地持久化 runtime 骨架。
   - 当前已落地：
     - 本地 `SQLite` registry runtime
     - 稳定 `partitionKey` 规则
     - 启动恢复顺序
     - `secondaryNavMode` 工作区偏好已回收到主进程本地 registry
+    - 首页 / 一级导航 / 平台二级导航已开始读取本地真实平台端口注册表
+    - 平台端口最小 CRUD 已接到本地 registry
+    - 选中 `telegram / whatsapp` 平台端口后，隐藏 runtime container 已按需绑定稳定 `partitionKey`
     - 用户界面语义已明确区分：
       - 内部实现仍使用 `instance`
       - 用户界面统一使用 `平台端口`
   - 尚未落地：
-    - 真实平台实例 CRUD
-    - 首页/一级导航读取真实实例注册表
-    - BrowserView/WebContents 与稳定 partition 的绑定
+    - 真正的 BrowserView/WebContents 与稳定 partition 的可视容器绑定
+    - 单实例会话清理与失效标记
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
   - Telegram
@@ -154,6 +156,8 @@
       - local persistence
       - entitlement
     - `secondaryNavMode` 已开始持久化到本地 registry
+    - 首页 / 一级导航 / 平台二级导航已开始读取本地真实平台端口注册表
+    - `telegram / whatsapp` 隐藏 runtime container 已开始按选中端口绑定稳定 `partitionKey`
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包

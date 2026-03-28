@@ -21,6 +21,8 @@
     - 稳定 `persist:` partition 规则
     - 启动恢复顺序
     - `secondaryNavMode` 工作区偏好持久化
+    - `last_platform / last_instance_id` 持久化
+    - `telegram / whatsapp` 隐藏 runtime container 已按选中平台端口绑定稳定 `partitionKey`
   - `host-core / plugin-host / module-host` 装配
   - Telegram / WhatsApp / LINE pilot host seam
   - runtime summary 输出
@@ -29,6 +31,5 @@
   - Telegram / WhatsApp / LINE 真实 DOM/runtime 注入
   - 管理员登录和智能域名切换
   - 完整真实平台 session/auth/private sync 执行链
-  - 真实平台实例 CRUD
-  - 首页/一级导航与真实实例注册表联动
-  - 真实平台实例恢复与 partition 绑定
+  - 平台端口最近选中项自动恢复
+  - 单实例会话清理与失效标记

@@ -179,7 +179,7 @@
 - post-`P8` 阶段还未定义
 - `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
 - 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
-- 本地持久化已进入 `SQLite` runtime 阶段，但实例数据还未接入首页/一级导航
+- 本地持久化已进入 `SQLite` runtime 阶段，首页/一级导航/平台二级导航已开始读取真实本地注册表
 
 ## 下一步
 
@@ -219,9 +219,12 @@
   - `desktop-main` `SQLite` registry runtime
   - `storage_meta / workspace_preference / platform_instance` 表初始化
   - `secondaryNavMode` 已持久化到本地 registry
-- 未落地：
-  - 平台/账号实例元数据真实接线
+  - 平台端口最小 CRUD 已接入本地 registry
   - 首页和一级导航开始读本地真实实例注册表
+  - 平台二级导航开始读本地真实实例列表
+  - `workspace_preference.last_platform / last_instance_id` 已落本地 registry
+- 未落地：
+  - 启动恢复时自动恢复最近一次选中的平台端口
 
 ### P2.5 平台端口用户态语义纠偏
 
@@ -236,9 +239,16 @@
 
 ### P3 稳定会话容器
 
-- 为实例分配固定 partition
-- 后续 BrowserView/WebContents 统一使用该 partition
-- 提供单实例清理/失效标记
+- 已落地：
+  - 为实例分配固定 partition
+  - `telegram / whatsapp` 隐藏 runtime container 已按选中平台端口绑定该 partition
+  - 平台端口选中时会刷新：
+    - `last_platform`
+    - `last_instance_id`
+    - `last_opened_at`
+- 未落地：
+  - 真正的 BrowserView/WebContents 统一使用该 partition
+  - 单实例清理/失效标记
 
 ### P4 启动恢复与本地运维
 

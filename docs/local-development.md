@@ -12,8 +12,8 @@
 - 主窗口统一自绘窗口外壳
   - 主窗口当前统一使用 `frame: false`
 - 登录成功后会调用 `kt3-entitlement-service /api/desktop/v1/entitlement`
-  - 默认本地地址通过 `KT3_ENTITLEMENT_SERVICE_URL` 配置
-  - 未配置时默认 `http://127.0.0.1:8095`
+  - 默认地址通过 `KT3_ENTITLEMENT_SERVICE_URL` 配置
+  - 未配置时默认 `https://bus3.ktapi.org`
 - `contracts / host-core / communication / plugin-host / module-host`
 - `translation / proxy / private-mode / lead-gen / automation`
 - `desktop-main / desktop-preload / desktop-renderer`

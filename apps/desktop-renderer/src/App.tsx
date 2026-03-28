@@ -110,6 +110,7 @@ type DesktopBridgeApi = {
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   getRuntimeSummary(): Promise<{
     identity: { appName: string; appVersion: string; deviceId: string };
     options: { mode: 'development' | 'production' | 'test'; runtimeMode: 'official' | 'private' };
@@ -1865,6 +1866,34 @@ export function App() {
     selectedPlatformInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
     selectedPlatformInstances[0] ??
     null;
+
+  useEffect(() => {
+    let active = true;
+
+    async function activateSelectedPlatformInstance() {
+      if (!bridge || !isAuthenticated || selectedSection !== 'platform') {
+        return;
+      }
+
+      try {
+        const localPersistence = await bridge.activatePlatformInstance({
+          platform: selectedPlatform,
+          instanceId: selectedInstance?.instanceId ?? null
+        });
+        if (active) {
+          applyLocalPersistenceSnapshot(localPersistence);
+        }
+      } catch {
+        // keep selection responsive; runtime activation is best-effort until BrowserView lands
+      }
+    }
+
+    void activateSelectedPlatformInstance();
+
+    return () => {
+      active = false;
+    };
+  }, [bridge, isAuthenticated, selectedSection, selectedPlatform, selectedInstance?.instanceId]);
 
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
   const selectedRuntimePlatformLabel = resolvePlatformLabel(selectedPlatform);

@@ -132,12 +132,38 @@
   - 当前用户的 `platform_instance` 列表
 - `secondaryNavMode` 已从 renderer `localStorage` 回收到主进程本地 registry
 - runtime summary 已可携带 `localPersistence` 快照
+- 首页与一级导航已开始读取本地真实实例注册表
+- 平台二级导航已开始读取本地真实实例列表
+- `workspace_preference` 已开始记录：
+  - `last_platform`
+  - `last_instance_id`
+- 已提供最小平台端口 CRUD：
+  - 新增
+  - 编辑
+  - 归档
 
 当前仍未落地：
-- `SQLite` 实例注册表
-- 实例 CRUD 的 UI 接线
-- 首页和一级导航读取真实实例注册表
 - BrowserView/WebContents 与稳定 partition 的绑定
+
+## P3 交付
+
+当前已落地：
+
+- 平台端口选中后，`desktop-main` 会按需激活对应本地实例
+- `desktop-main` 会为当前激活的 `telegram / whatsapp` 端口创建隐藏 runtime container
+- 隐藏 runtime container 已绑定稳定 `partitionKey`
+- 平台端口切换时：
+  - 会同步更新 `workspace_preference.last_platform`
+  - 会同步更新 `workspace_preference.last_instance_id`
+  - 会更新实例 `last_opened_at`
+- 平台端口编辑后，如果当前隐藏 runtime container 正在使用该端口，会按最新数据重新绑定
+- 平台端口归档或登出时，会关闭对应隐藏 runtime container
+
+当前仍未落地：
+
+- 真正的 BrowserView 容器接入
+- 平台真实页面承载与可视化切换
+- 单实例会话清理与失效标记 UI
 
 ## 表结构
 
@@ -173,6 +199,6 @@
 
 ## 下一步
 
-1. 落地 `SQLite` registry runtime
-2. 接首页和一级导航到真实实例注册表
-3. 在真实平台接入前，绑定稳定 partition 到实例
+1. 把稳定 `partitionKey` 从隐藏 runtime container 继续推进到真正 BrowserView
+2. 补单实例会话清理与失效标记
+3. 固定启动恢复时的端口选中恢复策略

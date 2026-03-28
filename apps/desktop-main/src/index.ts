@@ -10,6 +10,7 @@ import type {
   ConversationEventV1,
   DesktopAuthSnapshotV1,
   DesktopLoginNetworkProbeV1,
+  DesktopPlatformInstanceV1,
   PluginHostApiV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
@@ -26,9 +27,9 @@ import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
-import { createTelegramRuntimeInjectionController } from './telegram-runtime-injection';
+import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
-import { createWhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
+import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
@@ -56,6 +57,23 @@ interface PilotHostBinding {
   accountId: string;
 }
 
+type RuntimePlatform = 'telegram' | 'whatsapp';
+type RuntimeInjectionController = TelegramRuntimeInjectionController | WhatsAppRuntimeInjectionController;
+
+interface RuntimeWindowBinding extends PilotHostBinding {
+  platform: RuntimePlatform;
+  instanceId: string;
+  viewId: string;
+  partitionKey: string;
+  userAgent?: string | null;
+}
+
+interface RuntimeWindowHandle {
+  binding: RuntimeWindowBinding;
+  window: BrowserWindow;
+  controller: RuntimeInjectionController;
+}
+
 const runtimeContext: HostRuntimeContext = {
   identity: {
     appName: APP_DISPLAY_NAME,
@@ -69,7 +87,7 @@ const runtimeContext: HostRuntimeContext = {
 };
 
 const authBaseUrl = process.env.KT3_AUTH_BASE_URL ?? 'https://bus3.ktapi.org';
-const entitlementBaseUrl = process.env.KT3_ENTITLEMENT_SERVICE_URL ?? 'http://127.0.0.1:8095';
+const entitlementBaseUrl = process.env.KT3_ENTITLEMENT_SERVICE_URL ?? 'https://bus3.ktapi.org';
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/api/auth/v1/healthz`;
@@ -406,8 +424,8 @@ let privateSyncSnapshot: {
   lastBatchSize: 0
 };
 let lastPrivateServiceContextSyncAt = 0;
-let telegramRuntimeWindow: BrowserWindow | null = null;
-let whatsappRuntimeWindow: BrowserWindow | null = null;
+const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
+const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
 let primaryWindow: BrowserWindow | null = null;
 let isQuitting = false;
 
@@ -526,22 +544,8 @@ const telegramHostApi = createPilotHostApi(telegramBinding);
 const whatsappHostApi = createPilotHostApi(whatsappBinding);
 const lineHostApi = createPilotHostApi(lineBinding);
 
-const telegramRuntimeInjection = createTelegramRuntimeInjectionController({
-  accountId: telegramBinding.accountId,
-  viewId: 'telegram-runtime-view',
-  hostApi: telegramHostApi
-});
-
-const whatsappRuntimeInjection = createWhatsAppRuntimeInjectionController({
-  accountId: whatsappBinding.accountId,
-  viewId: 'whatsapp-runtime-view',
-  hostApi: whatsappHostApi
-});
-
-const runtimeInjectionControllers = [telegramRuntimeInjection, whatsappRuntimeInjection];
-
 function getRuntimeInjections() {
-  return runtimeInjectionControllers.map((controller) => controller.snapshot());
+  return Array.from(runtimeInjectionControllers.values()).map((controller) => controller.snapshot());
 }
 
 const debugAgent = createDebugAgentSkeleton({
@@ -662,41 +666,84 @@ function createFixtureUrl(html: string): string {
   return `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`;
 }
 
-async function createTelegramRuntimeWindow(): Promise<BrowserWindow> {
-  if (telegramRuntimeWindow && !telegramRuntimeWindow.isDestroyed()) {
-    return telegramRuntimeWindow;
-  }
-
-  const runtimeWindow = new BrowserWindow({
-    show: false,
-    width: 480,
-    height: 720,
-    title: APP_DISPLAY_NAME,
-    webPreferences: {
-      preload: resolvePreloadEntry(),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      backgroundThrottling: false,
-      additionalArguments: telegramRuntimeInjection.additionalArguments
-    }
-  });
-
-  runtimeWindow.on('closed', () => {
-    telegramRuntimeWindow = null;
-  });
-
-  await runtimeWindow.loadURL(createFixtureUrl(telegramRuntimeInjection.fixtureHtml));
-  await runtimeWindow.webContents.executeJavaScript(telegramRuntimeInjection.buildInjectionScript(), true);
-  telegramRuntimeWindow = runtimeWindow;
-  return runtimeWindow;
+function isRuntimePlatform(platform: string): platform is RuntimePlatform {
+  return platform === 'telegram' || platform === 'whatsapp';
 }
 
-async function createWhatsAppRuntimeWindow(): Promise<BrowserWindow> {
-  if (whatsappRuntimeWindow && !whatsappRuntimeWindow.isDestroyed()) {
-    return whatsappRuntimeWindow;
+function buildRuntimeControllerKey(target: { platform: string; viewId: string; accountId: string }) {
+  return `${target.platform}:${target.viewId}:${target.accountId}`;
+}
+
+function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): RuntimeWindowBinding {
+  if (!isRuntimePlatform(instance.platform)) {
+    throw new Error(`unsupported_runtime_platform:${instance.platform}`);
   }
 
+  return {
+    platform: instance.platform,
+    accountId: instance.instanceId,
+    instanceId: instance.instanceId,
+    viewId: `${instance.platform}-runtime-${instance.instanceId}`,
+    partitionKey: instance.partitionKey,
+    userAgent: instance.userAgent ?? null
+  };
+}
+
+function createRuntimeInjectionController(binding: RuntimeWindowBinding): RuntimeInjectionController {
+  const hostApi = createPilotHostApi({
+    platform: binding.platform,
+    accountId: binding.accountId
+  });
+
+  if (binding.platform === 'telegram') {
+    return createTelegramRuntimeInjectionController({
+      accountId: binding.accountId,
+      viewId: binding.viewId,
+      hostApi
+    });
+  }
+
+  return createWhatsAppRuntimeInjectionController({
+    accountId: binding.accountId,
+    viewId: binding.viewId,
+    hostApi
+  });
+}
+
+async function closeRuntimeWindow(platform: RuntimePlatform) {
+  const existingHandle = runtimeWindowHandles.get(platform);
+  if (!existingHandle) {
+    return;
+  }
+
+  runtimeInjectionControllers.delete(buildRuntimeControllerKey(existingHandle.binding));
+  runtimeWindowHandles.delete(platform);
+
+  if (!existingHandle.window.isDestroyed()) {
+    existingHandle.window.destroy();
+  }
+}
+
+async function closeAllRuntimeWindows() {
+  await Promise.all(Array.from(runtimeWindowHandles.keys()).map((platform) => closeRuntimeWindow(platform)));
+}
+
+async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<BrowserWindow> {
+  const existingHandle = runtimeWindowHandles.get(binding.platform);
+  if (
+    existingHandle &&
+    !existingHandle.window.isDestroyed() &&
+    existingHandle.binding.instanceId === binding.instanceId &&
+    existingHandle.binding.partitionKey === binding.partitionKey
+  ) {
+    return existingHandle.window;
+  }
+
+  if (existingHandle) {
+    await closeRuntimeWindow(binding.platform);
+  }
+
+  const controller = createRuntimeInjectionController(binding);
   const runtimeWindow = new BrowserWindow({
     show: false,
     width: 480,
@@ -708,27 +755,65 @@ async function createWhatsAppRuntimeWindow(): Promise<BrowserWindow> {
       nodeIntegration: false,
       sandbox: false,
       backgroundThrottling: false,
-      additionalArguments: whatsappRuntimeInjection.additionalArguments
+      partition: binding.partitionKey,
+      additionalArguments: controller.additionalArguments
     }
   });
 
   runtimeWindow.on('closed', () => {
-    whatsappRuntimeWindow = null;
+    const current = runtimeWindowHandles.get(binding.platform);
+    if (current?.binding.instanceId === binding.instanceId) {
+      runtimeWindowHandles.delete(binding.platform);
+    }
+    runtimeInjectionControllers.delete(buildRuntimeControllerKey(binding));
   });
 
-  await runtimeWindow.loadURL(createFixtureUrl(whatsappRuntimeInjection.fixtureHtml));
-  await runtimeWindow.webContents.executeJavaScript(whatsappRuntimeInjection.buildInjectionScript(), true);
-  whatsappRuntimeWindow = runtimeWindow;
+  if (binding.userAgent) {
+    runtimeWindow.webContents.setUserAgent(binding.userAgent);
+  }
+
+  await runtimeWindow.loadURL(createFixtureUrl(controller.fixtureHtml));
+  await runtimeWindow.webContents.executeJavaScript(controller.buildInjectionScript(), true);
+
+  runtimeWindowHandles.set(binding.platform, {
+    binding,
+    window: runtimeWindow,
+    controller
+  });
+  runtimeInjectionControllers.set(buildRuntimeControllerKey(binding), controller);
+
   return runtimeWindow;
 }
 
 function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
-  return runtimeInjectionControllers.find(
-    (controller) =>
-      controller.platform === target.platform &&
-      controller.additionalArguments.includes(`--kt3-runtime-view=${target.viewId}`) &&
-      controller.additionalArguments.includes(`--kt3-runtime-account=${target.accountId}`)
-  );
+  return runtimeInjectionControllers.get(buildRuntimeControllerKey(target));
+}
+
+async function activatePlatformRuntimeInstance(args: {
+  userId: string;
+  platform: string;
+  instanceId?: string | null;
+}) {
+  const snapshot = await localPersistenceRuntime.activatePlatformInstance(args);
+
+  if (!args.instanceId) {
+    return snapshot;
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: args.userId,
+    instanceId: args.instanceId
+  });
+  if (!instance) {
+    throw new Error(`platform_instance_not_found:${args.instanceId}`);
+  }
+
+  if (!isRuntimePlatform(instance.platform)) {
+    return snapshot;
+  }
+
+  await ensureRuntimeWindow(createRuntimeWindowBinding(instance));
+  return localPersistenceRuntime.snapshot();
 }
 
 function buildPrimaryWindowState(window: BrowserWindow): DesktopWindowState {
@@ -836,6 +921,12 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
 async function exitApplication() {
   isQuitting = true;
+
+  try {
+    await closeAllRuntimeWindows();
+  } catch {
+    // best effort
+  }
 
   try {
     await runtime.stop();
@@ -994,7 +1085,7 @@ ipcMain.handle(
       throw new Error('auth_required');
     }
 
-    return localPersistenceRuntime.updatePlatformInstance({
+    const snapshot = await localPersistenceRuntime.updatePlatformInstance({
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
       displayName: args.displayName,
@@ -1007,6 +1098,21 @@ ipcMain.handle(
       timezone: args.timezone,
       geoLocation: args.geoLocation
     });
+
+    const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+      (handle) => handle.binding.instanceId === args.instanceId
+    );
+    if (activeHandle) {
+      const instance = localPersistenceRuntime.resolvePlatformInstance({
+        userId: authSnapshot.userId,
+        instanceId: args.instanceId
+      });
+      if (instance && isRuntimePlatform(instance.platform)) {
+        await ensureRuntimeWindow(createRuntimeWindowBinding(instance));
+      }
+    }
+
+    return snapshot;
   }
 );
 
@@ -1016,11 +1122,34 @@ ipcMain.handle('kt3-desktop:archive-platform-instance', async (_event, args: { i
     throw new Error('auth_required');
   }
 
+  const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+    (handle) => handle.binding.instanceId === args.instanceId
+  );
+  if (activeHandle) {
+    await closeRuntimeWindow(activeHandle.binding.platform);
+  }
+
   return localPersistenceRuntime.archivePlatformInstance({
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
 });
+
+ipcMain.handle(
+  'kt3-desktop:activate-platform-instance',
+  async (_event, args: { platform: string; instanceId?: string | null }) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return activatePlatformRuntimeInstance({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      instanceId: args.instanceId ?? null
+    });
+  }
+);
 
 ipcMain.handle('kt3-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
@@ -1050,6 +1179,7 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
+  await closeAllRuntimeWindows();
   await localPersistenceRuntime.clear();
   entitlementRuntime.clear();
   return snapshot;
@@ -1126,8 +1256,6 @@ app.whenReady().then(async () => {
   }
   await syncPrivateServiceContext(true);
   await runtime.start();
-  await createTelegramRuntimeWindow();
-  await createWhatsAppRuntimeWindow();
   await createMainWindow();
 
   app.on('activate', async () => {

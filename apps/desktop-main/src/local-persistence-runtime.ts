@@ -30,6 +30,19 @@ interface RestoreArgs {
 interface SetWorkspacePreferenceArgs {
   userId?: string;
   secondaryNavMode: DesktopWorkspacePreferenceSnapshotV1['secondaryNavMode'];
+  lastPlatform?: string | null;
+  lastInstanceId?: string | null;
+}
+
+interface ResolvePlatformInstanceArgs {
+  userId: string;
+  instanceId: string;
+}
+
+interface ActivatePlatformInstanceArgs {
+  userId: string;
+  platform: string;
+  instanceId?: string | null;
 }
 
 interface CreatePlatformInstanceArgs {
@@ -94,6 +107,8 @@ export interface LocalPersistenceRuntime {
   clear(): Promise<DesktopLocalPersistenceSnapshotV1>;
   resolvePartitionKey(userId: string, platform: string, instanceId: string): string;
   setWorkspacePreference(args: SetWorkspacePreferenceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  resolvePlatformInstance(args: ResolvePlatformInstanceArgs): DesktopPlatformInstanceV1 | null;
+  activatePlatformInstance(args: ActivatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: ArchivePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -263,14 +278,22 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
     const row = db
       .prepare(`
-        SELECT secondary_nav_mode
+        SELECT secondary_nav_mode, last_platform, last_instance_id
         FROM workspace_preference
         WHERE user_id = ?
       `)
-      .get(userId) as { secondary_nav_mode?: string } | undefined;
+      .get(userId) as
+      | {
+          secondary_nav_mode?: string;
+          last_platform?: string | null;
+          last_instance_id?: string | null;
+        }
+      | undefined;
 
     return {
-      secondaryNavMode: row?.secondary_nav_mode === 'floating' ? 'floating' : defaultSecondaryNavMode
+      secondaryNavMode: row?.secondary_nav_mode === 'floating' ? 'floating' : defaultSecondaryNavMode,
+      lastPlatform: row?.last_platform ?? null,
+      lastInstanceId: row?.last_instance_id ?? null
     };
   }
 
@@ -374,12 +397,20 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         if (args.userId) {
           const now = new Date().toISOString();
           db.prepare(`
-            INSERT INTO workspace_preference (user_id, secondary_nav_mode, updated_at)
-            VALUES (?, ?, ?)
+            INSERT INTO workspace_preference (user_id, secondary_nav_mode, last_platform, last_instance_id, updated_at)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
+              last_platform = excluded.last_platform,
+              last_instance_id = excluded.last_instance_id,
               updated_at = excluded.updated_at
-          `).run(args.userId, args.secondaryNavMode, now);
+          `).run(
+            args.userId,
+            args.secondaryNavMode,
+            args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
+            args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
+            now
+          );
         }
 
         return refreshSnapshot(args.userId ?? snapshot.currentUserId);
@@ -392,6 +423,43 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         };
         return snapshot;
       }
+    },
+    resolvePlatformInstance(args) {
+      const instances =
+        snapshot.currentUserId === args.userId ? snapshot.instances : loadPlatformInstances(getDatabase(), args.userId);
+      return instances.find((instance) => instance.instanceId === args.instanceId && !instance.archivedAt) ?? null;
+    },
+    async activatePlatformInstance(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      if (args.instanceId) {
+        db.prepare(`
+          UPDATE platform_instance
+          SET last_opened_at = ?, updated_at = ?
+          WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
+        `).run(now, now, args.instanceId, args.userId);
+      }
+
+      db.prepare(`
+        INSERT INTO workspace_preference (user_id, secondary_nav_mode, last_platform, last_instance_id, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          secondary_nav_mode = excluded.secondary_nav_mode,
+          last_platform = excluded.last_platform,
+          last_instance_id = excluded.last_instance_id,
+          updated_at = excluded.updated_at
+      `).run(
+        args.userId,
+        snapshot.workspacePreference?.secondaryNavMode ?? defaultSecondaryNavMode,
+        args.platform,
+        args.instanceId ?? null,
+        now
+      );
+
+      return refreshSnapshot(args.userId);
     },
     async createPlatformInstance(args) {
       await ensureStorageRoot();
