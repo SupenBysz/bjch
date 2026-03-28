@@ -1294,7 +1294,6 @@ export function App() {
   const [autoDetectingGeo, setAutoDetectingGeo] = useState(false);
   const [instanceActionSubmitting, setInstanceActionSubmitting] = useState(false);
   const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
-  const [clockNow, setClockNow] = useState(() => Date.now());
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
   const floatingNavCloseTimerRef = useRef<number | null>(null);
@@ -1319,16 +1318,6 @@ export function App() {
   useEffect(() => {
     return () => {
       cleanupDragListeners(platformPortDialogDragCleanupRef);
-    };
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setClockNow(Date.now());
-    }, 1_000);
-
-    return () => {
-      window.clearInterval(timer);
     };
   }, []);
 
@@ -1942,9 +1931,6 @@ export function App() {
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
     diagnostics?.probes.find((probe) => probe.probeId === 'kt3-auth');
   const businessProbe = diagnostics?.probes.find((probe) => probe.probeId === 'business');
-  const homeHeaderTime = new Date(clockNow).toLocaleTimeString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
-    hour12: false
-  });
   const homeHeaderMetrics = [
     {
       id: 'network',
@@ -2780,7 +2766,6 @@ export function App() {
                             <Box className="home-hero__primary">
                               <Text className="home-hero__primary-label">{entitlementPrimaryLabel}</Text>
                               <Text className="home-hero__primary-value">{entitlementPrimaryValue}</Text>
-                              <Text className="home-hero__primary-time">{homeHeaderTime}</Text>
                             </Box>
                             <Group gap="sm" className="home-hero__metrics" wrap="nowrap">
                               {homeHeaderMetrics.map((metric) => (

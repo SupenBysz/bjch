@@ -1751,6 +1751,8 @@ select {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
+  text-align: center;
   gap: 4px;
 }
 
@@ -1767,13 +1769,6 @@ select {
   color: var(--fluent-text);
   font-weight: 800;
   letter-spacing: -0.04em;
-}
-
-.home-hero__primary-time {
-  font-size: 14px;
-  line-height: 1.2;
-  color: var(--fluent-text-muted);
-  font-weight: 600;
 }
 
 .home-hero__metrics {
