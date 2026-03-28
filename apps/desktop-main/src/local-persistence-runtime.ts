@@ -36,7 +36,34 @@ interface CreatePlatformInstanceArgs {
   userId: string;
   platform: string;
   displayName?: string;
+  remarkColor?: string | null;
+  accountLanguage?: string | null;
+  customerLanguage?: string | null;
+  sourceUrl?: string | null;
+  proxyMode?: string | null;
+  userAgent?: string | null;
+  timezone?: string | null;
+  geoLocation?: string | null;
   status?: DesktopPlatformInstanceStatusV1;
+}
+
+interface UpdatePlatformInstanceArgs {
+  userId: string;
+  instanceId: string;
+  displayName: string;
+  remarkColor?: string | null;
+  accountLanguage?: string | null;
+  customerLanguage?: string | null;
+  sourceUrl?: string | null;
+  proxyMode?: string | null;
+  userAgent?: string | null;
+  timezone?: string | null;
+  geoLocation?: string | null;
+}
+
+interface ArchivePlatformInstanceArgs {
+  userId: string;
+  instanceId: string;
 }
 
 interface PlatformInstanceRow {
@@ -44,6 +71,14 @@ interface PlatformInstanceRow {
   user_id: string;
   platform: string;
   display_name: string;
+  remark_color?: string | null;
+  account_language?: string | null;
+  customer_language?: string | null;
+  source_url?: string | null;
+  proxy_mode?: string | null;
+  user_agent?: string | null;
+  timezone?: string | null;
+  geo_location?: string | null;
   partition_key: string;
   status: DesktopPlatformInstanceStatusV1;
   sort_order: number;
@@ -60,6 +95,8 @@ export interface LocalPersistenceRuntime {
   resolvePartitionKey(userId: string, platform: string, instanceId: string): string;
   setWorkspacePreference(args: SetWorkspacePreferenceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
+  updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  archivePlatformInstance(args: ArchivePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
 }
 
 function normalizeSegment(value: string): string {
@@ -93,6 +130,14 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     userId: row.user_id,
     platform: row.platform,
     displayName: row.display_name,
+    remarkColor: row.remark_color ?? null,
+    accountLanguage: row.account_language ?? null,
+    customerLanguage: row.customer_language ?? null,
+    sourceUrl: row.source_url ?? null,
+    proxyMode: row.proxy_mode ?? null,
+    userAgent: row.user_agent ?? null,
+    timezone: row.timezone ?? null,
+    geoLocation: row.geo_location ?? null,
     partitionKey: row.partition_key,
     status: row.status,
     sortOrder: row.sort_order,
@@ -150,6 +195,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         user_id TEXT NOT NULL,
         platform TEXT NOT NULL,
         display_name TEXT NOT NULL,
+        remark_color TEXT,
+        account_language TEXT,
+        customer_language TEXT,
+        source_url TEXT,
+        proxy_mode TEXT,
+        user_agent TEXT,
+        timezone TEXT,
+        geo_location TEXT,
         partition_key TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL,
         sort_order INTEGER NOT NULL,
@@ -165,6 +218,30 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       CREATE INDEX IF NOT EXISTS idx_platform_instance_user_platform
       ON platform_instance (user_id, platform);
     `);
+
+    const platformInstanceColumns = new Set(
+      (
+        db.prepare(`
+          SELECT name
+          FROM pragma_table_info('platform_instance')
+        `).all() as Array<{ name: string }>
+      ).map((column) => column.name)
+    );
+    const requiredColumns: Array<[string, string]> = [
+      ['remark_color', 'TEXT'],
+      ['account_language', 'TEXT'],
+      ['customer_language', 'TEXT'],
+      ['source_url', 'TEXT'],
+      ['proxy_mode', 'TEXT'],
+      ['user_agent', 'TEXT'],
+      ['timezone', 'TEXT'],
+      ['geo_location', 'TEXT']
+    ];
+    for (const [columnName, columnType] of requiredColumns) {
+      if (!platformInstanceColumns.has(columnName)) {
+        db.exec(`ALTER TABLE platform_instance ADD COLUMN ${columnName} ${columnType}`);
+      }
+    }
 
     const now = new Date().toISOString();
     db.prepare(`
@@ -209,6 +286,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           user_id,
           platform,
           display_name,
+          remark_color,
+          account_language,
+          customer_language,
+          source_url,
+          proxy_mode,
+          user_agent,
+          timezone,
+          geo_location,
           partition_key,
           status,
           sort_order,
@@ -324,7 +409,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         .get(args.userId) as { next_sort_order: number };
       const sortOrder = nextSortOrderRow?.next_sort_order ?? 1;
       const platform = normalizeSegment(args.platform);
-      const displayName = args.displayName?.trim() || `${args.platform} 实例 ${sortOrder}`;
+      const displayName = args.displayName?.trim() || `${args.platform} ${sortOrder}`;
       const status = args.status ?? 'initialized';
       const partitionKey = buildPlatformPartitionKey(args.userId, platform, instanceId);
 
@@ -334,17 +419,33 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           user_id,
           platform,
           display_name,
+          remark_color,
+          account_language,
+          customer_language,
+          source_url,
+          proxy_mode,
+          user_agent,
+          timezone,
+          geo_location,
           partition_key,
           status,
           sort_order,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         instanceId,
         args.userId,
         platform,
         displayName,
+        args.remarkColor ?? null,
+        args.accountLanguage ?? null,
+        args.customerLanguage ?? null,
+        args.sourceUrl ?? null,
+        args.proxyMode ?? null,
+        args.userAgent ?? null,
+        args.timezone ?? null,
+        args.geoLocation ?? null,
         partitionKey,
         status,
         sortOrder,
@@ -359,6 +460,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         userId: args.userId,
         platform,
         displayName,
+        remarkColor: args.remarkColor ?? null,
+        accountLanguage: args.accountLanguage ?? null,
+        customerLanguage: args.customerLanguage ?? null,
+        sourceUrl: args.sourceUrl ?? null,
+        proxyMode: args.proxyMode ?? null,
+        userAgent: args.userAgent ?? null,
+        timezone: args.timezone ?? null,
+        geoLocation: args.geoLocation ?? null,
         partitionKey,
         status,
         sortOrder,
@@ -366,6 +475,57 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         updatedAt: now,
         archivedAt: null
       };
+    },
+    async updatePlatformInstance(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE platform_instance
+        SET
+          display_name = ?,
+          remark_color = ?,
+          account_language = ?,
+          customer_language = ?,
+          source_url = ?,
+          proxy_mode = ?,
+          user_agent = ?,
+          timezone = ?,
+          geo_location = ?,
+          updated_at = ?
+        WHERE instance_id = ? AND user_id = ?
+      `).run(
+        args.displayName.trim(),
+        args.remarkColor ?? null,
+        args.accountLanguage ?? null,
+        args.customerLanguage ?? null,
+        args.sourceUrl ?? null,
+        args.proxyMode ?? null,
+        args.userAgent ?? null,
+        args.timezone ?? null,
+        args.geoLocation ?? null,
+        now,
+        args.instanceId,
+        args.userId
+      );
+
+      return refreshSnapshot(args.userId);
+    },
+    async archivePlatformInstance(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE platform_instance
+        SET status = 'archived', archived_at = ?, updated_at = ?
+        WHERE instance_id = ? AND user_id = ?
+      `).run(now, now, args.instanceId, args.userId);
+
+      return refreshSnapshot(args.userId);
     }
   };
 }

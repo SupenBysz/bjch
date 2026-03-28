@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, type BrowserWindowConstructorOptions } from 'electron';
+import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
@@ -8,6 +9,7 @@ import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopLoginNetworkProbeV1,
   PluginHostApiV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
@@ -39,6 +41,16 @@ interface DesktopWindowState {
 
 app.setName(APP_DISPLAY_NAME);
 
+function configureGeolocationPermissions() {
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    if (permission === 'geolocation') {
+      callback(true);
+      return;
+    }
+    callback(false);
+  });
+}
+
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
   accountId: string;
@@ -58,7 +70,9 @@ const runtimeContext: HostRuntimeContext = {
 
 const authBaseUrl = process.env.KT3_AUTH_BASE_URL ?? 'https://bus3.ktapi.org';
 const entitlementBaseUrl = process.env.KT3_ENTITLEMENT_SERVICE_URL ?? 'http://127.0.0.1:8095';
-const loginProbeTargetUrl = 'https://bus3.ktapi.org/healthz';
+const networkProbeDnsServer = '1.1.1.1';
+const networkProbeLookupHost = 'one.one.one.one';
+const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/api/auth/v1/healthz`;
 
 const registryClient = createRegistryClient({
   baseUrl: process.env.KT3_PLUGIN_REGISTRY_URL ?? 'http://127.0.0.1:9511'
@@ -99,16 +113,11 @@ const localPersistenceRuntime = createLocalPersistenceRuntime({
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
 async function measureEndpointLatency(
-  probeId: 'kt3-auth',
+  probeId: 'network' | 'business' | 'kt3-auth',
   label: string,
-  targetUrl: string
-): Promise<{
-  probeId: 'kt3-auth';
-  label: string;
-  latencyMs?: number;
-  status: 'ok' | 'timeout' | 'failed';
-  error?: string;
-}> {
+  targetUrl: string,
+  transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
+): Promise<DesktopLoginNetworkProbeV1> {
   const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4_000);
@@ -126,7 +135,7 @@ async function measureEndpointLatency(
     return {
       probeId,
       label,
-      latencyMs: Date.now() - startedAt,
+      latencyMs: Math.max(1, transformLatencyMs(Date.now() - startedAt)),
       status: 'ok'
     };
   } catch (error) {
@@ -142,9 +151,50 @@ async function measureEndpointLatency(
   }
 }
 
+async function measureDnsLatency(
+  probeId: 'network',
+  label: string,
+  dnsServer: string,
+  lookupHost: string
+): Promise<DesktopLoginNetworkProbeV1> {
+  const startedAt = Date.now();
+  const resolver = new Resolver();
+  resolver.setServers([dnsServer]);
+
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('dns_probe_timeout'));
+    }, 4_000);
+  });
+
+  try {
+    await Promise.race([resolver.resolve4(lookupHost), timeoutPromise]);
+    return {
+      probeId,
+      label,
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
+      probeId,
+      label,
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'dns_probe_failed'
+    };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function measureLoginDiagnostics() {
   const probes = await Promise.all([
-    measureEndpointLatency('kt3-auth', '统一入口', loginProbeTargetUrl)
+    measureDnsLatency('network', '网络延时', networkProbeDnsServer, networkProbeLookupHost),
+    measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
   ]);
 
   return {
@@ -880,6 +930,98 @@ ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed
   });
 });
 
+ipcMain.handle(
+  'kt3-desktop:create-platform-instance',
+  async (
+    _event,
+    args: {
+      platform: string;
+      displayName?: string;
+      remarkColor?: string | null;
+      accountLanguage?: string | null;
+      customerLanguage?: string | null;
+      sourceUrl?: string | null;
+      proxyMode?: string | null;
+      userAgent?: string | null;
+      timezone?: string | null;
+      geoLocation?: string | null;
+      status?: 'placeholder' | 'initialized' | 'authenticated' | 'expired' | 'archived';
+    }
+  ) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    await localPersistenceRuntime.createPlatformInstance({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      displayName: args.displayName,
+      remarkColor: args.remarkColor,
+      accountLanguage: args.accountLanguage,
+      customerLanguage: args.customerLanguage,
+      sourceUrl: args.sourceUrl,
+      proxyMode: args.proxyMode,
+      userAgent: args.userAgent,
+      timezone: args.timezone,
+      geoLocation: args.geoLocation,
+      status: args.status
+    });
+
+    return localPersistenceRuntime.snapshot();
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:update-platform-instance',
+  async (
+    _event,
+    args: {
+      instanceId: string;
+      displayName: string;
+      remarkColor?: string | null;
+      accountLanguage?: string | null;
+      customerLanguage?: string | null;
+      sourceUrl?: string | null;
+      proxyMode?: string | null;
+      userAgent?: string | null;
+      timezone?: string | null;
+      geoLocation?: string | null;
+    }
+  ) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return localPersistenceRuntime.updatePlatformInstance({
+      userId: authSnapshot.userId,
+      instanceId: args.instanceId,
+      displayName: args.displayName,
+      remarkColor: args.remarkColor,
+      accountLanguage: args.accountLanguage,
+      customerLanguage: args.customerLanguage,
+      sourceUrl: args.sourceUrl,
+      proxyMode: args.proxyMode,
+      userAgent: args.userAgent,
+      timezone: args.timezone,
+      geoLocation: args.geoLocation
+    });
+  }
+);
+
+ipcMain.handle('kt3-desktop:archive-platform-instance', async (_event, args: { instanceId: string }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+
+  return localPersistenceRuntime.archivePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: args.instanceId
+  });
+});
+
 ipcMain.handle('kt3-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });
@@ -971,6 +1113,7 @@ ipcMain.handle('kt3-window:close', async () => {
 });
 
 app.whenReady().then(async () => {
+  configureGeolocationPermissions();
   const restoredAuth = await authRuntime.restore();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await localPersistenceRuntime.restore({

@@ -10,6 +10,14 @@ export interface DesktopPlatformInstanceV1 {
   userId: string;
   platform: string;
   displayName: string;
+  remarkColor?: string | null;
+  accountLanguage?: string | null;
+  customerLanguage?: string | null;
+  sourceUrl?: string | null;
+  proxyMode?: string | null;
+  userAgent?: string | null;
+  timezone?: string | null;
+  geoLocation?: string | null;
   partitionKey: string;
   status: DesktopPlatformInstanceStatusV1;
   sortOrder: number;

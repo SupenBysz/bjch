@@ -4,6 +4,7 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
+  DesktopPlatformInstanceStatusV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
@@ -18,6 +19,32 @@ export interface DesktopBridgeApi {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  createPlatformInstance(args: {
+    platform: string;
+    displayName?: string;
+    remarkColor?: string | null;
+    accountLanguage?: string | null;
+    customerLanguage?: string | null;
+    sourceUrl?: string | null;
+    proxyMode?: string | null;
+    userAgent?: string | null;
+    timezone?: string | null;
+    geoLocation?: string | null;
+    status?: DesktopPlatformInstanceStatusV1;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  updatePlatformInstance(args: {
+    instanceId: string;
+    displayName: string;
+    remarkColor?: string | null;
+    accountLanguage?: string | null;
+    customerLanguage?: string | null;
+    sourceUrl?: string | null;
+    proxyMode?: string | null;
+    userAgent?: string | null;
+    timezone?: string | null;
+    geoLocation?: string | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -92,6 +119,15 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
+  },
+  async createPlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:create-platform-instance', args);
+  },
+  async updatePlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:update-platform-instance', args);
+  },
+  async archivePlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:archive-platform-instance', args);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

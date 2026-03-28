@@ -59,9 +59,10 @@ export interface DesktopAuthSnapshotV1 {
 }
 
 export type DesktopLoginNetworkProbeStatusV1 = 'ok' | 'timeout' | 'failed';
+export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt3-auth';
 
 export interface DesktopLoginNetworkProbeV1 {
-  probeId: 'kt3-auth';
+  probeId: DesktopLoginNetworkProbeIdV1;
   label: string;
   latencyMs?: number;
   status: DesktopLoginNetworkProbeStatusV1;
