@@ -513,7 +513,6 @@ select {
   top: 0;
   left: 0;
   bottom: 0;
-  width: 280px;
   z-index: 4;
   background: #ffffff;
   border-right: 1px solid #edebe9;
@@ -521,6 +520,7 @@ select {
 }
 
 .workspace-secondary-nav {
+  position: relative;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -528,6 +528,38 @@ select {
   flex-direction: column;
   border-right: 1px solid #edebe9;
   background: #ffffff;
+}
+
+.workspace-secondary-nav--resizable {
+  overflow: visible;
+}
+
+.workspace-secondary-nav-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 6;
+}
+
+.workspace-secondary-nav-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.55);
+  transform: translate(-50%, -50%);
+  transition: background 120ms ease, height 120ms ease;
+}
+
+.workspace-secondary-nav-resize-handle:hover::before {
+  height: 56px;
+  background: rgba(59, 130, 246, 0.85);
 }
 
 .workspace-center-pane {

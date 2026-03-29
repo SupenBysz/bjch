@@ -84,6 +84,7 @@ type DesktopBridgeApi = {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: {
     platform: string;
     displayName?: string;
@@ -112,6 +113,7 @@ type DesktopBridgeApi = {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceBrowserState(args: {
+    requestId: number;
     visible: boolean;
     platform?: string | null;
     instanceId?: string | null;
@@ -213,6 +215,9 @@ type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection = 'network' | 'appearance' | 'notifications' | 'shortcuts';
 type TeamSection = 'member' | 'owner' | 'admin';
 type SecondaryNavMode = 'fixed' | 'floating';
+const DEFAULT_SECONDARY_NAV_WIDTH = 150;
+const MIN_SECONDARY_NAV_WIDTH = 150;
+const MAX_SECONDARY_NAV_WIDTH = 320;
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -1258,6 +1263,10 @@ function cleanupDragListeners(cleanupRef: MutableRefObject<(() => void) | null>)
   cleanupRef.current = null;
 }
 
+function clampSecondaryNavWidth(value: number) {
+  return Math.max(MIN_SECONDARY_NAV_WIDTH, Math.min(MAX_SECONDARY_NAV_WIDTH, Math.round(value)));
+}
+
 function resolveSignalToneColor(tone: NetworkSignalTone) {
   return tone === 'excellent'
     ? '#17835c'
@@ -1300,6 +1309,7 @@ export function App() {
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('network');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
   const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>('fixed');
+  const [secondaryNavWidth, setSecondaryNavWidth] = useState<number>(DEFAULT_SECONDARY_NAV_WIDTH);
   const [floatingNav, setFloatingNav] = useState<FloatingSecondaryNavState | null>(null);
   const [platformPortDialog, setPlatformPortDialog] = useState<PlatformPortDialogState | null>(null);
   const [platformPortDraft, setPlatformPortDraft] = useState<PlatformPortDialogDraft>(() =>
@@ -1320,8 +1330,12 @@ export function App() {
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
   const floatingNavCloseTimerRef = useRef<number | null>(null);
+  const secondaryNavResizeCleanupRef = useRef<(() => void) | null>(null);
+  const isResizingSecondaryNavRef = useRef(false);
+  const secondaryNavWidthRef = useRef(secondaryNavWidth);
   const platformPortDialogDragCleanupRef = useRef<(() => void) | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
+  const workspaceBrowserStateRequestIdRef = useRef(0);
   const [locale, setLocale] = useState<Locale>(() => {
     if (typeof window === 'undefined') {
       return 'zh-CN';
@@ -1340,8 +1354,13 @@ export function App() {
   const isWindows = windowState?.platform === 'win32';
 
   useEffect(() => {
+    secondaryNavWidthRef.current = secondaryNavWidth;
+  }, [secondaryNavWidth]);
+
+  useEffect(() => {
     return () => {
       cleanupDragListeners(platformPortDialogDragCleanupRef);
+      cleanupDragListeners(secondaryNavResizeCleanupRef);
     };
   }, []);
 
@@ -1386,8 +1405,12 @@ export function App() {
             return;
           }
           const persistedNavMode = runtimeSummary.localPersistence?.workspacePreference?.secondaryNavMode;
+          const persistedNavWidth = runtimeSummary.localPersistence?.workspacePreference?.secondaryNavWidth;
           if (persistedNavMode === 'fixed' || persistedNavMode === 'floating') {
             setSecondaryNavMode(persistedNavMode);
+          }
+          if (typeof persistedNavWidth === 'number' && !isResizingSecondaryNavRef.current) {
+            setSecondaryNavWidth(clampSecondaryNavWidth(persistedNavWidth));
           }
           setSummary(runtimeSummary);
         } else {
@@ -1412,6 +1435,13 @@ export function App() {
       }
     };
   }, [bridge]);
+
+  useEffect(() => {
+    const persistedNavWidth = summary?.localPersistence?.workspacePreference?.secondaryNavWidth;
+    if (typeof persistedNavWidth === 'number' && !isResizingSecondaryNavRef.current) {
+      setSecondaryNavWidth(clampSecondaryNavWidth(persistedNavWidth));
+    }
+  }, [summary?.localPersistence?.workspacePreference?.secondaryNavWidth]);
 
   useEffect(() => {
     window.localStorage.setItem('kt3-desktop-locale', locale);
@@ -1624,6 +1654,47 @@ export function App() {
     } catch {
       // keep local UI responsive even if persistence write fails
     }
+  }
+
+  async function persistSecondaryNavWidth(width: number) {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setSecondaryNavWidth(clampSecondaryNavWidth(width));
+      setSummary((current) => (current ? { ...current, localPersistence } : current));
+    } catch {
+      // keep local UI responsive even if persistence write fails
+    }
+  }
+
+  function handleSecondaryNavResizeMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    cleanupDragListeners(secondaryNavResizeCleanupRef);
+
+    isResizingSecondaryNavRef.current = true;
+    const startX = event.clientX;
+    const originWidth = secondaryNavWidth;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const nextWidth = clampSecondaryNavWidth(originWidth + (moveEvent.clientX - startX));
+      setSecondaryNavWidth(nextWidth);
+    };
+
+    const handleMouseUp = () => {
+      isResizingSecondaryNavRef.current = false;
+      cleanupDragListeners(secondaryNavResizeCleanupRef);
+      void persistSecondaryNavWidth(secondaryNavWidthRef.current);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    secondaryNavResizeCleanupRef.current = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
   }
 
   function applyLocalPersistenceSnapshot(localPersistence: DesktopLocalPersistenceSnapshotV1) {
@@ -1961,28 +2032,47 @@ export function App() {
       return;
     }
 
+    const floatingNavOffsetWidth =
+      selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav ? secondaryNavWidth : 0;
+    const effectiveBounds =
+      floatingNavOffsetWidth > 0
+        ? {
+            x: platformHostBounds.x + floatingNavOffsetWidth,
+            y: platformHostBounds.y,
+            width: Math.max(0, platformHostBounds.width - floatingNavOffsetWidth),
+            height: platformHostBounds.height
+          }
+        : platformHostBounds;
+
     if (
       !isAuthenticated ||
       selectedSection !== 'platform' ||
       platformPortDialog ||
       !selectedInstance ||
-      platformHostBounds.width <= 0 ||
-      platformHostBounds.height <= 0
+      effectiveBounds.width <= 0 ||
+      effectiveBounds.height <= 0
     ) {
-      void bridge.setWorkspaceBrowserState({ visible: false });
+      workspaceBrowserStateRequestIdRef.current += 1;
+      void bridge.setWorkspaceBrowserState({ requestId: workspaceBrowserStateRequestIdRef.current, visible: false });
       return;
     }
 
+    workspaceBrowserStateRequestIdRef.current += 1;
     void bridge.setWorkspaceBrowserState({
+      requestId: workspaceBrowserStateRequestIdRef.current,
       visible: true,
       platform: selectedPlatform,
       instanceId: selectedInstance.instanceId,
-      bounds: platformHostBounds
+      bounds: effectiveBounds
     });
   }, [
     bridge,
     isAuthenticated,
     selectedSection,
+    secondaryNavMode,
+    floatingNav?.section,
+    floatingNav?.platformId,
+    floatingNav?.pinned,
     selectedPlatform,
     selectedInstance?.instanceId,
     platformPortDialog,
@@ -2299,10 +2389,7 @@ export function App() {
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
               {platformLabel}
             </Text>
-            <Group gap="xs" wrap="nowrap">
-              <Badge variant="light">{platformCountMap.get(platformId) ?? 0}</Badge>
-              {modeToggle}
-            </Group>
+            {modeToggle}
           </Group>
           <ScrollArea h="100%">
             <Stack gap="xs">
@@ -2828,6 +2915,7 @@ export function App() {
               {secondaryNavMode === 'floating' && floatingNav ? (
                 <Box
                   className="workspace-floating-secondary-nav"
+                  style={{ width: secondaryNavWidth }}
                   onMouseEnter={clearFloatingNavCloseTimer}
                   onMouseLeave={() => {
                     if (floatingNav.pinned) {
@@ -2843,20 +2931,34 @@ export function App() {
                       showModeToggle: true
                     })}
                   </Box>
+                  <Box
+                    className="workspace-secondary-nav-resize-handle"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                    onMouseDown={handleSecondaryNavResizeMouseDown}
+                  />
                 </Box>
               ) : null}
               <Box
                 className="workspace-middle-shell"
                 style={{
-                  gridTemplateColumns: showFixedSecondaryNav ? '280px minmax(0, 1fr)' : 'minmax(0, 1fr)'
+                  gridTemplateColumns: showFixedSecondaryNav ? `${secondaryNavWidth}px minmax(0, 1fr)` : 'minmax(0, 1fr)'
                 }}
               >
                 {showFixedSecondaryNav ? (
-                  <Box className="workspace-secondary-nav" p="sm">
+                  <Box className="workspace-secondary-nav workspace-secondary-nav--resizable" p="sm">
                     {renderSecondaryNavContent(selectedSection as SecondaryNavSection, {
                       platformId: selectedSection === 'platform' ? selectedPlatform : undefined,
                       showModeToggle: true
                     })}
+                    <Box
+                      className="workspace-secondary-nav-resize-handle"
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                      onMouseDown={handleSecondaryNavResizeMouseDown}
+                    />
                   </Box>
                 ) : null}
                 <Box className={selectedSection === 'platform' ? 'workspace-center-pane workspace-center-pane--platform' : 'workspace-center-pane'}>

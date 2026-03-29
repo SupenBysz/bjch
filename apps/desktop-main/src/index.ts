@@ -466,6 +466,7 @@ const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>(
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
 const workspaceBrowserResetAttempts = new Set<string>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
+let latestWorkspaceBrowserStateRequestId = 0;
 let primaryWindow: BrowserWindow | null = null;
 let isQuitting = false;
 
@@ -1034,6 +1035,18 @@ function detachWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
   handle.attached = false;
 }
 
+function detachAllWorkspaceBrowserViews(exceptInstanceId?: string | null) {
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    if (exceptInstanceId && handle.binding.instanceId === exceptInstanceId) {
+      continue;
+    }
+    detachWorkspaceBrowserView(handle);
+  }
+  if (!exceptInstanceId) {
+    activeWorkspaceBrowserInstanceId = null;
+  }
+}
+
 function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
   detachWorkspaceBrowserView(handle);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
@@ -1121,15 +1134,28 @@ function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
   }
 }
 
+function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
+  handle.currentUrl = binding.sourceUrl;
+  void handle.view.webContents
+    .loadURL(binding.sourceUrl)
+    .then(() => applyWorkspaceAutofix(handle.view, binding))
+    .catch((error) => {
+      console.error('[workspace-browser] loadURL failed', {
+        instanceId: binding.instanceId,
+        platform: binding.platform,
+        sourceUrl: binding.sourceUrl,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+}
+
 async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
   const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
   if (existingHandle && !existingHandle.view.webContents.isDestroyed() && existingHandle.binding.partitionKey === binding.partitionKey) {
     existingHandle.binding = binding;
     existingHandle.lastActivatedAt = Date.now();
     if (existingHandle.currentUrl !== binding.sourceUrl) {
-      await existingHandle.view.webContents.loadURL(binding.sourceUrl);
-      existingHandle.currentUrl = binding.sourceUrl;
-      await applyWorkspaceAutofix(existingHandle.view, binding);
+      navigateWorkspaceBrowserView(existingHandle, binding);
     }
     return existingHandle;
   }
@@ -1206,9 +1232,6 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     });
   });
 
-  await view.webContents.loadURL(binding.sourceUrl);
-  await applyWorkspaceAutofix(view, binding);
-
   const handle: WorkspaceBrowserViewHandle = {
     binding,
     view,
@@ -1217,11 +1240,13 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     lastActivatedAt: Date.now()
   };
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
+  navigateWorkspaceBrowserView(handle, binding);
 
   return handle;
 }
 
 async function syncWorkspaceBrowserView(args: {
+  requestId: number;
   userId: string;
   visible: boolean;
   platform?: string | null;
@@ -1240,13 +1265,7 @@ async function syncWorkspaceBrowserView(args: {
     bounds.width < 16 ||
     bounds.height < 16
   ) {
-    if (activeWorkspaceBrowserInstanceId) {
-      const activeHandle = workspaceBrowserViewHandles.get(activeWorkspaceBrowserInstanceId);
-      if (activeHandle) {
-        detachWorkspaceBrowserView(activeHandle);
-      }
-      activeWorkspaceBrowserInstanceId = null;
-    }
+    detachAllWorkspaceBrowserViews();
     return;
   }
 
@@ -1265,17 +1284,17 @@ async function syncWorkspaceBrowserView(args: {
   });
   const nextHandle = await ensureWorkspaceBrowserView(binding);
 
-  if (activeWorkspaceBrowserInstanceId && activeWorkspaceBrowserInstanceId !== nextHandle.binding.instanceId) {
-    const activeHandle = workspaceBrowserViewHandles.get(activeWorkspaceBrowserInstanceId);
-    if (activeHandle) {
-      detachWorkspaceBrowserView(activeHandle);
-    }
+  if (args.requestId !== latestWorkspaceBrowserStateRequestId) {
+    return;
   }
+
+  detachAllWorkspaceBrowserViews(nextHandle.binding.instanceId);
 
   if (!nextHandle.attached) {
     primaryWindow.addBrowserView(nextHandle.view);
     nextHandle.attached = true;
   }
+  primaryWindow.setTopBrowserView(nextHandle.view);
   nextHandle.view.setBounds(bounds);
   nextHandle.lastActivatedAt = Date.now();
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
@@ -1528,6 +1547,13 @@ ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed
   });
 });
 
+ipcMain.handle('kt3-desktop:set-secondary-nav-width', async (_event, width: number) => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    secondaryNavWidth: width
+  });
+});
+
 ipcMain.handle(
   'kt3-desktop:create-platform-instance',
   async (
@@ -1665,6 +1691,7 @@ ipcMain.handle(
   async (
     _event,
     args: {
+      requestId: number;
       visible: boolean;
       platform?: string | null;
       instanceId?: string | null;
@@ -1677,7 +1704,13 @@ ipcMain.handle(
       return;
     }
 
+    if (args.requestId < latestWorkspaceBrowserStateRequestId) {
+      return;
+    }
+    latestWorkspaceBrowserStateRequestId = args.requestId;
+
     await syncWorkspaceBrowserView({
+      requestId: args.requestId,
       userId: authSnapshot.userId,
       visible: args.visible,
       platform: args.platform,

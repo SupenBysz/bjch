@@ -19,6 +19,7 @@ export interface DesktopBridgeApi {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: {
     platform: string;
     displayName?: string;
@@ -47,6 +48,7 @@ export interface DesktopBridgeApi {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceBrowserState(args: {
+    requestId: number;
     visible: boolean;
     platform?: string | null;
     instanceId?: string | null;
@@ -131,6 +133,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
+  },
+  async setSecondaryNavWidth(width) {
+    return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-width', width);
   },
   async createPlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:create-platform-instance', args);

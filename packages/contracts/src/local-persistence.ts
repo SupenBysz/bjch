@@ -29,6 +29,7 @@ export interface DesktopPlatformInstanceV1 {
 
 export interface DesktopWorkspacePreferenceSnapshotV1 {
   secondaryNavMode: 'fixed' | 'floating';
+  secondaryNavWidth: number;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
 }

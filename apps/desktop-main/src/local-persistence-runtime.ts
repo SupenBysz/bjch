@@ -13,6 +13,9 @@ import type {
 const STORAGE_VERSION = 1;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt3.<userId>.<platform>.<instanceId>';
+const DEFAULT_SECONDARY_NAV_WIDTH = 150;
+const MIN_SECONDARY_NAV_WIDTH = 150;
+const MAX_SECONDARY_NAV_WIDTH = 320;
 const DEFAULT_RESTORE_ORDER: DesktopLocalPersistenceSnapshotV1['restoreOrder'] = [
   'auth',
   'registry',
@@ -21,6 +24,7 @@ const DEFAULT_RESTORE_ORDER: DesktopLocalPersistenceSnapshotV1['restoreOrder'] =
 
 interface LocalPersistenceRuntimeOptions {
   defaultSecondaryNavMode?: 'fixed' | 'floating';
+  defaultSecondaryNavWidth?: number;
 }
 
 interface RestoreArgs {
@@ -29,7 +33,8 @@ interface RestoreArgs {
 
 interface SetWorkspacePreferenceArgs {
   userId?: string;
-  secondaryNavMode: DesktopWorkspacePreferenceSnapshotV1['secondaryNavMode'];
+  secondaryNavMode?: DesktopWorkspacePreferenceSnapshotV1['secondaryNavMode'];
+  secondaryNavWidth?: number;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
 }
@@ -133,10 +138,19 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
     instanceCount: 0,
     activeInstanceCount: 0,
     workspacePreference: {
-      secondaryNavMode: options.defaultSecondaryNavMode ?? 'fixed'
+      secondaryNavMode: options.defaultSecondaryNavMode ?? 'fixed',
+      secondaryNavWidth: clampSecondaryNavWidth(options.defaultSecondaryNavWidth ?? DEFAULT_SECONDARY_NAV_WIDTH)
     },
     instances: []
   };
+}
+
+function clampSecondaryNavWidth(value?: number | null) {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return DEFAULT_SECONDARY_NAV_WIDTH;
+  }
+
+  return Math.max(MIN_SECONDARY_NAV_WIDTH, Math.min(MAX_SECONDARY_NAV_WIDTH, Math.round(value)));
 }
 
 function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV1 {
@@ -170,6 +184,7 @@ function isActiveInstance(status: DesktopPlatformInstanceStatusV1) {
 export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOptions = {}): LocalPersistenceRuntime {
   const registryPath = path.join(app.getPath('userData'), REGISTRY_RELATIVE_PATH);
   const defaultSecondaryNavMode = options.defaultSecondaryNavMode ?? 'fixed';
+  const defaultSecondaryNavWidth = clampSecondaryNavWidth(options.defaultSecondaryNavWidth ?? DEFAULT_SECONDARY_NAV_WIDTH);
   let snapshot = createInitialSnapshot(options);
   let database: DatabaseSync | null = null;
 
@@ -200,6 +215,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       CREATE TABLE IF NOT EXISTS workspace_preference (
         user_id TEXT PRIMARY KEY,
         secondary_nav_mode TEXT NOT NULL,
+        secondary_nav_width INTEGER NOT NULL DEFAULT 150,
         last_platform TEXT,
         last_instance_id TEXT,
         updated_at TEXT NOT NULL
@@ -233,6 +249,18 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       CREATE INDEX IF NOT EXISTS idx_platform_instance_user_platform
       ON platform_instance (user_id, platform);
     `);
+
+    const workspacePreferenceColumns = new Set(
+      (
+        db.prepare(`
+          SELECT name
+          FROM pragma_table_info('workspace_preference')
+        `).all() as Array<{ name: string }>
+      ).map((column) => column.name)
+    );
+    if (!workspacePreferenceColumns.has('secondary_nav_width')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN secondary_nav_width INTEGER NOT NULL DEFAULT ${DEFAULT_SECONDARY_NAV_WIDTH}`);
+    }
 
     const platformInstanceColumns = new Set(
       (
@@ -273,18 +301,24 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     userId?: string
   ): DesktopWorkspacePreferenceSnapshotV1 {
     if (!userId) {
-      return { secondaryNavMode: defaultSecondaryNavMode };
+      return {
+        secondaryNavMode: defaultSecondaryNavMode,
+        secondaryNavWidth: defaultSecondaryNavWidth,
+        lastPlatform: null,
+        lastInstanceId: null
+      };
     }
 
     const row = db
       .prepare(`
-        SELECT secondary_nav_mode, last_platform, last_instance_id
+        SELECT secondary_nav_mode, secondary_nav_width, last_platform, last_instance_id
         FROM workspace_preference
         WHERE user_id = ?
       `)
       .get(userId) as
       | {
           secondary_nav_mode?: string;
+          secondary_nav_width?: number | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
         }
@@ -292,6 +326,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
     return {
       secondaryNavMode: row?.secondary_nav_mode === 'floating' ? 'floating' : defaultSecondaryNavMode,
+      secondaryNavWidth: clampSecondaryNavWidth(row?.secondary_nav_width ?? defaultSecondaryNavWidth),
       lastPlatform: row?.last_platform ?? null,
       lastInstanceId: row?.last_instance_id ?? null
     };
@@ -396,17 +431,21 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
         if (args.userId) {
           const now = new Date().toISOString();
+          const nextSecondaryNavMode = args.secondaryNavMode ?? snapshot.workspacePreference?.secondaryNavMode ?? defaultSecondaryNavMode;
+          const nextSecondaryNavWidth = clampSecondaryNavWidth(args.secondaryNavWidth ?? snapshot.workspacePreference?.secondaryNavWidth ?? defaultSecondaryNavWidth);
           db.prepare(`
-            INSERT INTO workspace_preference (user_id, secondary_nav_mode, last_platform, last_instance_id, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO workspace_preference (user_id, secondary_nav_mode, secondary_nav_width, last_platform, last_instance_id, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
+              secondary_nav_width = excluded.secondary_nav_width,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
               updated_at = excluded.updated_at
           `).run(
             args.userId,
-            args.secondaryNavMode,
+            nextSecondaryNavMode,
+            nextSecondaryNavWidth,
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
             now
@@ -444,16 +483,18 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       }
 
       db.prepare(`
-        INSERT INTO workspace_preference (user_id, secondary_nav_mode, last_platform, last_instance_id, updated_at)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO workspace_preference (user_id, secondary_nav_mode, secondary_nav_width, last_platform, last_instance_id, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
+          secondary_nav_width = excluded.secondary_nav_width,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
           updated_at = excluded.updated_at
       `).run(
         args.userId,
         snapshot.workspacePreference?.secondaryNavMode ?? defaultSecondaryNavMode,
+        snapshot.workspacePreference?.secondaryNavWidth ?? defaultSecondaryNavWidth,
         args.platform,
         args.instanceId ?? null,
         now
