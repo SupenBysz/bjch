@@ -111,6 +111,17 @@ type DesktopBridgeApi = {
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setWorkspaceBrowserState(args: {
+    visible: boolean;
+    platform?: string | null;
+    instanceId?: string | null;
+    bounds?: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null;
+  }): Promise<void>;
   getRuntimeSummary(): Promise<{
     identity: { appName: string; appVersion: string; deviceId: string };
     options: { mode: 'development' | 'production' | 'test'; runtimeMode: 'official' | 'private' };
@@ -437,6 +448,12 @@ declare global {
   interface Window {
     kt3Desktop?: DesktopBridgeApi;
     kt3Window?: DesktopWindowApi;
+  }
+
+  namespace JSX {
+    interface IntrinsicElements {
+      webview: any;
+    }
   }
 }
 
@@ -1293,11 +1310,18 @@ export function App() {
   const [platformPortDialogError, setPlatformPortDialogError] = useState<string | null>(null);
   const [autoDetectingGeo, setAutoDetectingGeo] = useState(false);
   const [instanceActionSubmitting, setInstanceActionSubmitting] = useState(false);
+  const [platformHostBounds, setPlatformHostBounds] = useState<{ x: number; y: number; width: number; height: number }>({
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0
+  });
   const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
   const floatingNavCloseTimerRef = useRef<number | null>(null);
   const platformPortDialogDragCleanupRef = useRef<(() => void) | null>(null);
+  const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
   const [locale, setLocale] = useState<Locale>(() => {
     if (typeof window === 'undefined') {
       return 'zh-CN';
@@ -1883,6 +1907,90 @@ export function App() {
       active = false;
     };
   }, [bridge, isAuthenticated, selectedSection, selectedPlatform, selectedInstance?.instanceId]);
+
+  useEffect(() => {
+    if (selectedSection !== 'platform' || platformPortDialog || !selectedInstance) {
+      setPlatformHostBounds({ x: 0, y: 0, width: 0, height: 0 });
+      return;
+    }
+
+    const host = platformWebviewHostRef.current;
+    if (!host) {
+      return;
+    }
+
+    const updateSize = () => {
+      const rect = host.getBoundingClientRect();
+      const nextBounds = {
+        x: Math.floor(rect.x),
+        y: Math.floor(rect.y),
+        width: Math.max(0, Math.floor(rect.width)),
+        height: Math.max(0, Math.floor(rect.height))
+      };
+      setPlatformHostBounds((current) =>
+        current.x === nextBounds.x &&
+        current.y === nextBounds.y &&
+        current.width === nextBounds.width &&
+        current.height === nextBounds.height
+          ? current
+          : nextBounds
+      );
+    };
+
+    updateSize();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateSize);
+      return () => {
+        window.removeEventListener('resize', updateSize);
+      };
+    }
+
+    const observer = new ResizeObserver(() => {
+      updateSize();
+    });
+    observer.observe(host);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [selectedSection, selectedInstance?.instanceId, platformPortDialog]);
+
+  useEffect(() => {
+    if (!bridge) {
+      return;
+    }
+
+    if (
+      !isAuthenticated ||
+      selectedSection !== 'platform' ||
+      platformPortDialog ||
+      !selectedInstance ||
+      platformHostBounds.width <= 0 ||
+      platformHostBounds.height <= 0
+    ) {
+      void bridge.setWorkspaceBrowserState({ visible: false });
+      return;
+    }
+
+    void bridge.setWorkspaceBrowserState({
+      visible: true,
+      platform: selectedPlatform,
+      instanceId: selectedInstance.instanceId,
+      bounds: platformHostBounds
+    });
+  }, [
+    bridge,
+    isAuthenticated,
+    selectedSection,
+    selectedPlatform,
+    selectedInstance?.instanceId,
+    platformPortDialog,
+    platformHostBounds.x,
+    platformHostBounds.y,
+    platformHostBounds.width,
+    platformHostBounds.height
+  ]);
 
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
   const selectedRuntimePlatformLabel = resolvePlatformLabel(selectedPlatform);
@@ -2751,7 +2859,47 @@ export function App() {
                     })}
                   </Box>
                 ) : null}
-                <Box className="workspace-center-pane">
+                <Box className={selectedSection === 'platform' ? 'workspace-center-pane workspace-center-pane--platform' : 'workspace-center-pane'}>
+                  {selectedSection === 'platform' ? (
+                    <Paper withBorder className="platform-workspace-shell" style={{ overflow: 'hidden' }}>
+                      {!selectedInstance ? (
+                        <Box p="md" className="native-stage__empty-state">
+                          <Card withBorder maw={460}>
+                            <Text fw={600}>
+                              {locale === 'zh-CN'
+                                ? `新增 ${selectedRuntimePlatformLabel} 端口`
+                                : `Add ${selectedRuntimePlatformLabel} port`}
+                            </Text>
+                            <Text size="sm" c="dimmed" mt="xs">
+                              {locale === 'zh-CN'
+                                ? '当前平台还没有已配置端口。新增端口后会自动打开对应平台的 Web 登录页。'
+                                : 'This platform has no configured port yet. Add one and the corresponding platform web login page will open automatically.'}
+                            </Text>
+                            <Group mt="md">
+                              <button
+                                className="primary-button"
+                                type="button"
+                                onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
+                              >
+                                {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                              </button>
+                            </Group>
+                          </Card>
+                        </Box>
+                      ) : null}
+                      {selectedInstance && !platformPortDialog ? (
+                        <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--fill">
+                          <Box className="native-stage__placeholder">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN'
+                                ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
+                                : `Opening ${selectedRuntimePlatformLabel} homepage...`}
+                            </Text>
+                          </Box>
+                        </Box>
+                      ) : null}
+                    </Paper>
+                  ) : (
                   <Stack gap="md" h="100%">
                     {selectedSection === 'home' ? (
                       <>
@@ -2913,140 +3061,6 @@ export function App() {
                       </>
                     ) : null}
 
-                    {selectedSection === 'platform' ? (
-                      <>
-                        <Paper withBorder p="lg">
-                          <Group justify="space-between" align="flex-start">
-                            <Box maw={680}>
-                              <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-                                {selectedRuntimePlatformLabel}
-                              </Text>
-                              <Title order={3} mt={4}>
-                                {selectedPortLabel}
-                              </Title>
-                              <Text c="dimmed" mt="sm">
-                                {workspaceCopy.workbenchLead}
-                              </Text>
-                            </Box>
-                            <Stack gap="sm" align="flex-end" style={{ minWidth: 320, flex: 1, maxWidth: 420 }}>
-                              <Group grow style={{ width: '100%' }}>
-                              <Card withBorder padding="sm">
-                                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                                  {workspaceCopy.lifecycle}
-                                </Text>
-                                <Text fw={700} mt={8}>
-                                  {selectedPlugin?.lifecycleStages.length ?? 0} stages
-                                </Text>
-                              </Card>
-                              <Card withBorder padding="sm">
-                                <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                                  {workspaceCopy.injection}
-                                </Text>
-                                <Text fw={700} mt={8}>
-                                  {coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
-                                </Text>
-                              </Card>
-                              </Group>
-                            </Stack>
-                          </Group>
-                        </Paper>
-
-                        <Paper withBorder style={{ overflow: 'hidden', flex: 1 }}>
-                          <Group gap={0} align="stretch" wrap="nowrap" h="100%">
-                            <Box w={240} p="md">
-                              <Text c="dimmed" size="xs" fw={700} tt="uppercase" mb="sm">
-                                {locale === 'zh-CN' ? '平台端口列表' : 'Platform Ports'}
-                              </Text>
-                              <Stack gap="xs">
-                                {selectedPlatformInstances.map((instance) => (
-                                  <NavLink
-                                    key={instance.instanceId}
-                                    active={selectedInstance?.instanceId === instance.instanceId}
-                                    label={instance.displayName}
-                                    description={resolveInstanceStatusLabel(instance.status)}
-                                    onClick={() => setSelectedInstanceId(instance.instanceId)}
-                                  />
-                                ))}
-                                <UnstyledButton
-                                  className="native-stage__create-port"
-                                  type="button"
-                                  onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
-                                >
-                                  <IconPlus size={18} stroke={1.9} />
-                                  <span>{locale === 'zh-CN' ? '新增端口' : 'Add port'}</span>
-                                </UnstyledButton>
-                              </Stack>
-                            </Box>
-
-                            <Divider orientation="vertical" />
-
-                            <Stack gap={0} style={{ flex: 1 }}>
-                              <Group justify="space-between" px="md" py="sm">
-                                <Text fw={600}>{workspaceCopy.nativeChat}</Text>
-                                <Text size="sm" c="dimmed">
-                                  {selectedInstance?.partitionKey ?? '-'}
-                                </Text>
-                              </Group>
-
-                              <Divider />
-
-                              <Box p="xl" style={{ minHeight: 520, flex: 1 }}>
-                                <Stack gap="lg" justify="center" h="100%">
-                                  {!selectedInstance ? (
-                                    <Card withBorder maw={460}>
-                                      <Text fw={600}>
-                                        {locale === 'zh-CN'
-                                          ? `新增 ${selectedRuntimePlatformLabel} 端口`
-                                          : `Add ${selectedRuntimePlatformLabel} port`}
-                                      </Text>
-                                      <Text size="sm" c="dimmed" mt="xs">
-                                        {locale === 'zh-CN'
-                                          ? '当前平台还没有已配置端口。先新增端口并完成基础设置，后续再绑定真实平台 Web 会话容器。'
-                                          : 'This platform has no configured port yet. Add one first, then bind the real web session container later.'}
-                                      </Text>
-                                      <Group mt="md">
-                                        <button
-                                          className="primary-button"
-                                          type="button"
-                                          onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
-                                        >
-                                          {locale === 'zh-CN' ? '新增端口' : 'Add port'}
-                                        </button>
-                                      </Group>
-                                    </Card>
-                                  ) : (
-                                    <>
-                                      <Card withBorder maw={420}>
-                                        <Text fw={600}>{workspaceCopy.nativeChat}</Text>
-                                        <Text size="sm" c="dimmed" mt="xs">
-                                          {selectedRuntimePlatformLabel} Web will stay native here
-                                        </Text>
-                                      </Card>
-                                      <Card withBorder maw={420} ml="auto">
-                                        <Text fw={600}>{workspaceCopy.nativeInput}</Text>
-                                        <Text size="sm" c="dimmed" mt="xs">
-                                          {workspaceCopy.seamReady}
-                                        </Text>
-                                      </Card>
-                                    </>
-                                  )}
-                                </Stack>
-                              </Box>
-
-                              <Divider />
-
-                              <Group justify="space-between" px="md" py="sm">
-                                <Text fw={600}>{workspaceCopy.nativeInput}</Text>
-                                <Text size="sm" c="dimmed">
-                                  {workspaceCopy.pipelineState}: {summary?.conversationPipeline.eventCount ?? 0}
-                                </Text>
-                              </Group>
-                            </Stack>
-                          </Group>
-                        </Paper>
-                      </>
-                    ) : null}
-
                     {selectedSection === 'user' ? (
                       <>
                         <Paper withBorder p="lg">
@@ -3171,6 +3185,7 @@ export function App() {
                       </>
                     ) : null}
                   </Stack>
+                  )}
                 </Box>
               </Box>
             </Box>
@@ -3270,6 +3285,26 @@ export function App() {
                               {workspaceCopy.injection}
                             </Text>
                             <Text size="sm">{coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {workspaceCopy.lifecycle}
+                            </Text>
+                            <Text size="sm">{selectedPlugin?.lifecycleStages.length ?? 0} stages</Text>
+                          </Group>
+                          <Group justify="space-between" align="flex-start">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '主页' : 'Home URL'}
+                            </Text>
+                            <Text size="sm" ta="right" maw={160}>
+                              {selectedInstance?.sourceUrl ?? PORT_SOURCE_URLS[selectedPlatform] ?? '-'}
+                            </Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {workspaceCopy.pipelineState}
+                            </Text>
+                            <Text size="sm">{summary?.conversationPipeline.eventCount ?? 0}</Text>
                           </Group>
                         </Stack>
                       </Card>

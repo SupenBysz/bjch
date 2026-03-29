@@ -46,6 +46,17 @@ export interface DesktopBridgeApi {
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setWorkspaceBrowserState(args: {
+    visible: boolean;
+    platform?: string | null;
+    instanceId?: string | null;
+    bounds?: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null;
+  }): Promise<void>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -132,6 +143,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async activatePlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:activate-platform-instance', args);
+  },
+  async setWorkspaceBrowserState(args) {
+    await ipcRenderer.invoke('kt3-desktop:set-workspace-browser-state', args);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');
