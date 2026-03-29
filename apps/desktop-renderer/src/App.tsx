@@ -99,7 +99,7 @@ type DesktopBridgeApi = {
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
     locale: Locale;
-    field: 'account' | 'customer';
+    field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
   submitLanguagePicker(args: { value: string }): Promise<void>;
@@ -652,50 +652,6 @@ const ANNOUNCEMENTS: Record<Locale, string[]> = {
   'en-US': ['Platform access now enters through bus3.ktapi.org', 'The center workspace preserves native social web layouts']
 };
 
-const LOCALE_MENU_GROUPS: Array<{
-  id: 'west' | 'asia' | 'middle-east' | 'africa' | 'latin-america' | 'oceania';
-  zh: string;
-  en: string;
-  items: Array<{ value: Locale; zh: string; en: string }>;
-}> = [
-  {
-    id: 'west',
-    zh: '欧美',
-    en: 'Europe / Americas',
-    items: [{ value: 'en-US', zh: 'English', en: 'English' }]
-  },
-  {
-    id: 'asia',
-    zh: '亚洲',
-    en: 'Asia',
-    items: [{ value: 'zh-CN', zh: '简体中文', en: '简体中文' }]
-  },
-  {
-    id: 'middle-east',
-    zh: '中东',
-    en: 'Middle East',
-    items: []
-  },
-  {
-    id: 'africa',
-    zh: '非洲',
-    en: 'Africa',
-    items: []
-  },
-  {
-    id: 'latin-america',
-    zh: '拉美',
-    en: 'Latin America',
-    items: []
-  },
-  {
-    id: 'oceania',
-    zh: '大洋洲',
-    en: 'Oceania',
-    items: []
-  }
-];
-
 const LOGIN_PROXY_STORAGE_KEY = 'kt3-desktop-login-proxy';
 
 function loadProxyConfig(): LoginProxyConfig {
@@ -750,10 +706,6 @@ function StatusBadge({ status }: { status?: DesktopAuthSnapshotV1['status'] }) {
   return <span className={`auth-status auth-status-${status ?? 'anonymous'}`}>{status ?? 'anonymous'}</span>;
 }
 
-function resolveLocaleLabel(locale: Locale) {
-  return locale === 'zh-CN' ? '简体中文' : 'English';
-}
-
 function resolveFirstLoginStorageKey(userId?: string, username?: string) {
   const identity = userId?.trim() || username?.trim();
   return identity ? `${FIRST_LOGIN_AT_KEY_PREFIX}${identity}` : null;
@@ -787,89 +739,6 @@ function hexToRgba(hex: string, alpha: number) {
   const g = Number.parseInt(normalized.slice(2, 4), 16);
   const b = Number.parseInt(normalized.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function GroupedValueMenuColumns<T extends string>({
-  locale,
-  groups,
-  selectedValue,
-  onSelect,
-  emptyText,
-  minWidth = 760
-}: {
-  locale: Locale;
-  groups: Array<{
-    id: string;
-    zh: string;
-    en: string;
-    items: Array<{ value: T; zh: string; en: string }>;
-  }>;
-  selectedValue: T;
-  onSelect: (value: T) => void;
-  emptyText: string;
-  minWidth?: number;
-}) {
-  return (
-    <Box
-      p="xs"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: `repeat(${Math.max(1, groups.length)}, minmax(0, 1fr))`,
-        gap: 20,
-        minWidth
-      }}
-    >
-      {groups.map((group) => (
-        <Stack key={group.id} gap={6} style={{ minWidth: 104 }}>
-          <Text size="xs" fw={700} c="dimmed">
-            {group[locale === 'zh-CN' ? 'zh' : 'en']}
-          </Text>
-          {group.items.length > 0 ? (
-            group.items.map((item) => (
-              <UnstyledButton
-                key={item.value}
-                onClick={() => onSelect(item.value)}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: selectedValue === item.value ? 'var(--mantine-color-blue-light)' : 'transparent'
-                }}
-              >
-                <Text size="sm" fw={selectedValue === item.value ? 700 : 500}>
-                  {item[locale === 'zh-CN' ? 'zh' : 'en']}
-                </Text>
-              </UnstyledButton>
-            ))
-          ) : (
-            <Text size="sm" c="dimmed">
-              {emptyText}
-            </Text>
-          )}
-        </Stack>
-      ))}
-    </Box>
-  );
-}
-
-function LocaleMenuColumns({
-  locale,
-  onSelect,
-  copy
-}: {
-  locale: Locale;
-  onSelect: (value: Locale) => void;
-  copy: (typeof LOGIN_COPY)[Locale];
-}) {
-  return (
-    <GroupedValueMenuColumns
-      locale={locale}
-      groups={LOCALE_MENU_GROUPS}
-      selectedValue={locale}
-      onSelect={onSelect}
-      emptyText={copy.languageComingSoon}
-      minWidth={760}
-    />
-  );
 }
 
 function WindowControlButtons({
@@ -1083,6 +952,22 @@ export function App() {
   useEffect(() => {
     window.localStorage.setItem('kt3-desktop-locale', locale);
   }, [locale]);
+
+  async function handleOpenUiLanguagePicker() {
+    if (!bridge) {
+      return;
+    }
+
+    const nextLocale = await bridge.openLanguagePicker({
+      locale,
+      field: 'ui',
+      selectedValue: locale
+    });
+
+    if (nextLocale === 'zh-CN' || nextLocale === 'en-US') {
+      setLocale(nextLocale);
+    }
+  }
 
   useEffect(() => {
     if (secondaryNavMode === 'fixed') {
@@ -2414,17 +2299,16 @@ export function App() {
             <form className="login-form" onSubmit={handleLogin}>
               <div className="login-form__toolbar">
                 <Group gap="xs" wrap="nowrap">
-                  <Menu shadow="md" width={840} position="bottom-start">
-                    <Menu.Target>
-                      <ActionIcon variant="subtle" color="gray" size={36} aria-label={copy.languageMenu}>
-                        <IconLanguage size={18} />
-                      </ActionIcon>
-                    </Menu.Target>
-                    <Menu.Dropdown>
-                      <Menu.Label>{copy.languageMenu}</Menu.Label>
-                      <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
-                    </Menu.Dropdown>
-                  </Menu>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={36}
+                    aria-label={copy.languageMenu}
+                    title={copy.languageMenu}
+                    onClick={() => void handleOpenUiLanguagePicker()}
+                  >
+                    <IconLanguage size={18} />
+                  </ActionIcon>
                   <button className="settings-icon-button" type="button" onClick={() => setIsProxyModalOpen(true)} aria-label={copy.proxySettings}>
                     <span aria-hidden="true">⚙</span>
                   </button>
@@ -2559,17 +2443,16 @@ export function App() {
                 </ActionIcon>
               </Tooltip>
 
-              <Menu shadow="md" width={840} position="bottom-start">
-                <Menu.Target>
-                  <ActionIcon variant="subtle" color="gray" size={42} aria-label={copy.languageMenu}>
-                    <IconLanguage size={26} stroke={1.35} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Label>{copy.languageMenu}</Menu.Label>
-                  <LocaleMenuColumns locale={locale} onSelect={setLocale} copy={copy} />
-                </Menu.Dropdown>
-              </Menu>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size={42}
+                aria-label={copy.languageMenu}
+                title={copy.languageMenu}
+                onClick={() => void handleOpenUiLanguagePicker()}
+              >
+                <IconLanguage size={26} stroke={1.35} />
+              </ActionIcon>
 
               <Menu shadow="md" width={260} position="bottom-end">
                 <Menu.Target>
@@ -2825,9 +2708,19 @@ export function App() {
                     />
                   </Box>
                 ) : null}
-                <Box className={selectedSection === 'platform' ? 'workspace-center-pane workspace-center-pane--platform' : 'workspace-center-pane'}>
+                <Box
+                  className={
+                    selectedSection === 'platform'
+                      ? `workspace-center-pane workspace-center-pane--platform${selectedInstance ? ' workspace-center-pane--platform-browser' : ''}`
+                      : 'workspace-center-pane'
+                  }
+                >
                   {selectedSection === 'platform' ? (
-                    <Paper withBorder className="platform-workspace-shell" style={{ overflow: 'hidden' }}>
+                    <Paper
+                      withBorder={!selectedInstance}
+                      className={`platform-workspace-shell${selectedInstance ? ' platform-workspace-shell--browser' : ''}`}
+                      style={{ overflow: 'hidden' }}
+                    >
                       {!selectedInstance ? (
                         <Box p="md" className="platform-home">
                           <Group justify="space-between" align="center" className="platform-home__header">

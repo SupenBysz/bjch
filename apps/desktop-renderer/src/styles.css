@@ -740,6 +740,11 @@ select {
   flex-direction: column;
 }
 
+.workspace-center-pane--platform-browser {
+  padding: 0;
+  background: #ffffff;
+}
+
 .platform-workspace-shell {
   position: relative;
   width: 100%;
@@ -748,6 +753,13 @@ select {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+}
+
+.platform-workspace-shell--browser {
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none;
+  background: #ffffff;
 }
 
 .platform-home {

@@ -1564,7 +1564,7 @@ function settlePlatformPortDialogWindow(value: DesktopPlatformPortDialogResultV1
 async function openLanguagePickerWindow(
   args: {
     locale: 'zh-CN' | 'en-US';
-    field: 'account' | 'customer';
+    field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   },
   parentWindow?: BrowserWindow | null
@@ -1578,6 +1578,8 @@ async function openLanguagePickerWindow(
     settleLanguagePickerWindow(null);
   }
 
+  const isUiLanguagePicker = args.field === 'ui';
+
   return new Promise<string | null>((resolve) => {
     const modalWindow = new BrowserWindow({
       parent: resolvedParent,
@@ -1588,10 +1590,10 @@ async function openLanguagePickerWindow(
       roundedCorners: false,
       hasShadow: false,
       resizable: true,
-      width: 980,
-      height: 640,
-      minWidth: 820,
-      minHeight: 520,
+      width: isUiLanguagePicker ? 760 : 980,
+      height: isUiLanguagePicker ? 460 : 640,
+      minWidth: isUiLanguagePicker ? 680 : 820,
+      minHeight: isUiLanguagePicker ? 380 : 520,
       backgroundColor: '#00000000',
       maximizable: false,
       minimizable: false,
@@ -1805,7 +1807,7 @@ ipcMain.handle(
     event,
     args: {
       locale: 'zh-CN' | 'en-US';
-      field: 'account' | 'customer';
+      field: 'account' | 'customer' | 'ui';
       selectedValue?: string | null;
     }
   ) => {

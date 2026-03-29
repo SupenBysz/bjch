@@ -27,7 +27,7 @@ export interface DesktopBridgeApi {
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
-    field: 'account' | 'customer';
+    field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;

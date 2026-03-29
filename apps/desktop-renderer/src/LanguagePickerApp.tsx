@@ -7,7 +7,22 @@ import {
 } from './components/shared/port-language';
 
 type Locale = 'zh-CN' | 'en-US';
-type LanguagePickerField = 'account' | 'customer';
+type LanguagePickerField = 'account' | 'customer' | 'ui';
+
+const UI_LANGUAGE_GROUPS = [
+  {
+    id: 'asia',
+    zh: '亚洲',
+    en: 'Asia',
+    items: [{ value: 'zh-CN', zh: '简体中文', en: 'Simplified Chinese' }]
+  },
+  {
+    id: 'west',
+    zh: '欧美',
+    en: 'Europe / Americas',
+    items: [{ value: 'en-US', zh: 'English', en: 'English' }]
+  }
+] as const;
 
 type LanguagePickerBridgeApi = {
   submitLanguagePicker(args: { value: string }): Promise<void>;
@@ -19,7 +34,20 @@ function resolveLocale(value: string | null): Locale {
 }
 
 function resolveField(value: string | null): LanguagePickerField {
+  if (value === 'ui') {
+    return 'ui';
+  }
   return value === 'customer' ? 'customer' : 'account';
+}
+
+function resolveUiLanguageLabel(locale: Locale, value: string) {
+  if (value === 'zh-CN') {
+    return locale === 'zh-CN' ? '简体中文' : 'Simplified Chinese';
+  }
+  if (value === 'en-US') {
+    return 'English';
+  }
+  return locale === 'zh-CN' ? '未设置' : 'Not set';
 }
 
 function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en: string; value: string }) {
@@ -46,26 +74,35 @@ export function LanguagePickerApp() {
 
   const title =
     locale === 'zh-CN'
-      ? field === 'account'
+      ? field === 'ui'
+        ? '选择界面语言'
+        : field === 'account'
         ? '选择账号语言'
         : '选择客户语言'
-      : field === 'account'
+      : field === 'ui'
+        ? 'Select UI Language'
+        : field === 'account'
         ? 'Select Account Language'
         : 'Select Customer Language';
   const subtitle =
     locale === 'zh-CN'
-      ? '按区域筛选并选择语言。选择后会立即写回端口设置。'
-      : 'Browse by region and pick a language. The selected value will be applied immediately.';
+      ? field === 'ui'
+        ? '选择后会立即应用到当前客户端界面。'
+        : '按区域筛选并选择语言。选择后会立即写回端口设置。'
+      : field === 'ui'
+        ? 'Choose the interface language and apply it immediately to the desktop client.'
+        : 'Browse by region and pick a language. The selected value will be applied immediately.';
 
   const filteredGroups = useMemo(() => {
-    return PORT_LANGUAGE_GROUPS.map((group) => ({
+    const groups = field === 'ui' ? UI_LANGUAGE_GROUPS : PORT_LANGUAGE_GROUPS;
+    return groups.map((group) => ({
       ...group,
       items: group.items.filter((item) => matchesLabel(locale, query, item))
     })).filter((group) => group.items.length > 0);
-  }, [locale, query]);
+  }, [field, locale, query]);
 
   const selectedFlag = resolvePortLanguageFlag(selectedValue);
-  const selectedLabel = resolvePortLanguageLabel(locale, selectedValue);
+  const selectedLabel = field === 'ui' ? resolveUiLanguageLabel(locale, selectedValue) : resolvePortLanguageLabel(locale, selectedValue);
 
   useEffect(() => {
     document.title = title;
