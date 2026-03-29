@@ -16,7 +16,6 @@ import {
   Divider,
   Group,
   Indicator,
-  Menu,
   NavLink,
   Paper,
   ScrollArea,
@@ -78,6 +77,7 @@ import telegramCnIcon from './assets/platform-icons/telegram-cn.svg?raw';
 import telegramIcon from './assets/platform-icons/telegram.svg?raw';
 import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
 import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
+import { ANNOUNCEMENTS } from './components/shared/announcements';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
 import {
@@ -102,6 +102,7 @@ type DesktopBridgeApi = {
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
+  openAnnouncementsPanel(args: { locale: Locale }): Promise<void>;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
   createPlatformInstance(args: {
@@ -646,11 +647,6 @@ const USER_NAV: Array<{ id: UserSection; zh: string; en: string }> = [
   { id: 'workspace', zh: '作业信息', en: 'Workspace' },
   { id: 'session', zh: '会话信息', en: 'Session' }
 ];
-
-const ANNOUNCEMENTS: Record<Locale, string[]> = {
-  'zh-CN': ['平台接入统一从 bus3.ktapi.org 进入', '登录后的中间区域保留原生社交平台 Web 布局'],
-  'en-US': ['Platform access now enters through bus3.ktapi.org', 'The center workspace preserves native social web layouts']
-};
 
 const LOGIN_PROXY_STORAGE_KEY = 'kt3-desktop-login-proxy';
 
@@ -2437,11 +2433,16 @@ export function App() {
           </Box>
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
-              <Tooltip label={isMuted ? '取消静音' : '静音'}>
-                <ActionIcon size={42} variant="subtle" color={isMuted ? 'red' : 'gray'} onClick={() => setIsMuted((value) => !value)}>
-                  {isMuted ? <IconVolumeOff size={26} stroke={1.35} /> : <IconVolume size={26} stroke={1.35} />}
-                </ActionIcon>
-              </Tooltip>
+              <ActionIcon
+                size={42}
+                variant="subtle"
+                color={isMuted ? 'red' : 'gray'}
+                aria-label={isMuted ? '取消静音' : '静音'}
+                title={isMuted ? '取消静音' : '静音'}
+                onClick={() => setIsMuted((value) => !value)}
+              >
+                {isMuted ? <IconVolumeOff size={26} stroke={1.35} /> : <IconVolume size={26} stroke={1.35} />}
+              </ActionIcon>
 
               <ActionIcon
                 variant="subtle"
@@ -2454,27 +2455,29 @@ export function App() {
                 <IconLanguage size={26} stroke={1.35} />
               </ActionIcon>
 
-              <Menu shadow="md" width={260} position="bottom-end">
-                <Menu.Target>
-                  <Indicator inline processing size={8} offset={5} color="blue">
-                    <ActionIcon size={42} variant="subtle" color="gray">
-                      <IconBell size={26} stroke={1.35} />
-                    </ActionIcon>
-                  </Indicator>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <Menu.Label>{locale === 'zh-CN' ? '平台通知' : 'Announcements'}</Menu.Label>
-                  {ANNOUNCEMENTS[locale].map((item) => (
-                    <Menu.Item key={item}>{item}</Menu.Item>
-                  ))}
-                </Menu.Dropdown>
-              </Menu>
-
-              <Tooltip label={colorMode === 'light' ? '切换暗色' : '切换亮色'}>
-                <ActionIcon size={42} variant="subtle" color="gray" onClick={() => setColorMode((value) => (value === 'light' ? 'dark' : 'light'))}>
-                  {colorMode === 'light' ? <IconMoon size={26} stroke={1.35} /> : <IconSunHigh size={26} stroke={1.35} />}
+              <Indicator inline processing size={8} offset={5} color="blue">
+                <ActionIcon
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
+                  title={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
+                  onClick={() => void bridge?.openAnnouncementsPanel({ locale })}
+                >
+                  <IconBell size={26} stroke={1.35} />
                 </ActionIcon>
-              </Tooltip>
+              </Indicator>
+
+              <ActionIcon
+                size={42}
+                variant="subtle"
+                color="gray"
+                aria-label={colorMode === 'light' ? '切换暗色' : '切换亮色'}
+                title={colorMode === 'light' ? '切换暗色' : '切换亮色'}
+                onClick={() => setColorMode((value) => (value === 'light' ? 'dark' : 'light'))}
+              >
+                {colorMode === 'light' ? <IconMoon size={26} stroke={1.35} /> : <IconSunHigh size={26} stroke={1.35} />}
+              </ActionIcon>
             </Group>
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>

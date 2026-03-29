@@ -30,6 +30,12 @@ export interface DesktopBridgeApi {
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
+  openAnnouncementsPanel(args: {
+    locale: 'zh-CN' | 'en-US';
+  }): Promise<void>;
+  resizeAnnouncementsPanel(args: {
+    height: number;
+  }): Promise<void>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
   submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
@@ -162,6 +168,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openLanguagePicker(args) {
     return ipcRenderer.invoke('kt3-desktop:open-language-picker', args);
+  },
+  async openAnnouncementsPanel(args) {
+    await ipcRenderer.invoke('kt3-desktop:open-announcements-panel', args);
+  },
+  async resizeAnnouncementsPanel(args) {
+    await ipcRenderer.invoke('kt3-desktop:resize-announcements-panel', args);
   },
   async openPlatformPortDialog(args) {
     return ipcRenderer.invoke('kt3-desktop:open-platform-port-dialog', args);

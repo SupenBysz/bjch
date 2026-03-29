@@ -114,6 +114,11 @@ interface PlatformPortDialogWindowHandle {
   settled: boolean;
 }
 
+interface AnnouncementsPanelWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+}
+
 const runtimeContext: HostRuntimeContext = {
   identity: {
     appName: APP_DISPLAY_NAME,
@@ -486,6 +491,7 @@ let latestWorkspaceBrowserStateRequestId = 0;
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
+let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let isQuitting = false;
 
 async function syncPrivateServiceContext(force = false) {
@@ -1561,6 +1567,39 @@ function settlePlatformPortDialogWindow(value: DesktopPlatformPortDialogResultV1
   }
 }
 
+function closeAnnouncementsPanelWindow() {
+  const currentHandle = announcementsPanelWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (announcementsPanelWindowHandle === currentHandle) {
+    announcementsPanelWindowHandle = null;
+  }
+}
+
+function resizeAnnouncementsPanelWindow(height: number) {
+  const currentHandle = announcementsPanelWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  const nextHeight = Math.max(120, Math.min(520, Math.ceil(height)));
+  const currentBounds = currentHandle.window.getBounds();
+  if (currentBounds.height === nextHeight) {
+    return;
+  }
+
+  currentHandle.window.setBounds({
+    ...currentBounds,
+    height: nextHeight
+  });
+}
+
 async function openLanguagePickerWindow(
   args: {
     locale: 'zh-CN' | 'en-US';
@@ -1648,6 +1687,101 @@ async function openLanguagePickerWindow(
       }
       console.error('[language-picker] failed to load modal window', error);
     });
+  });
+}
+
+async function openAnnouncementsPanelWindow(
+  args: { locale: 'zh-CN' | 'en-US' },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (announcementsPanelWindowHandle) {
+    const sameLocale = announcementsPanelWindowHandle.locale === args.locale;
+    closeAnnouncementsPanelWindow();
+    if (sameLocale) {
+      return;
+    }
+  }
+
+  const panelWidth = 320;
+  const panelHeight = 240;
+  const parentBounds = resolvedParent.getBounds();
+  const marginRight = 86;
+  const marginTop = 72;
+  const x = Math.max(parentBounds.x + 12, parentBounds.x + parentBounds.width - panelWidth - marginRight);
+  const y = parentBounds.y + marginTop;
+
+  const panelWindow = new BrowserWindow({
+    parent: resolvedParent,
+    modal: false,
+    show: false,
+    frame: false,
+    transparent: true,
+    roundedCorners: false,
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    width: panelWidth,
+    height: panelHeight,
+    x,
+    y,
+    backgroundColor: '#00000000',
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: APP_DISPLAY_NAME,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: false
+    }
+  });
+
+  const handle: AnnouncementsPanelWindowHandle = {
+    window: panelWindow,
+    locale: args.locale
+  };
+  announcementsPanelWindowHandle = handle;
+
+  panelWindow.on('blur', () => {
+    if (!panelWindow.isDestroyed()) {
+      panelWindow.close();
+    }
+  });
+
+  panelWindow.on('closed', () => {
+    if (announcementsPanelWindowHandle === handle) {
+      announcementsPanelWindowHandle = null;
+    }
+  });
+
+  panelWindow.webContents.once('did-finish-load', () => {
+    if (!panelWindow.isDestroyed()) {
+      panelWindow.show();
+      panelWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(panelWindow, {
+    modal: 'announcements-panel',
+    locale: args.locale
+  }).catch((error) => {
+    if (!panelWindow.isDestroyed()) {
+      panelWindow.destroy();
+    }
+    if (announcementsPanelWindowHandle === handle) {
+      announcementsPanelWindowHandle = null;
+    }
+    console.error('[announcements-panel] failed to load panel window', error);
   });
 }
 
@@ -1814,6 +1948,22 @@ ipcMain.handle(
     return openLanguagePickerWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );
+
+ipcMain.handle(
+  'kt3-desktop:open-announcements-panel',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+    }
+  ) => {
+    await openAnnouncementsPanelWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle('kt3-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
+  resizeAnnouncementsPanelWindow(args.height);
+});
 
 ipcMain.handle(
   'kt3-desktop:open-platform-port-dialog',
