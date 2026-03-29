@@ -1,0 +1,390 @@
+import { useEffect, useMemo, useState } from 'react';
+import { IconX } from '@tabler/icons-react';
+import type {
+  DesktopPlatformPortDialogDraftV1,
+  DesktopPlatformPortDialogPayloadV1,
+  DesktopPlatformPortDialogSubmitArgsV1
+} from '@kt3/contracts';
+import { resolvePortLanguageLabel } from './components/shared/port-language';
+import {
+  pickRandomUserAgent,
+  PORT_PROXY_OPTIONS,
+  PORT_TIMEZONE_GROUPS,
+  PORT_TIMEZONE_VALUE_SET,
+  resolveAutoRecognizedGeo,
+  type Locale
+} from './components/shared/platform-port-dialog';
+
+type PlatformPortDialogBridgeApi = {
+  getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
+  submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
+  cancelPlatformPortDialog(): Promise<void>;
+  openLanguagePicker(args: {
+    locale: Locale;
+    field: 'account' | 'customer';
+    selectedValue?: string | null;
+  }): Promise<string | null>;
+};
+
+function resolveTitle(locale: Locale, payload: DesktopPlatformPortDialogPayloadV1) {
+  if (payload.dialog.type === 'create') {
+    return locale === 'zh-CN' ? `新增 ${payload.platformLabel} 端口` : `Add ${payload.platformLabel} port`;
+  }
+  if (payload.dialog.type === 'edit') {
+    return locale === 'zh-CN' ? `${payload.platformLabel} 端口设置` : `${payload.platformLabel} port settings`;
+  }
+  return locale === 'zh-CN' ? `停用 ${payload.platformLabel} 端口` : `Disable ${payload.platformLabel} port`;
+}
+
+export function PlatformPortDialogApp() {
+  const bridge = (window as Window & { kt3Desktop?: PlatformPortDialogBridgeApi }).kt3Desktop;
+  const [payload, setPayload] = useState<DesktopPlatformPortDialogPayloadV1 | null>(null);
+  const [draft, setDraft] = useState<DesktopPlatformPortDialogDraftV1 | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [autoDetectingGeo, setAutoDetectingGeo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const locale = payload?.locale ?? 'zh-CN';
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadPayload() {
+      if (!bridge) {
+        return;
+      }
+      try {
+        const nextPayload = await bridge.getPlatformPortDialogPayload();
+        if (!active) {
+          return;
+        }
+        setPayload(nextPayload);
+        setDraft(nextPayload.draft);
+        setError(null);
+      } catch (loadError) {
+        if (!active) {
+          return;
+        }
+        setError(loadError instanceof Error ? loadError.message : locale === 'zh-CN' ? '端口设置载入失败' : 'Failed to load port dialog');
+      }
+    }
+
+    void loadPayload();
+    return () => {
+      active = false;
+    };
+  }, [bridge, locale]);
+
+  useEffect(() => {
+    if (!payload) {
+      return;
+    }
+    document.title = resolveTitle(locale, payload);
+  }, [payload, locale]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        void bridge?.cancelPlatformPortDialog();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bridge]);
+
+  const title = useMemo(() => (payload ? resolveTitle(locale, payload) : ''), [locale, payload]);
+
+  async function handleOpenPortLanguagePicker(field: 'account' | 'customer') {
+    if (!bridge || !draft) {
+      return;
+    }
+
+    const nextValue = await bridge.openLanguagePicker({
+      locale,
+      field,
+      selectedValue: field === 'account' ? draft.accountLanguage : draft.customerLanguage
+    });
+
+    if (nextValue === null) {
+      return;
+    }
+
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            accountLanguage: field === 'account' ? nextValue : current.accountLanguage,
+            customerLanguage: field === 'customer' ? nextValue : current.customerLanguage
+          }
+        : current
+    );
+  }
+
+  async function handleAutoDetectGeo() {
+    if (!draft) {
+      return;
+    }
+
+    setAutoDetectingGeo(true);
+    setError(null);
+    const recognized = await resolveAutoRecognizedGeo(locale, draft.geoLocation);
+    setDraft((current) =>
+      current
+        ? {
+            ...current,
+            timezone: PORT_TIMEZONE_VALUE_SET.has(recognized.timezone) ? recognized.timezone : current.timezone,
+            geoLocation: recognized.geoLocation
+          }
+        : current
+    );
+    if ('error' in recognized && recognized.error) {
+      setError(recognized.error);
+    }
+    setAutoDetectingGeo(false);
+  }
+
+  async function handleSubmit() {
+    if (!bridge || !payload || !draft) {
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const nextDisplayName = draft.displayName.trim();
+      if (payload.dialog.type !== 'archive' && !nextDisplayName) {
+        throw new Error(locale === 'zh-CN' ? '备注不能为空' : 'Port remark is required');
+      }
+      await bridge.submitPlatformPortDialog({ draft: { ...draft, displayName: nextDisplayName } });
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : locale === 'zh-CN' ? '端口设置保存失败' : 'Failed to save port settings');
+      setSubmitting(false);
+    }
+  }
+
+  if (!payload || !draft) {
+    return (
+      <div className="platform-port-dialog-shell">
+        <section className="platform-port-window">
+          <div className="platform-port-window__header window-drag-region">
+            <div className="platform-port-window__heading">
+              <h1>{locale === 'zh-CN' ? '端口设置' : 'Port settings'}</h1>
+            </div>
+          </div>
+          <div className="platform-port-window__body">
+            <p className="platform-port-window__loading">
+              {locale === 'zh-CN' ? '正在载入端口设置...' : 'Loading port settings...'}
+            </p>
+            {error ? <p className="error-message error-message--compact">{error}</p> : null}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="platform-port-dialog-shell">
+      <section className="platform-port-window" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="platform-port-window__header platform-port-window__header--draggable window-drag-region">
+          <div className="platform-port-window__heading">
+            <h1>{title}</h1>
+            <p>
+              {payload.dialog.type === 'create'
+                ? locale === 'zh-CN'
+                  ? '新增并配置当前平台端口'
+                  : 'Create and configure a new platform port'
+                : payload.dialog.type === 'edit'
+                  ? locale === 'zh-CN'
+                    ? '调整该端口的基础设置与网络环境'
+                    : 'Update the basic settings and network environment for this port'
+                  : locale === 'zh-CN'
+                    ? '将该端口从当前导航中释放并回到平台主页'
+                    : 'Release this port from secondary navigation and return it to the platform homepage'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="platform-port-window__close window-no-drag"
+            aria-label={locale === 'zh-CN' ? '关闭端口设置' : 'Close port settings'}
+            onClick={() => void bridge?.cancelPlatformPortDialog()}
+          >
+            <IconX size={18} stroke={1.8} />
+          </button>
+        </div>
+        <div className="platform-port-window__body">
+          {payload.dialog.type === 'archive' ? (
+            <div className="platform-port-window__message">
+              <p>
+              {locale === 'zh-CN'
+                ? `停用后，该端口会从二级导航中移除并回到平台主页未登录分组。确认停用“${draft.displayName}”吗？`
+                : `Disabling will remove this port from secondary navigation and return it to the platform homepage under not-signed-in. Disable "${draft.displayName}"?`}
+              </p>
+            </div>
+          ) : (
+            <div className="platform-port-form">
+              <section className="platform-port-form__section">
+                <div className="platform-port-form__section-head">
+                  <h2>{locale === 'zh-CN' ? '基础设置' : 'Basic settings'}</h2>
+                </div>
+                <label className="field platform-port-form__field">
+                  <div className="platform-port-form__field-head">
+                    <span>{locale === 'zh-CN' ? '备注' : 'Remark'}</span>
+                    <span className="platform-port-form__field-meta">{locale === 'zh-CN' ? '备注颜色' : 'Remark color'}</span>
+                  </div>
+                  <div className="platform-port-form__inline-control">
+                    <input
+                      value={draft.displayName}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, displayName: event.target.value } : current))}
+                      placeholder={locale === 'zh-CN' ? '请输入端口备注' : 'Enter port remark'}
+                    />
+                    <input
+                      className="field-color-input platform-port-form__color-input"
+                      type="color"
+                      value={draft.remarkColor}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, remarkColor: event.target.value } : current))}
+                      aria-label={locale === 'zh-CN' ? '备注颜色' : 'Remark color'}
+                    />
+                  </div>
+                </label>
+                <div className="platform-port-form__grid">
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '账号语言' : 'Account language'}</span>
+                    <button className="field-menu-trigger" type="button" onClick={() => void handleOpenPortLanguagePicker('account')}>
+                      <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, draft.accountLanguage)}</span>
+                      <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
+                    </button>
+                  </label>
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '客户语言' : 'Customer language'}</span>
+                    <button className="field-menu-trigger" type="button" onClick={() => void handleOpenPortLanguagePicker('customer')}>
+                      <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, draft.customerLanguage)}</span>
+                      <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
+                    </button>
+                  </label>
+                </div>
+              </section>
+
+              <section className="platform-port-form__section">
+                <div className="platform-port-form__section-head">
+                  <h2>{locale === 'zh-CN' ? '网络与环境' : 'Network & Environment'}</h2>
+                </div>
+                <label className="field platform-port-form__field">
+                  <span>{locale === 'zh-CN' ? 'UA头' : 'User-Agent'}</span>
+                  <div className="platform-port-form__inline-control platform-port-form__inline-control--ua">
+                    <textarea
+                      rows={2}
+                      value={draft.userAgent}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, userAgent: event.target.value } : current))}
+                      placeholder={locale === 'zh-CN' ? '请输入 UA 头' : 'Enter a user agent'}
+                    />
+                    <button
+                      className="secondary-button secondary-button-ghost field-inline-button"
+                      type="button"
+                      onClick={() => setDraft((current) => (current ? { ...current, userAgent: pickRandomUserAgent(current.userAgent) } : current))}
+                    >
+                      {locale === 'zh-CN' ? '随机' : 'Random'}
+                    </button>
+                  </div>
+                </label>
+
+                <div className="platform-port-form__grid">
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '代理' : 'Proxy'}</span>
+                    <select
+                      value={draft.proxyMode}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, proxyMode: event.target.value } : current))}
+                    >
+                      {PORT_PROXY_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {option === 'direct'
+                            ? locale === 'zh-CN'
+                              ? '直连'
+                              : 'Direct'
+                            : locale === 'zh-CN'
+                              ? '沿用客户端设置'
+                              : 'Use client default'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '来源' : 'Source URL'}</span>
+                    <input
+                      value={draft.sourceUrl}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, sourceUrl: event.target.value } : current))}
+                      placeholder="https://"
+                    />
+                  </label>
+                </div>
+
+                <div className="platform-port-form__grid">
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '时区' : 'Timezone'}</span>
+                    <select
+                      value={draft.timezone}
+                      onChange={(event) => setDraft((current) => (current ? { ...current, timezone: event.target.value } : current))}
+                    >
+                      <option value="system">{locale === 'zh-CN' ? '系统默认' : 'System default'}</option>
+                      {PORT_TIMEZONE_GROUPS.map((group) => (
+                        <optgroup key={group.id} label={group[locale === 'zh-CN' ? 'zh' : 'en']}>
+                          {group.options.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field platform-port-form__field">
+                    <span>{locale === 'zh-CN' ? '位置' : 'Location'}</span>
+                    <div className="platform-port-form__inline-control platform-port-form__inline-control--geo">
+                      <input
+                        value={draft.geoLocation}
+                        onChange={(event) => setDraft((current) => (current ? { ...current, geoLocation: event.target.value } : current))}
+                        placeholder={locale === 'zh-CN' ? '请输入地理位置' : 'Enter geo location'}
+                      />
+                      <button
+                        className="secondary-button secondary-button-ghost field-inline-button"
+                        type="button"
+                        disabled={autoDetectingGeo}
+                        onClick={() => void handleAutoDetectGeo()}
+                      >
+                        {autoDetectingGeo ? (locale === 'zh-CN' ? '识别中...' : 'Detecting...') : locale === 'zh-CN' ? '识别' : 'Detect'}
+                      </button>
+                    </div>
+                  </label>
+                </div>
+              </section>
+              {error ? <p className="error-message error-message--compact">{error}</p> : null}
+            </div>
+          )}
+        </div>
+        <div className="platform-port-window__footer">
+          <button className="secondary-button secondary-button-ghost" type="button" onClick={() => void bridge?.cancelPlatformPortDialog()}>
+            {locale === 'zh-CN' ? '取消' : 'Cancel'}
+          </button>
+          <button className="primary-button" type="button" disabled={submitting} onClick={() => void handleSubmit()}>
+            {submitting
+              ? locale === 'zh-CN'
+                ? '处理中...'
+                : 'Processing...'
+              : payload.dialog.type === 'create'
+                ? locale === 'zh-CN'
+                  ? '新增'
+                  : 'Add'
+                : payload.dialog.type === 'edit'
+                  ? locale === 'zh-CN'
+                    ? '保存'
+                    : 'Save'
+                  : locale === 'zh-CN'
+                    ? '停用'
+                    : 'Disable'}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

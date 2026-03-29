@@ -3,6 +3,7 @@ export * from './registry-resolve';
 export * from './auth';
 export * from './entitlement';
 export * from './local-persistence';
+export * from './platform-port-dialog';
 export * from './plugin-runtime';
 export * from './conversation-event';
 export * from './checkpoint';

@@ -54,6 +54,7 @@ interface CreatePlatformInstanceArgs {
   userId: string;
   platform: string;
   displayName?: string;
+  navVisible?: boolean;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -69,6 +70,9 @@ interface UpdatePlatformInstanceArgs {
   userId: string;
   instanceId: string;
   displayName: string;
+  cachedAvatarUrl?: string | null;
+  cachedDisplayName?: string | null;
+  cachedUid?: string | null;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -84,11 +88,23 @@ interface ArchivePlatformInstanceArgs {
   instanceId: string;
 }
 
+interface SetPlatformInstanceNavVisibilityArgs {
+  userId: string;
+  instanceId: string;
+  navVisible: boolean;
+}
+
+interface ReleasePlatformInstanceArgs {
+  userId: string;
+  instanceId: string;
+}
+
 interface PlatformInstanceRow {
   instance_id: string;
   user_id: string;
   platform: string;
   display_name: string;
+  nav_visible?: number | null;
   remark_color?: string | null;
   account_language?: string | null;
   customer_language?: string | null;
@@ -99,10 +115,15 @@ interface PlatformInstanceRow {
   geo_location?: string | null;
   partition_key: string;
   status: DesktopPlatformInstanceStatusV1;
+  cached_avatar_url?: string | null;
+  cached_display_name?: string | null;
+  cached_uid?: string | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
   last_opened_at?: string | null;
+  last_auth_at?: string | null;
+  last_offline_at?: string | null;
   archived_at?: string | null;
 }
 
@@ -116,6 +137,8 @@ export interface LocalPersistenceRuntime {
   activatePlatformInstance(args: ActivatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavVisibility(args: SetPlatformInstanceNavVisibilityArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  releasePlatformInstance(args: ReleasePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: ArchivePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
 }
 
@@ -159,6 +182,7 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     userId: row.user_id,
     platform: row.platform,
     displayName: row.display_name,
+    navVisible: Boolean(row.nav_visible),
     remarkColor: row.remark_color ?? null,
     accountLanguage: row.account_language ?? null,
     customerLanguage: row.customer_language ?? null,
@@ -169,10 +193,15 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     geoLocation: row.geo_location ?? null,
     partitionKey: row.partition_key,
     status: row.status,
+    cachedAvatarUrl: row.cached_avatar_url ?? null,
+    cachedDisplayName: row.cached_display_name ?? null,
+    cachedUid: row.cached_uid ?? null,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastOpenedAt: row.last_opened_at ?? undefined,
+    lastAuthAt: row.last_auth_at ?? null,
+    lastOfflineAt: row.last_offline_at ?? null,
     archivedAt: row.archived_at ?? null
   };
 }
@@ -226,6 +255,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         user_id TEXT NOT NULL,
         platform TEXT NOT NULL,
         display_name TEXT NOT NULL,
+        nav_visible INTEGER NOT NULL DEFAULT 0,
         remark_color TEXT,
         account_language TEXT,
         customer_language TEXT,
@@ -236,10 +266,15 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         geo_location TEXT,
         partition_key TEXT NOT NULL UNIQUE,
         status TEXT NOT NULL,
+        cached_avatar_url TEXT,
+        cached_display_name TEXT,
+        cached_uid TEXT,
         sort_order INTEGER NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_opened_at TEXT,
+        last_auth_at TEXT,
+        last_offline_at TEXT,
         archived_at TEXT
       );
 
@@ -271,6 +306,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ).map((column) => column.name)
     );
     const requiredColumns: Array<[string, string]> = [
+      ['nav_visible', 'INTEGER NOT NULL DEFAULT 0'],
       ['remark_color', 'TEXT'],
       ['account_language', 'TEXT'],
       ['customer_language', 'TEXT'],
@@ -278,7 +314,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ['proxy_mode', 'TEXT'],
       ['user_agent', 'TEXT'],
       ['timezone', 'TEXT'],
-      ['geo_location', 'TEXT']
+      ['geo_location', 'TEXT'],
+      ['cached_avatar_url', 'TEXT'],
+      ['cached_display_name', 'TEXT'],
+      ['cached_uid', 'TEXT'],
+      ['last_auth_at', 'TEXT'],
+      ['last_offline_at', 'TEXT']
     ];
     for (const [columnName, columnType] of requiredColumns) {
       if (!platformInstanceColumns.has(columnName)) {
@@ -344,6 +385,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           user_id,
           platform,
           display_name,
+          nav_visible,
           remark_color,
           account_language,
           customer_language,
@@ -354,10 +396,15 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           geo_location,
           partition_key,
           status,
+          cached_avatar_url,
+          cached_display_name,
+          cached_uid,
           sort_order,
           created_at,
           updated_at,
           last_opened_at,
+          last_auth_at,
+          last_offline_at,
           archived_at
         FROM platform_instance
         WHERE user_id = ?
@@ -520,6 +567,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       const platform = normalizeSegment(args.platform);
       const displayName = args.displayName?.trim() || `${args.platform} ${sortOrder}`;
       const status = args.status ?? 'initialized';
+      const navVisible = args.navVisible ?? true;
       const partitionKey = buildPlatformPartitionKey(args.userId, platform, instanceId);
 
       db.prepare(`
@@ -528,6 +576,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           user_id,
           platform,
           display_name,
+          nav_visible,
           remark_color,
           account_language,
           customer_language,
@@ -541,12 +590,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           sort_order,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         instanceId,
         args.userId,
         platform,
         displayName,
+        navVisible ? 1 : 0,
         args.remarkColor ?? null,
         args.accountLanguage ?? null,
         args.customerLanguage ?? null,
@@ -569,6 +619,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         userId: args.userId,
         platform,
         displayName,
+        navVisible,
         remarkColor: args.remarkColor ?? null,
         accountLanguage: args.accountLanguage ?? null,
         customerLanguage: args.customerLanguage ?? null,
@@ -579,9 +630,14 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         geoLocation: args.geoLocation ?? null,
         partitionKey,
         status,
+        cachedAvatarUrl: null,
+        cachedDisplayName: null,
+        cachedUid: null,
         sortOrder,
         createdAt: now,
         updatedAt: now,
+        lastAuthAt: null,
+        lastOfflineAt: null,
         archivedAt: null
       };
     },
@@ -590,11 +646,27 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       const db = getDatabase();
       ensureSchema(db);
 
+      const currentRow = db
+        .prepare(`
+          SELECT cached_avatar_url, cached_display_name, cached_uid
+          FROM platform_instance
+          WHERE instance_id = ? AND user_id = ?
+        `)
+        .get(args.instanceId, args.userId) as
+        | {
+            cached_avatar_url?: string | null;
+            cached_display_name?: string | null;
+            cached_uid?: string | null;
+          }
+        | undefined;
       const now = new Date().toISOString();
       db.prepare(`
         UPDATE platform_instance
         SET
           display_name = ?,
+          cached_avatar_url = ?,
+          cached_display_name = ?,
+          cached_uid = ?,
           remark_color = ?,
           account_language = ?,
           customer_language = ?,
@@ -607,6 +679,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         WHERE instance_id = ? AND user_id = ?
       `).run(
         args.displayName.trim(),
+        args.cachedAvatarUrl === undefined ? currentRow?.cached_avatar_url ?? null : args.cachedAvatarUrl,
+        args.cachedDisplayName === undefined ? currentRow?.cached_display_name ?? null : args.cachedDisplayName,
+        args.cachedUid === undefined ? currentRow?.cached_uid ?? null : args.cachedUid,
         args.remarkColor ?? null,
         args.accountLanguage ?? null,
         args.customerLanguage ?? null,
@@ -619,6 +694,44 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.instanceId,
         args.userId
       );
+
+      return refreshSnapshot(args.userId);
+    },
+    async setPlatformInstanceNavVisibility(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE platform_instance
+        SET nav_visible = ?, updated_at = ?
+        WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
+      `).run(args.navVisible ? 1 : 0, now, args.instanceId, args.userId);
+
+      return refreshSnapshot(args.userId);
+    },
+    async releasePlatformInstance(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE platform_instance
+        SET status = 'initialized',
+            nav_visible = 0,
+            last_offline_at = ?,
+            updated_at = ?
+        WHERE instance_id = ? AND user_id = ? AND archived_at IS NULL
+      `).run(now, now, args.instanceId, args.userId);
+
+      db.prepare(`
+        UPDATE workspace_preference
+        SET last_instance_id = NULL,
+            updated_at = ?
+        WHERE user_id = ? AND last_instance_id = ?
+      `).run(now, args.userId, args.instanceId);
 
       return refreshSnapshot(args.userId);
     },

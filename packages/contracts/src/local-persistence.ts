@@ -10,6 +10,7 @@ export interface DesktopPlatformInstanceV1 {
   userId: string;
   platform: string;
   displayName: string;
+  navVisible: boolean;
   remarkColor?: string | null;
   accountLanguage?: string | null;
   customerLanguage?: string | null;
@@ -20,10 +21,15 @@ export interface DesktopPlatformInstanceV1 {
   geoLocation?: string | null;
   partitionKey: string;
   status: DesktopPlatformInstanceStatusV1;
+  cachedAvatarUrl?: string | null;
+  cachedDisplayName?: string | null;
+  cachedUid?: string | null;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
   lastOpenedAt?: string;
+  lastAuthAt?: string | null;
+  lastOfflineAt?: string | null;
   archivedAt?: string | null;
 }
 

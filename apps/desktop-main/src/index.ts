@@ -11,6 +11,9 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopPlatformInstanceV1,
+  DesktopPlatformPortDialogPayloadV1,
+  DesktopPlatformPortDialogResultV1,
+  DesktopPlatformPortDialogSubmitArgsV1,
   PluginHostApiV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
@@ -96,6 +99,19 @@ interface WorkspaceBrowserViewHandle {
   currentUrl: string;
   attached: boolean;
   lastActivatedAt: number;
+}
+
+interface LanguagePickerWindowHandle {
+  window: BrowserWindow;
+  resolve: (value: string | null) => void;
+  settled: boolean;
+}
+
+interface PlatformPortDialogWindowHandle {
+  window: BrowserWindow;
+  payload: DesktopPlatformPortDialogPayloadV1;
+  resolve: (value: DesktopPlatformPortDialogResultV1 | null) => void;
+  settled: boolean;
 }
 
 const runtimeContext: HostRuntimeContext = {
@@ -468,6 +484,8 @@ const workspaceBrowserResetAttempts = new Set<string>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let latestWorkspaceBrowserStateRequestId = 0;
 let primaryWindow: BrowserWindow | null = null;
+let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
+let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let isQuitting = false;
 
 async function syncPrivateServiceContext(force = false) {
@@ -701,6 +719,26 @@ function resolveRendererEntry(): string {
 
 function resolvePreloadEntry(): string {
   return path.resolve(__dirname, '../../desktop-preload/dist/index.js');
+}
+
+async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<string, string>) {
+  if (process.env.KT3_RENDERER_DEV_URL) {
+    const targetUrl = new URL(process.env.KT3_RENDERER_DEV_URL);
+    if (query) {
+      Object.entries(query).forEach(([key, value]) => {
+        targetUrl.searchParams.set(key, value);
+      });
+    }
+    await targetWindow.loadURL(targetUrl.toString());
+    return;
+  }
+
+  if (query) {
+    await targetWindow.loadFile(resolveRendererEntry(), { query });
+    return;
+  }
+
+  await targetWindow.loadFile(resolveRendererEntry());
 }
 
 function createFixtureUrl(html: string): string {
@@ -1393,11 +1431,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     emitPrimaryWindowState(mainWindow);
   });
 
-  if (process.env.KT3_RENDERER_DEV_URL) {
-    await mainWindow.loadURL(process.env.KT3_RENDERER_DEV_URL);
-  } else {
-    await mainWindow.loadFile(resolveRendererEntry());
-  }
+  await loadRendererWindow(mainWindow);
 
   primaryWindow = mainWindow;
 
@@ -1487,6 +1521,217 @@ async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
   }
 }
 
+function settleLanguagePickerWindow(value: string | null) {
+  const currentHandle = languagePickerWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.settled) {
+    currentHandle.settled = true;
+    currentHandle.resolve(value);
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (languagePickerWindowHandle === currentHandle) {
+    languagePickerWindowHandle = null;
+  }
+}
+
+function settlePlatformPortDialogWindow(value: DesktopPlatformPortDialogResultV1 | null) {
+  const currentHandle = platformPortDialogWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.settled) {
+    currentHandle.settled = true;
+    currentHandle.resolve(value);
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (platformPortDialogWindowHandle === currentHandle) {
+    platformPortDialogWindowHandle = null;
+  }
+}
+
+async function openLanguagePickerWindow(
+  args: {
+    locale: 'zh-CN' | 'en-US';
+    field: 'account' | 'customer';
+    selectedValue?: string | null;
+  },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (languagePickerWindowHandle) {
+    settleLanguagePickerWindow(null);
+  }
+
+  return new Promise<string | null>((resolve) => {
+    const modalWindow = new BrowserWindow({
+      parent: resolvedParent,
+      modal: true,
+      show: false,
+      frame: false,
+      transparent: true,
+      roundedCorners: false,
+      hasShadow: false,
+      resizable: true,
+      width: 980,
+      height: 640,
+      minWidth: 820,
+      minHeight: 520,
+      backgroundColor: '#00000000',
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      title: APP_DISPLAY_NAME,
+      webPreferences: {
+        preload: resolvePreloadEntry(),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        webviewTag: false
+      }
+    });
+
+    const handle: LanguagePickerWindowHandle = {
+      window: modalWindow,
+      resolve,
+      settled: false
+    };
+    languagePickerWindowHandle = handle;
+
+    modalWindow.on('closed', () => {
+      if (languagePickerWindowHandle === handle) {
+        languagePickerWindowHandle = null;
+      }
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve(null);
+      }
+    });
+
+    modalWindow.once('ready-to-show', () => {
+      modalWindow.show();
+      modalWindow.focus();
+    });
+
+    void loadRendererWindow(modalWindow, {
+      modal: 'language-picker',
+      locale: args.locale,
+      field: args.field,
+      selected: args.selectedValue?.trim() ?? ''
+    }).catch((error) => {
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve(null);
+      }
+      if (!modalWindow.isDestroyed()) {
+        modalWindow.destroy();
+      }
+      if (languagePickerWindowHandle === handle) {
+        languagePickerWindowHandle = null;
+      }
+      console.error('[language-picker] failed to load modal window', error);
+    });
+  });
+}
+
+async function openPlatformPortDialogWindow(
+  payload: DesktopPlatformPortDialogPayloadV1,
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (platformPortDialogWindowHandle) {
+    settlePlatformPortDialogWindow(null);
+  }
+
+  return new Promise<DesktopPlatformPortDialogResultV1 | null>((resolve) => {
+    const modalWindow = new BrowserWindow({
+      parent: resolvedParent,
+      modal: true,
+      show: false,
+      frame: false,
+      transparent: true,
+      roundedCorners: false,
+      hasShadow: false,
+      resizable: true,
+      width: 920,
+      height: 760,
+      minWidth: 860,
+      minHeight: 620,
+      backgroundColor: '#00000000',
+      maximizable: false,
+      minimizable: false,
+      fullscreenable: false,
+      title: APP_DISPLAY_NAME,
+      webPreferences: {
+        preload: resolvePreloadEntry(),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        webviewTag: false
+      }
+    });
+
+    const handle: PlatformPortDialogWindowHandle = {
+      window: modalWindow,
+      payload,
+      resolve,
+      settled: false
+    };
+    platformPortDialogWindowHandle = handle;
+
+    modalWindow.on('closed', () => {
+      if (platformPortDialogWindowHandle === handle) {
+        platformPortDialogWindowHandle = null;
+      }
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve(null);
+      }
+    });
+
+    modalWindow.once('ready-to-show', () => {
+      modalWindow.show();
+      modalWindow.focus();
+    });
+
+    void loadRendererWindow(modalWindow, {
+      modal: 'platform-port-dialog'
+    }).catch((error) => {
+      if (!handle.settled) {
+        handle.settled = true;
+        resolve(null);
+      }
+      if (!modalWindow.isDestroyed()) {
+        modalWindow.destroy();
+      }
+      if (platformPortDialogWindowHandle === handle) {
+        platformPortDialogWindowHandle = null;
+      }
+      console.error('[platform-port-dialog] failed to load modal window', error);
+    });
+  });
+}
+
+
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
   const controller = findRuntimeInjectionController(signal);
   if (!controller) {
@@ -1555,12 +1800,143 @@ ipcMain.handle('kt3-desktop:set-secondary-nav-width', async (_event, width: numb
 });
 
 ipcMain.handle(
+  'kt3-desktop:open-language-picker',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      field: 'account' | 'customer';
+      selectedValue?: string | null;
+    }
+  ) => {
+    return openLanguagePickerWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:open-platform-port-dialog',
+  async (event, args: DesktopPlatformPortDialogPayloadV1) => {
+    return openPlatformPortDialogWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle('kt3-desktop:get-platform-port-dialog-payload', async () => {
+  if (!platformPortDialogWindowHandle) {
+    throw new Error('platform_port_dialog_unavailable');
+  }
+  return platformPortDialogWindowHandle.payload;
+});
+
+ipcMain.handle(
+  'kt3-desktop:submit-platform-port-dialog',
+  async (_event, args: DesktopPlatformPortDialogSubmitArgsV1) => {
+    const currentHandle = platformPortDialogWindowHandle;
+    if (!currentHandle) {
+      throw new Error('platform_port_dialog_unavailable');
+    }
+
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    let localPersistence;
+    let selectedPlatform: string | null = currentHandle.payload.dialog.platformId;
+    let selectedInstanceId: string | null = null;
+
+    if (currentHandle.payload.dialog.type === 'create') {
+      await localPersistenceRuntime.createPlatformInstance({
+        userId: authSnapshot.userId,
+        platform: currentHandle.payload.dialog.platformId,
+        displayName: args.draft.displayName,
+        remarkColor: args.draft.remarkColor,
+        accountLanguage: args.draft.accountLanguage || null,
+        customerLanguage: args.draft.customerLanguage || null,
+        sourceUrl: args.draft.sourceUrl.trim() || null,
+        proxyMode: args.draft.proxyMode,
+        userAgent: args.draft.userAgent.trim() || null,
+        timezone: args.draft.timezone || null,
+        geoLocation: args.draft.geoLocation.trim() || null,
+        status: 'initialized'
+      });
+      localPersistence = await localPersistenceRuntime.snapshot();
+      const createdInstance = [...localPersistence.instances]
+        .filter((instance) => instance.platform === currentHandle.payload.dialog.platformId && !instance.archivedAt)
+        .sort((left, right) => left.sortOrder - right.sortOrder)
+        .at(-1);
+      selectedInstanceId = createdInstance?.instanceId ?? null;
+    } else if (currentHandle.payload.dialog.type === 'edit') {
+      localPersistence = await localPersistenceRuntime.updatePlatformInstance({
+        userId: authSnapshot.userId,
+        instanceId: currentHandle.payload.dialog.instanceId!,
+        displayName: args.draft.displayName,
+        remarkColor: args.draft.remarkColor,
+        accountLanguage: args.draft.accountLanguage || null,
+        customerLanguage: args.draft.customerLanguage || null,
+        sourceUrl: args.draft.sourceUrl.trim() || null,
+        proxyMode: args.draft.proxyMode,
+        userAgent: args.draft.userAgent.trim() || null,
+        timezone: args.draft.timezone || null,
+        geoLocation: args.draft.geoLocation.trim() || null
+      });
+      const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+        (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId
+      );
+      if (activeHandle) {
+        await closeRuntimeWindow(activeHandle.binding.platform);
+      }
+      const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
+      if (workspaceHandle) {
+        destroyWorkspaceBrowserView(workspaceHandle);
+      }
+      selectedInstanceId = currentHandle.payload.dialog.instanceId ?? null;
+    } else {
+      const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+        (handle) => handle.binding.instanceId === currentHandle.payload.dialog.instanceId
+      );
+      if (activeHandle) {
+        await closeRuntimeWindow(activeHandle.binding.platform);
+      }
+      const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
+      if (workspaceHandle) {
+        destroyWorkspaceBrowserView(workspaceHandle);
+      }
+      localPersistence = await localPersistenceRuntime.archivePlatformInstance({
+        userId: authSnapshot.userId,
+        instanceId: currentHandle.payload.dialog.instanceId!
+      });
+      selectedInstanceId = null;
+    }
+
+    settlePlatformPortDialogWindow({
+      localPersistence,
+      selectedSection: 'platform',
+      selectedPlatform,
+      selectedInstanceId
+    });
+  }
+);
+
+ipcMain.handle('kt3-desktop:cancel-platform-port-dialog', async () => {
+  settlePlatformPortDialogWindow(null);
+});
+
+ipcMain.handle('kt3-desktop:submit-language-picker', async (_event, args: { value: string }) => {
+  settleLanguagePickerWindow(args.value);
+});
+
+ipcMain.handle('kt3-desktop:cancel-language-picker', async () => {
+  settleLanguagePickerWindow(null);
+});
+
+ipcMain.handle(
   'kt3-desktop:create-platform-instance',
   async (
     _event,
     args: {
       platform: string;
       displayName?: string;
+      navVisible?: boolean;
       remarkColor?: string | null;
       accountLanguage?: string | null;
       customerLanguage?: string | null;
@@ -1581,6 +1957,7 @@ ipcMain.handle(
       userId: authSnapshot.userId,
       platform: args.platform,
       displayName: args.displayName,
+      navVisible: args.navVisible,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -1603,6 +1980,9 @@ ipcMain.handle(
     args: {
       instanceId: string;
       displayName: string;
+      cachedAvatarUrl?: string | null;
+      cachedDisplayName?: string | null;
+      cachedUid?: string | null;
       remarkColor?: string | null;
       accountLanguage?: string | null;
       customerLanguage?: string | null;
@@ -1622,6 +2002,9 @@ ipcMain.handle(
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
       displayName: args.displayName,
+      cachedAvatarUrl: args.cachedAvatarUrl,
+      cachedDisplayName: args.cachedDisplayName,
+      cachedUid: args.cachedUid,
       remarkColor: args.remarkColor,
       accountLanguage: args.accountLanguage,
       customerLanguage: args.customerLanguage,
@@ -1646,6 +2029,45 @@ ipcMain.handle(
     return snapshot;
   }
 );
+
+ipcMain.handle(
+  'kt3-desktop:set-platform-instance-nav-visibility',
+  async (_event, args: { instanceId: string; navVisible: boolean }) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    return localPersistenceRuntime.setPlatformInstanceNavVisibility({
+      userId: authSnapshot.userId,
+      instanceId: args.instanceId,
+      navVisible: args.navVisible
+    });
+  }
+);
+
+ipcMain.handle('kt3-desktop:release-platform-instance', async (_event, args: { instanceId: string }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+
+  const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+    (handle) => handle.binding.instanceId === args.instanceId
+  );
+  if (activeHandle) {
+    await closeRuntimeWindow(activeHandle.binding.platform);
+  }
+  const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
+  if (workspaceHandle) {
+    destroyWorkspaceBrowserView(workspaceHandle);
+  }
+
+  return localPersistenceRuntime.releasePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: args.instanceId
+  });
+});
 
 ipcMain.handle('kt3-desktop:archive-platform-instance', async (_event, args: { instanceId: string }) => {
   const authSnapshot = authRuntime.snapshot();
@@ -1682,6 +2104,34 @@ ipcMain.handle(
       userId: authSnapshot.userId,
       platform: args.platform,
       instanceId: args.instanceId ?? null
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:refresh-platform-instance',
+  async (_event, args: { platform: string; instanceId: string }) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+
+    const activeHandle = Array.from(runtimeWindowHandles.values()).find(
+      (handle) => handle.binding.instanceId === args.instanceId
+    );
+    if (activeHandle) {
+      await closeRuntimeWindow(activeHandle.binding.platform);
+    }
+
+    const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
+    if (workspaceHandle) {
+      destroyWorkspaceBrowserView(workspaceHandle);
+    }
+
+    return activatePlatformRuntimeInstance({
+      userId: authSnapshot.userId,
+      platform: args.platform,
+      instanceId: args.instanceId
     });
   }
 );

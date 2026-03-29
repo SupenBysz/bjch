@@ -1,0 +1,39 @@
+import type { DesktopLocalPersistenceSnapshotV1 } from './local-persistence';
+
+export type DesktopPlatformPortDialogModeV1 = 'create' | 'edit' | 'archive';
+
+export interface DesktopPlatformPortDialogDraftV1 {
+  displayName: string;
+  remarkColor: string;
+  accountLanguage: string;
+  customerLanguage: string;
+  sourceUrl: string;
+  proxyMode: string;
+  userAgent: string;
+  timezone: string;
+  geoLocation: string;
+}
+
+export interface DesktopPlatformPortDialogStateV1 {
+  type: DesktopPlatformPortDialogModeV1;
+  platformId: string;
+  instanceId?: string;
+}
+
+export interface DesktopPlatformPortDialogPayloadV1 {
+  locale: 'zh-CN' | 'en-US';
+  dialog: DesktopPlatformPortDialogStateV1;
+  platformLabel: string;
+  draft: DesktopPlatformPortDialogDraftV1;
+}
+
+export interface DesktopPlatformPortDialogResultV1 {
+  localPersistence: DesktopLocalPersistenceSnapshotV1;
+  selectedSection?: 'platform';
+  selectedPlatform?: string | null;
+  selectedInstanceId?: string | null;
+}
+
+export interface DesktopPlatformPortDialogSubmitArgsV1 {
+  draft: DesktopPlatformPortDialogDraftV1;
+}

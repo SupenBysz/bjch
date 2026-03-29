@@ -45,10 +45,12 @@ import {
   IconPhone,
   IconPinned,
   IconPinnedOff,
+  IconRefresh,
   IconSettings,
   IconSparkles,
   IconPlus,
   IconSunHigh,
+  IconTrash,
   IconUserCircle,
   IconUsersGroup,
   IconVolume,
@@ -58,6 +60,9 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
+  DesktopPlatformPortDialogPayloadV1,
+  DesktopPlatformPortDialogResultV1,
+  DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
   Kt3EntitlementSnapshotV1
 } from '@kt3/contracts';
@@ -75,6 +80,12 @@ import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
 import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
+import {
+  mapInstanceToPortDraft,
+  PORT_SOURCE_URLS,
+  resolveDefaultPortDraft,
+  type Locale
+} from './components/shared/platform-port-dialog';
 
 type DesktopBridgeApi = {
   version: string;
@@ -85,9 +96,18 @@ type DesktopBridgeApi = {
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
+  openLanguagePicker(args: {
+    locale: Locale;
+    field: 'account' | 'customer';
+    selectedValue?: string | null;
+  }): Promise<string | null>;
+  submitLanguagePicker(args: { value: string }): Promise<void>;
+  cancelLanguagePicker(): Promise<void>;
   createPlatformInstance(args: {
     platform: string;
     displayName?: string;
+    navVisible?: boolean;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -101,6 +121,9 @@ type DesktopBridgeApi = {
   updatePlatformInstance(args: {
     instanceId: string;
     displayName: string;
+    cachedAvatarUrl?: string | null;
+    cachedDisplayName?: string | null;
+    cachedUid?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -110,8 +133,11 @@ type DesktopBridgeApi = {
     timezone?: string | null;
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavVisibility(args: { instanceId: string; navVisible: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -199,7 +225,6 @@ type DesktopWindowApi = {
 };
 
 type RuntimeSummary = Awaited<ReturnType<DesktopBridgeApi['getRuntimeSummary']>>;
-type Locale = 'zh-CN' | 'en-US';
 type LoginProxyConfig = {
   enabled: boolean;
   protocol: 'http' | 'https' | 'socks5';
@@ -223,231 +248,7 @@ type FloatingSecondaryNavState = {
   platformId?: string;
   pinned: boolean;
 };
-type PlatformPortDialogDraft = {
-  displayName: string;
-  remarkColor: string;
-  accountLanguage: string;
-  customerLanguage: string;
-  sourceUrl: string;
-  proxyMode: string;
-  userAgent: string;
-  timezone: string;
-  geoLocation: string;
-};
-type PlatformPortDialogState =
-  | { type: 'create'; platformId: string }
-  | { type: 'edit'; instanceId: string; platformId: string }
-  | { type: 'archive'; instanceId: string; platformId: string };
-type PortLanguageOption = {
-  value: string;
-  zh: string;
-  en: string;
-};
-type PortLanguageGroup = {
-  id: string;
-  zh: string;
-  en: string;
-  items: PortLanguageOption[];
-};
 const FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
-const PORT_PROXY_OPTIONS = ['direct', 'inherit-client'];
-const PORT_LANGUAGE_GROUPS: PortLanguageGroup[] = [
-  {
-    id: 'asia',
-    zh: '亚洲',
-    en: 'Asia',
-    items: [
-      { value: 'zh-CN', zh: '简体中文', en: 'Simplified Chinese' },
-      { value: 'zh-TW', zh: '繁體中文', en: 'Traditional Chinese' },
-      { value: 'ja-JP', zh: '日语', en: 'Japanese' },
-      { value: 'ko-KR', zh: '韩语', en: 'Korean' },
-      { value: 'th-TH', zh: '泰语', en: 'Thai' },
-      { value: 'vi-VN', zh: '越南语', en: 'Vietnamese' },
-      { value: 'id-ID', zh: '印尼语', en: 'Indonesian' },
-      { value: 'ms-MY', zh: '马来语', en: 'Malay' },
-      { value: 'hi-IN', zh: '印地语', en: 'Hindi' },
-      { value: 'bn-BD', zh: '孟加拉语', en: 'Bengali' },
-      { value: 'ta-IN', zh: '泰米尔语', en: 'Tamil' },
-      { value: 'te-IN', zh: '泰卢固语', en: 'Telugu' },
-      { value: 'ur-PK', zh: '乌尔都语', en: 'Urdu' }
-    ]
-  },
-  {
-    id: 'europe',
-    zh: '欧洲',
-    en: 'Europe',
-    items: [
-      { value: 'en-GB', zh: '英语（英国）', en: 'English (UK)' },
-      { value: 'fr-FR', zh: '法语', en: 'French' },
-      { value: 'de-DE', zh: '德语', en: 'German' },
-      { value: 'es-ES', zh: '西班牙语', en: 'Spanish' },
-      { value: 'it-IT', zh: '意大利语', en: 'Italian' },
-      { value: 'pt-PT', zh: '葡萄牙语（欧洲）', en: 'Portuguese (EU)' },
-      { value: 'nl-NL', zh: '荷兰语', en: 'Dutch' },
-      { value: 'pl-PL', zh: '波兰语', en: 'Polish' },
-      { value: 'cs-CZ', zh: '捷克语', en: 'Czech' },
-      { value: 'sv-SE', zh: '瑞典语', en: 'Swedish' },
-      { value: 'fi-FI', zh: '芬兰语', en: 'Finnish' },
-      { value: 'da-DK', zh: '丹麦语', en: 'Danish' },
-      { value: 'no-NO', zh: '挪威语', en: 'Norwegian' },
-      { value: 'el-GR', zh: '希腊语', en: 'Greek' },
-      { value: 'uk-UA', zh: '乌克兰语', en: 'Ukrainian' },
-      { value: 'ro-RO', zh: '罗马尼亚语', en: 'Romanian' },
-      { value: 'hu-HU', zh: '匈牙利语', en: 'Hungarian' },
-      { value: 'ru-RU', zh: '俄语', en: 'Russian' }
-    ]
-  },
-  {
-    id: 'americas',
-    zh: '美洲',
-    en: 'Americas',
-    items: [
-      { value: 'en-US', zh: '英语（美国）', en: 'English (US)' },
-      { value: 'es-MX', zh: '西班牙语（拉美）', en: 'Spanish (LATAM)' },
-      { value: 'pt-BR', zh: '葡萄牙语（巴西）', en: 'Portuguese (BR)' },
-      { value: 'fr-CA', zh: '法语（加拿大）', en: 'French (Canada)' }
-    ]
-  },
-  {
-    id: 'middle-east',
-    zh: '中东',
-    en: 'Middle East',
-    items: [
-      { value: 'ar-SA', zh: '阿拉伯语', en: 'Arabic' },
-      { value: 'he-IL', zh: '希伯来语', en: 'Hebrew' },
-      { value: 'fa-IR', zh: '波斯语', en: 'Persian' },
-      { value: 'tr-TR', zh: '土耳其语', en: 'Turkish' }
-    ]
-  },
-  {
-    id: 'africa',
-    zh: '非洲',
-    en: 'Africa',
-    items: [
-      { value: 'sw-KE', zh: '斯瓦希里语', en: 'Swahili' },
-      { value: 'am-ET', zh: '阿姆哈拉语', en: 'Amharic' },
-      { value: 'af-ZA', zh: '南非荷兰语', en: 'Afrikaans' },
-      { value: 'zu-ZA', zh: '祖鲁语', en: 'Zulu' }
-    ]
-  },
-  {
-    id: 'oceania',
-    zh: '大洋洲',
-    en: 'Oceania',
-    items: [
-      { value: 'en-AU', zh: '英语（澳大利亚）', en: 'English (AU)' },
-      { value: 'en-NZ', zh: '英语（新西兰）', en: 'English (NZ)' },
-      { value: 'mi-NZ', zh: '毛利语', en: 'Maori' }
-    ]
-  }
-];
-const PORT_LANGUAGE_OPTIONS = PORT_LANGUAGE_GROUPS.flatMap((group) => group.items);
-const PORT_TIMEZONE_FALLBACK_OPTIONS = [
-  'UTC',
-  'Asia/Shanghai',
-  'Asia/Tokyo',
-  'Asia/Dubai',
-  'Asia/Singapore',
-  'Asia/Bangkok',
-  'Europe/London',
-  'Europe/Berlin',
-  'Europe/Paris',
-  'America/New_York',
-  'America/Chicago',
-  'America/Los_Angeles',
-  'America/Sao_Paulo',
-  'Africa/Johannesburg',
-  'Australia/Sydney'
-];
-const PORT_TIMEZONE_OPTIONS = (() => {
-  const intlWithSupportedValues = Intl as typeof Intl & {
-    supportedValuesOf?: (key: string) => string[];
-  };
-  const runtimeOptions =
-    typeof intlWithSupportedValues.supportedValuesOf === 'function'
-      ? intlWithSupportedValues.supportedValuesOf('timeZone')
-      : [];
-  const merged = Array.from(new Set([...runtimeOptions, ...PORT_TIMEZONE_FALLBACK_OPTIONS]));
-  return ['system', ...merged.filter((option) => option !== 'system').sort((left, right) => left.localeCompare(right))];
-})();
-const PORT_TIMEZONE_GROUP_ORDER = ['asia', 'europe', 'americas', 'middle-east', 'africa', 'oceania', 'global'] as const;
-const PORT_TIMEZONE_GROUP_META: Record<(typeof PORT_TIMEZONE_GROUP_ORDER)[number], { zh: string; en: string }> = {
-  asia: { zh: '亚洲', en: 'Asia' },
-  europe: { zh: '欧洲', en: 'Europe' },
-  americas: { zh: '美洲', en: 'Americas' },
-  'middle-east': { zh: '中东', en: 'Middle East' },
-  africa: { zh: '非洲', en: 'Africa' },
-  oceania: { zh: '大洋洲', en: 'Oceania' },
-  global: { zh: '全球 / 其它', en: 'Global / Other' }
-};
-
-function resolveTimezoneGroupId(timezone: string): (typeof PORT_TIMEZONE_GROUP_ORDER)[number] {
-  if (timezone.startsWith('Europe/')) {
-    return 'europe';
-  }
-  if (timezone.startsWith('Africa/')) {
-    return 'africa';
-  }
-  if (timezone.startsWith('America/')) {
-    return 'americas';
-  }
-  if (timezone.startsWith('Australia/') || timezone.startsWith('Pacific/')) {
-    return 'oceania';
-  }
-  if (
-    timezone.startsWith('Asia/Dubai') ||
-    timezone.startsWith('Asia/Riyadh') ||
-    timezone.startsWith('Asia/Baghdad') ||
-    timezone.startsWith('Asia/Tehran') ||
-    timezone.startsWith('Asia/Jerusalem') ||
-    timezone.startsWith('Asia/Tel_Aviv') ||
-    timezone.startsWith('Asia/Beirut') ||
-    timezone.startsWith('Asia/Amman') ||
-    timezone.startsWith('Asia/Damascus') ||
-    timezone.startsWith('Asia/Muscat') ||
-    timezone.startsWith('Asia/Aden') ||
-    timezone.startsWith('Asia/Bahrain') ||
-    timezone.startsWith('Asia/Qatar') ||
-    timezone.startsWith('Asia/Kuwait') ||
-    timezone.startsWith('Asia/Gaza') ||
-    timezone.startsWith('Asia/Hebron')
-  ) {
-    return 'middle-east';
-  }
-  if (timezone.startsWith('Asia/')) {
-    return 'asia';
-  }
-  return 'global';
-}
-
-const PORT_TIMEZONE_GROUPS = PORT_TIMEZONE_GROUP_ORDER.map((id) => ({
-  id,
-  ...PORT_TIMEZONE_GROUP_META[id],
-  options: PORT_TIMEZONE_OPTIONS.filter((option) => option !== 'system' && resolveTimezoneGroupId(option) === id)
-})).filter((group) => group.options.length > 0);
-const PORT_TIMEZONE_VALUE_SET = new Set(PORT_TIMEZONE_OPTIONS);
-const PORT_REMARK_COLORS = ['#ff4d4f', '#fa8c16', '#13c2c2', '#2f54eb', '#722ed1', '#7cb305'];
-const PORT_SOURCE_URLS: Record<string, string> = {
-  whatsapp: 'https://web.whatsapp.com',
-  facebook: 'https://www.facebook.com/messages',
-  messenger: 'https://www.messenger.com',
-  telegram: 'https://web.telegram.org',
-  'telegram-cn': 'https://web.telegram.org',
-  line: 'https://line.me',
-  tiktok: 'https://www.tiktok.com/messages',
-  'google-voice': 'https://voice.google.com',
-  instagram: 'https://www.instagram.com/direct/inbox',
-  skype: 'https://web.skype.com',
-  chatgpt: 'https://chat.openai.com',
-  custom: '',
-  'ip-check': 'https://ipinfo.io',
-  'group-create': ''
-};
-const SAMPLE_USER_AGENTS = [
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/122.0.0.0 Safari/537.36'
-];
 
 declare global {
   interface Window {
@@ -751,13 +552,15 @@ function PlatformGlyph({
 }: {
   label: string;
   asset?: string;
-  Icon: SupportedPlatform['icon'];
+  Icon?: SupportedPlatform['icon'];
   size: number;
   muted?: boolean;
   active?: boolean;
   accentColor?: string;
   scale?: number;
 }) {
+  const FallbackIcon = Icon ?? IconSparkles;
+
   function isWhiteColor(value: string) {
     const normalized = value.trim().toLowerCase().replace(/\s+/g, '');
     return (
@@ -812,7 +615,7 @@ function PlatformGlyph({
   }
 
   return (
-    <Icon
+    <FallbackIcon
       size={size}
       stroke={1.8}
       style={{
@@ -1108,154 +911,20 @@ function WindowControlButtons({
   );
 }
 
-function resolveDefaultPortName(platformLabel: string, nextIndex: number) {
-  return nextIndex <= 1 ? platformLabel : `${platformLabel} ${nextIndex}`;
+function isLoggedInPlatformInstance(instance: DesktopPlatformInstanceV1) {
+  return instance.status === 'authenticated';
 }
 
-function resolvePortLanguageLabel(locale: Locale, value: string) {
-  if (!value) {
-    return locale === 'zh-CN' ? '未设置' : 'Not set';
-  }
-
-  const option = PORT_LANGUAGE_OPTIONS.find((item) => item.value === value);
-  return option ? option[locale === 'zh-CN' ? 'zh' : 'en'] : value;
+function isExpiredPlatformInstance(instance: DesktopPlatformInstanceV1) {
+  return instance.status === 'expired';
 }
 
-function resolveDefaultPortDraft(platformId: string, platformLabel: string, nextIndex: number): PlatformPortDialogDraft {
-  return {
-    displayName: resolveDefaultPortName(platformLabel, nextIndex),
-    remarkColor: PORT_REMARK_COLORS[0],
-    accountLanguage: '',
-    customerLanguage: '',
-    sourceUrl: PORT_SOURCE_URLS[platformId] ?? '',
-    proxyMode: 'direct',
-    userAgent: SAMPLE_USER_AGENTS[0],
-    timezone: 'system',
-    geoLocation: ''
-  };
+function isNotLoggedInPlatformInstance(instance: DesktopPlatformInstanceV1) {
+  return !isLoggedInPlatformInstance(instance) && !isExpiredPlatformInstance(instance) && instance.status !== 'archived';
 }
 
-function mapInstanceToPortDraft(instance: DesktopPlatformInstanceV1): PlatformPortDialogDraft {
-  return {
-    displayName: instance.displayName,
-    remarkColor: instance.remarkColor ?? PORT_REMARK_COLORS[0],
-    accountLanguage: instance.accountLanguage ?? '',
-    customerLanguage: instance.customerLanguage ?? '',
-    sourceUrl: instance.sourceUrl ?? PORT_SOURCE_URLS[instance.platform] ?? '',
-    proxyMode: instance.proxyMode ?? 'direct',
-    userAgent: instance.userAgent ?? SAMPLE_USER_AGENTS[0],
-    timezone: instance.timezone ?? 'system',
-    geoLocation: instance.geoLocation ?? ''
-  };
-}
-
-function pickRandomUserAgent(currentValue: string) {
-  const candidates = SAMPLE_USER_AGENTS.filter((item) => item !== currentValue);
-  if (!candidates.length) {
-    return currentValue;
-  }
-  return candidates[Math.floor(Math.random() * candidates.length)];
-}
-
-function resolvePlatformHomeInstanceId(instances: DesktopPlatformInstanceV1[]) {
-  return instances.find((instance) => instance.status !== 'archived')?.instanceId ?? instances[0]?.instanceId ?? null;
-}
-
-function formatDetectedGeoLocation(position: GeolocationPosition, locale: Locale) {
-  const latitude = position.coords.latitude.toFixed(6);
-  const longitude = position.coords.longitude.toFixed(6);
-  const accuracy = Math.max(1, Math.round(position.coords.accuracy));
-  return locale === 'zh-CN'
-    ? `纬度 ${latitude}，经度 ${longitude}（±${accuracy}m）`
-    : `Lat ${latitude}, Lng ${longitude} (±${accuracy}m)`;
-}
-
-async function resolveAutoRecognizedGeo(locale: Locale, currentGeoLocation: string) {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'system';
-  if (typeof navigator === 'undefined') {
-    return {
-      timezone: timeZone,
-      geoLocation: currentGeoLocation,
-      error: locale === 'zh-CN' ? '当前环境不支持地理位置自动识别' : 'This environment does not support geolocation detection'
-    };
-  }
-
-  const permissionsApi = (navigator as Navigator & {
-    permissions?: {
-      query: (descriptor: PermissionDescriptor) => Promise<{ state: PermissionState }>;
-    };
-  }).permissions;
-
-  if (permissionsApi?.query) {
-    try {
-      const status = await permissionsApi.query({ name: 'geolocation' as PermissionName });
-      if (status.state === 'denied') {
-        return {
-          timezone: timeZone,
-          geoLocation: currentGeoLocation,
-          error: locale === 'zh-CN' ? '当前系统未允许定位权限' : 'Location permission is blocked by the system'
-        };
-      }
-    } catch {
-      // best effort
-    }
-  }
-
-  if (!navigator.geolocation) {
-    return {
-      timezone: timeZone,
-      geoLocation: currentGeoLocation,
-      error: locale === 'zh-CN' ? '当前环境不支持地理位置自动识别' : 'This environment does not support geolocation detection'
-    };
-  }
-
-  try {
-    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, {
-        enableHighAccuracy: false,
-        timeout: 15000,
-        maximumAge: 600000
-      });
-    });
-
-    return {
-      timezone: timeZone,
-      geoLocation: formatDetectedGeoLocation(position, locale)
-    };
-  } catch (geoError) {
-    const message =
-      geoError instanceof GeolocationPositionError
-        ? geoError.code === geoError.PERMISSION_DENIED
-          ? locale === 'zh-CN'
-            ? '需要允许定位权限后才能自动识别'
-            : 'Location permission is required for auto detect'
-          : geoError.code === geoError.TIMEOUT
-            ? locale === 'zh-CN'
-              ? '自动识别超时，请稍后重试'
-              : 'Auto detect timed out, please try again'
-            : locale === 'zh-CN'
-              ? '无法自动识别当前位置'
-              : 'Unable to detect the current location'
-        : locale === 'zh-CN'
-          ? '无法自动识别当前位置'
-          : 'Unable to detect the current location';
-
-    return {
-      timezone: timeZone,
-      geoLocation: currentGeoLocation,
-      error: message
-    };
-  }
-
-}
-
-type PlatformPortDialogOffset = {
-  x: number;
-  y: number;
-};
-
-function isHTMLElement(value: EventTarget | null): value is HTMLElement {
-  return value instanceof HTMLElement;
+function shouldShowPlatformInstanceInSecondaryNav(instance: DesktopPlatformInstanceV1) {
+  return isLoggedInPlatformInstance(instance) || instance.navVisible;
 }
 
 function cleanupDragListeners(cleanupRef: MutableRefObject<(() => void) | null>) {
@@ -1281,14 +950,6 @@ function resolveSignalToneColor(tone: NetworkSignalTone) {
             : '#8ba3bd';
 }
 
-function resolveDialogInteractiveTarget(target: EventTarget | null) {
-  if (!isHTMLElement(target)) {
-    return false;
-  }
-
-  return Boolean(target.closest('button, input, select, textarea, a'));
-}
-
 export function App() {
   const bridge = window.kt3Desktop;
   const windowBridge = window.kt3Window;
@@ -1311,15 +972,6 @@ export function App() {
   const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>('fixed');
   const [secondaryNavWidth, setSecondaryNavWidth] = useState<number>(DEFAULT_SECONDARY_NAV_WIDTH);
   const [floatingNav, setFloatingNav] = useState<FloatingSecondaryNavState | null>(null);
-  const [platformPortDialog, setPlatformPortDialog] = useState<PlatformPortDialogState | null>(null);
-  const [platformPortDraft, setPlatformPortDraft] = useState<PlatformPortDialogDraft>(() =>
-    resolveDefaultPortDraft('whatsapp', 'WhatsApp', 1)
-  );
-  const [platformPortDialogOffset, setPlatformPortDialogOffset] = useState<PlatformPortDialogOffset>({ x: 0, y: 0 });
-  const [isDraggingPlatformPortDialog, setIsDraggingPlatformPortDialog] = useState(false);
-  const [platformPortDialogError, setPlatformPortDialogError] = useState<string | null>(null);
-  const [autoDetectingGeo, setAutoDetectingGeo] = useState(false);
-  const [instanceActionSubmitting, setInstanceActionSubmitting] = useState(false);
   const [platformHostBounds, setPlatformHostBounds] = useState<{ x: number; y: number; width: number; height: number }>({
     x: 0,
     y: 0,
@@ -1333,9 +985,11 @@ export function App() {
   const secondaryNavResizeCleanupRef = useRef<(() => void) | null>(null);
   const isResizingSecondaryNavRef = useRef(false);
   const secondaryNavWidthRef = useRef(secondaryNavWidth);
-  const platformPortDialogDragCleanupRef = useRef<(() => void) | null>(null);
+  const workspaceSelectionRestoredForUserRef = useRef<string | null>(null);
+  const workspaceBrowserRestoreKickKeyRef = useRef<string | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
   const workspaceBrowserStateRequestIdRef = useRef(0);
+  const [workspaceBrowserStateRefreshNonce, setWorkspaceBrowserStateRefreshNonce] = useState(0);
   const [locale, setLocale] = useState<Locale>(() => {
     if (typeof window === 'undefined') {
       return 'zh-CN';
@@ -1359,26 +1013,9 @@ export function App() {
 
   useEffect(() => {
     return () => {
-      cleanupDragListeners(platformPortDialogDragCleanupRef);
       cleanupDragListeners(secondaryNavResizeCleanupRef);
     };
   }, []);
-
-  useEffect(() => {
-    if (!platformPortDialog) {
-      setPlatformPortDialogOffset({ x: 0, y: 0 });
-      setIsDraggingPlatformPortDialog(false);
-      setPlatformPortDialogError(null);
-      setAutoDetectingGeo(false);
-      cleanupDragListeners(platformPortDialogDragCleanupRef);
-      return;
-    }
-
-    setPlatformPortDialogOffset({ x: 0, y: 0 });
-    setIsDraggingPlatformPortDialog(false);
-    setPlatformPortDialogError(null);
-    setAutoDetectingGeo(false);
-  }, [platformPortDialog]);
 
   useEffect(() => {
     let active = true;
@@ -1701,147 +1338,42 @@ export function App() {
     setSummary((current) => (current ? { ...current, localPersistence } : current));
   }
 
+  async function openPlatformPortDialogWindow(dialog: DesktopPlatformPortDialogStateV1, instance?: DesktopPlatformInstanceV1) {
+    if (!bridge) {
+      return;
+    }
+
+    const nextIndex = (platformInstanceMap.get(dialog.platformId)?.length ?? 0) + 1;
+    const payload: DesktopPlatformPortDialogPayloadV1 = {
+      locale,
+      dialog,
+      platformLabel: resolvePlatformLabel(dialog.platformId),
+      draft: instance ? mapInstanceToPortDraft(instance) : resolveDefaultPortDraft(dialog.platformId, resolvePlatformLabel(dialog.platformId), nextIndex)
+    };
+
+    const result = await bridge.openPlatformPortDialog(payload);
+    if (!result) {
+      return;
+    }
+
+    applyLocalPersistenceSnapshot(result.localPersistence);
+    if (result.selectedSection) {
+      setSelectedSection(result.selectedSection);
+    }
+    if (typeof result.selectedPlatform === 'string' && result.selectedPlatform.length > 0) {
+      setSelectedPlatform(result.selectedPlatform);
+    }
+    if (typeof result.selectedInstanceId !== 'undefined') {
+      setSelectedInstanceId(result.selectedInstanceId);
+    }
+  }
+
   function openCreatePlatformPortDialog(platformId: string) {
-    const nextIndex = (platformInstanceMap.get(platformId)?.length ?? 0) + 1;
-    setPlatformPortDraft(resolveDefaultPortDraft(platformId, resolvePlatformLabel(platformId), nextIndex));
-    setPlatformPortDialogError(null);
-    setPlatformPortDialog({ type: 'create', platformId });
+    void openPlatformPortDialogWindow({ type: 'create', platformId });
   }
 
   function openEditPlatformPortDialog(instance: DesktopPlatformInstanceV1) {
-    setPlatformPortDraft(mapInstanceToPortDraft(instance));
-    setPlatformPortDialogError(null);
-    setPlatformPortDialog({ type: 'edit', instanceId: instance.instanceId, platformId: instance.platform });
-  }
-
-  function openArchivePlatformPortDialog(instance: DesktopPlatformInstanceV1) {
-    setPlatformPortDraft(mapInstanceToPortDraft(instance));
-    setPlatformPortDialogError(null);
-    setPlatformPortDialog({ type: 'archive', instanceId: instance.instanceId, platformId: instance.platform });
-  }
-
-  function closePlatformPortDialog() {
-    if (instanceActionSubmitting) {
-      return;
-    }
-    cleanupDragListeners(platformPortDialogDragCleanupRef);
-    setPlatformPortDialog(null);
-  }
-
-  function handlePlatformPortDialogHeaderMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
-    if (!platformPortDialog || resolveDialogInteractiveTarget(event.target)) {
-      return;
-    }
-
-    event.preventDefault();
-    cleanupDragListeners(platformPortDialogDragCleanupRef);
-
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const origin = platformPortDialogOffset;
-    setIsDraggingPlatformPortDialog(true);
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      setPlatformPortDialogOffset({
-        x: origin.x + moveEvent.clientX - startX,
-        y: origin.y + moveEvent.clientY - startY
-      });
-    };
-
-    const handleMouseUp = () => {
-      setIsDraggingPlatformPortDialog(false);
-      cleanupDragListeners(platformPortDialogDragCleanupRef);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    platformPortDialogDragCleanupRef.current = () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }
-
-  async function handleAutoDetectGeo() {
-    setAutoDetectingGeo(true);
-    setPlatformPortDialogError(null);
-    const recognized = await resolveAutoRecognizedGeo(locale, platformPortDraft.geoLocation);
-    setPlatformPortDraft((current) => ({
-      ...current,
-      timezone: PORT_TIMEZONE_VALUE_SET.has(recognized.timezone) ? recognized.timezone : current.timezone,
-      geoLocation: recognized.geoLocation
-    }));
-    if ('error' in recognized && recognized.error) {
-      setPlatformPortDialogError(recognized.error);
-    }
-    setAutoDetectingGeo(false);
-  }
-
-  async function handleSubmitPlatformPortDialog() {
-    if (!bridge || !platformPortDialog) {
-      return;
-    }
-
-    setInstanceActionSubmitting(true);
-    try {
-      const nextDisplayName = platformPortDraft.displayName.trim();
-      if (!nextDisplayName) {
-        throw new Error(locale === 'zh-CN' ? '备注不能为空' : 'Port remark is required');
-      }
-
-      if (platformPortDialog.type === 'create') {
-        const localPersistence = await bridge.createPlatformInstance({
-          platform: platformPortDialog.platformId,
-          displayName: nextDisplayName,
-          remarkColor: platformPortDraft.remarkColor,
-          accountLanguage: platformPortDraft.accountLanguage || null,
-          customerLanguage: platformPortDraft.customerLanguage || null,
-          sourceUrl: platformPortDraft.sourceUrl.trim() || null,
-          proxyMode: platformPortDraft.proxyMode,
-          userAgent: platformPortDraft.userAgent.trim() || null,
-          timezone: platformPortDraft.timezone || null,
-          geoLocation: platformPortDraft.geoLocation.trim() || null,
-          status: 'initialized'
-        });
-        applyLocalPersistenceSnapshot(localPersistence);
-        const createdInstance = [...localPersistence.instances]
-          .filter((instance) => instance.platform === platformPortDialog.platformId && !instance.archivedAt)
-          .sort((left, right) => left.sortOrder - right.sortOrder)
-          .at(-1);
-        setSelectedSection('platform');
-        setSelectedPlatform(platformPortDialog.platformId);
-        setSelectedInstanceId(createdInstance?.instanceId ?? null);
-      } else if (platformPortDialog.type === 'edit') {
-        const localPersistence = await bridge.updatePlatformInstance({
-          instanceId: platformPortDialog.instanceId,
-          displayName: nextDisplayName,
-          remarkColor: platformPortDraft.remarkColor,
-          accountLanguage: platformPortDraft.accountLanguage || null,
-          customerLanguage: platformPortDraft.customerLanguage || null,
-          sourceUrl: platformPortDraft.sourceUrl.trim() || null,
-          proxyMode: platformPortDraft.proxyMode,
-          userAgent: platformPortDraft.userAgent.trim() || null,
-          timezone: platformPortDraft.timezone || null,
-          geoLocation: platformPortDraft.geoLocation.trim() || null
-        });
-        applyLocalPersistenceSnapshot(localPersistence);
-      } else {
-        const localPersistence = await bridge.archivePlatformInstance({
-          instanceId: platformPortDialog.instanceId
-        });
-        applyLocalPersistenceSnapshot(localPersistence);
-        if (selectedInstanceId === platformPortDialog.instanceId) {
-          setSelectedInstanceId(null);
-        }
-      }
-
-      setPlatformPortDialog(null);
-    } catch (instanceError) {
-      setPlatformPortDialogError(
-        instanceError instanceof Error ? instanceError.message : locale === 'zh-CN' ? '平台端口操作失败' : 'Platform port action failed'
-      );
-    } finally {
-      setInstanceActionSubmitting(false);
-    }
+    void openPlatformPortDialogWindow({ type: 'edit', instanceId: instance.instanceId, platformId: instance.platform }, instance);
   }
 
   function clearFloatingNavCloseTimer() {
@@ -1869,9 +1401,8 @@ export function App() {
   }
 
   function openPlatformWorkspace(platformId: string) {
-    const platformInstances = platformInstanceMap.get(platformId) ?? [];
     setSelectedPlatform(platformId);
-    setSelectedInstanceId(resolvePlatformHomeInstanceId(platformInstances));
+    setSelectedInstanceId(null);
     setSelectedSection('platform');
   }
 
@@ -1915,7 +1446,127 @@ export function App() {
     existing.push(instance);
     platformInstanceMap.set(instance.platform, existing);
   }
+  for (const instances of platformInstanceMap.values()) {
+    instances.sort((left, right) => left.sortOrder - right.sortOrder);
+  }
   const registeredPlatforms = Array.from(platformInstanceMap.keys());
+  const selectedPlatformAllInstances = platformInstanceMap.get(selectedPlatform) ?? [];
+  const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(isLoggedInPlatformInstance);
+  const selectedPlatformNotLoggedInInstances = selectedPlatformAllInstances.filter(isNotLoggedInPlatformInstance);
+  const selectedPlatformExpiredInstances = selectedPlatformAllInstances.filter(isExpiredPlatformInstance);
+  const selectedPlatformVisibleInstances = selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav);
+
+  async function promotePlatformInstanceToNav(instance: DesktopPlatformInstanceV1) {
+    if (!bridge) {
+      return;
+    }
+
+    const localPersistence = await bridge.setPlatformInstanceNavVisibility({
+      instanceId: instance.instanceId,
+      navVisible: true
+    });
+    const activatedLocalPersistence = await bridge.activatePlatformInstance({
+      platform: instance.platform,
+      instanceId: instance.instanceId
+    });
+    applyLocalPersistenceSnapshot(activatedLocalPersistence ?? localPersistence);
+    workspaceBrowserRestoreKickKeyRef.current = null;
+    setSelectedSection('platform');
+    setSelectedPlatform(instance.platform);
+    setSelectedInstanceId(instance.instanceId);
+    setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+    closeFloatingNav(true);
+  }
+
+  async function releasePlatformInstanceToHomepage(instance: DesktopPlatformInstanceV1) {
+    if (!bridge) {
+      return;
+    }
+
+    const localPersistence = await bridge.releasePlatformInstance({
+      instanceId: instance.instanceId
+    });
+    applyLocalPersistenceSnapshot(localPersistence);
+    setSelectedSection('platform');
+    setSelectedPlatform(instance.platform);
+    if (selectedInstanceId === instance.instanceId) {
+      setSelectedInstanceId(null);
+    }
+    closeFloatingNav(true);
+  }
+
+  async function refreshPlatformInstanceView(instance: DesktopPlatformInstanceV1) {
+    if (!bridge) {
+      return;
+    }
+
+    const localPersistence = await bridge.refreshPlatformInstance({
+      platform: instance.platform,
+      instanceId: instance.instanceId
+    });
+    applyLocalPersistenceSnapshot(localPersistence);
+    setSelectedSection('platform');
+    setSelectedPlatform(instance.platform);
+    setSelectedInstanceId(instance.instanceId);
+    workspaceBrowserRestoreKickKeyRef.current = null;
+    setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+    closeFloatingNav(true);
+  }
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      workspaceSelectionRestoredForUserRef.current = null;
+      workspaceBrowserRestoreKickKeyRef.current = null;
+      return;
+    }
+
+    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+    if (
+      currentUserId &&
+      workspaceSelectionRestoredForUserRef.current &&
+      workspaceSelectionRestoredForUserRef.current !== currentUserId
+    ) {
+      workspaceSelectionRestoredForUserRef.current = null;
+      workspaceBrowserRestoreKickKeyRef.current = null;
+    }
+  }, [auth?.userId, isAuthenticated, summary?.localPersistence?.currentUserId]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !registeredPlatforms.length) {
+      return;
+    }
+
+    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+    if (!currentUserId || workspaceSelectionRestoredForUserRef.current === currentUserId) {
+      return;
+    }
+
+    workspaceSelectionRestoredForUserRef.current = currentUserId;
+
+    const lastPlatform = summary?.localPersistence?.workspacePreference?.lastPlatform;
+    if (!lastPlatform || !registeredPlatforms.includes(lastPlatform)) {
+      return;
+    }
+
+    const candidateInstances = (platformInstanceMap.get(lastPlatform) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+    const preferredInstanceId = summary?.localPersistence?.workspacePreference?.lastInstanceId ?? null;
+    const targetInstanceId =
+      preferredInstanceId && candidateInstances.some((instance) => instance.instanceId === preferredInstanceId)
+        ? preferredInstanceId
+        : null;
+
+    setSelectedSection('platform');
+    setSelectedPlatform(lastPlatform);
+    setSelectedInstanceId(targetInstanceId);
+  }, [
+    auth?.userId,
+    isAuthenticated,
+    platformInstanceMap,
+    registeredPlatforms,
+    summary?.localPersistence?.currentUserId,
+    summary?.localPersistence?.workspacePreference?.lastInstanceId,
+    summary?.localPersistence?.workspacePreference?.lastPlatform
+  ]);
 
   useEffect(() => {
     if (!registeredPlatforms.length) {
@@ -1932,23 +1583,14 @@ export function App() {
     }
   }, [registeredPlatforms, selectedPlatform, selectedSection]);
 
-  const selectedPlatformInstances = platformInstanceMap.get(selectedPlatform) ?? [];
-
   useEffect(() => {
-    if (!selectedPlatformInstances.length) {
-      if (selectedInstanceId !== null) {
-        setSelectedInstanceId(null);
-      }
-      return;
+    if (selectedInstanceId && !selectedPlatformVisibleInstances.some((instance) => instance.instanceId === selectedInstanceId)) {
+      setSelectedInstanceId(null);
     }
-    if (!selectedInstanceId || !selectedPlatformInstances.some((instance) => instance.instanceId === selectedInstanceId)) {
-      setSelectedInstanceId(selectedPlatformInstances[0].instanceId);
-    }
-  }, [selectedInstanceId, selectedPlatformInstances]);
+  }, [selectedInstanceId, selectedPlatformVisibleInstances]);
 
   const selectedInstance =
-    selectedPlatformInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
-    selectedPlatformInstances[0] ??
+    selectedPlatformVisibleInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
     null;
 
   useEffect(() => {
@@ -1980,7 +1622,7 @@ export function App() {
   }, [bridge, isAuthenticated, selectedSection, selectedPlatform, selectedInstance?.instanceId]);
 
   useEffect(() => {
-    if (selectedSection !== 'platform' || platformPortDialog || !selectedInstance) {
+    if (selectedSection !== 'platform' || !selectedInstance) {
       setPlatformHostBounds({ x: 0, y: 0, width: 0, height: 0 });
       return;
     }
@@ -2025,7 +1667,7 @@ export function App() {
       observer.disconnect();
       window.removeEventListener('resize', updateSize);
     };
-  }, [selectedSection, selectedInstance?.instanceId, platformPortDialog]);
+  }, [selectedSection, selectedInstance?.instanceId]);
 
   useEffect(() => {
     if (!bridge) {
@@ -2047,7 +1689,6 @@ export function App() {
     if (
       !isAuthenticated ||
       selectedSection !== 'platform' ||
-      platformPortDialog ||
       !selectedInstance ||
       effectiveBounds.width <= 0 ||
       effectiveBounds.height <= 0
@@ -2075,9 +1716,49 @@ export function App() {
     floatingNav?.pinned,
     selectedPlatform,
     selectedInstance?.instanceId,
-    platformPortDialog,
     platformHostBounds.x,
     platformHostBounds.y,
+    platformHostBounds.width,
+    platformHostBounds.height,
+    workspaceBrowserStateRefreshNonce
+  ]);
+
+  useEffect(() => {
+    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance) {
+      return;
+    }
+
+    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+    if (!currentUserId || workspaceSelectionRestoredForUserRef.current !== currentUserId) {
+      return;
+    }
+
+    if (platformHostBounds.width <= 0 || platformHostBounds.height <= 0) {
+      return;
+    }
+
+    const kickKey = `${currentUserId}:${selectedInstance.instanceId}`;
+    if (workspaceBrowserRestoreKickKeyRef.current === kickKey) {
+      return;
+    }
+
+    workspaceBrowserRestoreKickKeyRef.current = kickKey;
+    const retryDelays = [280, 900, 1800];
+    const timers = retryDelays.map((delay) =>
+      window.setTimeout(() => {
+        setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
+      }, delay)
+    );
+
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [
+    auth?.userId,
+    isAuthenticated,
+    selectedInstance?.instanceId,
+    selectedSection,
+    summary?.localPersistence?.currentUserId,
     platformHostBounds.width,
     platformHostBounds.height
   ]);
@@ -2302,10 +1983,9 @@ export function App() {
       switch (status) {
         case 'authenticated':
           return '已登录';
-        case 'initialized':
-          return '已配置';
         case 'placeholder':
-          return '待配置';
+        case 'initialized':
+          return '未登录';
         case 'expired':
           return '已失效';
         default:
@@ -2316,15 +1996,24 @@ export function App() {
     switch (status) {
       case 'authenticated':
         return 'Signed in';
-      case 'initialized':
-        return 'Configured';
       case 'placeholder':
-        return 'Pending setup';
+      case 'initialized':
+        return 'Not signed in';
       case 'expired':
         return 'Expired';
       default:
         return 'Disabled';
     }
+  };
+  const resolvePortGroupLabel = (group: 'logged-in' | 'not-logged-in' | 'expired') => {
+    if (locale === 'zh-CN') {
+      if (group === 'logged-in') return '已登录';
+      if (group === 'not-logged-in') return '未登录';
+      return '失效';
+    }
+    if (group === 'logged-in') return 'Signed in';
+    if (group === 'not-logged-in') return 'Not signed in';
+    return 'Expired';
   };
   const navActionStyles = (active: boolean, danger = false): CSSProperties => ({
     width: 56,
@@ -2338,11 +2027,98 @@ export function App() {
     border: 'none',
     boxShadow: 'none'
   });
+  const navTextActionStyles = (active: boolean): CSSProperties => ({
+    width: '100%',
+    minWidth: 0,
+    height: locale === 'zh-CN' ? 34 : 30,
+    minHeight: locale === 'zh-CN' ? 34 : 30,
+    margin: 0,
+    borderRadius: 3,
+    padding: 0,
+    color: active ? '#ffffff' : 'var(--mantine-color-gray-7)',
+    background: active ? navAccentColor : 'transparent',
+    border: 'none',
+    boxShadow: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: locale === 'zh-CN' ? 14 : 11,
+    fontWeight: 700,
+    lineHeight: 1,
+    transition: 'background-color 140ms ease, color 140ms ease, transform 140ms ease',
+    ['--workspace-nav-text-hover' as string]: hexToRgba(navAccentColor, 0.12),
+    ['--workspace-nav-text-hover-color' as string]: navAccentColor
+  });
   const platformNavActionStyles = (active: boolean, accentColor: string): CSSProperties => ({
     ...navActionStyles(active),
     color: active ? '#ffffff' : 'var(--mantine-color-gray-7)',
     background: active ? accentColor : 'transparent'
   });
+  const renderSecondaryNavIdentity = (args: {
+    title: string;
+    subtitle: string;
+    platformId?: string;
+    active?: boolean;
+    onClick?: () => void;
+  }) => {
+    const identityPlatform = args.platformId ? supportedPlatformMap.get(args.platformId) ?? null : null;
+    const identityAccent = identityPlatform?.brandColor ?? navAccentColor;
+    const identityContent = (
+      <>
+        <Box
+          className="workspace-secondary-nav__identity-avatar"
+          style={
+            identityPlatform
+              ? {
+                  width: 45,
+                  height: 45,
+                  borderRadius: 12,
+                  background: identityAccent,
+                  borderColor: identityAccent,
+                  color: '#ffffff'
+                }
+              : undefined
+          }
+        >
+          {identityPlatform ? (
+            <PlatformGlyph
+              label={identityPlatform.label}
+              asset={identityPlatform.brandAsset}
+              Icon={identityPlatform.icon}
+              size={32}
+              active
+              accentColor={navAccentColor}
+              scale={1.04}
+            />
+          ) : (
+            <IconSparkles size={24} stroke={1.8} />
+          )}
+        </Box>
+        <Box className="workspace-secondary-nav__identity-copy">
+          <Text className="workspace-secondary-nav__identity-title">{args.title}</Text>
+          <Text className="workspace-secondary-nav__identity-subtitle">{args.subtitle}</Text>
+        </Box>
+      </>
+    );
+
+    if (args.onClick) {
+      return (
+        <UnstyledButton
+          className="workspace-secondary-nav__identity workspace-secondary-nav__identity--interactive"
+          data-active={args.active ? 'true' : 'false'}
+          onClick={args.onClick}
+        >
+          {identityContent}
+        </UnstyledButton>
+      );
+    }
+
+    return (
+      <Group gap="sm" wrap="nowrap" className="workspace-secondary-nav__identity">
+        {identityContent}
+      </Group>
+    );
+  };
 
   function renderSecondaryNavContent(
     section: SecondaryNavSection,
@@ -2355,36 +2131,53 @@ export function App() {
         setFloatingNav(null);
       }
     };
+    const modeToggleLabel =
+      secondaryNavMode === 'fixed'
+        ? locale === 'zh-CN'
+          ? '已钉住，点击切换为悬浮二级导航'
+          : 'Pinned. Click to switch to floating secondary nav'
+        : locale === 'zh-CN'
+          ? '未钉住，点击切换为固定二级导航'
+          : 'Unpinned. Click to switch to fixed secondary nav';
     const modeToggle = showModeToggle ? (
-      <Tooltip
-        label={
-          secondaryNavMode === 'fixed'
-            ? locale === 'zh-CN'
-              ? '已钉住，点击切换为悬浮二级导航'
-              : 'Pinned. Click to switch to floating secondary nav'
-            : locale === 'zh-CN'
-              ? '未钉住，点击切换为固定二级导航'
-              : 'Unpinned. Click to switch to fixed secondary nav'
-        }
-        position="left"
+      <ActionIcon
+        size={28}
+        radius="md"
+        variant="subtle"
+        color="gray"
+        onClick={handleToggleSecondaryNavMode}
+        title={modeToggleLabel}
+        aria-label={modeToggleLabel}
       >
-        <ActionIcon size={28} radius="md" variant="subtle" color="gray" onClick={handleToggleSecondaryNavMode}>
-          {secondaryNavMode === 'fixed' ? (
-            <IconPinned size={16} stroke={1.6} />
-          ) : (
-            <IconPinnedOff size={16} stroke={1.6} />
-          )}
-        </ActionIcon>
-      </Tooltip>
+        {secondaryNavMode === 'fixed' ? (
+          <IconPinned size={16} stroke={1.6} />
+        ) : (
+          <IconPinnedOff size={16} stroke={1.6} />
+        )}
+      </ActionIcon>
     ) : null;
 
     if (section === 'platform') {
       const platformId = options?.platformId ?? selectedPlatform;
       const platformLabel = resolvePlatformLabel(platformId);
-      const platformInstances = platformInstanceMap.get(platformId) ?? [];
+      const platformInstances = (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+      const isPlatformHomeActive =
+        selectedSection === 'platform' && selectedPlatform === platformId && selectedInstanceId === null;
 
       return (
         <Stack gap="sm" h="100%">
+          {renderSecondaryNavIdentity({
+            title: platformLabel,
+            subtitle: locale === 'zh-CN' ? '平台主页 · 全部端口总览' : 'Platform home · All ports',
+            platformId,
+            active: isPlatformHomeActive,
+            onClick: () => {
+              setSelectedSection('platform');
+              setSelectedPlatform(platformId);
+              setSelectedInstanceId(null);
+              closeIfNeeded();
+            }
+          })}
           <Group justify="space-between">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
               {platformLabel}
@@ -2393,24 +2186,92 @@ export function App() {
           </Group>
           <ScrollArea h="100%">
             <Stack gap="xs">
-              {platformInstances.map((instance) => (
-                <NavLink
-                  key={instance.instanceId}
-                  active={
-                    selectedSection === 'platform' &&
-                    selectedPlatform === platformId &&
-                    selectedInstanceId === instance.instanceId
-                  }
-                  label={instance.displayName}
-                  description={resolveInstanceStatusLabel(instance.status)}
-                  onClick={() => {
-                    setSelectedSection('platform');
-                    setSelectedPlatform(platformId);
-                    setSelectedInstanceId(instance.instanceId);
-                    closeIfNeeded();
-                  }}
-                />
-              ))}
+              {platformInstances.map((instance) => {
+                const isActive =
+                  selectedSection === 'platform' &&
+                  selectedPlatform === platformId &&
+                  selectedInstanceId === instance.instanceId;
+                const isDimmed = !isLoggedInPlatformInstance(instance);
+
+                return (
+                  <UnstyledButton
+                    key={instance.instanceId}
+                    className="workspace-port-nav-item"
+                    data-active={isActive ? 'true' : 'false'}
+                    onClick={() => {
+                      setSelectedSection('platform');
+                      setSelectedPlatform(platformId);
+                      setSelectedInstanceId(instance.instanceId);
+                      closeIfNeeded();
+                    }}
+                  >
+                    <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
+                      <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
+                        <Box className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}`}>
+                          <PlatformGlyph
+                            label={platformLabel}
+                            asset={supportedPlatformMap.get(platformId)?.brandAsset}
+                            Icon={supportedPlatformMap.get(platformId)?.icon}
+                            size={44}
+                          />
+                        </Box>
+                        <Box className="workspace-port-nav-item__copy">
+                          <Text className="workspace-port-nav-item__label">{instance.displayName}</Text>
+                          <Text className="workspace-port-nav-item__description">
+                            {resolveInstanceStatusLabel(instance.status)}
+                          </Text>
+                        </Box>
+                      </Group>
+                      <Box className="workspace-port-nav-item__actions">
+                        <ActionIcon
+                          size={22}
+                          radius={3}
+                          variant="subtle"
+                          color="blue"
+                          title={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                          aria-label={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void refreshPlatformInstanceView(instance);
+                          }}
+                        >
+                          <IconRefresh size={14} stroke={1.7} />
+                        </ActionIcon>
+                        <ActionIcon
+                          size={22}
+                          radius={3}
+                          variant="subtle"
+                          color="gray"
+                          title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                          aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            closeIfNeeded();
+                            openEditPlatformPortDialog(instance);
+                          }}
+                        >
+                          <IconSettings size={14} stroke={1.7} />
+                        </ActionIcon>
+                        <ActionIcon
+                          size={22}
+                          radius={3}
+                          variant="subtle"
+                          color="red"
+                          title={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                          aria-label={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            closeIfNeeded();
+                            void releasePlatformInstanceToHomepage(instance);
+                          }}
+                        >
+                          <IconTrash size={14} stroke={1.7} />
+                        </ActionIcon>
+                      </Box>
+                    </Group>
+                  </UnstyledButton>
+                );
+              })}
             </Stack>
           </ScrollArea>
         </Stack>
@@ -2420,6 +2281,10 @@ export function App() {
     if (section === 'user') {
       return (
         <Stack gap="sm" h="100%">
+          {renderSecondaryNavIdentity({
+            title: locale === 'zh-CN' ? '我的' : 'User',
+            subtitle: locale === 'zh-CN' ? '用户工作区' : 'User workspace'
+          })}
           <Group justify="space-between" align="center">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
               {locale === 'zh-CN' ? '用户信息' : 'User'}
@@ -2447,6 +2312,10 @@ export function App() {
     if (section === 'settings') {
       return (
         <Stack gap="sm" h="100%">
+          {renderSecondaryNavIdentity({
+            title: locale === 'zh-CN' ? '设置' : 'Setting',
+            subtitle: locale === 'zh-CN' ? '客户端配置' : 'Client configuration'
+          })}
           <Group justify="space-between" align="center">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
               {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
@@ -2473,6 +2342,10 @@ export function App() {
 
     return (
       <Stack gap="sm" h="100%">
+        {renderSecondaryNavIdentity({
+          title: locale === 'zh-CN' ? '团队' : 'Team',
+          subtitle: locale === 'zh-CN' ? '团队工作区' : 'Team workspace'
+        })}
         <Group justify="space-between" align="center">
           <Text c="dimmed" size="xs" fw={700} tt="uppercase">
             {locale === 'zh-CN' ? '团队' : 'Teams'}
@@ -2828,87 +2701,78 @@ export function App() {
               })}
             </Stack>
 
-            <Stack gap="xs" align="center" className="workspace-primary-nav__bottom">
-              <Tooltip label={locale === 'zh-CN' ? '用户信息' : 'User'} position="right">
-                <ActionIcon
-                  size={56}
-                  radius="md"
-                  variant="transparent"
-                  style={navActionStyles(selectedSection === 'user')}
-                  onMouseEnter={() => {
-                    if (secondaryNavMode === 'floating') {
-                      if (floatingNav?.pinned && floatingNav.section === 'user') {
-                        return;
-                      }
-                      openFloatingNav('user', { pinned: false });
+            <Stack gap={2} align="stretch" className="workspace-primary-nav__bottom">
+              <UnstyledButton
+                className="workspace-nav-text-action"
+                data-active={selectedSection === 'user' ? 'true' : 'false'}
+                style={navTextActionStyles(selectedSection === 'user')}
+                onMouseEnter={() => {
+                  if (secondaryNavMode === 'floating') {
+                    if (floatingNav?.pinned && floatingNav.section === 'user') {
+                      return;
                     }
-                  }}
-                  onClick={() => {
-                    if (secondaryNavMode === 'floating') {
-                      togglePinnedFloatingNav('user');
-                    } else {
-                      setSelectedSection('user');
-                      setFloatingNav(null);
-                    }
-                  }}
-                >
-                  <IconUserCircle size={40} stroke={1.35} style={{ color: selectedSection === 'user' ? '#ffffff' : undefined }} />
-                </ActionIcon>
-              </Tooltip>
+                    openFloatingNav('user', { pinned: false });
+                  }
+                }}
+                onClick={() => {
+                  if (secondaryNavMode === 'floating') {
+                    togglePinnedFloatingNav('user');
+                  } else {
+                    setSelectedSection('user');
+                    setFloatingNav(null);
+                  }
+                }}
+              >
+                {locale === 'zh-CN' ? '我的' : 'User'}
+              </UnstyledButton>
 
-              <Tooltip label={locale === 'zh-CN' ? '设置' : 'Settings'} position="right">
-                <ActionIcon
-                  size={56}
-                  radius="md"
-                  variant="transparent"
-                  style={navActionStyles(selectedSection === 'settings')}
-                  onMouseEnter={() => {
-                    if (secondaryNavMode === 'floating') {
-                      if (floatingNav?.pinned && floatingNav.section === 'settings') {
-                        return;
-                      }
-                      openFloatingNav('settings', { pinned: false });
+              <UnstyledButton
+                className="workspace-nav-text-action"
+                data-active={selectedSection === 'settings' ? 'true' : 'false'}
+                style={navTextActionStyles(selectedSection === 'settings')}
+                onMouseEnter={() => {
+                  if (secondaryNavMode === 'floating') {
+                    if (floatingNav?.pinned && floatingNav.section === 'settings') {
+                      return;
                     }
-                  }}
-                  onClick={() => {
-                    if (secondaryNavMode === 'floating') {
-                      togglePinnedFloatingNav('settings');
-                    } else {
-                      setSelectedSection('settings');
-                      setFloatingNav(null);
-                    }
-                  }}
-                >
-                  <IconSettings size={40} stroke={1.35} style={{ color: selectedSection === 'settings' ? '#ffffff' : undefined }} />
-                </ActionIcon>
-              </Tooltip>
+                    openFloatingNav('settings', { pinned: false });
+                  }
+                }}
+                onClick={() => {
+                  if (secondaryNavMode === 'floating') {
+                    togglePinnedFloatingNav('settings');
+                  } else {
+                    setSelectedSection('settings');
+                    setFloatingNav(null);
+                  }
+                }}
+              >
+                {locale === 'zh-CN' ? '设置' : 'Setting'}
+              </UnstyledButton>
 
-              <Tooltip label={locale === 'zh-CN' ? '团队' : 'Teams'} position="right">
-                <ActionIcon
-                  size={56}
-                  radius="md"
-                  variant="transparent"
-                  style={navActionStyles(selectedSection === 'teams')}
-                  onMouseEnter={() => {
-                    if (secondaryNavMode === 'floating') {
-                      if (floatingNav?.pinned && floatingNav.section === 'teams') {
-                        return;
-                      }
-                      openFloatingNav('teams', { pinned: false });
+              <UnstyledButton
+                className="workspace-nav-text-action"
+                data-active={selectedSection === 'teams' ? 'true' : 'false'}
+                style={navTextActionStyles(selectedSection === 'teams')}
+                onMouseEnter={() => {
+                  if (secondaryNavMode === 'floating') {
+                    if (floatingNav?.pinned && floatingNav.section === 'teams') {
+                      return;
                     }
-                  }}
-                  onClick={() => {
-                    if (secondaryNavMode === 'floating') {
-                      togglePinnedFloatingNav('teams');
-                    } else {
-                      setSelectedSection('teams');
-                      setFloatingNav(null);
-                    }
-                  }}
-                >
-                  <IconUsersGroup size={40} stroke={1.35} style={{ color: selectedSection === 'teams' ? '#ffffff' : undefined }} />
-                </ActionIcon>
-              </Tooltip>
+                    openFloatingNav('teams', { pinned: false });
+                  }
+                }}
+                onClick={() => {
+                  if (secondaryNavMode === 'floating') {
+                    togglePinnedFloatingNav('teams');
+                  } else {
+                    setSelectedSection('teams');
+                    setFloatingNav(null);
+                  }
+                }}
+              >
+                {locale === 'zh-CN' ? '团队' : 'Team'}
+              </UnstyledButton>
             </Stack>
             </Box>
             <Box className="workspace-center-shell">
@@ -2965,31 +2829,133 @@ export function App() {
                   {selectedSection === 'platform' ? (
                     <Paper withBorder className="platform-workspace-shell" style={{ overflow: 'hidden' }}>
                       {!selectedInstance ? (
-                        <Box p="md" className="native-stage__empty-state">
-                          <Card withBorder maw={460}>
-                            <Text fw={600}>
-                              {locale === 'zh-CN'
-                                ? `新增 ${selectedRuntimePlatformLabel} 端口`
-                                : `Add ${selectedRuntimePlatformLabel} port`}
-                            </Text>
-                            <Text size="sm" c="dimmed" mt="xs">
-                              {locale === 'zh-CN'
-                                ? '当前平台还没有已配置端口。新增端口后会自动打开对应平台的 Web 登录页。'
-                                : 'This platform has no configured port yet. Add one and the corresponding platform web login page will open automatically.'}
-                            </Text>
-                            <Group mt="md">
-                              <button
-                                className="primary-button"
-                                type="button"
-                                onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
-                              >
-                                {locale === 'zh-CN' ? '新增端口' : 'Add port'}
-                              </button>
-                            </Group>
-                          </Card>
+                        <Box p="md" className="platform-home">
+                          <Group justify="space-between" align="center" className="platform-home__header">
+                            <Box>
+                              <Text className="platform-home__title">
+                                {locale === 'zh-CN' ? `${selectedRuntimePlatformLabel} 平台主页` : `${selectedRuntimePlatformLabel} Home`}
+                              </Text>
+                              <Text className="platform-home__subtitle">
+                                {locale === 'zh-CN'
+                                  ? '双击未登录或失效端口后，将加入二级导航并自动打开登录页。'
+                                  : 'Double-click not-signed-in or expired ports to add them into secondary navigation and open the login page.'}
+                              </Text>
+                            </Box>
+                            <button
+                              className="primary-button"
+                              type="button"
+                              onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
+                            >
+                              {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                            </button>
+                          </Group>
+
+                          {!selectedPlatformAllInstances.length ? (
+                            <Box className="native-stage__empty-state">
+                              <Card withBorder maw={460}>
+                                <Text fw={600}>
+                                  {locale === 'zh-CN'
+                                    ? `新增 ${selectedRuntimePlatformLabel} 端口`
+                                    : `Add ${selectedRuntimePlatformLabel} port`}
+                                </Text>
+                                <Text size="sm" c="dimmed" mt="xs">
+                                  {locale === 'zh-CN'
+                                    ? '当前平台还没有已配置端口。新增端口后会自动打开对应平台的 Web 登录页。'
+                                    : 'This platform has no configured port yet. Add one and the corresponding platform web login page will open automatically.'}
+                                </Text>
+                              </Card>
+                            </Box>
+                          ) : (
+                            <Stack gap="md" className="platform-home__groups">
+                              {([
+                                ['logged-in', selectedPlatformLoggedInInstances],
+                                ['not-logged-in', selectedPlatformNotLoggedInInstances],
+                                ['expired', selectedPlatformExpiredInstances]
+                              ] as const).map(([groupId, instances]) => (
+                                <Box key={groupId} className="platform-home__group">
+                                  <Group justify="space-between" align="center" className="platform-home__group-header">
+                                    <Text className="platform-home__group-title">
+                                      {resolvePortGroupLabel(groupId)}
+                                    </Text>
+                                    <Badge variant="light">{instances.length}</Badge>
+                                  </Group>
+                                  {instances.length ? (
+                                    <SimpleGrid cols={3} spacing="sm">
+                                      {instances.map((instance) => {
+                                        const isLoggedIn = isLoggedInPlatformInstance(instance);
+                                        const isExpired = isExpiredPlatformInstance(instance);
+                                        const identityName = instance.cachedDisplayName ?? instance.displayName;
+                                        const identityUid = instance.cachedUid ?? (locale === 'zh-CN' ? '暂无 UID' : 'UID unavailable');
+                                        const cardActionHint = isLoggedIn
+                                          ? locale === 'zh-CN'
+                                            ? '点击打开'
+                                            : 'Click to open'
+                                          : locale === 'zh-CN'
+                                            ? '双击加入导航并登录'
+                                            : 'Double-click to add and sign in';
+
+                                        return (
+                                          <Card
+                                            key={instance.instanceId}
+                                            withBorder
+                                            className={`platform-home__card${!isLoggedIn ? ' is-dimmed' : ''}${isExpired ? ' is-expired' : ''}`}
+                                            onClick={() => {
+                                              if (!isLoggedIn) {
+                                                return;
+                                              }
+                                              setSelectedSection('platform');
+                                              setSelectedPlatform(instance.platform);
+                                              setSelectedInstanceId(instance.instanceId);
+                                            }}
+                                            onDoubleClick={() => {
+                                              if (isLoggedIn) {
+                                                setSelectedSection('platform');
+                                                setSelectedPlatform(instance.platform);
+                                                setSelectedInstanceId(instance.instanceId);
+                                                return;
+                                              }
+                                              void promotePlatformInstanceToNav(instance);
+                                            }}
+                                          >
+                                            <Group justify="space-between" align="flex-start" wrap="nowrap">
+                                              <Group gap="sm" wrap="nowrap" align="flex-start">
+                                                <Box className={`platform-home__card-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
+                                                  <PlatformGlyph
+                                                    label={selectedRuntimePlatformLabel}
+                                                    asset={supportedPlatformMap.get(instance.platform)?.brandAsset}
+                                                    Icon={supportedPlatformMap.get(instance.platform)?.icon}
+                                                    size={30}
+                                                  />
+                                                </Box>
+                                                <Box className="platform-home__card-copy">
+                                                  <Text className="platform-home__card-title">{identityName}</Text>
+                                                  <Text className="platform-home__card-subtitle">{instance.displayName}</Text>
+                                                  <Text className="platform-home__card-meta">{identityUid}</Text>
+                                                </Box>
+                                              </Group>
+                                              <Badge variant={isLoggedIn ? 'light' : isExpired ? 'outline' : 'default'}>
+                                                {resolveInstanceStatusLabel(instance.status)}
+                                              </Badge>
+                                            </Group>
+                                            <Text className="platform-home__card-hint">{cardActionHint}</Text>
+                                          </Card>
+                                        );
+                                      })}
+                                    </SimpleGrid>
+                                  ) : (
+                                    <Box className="platform-home__group-empty">
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? '暂无端口' : 'No ports'}
+                                      </Text>
+                                    </Box>
+                                  )}
+                                </Box>
+                              ))}
+                            </Stack>
+                          )}
                         </Box>
                       ) : null}
-                      {selectedInstance && !platformPortDialog ? (
+                      {selectedInstance ? (
                         <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--fill">
                           <Box className="native-stage__placeholder">
                             <Text size="sm" c="dimmed">
@@ -3441,8 +3407,8 @@ export function App() {
                             </Text>
                           ) : null}
                           {selectedInstance ? (
-                            <Text size="sm" c="red" style={{ cursor: 'pointer' }} onClick={() => openArchivePlatformPortDialog(selectedInstance)}>
-                              {locale === 'zh-CN' ? '停用端口' : 'Disable port'}
+                            <Text size="sm" c="red" style={{ cursor: 'pointer' }} onClick={() => void releasePlatformInstanceToHomepage(selectedInstance)}>
+                              {locale === 'zh-CN' ? '释放端口' : 'Release port'}
                             </Text>
                           ) : null}
                           {workspaceCopy.quickActionsItems.map((item) => (
@@ -3629,280 +3595,6 @@ export function App() {
               </Group>
             </Box>
           </Box>
-          {platformPortDialog ? (
-            <div className="modal-backdrop" role="presentation" onClick={closePlatformPortDialog}>
-              <section
-                className={`modal-card modal-card--compact window-no-drag${isDraggingPlatformPortDialog ? ' is-dragging' : ''}`}
-                role="dialog"
-                aria-modal="true"
-                aria-label={
-                  platformPortDialog.type === 'create'
-                    ? locale === 'zh-CN'
-                      ? `新增${resolvePlatformLabel(platformPortDialog.platformId)}端口`
-                      : `Add ${resolvePlatformLabel(platformPortDialog.platformId)} port`
-                    : platformPortDialog.type === 'edit'
-                      ? locale === 'zh-CN'
-                        ? `${resolvePlatformLabel(platformPortDialog.platformId)}端口设置`
-                        : `${resolvePlatformLabel(platformPortDialog.platformId)} port settings`
-                      : locale === 'zh-CN'
-                        ? `停用${resolvePlatformLabel(platformPortDialog.platformId)}端口`
-                        : `Disable ${resolvePlatformLabel(platformPortDialog.platformId)} port`
-                }
-                onClick={(event) => event.stopPropagation()}
-                style={{ transform: `translate3d(${platformPortDialogOffset.x}px, ${platformPortDialogOffset.y}px, 0)` }}
-              >
-                <div className="modal-card__header modal-card__header--draggable" onMouseDown={handlePlatformPortDialogHeaderMouseDown}>
-                  <h2>
-                    {platformPortDialog.type === 'create'
-                      ? locale === 'zh-CN'
-                        ? `新增 ${resolvePlatformLabel(platformPortDialog.platformId)} 端口`
-                        : `Add ${resolvePlatformLabel(platformPortDialog.platformId)} port`
-                      : platformPortDialog.type === 'edit'
-                        ? locale === 'zh-CN'
-                          ? `${resolvePlatformLabel(platformPortDialog.platformId)} 端口设置`
-                          : `${resolvePlatformLabel(platformPortDialog.platformId)} port settings`
-                        : locale === 'zh-CN'
-                          ? `停用 ${resolvePlatformLabel(platformPortDialog.platformId)} 端口`
-                          : `Disable ${resolvePlatformLabel(platformPortDialog.platformId)} port`}
-                  </h2>
-                </div>
-                <div className="modal-card__body">
-                  {platformPortDialog.type === 'archive' ? (
-                    <Text c="dimmed">
-                      {locale === 'zh-CN'
-                        ? `停用后，该端口会从首页和一级导航中隐藏。确认停用“${platformPortDraft.displayName}”吗？`
-                        : `Disabling will hide this port from home and primary navigation. Disable "${platformPortDraft.displayName}"?`}
-                    </Text>
-                  ) : (
-                    <Stack gap="md">
-                      <div className="modal-section-title">{locale === 'zh-CN' ? '基础设置' : 'Basic settings'}</div>
-                      <label className="field">
-                        <span>{locale === 'zh-CN' ? '备注' : 'Remark'}</span>
-                        <div className="field-inline">
-                          <input
-                            value={platformPortDraft.displayName}
-                            onChange={(event) =>
-                              setPlatformPortDraft((current) => ({
-                                ...current,
-                                displayName: event.target.value
-                              }))
-                            }
-                            placeholder={locale === 'zh-CN' ? '请输入端口备注' : 'Enter port remark'}
-                          />
-                          <input
-                            className="field-color-input"
-                            type="color"
-                            value={platformPortDraft.remarkColor}
-                            onChange={(event) =>
-                              setPlatformPortDraft((current) => ({
-                                ...current,
-                                remarkColor: event.target.value
-                              }))
-                            }
-                            aria-label={locale === 'zh-CN' ? '备注颜色' : 'Remark color'}
-                          />
-                        </div>
-                      </label>
-                      <div className="modal-grid">
-                        <label className="field">
-                          <span>{locale === 'zh-CN' ? '账号语言' : 'Account language'}</span>
-                          <Menu shadow="md" width={760} position="bottom-start" withinPortal={false}>
-                            <Menu.Target>
-                              <button className="field-menu-trigger" type="button">
-                                <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, platformPortDraft.accountLanguage)}</span>
-                                <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
-                              </button>
-                            </Menu.Target>
-                            <Menu.Dropdown>
-                              <Menu.Label>{locale === 'zh-CN' ? '账号语言' : 'Account language'}</Menu.Label>
-                              <GroupedValueMenuColumns
-                                locale={locale}
-                                groups={PORT_LANGUAGE_GROUPS}
-                                selectedValue={platformPortDraft.accountLanguage}
-                                onSelect={(value) =>
-                                  setPlatformPortDraft((current) => ({
-                                    ...current,
-                                    accountLanguage: value
-                                  }))
-                                }
-                                emptyText={locale === 'zh-CN' ? '建设中' : 'Coming soon'}
-                                minWidth={720}
-                              />
-                            </Menu.Dropdown>
-                          </Menu>
-                        </label>
-                        <label className="field">
-                          <span>{locale === 'zh-CN' ? '客户语言' : 'Customer language'}</span>
-                          <Menu shadow="md" width={760} position="bottom-start" withinPortal={false}>
-                            <Menu.Target>
-                              <button className="field-menu-trigger" type="button">
-                                <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, platformPortDraft.customerLanguage)}</span>
-                                <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>
-                              </button>
-                            </Menu.Target>
-                            <Menu.Dropdown>
-                              <Menu.Label>{locale === 'zh-CN' ? '客户语言' : 'Customer language'}</Menu.Label>
-                              <GroupedValueMenuColumns
-                                locale={locale}
-                                groups={PORT_LANGUAGE_GROUPS}
-                                selectedValue={platformPortDraft.customerLanguage}
-                                onSelect={(value) =>
-                                  setPlatformPortDraft((current) => ({
-                                    ...current,
-                                    customerLanguage: value
-                                  }))
-                                }
-                                emptyText={locale === 'zh-CN' ? '建设中' : 'Coming soon'}
-                                minWidth={720}
-                              />
-                            </Menu.Dropdown>
-                          </Menu>
-                        </label>
-                      </div>
-                      <label className="field">
-                        <span>{locale === 'zh-CN' ? '代理' : 'Proxy'}</span>
-                        <select
-                          value={platformPortDraft.proxyMode}
-                          onChange={(event) =>
-                            setPlatformPortDraft((current) => ({
-                              ...current,
-                              proxyMode: event.target.value
-                            }))
-                          }
-                        >
-                          {PORT_PROXY_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option === 'direct'
-                                ? locale === 'zh-CN'
-                                  ? '直连'
-                                  : 'Direct'
-                                : locale === 'zh-CN'
-                                  ? '沿用客户端设置'
-                                  : 'Use client default'}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <div className="modal-section-title">{locale === 'zh-CN' ? '网络与环境' : 'Network & Environment'}</div>
-                      <label className="field">
-                        <span>{locale === 'zh-CN' ? '来源' : 'Source URL'}</span>
-                        <input
-                          value={platformPortDraft.sourceUrl}
-                          onChange={(event) =>
-                            setPlatformPortDraft((current) => ({
-                              ...current,
-                              sourceUrl: event.target.value
-                            }))
-                          }
-                          placeholder="https://"
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{locale === 'zh-CN' ? 'UA头' : 'User-Agent'}</span>
-                        <div className="field-inline field-inline-top">
-                          <textarea
-                            rows={3}
-                            value={platformPortDraft.userAgent}
-                            onChange={(event) =>
-                              setPlatformPortDraft((current) => ({
-                                ...current,
-                                userAgent: event.target.value
-                              }))
-                            }
-                            placeholder={locale === 'zh-CN' ? '请输入 UA 头' : 'Enter a user agent'}
-                          />
-                          <button
-                            className="secondary-button secondary-button-ghost field-inline-button"
-                            type="button"
-                            onClick={() =>
-                              setPlatformPortDraft((current) => ({
-                                ...current,
-                                userAgent: pickRandomUserAgent(current.userAgent)
-                              }))
-                            }
-                          >
-                            {locale === 'zh-CN' ? '随机' : 'Random'}
-                          </button>
-                        </div>
-                      </label>
-                      <div className="modal-grid">
-                        <label className="field">
-                          <span>{locale === 'zh-CN' ? '时区' : 'Timezone'}</span>
-                          <select
-                            value={platformPortDraft.timezone}
-                            onChange={(event) =>
-                              setPlatformPortDraft((current) => ({
-                                ...current,
-                                timezone: event.target.value
-                              }))
-                            }
-                          >
-                            <option value="system">{locale === 'zh-CN' ? '系统默认' : 'System default'}</option>
-                            {PORT_TIMEZONE_GROUPS.map((group) => (
-                              <optgroup key={group.id} label={group[locale === 'zh-CN' ? 'zh' : 'en']}>
-                                {group.options.map((option) => (
-                                  <option key={option} value={option}>
-                                    {option}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="field">
-                          <span>{locale === 'zh-CN' ? '地理位置' : 'Geo location'}</span>
-                          <div className="field-inline">
-                            <input
-                              value={platformPortDraft.geoLocation}
-                              onChange={(event) =>
-                                setPlatformPortDraft((current) => ({
-                                  ...current,
-                                  geoLocation: event.target.value
-                                }))
-                              }
-                              placeholder={locale === 'zh-CN' ? '请输入地理位置' : 'Enter geo location'}
-                            />
-                            <button
-                              className="secondary-button secondary-button-ghost field-inline-button"
-                              type="button"
-                              disabled={autoDetectingGeo}
-                              onClick={() => void handleAutoDetectGeo()}
-                            >
-                              {autoDetectingGeo ? (locale === 'zh-CN' ? '识别中...' : 'Detecting...') : locale === 'zh-CN' ? '自动识别' : 'Auto'}
-                            </button>
-                          </div>
-                        </label>
-                      </div>
-                      {platformPortDialogError ? <p className="error-message error-message--compact">{platformPortDialogError}</p> : null}
-                    </Stack>
-                  )}
-                </div>
-                <div className="modal-card__actions">
-                  <button className="secondary-button secondary-button-ghost" type="button" onClick={closePlatformPortDialog}>
-                    {copy.cancel}
-                  </button>
-                  <button className="primary-button" type="button" disabled={instanceActionSubmitting} onClick={handleSubmitPlatformPortDialog}>
-                    {instanceActionSubmitting
-                      ? locale === 'zh-CN'
-                        ? '处理中...'
-                        : 'Processing...'
-                      : platformPortDialog.type === 'create'
-                        ? locale === 'zh-CN'
-                          ? '新增'
-                          : 'Add'
-                        : platformPortDialog.type === 'edit'
-                          ? locale === 'zh-CN'
-                            ? '保存'
-                            : 'Save'
-                          : locale === 'zh-CN'
-                            ? '停用'
-                            : 'Disable'}
-                  </button>
-                </div>
-              </section>
-            </div>
-          ) : null}
         </Box>
         </Box>
     </main>

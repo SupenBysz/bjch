@@ -1,4 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  DesktopPlatformPortDialogPayloadV1,
+  DesktopPlatformPortDialogResultV1,
+  DesktopPlatformPortDialogSubmitArgsV1
+} from '@kt3/contracts';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
 import type {
   DesktopAuthSnapshotV1,
@@ -20,9 +25,21 @@ export interface DesktopBridgeApi {
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  openLanguagePicker(args: {
+    locale: 'zh-CN' | 'en-US';
+    field: 'account' | 'customer';
+    selectedValue?: string | null;
+  }): Promise<string | null>;
+  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
+  getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
+  submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
+  cancelPlatformPortDialog(): Promise<void>;
+  submitLanguagePicker(args: { value: string }): Promise<void>;
+  cancelLanguagePicker(): Promise<void>;
   createPlatformInstance(args: {
     platform: string;
     displayName?: string;
+    navVisible?: boolean;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -36,6 +53,9 @@ export interface DesktopBridgeApi {
   updatePlatformInstance(args: {
     instanceId: string;
     displayName: string;
+    cachedAvatarUrl?: string | null;
+    cachedDisplayName?: string | null;
+    cachedUid?: string | null;
     remarkColor?: string | null;
     accountLanguage?: string | null;
     customerLanguage?: string | null;
@@ -45,8 +65,11 @@ export interface DesktopBridgeApi {
     timezone?: string | null;
     geoLocation?: string | null;
   }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformInstanceNavVisibility(args: { instanceId: string; navVisible: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  releasePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -137,17 +160,47 @@ const bridgeApi: DesktopBridgeApi = {
   async setSecondaryNavWidth(width) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-width', width);
   },
+  async openLanguagePicker(args) {
+    return ipcRenderer.invoke('kt3-desktop:open-language-picker', args);
+  },
+  async openPlatformPortDialog(args) {
+    return ipcRenderer.invoke('kt3-desktop:open-platform-port-dialog', args);
+  },
+  async getPlatformPortDialogPayload() {
+    return ipcRenderer.invoke('kt3-desktop:get-platform-port-dialog-payload');
+  },
+  async submitPlatformPortDialog(args) {
+    await ipcRenderer.invoke('kt3-desktop:submit-platform-port-dialog', args);
+  },
+  async cancelPlatformPortDialog() {
+    await ipcRenderer.invoke('kt3-desktop:cancel-platform-port-dialog');
+  },
+  async submitLanguagePicker(args) {
+    await ipcRenderer.invoke('kt3-desktop:submit-language-picker', args);
+  },
+  async cancelLanguagePicker() {
+    await ipcRenderer.invoke('kt3-desktop:cancel-language-picker');
+  },
   async createPlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:create-platform-instance', args);
   },
   async updatePlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:update-platform-instance', args);
   },
+  async setPlatformInstanceNavVisibility(args) {
+    return ipcRenderer.invoke('kt3-desktop:set-platform-instance-nav-visibility', args);
+  },
+  async releasePlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:release-platform-instance', args);
+  },
   async archivePlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:archive-platform-instance', args);
   },
   async activatePlatformInstance(args) {
     return ipcRenderer.invoke('kt3-desktop:activate-platform-instance', args);
+  },
+  async refreshPlatformInstance(args) {
+    return ipcRenderer.invoke('kt3-desktop:refresh-platform-instance', args);
   },
   async setWorkspaceBrowserState(args) {
     await ipcRenderer.invoke('kt3-desktop:set-workspace-browser-state', args);
