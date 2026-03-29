@@ -850,6 +850,7 @@ export function App() {
   const secondaryNavResizeCleanupRef = useRef<(() => void) | null>(null);
   const isResizingSecondaryNavRef = useRef(false);
   const secondaryNavWidthRef = useRef(secondaryNavWidth);
+  const platformSelectionMemoryRef = useRef<Record<string, string | null>>({});
   const workspaceSelectionRestoredForUserRef = useRef<string | null>(null);
   const workspaceBrowserRestoreKickKeyRef = useRef<string | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
@@ -871,6 +872,7 @@ export function App() {
   const workspaceCopy = WORKBENCH_COPY[locale];
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
+  const currentWorkspaceUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
 
   useEffect(() => {
     secondaryNavWidthRef.current = secondaryNavWidth;
@@ -1281,9 +1283,24 @@ export function App() {
     });
   }
 
+  function markManualWorkspaceSelection() {
+    if (currentWorkspaceUserId) {
+      workspaceSelectionRestoredForUserRef.current = currentWorkspaceUserId;
+    }
+    workspaceBrowserRestoreKickKeyRef.current = null;
+  }
+
   function openPlatformWorkspace(platformId: string) {
+    markManualWorkspaceSelection();
+    const rememberedInstanceId = platformSelectionMemoryRef.current[platformId];
+    const visibleInstances = (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+    const nextInstanceId =
+      rememberedInstanceId && visibleInstances.some((instance) => instance.instanceId === rememberedInstanceId)
+        ? rememberedInstanceId
+        : null;
+
     setSelectedPlatform(platformId);
-    setSelectedInstanceId(null);
+    setSelectedInstanceId(nextInstanceId);
     setSelectedSection('platform');
   }
 
@@ -1297,23 +1314,6 @@ export function App() {
         return null;
       }
       return current;
-    });
-  }
-
-  function togglePinnedFloatingNav(section: SecondaryNavSection, options?: { platformId?: string }) {
-    const isSamePinned =
-      floatingNav?.pinned &&
-      floatingNav.section === section &&
-      (section !== 'platform' || floatingNav.platformId === options?.platformId);
-
-    if (isSamePinned) {
-      setFloatingNav(null);
-      return;
-    }
-
-    openFloatingNav(section, {
-      platformId: options?.platformId,
-      pinned: true
     });
   }
 
@@ -1469,6 +1469,14 @@ export function App() {
       setSelectedInstanceId(null);
     }
   }, [selectedInstanceId, selectedPlatformVisibleInstances]);
+
+  useEffect(() => {
+    if (selectedSection !== 'platform' || !selectedPlatform) {
+      return;
+    }
+
+    platformSelectionMemoryRef.current[selectedPlatform] = selectedInstanceId ?? null;
+  }, [selectedInstanceId, selectedPlatform, selectedSection]);
 
   const selectedInstance =
     selectedPlatformVisibleInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
@@ -2053,6 +2061,7 @@ export function App() {
             platformId,
             active: isPlatformHomeActive,
             onClick: () => {
+              markManualWorkspaceSelection();
               setSelectedSection('platform');
               setSelectedPlatform(platformId);
               setSelectedInstanceId(null);
@@ -2080,6 +2089,7 @@ export function App() {
                     className="workspace-port-nav-item"
                     data-active={isActive ? 'true' : 'false'}
                     onClick={() => {
+                      markManualWorkspaceSelection();
                       setSelectedSection('platform');
                       setSelectedPlatform(platformId);
                       setSelectedInstanceId(instance.instanceId);
@@ -2521,6 +2531,7 @@ export function App() {
                   variant="transparent"
                   style={navActionStyles(selectedSection === 'home')}
                   onClick={() => {
+                    markManualWorkspaceSelection();
                     setSelectedSection('home');
                     setFloatingNav(null);
                   }}
@@ -2563,10 +2574,10 @@ export function App() {
                         }}
                         onClick={() => {
                           if (secondaryNavMode === 'floating') {
-                            togglePinnedFloatingNav('platform', { platformId: platform.id });
+                            markManualWorkspaceSelection();
+                            openFloatingNav('platform', { platformId: platform.id, pinned: true });
                           } else {
-                            setSelectedPlatform(platform.id);
-                            setSelectedSection('platform');
+                            openPlatformWorkspace(platform.id);
                             setFloatingNav(null);
                           }
                         }}
@@ -2602,8 +2613,10 @@ export function App() {
                 }}
                 onClick={() => {
                   if (secondaryNavMode === 'floating') {
-                    togglePinnedFloatingNav('user');
+                    markManualWorkspaceSelection();
+                    openFloatingNav('user', { pinned: true });
                   } else {
+                    markManualWorkspaceSelection();
                     setSelectedSection('user');
                     setFloatingNav(null);
                   }
@@ -2626,8 +2639,10 @@ export function App() {
                 }}
                 onClick={() => {
                   if (secondaryNavMode === 'floating') {
-                    togglePinnedFloatingNav('settings');
+                    markManualWorkspaceSelection();
+                    openFloatingNav('settings', { pinned: true });
                   } else {
+                    markManualWorkspaceSelection();
                     setSelectedSection('settings');
                     setFloatingNav(null);
                   }
@@ -2650,8 +2665,10 @@ export function App() {
                 }}
                 onClick={() => {
                   if (secondaryNavMode === 'floating') {
-                    togglePinnedFloatingNav('teams');
+                    markManualWorkspaceSelection();
+                    openFloatingNav('teams', { pinned: true });
                   } else {
+                    markManualWorkspaceSelection();
                     setSelectedSection('teams');
                     setFloatingNav(null);
                   }
