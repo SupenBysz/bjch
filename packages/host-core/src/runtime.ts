@@ -147,6 +147,15 @@ export interface HostPluginResolutionSnapshot {
     expiresAt?: string;
     pluginCount: number;
     revokedPluginCount: number;
+    artifactStatus?: 'idle' | 'preparing' | 'ready' | 'partial' | 'failed';
+    preparedPluginCount?: number;
+    failedPluginCount?: number;
+    failedPlugins?: Array<{
+      pluginId: string;
+      version: string;
+      platform: string;
+      reason: string;
+    }>;
     lastError?: string;
   };
   debug: {
@@ -161,6 +170,10 @@ export interface HostPluginResolutionSnapshot {
     workspaceSessionId?: string;
     expiresAt?: string;
     priority?: number;
+    artifactStatus?: 'idle' | 'preparing' | 'ready' | 'failed';
+    artifactPreparedAt?: string;
+    runtimeBytes?: number;
+    stylesBytes?: number;
     lastError?: string;
   };
   effective: {
@@ -183,9 +196,50 @@ export interface HostPluginExecutionPlanSnapshot {
 export interface HostPluginExecutionIssueSnapshot {
   pluginId: string;
   targetPlatform: string;
-  reason: 'missing-local-implementation' | 'missing-dependency';
+  reason:
+    | 'missing-local-implementation'
+    | 'missing-dependency'
+    | 'unsupported-runtime-mode'
+    | 'artifact-prepare-failed'
+    | 'artifact-missing-runtime'
+    | 'artifact-invalid-entry'
+    | 'artifact-evaluation-failed'
+    | 'artifact-bootstrap-failed';
   dependencyId?: string;
   expectedSource?: 'registry' | 'debug-override' | 'local-fallback';
+  expectedPluginId?: string;
+}
+
+export interface HostPluginExecutionPlatformSnapshot {
+  targetPlatform: string;
+  status: 'resolved' | 'fallback' | 'degraded' | 'missing';
+  detail:
+    | 'resolved-registry'
+    | 'resolved-debug-override'
+    | 'fallback-local-root'
+    | 'degraded-artifact-prepare-failed'
+    | 'degraded-artifact-missing-runtime'
+    | 'degraded-artifact-invalid-entry'
+    | 'degraded-artifact-evaluation-failed'
+    | 'degraded-artifact-bootstrap-failed'
+    | 'degraded-missing-local-implementation'
+    | 'degraded-missing-dependency'
+    | 'degraded-unsupported-runtime-mode'
+    | 'degraded-mixed'
+    | 'missing-root';
+  pluginId?: string;
+  source?: 'registry' | 'debug-override' | 'local-fallback';
+  resolution?: 'resolved' | 'fallback-root' | 'fallback-dependency';
+  issueCount: number;
+  issueReasons: HostPluginExecutionIssueSnapshot['reason'][];
+  expectedSource?: 'registry' | 'debug-override' | 'local-fallback';
+  expectedPluginId?: string;
+  loadedStatus: 'not-loaded' | 'partial' | 'loaded';
+  loadedHandleCount: number;
+  loadedPluginIds: string[];
+  loadedExecutionPaths: PluginRuntimeHandle['executionPath'][];
+  loadedArtifactFailureReasons: Array<NonNullable<PluginRuntimeHandle['artifactExecutionFailureReason']>>;
+  loadedArtifactErrors: string[];
 }
 
 export interface HostPluginExecutionSnapshot {
@@ -194,6 +248,7 @@ export interface HostPluginExecutionSnapshot {
   planCount: number;
   fallbackCount: number;
   issueCount: number;
+  platforms: HostPluginExecutionPlatformSnapshot[];
   plans: HostPluginExecutionPlanSnapshot[];
   issues: HostPluginExecutionIssueSnapshot[];
 }

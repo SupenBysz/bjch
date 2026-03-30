@@ -1,4 +1,5 @@
 import type {
+  PluginExecutionContextV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1
@@ -79,7 +80,19 @@ export function createCommonRuntimePilotResolvedPlugin(): ResolvedPluginV1 {
 
 export function createCommonRuntimePilotAdapter() {
   return {
-    async bootstrap(args: { hostApi: PluginHostApiV1 }) {
+    async bootstrap(args: {
+      plugin: ResolvedPluginV1;
+      source: 'registry' | 'debug-override' | 'local-fallback';
+      preparedArtifacts?: {
+        preparedAt: string;
+        runtime: string;
+        runtimeBytes: number;
+        styles?: string;
+        stylesBytes?: number;
+      };
+      context: PluginExecutionContextV1;
+      hostApi: PluginHostApiV1;
+    }) {
       const activeSession = await args.hostApi.session.getActive();
       const storageKey = `pilot:common-runtime:${activeSession.platform}:${activeSession.viewId}`;
       const now = new Date().toISOString();
@@ -93,21 +106,31 @@ export function createCommonRuntimePilotAdapter() {
       });
 
       await args.hostApi.debug.log('info', 'common runtime pilot bootstrap attached', {
-        plugin: commonRuntimePilotManifest.pluginId,
+        plugin: args.plugin.pluginId,
+        version: args.plugin.version,
+        source: args.source,
+        artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+        artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+        artifactStylesBytes: args.preparedArtifacts?.stylesBytes,
         platform: activeSession.platform,
         viewId: activeSession.viewId
       });
 
       await args.hostApi.debug.state({
-        pluginId: commonRuntimePilotManifest.pluginId,
+        pluginId: args.plugin.pluginId,
         platform: activeSession.platform,
-        version: commonRuntimePilotManifest.version,
+        version: args.plugin.version,
         viewId: activeSession.viewId,
         sessionId: activeSession.sessionId,
         authState: activeSession.authState,
         currentUrl: activeSession.sourceUrl,
         extra: {
           pilot: true,
+          source: args.source,
+          runtimeMode: args.context.runtimeMode,
+          artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+          artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+          artifactStylesBytes: args.preparedArtifacts?.stylesBytes,
           storageKey,
           bootstrappedAt: now
         }

@@ -20,6 +20,7 @@ export interface RegistryClient extends ServiceClient {
   resolve(request: RegistryResolveRequestV1, correlationId: string): Promise<RegistryResolveResponseV1>;
   getPlugin(pluginId: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
   getVersion(pluginId: string, version: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
+  getArtifact(url: string, correlationId: string): Promise<string>;
 }
 
 interface LegacyRegistryResolveRequest {
@@ -301,6 +302,29 @@ function mapResolvedPlugin(plugin: LegacyResolvedPlugin | LegacyPluginVersionDet
 export function createRegistryClient(options: ServiceClientFactoryOptions): RegistryClient {
   const [info, gateway] = createConfiguredGateway('kt3-plugin-registry', options);
 
+  async function fetchArtifact(url: string, correlationId: string) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+
+    try {
+      const response = await fetch(new URL(url, info.baseUrl), {
+        method: 'GET',
+        headers: {
+          'X-Correlation-Id': correlationId
+        },
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        throw new Error(`registry_artifact_fetch_failed:${response.status}`);
+      }
+
+      return await response.text();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async function fetchResolvedVersion(pluginId: string, version: string, correlationId: string) {
     const response = await gateway.send<never, LegacyPluginVersionDetails>(
       createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}/versions/${version}`, correlationId)
@@ -365,6 +389,9 @@ export function createRegistryClient(options: ServiceClientFactoryOptions): Regi
     },
     async getVersion(pluginId, version, correlationId) {
       return fetchResolvedVersion(pluginId, version, correlationId);
+    },
+    async getArtifact(url, correlationId) {
+      return fetchArtifact(url, correlationId);
     }
   };
 }

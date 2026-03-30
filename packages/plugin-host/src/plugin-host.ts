@@ -1,3 +1,4 @@
+import { Script, createContext } from 'node:vm';
 import type {
   PluginActivationPolicyV1,
   PluginExecutionContextV1,
@@ -8,6 +9,20 @@ import type {
 } from '@kt3/contracts';
 
 export type PluginLoadSource = 'registry' | 'debug-override' | 'local-fallback';
+export type PluginExecutionPath = 'artifact-runtime' | 'local-adapter' | 'artifact-runtime-fallback';
+export type PluginArtifactExecutionFailureReason =
+  | 'artifact-missing-runtime'
+  | 'artifact-invalid-entry'
+  | 'artifact-evaluation-failed'
+  | 'artifact-bootstrap-failed';
+
+export interface PluginPreparedArtifacts {
+  preparedAt: string;
+  runtime: string;
+  runtimeBytes: number;
+  styles?: string;
+  stylesBytes?: number;
+}
 
 export interface PluginLoadPlan {
   plugin: ResolvedPluginV1;
@@ -16,6 +31,7 @@ export interface PluginLoadPlan {
   executionContext: PluginExecutionContextV1;
   hostApi: PluginHostApiV1;
   source: PluginLoadSource;
+  preparedArtifacts?: PluginPreparedArtifacts;
   adapter?: PluginRuntimeAdapter;
 }
 
@@ -27,14 +43,29 @@ export interface PluginRuntimeHandle {
   targetViewId: string;
   targetPlatform: string;
   source: PluginLoadSource;
+  executionPath: PluginExecutionPath;
+  artifactExecutionError?: string;
+  artifactExecutionFailureReason?: PluginArtifactExecutionFailureReason;
   activationPolicy: PluginActivationPolicyV1;
   runtimeMode: PluginExecutionContextV1['runtimeMode'];
   lifecycleStages: PluginLifecycleStageV1[];
 }
 
 export interface PluginRuntimeAdapter {
-  bootstrap(args: { context: PluginExecutionContextV1; hostApi: PluginHostApiV1 }): Promise<void>;
-  dispose?(args: { context: PluginExecutionContextV1; hostApi: PluginHostApiV1 }): Promise<void>;
+  bootstrap(args: {
+    plugin: ResolvedPluginV1;
+    source: PluginLoadSource;
+    preparedArtifacts?: PluginPreparedArtifacts;
+    context: PluginExecutionContextV1;
+    hostApi: PluginHostApiV1;
+  }): Promise<void>;
+  dispose?(args: {
+    plugin: ResolvedPluginV1;
+    source: PluginLoadSource;
+    preparedArtifacts?: PluginPreparedArtifacts;
+    context: PluginExecutionContextV1;
+    hostApi: PluginHostApiV1;
+  }): Promise<void>;
 }
 
 export interface PluginHost {
@@ -42,8 +73,129 @@ export interface PluginHost {
   unload(handle: PluginRuntimeHandle): Promise<void>;
 }
 
+interface ArtifactRuntimeModule {
+  bootstrap?: (args: {
+    plugin: ResolvedPluginV1;
+    source: PluginLoadSource;
+    preparedArtifacts?: PluginPreparedArtifacts;
+    context: PluginExecutionContextV1;
+    hostApi: PluginHostApiV1;
+  }) => Promise<void> | void;
+  dispose?: (args: {
+    plugin: ResolvedPluginV1;
+    source: PluginLoadSource;
+    preparedArtifacts?: PluginPreparedArtifacts;
+    context: PluginExecutionContextV1;
+    hostApi: PluginHostApiV1;
+  }) => Promise<void> | void;
+}
+
+class PluginArtifactExecutionError extends Error {
+  readonly reason: PluginArtifactExecutionFailureReason;
+
+  constructor(reason: PluginArtifactExecutionFailureReason, message: string) {
+    super(message);
+    this.name = 'PluginArtifactExecutionError';
+    this.reason = reason;
+  }
+}
+
+function resolveArtifactRuntimeModule(candidate: unknown): ArtifactRuntimeModule | undefined {
+  if (!candidate || typeof candidate !== 'object') {
+    return undefined;
+  }
+
+  const runtime = candidate as Record<string, unknown>;
+  const bootstrap = runtime.bootstrap;
+  const dispose = runtime.dispose;
+
+  if (typeof bootstrap !== 'function') {
+    return undefined;
+  }
+
+  return {
+    bootstrap: bootstrap as ArtifactRuntimeModule['bootstrap'],
+    dispose: typeof dispose === 'function' ? (dispose as ArtifactRuntimeModule['dispose']) : undefined
+  };
+}
+
+function evaluateArtifactRuntimeModule(plan: PluginLoadPlan): ArtifactRuntimeModule {
+  if (!plan.preparedArtifacts?.runtime) {
+    throw new PluginArtifactExecutionError(
+      'artifact-missing-runtime',
+      'plugin_runtime_artifact_missing'
+    );
+  }
+
+  const moduleRecord: { exports: Record<string, unknown> } = { exports: {} };
+  let definedRuntime: unknown;
+
+  const sandbox = {
+    module: moduleRecord,
+    exports: moduleRecord.exports,
+    console,
+    KT3Runtime: {
+      define(runtime: unknown) {
+        definedRuntime = runtime;
+      }
+    }
+  } as Record<string, unknown>;
+  sandbox.globalThis = sandbox;
+
+  const context = createContext(sandbox, {
+    name: `kt3-plugin:${plan.plugin.pluginId}`,
+    codeGeneration: {
+      strings: false,
+      wasm: false
+    },
+    microtaskMode: 'afterEvaluate'
+  });
+
+  const script = new Script(plan.preparedArtifacts.runtime, {
+    filename: `${plan.plugin.pluginId}:${plan.source}:runtime.js`
+  });
+
+  try {
+    script.runInContext(context, {
+      timeout: 250,
+      displayErrors: true,
+      breakOnSigint: false
+    });
+  } catch (error) {
+    throw new PluginArtifactExecutionError(
+      'artifact-evaluation-failed',
+      error instanceof Error ? error.message : 'plugin_runtime_artifact_evaluation_failed'
+    );
+  }
+
+  const moduleExport =
+    resolveArtifactRuntimeModule(moduleRecord.exports) ??
+    resolveArtifactRuntimeModule((moduleRecord.exports as Record<string, unknown>).default) ??
+    resolveArtifactRuntimeModule(definedRuntime);
+
+  if (!moduleExport) {
+    throw new PluginArtifactExecutionError(
+      'artifact-invalid-entry',
+      'plugin_runtime_artifact_invalid_entry'
+    );
+  }
+
+  return moduleExport;
+}
+
 export function createPluginHostSkeleton(): PluginHost {
-  const handles = new Map<string, { handle: PluginRuntimeHandle; hostApi: PluginHostApiV1; adapter?: PluginRuntimeAdapter; context: PluginExecutionContextV1 }>();
+  const handles = new Map<
+    string,
+    {
+      handle: PluginRuntimeHandle;
+      plugin: ResolvedPluginV1;
+      preparedArtifacts?: PluginPreparedArtifacts;
+      hostApi: PluginHostApiV1;
+      adapter?: PluginRuntimeAdapter;
+      artifactRuntime?: ArtifactRuntimeModule;
+      context: PluginExecutionContextV1;
+    }
+  >();
   let handleSequence = 0;
 
   async function emitLifecycle(
@@ -72,23 +224,95 @@ export function createPluginHostSkeleton(): PluginHost {
         targetViewId: plan.targetViewId,
         targetPlatform: plan.targetPlatform,
         source: plan.source,
+        executionPath: 'local-adapter',
         activationPolicy: plan.plugin.activationPolicy,
         runtimeMode: plan.executionContext.runtimeMode,
         lifecycleStages: []
       };
 
       await emitLifecycle(plan, handle, 'bootstrap');
-      await plan.adapter?.bootstrap({
-        context: plan.executionContext,
-        hostApi: plan.hostApi
-      });
+
+      let executionPath: PluginExecutionPath = 'local-adapter';
+      let artifactExecutionError: string | undefined;
+      let artifactExecutionFailureReason: PluginArtifactExecutionFailureReason | undefined;
+      let artifactRuntime: ArtifactRuntimeModule | undefined;
+
+      if (plan.preparedArtifacts?.runtime && plan.source !== 'local-fallback') {
+        try {
+          artifactRuntime = evaluateArtifactRuntimeModule(plan);
+        } catch (error) {
+          artifactExecutionFailureReason =
+            error instanceof PluginArtifactExecutionError
+              ? error.reason
+              : 'artifact-evaluation-failed';
+          artifactExecutionError =
+            error instanceof Error ? error.message : 'plugin_runtime_artifact_execution_failed';
+        }
+
+        if (artifactRuntime) {
+          try {
+            await artifactRuntime.bootstrap?.({
+              plugin: plan.plugin,
+              source: plan.source,
+              preparedArtifacts: plan.preparedArtifacts,
+              context: plan.executionContext,
+              hostApi: plan.hostApi
+            });
+            executionPath = 'artifact-runtime';
+          } catch (error) {
+            artifactExecutionFailureReason = 'artifact-bootstrap-failed';
+            artifactExecutionError =
+              error instanceof Error ? error.message : 'plugin_runtime_artifact_bootstrap_failed';
+          }
+        }
+
+        if (artifactExecutionError) {
+          await plan.hostApi.log('warn', 'plugin runtime artifact execution failed', {
+            pluginId: plan.plugin.pluginId,
+            source: plan.source,
+            reason: artifactExecutionFailureReason,
+            error: artifactExecutionError
+          });
+
+          if (plan.adapter) {
+            await plan.adapter.bootstrap({
+              plugin: plan.plugin,
+              source: plan.source,
+              preparedArtifacts: plan.preparedArtifacts,
+              context: plan.executionContext,
+              hostApi: plan.hostApi
+            });
+            executionPath = 'artifact-runtime-fallback';
+          } else {
+            throw new PluginArtifactExecutionError(
+              artifactExecutionFailureReason ?? 'artifact-evaluation-failed',
+              artifactExecutionError
+            );
+          }
+        }
+      } else {
+        await plan.adapter?.bootstrap({
+          plugin: plan.plugin,
+          source: plan.source,
+          preparedArtifacts: plan.preparedArtifacts,
+          context: plan.executionContext,
+          hostApi: plan.hostApi
+        });
+      }
+
+      handle.executionPath = executionPath;
+      handle.artifactExecutionError = artifactExecutionError;
+      handle.artifactExecutionFailureReason = artifactExecutionFailureReason;
       await emitLifecycle(plan, handle, 'attach');
       await emitLifecycle(plan, handle, 'ready');
 
       handles.set(handle.handleId, {
         handle,
+        plugin: plan.plugin,
+        preparedArtifacts: plan.preparedArtifacts,
         hostApi: plan.hostApi,
         adapter: plan.adapter,
+        artifactRuntime,
         context: plan.executionContext
       });
 
@@ -107,10 +331,23 @@ export function createPluginHostSkeleton(): PluginHost {
       });
       loaded.handle.lifecycleStages.push('suspend');
 
-      await loaded.adapter?.dispose?.({
-        context: loaded.context,
-        hostApi: loaded.hostApi
-      });
+      if (loaded.handle.executionPath === 'artifact-runtime') {
+        await loaded.artifactRuntime?.dispose?.({
+          plugin: loaded.plugin,
+          source: loaded.handle.source,
+          preparedArtifacts: loaded.preparedArtifacts,
+          context: loaded.context,
+          hostApi: loaded.hostApi
+        });
+      } else {
+        await loaded.adapter?.dispose?.({
+          plugin: loaded.plugin,
+          source: loaded.handle.source,
+          preparedArtifacts: loaded.preparedArtifacts,
+          context: loaded.context,
+          hostApi: loaded.hostApi
+        });
+      }
 
       await loaded.hostApi.emitLifecycle({
         stage: 'dispose',

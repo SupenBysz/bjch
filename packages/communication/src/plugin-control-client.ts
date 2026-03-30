@@ -1,4 +1,10 @@
-import type { DebugCommandResultV1, DebugCommandV1, DebugSessionCreateRequestV1, DebugSessionV1 } from '@kt3/contracts';
+import type {
+  DebugCommandResultV1,
+  DebugCommandV1,
+  DebugPluginOverrideV1,
+  DebugSessionCreateRequestV1,
+  DebugSessionV1
+} from '@kt3/contracts';
 import {
   createConfiguredGateway,
   createGetRequest,
@@ -11,6 +17,8 @@ export interface PluginControlClient extends ServiceClient {
   createDebugSession(request: DebugSessionCreateRequestV1, correlationId: string): Promise<DebugSessionV1>;
   getDebugSession(sessionId: string, correlationId: string): Promise<DebugSessionV1 | undefined>;
   sendDebugCommand(command: DebugCommandV1, correlationId: string): Promise<DebugCommandResultV1>;
+  getDebugOverrideRuntime(sessionId: string, correlationId: string): Promise<string>;
+  getDebugOverrideStyles(sessionId: string, correlationId: string): Promise<string | undefined>;
 }
 
 interface LegacyCreateDebugSessionRequest {
@@ -31,6 +39,7 @@ interface LegacyDebugSession {
   endedAt?: string;
   expiresAt?: string;
   lastMessage?: string;
+  override?: DebugPluginOverrideV1;
 }
 
 function inferPlatformFromPluginId(pluginId: string) {
@@ -70,7 +79,10 @@ function mapLegacySessionToDebugSession(
     target: {
       deviceId: session.deviceId,
       pluginId: session.pluginId,
-      platform: targetOverrides?.platform ?? inferPlatformFromPluginId(session.pluginId),
+      platform:
+        targetOverrides?.platform ??
+        session.override?.manifest.platform ??
+        inferPlatformFromPluginId(session.override?.manifest.pluginId ?? session.pluginId),
       sessionId: targetOverrides?.sessionId,
       workspaceSessionId: targetOverrides?.workspaceSessionId
     },
@@ -78,12 +90,42 @@ function mapLegacySessionToDebugSession(
     operator: targetOverrides?.workspaceSessionId ?? 'plugin-control-service',
     startedAt: session.startedAt,
     endedAt: session.endedAt,
-    override: undefined
+    override: session.override
   };
 }
 
 export function createPluginControlClient(options: ServiceClientFactoryOptions): PluginControlClient {
   const [info, gateway] = createConfiguredGateway('kt3-plugin-control-service', options);
+
+  async function fetchDebugOverrideAsset(sessionId: string, assetPath: 'runtime.js' | 'styles.css', correlationId: string) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+
+    try {
+      const response = await fetch(
+        new URL(`/api/plugin-control/v1/debug-sessions/${sessionId}/override/${assetPath}`, info.baseUrl),
+        {
+          method: 'GET',
+          headers: {
+            'X-Correlation-Id': correlationId
+          },
+          signal: controller.signal
+        }
+      );
+
+      if (response.status === 404 && assetPath === 'styles.css') {
+        return undefined;
+      }
+
+      if (!response.ok) {
+        throw new Error(`${assetPath}_fetch_failed:${response.status}`);
+      }
+
+      return await response.text();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
   return {
     info() {
@@ -147,6 +189,16 @@ export function createPluginControlClient(options: ServiceClientFactoryOptions):
         sessionId: command.target.sessionId,
         message: 'unknown_debug_command'
       };
+    },
+    async getDebugOverrideRuntime(sessionId, correlationId) {
+      const runtime = await fetchDebugOverrideAsset(sessionId, 'runtime.js', correlationId);
+      if (!runtime) {
+        throw new Error('debug_override_runtime_missing');
+      }
+      return runtime;
+    },
+    async getDebugOverrideStyles(sessionId, correlationId) {
+      return fetchDebugOverrideAsset(sessionId, 'styles.css', correlationId);
     }
   };
 }

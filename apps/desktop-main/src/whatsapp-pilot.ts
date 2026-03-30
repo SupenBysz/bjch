@@ -1,4 +1,5 @@
 import type {
+  PluginExecutionContextV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
@@ -104,10 +105,48 @@ export function createWhatsAppPilotResolvedPlugin(): ResolvedPluginV1 {
 
 export function createWhatsAppPilotAdapter() {
   return {
-    async bootstrap(args: { hostApi: PluginHostApiV1 }) {
+    async bootstrap(args: {
+      plugin: ResolvedPluginV1;
+      source: 'registry' | 'debug-override' | 'local-fallback';
+      preparedArtifacts?: {
+        preparedAt: string;
+        runtime: string;
+        runtimeBytes: number;
+        styles?: string;
+        stylesBytes?: number;
+      };
+      context: PluginExecutionContextV1;
+      hostApi: PluginHostApiV1;
+    }) {
       await args.hostApi.log('info', 'whatsapp pilot bootstrap attached', {
-        plugin: whatsappPilotManifest.pluginId,
+        plugin: args.plugin.pluginId,
+        version: args.plugin.version,
+        source: args.source,
+        runtimeMode: args.context.runtimeMode,
+        artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+        artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+        artifactStylesBytes: args.preparedArtifacts?.stylesBytes,
         contract: whatsappPilotContract
+      });
+
+      const activeSession = await args.hostApi.session.getActive();
+      await args.hostApi.debug.state({
+        pluginId: args.plugin.pluginId,
+        platform: 'whatsapp',
+        version: args.plugin.version,
+        viewId: activeSession.viewId,
+        sessionId: activeSession.sessionId,
+        authState: activeSession.authState,
+        currentUrl: activeSession.sourceUrl,
+        extra: {
+          pilot: true,
+          source: args.source,
+          runtimeMode: args.context.runtimeMode,
+          workspaceSessionId: activeSession.workspaceSessionId,
+          artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+          artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+          artifactStylesBytes: args.preparedArtifacts?.stylesBytes
+        }
       });
     }
   };

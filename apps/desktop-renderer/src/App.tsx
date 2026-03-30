@@ -27,7 +27,7 @@ import {
   Title,
   Tooltip
 } from '@mantine/core';
-import type { HostPluginResolutionSnapshot } from '@kt3/host-core';
+import type { HostPluginExecutionSnapshot, HostPluginResolutionSnapshot } from '@kt3/host-core';
 import {
   IconBell,
   IconBrandChrome,
@@ -228,28 +228,7 @@ type DesktopBridgeApi = {
       lastBlockedReason?: string;
     };
     pluginResolution?: HostPluginResolutionSnapshot;
-    pluginExecution?: {
-      status: 'idle' | 'ready' | 'degraded';
-      builtAt?: string;
-      planCount: number;
-      fallbackCount: number;
-      issueCount: number;
-      plans: Array<{
-        pluginId: string;
-        platform: string;
-        targetPlatform: string;
-        source: 'registry' | 'debug-override' | 'local-fallback';
-        activationPolicy: 'nextSession' | 'reloadRequired' | 'lazy';
-        resolution: 'resolved' | 'fallback-root' | 'fallback-dependency';
-      }>;
-      issues: Array<{
-        pluginId: string;
-        targetPlatform: string;
-        reason: 'missing-local-implementation' | 'missing-dependency';
-        dependencyId?: string;
-        expectedSource?: 'registry' | 'debug-override' | 'local-fallback';
-      }>;
-    };
+    pluginExecution?: HostPluginExecutionSnapshot;
     conversationPipeline: {
       eventCount: number;
       checkpointCount: number;
@@ -2230,6 +2209,86 @@ export function App() {
     );
   };
 
+  const resolveArtifactFailureReasonLabel = (
+    reason: NonNullable<HostPluginExecutionSnapshot['platforms'][number]['loadedArtifactFailureReasons'][number]>
+  ) => {
+    if (locale === 'zh-CN') {
+      switch (reason) {
+        case 'artifact-missing-runtime':
+          return '缺少运行时资源';
+        case 'artifact-invalid-entry':
+          return '入口无效';
+        case 'artifact-evaluation-failed':
+          return '运行时代码评估失败';
+        case 'artifact-bootstrap-failed':
+          return '运行时启动失败';
+        default:
+          return reason;
+      }
+    }
+
+    switch (reason) {
+      case 'artifact-missing-runtime':
+        return 'Missing runtime artifact';
+      case 'artifact-invalid-entry':
+        return 'Invalid runtime entry';
+      case 'artifact-evaluation-failed':
+        return 'Runtime evaluation failed';
+      case 'artifact-bootstrap-failed':
+        return 'Runtime bootstrap failed';
+      default:
+        return reason;
+    }
+  };
+
+  const resolveExecutionIssueReasonLabel = (
+    reason: HostPluginExecutionSnapshot['issues'][number]['reason']
+  ) => {
+    if (locale === 'zh-CN') {
+      switch (reason) {
+        case 'missing-local-implementation':
+          return '缺少本地实现';
+        case 'missing-dependency':
+          return '缺少依赖';
+        case 'unsupported-runtime-mode':
+          return '运行模式不兼容';
+        case 'artifact-prepare-failed':
+          return '资源准备失败';
+        case 'artifact-missing-runtime':
+          return '缺少运行时资源';
+        case 'artifact-invalid-entry':
+          return '运行时入口无效';
+        case 'artifact-evaluation-failed':
+          return '运行时代码评估失败';
+        case 'artifact-bootstrap-failed':
+          return '运行时启动失败';
+        default:
+          return reason;
+      }
+    }
+
+    switch (reason) {
+      case 'missing-local-implementation':
+        return 'Missing local implementation';
+      case 'missing-dependency':
+        return 'Missing dependency';
+      case 'unsupported-runtime-mode':
+        return 'Unsupported runtime mode';
+      case 'artifact-prepare-failed':
+        return 'Artifact prepare failed';
+      case 'artifact-missing-runtime':
+        return 'Missing runtime artifact';
+      case 'artifact-invalid-entry':
+        return 'Invalid runtime entry';
+      case 'artifact-evaluation-failed':
+        return 'Runtime evaluation failed';
+      case 'artifact-bootstrap-failed':
+        return 'Runtime bootstrap failed';
+      default:
+        return reason;
+    }
+  };
+
   function renderSecondaryNavContent(
     section: SecondaryNavSection,
     options?: { platformId?: string; closeOnSelect?: boolean; showModeToggle?: boolean }
@@ -3546,6 +3605,18 @@ export function App() {
                                         <Text span fw={700}>{pluginResolution?.official.pluginCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
+                                        {locale === 'zh-CN' ? '资源状态：' : 'Artifacts: '}
+                                        <Text span fw={700}>{pluginResolution?.official.artifactStatus ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '资源准备：' : 'Prepared: '}
+                                        <Text span fw={700}>
+                                          {pluginResolution?.official.preparedPluginCount ?? 0}
+                                          {' / '}
+                                          {pluginResolution?.official.failedPluginCount ?? 0}
+                                        </Text>
+                                      </Text>
+                                      <Text size="sm">
                                         {locale === 'zh-CN' ? '撤销插件数：' : 'Revoked count: '}
                                         <Text span fw={700}>{pluginResolution?.official.revokedPluginCount ?? 0}</Text>
                                       </Text>
@@ -3562,6 +3633,22 @@ export function App() {
                                         <Text span fw={700}>{pluginResolution?.official.lastError ?? '-'}</Text>
                                       </Text>
                                     </Stack>
+                                    {pluginResolution?.official.failedPlugins?.length ? (
+                                      <Stack gap={6} mt="sm">
+                                        <Text size="xs" fw={700} c="dimmed">
+                                          {locale === 'zh-CN' ? '失败插件' : 'Failed plugins'}
+                                        </Text>
+                                        {pluginResolution.official.failedPlugins.map((plugin) => (
+                                          <Text
+                                            key={`official-failed:${plugin.pluginId}:${plugin.version}:${plugin.platform}`}
+                                            size="xs"
+                                            c="dimmed"
+                                          >
+                                            {plugin.pluginId} · {plugin.platform} · {plugin.reason}
+                                          </Text>
+                                        ))}
+                                      </Stack>
+                                    ) : null}
                                   </Box>
                                   <Box>
                                     <Text className="plugin-debug-card__label">
@@ -3587,6 +3674,17 @@ export function App() {
                                       <Text size="sm">
                                         {locale === 'zh-CN' ? '工作区会话：' : 'Workspace session: '}
                                         <Text span fw={700}>{pluginResolution?.debug.workspaceSessionId ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '资源状态：' : 'Artifacts: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.artifactStatus ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '资源大小：' : 'Artifact bytes: '}
+                                        <Text span fw={700}>
+                                          {pluginResolution?.debug.runtimeBytes ?? 0}
+                                          {pluginResolution?.debug.stylesBytes ? ` / ${pluginResolution.debug.stylesBytes}` : ''}
+                                        </Text>
                                       </Text>
                                       <Text size="sm">
                                         {locale === 'zh-CN' ? '错误：' : 'Error: '}
@@ -3617,6 +3715,183 @@ export function App() {
                                     ) : (
                                       <Text size="sm" c="dimmed">
                                         {locale === 'zh-CN' ? '当前没有生效插件。' : 'No effective plugins currently.'}
+                                      </Text>
+                                    )}
+                                  </Stack>
+                                </Box>
+                                <Box>
+                                  <Text className="plugin-debug-card__label">
+                                    {locale === 'zh-CN' ? '平台执行状态' : 'Platform Runtime Status'}
+                                  </Text>
+                                  <Stack gap={8} mt="sm">
+                                    {pluginExecution?.platforms.length ? (
+                                      pluginExecution.platforms.map((platformState) => {
+                                        const detailLabel =
+                                          platformState.detail === 'resolved-registry'
+                                            ? locale === 'zh-CN'
+                                              ? '正式解析'
+                                              : 'Registry resolved'
+                                            : platformState.detail === 'resolved-debug-override'
+                                              ? locale === 'zh-CN'
+                                                ? '调试覆盖'
+                                                : 'Debug override'
+                                            : platformState.detail === 'fallback-local-root'
+                                              ? locale === 'zh-CN'
+                                                ? '本地根回退'
+                                                : 'Local root fallback'
+                                                : platformState.detail === 'degraded-artifact-prepare-failed'
+                                                  ? locale === 'zh-CN'
+                                                    ? '资源准备失败'
+                                                    : 'Artifact prepare failed'
+                                                : platformState.detail === 'degraded-artifact-missing-runtime'
+                                                  ? locale === 'zh-CN'
+                                                    ? '缺少运行时资源'
+                                                    : 'Missing runtime artifact'
+                                                : platformState.detail === 'degraded-artifact-invalid-entry'
+                                                  ? locale === 'zh-CN'
+                                                    ? '运行时入口无效'
+                                                    : 'Invalid runtime entry'
+                                                : platformState.detail === 'degraded-artifact-evaluation-failed'
+                                                  ? locale === 'zh-CN'
+                                                    ? '运行时代码评估失败'
+                                                    : 'Runtime evaluation failed'
+                                                : platformState.detail === 'degraded-artifact-bootstrap-failed'
+                                                  ? locale === 'zh-CN'
+                                                    ? '运行时启动失败'
+                                                    : 'Runtime bootstrap failed'
+                                                : platformState.detail === 'degraded-missing-local-implementation'
+                                                  ? locale === 'zh-CN'
+                                                    ? '缺少本地实现'
+                                                    : 'Missing local implementation'
+                                                : platformState.detail === 'degraded-missing-dependency'
+                                                    ? locale === 'zh-CN'
+                                                      ? '缺少依赖'
+                                                      : 'Missing dependency'
+                                                    : platformState.detail === 'degraded-unsupported-runtime-mode'
+                                                      ? locale === 'zh-CN'
+                                                        ? '运行模式不兼容'
+                                                        : 'Unsupported runtime mode'
+                                                    : platformState.detail === 'degraded-mixed'
+                                                      ? locale === 'zh-CN'
+                                                        ? '多重降级'
+                                                        : 'Multiple degradation'
+                                                      : locale === 'zh-CN'
+                                                        ? '缺少根插件'
+                                                        : 'Missing root';
+                                        const badgeLabel =
+                                          platformState.status === 'resolved'
+                                            ? locale === 'zh-CN'
+                                              ? '已解析'
+                                              : 'Resolved'
+                                            : platformState.status === 'fallback'
+                                              ? locale === 'zh-CN'
+                                                ? '本地回退'
+                                                : 'Fallback'
+                                              : platformState.status === 'degraded'
+                                                ? locale === 'zh-CN'
+                                                  ? '降级'
+                                                  : 'Degraded'
+                                                : locale === 'zh-CN'
+                                                  ? '缺失'
+                                                  : 'Missing';
+                                        const badgeColor =
+                                          platformState.status === 'resolved'
+                                            ? 'green'
+                                            : platformState.status === 'fallback'
+                                              ? 'yellow'
+                                              : platformState.status === 'degraded'
+                                                ? 'orange'
+                                                : 'red';
+                                        const loadedLabel =
+                                          platformState.loadedStatus === 'loaded'
+                                            ? locale === 'zh-CN'
+                                              ? '已加载'
+                                              : 'Loaded'
+                                            : platformState.loadedStatus === 'partial'
+                                              ? locale === 'zh-CN'
+                                                ? '部分加载'
+                                                : 'Partially loaded'
+                                              : locale === 'zh-CN'
+                                                ? '未加载'
+                                                : 'Not loaded';
+
+                                        return (
+                                          <Group
+                                            key={`platform-execution:${platformState.targetPlatform}`}
+                                            justify="space-between"
+                                            className="plugin-debug-card__plugin-row"
+                                          >
+                                            <Box>
+                                              <Text size="sm" fw={700}>
+                                                {platformState.targetPlatform}
+                                              </Text>
+                                              <Text size="xs" c="dimmed">
+                                                {platformState.pluginId ?? '-'}
+                                                {platformState.source ? ` · ${platformState.source}` : ''}
+                                                {platformState.resolution ? ` · ${platformState.resolution}` : ''}
+                                              </Text>
+                                              <Text size="xs" c="dimmed">
+                                                {detailLabel}
+                                              </Text>
+                                              {platformState.expectedSource &&
+                                              (platformState.expectedSource !== platformState.source ||
+                                                platformState.expectedPluginId !== platformState.pluginId) ? (
+                                                <Text size="xs" c="dimmed">
+                                                  {locale === 'zh-CN' ? '期望：' : 'Expected: '}
+                                                  {platformState.expectedPluginId ?? '-'}
+                                                  {platformState.expectedSource ? ` · ${platformState.expectedSource}` : ''}
+                                                </Text>
+                                              ) : null}
+                                              {platformState.issueCount > 0 ? (
+                                                <Text size="xs" c="dimmed">
+                                                  {locale === 'zh-CN' ? '问题：' : 'Issues: '}
+                                                  {platformState.issueReasons
+                                                    .map((reason) => resolveExecutionIssueReasonLabel(reason))
+                                                    .join(', ') || '-'}
+                                                </Text>
+                                              ) : null}
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '加载：' : 'Loaded: '}
+                                                {loadedLabel}
+                                                {platformState.loadedHandleCount > 0
+                                                  ? ` · ${platformState.loadedHandleCount}`
+                                                  : ''}
+                                                {platformState.loadedPluginIds.length > 0
+                                                  ? ` · ${platformState.loadedPluginIds.join(', ')}`
+                                                  : ''}
+                                              </Text>
+                                              {platformState.loadedExecutionPaths.length > 0 ? (
+                                                <Text size="xs" c="dimmed">
+                                                  {locale === 'zh-CN' ? '执行路径：' : 'Execution path: '}
+                                                  {platformState.loadedExecutionPaths.join(', ')}
+                                                </Text>
+                                              ) : null}
+                                              {platformState.loadedArtifactFailureReasons.length > 0 ? (
+                                                <Text size="xs" c="dimmed">
+                                                  {locale === 'zh-CN' ? '失败分类：' : 'Failure reason: '}
+                                                  {platformState.loadedArtifactFailureReasons
+                                                    .map((reason) => resolveArtifactFailureReasonLabel(reason))
+                                                    .join(', ')}
+                                                </Text>
+                                              ) : null}
+                                              {platformState.loadedArtifactErrors.length > 0 ? (
+                                                <Text size="xs" c="dimmed">
+                                                  {locale === 'zh-CN' ? '执行错误：' : 'Execution error: '}
+                                                  {platformState.loadedArtifactErrors.join(' | ')}
+                                                </Text>
+                                              ) : null}
+                                            </Box>
+                                            <Badge color={badgeColor} variant="light">
+                                              {badgeLabel}
+                                            </Badge>
+                                          </Group>
+                                        );
+                                      })
+                                    ) : (
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? '当前没有平台执行状态。'
+                                          : 'No platform execution status currently.'}
                                       </Text>
                                     )}
                                   </Stack>
@@ -3688,7 +3963,7 @@ export function App() {
                                                   {issue.pluginId} · {issue.targetPlatform}
                                                 </Text>
                                                 <Text size="xs" c="dimmed">
-                                                  {issue.reason}
+                                                  {resolveExecutionIssueReasonLabel(issue.reason)}
                                                   {issue.dependencyId ? ` · ${issue.dependencyId}` : ''}
                                                   {issue.expectedSource ? ` · ${issue.expectedSource}` : ''}
                                                 </Text>

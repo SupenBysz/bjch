@@ -1,5 +1,6 @@
 import type {
   ConversationEventV1,
+  PluginExecutionContextV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
@@ -106,11 +107,29 @@ export function createTelegramPilotResolvedPlugin(): ResolvedPluginV1 {
 
 export function createTelegramPilotAdapter() {
   return {
-    async bootstrap(args: { hostApi: PluginHostApiV1 }) {
+    async bootstrap(args: {
+      plugin: ResolvedPluginV1;
+      source: 'registry' | 'debug-override' | 'local-fallback';
+      preparedArtifacts?: {
+        preparedAt: string;
+        runtime: string;
+        runtimeBytes: number;
+        styles?: string;
+        stylesBytes?: number;
+      };
+      context: PluginExecutionContextV1;
+      hostApi: PluginHostApiV1;
+    }) {
       const activeSession = await args.hostApi.session.getActive();
 
       await args.hostApi.log('info', 'telegram pilot bootstrap attached', {
-        plugin: telegramPilotManifest.pluginId,
+        plugin: args.plugin.pluginId,
+        version: args.plugin.version,
+        source: args.source,
+        runtimeMode: args.context.runtimeMode,
+        artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+        artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+        artifactStylesBytes: args.preparedArtifacts?.stylesBytes,
         contract: telegramPilotContract
       });
 
@@ -137,16 +156,21 @@ export function createTelegramPilotAdapter() {
       });
 
       await args.hostApi.debug.state({
-        pluginId: telegramPilotManifest.pluginId,
+        pluginId: args.plugin.pluginId,
         platform: 'telegram',
-        version: telegramPilotManifest.version,
+        version: args.plugin.version,
         viewId: activeSession.viewId,
         sessionId: activeSession.sessionId,
         authState: 'logged_in',
         currentUrl: activeSession.sourceUrl,
         extra: {
           pilot: true,
-          workspaceSessionId: activeSession.workspaceSessionId
+          source: args.source,
+          runtimeMode: args.context.runtimeMode,
+          workspaceSessionId: activeSession.workspaceSessionId,
+          artifactPreparedAt: args.preparedArtifacts?.preparedAt,
+          artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
+          artifactStylesBytes: args.preparedArtifacts?.stylesBytes
         }
       });
 
@@ -155,7 +179,9 @@ export function createTelegramPilotAdapter() {
       const draftEvent = createPilotDraftEvent();
       const sendGate = await args.hostApi.requestSendGate(draftEvent);
       await args.hostApi.log('info', 'telegram pilot send gate evaluated', {
-        plugin: telegramPilotManifest.pluginId,
+        plugin: args.plugin.pluginId,
+        source: args.source,
+        artifactRuntimeBytes: args.preparedArtifacts?.runtimeBytes,
         mode: sendGate.mode,
         allowed: sendGate.allowed,
         reasonCode: sendGate.reasonCode,

@@ -1,7 +1,12 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, session, type BrowserWindowConstructorOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
-import type { HostPluginExecutionSnapshot, HostRuntimeSnapshot } from '@kt3/host-core';
+import type {
+  HostPluginExecutionIssueSnapshot,
+  HostPluginExecutionPlatformSnapshot,
+  HostPluginExecutionSnapshot,
+  HostRuntimeSnapshot
+} from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
 import { createAuthClient, createEntitlementClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
@@ -26,7 +31,7 @@ import type {
   TranslationRequestV1,
   PluginExecutionContextV1
 } from '@kt3/contracts';
-import type { PluginLoadPlan } from '@kt3/plugin-host';
+import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
@@ -819,11 +824,56 @@ interface PilotPlanEntry {
   resolution: PilotPlanResolution;
 }
 
+function isResolvedPluginRuntimeModeSupported(plugin: ResolvedPluginV1) {
+  return plugin.manifest.runtimeModes.includes(runtimeContext.options.runtimeMode);
+}
+
+function mapResolvedArtifactFailureToIssueReason(
+  reason?: string
+): HostPluginExecutionIssueSnapshot['reason'] {
+  if (!reason) {
+    return 'artifact-prepare-failed';
+  }
+
+  switch (reason) {
+    case 'artifact-missing-runtime':
+      return 'artifact-missing-runtime';
+    case 'artifact-invalid-entry':
+      return 'artifact-invalid-entry';
+    case 'artifact-evaluation-failed':
+      return 'artifact-evaluation-failed';
+    case 'artifact-bootstrap-failed':
+      return 'artifact-bootstrap-failed';
+    default:
+      return 'artifact-prepare-failed';
+  }
+}
+
+function mapArtifactFailureReasonToPlatformDetail(
+  reason: HostPluginExecutionIssueSnapshot['reason']
+): HostPluginExecutionPlatformSnapshot['detail'] | null {
+  switch (reason) {
+    case 'artifact-missing-runtime':
+      return 'degraded-artifact-missing-runtime';
+    case 'artifact-invalid-entry':
+      return 'degraded-artifact-invalid-entry';
+    case 'artifact-evaluation-failed':
+      return 'degraded-artifact-evaluation-failed';
+    case 'artifact-bootstrap-failed':
+      return 'degraded-artifact-bootstrap-failed';
+    case 'artifact-prepare-failed':
+      return 'degraded-artifact-prepare-failed';
+    default:
+      return null;
+  }
+}
+
 let pluginExecutionSnapshot: HostPluginExecutionSnapshot = {
   status: 'idle',
   planCount: 0,
   fallbackCount: 0,
   issueCount: 0,
+  platforms: [],
   plans: [],
   issues: []
 };
@@ -861,7 +911,8 @@ function createPilotLoadPlan(platform: 'telegram' | 'whatsapp' | 'line', hostApi
 function createPilotLoadPlanFromResolvedPlugin(
   plugin: ResolvedPluginV1,
   targetPlatform: LocalPilotPlatform,
-  source: 'registry' | 'debug-override' | 'local-fallback'
+  source: 'registry' | 'debug-override' | 'local-fallback',
+  preparedArtifacts?: PluginPreparedArtifacts
 ): PluginLoadPlan | undefined {
   const definition = getLocalPilotPluginById(plugin.pluginId);
   if (!definition) {
@@ -877,6 +928,7 @@ function createPilotLoadPlanFromResolvedPlugin(
     executionContext,
     hostApi: pilotHostApisByPlatform[targetPlatform],
     source,
+    preparedArtifacts,
     adapter: definition.createAdapter()
   };
 }
@@ -888,6 +940,7 @@ function collectLocalPilotPluginChain(
   resolution: PilotPlanResolution,
   effectivePluginsById: Map<string, ResolvedPluginV1>,
   effectivePluginSourcesById: Map<string, 'registry' | 'debug-override'>,
+  failedResolvedPluginsById: Map<string, string>,
   seen: Set<string>,
   issues: HostPluginExecutionSnapshot['issues']
 ): PilotPlanEntry[] {
@@ -903,23 +956,39 @@ function collectLocalPilotPluginChain(
     const resolvedDependencyFromLocal = getLocalPilotPluginById(dependencyId)?.createResolvedPlugin();
     const resolvedDependency = resolvedDependencyFromRegistry ?? resolvedDependencyFromLocal;
     if (!resolvedDependency) {
+      const failedReason = failedResolvedPluginsById.get(dependencyId);
       issues.push({
         pluginId: dependencyId,
         targetPlatform,
-        reason: 'missing-dependency',
+        reason: failedReason ? mapResolvedArtifactFailureToIssueReason(failedReason) : 'missing-dependency',
         dependencyId,
-        expectedSource: effectivePluginSourcesById.get(dependencyId) ?? 'local-fallback'
+        expectedSource: effectivePluginSourcesById.get(dependencyId) ?? (failedReason ? 'registry' : 'local-fallback'),
+        expectedPluginId: dependencyId
       });
       return [];
+    }
+    if (!isResolvedPluginRuntimeModeSupported(resolvedDependency)) {
+      issues.push({
+        pluginId: resolvedDependency.pluginId,
+        targetPlatform,
+        reason: 'unsupported-runtime-mode',
+        dependencyId,
+        expectedSource: effectivePluginSourcesById.get(dependencyId) ?? 'local-fallback',
+        expectedPluginId: resolvedDependency.pluginId
+      });
+      if (!resolvedDependencyFromLocal) {
+        return [];
+      }
     }
     const dependencySource = effectivePluginSourcesById.get(dependencyId) ?? 'local-fallback';
     return collectLocalPilotPluginChain(
       targetPlatform,
-      resolvedDependency,
-      dependencySource,
-      resolvedDependencyFromRegistry ? 'resolved' : 'fallback-dependency',
+      isResolvedPluginRuntimeModeSupported(resolvedDependency) ? resolvedDependency : resolvedDependencyFromLocal!,
+      isResolvedPluginRuntimeModeSupported(resolvedDependency) ? dependencySource : 'local-fallback',
+      resolvedDependencyFromRegistry && isResolvedPluginRuntimeModeSupported(resolvedDependency) ? 'resolved' : 'fallback-dependency',
       effectivePluginsById,
       effectivePluginSourcesById,
+      failedResolvedPluginsById,
       seen,
       issues
     );
@@ -928,51 +997,385 @@ function collectLocalPilotPluginChain(
   return [...resolvedDependencies, { plugin, source, resolution }];
 }
 
+function buildPluginExecutionPlatformSnapshots(
+  planEntries: Array<{
+    targetPlatform: LocalPilotPlatform;
+    plugin: ResolvedPluginV1;
+    source: 'registry' | 'debug-override' | 'local-fallback';
+    resolution: PilotPlanResolution;
+  }>,
+  issues: HostPluginExecutionSnapshot['issues'],
+  effectivePluginSourcesById: Map<string, 'registry' | 'debug-override'>
+): HostPluginExecutionSnapshot['platforms'] {
+  return getLocalPilotPlatformAdapterDefinitions().map((definition) => {
+    const platformIssues = issues.filter((issue) => issue.targetPlatform === definition.pluginPlatform);
+    const rootEntry = planEntries.find((entry) => {
+      if (entry.targetPlatform !== definition.pluginPlatform) {
+        return false;
+      }
+
+      const pluginDefinition = getLocalPilotPluginById(entry.plugin.pluginId);
+      return pluginDefinition?.kind === 'platform-adapter' && pluginDefinition.pluginPlatform === definition.pluginPlatform;
+    });
+    const issueReasons = Array.from(new Set(platformIssues.map((issue) => issue.reason)));
+    const expectedSource =
+      platformIssues.find((issue) => issue.expectedSource)?.expectedSource ??
+      effectivePluginSourcesById.get(definition.pluginId) ??
+      'local-fallback';
+    const expectedPluginId =
+      platformIssues.find((issue) => issue.expectedPluginId)?.expectedPluginId ??
+      definition.pluginId;
+
+    if (!rootEntry) {
+      return {
+        targetPlatform: definition.pluginPlatform,
+        status: 'missing',
+        detail: 'missing-root',
+        pluginId: definition.pluginId,
+        issueCount: platformIssues.length,
+        issueReasons,
+        expectedSource,
+        expectedPluginId,
+        loadedStatus: 'not-loaded',
+        loadedHandleCount: 0,
+        loadedPluginIds: [],
+        loadedExecutionPaths: [],
+        loadedArtifactFailureReasons: [],
+        loadedArtifactErrors: []
+      };
+    }
+
+    let detail: HostPluginExecutionSnapshot['platforms'][number]['detail'];
+    if (platformIssues.length === 0) {
+      detail =
+        rootEntry.source === 'registry'
+          ? 'resolved-registry'
+          : rootEntry.source === 'debug-override'
+            ? 'resolved-debug-override'
+            : 'fallback-local-root';
+    } else if (issueReasons.length === 1 && mapArtifactFailureReasonToPlatformDetail(issueReasons[0])) {
+      detail = mapArtifactFailureReasonToPlatformDetail(issueReasons[0])!;
+    } else if (issueReasons.length > 1) {
+      detail = 'degraded-mixed';
+    } else if (issueReasons[0] === 'missing-local-implementation') {
+      detail = 'degraded-missing-local-implementation';
+    } else if (issueReasons[0] === 'unsupported-runtime-mode') {
+      detail = 'degraded-unsupported-runtime-mode';
+    } else {
+      detail = 'degraded-missing-dependency';
+    }
+
+    return {
+      targetPlatform: definition.pluginPlatform,
+      status: platformIssues.length > 0 ? 'degraded' : rootEntry.resolution === 'resolved' ? 'resolved' : 'fallback',
+      detail,
+      pluginId: rootEntry.plugin.pluginId,
+      source: rootEntry.source,
+      resolution: rootEntry.resolution,
+      issueCount: platformIssues.length,
+      issueReasons,
+      expectedSource,
+      expectedPluginId,
+      loadedStatus: 'not-loaded',
+      loadedHandleCount: 0,
+      loadedPluginIds: [],
+      loadedExecutionPaths: [],
+      loadedArtifactFailureReasons: [],
+      loadedArtifactErrors: []
+    };
+  });
+}
+
+function syncPluginExecutionLoadedState(loadedHandles: HostRuntimeSnapshot['plugins']) {
+  const isLoadedArtifactIssueReason = (
+    reason: HostPluginExecutionIssueSnapshot['reason']
+  ): reason is
+    | 'artifact-missing-runtime'
+    | 'artifact-invalid-entry'
+    | 'artifact-evaluation-failed'
+    | 'artifact-bootstrap-failed' =>
+    reason === 'artifact-missing-runtime' ||
+    reason === 'artifact-invalid-entry' ||
+    reason === 'artifact-evaluation-failed' ||
+    reason === 'artifact-bootstrap-failed';
+
+  const loadedByPlatform = new Map<string, HostRuntimeSnapshot['plugins']>();
+  for (const handle of loadedHandles) {
+    const existing = loadedByPlatform.get(handle.targetPlatform) ?? [];
+    existing.push(handle);
+    loadedByPlatform.set(handle.targetPlatform, existing);
+  }
+
+  const resolveArtifactFailureDetail = (
+    failureReasons: HostRuntimeSnapshot['plugins'][number]['artifactExecutionFailureReason'][]
+  ): HostPluginExecutionSnapshot['platforms'][number]['detail'] | null => {
+    const normalized = Array.from(
+      new Set(
+        failureReasons.filter(
+          (
+            reason
+          ): reason is NonNullable<HostRuntimeSnapshot['plugins'][number]['artifactExecutionFailureReason']> =>
+            Boolean(reason)
+        )
+      )
+    );
+
+    if (normalized.length === 0) {
+      return null;
+    }
+
+    if (normalized.length > 1) {
+      return 'degraded-mixed';
+    }
+
+    return mapArtifactFailureReasonToPlatformDetail(normalized[0]) ?? 'degraded-mixed';
+  };
+
+  const baseIssues = pluginExecutionSnapshot.issues.filter((issue) => !isLoadedArtifactIssueReason(issue.reason));
+  const runtimeIssues = Array.from(
+    loadedHandles.reduce((result, handle) => {
+      const reason = handle.artifactExecutionFailureReason
+        ? mapResolvedArtifactFailureToIssueReason(handle.artifactExecutionFailureReason)
+        : undefined;
+      if (!reason || !isLoadedArtifactIssueReason(reason)) {
+        return result;
+      }
+
+      const issueKey = `${handle.pluginId}:${handle.targetPlatform}:${reason}`;
+      if (!result.has(issueKey)) {
+        result.set(issueKey, {
+          pluginId: handle.pluginId,
+          targetPlatform: handle.targetPlatform,
+          reason,
+          expectedSource: handle.source,
+          expectedPluginId: handle.pluginId
+        } satisfies HostPluginExecutionSnapshot['issues'][number]);
+      }
+
+      return result;
+    }, new Map<string, HostPluginExecutionSnapshot['issues'][number]>()).values()
+  );
+  const nextIssues = [...baseIssues, ...runtimeIssues];
+  const issuesByPlatform = nextIssues.reduce((result, issue) => {
+    const existing = result.get(issue.targetPlatform) ?? [];
+    existing.push(issue);
+    result.set(issue.targetPlatform, existing);
+    return result;
+  }, new Map<string, HostPluginExecutionSnapshot['issues']>());
+
+  pluginExecutionSnapshot = {
+    ...pluginExecutionSnapshot,
+    issueCount: nextIssues.length,
+    issues: nextIssues,
+    platforms: pluginExecutionSnapshot.platforms.map((platformState) => {
+      const platformIssues = issuesByPlatform.get(platformState.targetPlatform) ?? [];
+      const loadedHandlesForPlatform = loadedByPlatform.get(platformState.targetPlatform) ?? [];
+      const loadedPluginIds = Array.from(new Set(loadedHandlesForPlatform.map((handle) => handle.pluginId)));
+      const loadedExecutionPaths = Array.from(new Set(loadedHandlesForPlatform.map((handle) => handle.executionPath)));
+      const loadedArtifactFailureReasons = Array.from(
+        new Set(
+          loadedHandlesForPlatform
+            .map((handle) => handle.artifactExecutionFailureReason)
+            .filter(
+              (
+                reason
+              ): reason is NonNullable<
+                (typeof loadedHandlesForPlatform)[number]['artifactExecutionFailureReason']
+              > => Boolean(reason)
+            )
+        )
+      );
+      const loadedArtifactErrors = Array.from(
+        new Set(
+          loadedHandlesForPlatform
+            .map((handle) => handle.artifactExecutionError)
+            .filter((error): error is string => Boolean(error))
+        )
+      );
+      const plannedPluginIds = new Set(
+        pluginExecutionSnapshot.plans
+          .filter((plan) => plan.targetPlatform === platformState.targetPlatform)
+          .map((plan) => plan.pluginId)
+      );
+      const loadedPlanCount = loadedPluginIds.filter((pluginId) => plannedPluginIds.has(pluginId)).length;
+      const loadedStatus =
+        loadedHandlesForPlatform.length === 0
+          ? ('not-loaded' as const)
+          : plannedPluginIds.size > 0 && loadedPlanCount >= plannedPluginIds.size
+            ? ('loaded' as const)
+            : ('partial' as const);
+      const artifactFailureDetail = resolveArtifactFailureDetail(loadedArtifactFailureReasons);
+      const nextStatus =
+        artifactFailureDetail && platformState.status !== 'missing' ? ('degraded' as const) : platformState.status;
+      const nextDetail = artifactFailureDetail ?? platformState.detail;
+      const issueReasons = Array.from(new Set(platformIssues.map((issue) => issue.reason)));
+
+      return {
+        ...platformState,
+        status: nextStatus,
+        detail: nextDetail,
+        issueCount: platformIssues.length,
+        issueReasons,
+        loadedStatus,
+        loadedHandleCount: loadedHandlesForPlatform.length,
+        loadedPluginIds,
+        loadedExecutionPaths,
+        loadedArtifactFailureReasons,
+        loadedArtifactErrors
+      };
+    })
+  };
+}
+
+function buildPilotRootEntries(
+  effectivePlugins: ResolvedPluginV1[],
+  effectivePluginSourcesById: Map<string, 'registry' | 'debug-override'>,
+  failedResolvedPluginsByPlatform: Map<LocalPilotPlatform, { pluginId: string; reason: string }>,
+  issues: HostPluginExecutionSnapshot['issues']
+): Array<{
+  targetPlatform: LocalPilotPlatform;
+  plugin: ResolvedPluginV1;
+  source: 'registry' | 'debug-override' | 'local-fallback';
+  resolution: 'resolved' | 'fallback-root';
+}> {
+  return getLocalPilotPlatformAdapterDefinitions().map((definition) => {
+    const platformCandidates = effectivePlugins.filter(
+      (plugin) => plugin.manifest.kind === 'platform-adapter' && plugin.platform === definition.pluginPlatform
+    );
+    const locallySupportedCandidate = platformCandidates.find((plugin) => {
+      const localDefinition = getLocalPilotPluginById(plugin.pluginId);
+      return localDefinition?.kind === 'platform-adapter' && localDefinition.pluginPlatform === definition.pluginPlatform;
+    });
+    const unsupportedResolvedCandidate = platformCandidates[0];
+    const failedResolvedCandidate = failedResolvedPluginsByPlatform.get(definition.pluginPlatform);
+
+    if (locallySupportedCandidate) {
+      if (!isResolvedPluginRuntimeModeSupported(locallySupportedCandidate)) {
+        issues.push({
+          pluginId: locallySupportedCandidate.pluginId,
+          targetPlatform: definition.pluginPlatform,
+          reason: 'unsupported-runtime-mode',
+          expectedSource: effectivePluginSourcesById.get(locallySupportedCandidate.pluginId) ?? 'local-fallback',
+          expectedPluginId: locallySupportedCandidate.pluginId
+        });
+        return {
+          targetPlatform: definition.pluginPlatform,
+          plugin: definition.createResolvedPlugin(),
+          source: 'local-fallback' as const,
+          resolution: 'fallback-root' as const
+        };
+      }
+      const source = effectivePluginSourcesById.get(locallySupportedCandidate.pluginId) ?? 'local-fallback';
+      return {
+        targetPlatform: definition.pluginPlatform,
+        plugin: locallySupportedCandidate,
+        source,
+        resolution: source === 'local-fallback' ? ('fallback-root' as const) : ('resolved' as const)
+      };
+    }
+
+    if (failedResolvedCandidate) {
+      issues.push({
+        pluginId: failedResolvedCandidate.pluginId,
+        targetPlatform: definition.pluginPlatform,
+        reason: mapResolvedArtifactFailureToIssueReason(failedResolvedCandidate.reason),
+        expectedSource: 'registry',
+        expectedPluginId: failedResolvedCandidate.pluginId
+      });
+      return {
+        targetPlatform: definition.pluginPlatform,
+        plugin: definition.createResolvedPlugin(),
+        source: 'local-fallback' as const,
+        resolution: 'fallback-root' as const
+      };
+    }
+
+    if (unsupportedResolvedCandidate) {
+      issues.push({
+        pluginId: unsupportedResolvedCandidate.pluginId,
+        targetPlatform: definition.pluginPlatform,
+        reason: 'missing-local-implementation',
+        expectedSource: effectivePluginSourcesById.get(unsupportedResolvedCandidate.pluginId) ?? 'local-fallback',
+        expectedPluginId: unsupportedResolvedCandidate.pluginId
+      });
+    }
+
+    return {
+      targetPlatform: definition.pluginPlatform,
+      plugin: definition.createResolvedPlugin(),
+      source: 'local-fallback' as const,
+      resolution: 'fallback-root' as const
+    };
+  });
+}
+
 function buildEffectivePilotLoadPlans() {
+  const resolutionSnapshot = pluginResolutionRuntime.snapshot();
   const effectivePlugins = pluginResolutionRuntime.getEffectivePlugins();
   const effectivePluginsById = new Map(effectivePlugins.map((plugin) => [plugin.pluginId, plugin]));
   const effectivePluginSourcesById = new Map(
-    pluginResolutionRuntime
-      .snapshot()
-      .effective.plugins.map((plugin) => [plugin.pluginId, plugin.source] as const)
+    resolutionSnapshot.effective.plugins.map((plugin) => [plugin.pluginId, plugin.source] as const)
   );
-  const platformPlugins = effectivePlugins.filter((plugin) => {
-    const definition = getLocalPilotPluginById(plugin.pluginId);
-    return Boolean(definition && definition.kind === 'platform-adapter');
-  });
-  const fallbackPlatformPlugins = getLocalPilotPlatformAdapterDefinitions().map((definition) => definition.createResolvedPlugin());
-  const rootPlugins = platformPlugins.length > 0 ? platformPlugins : fallbackPlatformPlugins;
+  const failedResolvedPluginsById = new Map(
+    (resolutionSnapshot.official.failedPlugins ?? []).map((plugin) => [plugin.pluginId, plugin.reason] as const)
+  );
+  const failedResolvedPluginsByPlatform = new Map(
+    (resolutionSnapshot.official.failedPlugins ?? [])
+      .filter((plugin) => plugin.platform === 'telegram' || plugin.platform === 'whatsapp' || plugin.platform === 'line')
+      .map(
+        (plugin) => [plugin.platform as LocalPilotPlatform, { pluginId: plugin.pluginId, reason: plugin.reason }] as const
+      )
+  );
   const issues: HostPluginExecutionSnapshot['issues'] = [];
-  const resolvedPluginChains = rootPlugins.flatMap((plugin) => {
-    const definition = getLocalPilotPluginById(plugin.pluginId);
-    if (!definition || definition.kind !== 'platform-adapter' || !getLocalPilotPluginByPlatform(definition.pluginPlatform)) {
+  const rootEntries = buildPilotRootEntries(
+    effectivePlugins,
+    effectivePluginSourcesById,
+    failedResolvedPluginsByPlatform,
+    issues
+  );
+  const resolvedPluginChains = rootEntries.flatMap(({ targetPlatform, plugin, source, resolution }) => {
+    const definition = getLocalPilotPluginByPlatform(targetPlatform);
+    if (!definition) {
       issues.push({
         pluginId: plugin.pluginId,
-        targetPlatform: (plugin.platform as LocalPilotPlatform) ?? 'telegram',
+        targetPlatform,
         reason: 'missing-local-implementation',
-        expectedSource: effectivePluginSourcesById.get(plugin.pluginId) ?? 'local-fallback'
+        expectedSource: source
       });
       return [];
     }
-    const source = effectivePluginSourcesById.get(plugin.pluginId) ?? 'local-fallback';
     return collectLocalPilotPluginChain(
-      definition.pluginPlatform,
+      targetPlatform,
       plugin,
       source,
-      source === 'local-fallback' ? 'fallback-root' : 'resolved',
+      resolution,
       effectivePluginsById,
       effectivePluginSourcesById,
+      failedResolvedPluginsById,
       new Set(),
       issues
     ).map((entry) => ({
-      targetPlatform: definition.pluginPlatform,
+      targetPlatform,
       plugin: entry.plugin,
       source: entry.source,
       resolution: entry.resolution
     }));
   });
+  const platformSnapshots = buildPluginExecutionPlatformSnapshots(
+    resolvedPluginChains,
+    issues,
+    effectivePluginSourcesById
+  );
   const plans = resolvedPluginChains
-    .map(({ plugin, targetPlatform, source }) => createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source))
+    .map(({ plugin, targetPlatform, source }) => {
+      const preparedArtifacts =
+        source === 'registry'
+          ? pluginResolutionRuntime.getPreparedResolvedPluginArtifacts(plugin)
+          : source === 'debug-override'
+            ? pluginResolutionRuntime.getPreparedDebugOverrideArtifacts()
+            : undefined;
+      return createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source, preparedArtifacts);
+    })
     .filter((plan): plan is PluginLoadPlan => Boolean(plan));
 
   pluginExecutionSnapshot = {
@@ -981,6 +1384,7 @@ function buildEffectivePilotLoadPlans() {
     planCount: resolvedPluginChains.length,
     fallbackCount: resolvedPluginChains.filter((entry) => entry.resolution !== 'resolved').length,
     issueCount: issues.length,
+    platforms: platformSnapshots,
     plans: resolvedPluginChains.map((entry) => ({
       pluginId: entry.plugin.pluginId,
       platform: entry.plugin.platform,
@@ -1005,6 +1409,16 @@ function buildEffectivePilotLoadPlans() {
     planCount: fallbackPlans.length,
     fallbackCount: fallbackPlans.length,
     issueCount: issues.length,
+    platforms: buildPluginExecutionPlatformSnapshots(
+      fallbackPlans.map((plan) => ({
+        targetPlatform: plan.targetPlatform as LocalPilotPlatform,
+        plugin: plan.plugin,
+        source: plan.source,
+        resolution: 'fallback-root' as const
+      })),
+      issues,
+      effectivePluginSourcesById
+    ),
     plans: fallbackPlans.map((plan) => ({
       pluginId: plan.plugin.pluginId,
       platform: plan.plugin.platform,
@@ -1023,6 +1437,8 @@ async function syncRuntimePluginPlans() {
     replacePlugins(plans: PluginLoadPlan[]): Promise<void>;
   };
   await runtimeWithPluginReplace.replacePlugins(buildEffectivePilotLoadPlans());
+  const runtimeSnapshot = await runtime.snapshot();
+  syncPluginExecutionLoadedState(runtimeSnapshot.plugins);
 }
 
 function getRuntimeInjections() {

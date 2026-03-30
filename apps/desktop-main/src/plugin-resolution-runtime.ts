@@ -1,4 +1,5 @@
 import type { PluginControlClient, RegistryClient } from '@kt3/communication';
+import { createHash } from 'node:crypto';
 import type {
   DebugPluginOverrideV1,
   DebugSessionCreateRequestV1,
@@ -37,12 +38,32 @@ interface CreateAndAttachDebugOverrideArgs {
   workspaceSessionId?: string;
 }
 
+interface PreparedDebugOverrideArtifacts {
+  sessionId: string;
+  preparedAt: string;
+  runtimeBytes: number;
+  stylesBytes?: number;
+  runtime: string;
+  styles?: string;
+}
+
+interface PreparedResolvedPluginArtifacts {
+  pluginKey: string;
+  preparedAt: string;
+  runtimeBytes: number;
+  stylesBytes?: number;
+  runtime: string;
+  styles?: string;
+}
+
 export interface PluginResolutionRuntime {
   resolveOfficial(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
   createAndAttachDebugOverride(args: CreateAndAttachDebugOverrideArgs): Promise<DebugSessionV1>;
   attachDebugOverride(sessionId: string, correlationId?: string): Promise<DebugSessionV1 | undefined>;
   clearDebugOverride(): void;
   getEffectivePlugins(): ResolvedPluginV1[];
+  getPreparedResolvedPluginArtifacts(plugin: ResolvedPluginV1): PreparedResolvedPluginArtifacts | undefined;
+  getPreparedDebugOverrideArtifacts(sessionId?: string): PreparedDebugOverrideArtifacts | undefined;
   snapshot(): HostPluginResolutionSnapshot;
 }
 
@@ -97,6 +118,10 @@ function buildResolvedPluginFromOverride(session: DebugSessionV1, override: Debu
   };
 }
 
+function sha256Hex(input: string) {
+  return createHash('sha256').update(input).digest('hex');
+}
+
 export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOptions): PluginResolutionRuntime {
   let lastOfficialRequest: RegistryResolveRequestV1 | undefined;
   let lastOfficialResponse: RegistryResolveResponseV1 | undefined;
@@ -104,6 +129,9 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let lastOfficialError: string | undefined;
   let lastOfficialRequestedAt: string | undefined;
   let officialInFlight = false;
+  let officialArtifactStatus: 'idle' | 'preparing' | 'ready' | 'partial' | 'failed' = 'idle';
+  let preparedOfficialPlugins = new Map<string, PreparedResolvedPluginArtifacts>();
+  let failedOfficialPlugins = new Map<string, string>();
   let inflightOfficialRequest: Promise<RegistryResolveResponseV1> | null = null;
 
   let debugSession: DebugSessionV1 | undefined;
@@ -111,6 +139,8 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let lastDebugError: string | undefined;
   let lastDebugRequestedAt: string | undefined;
   let lastDebugRequestedSessionId: string | undefined;
+  let debugArtifactStatus: 'idle' | 'preparing' | 'ready' | 'failed' = 'idle';
+  let debugArtifactPrepared: PreparedDebugOverrideArtifacts | undefined;
   let debugInFlight = false;
   let inflightDebugAttach: Promise<DebugSessionV1 | undefined> | null = null;
 
@@ -133,8 +163,18 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     };
   }
 
+  function buildResolvedPluginKey(plugin: ResolvedPluginV1) {
+    return `${plugin.pluginId}@${plugin.version}`;
+  }
+
   function getActiveDebugSession() {
-    if (!debugSession || debugSession.status !== 'active' || !debugSession.override) {
+    if (
+      !debugSession ||
+      debugSession.status !== 'active' ||
+      !debugSession.override ||
+      debugArtifactStatus !== 'ready' ||
+      debugArtifactPrepared?.sessionId !== debugSession.sessionId
+    ) {
       return undefined;
     }
     if (isDebugOverrideExpired(debugSession)) {
@@ -143,12 +183,117 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
     return debugSession;
   }
 
+  async function prepareDebugOverrideArtifacts(session: DebugSessionV1, correlationId: string) {
+    if (!session.override) {
+      debugArtifactStatus = 'idle';
+      debugArtifactPrepared = undefined;
+      return;
+    }
+
+    if (debugArtifactPrepared?.sessionId === session.sessionId && debugArtifactStatus === 'ready') {
+      return;
+    }
+
+    debugArtifactStatus = 'preparing';
+    debugArtifactPrepared = undefined;
+
+    const runtimeText = await options.pluginControlClient.getDebugOverrideRuntime(session.sessionId, correlationId);
+    const runtimeChecksum = sha256Hex(runtimeText);
+    if (runtimeChecksum !== session.override.manifest.checksums.runtime) {
+      throw new Error('plugin_debug_override_runtime_checksum_mismatch');
+    }
+
+    let stylesText: string | undefined;
+    let stylesBytes: number | undefined;
+    if (session.override.manifest.entry.styles && session.override.manifest.checksums.styles) {
+      stylesText = await options.pluginControlClient.getDebugOverrideStyles(session.sessionId, correlationId);
+      if (!stylesText) {
+        throw new Error('plugin_debug_override_styles_missing');
+      }
+      const stylesChecksum = sha256Hex(stylesText);
+      if (stylesChecksum !== session.override.manifest.checksums.styles) {
+        throw new Error('plugin_debug_override_styles_checksum_mismatch');
+      }
+      stylesBytes = Buffer.byteLength(stylesText, 'utf8');
+    }
+
+    debugArtifactPrepared = {
+      sessionId: session.sessionId,
+      preparedAt: new Date().toISOString(),
+      runtimeBytes: Buffer.byteLength(runtimeText, 'utf8'),
+      stylesBytes,
+      runtime: runtimeText,
+      styles: stylesText
+    };
+    debugArtifactStatus = 'ready';
+  }
+
+  async function prepareResolvedPluginArtifacts(plugins: ResolvedPluginV1[], correlationId: string) {
+    officialArtifactStatus = 'preparing';
+    preparedOfficialPlugins = new Map();
+    failedOfficialPlugins = new Map();
+
+    for (const plugin of plugins) {
+      const pluginKey = buildResolvedPluginKey(plugin);
+
+      try {
+        const runtimeArtifact = plugin.artifacts.find((artifact) => artifact.kind === 'script');
+        if (!runtimeArtifact) {
+          throw new Error('registry_runtime_artifact_missing');
+        }
+
+        const runtimeText = await options.registryClient.getArtifact(runtimeArtifact.url, correlationId);
+        const runtimeChecksum = sha256Hex(runtimeText);
+        if (runtimeChecksum !== plugin.manifest.checksums.runtime) {
+          throw new Error('registry_runtime_checksum_mismatch');
+        }
+
+        let stylesText: string | undefined;
+        let stylesBytes: number | undefined;
+        const styleArtifact = plugin.artifacts.find((artifact) => artifact.kind === 'style');
+        if (plugin.manifest.entry.styles && plugin.manifest.checksums.styles) {
+          if (!styleArtifact) {
+            throw new Error('registry_styles_artifact_missing');
+          }
+          stylesText = await options.registryClient.getArtifact(styleArtifact.url, correlationId);
+          const stylesChecksum = sha256Hex(stylesText);
+          if (stylesChecksum !== plugin.manifest.checksums.styles) {
+            throw new Error('registry_styles_checksum_mismatch');
+          }
+          stylesBytes = Buffer.byteLength(stylesText, 'utf8');
+        }
+
+        preparedOfficialPlugins.set(pluginKey, {
+          pluginKey,
+          preparedAt: new Date().toISOString(),
+          runtimeBytes: Buffer.byteLength(runtimeText, 'utf8'),
+          stylesBytes,
+          runtime: runtimeText,
+          styles: stylesText
+        });
+      } catch (error) {
+        failedOfficialPlugins.set(pluginKey, error instanceof Error ? error.message : 'registry_artifact_prepare_failed');
+      }
+    }
+
+    if (preparedOfficialPlugins.size === 0 && plugins.length > 0) {
+      officialArtifactStatus = 'failed';
+    } else if (failedOfficialPlugins.size > 0) {
+      officialArtifactStatus = 'partial';
+    } else if (plugins.length > 0) {
+      officialArtifactStatus = 'ready';
+    } else {
+      officialArtifactStatus = 'idle';
+    }
+  }
+
   function getEffectivePlugins() {
     const revokedPluginIds = new Set(lastOfficialResponse?.revokedPlugins ?? []);
     const merged = new Map<string, ResolvedPluginV1>();
 
     for (const plugin of lastOfficialResponse?.plugins ?? []) {
-      if (!revokedPluginIds.has(plugin.pluginId)) {
+      const pluginKey = buildResolvedPluginKey(plugin);
+      if (!revokedPluginIds.has(plugin.pluginId) && preparedOfficialPlugins.has(pluginKey)) {
         merged.set(plugin.pluginId, plugin);
       }
     }
@@ -179,9 +324,11 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
         try {
           const response = await options.registryClient.resolve(lastOfficialRequest!, correlationId);
           lastOfficialResponse = response;
+          await prepareResolvedPluginArtifacts(response.plugins, correlationId);
           return response;
         } catch (error) {
           lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
+          officialArtifactStatus = 'failed';
           throw error;
         } finally {
           officialInFlight = false;
@@ -240,10 +387,14 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           }
           if (!debugSession?.override) {
             lastDebugError = 'plugin_control_service_missing_override_payload';
+            debugArtifactStatus = 'failed';
+          } else {
+            await prepareDebugOverrideArtifacts(debugSession, correlationId);
           }
           return debugSession ?? session;
         } catch (error) {
           lastDebugError = error instanceof Error ? error.message : 'plugin_debug_session_create_failed';
+          debugArtifactStatus = 'failed';
           throw error;
         } finally {
           debugInFlight = false;
@@ -268,12 +419,19 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
         try {
           const session = await options.pluginControlClient.getDebugSession(sessionId, correlationId);
           debugSession = session;
-          if (session && !session.override) {
+          if (!session) {
+            debugArtifactStatus = 'idle';
+            debugArtifactPrepared = undefined;
+          } else if (!session.override) {
             lastDebugError = 'plugin_control_service_missing_override_payload';
+            debugArtifactStatus = 'failed';
+          } else if (session?.override) {
+            await prepareDebugOverrideArtifacts(session, correlationId);
           }
           return session;
         } catch (error) {
           lastDebugError = error instanceof Error ? error.message : 'plugin_debug_session_fetch_failed';
+          debugArtifactStatus = 'failed';
           throw error;
         } finally {
           debugInFlight = false;
@@ -289,8 +447,22 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
       lastDebugError = undefined;
       lastDebugRequestedAt = undefined;
       lastDebugRequestedSessionId = undefined;
+      debugArtifactStatus = 'idle';
+      debugArtifactPrepared = undefined;
     },
     getEffectivePlugins,
+    getPreparedResolvedPluginArtifacts(plugin) {
+      return preparedOfficialPlugins.get(buildResolvedPluginKey(plugin));
+    },
+    getPreparedDebugOverrideArtifacts(sessionId) {
+      if (!debugArtifactPrepared) {
+        return undefined;
+      }
+      if (sessionId && debugArtifactPrepared.sessionId !== sessionId) {
+        return undefined;
+      }
+      return debugArtifactPrepared;
+    },
     snapshot() {
       const effectivePlugins = getEffectivePlugins();
       const activeDebugSession = getActiveDebugSession();
@@ -307,6 +479,8 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
         : debugSession
           ? isDebugOverrideExpired(debugSession)
             ? 'expired'
+            : debugArtifactStatus === 'failed'
+              ? 'failed'
             : lastDebugError && !debugSession.override
               ? 'failed'
             : debugSession.status === 'failed'
@@ -332,6 +506,30 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           expiresAt: lastOfficialResponse?.expiresAt,
           pluginCount: lastOfficialResponse?.plugins.length ?? 0,
           revokedPluginCount,
+          artifactStatus: officialArtifactStatus,
+          preparedPluginCount: preparedOfficialPlugins.size,
+          failedPluginCount: failedOfficialPlugins.size,
+          failedPlugins: (lastOfficialResponse?.plugins ?? []).reduce<
+            Array<{
+              pluginId: string;
+              version: string;
+              platform: string;
+              reason: string;
+            }>
+          >((result, plugin) => {
+            const reason = failedOfficialPlugins.get(buildResolvedPluginKey(plugin));
+            if (!reason) {
+              return result;
+            }
+
+            result.push({
+              pluginId: plugin.pluginId,
+              version: plugin.version,
+              platform: plugin.platform,
+              reason
+            });
+            return result;
+          }, []),
           lastError: lastOfficialError
         },
         debug: {
@@ -346,6 +544,10 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           workspaceSessionId: debugSession?.target.workspaceSessionId,
           expiresAt: debugSession?.override?.expiresAt,
           priority: debugSession?.override?.priority,
+          artifactStatus: debugArtifactStatus,
+          artifactPreparedAt: debugArtifactPrepared?.preparedAt,
+          runtimeBytes: debugArtifactPrepared?.runtimeBytes,
+          stylesBytes: debugArtifactPrepared?.stylesBytes,
           lastError: lastDebugError
         },
         effective: {
