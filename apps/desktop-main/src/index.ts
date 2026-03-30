@@ -43,6 +43,7 @@ import {
   getLocalPilotPluginById,
   getLocalPilotPluginByPlatform,
   getLocalPilotPluginDefinitions,
+  getLocalPilotPreparedArtifacts,
   getLocalPilotPlatformAdapterDefinitions,
   type LocalPilotPlatform
 } from './local-plugin-registry';
@@ -904,6 +905,7 @@ function createPilotLoadPlan(platform: 'telegram' | 'whatsapp' | 'line', hostApi
     executionContext,
     hostApi,
     source: 'local-fallback',
+    preparedArtifacts: getLocalPilotPreparedArtifacts(definition.pluginId),
     adapter: definition.createAdapter()
   };
 }
@@ -1373,7 +1375,7 @@ function buildEffectivePilotLoadPlans() {
           ? pluginResolutionRuntime.getPreparedResolvedPluginArtifacts(plugin)
           : source === 'debug-override'
             ? pluginResolutionRuntime.getPreparedDebugOverrideArtifacts()
-            : undefined;
+            : getLocalPilotPreparedArtifacts(plugin.pluginId);
       return createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source, preparedArtifacts);
     })
     .filter((plan): plan is PluginLoadPlan => Boolean(plan));

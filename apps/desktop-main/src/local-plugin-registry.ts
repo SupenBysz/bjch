@@ -1,6 +1,10 @@
 import type { PluginKindV1, PluginPlatformV1, ResolvedPluginV1 } from '@kt3/contracts';
-import type { PluginRuntimeAdapter } from '@kt3/plugin-host';
+import type { PluginPreparedArtifacts, PluginRuntimeAdapter } from '@kt3/plugin-host';
 import { createCommonRuntimePilotAdapter, createCommonRuntimePilotResolvedPlugin } from './common-runtime-pilot';
+import {
+  createCommonRuntimeCorePilotPreparedArtifacts,
+  createTelegramPilotPreparedArtifacts
+} from './local-plugin-artifacts';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
@@ -13,6 +17,7 @@ interface LocalPilotPluginDefinitionBase {
   pluginPlatform: PluginPlatformV1;
   createResolvedPlugin: () => ResolvedPluginV1;
   createAdapter: () => PluginRuntimeAdapter;
+  createPreparedArtifacts?: () => PluginPreparedArtifacts;
 }
 
 export interface LocalPilotPlatformAdapterDefinition extends LocalPilotPluginDefinitionBase {
@@ -33,14 +38,16 @@ const localPilotPluginDefinitions: LocalPilotPluginDefinition[] = [
     kind: 'common-runtime',
     pluginPlatform: 'common',
     createResolvedPlugin: createCommonRuntimePilotResolvedPlugin,
-    createAdapter: createCommonRuntimePilotAdapter
+    createAdapter: createCommonRuntimePilotAdapter,
+    createPreparedArtifacts: createCommonRuntimeCorePilotPreparedArtifacts
   },
   {
     pluginId: 'telegram-adapter',
     kind: 'platform-adapter',
     pluginPlatform: 'telegram',
     createResolvedPlugin: createTelegramPilotResolvedPlugin,
-    createAdapter: createTelegramPilotAdapter
+    createAdapter: createTelegramPilotAdapter,
+    createPreparedArtifacts: createTelegramPilotPreparedArtifacts
   },
   {
     pluginId: 'whatsapp-adapter',
@@ -74,4 +81,8 @@ export function getLocalPilotPluginById(pluginId: string) {
 
 export function getLocalPilotPluginByPlatform(platform: string) {
   return getLocalPilotPlatformAdapterDefinitions().find((definition) => definition.pluginPlatform === platform);
+}
+
+export function getLocalPilotPreparedArtifacts(pluginId: string) {
+  return getLocalPilotPluginById(pluginId)?.createPreparedArtifacts?.();
 }

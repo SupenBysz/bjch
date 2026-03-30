@@ -237,7 +237,7 @@ export function createPluginHostSkeleton(): PluginHost {
       let artifactExecutionFailureReason: PluginArtifactExecutionFailureReason | undefined;
       let artifactRuntime: ArtifactRuntimeModule | undefined;
 
-      if (plan.preparedArtifacts?.runtime && plan.source !== 'local-fallback') {
+      if (plan.preparedArtifacts?.runtime) {
         try {
           artifactRuntime = evaluateArtifactRuntimeModule(plan);
         } catch (error) {
