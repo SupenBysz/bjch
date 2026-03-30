@@ -1,10 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  DebugSessionV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
-  DesktopPlatformPortDialogSubmitArgsV1
+  DesktopPlatformPortDialogSubmitArgsV1,
+  RegistryResolveRequestV1,
+  RegistryResolveResponseV1
 } from '@kt3/contracts';
-import type { HostRuntimeSnapshot } from '@kt3/host-core';
+import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt3/host-core';
 import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
@@ -88,6 +91,16 @@ export interface DesktopBridgeApi {
       height: number;
     } | null;
   }): Promise<void>;
+  resolvePluginRegistry(args?: {
+    correlationId?: string;
+    overrides?: Partial<RegistryResolveRequestV1>;
+  }): Promise<RegistryResolveResponseV1>;
+  attachPluginDebugOverride(args: {
+    sessionId: string;
+    correlationId?: string;
+  }): Promise<DebugSessionV1 | undefined>;
+  clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
+  getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -216,6 +229,18 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setWorkspaceBrowserState(args) {
     await ipcRenderer.invoke('kt3-desktop:set-workspace-browser-state', args);
+  },
+  async resolvePluginRegistry(args) {
+    return ipcRenderer.invoke('kt3-desktop:plugin-resolve-official', args);
+  },
+  async attachPluginDebugOverride(args) {
+    return ipcRenderer.invoke('kt3-desktop:plugin-attach-debug-override', args);
+  },
+  async clearPluginDebugOverride() {
+    return ipcRenderer.invoke('kt3-desktop:plugin-clear-debug-override');
+  },
+  async getPluginResolutionSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-plugin-resolution-snapshot');
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

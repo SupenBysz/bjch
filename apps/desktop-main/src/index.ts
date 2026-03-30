@@ -2,7 +2,7 @@ import { app, BrowserView, BrowserWindow, dialog, ipcMain, session, type Browser
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type { HostRuntimeSnapshot } from '@kt3/host-core';
-import { createHostRuntimeSkeleton, type HostRuntimeContext } from '@kt3/host-core';
+import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
 import { createAuthClient, createEntitlementClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
@@ -14,7 +14,10 @@ import type {
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  DebugSessionV1,
   PluginHostApiV1,
+  RegistryResolveRequestV1,
+  RegistryResolveResponseV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeSendGateRequestV1,
@@ -2032,6 +2035,41 @@ ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLo
   }
 
   await controller.handleLog(signal);
+});
+
+ipcMain.handle(
+  'kt3-desktop:plugin-resolve-official',
+  async (
+    _event,
+    args?: {
+      correlationId?: string;
+      overrides?: Partial<RegistryResolveRequestV1>;
+    }
+  ): Promise<RegistryResolveResponseV1> => {
+    return pluginResolutionRuntime.resolveOfficial(args);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:plugin-attach-debug-override',
+  async (
+    _event,
+    args: {
+      sessionId: string;
+      correlationId?: string;
+    }
+  ): Promise<DebugSessionV1 | undefined> => {
+    return pluginResolutionRuntime.attachDebugOverride(args.sessionId, args.correlationId);
+  }
+);
+
+ipcMain.handle('kt3-desktop:plugin-clear-debug-override', async (): Promise<HostPluginResolutionSnapshot> => {
+  pluginResolutionRuntime.clearDebugOverride();
+  return pluginResolutionRuntime.snapshot();
+});
+
+ipcMain.handle('kt3-desktop:get-plugin-resolution-snapshot', async (): Promise<HostPluginResolutionSnapshot> => {
+  return pluginResolutionRuntime.snapshot();
 });
 
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
