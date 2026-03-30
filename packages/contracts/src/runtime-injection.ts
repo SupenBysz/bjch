@@ -1,4 +1,5 @@
 export type RuntimeInjectionStageIdV1 =
+  | 'transport_tap'
   | 'auth_detect'
   | 'session_detect'
   | 'input_runtime'

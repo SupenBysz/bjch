@@ -51,6 +51,13 @@ function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
     source: 'native-design',
     stages: [
       {
+        stageId: 'transport_tap',
+        status: 'wired',
+        hostSeams: ['runtime bridge signal: transport_signal'],
+        legacyAnchors: ['none'],
+        notes: ['传输探针优先覆盖 fetch/xhr/ws，后续账号态和身份识别优先从底层信号归并。']
+      },
+      {
         stageId: 'auth_detect',
         status: 'wired',
         selectorHints: ['[data-role="auth-state"]'],
@@ -438,6 +445,13 @@ export function createTelegramRuntimeInjectionController(
     kind: 'user'
   };
   const seenMessages = new Set<string>();
+  const transportSummary = {
+    total: 0,
+    byType: {} as Record<string, number>,
+    lastType: undefined as string | undefined,
+    lastUrl: undefined as string | undefined,
+    lastOccurredAt: undefined as string | undefined
+  };
 
   function markStage(stageId: RuntimeInjectionStageIdV1) {
     const stage = snapshot.stages.find((item) => item.stageId === stageId);
@@ -507,6 +521,27 @@ export function createTelegramRuntimeInjectionController(
     refreshOverallStatus();
   }
 
+  async function publishTransportSummary(force = false) {
+    if (!force && transportSummary.total > 0 && transportSummary.total % 10 !== 0) {
+      return;
+    }
+
+    const pluginId = options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter';
+    const pluginVersion = options.pageRuntimeSelection?.plugin.version;
+    await options.hostApi.debug.state({
+      pluginId,
+      platform: 'telegram',
+      version: pluginVersion,
+      viewId: options.viewId,
+      sessionId: options.accountId,
+      extra: {
+        transportTap: {
+          ...transportSummary
+        }
+      }
+    });
+  }
+
   return {
     platform: 'telegram',
     additionalArguments: [
@@ -527,6 +562,24 @@ export function createTelegramRuntimeInjectionController(
       }
 
       switch (signal.type) {
+        case 'transport_signal':
+          transportSummary.total += 1;
+          transportSummary.byType[signal.payload.type] =
+            (transportSummary.byType[signal.payload.type] ?? 0) + 1;
+          transportSummary.lastType = signal.payload.type;
+          transportSummary.lastOccurredAt = signal.payload.occurredAt;
+          transportSummary.lastUrl =
+            signal.payload.channel === 'transport' ? signal.payload.payload.url : undefined;
+          markStage('transport_tap');
+          if (signal.payload.type === 'transport.error') {
+            await options.hostApi.log('warn', '[telegram-runtime] transport tap error observed', {
+              payload: signal.payload
+            });
+            await publishTransportSummary(true);
+          } else {
+            await publishTransportSummary(false);
+          }
+          break;
         case 'auth_state':
           markStage('auth_detect');
           break;

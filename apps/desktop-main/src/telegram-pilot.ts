@@ -53,6 +53,58 @@ const telegramPilotManifest: PluginManifestV1 = {
     debug: ['runtime-log', 'runtime-state'],
     responsePatch: false
   },
+  transportTap: {
+    enabled: true,
+    whitelist: [
+      {
+        ruleId: 'telegram-fetch-summary',
+        channel: 'fetch',
+        direction: ['request', 'response', 'error'],
+        match: {
+          urlPattern: 'telegram'
+        },
+        capture: {
+          headers: false,
+          bodyMode: 'summary',
+          maxBytes: 512
+        }
+      },
+      {
+        ruleId: 'telegram-xhr-summary',
+        channel: 'xhr',
+        direction: ['request', 'response', 'error'],
+        match: {
+          urlPattern: 'telegram'
+        },
+        capture: {
+          headers: false,
+          bodyMode: 'summary',
+          maxBytes: 512
+        }
+      },
+      {
+        ruleId: 'telegram-ws-summary',
+        channel: 'ws',
+        direction: ['open', 'frame-in', 'frame-out', 'close', 'error'],
+        match: {
+          urlPattern: 'telegram'
+        },
+        capture: {
+          headers: false,
+          bodyMode: 'summary',
+          maxBytes: 512
+        }
+      }
+    ]
+  },
+  signalSubscriptions: [
+    { signal: 'transport.request', enabled: true },
+    { signal: 'transport.response', enabled: true },
+    { signal: 'transport.ws.open', enabled: true },
+    { signal: 'transport.ws.frame.in', enabled: true },
+    { signal: 'transport.ws.frame.out', enabled: true },
+    { signal: 'transport.error', enabled: true }
+  ],
   activationPolicy: 'nextSession',
   checksums: {
     runtime: '<sha256-runtime>',

@@ -1,3 +1,4 @@
+import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1 } from './send-gate';
 import type { TelegramAccountSnapshotV1, TelegramAuthStateV1, TelegramConversationSnapshotV1, TelegramMessageSnapshotV1 } from './telegram';
 import type {
@@ -60,6 +61,14 @@ export type RuntimeInjectionSignalV1 =
       payload: TelegramMessageSnapshotV1 & {
         conversationTitle?: string;
       };
+    }
+  | {
+      platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'transport_signal';
+      payload: PluginMirrorBusEventV1;
     }
   | {
       platform: 'telegram';

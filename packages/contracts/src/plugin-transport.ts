@@ -5,6 +5,7 @@ export type PluginTransportTapDirectionV1 =
   | 'open'
   | 'frame-in'
   | 'frame-out'
+  | 'close'
   | 'error';
 export type PluginTransportTapBodyModeV1 = 'none' | 'summary' | 'raw';
 

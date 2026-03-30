@@ -72,18 +72,7 @@ KT3Runtime.define({
     }
 
     const document = args.document;
-    const conversation = document.querySelector('[data-role="conversation"]');
-    const messages = document.querySelector('[data-role="messages"]');
-    const composer = document.querySelector('[data-role="composer"]');
-    const sendButton = document.querySelector('[data-role="send"]');
-    const status = document.querySelector('[data-role="status"]');
-    if (!conversation || !messages || !composer || !sendButton) {
-      await bridge.log('error', 'telegram artifact runtime fixture missing required nodes', {
-        plugin: args.plugin.pluginId,
-        source: args.source
-      });
-      return;
-    }
+    const window = args.window;
 
     if (args.preparedArtifacts && args.preparedArtifacts.styles) {
       const styleId = 'kt3-telegram-artifact-style';
@@ -93,6 +82,330 @@ KT3Runtime.define({
         style.textContent = args.preparedArtifacts.styles;
         document.head.appendChild(style);
       }
+    }
+
+    const tapConfig = args.plugin.manifest.transportTap;
+    const transportEnabled = !!tapConfig && tapConfig.enabled && tapConfig.whitelist.length > 0;
+    const transportQueue = [];
+    let transportFlushScheduled = false;
+
+    function truncateString(value, maxBytes) {
+      if (typeof value !== 'string') {
+        return undefined;
+      }
+      if (!maxBytes || maxBytes <= 0 || value.length <= maxBytes) {
+        return value;
+      }
+      return value.slice(0, maxBytes);
+    }
+
+    function summarizeBody(value, maxBytes) {
+      if (value == null) {
+        return undefined;
+      }
+      if (typeof value === 'string') {
+        return truncateString(value, maxBytes);
+      }
+      if (typeof value === 'object' && typeof value.byteLength === 'number') {
+        return '[binary:' + value.byteLength + ']';
+      }
+      try {
+        return truncateString(JSON.stringify(value), maxBytes);
+      } catch (_error) {
+        return '[unserializable]';
+      }
+    }
+
+    function createMatcher(pattern) {
+      if (!pattern) {
+        return null;
+      }
+      try {
+        return new RegExp(pattern, 'i');
+      } catch (_error) {
+        return new RegExp(String(pattern).replace(/[.*+?^\${}()|[\]\\]/g, '\\$&'), 'i');
+      }
+    }
+
+    function matchesRule(rule, input) {
+      if (rule.channel !== input.channel) {
+        return false;
+      }
+      if (!rule.directions.includes(input.direction)) {
+        return false;
+      }
+
+      const urlMatcher = createMatcher(rule.match && rule.match.urlPattern);
+      if (urlMatcher && !urlMatcher.test(input.url || '')) {
+        return false;
+      }
+
+      const methodMatcher = createMatcher(rule.match && rule.match.method);
+      if (methodMatcher && !methodMatcher.test(input.method || '')) {
+        return false;
+      }
+
+      const contentTypeMatcher = createMatcher(rule.match && rule.match.contentTypePattern);
+      if (contentTypeMatcher && !contentTypeMatcher.test(input.contentType || '')) {
+        return false;
+      }
+
+      const frameMatcher = createMatcher(rule.match && rule.match.framePattern);
+      if (frameMatcher && !frameMatcher.test(input.frameSummary || '')) {
+        return false;
+      }
+
+      return true;
+    }
+
+    function flushTransportQueue() {
+      if (transportFlushScheduled) {
+        return;
+      }
+      transportFlushScheduled = true;
+      window.queueMicrotask(async () => {
+        transportFlushScheduled = false;
+        while (transportQueue.length) {
+          const event = transportQueue.shift();
+          try {
+            await bridge.emit('transport_signal', event);
+          } catch (_error) {
+          }
+        }
+      });
+    }
+
+    function mirrorTransport(input) {
+      if (!transportEnabled) {
+        return;
+      }
+
+      for (const rule of tapConfig.whitelist) {
+        if (!matchesRule(rule, input)) {
+          continue;
+        }
+
+        const bodyMode = rule.capture && rule.capture.bodyMode ? rule.capture.bodyMode : 'none';
+        const maxBytes = rule.capture && rule.capture.maxBytes ? rule.capture.maxBytes : 0;
+        transportQueue.push({
+          eventId: 'transport-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+          occurredAt: new Date().toISOString(),
+          platform: 'telegram',
+          targetViewId: target.viewId,
+          sessionId: target.accountId,
+          workspaceSessionId: args.context.workspaceSessionId,
+          channel: 'transport',
+          type: input.eventType,
+          payload: {
+            ruleId: rule.ruleId,
+            channel: input.channel,
+            direction: input.direction,
+            url: input.url,
+            method: input.method,
+            status: input.status,
+            contentType: input.contentType,
+            byteLength: input.byteLength,
+            bodyMode: bodyMode,
+            bodySummary:
+              bodyMode === 'none'
+                ? undefined
+                : summarizeBody(input.bodySummary || input.frameSummary, maxBytes),
+            truncated: !!maxBytes && typeof input.bodySummary === 'string' && input.bodySummary.length > maxBytes,
+            extra: input.extra
+          }
+        });
+      }
+
+      if (transportQueue.length) {
+        flushTransportQueue();
+      }
+    }
+
+    if (transportEnabled && !window.__kt3TelegramTransportTapInstalled) {
+      window.__kt3TelegramTransportTapInstalled = true;
+
+      const originalFetch = window.fetch && window.fetch.bind(window);
+      if (originalFetch) {
+        window.fetch = async (...fetchArgs) => {
+          const requestInput = fetchArgs[0];
+          const init = fetchArgs[1] || {};
+          const url = typeof requestInput === 'string' ? requestInput : requestInput && requestInput.url;
+          const method = (init && init.method) || (requestInput && requestInput.method) || 'GET';
+
+          mirrorTransport({
+            channel: 'fetch',
+            direction: 'request',
+            eventType: 'transport.request',
+            url,
+            method,
+            bodySummary: init && init.body
+          });
+
+          try {
+            const response = await originalFetch(...fetchArgs);
+            mirrorTransport({
+              channel: 'fetch',
+              direction: 'response',
+              eventType: 'transport.response',
+              url: response.url || url,
+              method,
+              status: response.status,
+              contentType: response.headers && response.headers.get('content-type'),
+              extra: {
+                ok: response.ok
+              }
+            });
+            return response;
+          } catch (error) {
+            mirrorTransport({
+              channel: 'fetch',
+              direction: 'error',
+              eventType: 'transport.error',
+              url,
+              method,
+              extra: {
+                error: error && error.message ? error.message : String(error)
+              }
+            });
+            throw error;
+          }
+        };
+      }
+
+      const XHR = window.XMLHttpRequest;
+      if (XHR && XHR.prototype) {
+        const originalOpen = XHR.prototype.open;
+        const originalSend = XHR.prototype.send;
+
+        XHR.prototype.open = function(method, url, ...rest) {
+          this.__kt3TapMeta = {
+            method: method || 'GET',
+            url: url || ''
+          };
+          return originalOpen.call(this, method, url, ...rest);
+        };
+
+        XHR.prototype.send = function(body) {
+          const meta = this.__kt3TapMeta || { method: 'GET', url: '' };
+          mirrorTransport({
+            channel: 'xhr',
+            direction: 'request',
+            eventType: 'transport.request',
+            url: meta.url,
+            method: meta.method,
+            bodySummary: body
+          });
+
+          this.addEventListener('load', () => {
+            mirrorTransport({
+              channel: 'xhr',
+              direction: 'response',
+              eventType: 'transport.response',
+              url: meta.url,
+              method: meta.method,
+              status: this.status,
+              contentType: this.getResponseHeader && this.getResponseHeader('content-type')
+            });
+          }, { once: true });
+
+          this.addEventListener('error', () => {
+            mirrorTransport({
+              channel: 'xhr',
+              direction: 'error',
+              eventType: 'transport.error',
+              url: meta.url,
+              method: meta.method
+            });
+          }, { once: true });
+
+          return originalSend.call(this, body);
+        };
+      }
+
+      const OriginalWebSocket = window.WebSocket;
+      if (OriginalWebSocket) {
+        const WrappedWebSocket = function(url, protocols) {
+          const socket = protocols ? new OriginalWebSocket(url, protocols) : new OriginalWebSocket(url);
+
+          socket.addEventListener('open', () => {
+            mirrorTransport({
+              channel: 'ws',
+              direction: 'open',
+              eventType: 'transport.ws.open',
+              url: socket.url || (typeof url === 'string' ? url : String(url))
+            });
+          });
+
+          socket.addEventListener('message', (event) => {
+            mirrorTransport({
+              channel: 'ws',
+              direction: 'frame-in',
+              eventType: 'transport.ws.frame.in',
+              url: socket.url,
+              frameSummary: typeof event.data === 'string' ? event.data : '[binary-frame]'
+            });
+          });
+
+          socket.addEventListener('close', (event) => {
+            mirrorTransport({
+              channel: 'ws',
+              direction: 'close',
+              eventType: 'transport.error',
+              url: socket.url,
+              extra: {
+                code: event.code,
+                reason: event.reason,
+                wasClean: event.wasClean
+              }
+            });
+          });
+
+          socket.addEventListener('error', () => {
+            mirrorTransport({
+              channel: 'ws',
+              direction: 'error',
+              eventType: 'transport.error',
+              url: socket.url
+            });
+          });
+
+          const originalSend = socket.send.bind(socket);
+          socket.send = function(data) {
+            mirrorTransport({
+              channel: 'ws',
+              direction: 'frame-out',
+              eventType: 'transport.ws.frame.out',
+              url: socket.url,
+              frameSummary: typeof data === 'string' ? data : '[binary-frame]'
+            });
+            return originalSend(data);
+          };
+
+          return socket;
+        };
+
+        WrappedWebSocket.prototype = OriginalWebSocket.prototype;
+        window.WebSocket = WrappedWebSocket;
+      }
+
+      await bridge.log('info', 'telegram transport tap installed', {
+        plugin: args.plugin.pluginId,
+        source: args.source,
+        whitelistRules: tapConfig.whitelist.map((rule) => rule.ruleId)
+      });
+    }
+
+    const conversation = document.querySelector('[data-role="conversation"]');
+    const messages = document.querySelector('[data-role="messages"]');
+    const composer = document.querySelector('[data-role="composer"]');
+    const sendButton = document.querySelector('[data-role="send"]');
+    const status = document.querySelector('[data-role="status"]');
+    if (!conversation || !messages || !composer || !sendButton) {
+      await bridge.log('info', 'telegram artifact runtime running in transport-only mode', {
+        plugin: args.plugin.pluginId,
+        source: args.source
+      });
+      return;
     }
 
     const observed = new Set();
