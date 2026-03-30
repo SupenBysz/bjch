@@ -1,5 +1,12 @@
 # Runtime Injection Implementation Plan
 
+> 注意：
+> 这份文档只保留为 `P8` 之前/之中的运行时注入基线参考。
+> `post-P8` 新版专用插件体系以以下文档为准：
+> - [Plugin Manifest V1](plugin-manifest-v1.md)
+> - [Plugin Capability API V1](plugin-capability-api-v1.md)
+> - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+
 ## 目标
 
 在 `P7 Runtime injection discovery` 完成后，冻结 `P8 Runtime injection implementation` 的真实落地顺序，避免同时开三个平台的 DOM/runtime 注入导致范围失控。

@@ -8,32 +8,54 @@ import type {
 } from '@kt3/contracts';
 
 const linePilotManifest: PluginManifestV1 = {
+  schemaVersion: '1.0',
   pluginId: 'line',
+  displayName: 'LINE Adapter',
+  kind: 'platform-adapter',
   platform: 'line',
   version: '0.1.0',
-  entry: 'runtime.js',
-  style: 'styles.css',
-  hostVersionRange: '>=0.1.0 <1.0.0',
-  pluginApiVersion: '1.x',
-  capabilities: [
-    'session.identify',
-    'session.list',
-    'message.read',
-    'message.send',
-    'message.delete',
-    'auth.state',
-    'private.sync'
-  ],
-  permissions: [
-    'dom.full',
-    'network.platform-origin',
-    'storage.plugin-cache',
-    'debug.plugin-log',
-    'debug.runtime-state'
-  ],
-  checksum: '<sha256>',
   releaseChannel: 'stable',
-  runtimeModes: ['official', 'private']
+  runtimeModes: ['official', 'private'],
+  entry: {
+    runtime: 'runtime.js',
+    styles: 'styles.css'
+  },
+  hostCompatibility: {
+    desktop: '>=0.1.0 <1.0.0',
+    pluginApi: '1.x',
+    electron: '>=38 <39',
+    os: ['macos', 'windows']
+  },
+  inject: {
+    when: 'dom-ready',
+    match: {
+      origins: ['https://line.me', 'https://access.line.me'],
+      paths: ['/*']
+    },
+    dependsOn: ['common-runtime-core']
+  },
+  capabilities: [
+    'session.getActive',
+    'session.updateState',
+    'identity.upsert',
+    'conversation.emit',
+    'sendGate.evaluate',
+    'translation.request',
+    'debug.log',
+    'debug.state'
+  ],
+  permissions: {
+    domAccess: 'full',
+    network: ['platform-origin'],
+    storage: ['plugin-cache'],
+    debug: ['runtime-log', 'runtime-state'],
+    responsePatch: false
+  },
+  activationPolicy: 'nextSession',
+  checksums: {
+    runtime: '<sha256-runtime>',
+    styles: '<sha256-styles>'
+  }
 };
 
 export const linePilotContract: LinePluginContractV1 = {
@@ -68,6 +90,16 @@ export function createLinePilotResolvedPlugin(): ResolvedPluginV1 {
         checksum: '<sha256>'
       }
     ],
+    integrity: {
+      runtime: '<sha256-runtime>',
+      styles: '<sha256-styles>'
+    },
+    activationPolicy: linePilotManifest.activationPolicy,
+    priority: 100,
+    responsePatch: {
+      enabled: false,
+      rules: []
+    },
     updateAction: 'install'
   };
 }

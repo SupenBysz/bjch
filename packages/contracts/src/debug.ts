@@ -1,14 +1,31 @@
 import type { PlatformRuntimeInjectionSnapshotV1, RuntimeInjectionStageIdV1 } from './runtime-injection';
+import type { ArtifactRefV1, PluginActivationPolicyV1, PluginManifestV1 } from './plugin-manifest';
+import type { PluginResponsePatchV1 } from './registry-resolve';
+
+export type DebugOverrideScopeV1 = 'device' | 'platform' | 'workspace' | 'session';
 
 export interface DebugSessionTargetV1 {
   deviceId: string;
   pluginId: string;
+  platform?: string;
   sessionId?: string;
+  workspaceSessionId?: string;
 }
 
 export interface DebugSessionCreateRequestV1 {
   target: DebugSessionTargetV1;
   operator: string;
+  reason?: string;
+}
+
+export interface DebugPluginOverrideV1 {
+  scope: DebugOverrideScopeV1;
+  priority: number;
+  expiresAt: string;
+  manifest: PluginManifestV1;
+  artifacts: ArtifactRefV1[];
+  activationPolicy: PluginActivationPolicyV1;
+  responsePatch?: PluginResponsePatchV1;
   reason?: string;
 }
 
@@ -19,6 +36,7 @@ export interface DebugSessionV1 {
   operator: string;
   startedAt: string;
   endedAt?: string;
+  override?: DebugPluginOverrideV1;
 }
 
 export interface DebugCommandV1 {

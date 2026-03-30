@@ -183,11 +183,28 @@
 
 ## 下一步
 
-1. 等待新的插件脚本方案冻结后，定义 post-`P8` 平台真实注入阶段
-2. 在新方案下重排 Telegram / WhatsApp / LINE 的真实页面接入顺序与实现范围
+1. 冻结新版专用插件体系三份协议草案：
+   - [Plugin Manifest V1](plugin-manifest-v1.md)
+   - [Plugin Capability API V1](plugin-capability-api-v1.md)
+   - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+2. 基于新协议定义 post-`P8` 的 pilot 平台顺序与最小实现范围
 3. 在不改现有数据库表的前提下，把 `kt3-entitlement-service` 从 stub source 推到真实只读额度快照
 4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流
 5. 在不重绘平台会话列表和聊天区的前提下，把聊天作业台第一版替换成真实 BrowserView 工作区
+
+## Post-P8 新版插件体系协议冻结
+
+当前结论：
+- 新版插件体系只服务 `kt3-desktop`
+- 不兼容旧 `kt-desktop` runtime
+- 旧脚本只作为行为和平台适配参考
+
+当前权威文档：
+- [Plugin Manifest V1](plugin-manifest-v1.md)
+- [Plugin Capability API V1](plugin-capability-api-v1.md)
+- [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+
+旧的 `P8 runtime injection` 文档继续保留，但只作为历史切片参考，不再作为 `post-P8` 正式协议来源
 
 ## Post-P8 本地持久化基础
 

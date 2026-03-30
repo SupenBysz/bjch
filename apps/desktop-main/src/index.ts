@@ -617,28 +617,103 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1, bin
 }
 
 function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
+  const storage = new Map<string, unknown>();
+
+  async function log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
+    console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
+  }
+
+  async function emitConversationEvent(event: ConversationEventV1) {
+    await processConversationEvent(event);
+    console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
+  }
+
+  async function requestTranslation(request: TranslationRequestV1) {
+    return requestTranslationWithPipeline(request, binding);
+  }
+
+  async function requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
+    await syncPrivateServiceContext();
+    const privateDecision = await privateModeModule.decideSendGate(event);
+    if (!privateDecision.allowed || privateDecision.reasonCode) {
+      return privateDecision;
+    }
+    return conversationPipeline.decideOutgoing(event);
+  }
+
   return {
+    session: {
+      async getActive() {
+        return {
+          deviceId: runtimeContext.identity.deviceId,
+          platform: binding.platform,
+          runtimeMode: runtimeContext.options.runtimeMode,
+          viewId: `${binding.platform}-pilot-view`,
+          accountId: binding.accountId,
+          sessionId: `${binding.platform}-pilot-session`,
+          authState: 'logged_in'
+        };
+      },
+      async updateState(input) {
+        await log('debug', 'session state updated', { ...input });
+      }
+    },
+    identity: {
+      async upsert(input) {
+        await log('debug', 'identity updated', {
+          ...input,
+          raw: input.raw ? { present: true } : undefined
+        });
+      }
+    },
+    conversation: {
+      async emit(event) {
+        return emitConversationEvent(event);
+      }
+    },
+    sendGate: {
+      async evaluate(event) {
+        return requestSendGate(event);
+      }
+    },
+    translation: {
+      async request(input) {
+        return requestTranslation(input);
+      }
+    },
+    contacts: {
+      async query() {
+        return {
+          items: []
+        };
+      }
+    },
+    storage: {
+      async get<T>(key: string) {
+        return (storage.get(key) as T | undefined) ?? null;
+      },
+      async set<T>(key: string, value: T) {
+        storage.set(key, value);
+      },
+      async remove(key: string) {
+        storage.delete(key);
+      }
+    },
+    debug: {
+      async log(level, message, extra) {
+        return log(level, message, extra);
+      },
+      async state(input) {
+        await log('debug', 'plugin runtime state', { ...input });
+      }
+    },
     async emitLifecycle(event) {
       console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
     },
-    async emitConversationEvent(event: ConversationEventV1) {
-      await processConversationEvent(event);
-      console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
-    },
-    async requestTranslation(request: TranslationRequestV1) {
-      return requestTranslationWithPipeline(request, binding);
-    },
-    async requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
-      await syncPrivateServiceContext();
-      const privateDecision = await privateModeModule.decideSendGate(event);
-      if (!privateDecision.allowed || privateDecision.reasonCode) {
-        return privateDecision;
-      }
-      return conversationPipeline.decideOutgoing(event);
-    },
-    async log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
-      console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
-    }
+    emitConversationEvent,
+    requestTranslation,
+    requestSendGate,
+    log
   };
 }
 

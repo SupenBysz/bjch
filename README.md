@@ -82,6 +82,21 @@
 - `kt3-private-service`
   - 私有化归档、风控、通知与查询数据面。
 
+### 插件体系部署边界
+
+- 服务端当前只保留三类插件相关项目：
+  - `kt3-plugin-admin`
+  - `kt3-plugin-registry`
+  - `kt3-plugin-control-service`
+- 插件运行时执行明确留在 `kt3-desktop` 客户端：
+  - plugin host
+  - common runtime
+  - platform adapter
+  - capability bridge
+  - artifact 缓存与校验
+- 当前不默认新增第四个插件业务服务。
+  - 后续如需对象存储 / signature / CDN，优先视为基础设施能力，而不是新的业务项目。
+
 ### 基础设施与运行环境
 
 - Electron

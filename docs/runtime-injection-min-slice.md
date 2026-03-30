@@ -1,5 +1,12 @@
 # Runtime Injection Minimal Slice
 
+> 注意：
+> 这份文档只保留为旧基线能力切片参考，不再作为 `post-P8` 新版插件体系的正式协议来源。
+> 新版专用插件体系以以下文档为准：
+> - [Plugin Manifest V1](plugin-manifest-v1.md)
+> - [Plugin Capability API V1](plugin-capability-api-v1.md)
+> - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+
 ## 目标
 
 在 `P0-P6 baseline` 完成后，冻结 `kt3-desktop` 下一阶段的最小 DOM/runtime 注入切片，作为 `Telegram / WhatsApp / LINE` 三个平台后续真正接入页面运行时的共同基线。
