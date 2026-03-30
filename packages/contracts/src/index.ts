@@ -1,4 +1,5 @@
 export * from './plugin-manifest';
+export * from './plugin-transport';
 export * from './registry-resolve';
 export * from './auth';
 export * from './entitlement';

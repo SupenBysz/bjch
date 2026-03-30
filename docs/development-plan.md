@@ -187,6 +187,7 @@
    - [Plugin Manifest V1](plugin-manifest-v1.md)
    - [Plugin Capability API V1](plugin-capability-api-v1.md)
    - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+   - [Plugin Transport Tap And Mirror Bus V1](plugin-transport-tap-v1.md)
 2. 基于新协议定义 post-`P8` 的 pilot 平台顺序与最小实现范围
 3. 在不改现有数据库表的前提下，把 `kt3-entitlement-service` 从 stub source 推到真实只读额度快照
 4. 在新的插件脚本方案明确后，把登录后的壳切到真实平台页面工作流

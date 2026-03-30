@@ -107,6 +107,37 @@ debug override
 - `revoke / kill switch` 可以中断一个已解析正式版本
 - 正式版本永远由 registry 给出
 
+## Transport Tap WhiteList 合并规则
+
+transport tap 的正式定义见：
+- [Plugin Transport Tap And Mirror Bus V1](plugin-transport-tap-v1.md)
+
+客户端白名单合并固定为：
+
+```text
+debug whitelist override
+> official whitelist
+> builtin whitelist
+```
+
+说明：
+- `official whitelist`
+  - 来自正式插件 `manifest.transportTap`
+- `debug whitelist override`
+  - 来自 `kt3-plugin-control-service`
+  - 必须带 TTL
+  - 只对目标设备/目标平台/目标会话生效
+
+`debug whitelist override` 必须声明：
+- `mergeStrategy = merge | replace`
+- `rawCaptureEnabled`
+- `expiresAt`
+
+约束：
+- 没有显式 override 时，客户端只能使用 builtin + official whitelist
+- `raw` 采集默认关闭
+- debug raw 到期后必须自动回退到正式白名单
+
 ## Resolve 协议扩展建议
 
 在现有 [`plugin-registry-api-v1.md`](../../tmp/kt3-refactor-p0/plugin-registry-api-v1.md) 基础上，建议补这几个字段：
@@ -184,6 +215,12 @@ debug override
     "manifest": {},
     "artifacts": [],
     "activationPolicy": "reloadRequired",
+    "transportTapOverride": {
+      "mergeStrategy": "merge",
+      "rawCaptureEnabled": true,
+      "expiresAt": "2026-03-30T12:00:00Z",
+      "whitelist": []
+    },
     "reason": "telegram adapter debug"
   }
 }

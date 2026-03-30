@@ -1,3 +1,5 @@
+import type { PluginSignalSubscriptionV1, PluginTransportTapConfigV1 } from './plugin-transport';
+
 export type RuntimeModeV1 = 'official' | 'private';
 export type ReleaseChannelV1 = 'stable' | 'beta' | 'alpha' | 'debug';
 export type PluginKindV1 = 'platform-adapter' | 'common-runtime';
@@ -86,6 +88,8 @@ export interface PluginManifestV1 {
   inject: PluginInjectConfigV1;
   capabilities: PluginCapabilityNameV1[];
   permissions: PluginPermissionSetV1;
+  transportTap?: PluginTransportTapConfigV1;
+  signalSubscriptions?: PluginSignalSubscriptionV1[];
   activationPolicy: PluginActivationPolicyV1;
   checksums: PluginChecksumsV1;
 }

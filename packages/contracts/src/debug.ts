@@ -1,5 +1,6 @@
 import type { PlatformRuntimeInjectionSnapshotV1, RuntimeInjectionStageIdV1 } from './runtime-injection';
 import type { ArtifactRefV1, PluginActivationPolicyV1, PluginManifestV1 } from './plugin-manifest';
+import type { PluginTransportTapOverrideV1 } from './plugin-transport';
 import type { PluginResponsePatchV1 } from './registry-resolve';
 
 export type DebugOverrideScopeV1 = 'device' | 'platform' | 'workspace' | 'session';
@@ -26,6 +27,7 @@ export interface DebugPluginOverrideV1 {
   artifacts: ArtifactRefV1[];
   activationPolicy: PluginActivationPolicyV1;
   responsePatch?: PluginResponsePatchV1;
+  transportTapOverride?: PluginTransportTapOverrideV1;
   reason?: string;
 }
 

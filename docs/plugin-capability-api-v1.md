@@ -21,6 +21,7 @@
 3. 插件不得直接发任意 IPC。
 4. 插件不得直接访问数据库、旧服务、旧接口。
 5. 平台适配器只负责页面事实采集与动作适配，不负责业务策略。
+6. transport tap 与 mirror bus 是 capability 之外的独立观测层。
 
 ## v1 最小能力集合
 
@@ -83,6 +84,25 @@ v1 先冻结最小集合，避免再次长出新版 `PublicKT`。
 - `debug.state`
 
 用于远程调试和本地诊断，不承担业务写入。
+
+## Transport Tap 与 Capability 的边界
+
+transport tap 不属于 capability。
+
+原因：
+- capability 代表插件可以主动调用的宿主能力
+- transport tap 代表宿主允许该插件订阅的观测面
+
+所以：
+- `manifest.capabilities`
+  - 声明插件可以调什么
+- `manifest.transportTap`
+  - 声明插件正式运行需要观察什么
+- `manifest.signalSubscriptions`
+  - 声明插件想订阅哪些镜像总线 signal
+
+正式定义见：
+- [Plugin Transport Tap And Mirror Bus V1](plugin-transport-tap-v1.md)
 
 ## v1 Capability 名称建议
 
@@ -210,4 +230,3 @@ interface PluginHostApiV1 {
 本草案的作用是：
 - 冻结新版 capability 的边界
 - 防止继续沿用旧 `sendToHost` 模型扩写
-

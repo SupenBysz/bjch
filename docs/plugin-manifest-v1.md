@@ -105,6 +105,14 @@ plugin-bundle/
     "debug": ["runtime-log", "runtime-state"],
     "responsePatch": false
   },
+  "transportTap": {
+    "enabled": true,
+    "whitelist": []
+  },
+  "signalSubscriptions": [
+    { "signal": "auth.signal", "enabled": true },
+    { "signal": "identity.signal", "enabled": true }
+  ],
   "activationPolicy": "nextSession",
   "checksums": {
     "runtime": "sha256-runtime",
@@ -201,6 +209,30 @@ v1 只允许：
 - 声明依赖的 `common-runtime`
 - 用于让 registry resolve 返回完整有序插件集合
 
+### `transportTap`
+
+- 可选
+- 声明该插件需要的正式 transport tap 白名单
+- 只描述正式运行时所需的观测范围
+- 不承担 debug override 的临时白名单
+
+transport tap 的正式定义见：
+- [Plugin Transport Tap And Mirror Bus V1](plugin-transport-tap-v1.md)
+
+### `signalSubscriptions`
+
+- 可选
+- 声明该插件需要订阅哪些镜像总线 signal
+- 例如：
+  - `auth.signal`
+  - `identity.signal`
+  - `conversation.signal`
+  - `message.signal`
+
+约束：
+- `signalSubscriptions` 不等价于自动开启 transport tap
+- 实际采集范围仍由 whitelist 决定
+
 ### `capabilities`
 
 - 只声明插件请求使用的宿主能力
@@ -267,4 +299,3 @@ v1 建议支持：
 本草案的作用是：
 - 冻结后续 contract 扩写方向
 - 避免继续按旧 `plugin.json` 路线扩展
-
