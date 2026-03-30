@@ -14,6 +14,7 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   Kt3EntitlementSnapshotV1,
+  PluginActivationPolicyV1,
   PlatformRuntimeInjectionSnapshotV1,
   TranslationModeV1
 } from '@kt3/contracts';
@@ -94,6 +95,7 @@ export interface HostRuntimeBootstrap {
   getLocalPersistenceSnapshot?: () => Promise<HostLocalPersistenceSnapshot | undefined>;
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
+  getPluginResolutionSnapshot?: () => Promise<HostPluginResolutionSnapshot | undefined>;
 }
 
 export interface HostPrivateSyncSnapshot {
@@ -105,6 +107,43 @@ export interface HostPrivateSyncSnapshot {
 }
 
 export interface HostPrivateModeSnapshot extends PrivateModeSnapshot {}
+
+export interface HostPluginResolutionSourceSnapshot {
+  pluginId: string;
+  platform: string;
+  version: string;
+  source: 'registry' | 'debug-override';
+  activationPolicy: PluginActivationPolicyV1;
+  priority?: number;
+}
+
+export interface HostPluginResolutionSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  official: {
+    lastCorrelationId?: string;
+    resolvedAt?: string;
+    expiresAt?: string;
+    pluginCount: number;
+    revokedPluginCount: number;
+    lastError?: string;
+  };
+  debug: {
+    status: 'idle' | 'attached' | 'expired' | 'failed';
+    lastCorrelationId?: string;
+    sessionId?: string;
+    pluginId?: string;
+    platform?: string;
+    expiresAt?: string;
+    priority?: number;
+    lastError?: string;
+  };
+  effective: {
+    pluginCount: number;
+    overrideCount: number;
+    revokedPluginCount: number;
+    plugins: HostPluginResolutionSourceSnapshot[];
+  };
+}
 
 export interface HostRuntimeSnapshot {
   identity: HostIdentity;
@@ -121,6 +160,7 @@ export interface HostRuntimeSnapshot {
   runtimeInjections?: PlatformRuntimeInjectionSnapshotV1[];
   privateSync?: HostPrivateSyncSnapshot;
   privateMode?: HostPrivateModeSnapshot;
+  pluginResolution?: HostPluginResolutionSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
 }
 
@@ -209,6 +249,7 @@ export function createHostRuntimeSkeleton(
         runtimeInjections: bootstrap.getRuntimeInjections?.() ?? bootstrap.runtimeInjections,
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         privateMode: await bootstrap.getPrivateModeSnapshot?.(),
+        pluginResolution: await bootstrap.getPluginResolutionSnapshot?.(),
         conversationPipeline: {
           attached: Boolean(conversationPipeline),
           sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',

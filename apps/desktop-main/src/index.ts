@@ -29,6 +29,7 @@ import { createAuthRuntime } from './auth-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
+import { createPluginResolutionRuntime } from './plugin-resolution-runtime';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
@@ -184,6 +185,15 @@ const entitlementRuntime = createEntitlementRuntime({
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
+});
+const pluginResolutionRuntime = createPluginResolutionRuntime({
+  registryClient,
+  pluginControlClient,
+  desktopVersion: APP_VERSION,
+  pluginApiVersion: '1.0',
+  releaseChannel: (process.env.KT3_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
+  runtimeMode: runtimeContext.options.runtimeMode,
+  getAuthSnapshot: () => authRuntime.snapshot()
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
@@ -840,7 +850,8 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getEntitlementSnapshot: async () => entitlementRuntime.snapshot(),
   getLocalPersistenceSnapshot: async () => localPersistenceRuntime.snapshot(),
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
-  getPrivateModeSnapshot: async () => privateModeModule.snapshot()
+  getPrivateModeSnapshot: async () => privateModeModule.snapshot(),
+  getPluginResolutionSnapshot: async () => pluginResolutionRuntime.snapshot()
 }, {
   conversationPipeline,
   debugAgent
