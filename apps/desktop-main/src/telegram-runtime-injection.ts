@@ -652,9 +652,51 @@ export function createTelegramRuntimeInjectionController(
         case 'session_snapshot':
           lastConversation = signal.payload;
           markStage('session_detect');
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            conversationId: signal.payload.conversationId,
+            activeConversationId: signal.payload.conversationId,
+            extra: {
+              sessionSignalType: 'session_snapshot',
+              peerId: signal.payload.peerId,
+              title: signal.payload.title,
+              kind: signal.payload.kind,
+              unreadCount: signal.payload.unreadCount,
+              pinned: signal.payload.pinned
+            }
+          });
+          await options.hostApi.debug.state({
+            pluginId: options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter',
+            platform: 'telegram',
+            version: options.pageRuntimeSelection?.plugin.version,
+            viewId: options.viewId,
+            sessionId: options.accountId,
+            extra: {
+              lastConversation: signal.payload
+            }
+          });
           break;
         case 'input_ready':
           markStage('input_runtime');
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            isReady: true,
+            extra: {
+              inputSignalType: 'input_ready',
+              selector: signal.payload.selector,
+              inputKind: signal.payload.inputKind
+            }
+          });
+          await options.hostApi.debug.state({
+            pluginId: options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter',
+            platform: 'telegram',
+            version: options.pageRuntimeSelection?.plugin.version,
+            viewId: options.viewId,
+            sessionId: options.accountId,
+            extra: {
+              inputReady: signal.payload
+            }
+          });
           break;
         case 'message_observed':
           await emitObservedMessage(signal.payload);

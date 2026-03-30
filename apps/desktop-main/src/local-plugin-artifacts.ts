@@ -90,6 +90,9 @@ KT3Runtime.define({
     let transportFlushScheduled = false;
     let lastDerivedAuthFingerprint;
     let lastDerivedIdentityFingerprint;
+    let lastSessionSnapshotFingerprint;
+    let lastInputReadyFingerprint;
+    let domProbeScheduled = false;
 
     function truncateString(value, maxBytes) {
       if (typeof value !== 'string') {
@@ -133,7 +136,7 @@ KT3Runtime.define({
       if (rule.channel !== input.channel) {
         return false;
       }
-      if (!rule.directions.includes(input.direction)) {
+      if (!rule.direction.includes(input.direction)) {
         return false;
       }
 
@@ -198,6 +201,13 @@ KT3Runtime.define({
           payload
         }
       });
+    }
+
+    async function emitRuntimeSignal(type, payload) {
+      try {
+        await bridge.emit(type, payload);
+      } catch (_error) {
+      }
     }
 
     function createTextSample(input) {
@@ -295,6 +305,297 @@ KT3Runtime.define({
         sourceRuleIds,
         0.56
       );
+    }
+
+    function normalizeWhitespace(value) {
+      if (typeof value !== 'string') {
+        return '';
+      }
+      return value.replace(/\s+/g, ' ').trim();
+    }
+
+    function hashString(value) {
+      let hash = 0;
+      for (let index = 0; index < value.length; index += 1) {
+        hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+      }
+      return hash.toString(16);
+    }
+
+    function isElementVisible(element) {
+      if (!(element instanceof HTMLElement)) {
+        return false;
+      }
+      const style = window.getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') === 0) {
+        return false;
+      }
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+
+    function extractTitleFromNode(node) {
+      const titleSelectors = [
+        '.dialog-title',
+        '.row-title',
+        '.person-name',
+        '.chat-info h3',
+        '.profile-name',
+        '.peer-title',
+        'h3',
+        'h4'
+      ];
+      for (const selector of titleSelectors) {
+        const candidate = node.querySelector(selector);
+        if (candidate instanceof HTMLElement) {
+          const text = normalizeWhitespace(candidate.textContent);
+          if (text) {
+            return text;
+          }
+        }
+      }
+
+      return normalizeWhitespace(
+        node.getAttribute('aria-label') ||
+          node.getAttribute('title') ||
+          node.dataset.title ||
+          node.dataset.name ||
+          node.textContent
+      );
+    }
+
+    function extractUnreadCount(node) {
+      const unreadSelectors = ['.badge', '.counter', '.unread', '[class*="badge"]', '[class*="counter"]'];
+      for (const selector of unreadSelectors) {
+        const candidate = node.querySelector(selector);
+        if (!(candidate instanceof HTMLElement)) {
+          continue;
+        }
+        const text = normalizeWhitespace(candidate.textContent);
+        if (!text) {
+          continue;
+        }
+        const match = text.match(/([0-9]{1,4})/);
+        if (match) {
+          return Number(match[1]);
+        }
+      }
+      return undefined;
+    }
+
+    function extractConversationKind(node, title) {
+      const className = (node.className || '').toString().toLowerCase();
+      const kindSource = [
+        className,
+        String(node.dataset.peerType || ''),
+        String(node.dataset.dialogType || ''),
+        title.toLowerCase()
+      ].join(' ');
+
+      if (/\bbot\b/.test(kindSource)) {
+        return 'bot';
+      }
+      if (/\bchannel\b/.test(kindSource)) {
+        return 'channel';
+      }
+      if (/\bgroup\b|\bforum\b/.test(kindSource)) {
+        return 'group';
+      }
+      return 'user';
+    }
+
+    function extractConversationIdentity(node, title) {
+      const datasetKeys = [
+        'peerId',
+        'dialogId',
+        'conversationId',
+        'chatId',
+        'id',
+        'peer',
+        'dialog'
+      ];
+      for (const key of datasetKeys) {
+        const value = node.dataset && node.dataset[key];
+        if (typeof value === 'string' && value.trim()) {
+          return value.trim();
+        }
+      }
+
+      const attributeKeys = ['data-peer-id', 'data-dialog-id', 'data-chat-id', 'data-id'];
+      for (const key of attributeKeys) {
+        const value = node.getAttribute(key);
+        if (value && value.trim()) {
+          return value.trim();
+        }
+      }
+
+      const href = node.getAttribute('href');
+      if (href) {
+        const cleanedHref = href.replace(/^#/, '').trim();
+        if (cleanedHref) {
+          return cleanedHref;
+        }
+      }
+
+      const titleSeed = title || normalizeWhitespace(node.textContent);
+      if (titleSeed) {
+        return 'tg:' + hashString(titleSeed);
+      }
+
+      return 'tg:unknown';
+    }
+
+    function buildSessionSnapshot(node) {
+      if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+        return undefined;
+      }
+
+      const title = extractTitleFromNode(node);
+      if (!title) {
+        return undefined;
+      }
+
+      const identity = extractConversationIdentity(node, title);
+      return {
+        conversationId: identity,
+        peerId: identity,
+        title,
+        kind: extractConversationKind(node, title),
+        unreadCount: extractUnreadCount(node),
+        pinned: /\bpinned\b/.test((node.className || '').toString().toLowerCase())
+      };
+    }
+
+    function findActiveConversationNode() {
+      const selectors = [
+        'a.chatlist-chat.active',
+        'a.chatlist-chat.is-active',
+        'a.chatlist-chat[aria-selected="true"]',
+        '[data-peer-id].active',
+        '[data-dialog-id].active',
+        '[aria-selected="true"][data-peer-id]',
+        '[aria-selected="true"][data-dialog-id]'
+      ];
+
+      for (const selector of selectors) {
+        const candidate = document.querySelector(selector);
+        if (candidate instanceof HTMLElement && isElementVisible(candidate)) {
+          return candidate;
+        }
+      }
+
+      return undefined;
+    }
+
+    function emitSessionSnapshotIfChanged(snapshot) {
+      if (!snapshot) {
+        return;
+      }
+      const fingerprint = JSON.stringify(snapshot);
+      if (fingerprint === lastSessionSnapshotFingerprint) {
+        return;
+      }
+      lastSessionSnapshotFingerprint = fingerprint;
+      void emitRuntimeSignal('session_snapshot', snapshot);
+    }
+
+    function isSearchLikeNode(node) {
+      const labelSource = [
+        node.getAttribute('aria-label'),
+        node.getAttribute('placeholder'),
+        node.dataset.placeholder,
+        node.getAttribute('data-placeholder')
+      ]
+        .filter((value) => typeof value === 'string' && value.trim())
+        .join(' ')
+        .toLowerCase();
+
+      if (/\bsearch\b|搜索|查找/.test(labelSource)) {
+        return true;
+      }
+
+      const path = (node.closest('[class*="search"], [data-role*="search"], [aria-label*="Search"]') || null);
+      return !!path;
+    }
+
+    function findInputCandidate() {
+      const selectors = [
+        '[contenteditable="true"]',
+        '[contenteditable="plaintext-only"]',
+        '[role="textbox"]',
+        'textarea'
+      ];
+
+      for (const selector of selectors) {
+        const candidates = Array.from(document.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate) || isSearchLikeNode(candidate)) {
+            continue;
+          }
+          const disabled =
+            candidate.hasAttribute('disabled') ||
+            candidate.getAttribute('aria-disabled') === 'true' ||
+            candidate.getAttribute('readonly') === 'true';
+          if (disabled) {
+            continue;
+          }
+          return candidate;
+        }
+      }
+
+      return undefined;
+    }
+
+    function emitInputReadyIfChanged(payload) {
+      if (!payload) {
+        return;
+      }
+      const fingerprint = JSON.stringify(payload);
+      if (fingerprint === lastInputReadyFingerprint) {
+        return;
+      }
+      lastInputReadyFingerprint = fingerprint;
+      void emitRuntimeSignal('input_ready', payload);
+    }
+
+    function buildInputReadyPayload(node) {
+      if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+        return undefined;
+      }
+
+      let inputKind = 'plaintext';
+      if (node.tagName === 'TEXTAREA') {
+        inputKind = 'textarea';
+      } else if (node.getAttribute('contenteditable')) {
+        inputKind = 'contenteditable';
+      }
+
+      const selector =
+        node.id
+          ? '#' + node.id
+          : node.getAttribute('data-testid')
+            ? '[data-testid="' + node.getAttribute('data-testid') + '"]'
+            : node.tagName.toLowerCase() + (node.className ? '.' + node.className.toString().split(/\s+/).slice(0, 2).join('.') : '');
+
+      return {
+        selector,
+        inputKind
+      };
+    }
+
+    function runLiveDomProbe() {
+      domProbeScheduled = false;
+      const activeConversationNode = findActiveConversationNode();
+      emitSessionSnapshotIfChanged(buildSessionSnapshot(activeConversationNode));
+      emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
+    }
+
+    function scheduleLiveDomProbe() {
+      if (domProbeScheduled) {
+        return;
+      }
+      domProbeScheduled = true;
+      window.setTimeout(runLiveDomProbe, 80);
     }
 
     function mirrorTransport(input) {
@@ -549,6 +850,26 @@ KT3Runtime.define({
         plugin: args.plugin.pluginId,
         source: args.source
       });
+      if (!window.__kt3TelegramLiveDomProbeInstalled) {
+        window.__kt3TelegramLiveDomProbeInstalled = true;
+        const liveObserver = new MutationObserver(() => {
+          scheduleLiveDomProbe();
+        });
+        if (document.body) {
+          liveObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            characterData: false
+          });
+        }
+
+        window.addEventListener('focus', scheduleLiveDomProbe, true);
+        window.addEventListener('click', scheduleLiveDomProbe, true);
+        window.addEventListener('keyup', scheduleLiveDomProbe, true);
+
+        scheduleLiveDomProbe();
+      }
       return;
     }
 
