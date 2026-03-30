@@ -4,6 +4,7 @@ export type PluginKindV1 = 'platform-adapter' | 'common-runtime';
 export type PluginPlatformV1 = 'common' | 'telegram' | 'whatsapp' | 'line' | string;
 export type PluginInjectWhenV1 = 'dom-ready';
 export type PluginActivationPolicyV1 = 'nextSession' | 'reloadRequired' | 'lazy';
+export type PluginExecutionTargetV1 = 'host-runtime' | 'page-runtime';
 export type HostOsV1 = 'macos' | 'windows' | 'linux';
 export type ArtifactKindV1 = 'script' | 'style' | 'asset';
 
@@ -79,6 +80,7 @@ export interface PluginManifestV1 {
   version: string;
   releaseChannel: ReleaseChannelV1;
   runtimeModes: RuntimeModeV1[];
+  executionTarget: PluginExecutionTargetV1;
   entry: PluginEntryPointV1;
   hostCompatibility: PluginHostCompatibilityV1;
   inject: PluginInjectConfigV1;

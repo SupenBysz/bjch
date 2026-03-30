@@ -15,6 +15,7 @@ const whatsappPilotManifest: PluginManifestV1 = {
   version: '0.1.0',
   releaseChannel: 'stable',
   runtimeModes: ['official', 'private'],
+  executionTarget: 'host-runtime',
   entry: {
     runtime: 'runtime.js',
     styles: 'styles.css'

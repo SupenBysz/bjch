@@ -1,7 +1,9 @@
 import type {
   ConversationEventV1,
   PlatformRuntimeInjectionSnapshotV1,
+  PluginExecutionContextV1,
   PluginHostApiV1,
+  ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeInjectionStageIdV1,
@@ -11,11 +13,20 @@ import type {
   TelegramMessageSnapshotV1,
   TranslationRequestV1
 } from '@kt3/contracts';
+import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt3/plugin-host';
 
 interface TelegramRuntimeInjectionControllerOptions {
   accountId: string;
   viewId: string;
   hostApi: PluginHostApiV1;
+  pageRuntimeSelection?: TelegramPageRuntimeSelection;
+}
+
+export interface TelegramPageRuntimeSelection {
+  plugin: ResolvedPluginV1;
+  source: PluginLoadSource;
+  preparedArtifacts?: PluginPreparedArtifacts;
+  context: PluginExecutionContextV1;
 }
 
 interface TelegramObservedMessage extends TelegramMessageSnapshotV1 {
@@ -154,97 +165,8 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 </html>`;
 }
 
-export function createTelegramRuntimeInjectionController(
-  options: TelegramRuntimeInjectionControllerOptions
-): TelegramRuntimeInjectionController {
-  const snapshot = createBaseSnapshot();
-  let nextSeq = 100;
-  let lastConversation: TelegramConversationSnapshotV1 = {
-    conversationId: 'telegram-fixture-conversation',
-    peerId: 'telegram-fixture-peer',
-    title: 'Telegram Fixture Conversation',
-    kind: 'user'
-  };
-  const seenMessages = new Set<string>();
-
-  function markStage(stageId: RuntimeInjectionStageIdV1) {
-    const stage = snapshot.stages.find((item) => item.stageId === stageId);
-    if (!stage || stage.status === 'validated') {
-      return;
-    }
-    stage.status = 'validated';
-  }
-
-  function refreshOverallStatus() {
-    if (snapshot.stages.every((stage) => stage.status === 'validated')) {
-      snapshot.status = 'validated';
-      return;
-    }
-
-    if (snapshot.stages.some((stage) => stage.status === 'validated')) {
-      snapshot.status = 'wired';
-      return;
-    }
-
-    snapshot.status = 'planned';
-  }
-
-  async function emitObservedMessage(message: TelegramObservedMessage) {
-    const seenKey = `${message.conversationId}:${message.messageId}`;
-    if (seenMessages.has(seenKey)) {
-      return;
-    }
-
-    seenMessages.add(seenKey);
-    markStage('message_observer');
-
-    const event: ConversationEventV1 = {
-      eventId: `telegram-runtime:${message.messageId}`,
-      conversationId: message.conversationId,
-      platform: 'telegram',
-      accountId: options.accountId,
-      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
-      direction: message.direction,
-      messageId: message.messageId,
-      clientMessageId: message.clientMessageId,
-      seq: nextSeq++,
-      occurredAt: message.sentAt,
-      payload: {
-        text: message.text,
-        html: message.html,
-        senderId: message.senderId,
-        sentAt: message.sentAt,
-        conversationTitle: message.conversationTitle ?? lastConversation.title
-      }
-    };
-
-    await options.hostApi.emitConversationEvent(event);
-
-    if (message.direction === 'incoming' && message.text?.trim()) {
-      const translationRequest: TranslationRequestV1 = {
-        requestId: `telegram-runtime:translation:${message.messageId}`,
-        conversationId: message.conversationId,
-        mode: 'translate',
-        targetLang: 'zh-CN',
-        text: message.text,
-        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`]
-      };
-      await options.hostApi.requestTranslation(translationRequest);
-    }
-
-    refreshOverallStatus();
-  }
-
-  return {
-    platform: 'telegram',
-    additionalArguments: [
-      '--kt3-runtime-platform=telegram',
-      `--kt3-runtime-view=${options.viewId}`,
-      `--kt3-runtime-account=${options.accountId}`
-    ],
-    fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
-    buildInjectionScript() {
-      return `(() => {
+function buildTelegramFixtureBootstrapBody() {
+  return String.raw`
   const bridge = window.kt3RuntimeBridge;
   if (!bridge || !bridge.target) {
     return;
@@ -398,8 +320,206 @@ export function createTelegramRuntimeInjectionController(
   void bridge.log('info', 'telegram runtime injection bootstrapped', {
     viewId: bridge.target.viewId,
     accountId: bridge.target.accountId
+  });`;
+}
+
+function buildTelegramFallbackInjectionScript() {
+  return `(() => {${buildTelegramFixtureBootstrapBody()}\n})();`;
+}
+
+function buildTelegramArtifactInjectionScript(selection: TelegramPageRuntimeSelection) {
+  const fallbackBody = buildTelegramFixtureBootstrapBody();
+  const pluginJson = JSON.stringify(selection.plugin);
+  const sourceJson = JSON.stringify(selection.source);
+  const contextJson = JSON.stringify(selection.context);
+  const preparedArtifactsJson = JSON.stringify(selection.preparedArtifacts ?? null);
+  const runtimeSourceJson = JSON.stringify(selection.preparedArtifacts?.runtime ?? '');
+  const stylesSourceJson = JSON.stringify(selection.preparedArtifacts?.styles ?? '');
+
+  return `(() => {
+  const fallback = () => {${fallbackBody}
+  };
+  const bridge = window.kt3RuntimeBridge;
+  if (!bridge || !bridge.target) {
+    return;
+  }
+
+  const plugin = ${pluginJson};
+  const source = ${sourceJson};
+  const context = ${contextJson};
+  const preparedArtifacts = ${preparedArtifactsJson};
+  const runtimeSource = ${runtimeSourceJson};
+  const stylesSource = ${stylesSourceJson};
+
+  if (!runtimeSource) {
+    fallback();
+    return;
+  }
+
+  if (stylesSource) {
+    const styleId = 'kt3-telegram-page-runtime-style';
+    if (!document.getElementById(styleId)) {
+      const styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = stylesSource;
+      document.head.appendChild(styleEl);
+    }
+  }
+
+  let definedRuntime;
+  const module = { exports: {} };
+  const exports = module.exports;
+  const KT3Runtime = {
+    define(runtime) {
+      definedRuntime = runtime;
+    }
+  };
+
+  try {
+    eval(runtimeSource);
+  } catch (error) {
+    void bridge.log('error', 'telegram artifact runtime evaluation failed', {
+      pluginId: plugin.pluginId,
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    fallback();
+    return;
+  }
+
+  const candidate = module.exports?.bootstrap
+    ? module.exports
+    : module.exports?.default?.bootstrap
+      ? module.exports.default
+      : definedRuntime;
+
+  if (!candidate || typeof candidate.bootstrap !== 'function') {
+    void bridge.log('warn', 'telegram artifact runtime invalid entry; fallback to fixture bootstrap', {
+      pluginId: plugin.pluginId,
+      source
+    });
+    fallback();
+    return;
+  }
+
+  Promise.resolve(candidate.bootstrap({
+    plugin,
+    source,
+    preparedArtifacts,
+    context,
+    bridgeApi: {
+      emit: (type, payload) => bridge.emit(type, payload),
+      requestSendGate: (args) => bridge.requestSendGate(args),
+      log: (level, message, extra) => bridge.log(level, message, extra)
+    },
+    target: bridge.target,
+    document,
+    window
+  })).catch((error) => {
+    void bridge.log('error', 'telegram artifact runtime bootstrap failed; fallback to fixture bootstrap', {
+      pluginId: plugin.pluginId,
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    fallback();
   });
 })();`;
+}
+
+export function createTelegramRuntimeInjectionController(
+  options: TelegramRuntimeInjectionControllerOptions
+): TelegramRuntimeInjectionController {
+  const snapshot = createBaseSnapshot();
+  let nextSeq = 100;
+  let lastConversation: TelegramConversationSnapshotV1 = {
+    conversationId: 'telegram-fixture-conversation',
+    peerId: 'telegram-fixture-peer',
+    title: 'Telegram Fixture Conversation',
+    kind: 'user'
+  };
+  const seenMessages = new Set<string>();
+
+  function markStage(stageId: RuntimeInjectionStageIdV1) {
+    const stage = snapshot.stages.find((item) => item.stageId === stageId);
+    if (!stage || stage.status === 'validated') {
+      return;
+    }
+    stage.status = 'validated';
+  }
+
+  function refreshOverallStatus() {
+    if (snapshot.stages.every((stage) => stage.status === 'validated')) {
+      snapshot.status = 'validated';
+      return;
+    }
+
+    if (snapshot.stages.some((stage) => stage.status === 'validated')) {
+      snapshot.status = 'wired';
+      return;
+    }
+
+    snapshot.status = 'planned';
+  }
+
+  async function emitObservedMessage(message: TelegramObservedMessage) {
+    const seenKey = `${message.conversationId}:${message.messageId}`;
+    if (seenMessages.has(seenKey)) {
+      return;
+    }
+
+    seenMessages.add(seenKey);
+    markStage('message_observer');
+
+    const event: ConversationEventV1 = {
+      eventId: `telegram-runtime:${message.messageId}`,
+      conversationId: message.conversationId,
+      platform: 'telegram',
+      accountId: options.accountId,
+      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
+      direction: message.direction,
+      messageId: message.messageId,
+      clientMessageId: message.clientMessageId,
+      seq: nextSeq++,
+      occurredAt: message.sentAt,
+      payload: {
+        text: message.text,
+        html: message.html,
+        senderId: message.senderId,
+        sentAt: message.sentAt,
+        conversationTitle: message.conversationTitle ?? lastConversation.title
+      }
+    };
+
+    await options.hostApi.emitConversationEvent(event);
+
+    if (message.direction === 'incoming' && message.text?.trim()) {
+      const translationRequest: TranslationRequestV1 = {
+        requestId: `telegram-runtime:translation:${message.messageId}`,
+        conversationId: message.conversationId,
+        mode: 'translate',
+        targetLang: 'zh-CN',
+        text: message.text,
+        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`]
+      };
+      await options.hostApi.requestTranslation(translationRequest);
+    }
+
+    refreshOverallStatus();
+  }
+
+  return {
+    platform: 'telegram',
+    additionalArguments: [
+      '--kt3-runtime-platform=telegram',
+      `--kt3-runtime-view=${options.viewId}`,
+      `--kt3-runtime-account=${options.accountId}`
+    ],
+    fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
+    buildInjectionScript() {
+      if (options.pageRuntimeSelection?.preparedArtifacts?.runtime) {
+        return buildTelegramArtifactInjectionScript(options.pageRuntimeSelection);
+      }
+      return buildTelegramFallbackInjectionScript();
     },
     async handleSignal(signal) {
       if (signal.platform !== 'telegram' || signal.viewId !== options.viewId || signal.accountId !== options.accountId) {

@@ -3,7 +3,8 @@ import type {
   DebugCommandV1,
   DebugPluginOverrideV1,
   DebugSessionCreateRequestV1,
-  DebugSessionV1
+  DebugSessionV1,
+  PluginExecutionTargetV1
 } from '@kt3/contracts';
 import {
   createConfiguredGateway,
@@ -56,6 +57,30 @@ function inferPlatformFromPluginId(pluginId: string) {
   return undefined;
 }
 
+function inferExecutionTarget(pluginId: string, platform?: string): PluginExecutionTargetV1 {
+  const normalized = (pluginId || '').toLowerCase();
+  if (normalized.includes('telegram') || platform === 'telegram') {
+    return 'page-runtime';
+  }
+  return 'host-runtime';
+}
+
+function normalizeOverride(override?: DebugPluginOverrideV1): DebugPluginOverrideV1 | undefined {
+  if (!override) {
+    return undefined;
+  }
+
+  return {
+    ...override,
+    manifest: {
+      ...override.manifest,
+      executionTarget:
+        override.manifest.executionTarget ??
+        inferExecutionTarget(override.manifest.pluginId, override.manifest.platform)
+    }
+  };
+}
+
 function mapLegacyDebugStatus(status: string): DebugSessionV1['status'] {
   switch (status) {
     case 'active':
@@ -74,6 +99,7 @@ function mapLegacySessionToDebugSession(
   session: LegacyDebugSession,
   targetOverrides?: Partial<DebugSessionV1['target']>
 ): DebugSessionV1 {
+  const normalizedOverride = normalizeOverride(session.override);
   return {
     sessionId: session.id,
     target: {
@@ -81,8 +107,8 @@ function mapLegacySessionToDebugSession(
       pluginId: session.pluginId,
       platform:
         targetOverrides?.platform ??
-        session.override?.manifest.platform ??
-        inferPlatformFromPluginId(session.override?.manifest.pluginId ?? session.pluginId),
+        normalizedOverride?.manifest.platform ??
+        inferPlatformFromPluginId(normalizedOverride?.manifest.pluginId ?? session.pluginId),
       sessionId: targetOverrides?.sessionId,
       workspaceSessionId: targetOverrides?.workspaceSessionId
     },
@@ -90,7 +116,7 @@ function mapLegacySessionToDebugSession(
     operator: targetOverrides?.workspaceSessionId ?? 'plugin-control-service',
     startedAt: session.startedAt,
     endedAt: session.endedAt,
-    override: session.override
+    override: normalizedOverride
   };
 }
 

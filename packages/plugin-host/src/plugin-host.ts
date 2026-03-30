@@ -9,7 +9,11 @@ import type {
 } from '@kt3/contracts';
 
 export type PluginLoadSource = 'registry' | 'debug-override' | 'local-fallback';
-export type PluginExecutionPath = 'artifact-runtime' | 'local-adapter' | 'artifact-runtime-fallback';
+export type PluginExecutionPath =
+  | 'artifact-runtime'
+  | 'local-adapter'
+  | 'artifact-runtime-fallback'
+  | 'page-runtime';
 export type PluginArtifactExecutionFailureReason =
   | 'artifact-missing-runtime'
   | 'artifact-invalid-entry'
@@ -237,7 +241,9 @@ export function createPluginHostSkeleton(): PluginHost {
       let artifactExecutionFailureReason: PluginArtifactExecutionFailureReason | undefined;
       let artifactRuntime: ArtifactRuntimeModule | undefined;
 
-      if (plan.preparedArtifacts?.runtime) {
+      if (plan.plugin.manifest.executionTarget === 'page-runtime') {
+        executionPath = 'page-runtime';
+      } else if (plan.preparedArtifacts?.runtime) {
         try {
           artifactRuntime = evaluateArtifactRuntimeModule(plan);
         } catch (error) {
@@ -331,7 +337,9 @@ export function createPluginHostSkeleton(): PluginHost {
       });
       loaded.handle.lifecycleStages.push('suspend');
 
-      if (loaded.handle.executionPath === 'artifact-runtime') {
+      if (loaded.handle.executionPath === 'page-runtime') {
+        // page-runtime execution is owned by the platform runtime window/controller
+      } else if (loaded.handle.executionPath === 'artifact-runtime') {
         await loaded.artifactRuntime?.dispose?.({
           plugin: loaded.plugin,
           source: loaded.handle.source,

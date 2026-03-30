@@ -94,6 +94,13 @@ interface RuntimeWindowHandle {
   controller: RuntimeInjectionController;
 }
 
+interface RuntimePagePluginSelection {
+  plugin: ResolvedPluginV1;
+  source: 'registry' | 'debug-override' | 'local-fallback';
+  preparedArtifacts?: PluginPreparedArtifacts;
+  context: PluginExecutionContextV1;
+}
+
 interface WorkspaceBrowserBinding {
   userId: string;
   platform: string;
@@ -522,6 +529,7 @@ let privateSyncSnapshot: {
 let lastPrivateServiceContextSyncAt = 0;
 const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
 const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
+let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
 const workspaceBrowserResetAttempts = new Set<string>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
@@ -1335,6 +1343,7 @@ function buildEffectivePilotLoadPlans() {
     failedResolvedPluginsByPlatform,
     issues
   );
+  const nextRuntimePageSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
   const resolvedPluginChains = rootEntries.flatMap(({ targetPlatform, plugin, source, resolution }) => {
     const definition = getLocalPilotPluginByPlatform(targetPlatform);
     if (!definition) {
@@ -1376,9 +1385,23 @@ function buildEffectivePilotLoadPlans() {
           : source === 'debug-override'
             ? pluginResolutionRuntime.getPreparedDebugOverrideArtifacts()
             : getLocalPilotPreparedArtifacts(plugin.pluginId);
+      if (
+        (targetPlatform === 'telegram' || targetPlatform === 'whatsapp') &&
+        plugin.manifest.kind === 'platform-adapter' &&
+        plugin.manifest.executionTarget === 'page-runtime'
+      ) {
+        nextRuntimePageSelections.set(targetPlatform, {
+          plugin,
+          source,
+          preparedArtifacts,
+          context: createPilotExecutionContext(plugin.pluginId, targetPlatform)
+        });
+      }
       return createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source, preparedArtifacts);
     })
     .filter((plan): plan is PluginLoadPlan => Boolean(plan));
+
+  runtimePagePluginSelections = nextRuntimePageSelections;
 
   pluginExecutionSnapshot = {
     status: issues.length > 0 ? 'degraded' : plans.length > 0 ? 'ready' : 'idle',
@@ -1439,6 +1462,7 @@ async function syncRuntimePluginPlans() {
     replacePlugins(plans: PluginLoadPlan[]): Promise<void>;
   };
   await runtimeWithPluginReplace.replacePlugins(buildEffectivePilotLoadPlans());
+  await refreshActiveRuntimeWindows();
   const runtimeSnapshot = await runtime.snapshot();
   syncPluginExecutionLoadedState(runtimeSnapshot.plugins);
 }
@@ -1579,7 +1603,8 @@ function createRuntimeInjectionController(binding: RuntimeWindowBinding): Runtim
     return createTelegramRuntimeInjectionController({
       accountId: binding.accountId,
       viewId: binding.viewId,
-      hostApi
+      hostApi,
+      pageRuntimeSelection: runtimePagePluginSelections.get('telegram')
     });
   }
 
@@ -1606,6 +1631,14 @@ async function closeRuntimeWindow(platform: RuntimePlatform) {
 
 async function closeAllRuntimeWindows() {
   await Promise.all(Array.from(runtimeWindowHandles.keys()).map((platform) => closeRuntimeWindow(platform)));
+}
+
+async function refreshActiveRuntimeWindows() {
+  const bindings = Array.from(runtimeWindowHandles.values()).map((handle) => handle.binding);
+  for (const binding of bindings) {
+    await closeRuntimeWindow(binding.platform);
+    await ensureRuntimeWindow(binding);
+  }
 }
 
 async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<BrowserWindow> {
@@ -2190,6 +2223,7 @@ async function activatePlatformRuntimeInstance(args: {
   }
 
   await closeRuntimeWindow(instance.platform);
+  await ensureRuntimeWindow(createRuntimeWindowBinding(instance));
   return localPersistenceRuntime.snapshot();
 }
 

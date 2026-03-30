@@ -3,6 +3,7 @@ import type {
   PluginActivationPolicyV1,
   PluginCapabilityNameV1,
   PluginChecksumsV1,
+  PluginExecutionTargetV1,
   PluginManifestV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
@@ -154,6 +155,18 @@ function normalizePluginId(pluginId: string, platform: string, kind?: string) {
   return pluginId;
 }
 
+function inferExecutionTarget(
+  pluginId: string,
+  platform: string,
+  kind?: string
+): PluginExecutionTargetV1 {
+  const normalizedPluginId = normalizePluginId(pluginId, platform, kind);
+  if (normalizedPluginId === 'telegram-adapter') {
+    return 'page-runtime';
+  }
+  return 'host-runtime';
+}
+
 function mapArtifactKind(type: string): ArtifactRefV1['kind'] {
   if (type.includes('style')) {
     return 'style';
@@ -214,6 +227,7 @@ function mapManifest(manifest: LegacyPluginManifest, platform: string): PluginMa
         ? manifest.release.channel
         : 'stable',
     runtimeModes: runtimeModes.length > 0 ? runtimeModes : ['official'],
+    executionTarget: inferExecutionTarget(manifest.pluginId, normalizedPlatform, manifest.kind),
     entry: {
       runtime: manifest.entry.runtime,
       styles: manifest.entry.styles

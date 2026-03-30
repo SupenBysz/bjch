@@ -65,111 +65,177 @@ KT3Runtime.define({
 const telegramAdapterRuntime = String.raw`
 KT3Runtime.define({
   async bootstrap(args) {
-    const activeSession = await args.hostApi.session.getActive();
+    const bridge = args.bridgeApi;
+    const target = args.target;
+    if (!bridge || !target || !args.document || !args.window) {
+      return;
+    }
 
-    await args.hostApi.log('info', 'telegram artifact runtime bootstrap attached', {
+    const document = args.document;
+    const conversation = document.querySelector('[data-role="conversation"]');
+    const messages = document.querySelector('[data-role="messages"]');
+    const composer = document.querySelector('[data-role="composer"]');
+    const sendButton = document.querySelector('[data-role="send"]');
+    const status = document.querySelector('[data-role="status"]');
+    if (!conversation || !messages || !composer || !sendButton) {
+      await bridge.log('error', 'telegram artifact runtime fixture missing required nodes', {
+        plugin: args.plugin.pluginId,
+        source: args.source
+      });
+      return;
+    }
+
+    if (args.preparedArtifacts && args.preparedArtifacts.styles) {
+      const styleId = 'kt3-telegram-artifact-style';
+      if (!document.getElementById(styleId)) {
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = args.preparedArtifacts.styles;
+        document.head.appendChild(style);
+      }
+    }
+
+    const observed = new Set();
+    let checkpointSeq = 1;
+    const now = () => new Date().toISOString();
+
+    async function emit(type, payload) {
+      await bridge.emit(type, payload);
+    }
+
+    async function observeMessageNode(node) {
+      const messageId = node.dataset.messageId;
+      if (!messageId || observed.has(messageId)) {
+        return;
+      }
+      observed.add(messageId);
+
+      const payload = {
+        conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
+        messageId,
+        clientMessageId: node.dataset.clientMessageId || undefined,
+        senderId: node.dataset.senderId || undefined,
+        direction: node.dataset.direction || 'incoming',
+        text: (node.textContent || '').trim(),
+        html: node.innerHTML,
+        sentAt: node.dataset.sentAt || now(),
+        conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation'
+      };
+
+      await emit('message_observed', payload);
+      await emit('checkpoint', {
+        conversationId: payload.conversationId,
+        messageId: payload.messageId,
+        clientMessageId: payload.clientMessageId,
+        seq: checkpointSeq++
+      });
+    }
+
+    function appendOutgoingMessage(text, clientMessageId) {
+      const node = document.createElement('div');
+      node.dataset.messageId = 'telegram-runtime-outgoing-' + Date.now();
+      node.dataset.clientMessageId = clientMessageId;
+      node.dataset.direction = 'outgoing';
+      node.dataset.senderId = target.accountId;
+      node.dataset.sentAt = now();
+      node.textContent = text;
+      messages.appendChild(node);
+    }
+
+    async function trySendDraft() {
+      const text = composer.value.trim();
+      if (!text) {
+        return;
+      }
+
+      const clientMessageId = 'telegram-runtime-client-' + Date.now();
+      const decision = await bridge.requestSendGate({
+        conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
+        text,
+        clientMessageId
+      });
+
+      if (!decision.allowed) {
+        if (status) {
+          status.textContent = 'Send blocked: ' + (decision.reasonCode || decision.message || 'blocked');
+        }
+        await bridge.log('warn', 'telegram artifact runtime send gate blocked outgoing draft', {
+          reasonCode: decision.reasonCode,
+          message: decision.message,
+          plugin: args.plugin.pluginId,
+          source: args.source
+        });
+        return;
+      }
+
+      appendOutgoingMessage(text, clientMessageId);
+      composer.value = '';
+      if (status) {
+        status.textContent = 'Last send gate mode: ' + decision.mode;
+      }
+    }
+
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement) || !node.dataset.messageId) {
+            continue;
+          }
+          void observeMessageNode(node);
+        }
+      }
+    });
+
+    observer.observe(messages, { childList: true });
+
+    await emit('auth_state', {
+      authState: 'logged_in',
+      account: {
+        accountId: target.accountId,
+        username: 'telegram_fixture',
+        displayName: 'Telegram Artifact Fixture'
+      }
+    });
+
+    await emit('session_snapshot', {
+      conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
+      peerId: conversation.dataset.peerId || 'telegram-fixture-peer',
+      title: conversation.dataset.title || 'Telegram Fixture Conversation',
+      kind: conversation.dataset.kind || 'user'
+    });
+
+    await emit('input_ready', {
+      selector: '[data-role="composer"]',
+      inputKind: 'textarea'
+    });
+
+    Array.from(messages.querySelectorAll('[data-message-id]')).forEach((node) => {
+      if (node instanceof HTMLElement) {
+        void observeMessageNode(node);
+      }
+    });
+
+    sendButton.addEventListener('click', () => {
+      void trySendDraft();
+    });
+
+    composer.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        void trySendDraft();
+      }
+    });
+
+    await bridge.log('info', 'telegram artifact runtime bootstrapped', {
       plugin: args.plugin.pluginId,
       version: args.plugin.version,
       source: args.source,
       runtimeMode: args.context.runtimeMode,
       artifactPreparedAt: args.preparedArtifacts && args.preparedArtifacts.preparedAt,
       artifactRuntimeBytes: args.preparedArtifacts && args.preparedArtifacts.runtimeBytes,
-      artifactStylesBytes: args.preparedArtifacts && args.preparedArtifacts.stylesBytes
-    });
-
-    await args.hostApi.session.updateState({
-      authState: 'logged_in',
-      accountId: activeSession.accountId || 'telegram-pilot-account',
-      conversationId: 'telegram-pilot-conversation',
-      activeConversationId: 'telegram-pilot-conversation',
-      unreadCount: 1,
-      isReady: true,
-      checkpointKey: 'telegram-pilot-artifact-bootstrap'
-    });
-
-    await args.hostApi.identity.upsert({
-      platform: 'telegram',
-      accountId: activeSession.accountId || 'telegram-pilot-account',
-      uid: 'telegram-fixture',
-      displayName: 'Telegram Artifact Fixture',
-      avatarUrl: 'https://kt3.local/pilot/telegram-fixture.png',
-      fetchedAt: new Date().toISOString(),
-      raw: {
-        pilot: true,
-        artifactRuntime: true
-      }
-    });
-
-    await args.hostApi.debug.state({
-      pluginId: args.plugin.pluginId,
-      platform: 'telegram',
-      version: args.plugin.version,
-      viewId: activeSession.viewId,
-      sessionId: activeSession.sessionId,
-      authState: 'logged_in',
-      currentUrl: activeSession.sourceUrl,
-      extra: {
-        pilot: true,
-        artifactRuntime: true,
-        source: args.source,
-        runtimeMode: args.context.runtimeMode,
-        workspaceSessionId: activeSession.workspaceSessionId,
-        artifactPreparedAt: args.preparedArtifacts && args.preparedArtifacts.preparedAt,
-        artifactRuntimeBytes: args.preparedArtifacts && args.preparedArtifacts.runtimeBytes,
-        artifactStylesBytes: args.preparedArtifacts && args.preparedArtifacts.stylesBytes
-      }
-    });
-
-    await args.hostApi.conversation.emit({
-      eventId: 'telegram-pilot-artifact-message-incoming',
-      conversationId: 'telegram-pilot-conversation',
-      platform: 'telegram',
-      accountId: 'telegram-pilot-account',
-      eventType: 'message.incoming',
-      direction: 'incoming',
-      messageId: 'telegram-pilot-artifact-message-1',
-      seq: 1,
-      occurredAt: new Date().toISOString(),
-      payload: {
-        text: 'Telegram artifact runtime bootstrap handshake',
-        senderId: 'telegram-pilot-peer',
-        conversationTitle: 'Telegram Pilot'
-      }
-    });
-
-    const sendGate = await args.hostApi.requestSendGate({
-      eventId: 'telegram-pilot-artifact-draft',
-      conversationId: 'telegram-pilot-conversation',
-      platform: 'telegram',
-      accountId: 'telegram-pilot-account',
-      eventType: 'message.outgoing.draft',
-      direction: 'outgoing',
-      messageId: 'telegram-pilot-artifact-draft-1',
-      clientMessageId: 'telegram-pilot-artifact-client-1',
-      seq: 2,
-      occurredAt: new Date().toISOString(),
-      payload: {
-        text: 'Telegram artifact runtime draft from adapter',
-        conversationTitle: 'Telegram Pilot'
-      }
-    });
-
-    await args.hostApi.log('info', 'telegram artifact runtime send gate evaluated', {
-      plugin: args.plugin.pluginId,
-      source: args.source,
-      mode: sendGate.mode,
-      allowed: sendGate.allowed,
-      reasonCode: sendGate.reasonCode,
-      message: sendGate.message
-    });
-
-    await args.hostApi.requestTranslation({
-      requestId: 'telegram-pilot-artifact-bootstrap-translation',
-      conversationId: 'telegram-pilot-conversation',
-      mode: 'translate',
-      targetLang: 'zh-CN',
-      text: 'Telegram artifact runtime bootstrap translation',
-      contextMessages: ['对方：今天可以确认新的调试方案吗？', '我方：可以，我先整理执行链。']
+      artifactStylesBytes: args.preparedArtifacts && args.preparedArtifacts.stylesBytes,
+      viewId: target.viewId,
+      accountId: target.accountId
     });
   }
 });
