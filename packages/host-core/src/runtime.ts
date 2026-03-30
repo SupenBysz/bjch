@@ -16,9 +16,12 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   Kt3EntitlementSnapshotV1,
   PluginActivationPolicyV1,
+  PluginAuthStateV1,
+  PluginRuntimeStateSnapshotV1,
   PlatformRuntimeInjectionSnapshotV1,
   ReleaseChannelV1,
   RuntimeModeV1,
+  TelegramConversationSnapshotV1,
   TranslationModeV1
 } from '@kt3/contracts';
 import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
@@ -100,6 +103,7 @@ export interface HostRuntimeBootstrap {
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
   getPluginResolutionSnapshot?: () => Promise<HostPluginResolutionSnapshot | undefined>;
   getPluginExecutionSnapshot?: () => Promise<HostPluginExecutionSnapshot | undefined>;
+  getPluginObservedSnapshot?: () => Promise<HostPluginObservedSnapshot | undefined>;
 }
 
 export interface HostPrivateSyncSnapshot {
@@ -253,6 +257,40 @@ export interface HostPluginExecutionSnapshot {
   issues: HostPluginExecutionIssueSnapshot[];
 }
 
+export interface HostPluginObservedIdentitySnapshot {
+  accountId: string;
+  uid?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  fetchedAt?: string;
+  username?: string;
+  phone?: string;
+}
+
+export interface HostPluginObservedInputReadySnapshot {
+  selector?: string;
+  inputKind?: string;
+}
+
+export interface HostPluginObservedPlatformSnapshot {
+  targetPlatform: string;
+  accountId?: string;
+  authState?: PluginAuthStateV1;
+  conversationId?: string;
+  activeConversationId?: string;
+  unreadCount?: number;
+  isReady?: boolean;
+  identity?: HostPluginObservedIdentitySnapshot;
+  currentConversation?: TelegramConversationSnapshotV1;
+  inputReady?: HostPluginObservedInputReadySnapshot;
+  runtimeState?: PluginRuntimeStateSnapshotV1;
+  updatedAt?: string;
+}
+
+export interface HostPluginObservedSnapshot {
+  platforms: HostPluginObservedPlatformSnapshot[];
+}
+
 export interface HostRuntimeSnapshot {
   identity: HostIdentity;
   options: HostBootstrapOptions;
@@ -270,6 +308,7 @@ export interface HostRuntimeSnapshot {
   privateMode?: HostPrivateModeSnapshot;
   pluginResolution?: HostPluginResolutionSnapshot;
   pluginExecution?: HostPluginExecutionSnapshot;
+  pluginObserved?: HostPluginObservedSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
 }
 
@@ -376,6 +415,7 @@ export function createHostRuntimeSkeleton(
         privateMode: await bootstrap.getPrivateModeSnapshot?.(),
         pluginResolution: await bootstrap.getPluginResolutionSnapshot?.(),
         pluginExecution: await bootstrap.getPluginExecutionSnapshot?.(),
+        pluginObserved: await bootstrap.getPluginObservedSnapshot?.(),
         conversationPipeline: {
           attached: Boolean(conversationPipeline),
           sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',

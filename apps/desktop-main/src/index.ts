@@ -5,6 +5,7 @@ import type {
   HostPluginExecutionIssueSnapshot,
   HostPluginExecutionPlatformSnapshot,
   HostPluginExecutionSnapshot,
+  HostPluginObservedPlatformSnapshot,
   HostRuntimeSnapshot
 } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
@@ -30,8 +31,10 @@ import type {
   SendGateDecisionV1,
   TranslationRequestV1,
   PluginExecutionContextV1,
+  PluginRuntimeStateSnapshotV1,
   PluginTransportTapConfigV1,
-  PluginTransportTapRuleV1
+  PluginTransportTapRuleV1,
+  TelegramConversationSnapshotV1
 } from '@kt3/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
@@ -528,6 +531,7 @@ let privateSyncSnapshot: {
   status: 'idle',
   lastBatchSize: 0
 };
+const pluginObservedPlatformStates = new Map<string, HostPluginObservedPlatformSnapshot>();
 let lastPrivateServiceContextSyncAt = 0;
 const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
 const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
@@ -740,11 +744,69 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         };
       },
       async updateState(input) {
+        const extra = input.extra && typeof input.extra === 'object' ? input.extra : undefined;
+        const sessionSignalType =
+          typeof extra?.sessionSignalType === 'string' ? extra.sessionSignalType : undefined;
+        const inputSignalType =
+          typeof extra?.inputSignalType === 'string' ? extra.inputSignalType : undefined;
+
+        let currentConversation: TelegramConversationSnapshotV1 | undefined;
+        if (sessionSignalType === 'session_snapshot') {
+          currentConversation = {
+            conversationId: input.conversationId ?? '',
+            peerId: typeof extra?.peerId === 'string' ? extra.peerId : '',
+            title: typeof extra?.title === 'string' ? extra.title : '',
+            kind:
+              extra?.kind === 'user' ||
+              extra?.kind === 'group' ||
+              extra?.kind === 'channel' ||
+              extra?.kind === 'bot'
+                ? extra.kind
+                : 'user',
+            unreadCount: typeof extra?.unreadCount === 'number' ? extra.unreadCount : undefined,
+            pinned: typeof extra?.pinned === 'boolean' ? extra.pinned : undefined
+          };
+        }
+
+        mergeObservedPlatformState(binding.platform, {
+          accountId: input.accountId ?? binding.accountId,
+          authState: input.authState,
+          conversationId: input.conversationId,
+          activeConversationId: input.activeConversationId,
+          unreadCount: input.unreadCount,
+          isReady: input.isReady,
+          currentConversation,
+          inputReady:
+            inputSignalType === 'input_ready'
+              ? {
+                  selector: typeof extra?.selector === 'string' ? extra.selector : undefined,
+                  inputKind:
+                    extra?.inputKind === 'contenteditable' ||
+                    extra?.inputKind === 'textarea' ||
+                    extra?.inputKind === 'plaintext'
+                      ? extra.inputKind
+                      : undefined
+                }
+              : undefined
+        });
         await log('debug', 'session state updated', { ...input });
       }
     },
     identity: {
       async upsert(input) {
+        const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
+        mergeObservedPlatformState(binding.platform, {
+          accountId: input.accountId,
+          identity: {
+            accountId: input.accountId,
+            uid: input.uid,
+            displayName: input.displayName,
+            avatarUrl: input.avatarUrl,
+            fetchedAt: input.fetchedAt,
+            username: typeof raw?.username === 'string' ? raw.username : undefined,
+            phone: typeof raw?.phone === 'string' ? raw.phone : undefined
+          }
+        });
         await log('debug', 'identity updated', {
           ...input,
           raw: input.raw ? { present: true } : undefined
@@ -789,6 +851,11 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         return log(level, message, extra);
       },
       async state(input) {
+        mergeObservedPlatformState(binding.platform, {
+          accountId: input.sessionId ?? binding.accountId,
+          authState: input.authState,
+          runtimeState: input as PluginRuntimeStateSnapshotV1
+        });
         await log('debug', 'plugin runtime state', { ...input });
       }
     },
@@ -888,6 +955,47 @@ let pluginExecutionSnapshot: HostPluginExecutionSnapshot = {
   plans: [],
   issues: []
 };
+
+function mergeObservedPlatformState(
+  targetPlatform: string,
+  patch: Partial<HostPluginObservedPlatformSnapshot>
+) {
+  const current = pluginObservedPlatformStates.get(targetPlatform) ?? {
+    targetPlatform
+  };
+  const next: HostPluginObservedPlatformSnapshot = {
+    ...current,
+    targetPlatform,
+    accountId: patch.accountId ?? current.accountId,
+    authState: patch.authState ?? current.authState,
+    conversationId: patch.conversationId ?? current.conversationId,
+    activeConversationId: patch.activeConversationId ?? current.activeConversationId,
+    unreadCount: patch.unreadCount ?? current.unreadCount,
+    isReady: patch.isReady ?? current.isReady,
+    identity: patch.identity ? { ...(current.identity ?? {}), ...patch.identity } : current.identity,
+    currentConversation: patch.currentConversation
+      ? { ...(current.currentConversation ?? {}), ...patch.currentConversation }
+      : current.currentConversation,
+    inputReady: patch.inputReady
+      ? { ...(current.inputReady ?? {}), ...patch.inputReady }
+      : current.inputReady,
+    runtimeState: patch.runtimeState
+      ? {
+          ...(current.runtimeState ?? {}),
+          ...patch.runtimeState,
+          extra: patch.runtimeState.extra
+            ? {
+                ...((current.runtimeState?.extra as Record<string, unknown> | undefined) ?? {}),
+                ...patch.runtimeState.extra
+              }
+            : current.runtimeState?.extra
+        }
+      : current.runtimeState,
+    updatedAt: new Date().toISOString()
+  };
+
+  pluginObservedPlatformStates.set(targetPlatform, next);
+}
 
 function createPilotExecutionContext(pluginId: string, platform: string): PluginExecutionContextV1 {
   return {
@@ -1587,7 +1695,12 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot(),
   getPluginResolutionSnapshot: async () => pluginResolutionRuntime.snapshot(),
-  getPluginExecutionSnapshot: async () => pluginExecutionSnapshot
+  getPluginExecutionSnapshot: async () => pluginExecutionSnapshot,
+  getPluginObservedSnapshot: async () => ({
+    platforms: Array.from(pluginObservedPlatformStates.values()).sort((left, right) =>
+      left.targetPlatform.localeCompare(right.targetPlatform)
+    )
+  })
 }, {
   conversationPipeline,
   debugAgent

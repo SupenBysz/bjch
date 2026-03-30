@@ -27,7 +27,11 @@ import {
   Title,
   Tooltip
 } from '@mantine/core';
-import type { HostPluginExecutionSnapshot, HostPluginResolutionSnapshot } from '@kt3/host-core';
+import type {
+  HostPluginExecutionSnapshot,
+  HostPluginObservedSnapshot,
+  HostPluginResolutionSnapshot
+} from '@kt3/host-core';
 import {
   IconBell,
   IconBrandChrome,
@@ -229,6 +233,7 @@ type DesktopBridgeApi = {
     };
     pluginResolution?: HostPluginResolutionSnapshot;
     pluginExecution?: HostPluginExecutionSnapshot;
+    pluginObserved?: HostPluginObservedSnapshot;
     conversationPipeline: {
       eventCount: number;
       checkpointCount: number;
@@ -2289,6 +2294,40 @@ export function App() {
     }
   };
 
+  const resolveObservedAuthStateLabel = (
+    authState?: HostPluginObservedSnapshot['platforms'][number]['authState']
+  ) => {
+    if (!authState) {
+      return locale === 'zh-CN' ? '未识别' : 'Unknown';
+    }
+
+    if (locale === 'zh-CN') {
+      switch (authState) {
+        case 'logged_in':
+          return '已登录';
+        case 'logged_out':
+          return '未登录';
+        case 'expired':
+          return '已过期';
+        case 'unknown':
+        default:
+          return '未识别';
+      }
+    }
+
+    switch (authState) {
+      case 'logged_in':
+        return 'Logged in';
+      case 'logged_out':
+        return 'Logged out';
+      case 'expired':
+        return 'Expired';
+      case 'unknown':
+      default:
+        return 'Unknown';
+    }
+  };
+
   function renderSecondaryNavContent(
     section: SecondaryNavSection,
     options?: { platformId?: string; closeOnSelect?: boolean; showModeToggle?: boolean }
@@ -3892,6 +3931,102 @@ export function App() {
                                         {locale === 'zh-CN'
                                           ? '当前没有平台执行状态。'
                                           : 'No platform execution status currently.'}
+                                      </Text>
+                                    )}
+                                  </Stack>
+                                </Box>
+                                <Box>
+                                  <Text className="plugin-debug-card__label">
+                                    {locale === 'zh-CN' ? '平台运行时观测' : 'Platform Runtime Observed State'}
+                                  </Text>
+                                  <Stack gap={8} mt="sm">
+                                    {summary?.pluginObserved?.platforms.length ? (
+                                      summary.pluginObserved.platforms.map((platformState) => (
+                                        <Group
+                                          key={`observed:${platformState.targetPlatform}`}
+                                          justify="space-between"
+                                          align="flex-start"
+                                          className="plugin-debug-card__plugin-row"
+                                        >
+                                          <Box>
+                                            <Text size="sm" fw={700}>
+                                              {platformState.targetPlatform}
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                              {locale === 'zh-CN' ? '登录态：' : 'Auth: '}
+                                              {resolveObservedAuthStateLabel(platformState.authState)}
+                                              {platformState.accountId
+                                                ? ` · ${locale === 'zh-CN' ? '账号：' : 'Account: '}${platformState.accountId}`
+                                                : ''}
+                                            </Text>
+                                            {platformState.identity ? (
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '身份：' : 'Identity: '}
+                                                {platformState.identity.displayName ||
+                                                  platformState.identity.uid ||
+                                                  platformState.identity.accountId}
+                                                {platformState.identity.uid
+                                                  ? ` · UID ${platformState.identity.uid}`
+                                                  : ''}
+                                              </Text>
+                                            ) : null}
+                                            {platformState.currentConversation ? (
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '当前会话：' : 'Conversation: '}
+                                                {platformState.currentConversation.title}
+                                                {platformState.currentConversation.conversationId
+                                                  ? ` · ${platformState.currentConversation.conversationId}`
+                                                  : ''}
+                                              </Text>
+                                            ) : null}
+                                            <Text size="xs" c="dimmed">
+                                              {locale === 'zh-CN' ? '输入区：' : 'Input: '}
+                                              {platformState.isReady
+                                                ? locale === 'zh-CN'
+                                                  ? '可用'
+                                                  : 'Ready'
+                                                : locale === 'zh-CN'
+                                                  ? '未就绪'
+                                                  : 'Not ready'}
+                                              {platformState.inputReady?.inputKind
+                                                ? ` · ${platformState.inputReady.inputKind}`
+                                                : ''}
+                                              {platformState.inputReady?.selector
+                                                ? ` · ${platformState.inputReady.selector}`
+                                                : ''}
+                                            </Text>
+                                            {platformState.runtimeState ? (
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '运行时：' : 'Runtime: '}
+                                                {platformState.runtimeState.pluginId}
+                                                {platformState.runtimeState.version
+                                                  ? ` · ${platformState.runtimeState.version}`
+                                                  : ''}
+                                                {platformState.updatedAt
+                                                  ? ` · ${platformState.updatedAt}`
+                                                  : ''}
+                                              </Text>
+                                            ) : null}
+                                          </Box>
+                                          <Badge
+                                            color={platformState.isReady ? 'green' : 'gray'}
+                                            variant="light"
+                                          >
+                                            {platformState.isReady
+                                              ? locale === 'zh-CN'
+                                                ? '已就绪'
+                                                : 'Ready'
+                                              : locale === 'zh-CN'
+                                                ? '观测中'
+                                                : 'Observed'}
+                                          </Badge>
+                                        </Group>
+                                      ))
+                                    ) : (
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? '当前没有平台运行时观测。'
+                                          : 'No platform runtime observation currently.'}
                                       </Text>
                                     )}
                                   </Stack>
