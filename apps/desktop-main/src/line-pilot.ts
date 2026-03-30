@@ -9,7 +9,7 @@ import type {
 
 const linePilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',
-  pluginId: 'line',
+  pluginId: 'line-adapter',
   displayName: 'LINE Adapter',
   kind: 'platform-adapter',
   platform: 'line',
@@ -74,19 +74,19 @@ export const linePilotContract: LinePluginContractV1 = {
 
 export function createLinePilotResolvedPlugin(): ResolvedPluginV1 {
   return {
-    pluginId: 'line',
+    pluginId: linePilotManifest.pluginId,
     platform: 'line',
     version: linePilotManifest.version,
     manifest: linePilotManifest,
     artifacts: [
       {
         kind: 'script',
-        url: 'local://plugins/line/runtime.js',
+        url: 'local://plugins/line-adapter/runtime.js',
         checksum: '<sha256>'
       },
       {
         kind: 'style',
-        url: 'local://plugins/line/styles.css',
+        url: 'local://plugins/line-adapter/styles.css',
         checksum: '<sha256>'
       }
     ],
@@ -108,7 +108,7 @@ export function createLinePilotAdapter() {
   return {
     async bootstrap(args: { hostApi: PluginHostApiV1 }) {
       await args.hostApi.log('info', 'line pilot bootstrap attached', {
-        plugin: 'line',
+        plugin: linePilotManifest.pluginId,
         contract: linePilotContract
       });
 

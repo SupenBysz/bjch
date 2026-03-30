@@ -95,6 +95,13 @@ export interface DesktopBridgeApi {
     correlationId?: string;
     overrides?: Partial<RegistryResolveRequestV1>;
   }): Promise<RegistryResolveResponseV1>;
+  createAndAttachPluginDebugOverride(args: {
+    pluginId: string;
+    platform?: string;
+    reason?: string;
+    correlationId?: string;
+    workspaceSessionId?: string;
+  }): Promise<DebugSessionV1>;
   attachPluginDebugOverride(args: {
     sessionId: string;
     correlationId?: string;
@@ -232,6 +239,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async resolvePluginRegistry(args) {
     return ipcRenderer.invoke('kt3-desktop:plugin-resolve-official', args);
+  },
+  async createAndAttachPluginDebugOverride(args) {
+    return ipcRenderer.invoke('kt3-desktop:plugin-create-debug-session', args);
   },
   async attachPluginDebugOverride(args) {
     return ipcRenderer.invoke('kt3-desktop:plugin-attach-debug-override', args);

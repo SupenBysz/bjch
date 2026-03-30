@@ -982,6 +982,29 @@ select {
   line-height: 1;
 }
 
+.plugin-debug-card {
+  background: #fafcff;
+}
+
+.plugin-debug-card__label {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.plugin-debug-card__meta {
+  padding-top: 4px;
+}
+
+.plugin-debug-card__plugin-row {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e6edf5;
+  background: #ffffff;
+}
+
 .workspace-topbar {
   display: flex;
   align-items: flex-start;

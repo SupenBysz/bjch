@@ -27,6 +27,7 @@ import {
   Title,
   Tooltip
 } from '@mantine/core';
+import type { HostPluginResolutionSnapshot } from '@kt3/host-core';
 import {
   IconBell,
   IconBrandChrome,
@@ -56,6 +57,7 @@ import {
   IconVolumeOff
 } from '@tabler/icons-react';
 import type {
+  DebugSessionV1,
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
@@ -139,6 +141,23 @@ type DesktopBridgeApi = {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  resolvePluginRegistry(args?: {
+    correlationId?: string;
+    overrides?: Record<string, unknown>;
+  }): Promise<unknown>;
+  createAndAttachPluginDebugOverride(args: {
+    pluginId: string;
+    platform?: string;
+    reason?: string;
+    correlationId?: string;
+    workspaceSessionId?: string;
+  }): Promise<DebugSessionV1>;
+  attachPluginDebugOverride(args: {
+    sessionId: string;
+    correlationId?: string;
+  }): Promise<DebugSessionV1 | undefined>;
+  clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
+  getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -164,7 +183,17 @@ type DesktopBridgeApi = {
     localPersistence?: DesktopLocalPersistenceSnapshotV1;
     services: Array<{ serviceName: string; baseUrl: string }>;
     modules: Array<{ moduleId: string; version: string }>;
-    plugins: Array<{ pluginId: string; version: string; platform: string; targetViewId: string; lifecycleStages: string[] }>;
+    plugins: Array<{
+      handleId: string;
+      pluginId: string;
+      version: string;
+      platform: string;
+      targetPlatform: string;
+      targetViewId: string;
+      source: 'registry' | 'debug-override' | 'local-fallback';
+      activationPolicy: 'nextSession' | 'reloadRequired' | 'lazy';
+      lifecycleStages: string[];
+    }>;
     debug: {
       state: 'idle' | 'attached';
       pluginId?: string;
@@ -197,6 +226,29 @@ type DesktopBridgeApi = {
         notifyOnRisk: boolean;
       };
       lastBlockedReason?: string;
+    };
+    pluginResolution?: HostPluginResolutionSnapshot;
+    pluginExecution?: {
+      status: 'idle' | 'ready' | 'degraded';
+      builtAt?: string;
+      planCount: number;
+      fallbackCount: number;
+      issueCount: number;
+      plans: Array<{
+        pluginId: string;
+        platform: string;
+        targetPlatform: string;
+        source: 'registry' | 'debug-override' | 'local-fallback';
+        activationPolicy: 'nextSession' | 'reloadRequired' | 'lazy';
+        resolution: 'resolved' | 'fallback-root' | 'fallback-dependency';
+      }>;
+      issues: Array<{
+        pluginId: string;
+        targetPlatform: string;
+        reason: 'missing-local-implementation' | 'missing-dependency';
+        dependencyId?: string;
+        expectedSource?: 'registry' | 'debug-override' | 'local-fallback';
+      }>;
     };
     conversationPipeline: {
       eventCount: number;
@@ -815,6 +867,10 @@ function resolveSignalToneColor(tone: NetworkSignalTone) {
             : '#8ba3bd';
 }
 
+function inferPluginIdFromPlatform(platform: string) {
+  return platform ? `${platform}-adapter` : 'telegram-adapter';
+}
+
 export function App() {
   const bridge = window.kt3Desktop;
   const windowBridge = window.kt3Window;
@@ -822,6 +878,15 @@ export function App() {
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
+  const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
+  const [pluginDebugPluginId, setPluginDebugPluginId] = useState('');
+  const [pluginDebugPlatform, setPluginDebugPlatform] = useState('');
+  const [pluginDebugSessionId, setPluginDebugSessionId] = useState('');
+  const [pluginDebugReason, setPluginDebugReason] = useState('');
+  const [pluginCorrelationId, setPluginCorrelationId] = useState('');
+  const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'creating' | 'attaching' | 'clearing'>('idle');
+  const [pluginActionError, setPluginActionError] = useState<string | null>(null);
+  const [pluginActionResult, setPluginActionResult] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -874,6 +939,8 @@ export function App() {
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+  const inferredPluginPlatform = selectedPlatform || 'telegram';
+  const inferredPluginId = inferPluginIdFromPlatform(inferredPluginPlatform);
 
   useEffect(() => {
     secondaryNavWidthRef.current = secondaryNavWidth;
@@ -905,7 +972,10 @@ export function App() {
         setAuth(authSnapshot);
 
         if (authSnapshot.status === 'authenticated') {
-          const runtimeSummary = await bridge.getRuntimeSummary();
+          const [runtimeSummary, pluginResolution] = await Promise.all([
+            bridge.getRuntimeSummary(),
+            bridge.getPluginResolutionSnapshot().catch(() => null)
+          ]);
           if (!active) {
             return;
           }
@@ -918,8 +988,10 @@ export function App() {
             setSecondaryNavWidth(clampSecondaryNavWidth(persistedNavWidth));
           }
           setSummary(runtimeSummary);
+          setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
         } else {
           setSummary(null);
+          setPluginResolutionSnapshot(null);
         }
       } catch (loadError) {
         if (active) {
@@ -1135,8 +1207,12 @@ export function App() {
         setError(snapshot.lastError ?? '登录失败');
         return;
       }
-      const runtimeSummary = await bridge.getRuntimeSummary();
+      const [runtimeSummary, pluginResolution] = await Promise.all([
+        bridge.getRuntimeSummary(),
+        bridge.getPluginResolutionSnapshot().catch(() => null)
+      ]);
       setSummary(runtimeSummary);
+      setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
       setPassword('');
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : copy.loginFailed);
@@ -1152,7 +1228,136 @@ export function App() {
     const snapshot = await bridge.logout();
     setAuth(snapshot);
     setSummary(null);
+    setPluginResolutionSnapshot(null);
+    setPluginDebugSessionId('');
+    setPluginActionError(null);
+    setPluginActionResult(null);
     setPassword('');
+  }
+
+  async function refreshPluginResolutionSnapshot() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setPluginActionState('refreshing');
+    setPluginActionError(null);
+    try {
+      const snapshot = await bridge.getPluginResolutionSnapshot();
+      setPluginResolutionSnapshot(snapshot);
+      setPluginActionResult(locale === 'zh-CN' ? '已刷新插件解析快照' : 'Plugin resolution snapshot refreshed');
+    } catch (actionError) {
+      setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_resolution_snapshot_failed');
+      setPluginActionResult(null);
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
+  async function handleResolvePluginRegistry() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setPluginActionState('resolving');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      await bridge.resolvePluginRegistry(
+        pluginCorrelationId.trim()
+          ? {
+              correlationId: pluginCorrelationId.trim()
+            }
+          : undefined
+      );
+      const snapshot = await bridge.getPluginResolutionSnapshot();
+      setPluginResolutionSnapshot(snapshot);
+      setPluginActionResult(locale === 'zh-CN' ? '已触发正式插件解析' : 'Official plugin resolve triggered');
+    } catch (actionError) {
+      setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_registry_resolve_failed');
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
+  async function handleAttachPluginDebugOverride() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    if (!pluginDebugSessionId.trim()) {
+      setPluginActionError(locale === 'zh-CN' ? '请输入调试会话 ID' : 'Enter a debug session ID');
+      return;
+    }
+
+    setPluginActionState('attaching');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      await bridge.attachPluginDebugOverride({
+        sessionId: pluginDebugSessionId.trim(),
+        correlationId: pluginCorrelationId.trim() || undefined
+      });
+      const snapshot = await bridge.getPluginResolutionSnapshot();
+      setPluginResolutionSnapshot(snapshot);
+      setPluginActionResult(locale === 'zh-CN' ? '已挂载调试覆盖' : 'Debug override attached');
+    } catch (actionError) {
+      setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_attach_failed');
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
+  async function handleCreatePluginDebugOverride() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    const resolvedPluginId = pluginDebugPluginId.trim() || inferredPluginId;
+    const resolvedPlatform = pluginDebugPlatform.trim() || inferredPluginPlatform;
+    if (!resolvedPluginId) {
+      setPluginActionError(locale === 'zh-CN' ? '请输入插件 ID' : 'Enter a plugin ID');
+      return;
+    }
+
+    setPluginActionState('creating');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      const session = await bridge.createAndAttachPluginDebugOverride({
+        pluginId: resolvedPluginId,
+        platform: resolvedPlatform || undefined,
+        reason: pluginDebugReason.trim() || undefined,
+        correlationId: pluginCorrelationId.trim() || undefined
+      });
+      setPluginDebugSessionId(session.sessionId);
+      const snapshot = await bridge.getPluginResolutionSnapshot();
+      setPluginResolutionSnapshot(snapshot);
+      setPluginActionResult(locale === 'zh-CN' ? '已创建并挂载调试会话' : 'Debug session created and attached');
+    } catch (actionError) {
+      setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_session_create_failed');
+    } finally {
+      setPluginActionState('idle');
+    }
+  }
+
+  async function handleClearPluginDebugOverride() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setPluginActionState('clearing');
+    setPluginActionError(null);
+    setPluginActionResult(null);
+    try {
+      const snapshot = await bridge.clearPluginDebugOverride();
+      setPluginResolutionSnapshot(snapshot);
+      setPluginActionResult(locale === 'zh-CN' ? '已清除调试覆盖' : 'Debug override cleared');
+    } catch (actionError) {
+      setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_clear_failed');
+    } finally {
+      setPluginActionState('idle');
+    }
   }
 
   function handleReset() {
@@ -1693,6 +1898,8 @@ export function App() {
     TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
+  const pluginResolution = pluginResolutionSnapshot ?? summary?.pluginResolution ?? null;
+  const pluginExecution = summary?.pluginExecution ?? null;
   const entitlementModeLabel =
     entitlementSnapshot?.consumeMode === 1
       ? locale === 'zh-CN'
@@ -3201,24 +3408,345 @@ export function App() {
                           </Text>
                         </Paper>
                         <Paper withBorder p="lg" style={{ flex: 1 }}>
-                          <Text fw={700}>{currentSettingsLabel}</Text>
-                          <Text c="dimmed" mt="sm">
-                            {selectedSettingsSection === 'network'
-                              ? locale === 'zh-CN'
-                                ? '网络与代理设置会落在这里。'
-                                : 'Network and proxy settings will live here.'
-                              : selectedSettingsSection === 'appearance'
-                                ? locale === 'zh-CN'
-                                  ? '外观与语言设置会落在这里。'
-                                  : 'Appearance and locale settings will live here.'
-                                : selectedSettingsSection === 'notifications'
+                          <Stack gap="lg">
+                            <Box>
+                              <Text fw={700}>{currentSettingsLabel}</Text>
+                              <Text c="dimmed" mt="sm">
+                                {selectedSettingsSection === 'network'
                                   ? locale === 'zh-CN'
-                                    ? '通知与声音设置会落在这里。'
-                                    : 'Notification and audio settings will live here.'
-                                  : locale === 'zh-CN'
-                                    ? '快捷键设置会落在这里。'
-                                    : 'Shortcut settings will live here.'}
-                          </Text>
+                                    ? '网络与代理设置会落在这里。'
+                                    : 'Network and proxy settings will live here.'
+                                  : selectedSettingsSection === 'appearance'
+                                    ? locale === 'zh-CN'
+                                      ? '外观与语言设置会落在这里。'
+                                      : 'Appearance and locale settings will live here.'
+                                    : selectedSettingsSection === 'notifications'
+                                      ? locale === 'zh-CN'
+                                        ? '通知与声音设置会落在这里。'
+                                        : 'Notification and audio settings will live here.'
+                                      : locale === 'zh-CN'
+                                        ? '快捷键设置会落在这里。'
+                                        : 'Shortcut settings will live here.'}
+                              </Text>
+                            </Box>
+                            <Card withBorder className="plugin-debug-card">
+                              <Stack gap="md">
+                                <Box>
+                                  <Text fw={700}>{locale === 'zh-CN' ? '插件运行时调试' : 'Plugin Runtime Debug'}</Text>
+                                  <Text c="dimmed" size="sm" mt={6}>
+                                    {locale === 'zh-CN'
+                                      ? '内部面板。手动触发正式 resolve、挂载调试覆盖、清除覆盖，并直接查看当前解析快照。'
+                                      : 'Internal panel for manual official resolve, debug override attach/clear, and runtime snapshot inspection.'}
+                                  </Text>
+                                </Box>
+                                <SimpleGrid cols={2} spacing="md" verticalSpacing="sm">
+                                  <TextInput
+                                    label={locale === 'zh-CN' ? '插件 ID' : 'Plugin ID'}
+                                    placeholder={inferredPluginId}
+                                    value={pluginDebugPluginId}
+                                    onChange={(event) => setPluginDebugPluginId(event.currentTarget.value)}
+                                  />
+                                  <TextInput
+                                    label={locale === 'zh-CN' ? '平台' : 'Platform'}
+                                    placeholder={inferredPluginPlatform}
+                                    value={pluginDebugPlatform}
+                                    onChange={(event) => setPluginDebugPlatform(event.currentTarget.value)}
+                                  />
+                                  <TextInput
+                                    label={locale === 'zh-CN' ? '调试原因' : 'Debug Reason'}
+                                    placeholder={locale === 'zh-CN' ? '可选，默认 manual_debug_override' : 'Optional, defaults to manual_debug_override'}
+                                    value={pluginDebugReason}
+                                    onChange={(event) => setPluginDebugReason(event.currentTarget.value)}
+                                  />
+                                  <TextInput
+                                    label={locale === 'zh-CN' ? '调试会话 ID' : 'Debug Session ID'}
+                                    placeholder={locale === 'zh-CN' ? '输入 control-service 会话 ID' : 'Enter control-service session ID'}
+                                    value={pluginDebugSessionId}
+                                    onChange={(event) => setPluginDebugSessionId(event.currentTarget.value)}
+                                  />
+                                  <TextInput
+                                    label={locale === 'zh-CN' ? '相关请求 ID' : 'Correlation ID'}
+                                    placeholder={locale === 'zh-CN' ? '可选，留空自动生成' : 'Optional, auto-generated when empty'}
+                                    value={pluginCorrelationId}
+                                    onChange={(event) => setPluginCorrelationId(event.currentTarget.value)}
+                                  />
+                                </SimpleGrid>
+                                <Group gap="sm">
+                                  <button
+                                    className="secondary-button"
+                                    type="button"
+                                    disabled={pluginActionState !== 'idle'}
+                                    onClick={() => {
+                                      void refreshPluginResolutionSnapshot();
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '刷新快照' : 'Refresh Snapshot'}
+                                  </button>
+                                  <button
+                                    className="secondary-button"
+                                    type="button"
+                                    disabled={pluginActionState !== 'idle'}
+                                    onClick={() => {
+                                      void handleResolvePluginRegistry();
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '执行 Resolve' : 'Run Resolve'}
+                                  </button>
+                                  <button
+                                    className="secondary-button"
+                                    type="button"
+                                    disabled={pluginActionState !== 'idle'}
+                                    onClick={() => {
+                                      void handleCreatePluginDebugOverride();
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '创建并挂载调试会话' : 'Create And Attach Debug Session'}
+                                  </button>
+                                  <button
+                                    className="secondary-button"
+                                    type="button"
+                                    disabled={pluginActionState !== 'idle'}
+                                    onClick={() => {
+                                      void handleAttachPluginDebugOverride();
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '挂载调试覆盖' : 'Attach Debug Override'}
+                                  </button>
+                                  <button
+                                    className="secondary-button secondary-button-ghost"
+                                    type="button"
+                                    disabled={pluginActionState !== 'idle'}
+                                    onClick={() => {
+                                      void handleClearPluginDebugOverride();
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '清除调试覆盖' : 'Clear Debug Override'}
+                                  </button>
+                                </Group>
+                                {pluginActionError ? (
+                                  <Box className="error-message error-message--compact">{pluginActionError}</Box>
+                                ) : null}
+                                {pluginActionResult ? (
+                                  <Text size="sm" c="dimmed">
+                                    {pluginActionResult}
+                                  </Text>
+                                ) : null}
+                                <SimpleGrid cols={2} spacing="md" className="plugin-debug-card__meta">
+                                  <Box>
+                                    <Text className="plugin-debug-card__label">
+                                      {locale === 'zh-CN' ? '正式解析' : 'Official Resolve'}
+                                    </Text>
+                                    <Stack gap={4} mt={8}>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '状态：' : 'Status: '}
+                                        <Text span fw={700}>{pluginResolution?.official.status ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '解析插件数：' : 'Plugin count: '}
+                                        <Text span fw={700}>{pluginResolution?.official.pluginCount ?? 0}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '撤销插件数：' : 'Revoked count: '}
+                                        <Text span fw={700}>{pluginResolution?.official.revokedPluginCount ?? 0}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '工作区会话：' : 'Workspace session: '}
+                                        <Text span fw={700}>{pluginResolution?.official.lastRequest?.workspaceSessionId ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '过期时间：' : 'Expires at: '}
+                                        <Text span fw={700}>{pluginResolution?.official.expiresAt ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '错误：' : 'Error: '}
+                                        <Text span fw={700}>{pluginResolution?.official.lastError ?? '-'}</Text>
+                                      </Text>
+                                    </Stack>
+                                  </Box>
+                                  <Box>
+                                    <Text className="plugin-debug-card__label">
+                                      {locale === 'zh-CN' ? '调试覆盖' : 'Debug Override'}
+                                    </Text>
+                                    <Stack gap={4} mt={8}>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '状态：' : 'Status: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.status ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '会话 ID：' : 'Session ID: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.sessionId ?? pluginResolution?.debug.requestedSessionId ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '插件：' : 'Plugin: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.pluginId ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '平台：' : 'Platform: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.platform ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '工作区会话：' : 'Workspace session: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.workspaceSessionId ?? '-'}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '错误：' : 'Error: '}
+                                        <Text span fw={700}>{pluginResolution?.debug.lastError ?? '-'}</Text>
+                                      </Text>
+                                    </Stack>
+                                  </Box>
+                                </SimpleGrid>
+                                <Box>
+                                  <Text className="plugin-debug-card__label">
+                                    {locale === 'zh-CN' ? '当前生效插件' : 'Effective Plugins'}
+                                  </Text>
+                                  <Stack gap={8} mt="sm">
+                                    {pluginResolution?.effective.plugins.length ? (
+                                      pluginResolution.effective.plugins.map((plugin) => (
+                                        <Group key={`${plugin.pluginId}:${plugin.version}:${plugin.platform}`} justify="space-between" className="plugin-debug-card__plugin-row">
+                                          <Box>
+                                            <Text size="sm" fw={700}>
+                                              {plugin.pluginId} · {plugin.platform}
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                              {plugin.version} · {plugin.source} · {plugin.activationPolicy}
+                                            </Text>
+                                          </Box>
+                                          <Badge variant="light">{plugin.priority ?? 0}</Badge>
+                                        </Group>
+                                      ))
+                                    ) : (
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? '当前没有生效插件。' : 'No effective plugins currently.'}
+                                      </Text>
+                                    )}
+                                  </Stack>
+                                </Box>
+                                <Box>
+                                  <Text className="plugin-debug-card__label">
+                                    {locale === 'zh-CN' ? '当前执行计划' : 'Execution Plan'}
+                                  </Text>
+                                  <Stack gap={8} mt="sm">
+                                    <SimpleGrid cols={3} spacing="md" className="plugin-debug-card__meta">
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '计划数：' : 'Plans: '}
+                                        <Text span fw={700}>{pluginExecution?.planCount ?? 0}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '回退数：' : 'Fallbacks: '}
+                                        <Text span fw={700}>{pluginExecution?.fallbackCount ?? 0}</Text>
+                                      </Text>
+                                      <Text size="sm">
+                                        {locale === 'zh-CN' ? '问题数：' : 'Issues: '}
+                                        <Text span fw={700}>{pluginExecution?.issueCount ?? 0}</Text>
+                                      </Text>
+                                    </SimpleGrid>
+                                    {pluginExecution?.plans.length ? (
+                                      pluginExecution.plans.map((plan) => (
+                                        <Group
+                                          key={`${plan.targetPlatform}:${plan.pluginId}:${plan.source}:${plan.resolution}`}
+                                          justify="space-between"
+                                          className="plugin-debug-card__plugin-row"
+                                        >
+                                          <Box>
+                                            <Text size="sm" fw={700}>
+                                              {plan.pluginId} · {plan.targetPlatform}
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                              {plan.platform}
+                                              {' · '}
+                                              {plan.source}
+                                              {' · '}
+                                              {plan.resolution}
+                                              {' · '}
+                                              {plan.activationPolicy}
+                                            </Text>
+                                          </Box>
+                                          <Badge variant={plan.resolution === 'resolved' ? 'light' : 'outline'}>
+                                            {plan.resolution}
+                                          </Badge>
+                                        </Group>
+                                      ))
+                                    ) : (
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? '当前没有生成执行计划。' : 'No execution plans currently.'}
+                                      </Text>
+                                    )}
+                                    {pluginExecution?.issues.length ? (
+                                      <Box>
+                                        <Text className="plugin-debug-card__label">
+                                          {locale === 'zh-CN' ? '执行问题' : 'Execution Issues'}
+                                        </Text>
+                                        <Stack gap={8} mt="sm">
+                                          {pluginExecution.issues.map((issue, index) => (
+                                            <Group
+                                              key={`${issue.pluginId}:${issue.targetPlatform}:${issue.reason}:${index}`}
+                                              justify="space-between"
+                                              className="plugin-debug-card__plugin-row"
+                                            >
+                                              <Box>
+                                                <Text size="sm" fw={700}>
+                                                  {issue.pluginId} · {issue.targetPlatform}
+                                                </Text>
+                                                <Text size="xs" c="dimmed">
+                                                  {issue.reason}
+                                                  {issue.dependencyId ? ` · ${issue.dependencyId}` : ''}
+                                                  {issue.expectedSource ? ` · ${issue.expectedSource}` : ''}
+                                                </Text>
+                                              </Box>
+                                              <Badge color="red" variant="light">
+                                                {locale === 'zh-CN' ? '异常' : 'Issue'}
+                                              </Badge>
+                                            </Group>
+                                          ))}
+                                        </Stack>
+                                      </Box>
+                                    ) : null}
+                                  </Stack>
+                                </Box>
+                                <Box>
+                                  <Text className="plugin-debug-card__label">
+                                    {locale === 'zh-CN' ? '当前已加载运行时插件' : 'Loaded Runtime Plugins'}
+                                  </Text>
+                                  <Stack gap={8} mt="sm">
+                                    {summary?.plugins.length ? (
+                                      summary.plugins.map((plugin) => (
+                                        <Group
+                                          key={plugin.handleId}
+                                          justify="space-between"
+                                          className="plugin-debug-card__plugin-row"
+                                        >
+                                          <Box>
+                                            <Text size="sm" fw={700}>
+                                              {plugin.pluginId} · {plugin.platform}
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                              {plugin.version}
+                                              {' · '}
+                                              {plugin.source}
+                                              {' · '}
+                                              {plugin.activationPolicy}
+                                              {' · '}
+                                              {locale === 'zh-CN' ? '目标平台' : 'Target'}
+                                              {': '}
+                                              {plugin.targetPlatform}
+                                            </Text>
+                                            <Text size="xs" c="dimmed">
+                                              {plugin.targetViewId}
+                                            </Text>
+                                          </Box>
+                                          <Badge variant="light">{plugin.lifecycleStages.length}</Badge>
+                                        </Group>
+                                      ))
+                                    ) : (
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? '当前没有已加载运行时插件。' : 'No loaded runtime plugins currently.'}
+                                      </Text>
+                                    )}
+                                  </Stack>
+                                </Box>
+                              </Stack>
+                            </Card>
+                          </Stack>
                         </Paper>
                       </>
                     ) : null}

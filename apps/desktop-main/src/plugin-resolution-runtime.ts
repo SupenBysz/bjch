@@ -1,6 +1,7 @@
 import type { PluginControlClient, RegistryClient } from '@kt3/communication';
 import type {
   DebugPluginOverrideV1,
+  DebugSessionCreateRequestV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   HostOsV1,
@@ -28,8 +29,17 @@ interface ResolveOfficialArgs {
   overrides?: Partial<RegistryResolveRequestV1>;
 }
 
+interface CreateAndAttachDebugOverrideArgs {
+  pluginId: string;
+  platform?: string;
+  reason?: string;
+  correlationId?: string;
+  workspaceSessionId?: string;
+}
+
 export interface PluginResolutionRuntime {
   resolveOfficial(args?: ResolveOfficialArgs): Promise<RegistryResolveResponseV1>;
+  createAndAttachDebugOverride(args: CreateAndAttachDebugOverrideArgs): Promise<DebugSessionV1>;
   attachDebugOverride(sessionId: string, correlationId?: string): Promise<DebugSessionV1 | undefined>;
   clearDebugOverride(): void;
   getEffectivePlugins(): ResolvedPluginV1[];
@@ -92,10 +102,17 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
   let lastOfficialResponse: RegistryResolveResponseV1 | undefined;
   let lastOfficialCorrelationId: string | undefined;
   let lastOfficialError: string | undefined;
+  let lastOfficialRequestedAt: string | undefined;
+  let officialInFlight = false;
+  let inflightOfficialRequest: Promise<RegistryResolveResponseV1> | null = null;
 
   let debugSession: DebugSessionV1 | undefined;
   let lastDebugCorrelationId: string | undefined;
   let lastDebugError: string | undefined;
+  let lastDebugRequestedAt: string | undefined;
+  let lastDebugRequestedSessionId: string | undefined;
+  let debugInFlight = false;
+  let inflightDebugAttach: Promise<DebugSessionV1 | undefined> | null = null;
 
   function buildResolveRequest(overrides: Partial<RegistryResolveRequestV1> = {}): RegistryResolveRequestV1 {
     const authSnapshot = options.getAuthSnapshot();
@@ -147,48 +164,170 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
 
   return {
     async resolveOfficial(args = {}) {
+      if (inflightOfficialRequest) {
+        return inflightOfficialRequest;
+      }
+
       const correlationId = args.correlationId ?? buildCorrelationId('plugin-resolve');
       lastOfficialCorrelationId = correlationId;
       lastOfficialRequest = buildResolveRequest(args.overrides);
+      lastOfficialRequestedAt = new Date().toISOString();
       lastOfficialError = undefined;
+      officialInFlight = true;
 
-      try {
-        const response = await options.registryClient.resolve(lastOfficialRequest, correlationId);
-        lastOfficialResponse = response;
-        return response;
-      } catch (error) {
-        lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
-        throw error;
+      inflightOfficialRequest = (async () => {
+        try {
+          const response = await options.registryClient.resolve(lastOfficialRequest!, correlationId);
+          lastOfficialResponse = response;
+          return response;
+        } catch (error) {
+          lastOfficialError = error instanceof Error ? error.message : 'plugin_registry_resolve_failed';
+          throw error;
+        } finally {
+          officialInFlight = false;
+          inflightOfficialRequest = null;
+        }
+      })();
+
+      return inflightOfficialRequest;
+    },
+    async createAndAttachDebugOverride(args) {
+      if (inflightDebugAttach) {
+        return inflightDebugAttach as Promise<DebugSessionV1>;
       }
+
+      const authSnapshot = options.getAuthSnapshot();
+      if (authSnapshot.status !== 'authenticated' || !authSnapshot.deviceId) {
+        throw new Error('plugin_debug_session_requires_authenticated_user');
+      }
+
+      const correlationId = args.correlationId ?? buildCorrelationId('plugin-debug-create');
+      const request: DebugSessionCreateRequestV1 = {
+        target: {
+          deviceId: authSnapshot.deviceId,
+          pluginId: args.pluginId,
+          platform: args.platform,
+          workspaceSessionId: args.workspaceSessionId ?? options.getWorkspaceSessionId?.()
+        },
+        operator: authSnapshot.username ?? authSnapshot.userId ?? 'kt3-desktop',
+        reason: args.reason?.trim() || 'manual_debug_override'
+      };
+
+      lastDebugCorrelationId = correlationId;
+      lastDebugRequestedAt = new Date().toISOString();
+      lastDebugRequestedSessionId = undefined;
+      lastDebugError = undefined;
+      debugInFlight = true;
+
+      inflightDebugAttach = (async () => {
+        try {
+          const session = await options.pluginControlClient.createDebugSession(request, correlationId);
+          debugSession = session;
+          lastDebugRequestedSessionId = session.sessionId;
+          await options.pluginControlClient.sendDebugCommand(
+            {
+              command: 'reinject-plugin',
+              target: {
+                ...session.target,
+                sessionId: session.sessionId
+              }
+            },
+            correlationId
+          );
+          const refreshedSession = await options.pluginControlClient.getDebugSession(session.sessionId, correlationId);
+          if (refreshedSession) {
+            debugSession = refreshedSession;
+          }
+          if (!debugSession?.override) {
+            lastDebugError = 'plugin_control_service_missing_override_payload';
+          }
+          return debugSession ?? session;
+        } catch (error) {
+          lastDebugError = error instanceof Error ? error.message : 'plugin_debug_session_create_failed';
+          throw error;
+        } finally {
+          debugInFlight = false;
+          inflightDebugAttach = null;
+        }
+      })();
+
+      return inflightDebugAttach as Promise<DebugSessionV1>;
     },
     async attachDebugOverride(sessionId, correlationId = buildCorrelationId('plugin-debug')) {
-      lastDebugCorrelationId = correlationId;
-      lastDebugError = undefined;
-
-      try {
-        const session = await options.pluginControlClient.getDebugSession(sessionId, correlationId);
-        debugSession = session;
-        return session;
-      } catch (error) {
-        lastDebugError = error instanceof Error ? error.message : 'plugin_debug_session_fetch_failed';
-        throw error;
+      if (inflightDebugAttach) {
+        return inflightDebugAttach;
       }
+
+      lastDebugCorrelationId = correlationId;
+      lastDebugRequestedAt = new Date().toISOString();
+      lastDebugRequestedSessionId = sessionId;
+      lastDebugError = undefined;
+      debugInFlight = true;
+
+      inflightDebugAttach = (async () => {
+        try {
+          const session = await options.pluginControlClient.getDebugSession(sessionId, correlationId);
+          debugSession = session;
+          if (session && !session.override) {
+            lastDebugError = 'plugin_control_service_missing_override_payload';
+          }
+          return session;
+        } catch (error) {
+          lastDebugError = error instanceof Error ? error.message : 'plugin_debug_session_fetch_failed';
+          throw error;
+        } finally {
+          debugInFlight = false;
+          inflightDebugAttach = null;
+        }
+      })();
+
+      return inflightDebugAttach;
     },
     clearDebugOverride() {
       debugSession = undefined;
       lastDebugCorrelationId = undefined;
       lastDebugError = undefined;
+      lastDebugRequestedAt = undefined;
+      lastDebugRequestedSessionId = undefined;
     },
     getEffectivePlugins,
     snapshot() {
       const effectivePlugins = getEffectivePlugins();
       const activeDebugSession = getActiveDebugSession();
       const revokedPluginCount = lastOfficialResponse?.revokedPlugins?.length ?? 0;
+      const officialStatus = officialInFlight
+        ? 'resolving'
+        : lastOfficialError
+          ? 'failed'
+          : lastOfficialResponse
+            ? 'ready'
+            : 'idle';
+      const debugStatus = debugInFlight
+        ? 'attaching'
+        : debugSession
+          ? isDebugOverrideExpired(debugSession)
+            ? 'expired'
+            : lastDebugError && !debugSession.override
+              ? 'failed'
+            : debugSession.status === 'failed'
+              ? 'failed'
+              : activeDebugSession
+                ? 'attached'
+                : 'idle'
+          : 'idle';
 
       return {
-        status: lastOfficialError ? 'failed' : lastOfficialResponse ? 'ready' : 'idle',
+        status: officialStatus === 'failed' ? 'failed' : officialStatus === 'ready' ? 'ready' : 'idle',
         official: {
+          status: officialStatus,
+          inFlight: officialInFlight,
           lastCorrelationId: lastOfficialCorrelationId,
+          lastRequest: lastOfficialRequest
+            ? {
+                ...lastOfficialRequest,
+                requestedAt: lastOfficialRequestedAt
+              }
+            : undefined,
           resolvedAt: lastOfficialResponse?.resolvedAt,
           expiresAt: lastOfficialResponse?.expiresAt,
           pluginCount: lastOfficialResponse?.plugins.length ?? 0,
@@ -196,19 +335,15 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           lastError: lastOfficialError
         },
         debug: {
-          status: debugSession
-            ? isDebugOverrideExpired(debugSession)
-              ? 'expired'
-              : debugSession.status === 'failed'
-                ? 'failed'
-                : activeDebugSession
-                  ? 'attached'
-                  : 'idle'
-            : 'idle',
+          status: debugStatus,
+          inFlight: debugInFlight,
           lastCorrelationId: lastDebugCorrelationId,
+          requestedAt: lastDebugRequestedAt,
+          requestedSessionId: lastDebugRequestedSessionId,
           sessionId: debugSession?.sessionId,
           pluginId: debugSession?.target.pluginId,
           platform: debugSession?.target.platform,
+          workspaceSessionId: debugSession?.target.workspaceSessionId,
           expiresAt: debugSession?.override?.expiresAt,
           priority: debugSession?.override?.priority,
           lastError: lastDebugError

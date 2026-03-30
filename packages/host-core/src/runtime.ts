@@ -12,10 +12,13 @@ import type {
   ConversationCheckpointSnapshotV1,
   ConversationDedupeSnapshotV1,
   DesktopAuthSnapshotV1,
+  HostOsV1,
   DesktopLocalPersistenceSnapshotV1,
   Kt3EntitlementSnapshotV1,
   PluginActivationPolicyV1,
   PlatformRuntimeInjectionSnapshotV1,
+  ReleaseChannelV1,
+  RuntimeModeV1,
   TranslationModeV1
 } from '@kt3/contracts';
 import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
@@ -96,6 +99,7 @@ export interface HostRuntimeBootstrap {
   getPrivateSyncSnapshot?: () => Promise<HostPrivateSyncSnapshot | undefined>;
   getPrivateModeSnapshot?: () => Promise<HostPrivateModeSnapshot | undefined>;
   getPluginResolutionSnapshot?: () => Promise<HostPluginResolutionSnapshot | undefined>;
+  getPluginExecutionSnapshot?: () => Promise<HostPluginExecutionSnapshot | undefined>;
 }
 
 export interface HostPrivateSyncSnapshot {
@@ -117,10 +121,28 @@ export interface HostPluginResolutionSourceSnapshot {
   priority?: number;
 }
 
+export interface HostPluginResolutionRequestSnapshot {
+  requestedAt?: string;
+  desktopVersion: string;
+  pluginApiVersion: string;
+  releaseChannel: ReleaseChannelV1;
+  runtimeMode: RuntimeModeV1;
+  platforms: string[];
+  electronVersion?: string;
+  os?: HostOsV1;
+  arch?: string;
+  deviceId?: string;
+  userId?: string;
+  workspaceSessionId?: string;
+}
+
 export interface HostPluginResolutionSnapshot {
   status: 'idle' | 'ready' | 'failed';
   official: {
+    status: 'idle' | 'resolving' | 'ready' | 'failed';
+    inFlight: boolean;
     lastCorrelationId?: string;
+    lastRequest?: HostPluginResolutionRequestSnapshot;
     resolvedAt?: string;
     expiresAt?: string;
     pluginCount: number;
@@ -128,11 +150,15 @@ export interface HostPluginResolutionSnapshot {
     lastError?: string;
   };
   debug: {
-    status: 'idle' | 'attached' | 'expired' | 'failed';
+    status: 'idle' | 'attaching' | 'attached' | 'expired' | 'failed';
+    inFlight: boolean;
     lastCorrelationId?: string;
+    requestedAt?: string;
+    requestedSessionId?: string;
     sessionId?: string;
     pluginId?: string;
     platform?: string;
+    workspaceSessionId?: string;
     expiresAt?: string;
     priority?: number;
     lastError?: string;
@@ -143,6 +169,33 @@ export interface HostPluginResolutionSnapshot {
     revokedPluginCount: number;
     plugins: HostPluginResolutionSourceSnapshot[];
   };
+}
+
+export interface HostPluginExecutionPlanSnapshot {
+  pluginId: string;
+  platform: string;
+  targetPlatform: string;
+  source: 'registry' | 'debug-override' | 'local-fallback';
+  activationPolicy: PluginActivationPolicyV1;
+  resolution: 'resolved' | 'fallback-root' | 'fallback-dependency';
+}
+
+export interface HostPluginExecutionIssueSnapshot {
+  pluginId: string;
+  targetPlatform: string;
+  reason: 'missing-local-implementation' | 'missing-dependency';
+  dependencyId?: string;
+  expectedSource?: 'registry' | 'debug-override' | 'local-fallback';
+}
+
+export interface HostPluginExecutionSnapshot {
+  status: 'idle' | 'ready' | 'degraded';
+  builtAt?: string;
+  planCount: number;
+  fallbackCount: number;
+  issueCount: number;
+  plans: HostPluginExecutionPlanSnapshot[];
+  issues: HostPluginExecutionIssueSnapshot[];
 }
 
 export interface HostRuntimeSnapshot {
@@ -161,6 +214,7 @@ export interface HostRuntimeSnapshot {
   privateSync?: HostPrivateSyncSnapshot;
   privateMode?: HostPrivateModeSnapshot;
   pluginResolution?: HostPluginResolutionSnapshot;
+  pluginExecution?: HostPluginExecutionSnapshot;
   conversationPipeline: HostConversationPipelineSnapshot;
 }
 
@@ -168,6 +222,7 @@ export interface HostRuntime {
   context: HostRuntimeContext;
   start(): Promise<void>;
   stop(): Promise<void>;
+  replacePlugins(plans: PluginLoadPlan[]): Promise<void>;
   snapshot(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -192,6 +247,17 @@ export function createHostRuntimeSkeleton(
   let moduleHandles: ModuleRuntimeHandle[] = [];
   let pluginHandles: PluginRuntimeHandle[] = [];
 
+  async function replacePluginHandles(plans: PluginLoadPlan[]) {
+    for (const handle of [...pluginHandles].reverse()) {
+      await pluginHost.unload(handle);
+    }
+    pluginHandles = [];
+
+    for (const plan of plans) {
+      pluginHandles.push(await pluginHost.load(plan));
+    }
+  }
+
   return {
     context,
     async start() {
@@ -204,10 +270,7 @@ export function createHostRuntimeSkeleton(
         moduleHandles.push(await moduleHost.register(descriptor));
       }
 
-      pluginHandles = [];
-      for (const plan of bootstrap.plugins ?? []) {
-        pluginHandles.push(await pluginHost.load(plan));
-      }
+      await replacePluginHandles(bootstrap.plugins ?? []);
 
       started = true;
       return;
@@ -230,6 +293,13 @@ export function createHostRuntimeSkeleton(
       started = false;
       return;
     },
+    async replacePlugins(plans) {
+      if (!started) {
+        return;
+      }
+
+      await replacePluginHandles(plans);
+    },
     async snapshot() {
       const debug = await debugAgent.snapshot();
       const pipelineSnapshot: ConversationPipelineSnapshot = await conversationPipeline.snapshot();
@@ -250,6 +320,7 @@ export function createHostRuntimeSkeleton(
         privateSync: await bootstrap.getPrivateSyncSnapshot?.(),
         privateMode: await bootstrap.getPrivateModeSnapshot?.(),
         pluginResolution: await bootstrap.getPluginResolutionSnapshot?.(),
+        pluginExecution: await bootstrap.getPluginExecutionSnapshot?.(),
         conversationPipeline: {
           attached: Boolean(conversationPipeline),
           sendGateDefaultMode: pipelineSnapshot.lastDecision?.mode ?? 'assist',

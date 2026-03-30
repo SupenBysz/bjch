@@ -1,7 +1,7 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, session, type BrowserWindowConstructorOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
-import type { HostRuntimeSnapshot } from '@kt3/host-core';
+import type { HostPluginExecutionSnapshot, HostRuntimeSnapshot } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
 import { createAuthClient, createEntitlementClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
@@ -18,24 +18,31 @@ import type {
   PluginHostApiV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
+  ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeSendGateRequestV1,
   SendGateDecisionV1,
-  TranslationRequestV1
+  TranslationRequestV1,
+  PluginExecutionContextV1
 } from '@kt3/contracts';
+import type { PluginLoadPlan } from '@kt3/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
-import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
+import {
+  getLocalPilotPluginById,
+  getLocalPilotPluginByPlatform,
+  getLocalPilotPluginDefinitions,
+  getLocalPilotPlatformAdapterDefinitions,
+  type LocalPilotPlatform
+} from './local-plugin-registry';
 import { createPluginResolutionRuntime } from './plugin-resolution-runtime';
-import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
 import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
-import { createWhatsAppPilotAdapter, createWhatsAppPilotResolvedPlugin } from './whatsapp-pilot';
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
@@ -196,7 +203,19 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
   pluginApiVersion: '1.0',
   releaseChannel: (process.env.KT3_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
   runtimeMode: runtimeContext.options.runtimeMode,
-  getAuthSnapshot: () => authRuntime.snapshot()
+  getAuthSnapshot: () => authRuntime.snapshot(),
+  getWorkspaceSessionId: () => {
+    const authSnapshot = authRuntime.snapshot();
+    const persistenceSnapshot = localPersistenceRuntime.snapshot();
+    const workspacePreference = persistenceSnapshot.workspacePreference;
+
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !workspacePreference?.lastPlatform) {
+      return undefined;
+    }
+
+    const lastInstanceSegment = workspacePreference.lastInstanceId?.trim() || 'platform-home';
+    return `ws:${authSnapshot.userId}:${workspacePreference.lastPlatform}:${lastInstanceSegment}`;
+  }
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
@@ -523,6 +542,43 @@ function clearWorkspaceBrowserRetryTimers() {
   workspaceBrowserRetryTimers = [];
 }
 
+function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHandle) {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    return false;
+  }
+
+  return primaryWindow.getBrowserViews().includes(handle.view);
+}
+
+function scheduleWorkspaceBrowserViewResyncForInstance(instanceId: string, delays = [0, 180, 620]) {
+  const desiredState = latestWorkspaceBrowserDesiredState;
+  if (!desiredState || !desiredState.visible || desiredState.instanceId !== instanceId) {
+    return;
+  }
+
+  delays.forEach((delay) => {
+    setTimeout(() => {
+      const nextDesiredState = latestWorkspaceBrowserDesiredState;
+      if (
+        !nextDesiredState ||
+        !nextDesiredState.visible ||
+        nextDesiredState.instanceId !== instanceId
+      ) {
+        return;
+      }
+
+      void syncWorkspaceBrowserView({
+        requestId: nextDesiredState.requestId,
+        userId: nextDesiredState.userId,
+        visible: nextDesiredState.visible,
+        platform: nextDesiredState.platform,
+        instanceId: nextDesiredState.instanceId ?? null,
+        bounds: nextDesiredState.bounds ?? null
+      });
+    }, delay);
+  });
+}
+
 function scheduleWorkspaceBrowserViewRetry(
   args: {
     requestId: number;
@@ -749,6 +805,226 @@ const telegramHostApi = createPilotHostApi(telegramBinding);
 const whatsappHostApi = createPilotHostApi(whatsappBinding);
 const lineHostApi = createPilotHostApi(lineBinding);
 
+const pilotHostApisByPlatform: Record<LocalPilotPlatform, PluginHostApiV1> = {
+  telegram: telegramHostApi,
+  whatsapp: whatsappHostApi,
+  line: lineHostApi
+};
+
+type PilotPlanResolution = 'resolved' | 'fallback-root' | 'fallback-dependency';
+
+interface PilotPlanEntry {
+  plugin: ResolvedPluginV1;
+  source: 'registry' | 'debug-override' | 'local-fallback';
+  resolution: PilotPlanResolution;
+}
+
+let pluginExecutionSnapshot: HostPluginExecutionSnapshot = {
+  status: 'idle',
+  planCount: 0,
+  fallbackCount: 0,
+  issueCount: 0,
+  plans: [],
+  issues: []
+};
+
+function createPilotExecutionContext(pluginId: string, platform: string): PluginExecutionContextV1 {
+  return {
+    pluginId,
+    platform,
+    runtimeMode: runtimeContext.options.runtimeMode,
+    deviceId: runtimeContext.identity.deviceId,
+    viewId: `${platform}-pilot-view`,
+    sessionId: `${platform}-pilot-session`
+  };
+}
+
+function createPilotLoadPlan(platform: 'telegram' | 'whatsapp' | 'line', hostApi: PluginHostApiV1): PluginLoadPlan {
+  const definition = getLocalPilotPluginByPlatform(platform);
+  if (!definition) {
+    throw new Error(`pilot_plugin_definition_not_found:${platform}`);
+  }
+
+  const executionContext = createPilotExecutionContext(definition.pluginId, platform);
+
+  return {
+    plugin: definition.createResolvedPlugin(),
+    targetViewId: executionContext.viewId,
+    targetPlatform: platform,
+    executionContext,
+    hostApi,
+    source: 'local-fallback',
+    adapter: definition.createAdapter()
+  };
+}
+
+function createPilotLoadPlanFromResolvedPlugin(
+  plugin: ResolvedPluginV1,
+  targetPlatform: LocalPilotPlatform,
+  source: 'registry' | 'debug-override' | 'local-fallback'
+): PluginLoadPlan | undefined {
+  const definition = getLocalPilotPluginById(plugin.pluginId);
+  if (!definition) {
+    return undefined;
+  }
+
+  const executionContext = createPilotExecutionContext(plugin.pluginId, targetPlatform);
+
+  return {
+    plugin,
+    targetViewId: executionContext.viewId,
+    targetPlatform,
+    executionContext,
+    hostApi: pilotHostApisByPlatform[targetPlatform],
+    source,
+    adapter: definition.createAdapter()
+  };
+}
+
+function collectLocalPilotPluginChain(
+  targetPlatform: LocalPilotPlatform,
+  plugin: ResolvedPluginV1,
+  source: 'registry' | 'debug-override' | 'local-fallback',
+  resolution: PilotPlanResolution,
+  effectivePluginsById: Map<string, ResolvedPluginV1>,
+  effectivePluginSourcesById: Map<string, 'registry' | 'debug-override'>,
+  seen: Set<string>,
+  issues: HostPluginExecutionSnapshot['issues']
+): PilotPlanEntry[] {
+  const dedupeKey = `${targetPlatform}:${plugin.pluginId}`;
+  if (seen.has(dedupeKey)) {
+    return [];
+  }
+  seen.add(dedupeKey);
+
+  const dependencies = plugin.manifest.inject.dependsOn ?? [];
+  const resolvedDependencies = dependencies.flatMap((dependencyId) => {
+    const resolvedDependencyFromRegistry = effectivePluginsById.get(dependencyId);
+    const resolvedDependencyFromLocal = getLocalPilotPluginById(dependencyId)?.createResolvedPlugin();
+    const resolvedDependency = resolvedDependencyFromRegistry ?? resolvedDependencyFromLocal;
+    if (!resolvedDependency) {
+      issues.push({
+        pluginId: dependencyId,
+        targetPlatform,
+        reason: 'missing-dependency',
+        dependencyId,
+        expectedSource: effectivePluginSourcesById.get(dependencyId) ?? 'local-fallback'
+      });
+      return [];
+    }
+    const dependencySource = effectivePluginSourcesById.get(dependencyId) ?? 'local-fallback';
+    return collectLocalPilotPluginChain(
+      targetPlatform,
+      resolvedDependency,
+      dependencySource,
+      resolvedDependencyFromRegistry ? 'resolved' : 'fallback-dependency',
+      effectivePluginsById,
+      effectivePluginSourcesById,
+      seen,
+      issues
+    );
+  });
+
+  return [...resolvedDependencies, { plugin, source, resolution }];
+}
+
+function buildEffectivePilotLoadPlans() {
+  const effectivePlugins = pluginResolutionRuntime.getEffectivePlugins();
+  const effectivePluginsById = new Map(effectivePlugins.map((plugin) => [plugin.pluginId, plugin]));
+  const effectivePluginSourcesById = new Map(
+    pluginResolutionRuntime
+      .snapshot()
+      .effective.plugins.map((plugin) => [plugin.pluginId, plugin.source] as const)
+  );
+  const platformPlugins = effectivePlugins.filter((plugin) => {
+    const definition = getLocalPilotPluginById(plugin.pluginId);
+    return Boolean(definition && definition.kind === 'platform-adapter');
+  });
+  const fallbackPlatformPlugins = getLocalPilotPlatformAdapterDefinitions().map((definition) => definition.createResolvedPlugin());
+  const rootPlugins = platformPlugins.length > 0 ? platformPlugins : fallbackPlatformPlugins;
+  const issues: HostPluginExecutionSnapshot['issues'] = [];
+  const resolvedPluginChains = rootPlugins.flatMap((plugin) => {
+    const definition = getLocalPilotPluginById(plugin.pluginId);
+    if (!definition || definition.kind !== 'platform-adapter' || !getLocalPilotPluginByPlatform(definition.pluginPlatform)) {
+      issues.push({
+        pluginId: plugin.pluginId,
+        targetPlatform: (plugin.platform as LocalPilotPlatform) ?? 'telegram',
+        reason: 'missing-local-implementation',
+        expectedSource: effectivePluginSourcesById.get(plugin.pluginId) ?? 'local-fallback'
+      });
+      return [];
+    }
+    const source = effectivePluginSourcesById.get(plugin.pluginId) ?? 'local-fallback';
+    return collectLocalPilotPluginChain(
+      definition.pluginPlatform,
+      plugin,
+      source,
+      source === 'local-fallback' ? 'fallback-root' : 'resolved',
+      effectivePluginsById,
+      effectivePluginSourcesById,
+      new Set(),
+      issues
+    ).map((entry) => ({
+      targetPlatform: definition.pluginPlatform,
+      plugin: entry.plugin,
+      source: entry.source,
+      resolution: entry.resolution
+    }));
+  });
+  const plans = resolvedPluginChains
+    .map(({ plugin, targetPlatform, source }) => createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source))
+    .filter((plan): plan is PluginLoadPlan => Boolean(plan));
+
+  pluginExecutionSnapshot = {
+    status: issues.length > 0 ? 'degraded' : plans.length > 0 ? 'ready' : 'idle',
+    builtAt: new Date().toISOString(),
+    planCount: resolvedPluginChains.length,
+    fallbackCount: resolvedPluginChains.filter((entry) => entry.resolution !== 'resolved').length,
+    issueCount: issues.length,
+    plans: resolvedPluginChains.map((entry) => ({
+      pluginId: entry.plugin.pluginId,
+      platform: entry.plugin.platform,
+      targetPlatform: entry.targetPlatform,
+      source: entry.source,
+      activationPolicy: entry.plugin.activationPolicy,
+      resolution: entry.resolution
+    })),
+    issues
+  };
+
+  if (plans.length > 0) {
+    return plans;
+  }
+
+  const fallbackPlans = getLocalPilotPlatformAdapterDefinitions().map((definition) =>
+    createPilotLoadPlan(definition.pluginPlatform, pilotHostApisByPlatform[definition.pluginPlatform])
+  );
+  pluginExecutionSnapshot = {
+    status: 'ready',
+    builtAt: new Date().toISOString(),
+    planCount: fallbackPlans.length,
+    fallbackCount: fallbackPlans.length,
+    issueCount: issues.length,
+    plans: fallbackPlans.map((plan) => ({
+      pluginId: plan.plugin.pluginId,
+      platform: plan.plugin.platform,
+      targetPlatform: plan.targetPlatform,
+      source: plan.source,
+      activationPolicy: plan.plugin.activationPolicy,
+      resolution: 'fallback-root'
+    })),
+    issues
+  };
+  return fallbackPlans;
+}
+
+async function syncRuntimePluginPlans() {
+  const runtimeWithPluginReplace = runtime as typeof runtime & {
+    replacePlugins(plans: PluginLoadPlan[]): Promise<void>;
+  };
+  await runtimeWithPluginReplace.replacePlugins(buildEffectivePilotLoadPlans());
+}
+
 function getRuntimeInjections() {
   return Array.from(runtimeInjectionControllers.values()).map((controller) => controller.snapshot());
 }
@@ -792,48 +1068,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     }
   ],
   plugins: [
-    {
-      plugin: createTelegramPilotResolvedPlugin(),
-      targetViewId: 'telegram-pilot-view',
-      executionContext: {
-        pluginId: 'telegram',
-        platform: 'telegram',
-        runtimeMode: runtimeContext.options.runtimeMode,
-        deviceId: runtimeContext.identity.deviceId,
-        viewId: 'telegram-pilot-view',
-        sessionId: 'telegram-pilot-session'
-      },
-      hostApi: telegramHostApi,
-      adapter: createTelegramPilotAdapter()
-    },
-    {
-      plugin: createWhatsAppPilotResolvedPlugin(),
-      targetViewId: 'whatsapp-pilot-view',
-      executionContext: {
-        pluginId: 'whatsapp',
-        platform: 'whatsapp',
-        runtimeMode: runtimeContext.options.runtimeMode,
-        deviceId: runtimeContext.identity.deviceId,
-        viewId: 'whatsapp-pilot-view',
-        sessionId: 'whatsapp-pilot-session'
-      },
-      hostApi: whatsappHostApi,
-      adapter: createWhatsAppPilotAdapter()
-    },
-    {
-      plugin: createLinePilotResolvedPlugin(),
-      targetViewId: 'line-pilot-view',
-      executionContext: {
-        pluginId: 'line',
-        platform: 'line',
-        runtimeMode: runtimeContext.options.runtimeMode,
-        deviceId: runtimeContext.identity.deviceId,
-        viewId: 'line-pilot-view',
-        sessionId: 'line-pilot-session'
-      },
-      hostApi: lineHostApi,
-      adapter: createLinePilotAdapter()
-    }
+    ...buildEffectivePilotLoadPlans()
   ],
   getTranslationSnapshot: () => translationSnapshot,
   proxy: {
@@ -854,7 +1089,8 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getLocalPersistenceSnapshot: async () => localPersistenceRuntime.snapshot(),
   getPrivateSyncSnapshot: async () => privateSyncSnapshot,
   getPrivateModeSnapshot: async () => privateModeModule.snapshot(),
-  getPluginResolutionSnapshot: async () => pluginResolutionRuntime.snapshot()
+  getPluginResolutionSnapshot: async () => pluginResolutionRuntime.snapshot(),
+  getPluginExecutionSnapshot: async () => pluginExecutionSnapshot
 }, {
   conversationPipeline,
   debugAgent
@@ -1210,7 +1446,8 @@ async function applyWorkspaceAutofix(view: BrowserView, binding: WorkspaceBrowse
 }
 
 function detachWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
-  if (primaryWindow && !primaryWindow.isDestroyed() && handle.attached) {
+  const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(handle);
+  if (primaryWindow && !primaryWindow.isDestroyed() && (handle.attached || actuallyAttached)) {
     try {
       primaryWindow.removeBrowserView(handle.view);
     } catch {
@@ -1393,6 +1630,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       platform: binding.platform,
       url: view.webContents.getURL()
     });
+    scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 160, 520]);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -1402,6 +1640,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
   view.webContents.on('did-stop-loading', () => {
     void applyWorkspaceAutofix(view, binding);
+    scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -1476,9 +1715,25 @@ async function syncWorkspaceBrowserView(args: {
 
   detachAllWorkspaceBrowserViews(nextHandle.binding.instanceId);
 
-  if (!nextHandle.attached) {
-    primaryWindow.addBrowserView(nextHandle.view);
-    nextHandle.attached = true;
+  const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(nextHandle);
+  if (!nextHandle.attached || !actuallyAttached) {
+    try {
+      if (!actuallyAttached) {
+        primaryWindow.addBrowserView(nextHandle.view);
+      }
+      nextHandle.attached = true;
+    } catch (error) {
+      nextHandle.attached = isWorkspaceBrowserViewActuallyAttached(nextHandle);
+      console.warn('[workspace-browser] addBrowserView failed', {
+        instanceId: nextHandle.binding.instanceId,
+        platform: nextHandle.binding.platform,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+  if (!isWorkspaceBrowserViewActuallyAttached(nextHandle)) {
+    scheduleWorkspaceBrowserViewResyncForInstance(nextHandle.binding.instanceId, [120, 520, 1200]);
+    return;
   }
   primaryWindow.setTopBrowserView(nextHandle.view);
   nextHandle.view.setBounds(bounds);
@@ -2046,7 +2301,27 @@ ipcMain.handle(
       overrides?: Partial<RegistryResolveRequestV1>;
     }
   ): Promise<RegistryResolveResponseV1> => {
-    return pluginResolutionRuntime.resolveOfficial(args);
+    const response = await pluginResolutionRuntime.resolveOfficial(args);
+    await syncRuntimePluginPlans();
+    return response;
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:plugin-create-debug-session',
+  async (
+    _event,
+    args: {
+      pluginId: string;
+      platform?: string;
+      reason?: string;
+      correlationId?: string;
+      workspaceSessionId?: string;
+    }
+  ): Promise<DebugSessionV1> => {
+    const session = await pluginResolutionRuntime.createAndAttachDebugOverride(args);
+    await syncRuntimePluginPlans();
+    return session;
   }
 );
 
@@ -2059,12 +2334,15 @@ ipcMain.handle(
       correlationId?: string;
     }
   ): Promise<DebugSessionV1 | undefined> => {
-    return pluginResolutionRuntime.attachDebugOverride(args.sessionId, args.correlationId);
+    const session = await pluginResolutionRuntime.attachDebugOverride(args.sessionId, args.correlationId);
+    await syncRuntimePluginPlans();
+    return session;
   }
 );
 
 ipcMain.handle('kt3-desktop:plugin-clear-debug-override', async (): Promise<HostPluginResolutionSnapshot> => {
   pluginResolutionRuntime.clearDebugOverride();
+  await syncRuntimePluginPlans();
   return pluginResolutionRuntime.snapshot();
 });
 

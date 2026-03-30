@@ -1,13 +1,15 @@
 import type {
+  ConversationEventV1,
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1,
-  TelegramPluginContractV1
+  TelegramPluginContractV1,
+  TranslationRequestV1
 } from '@kt3/contracts';
 
 const telegramPilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',
-  pluginId: 'telegram',
+  pluginId: 'telegram-adapter',
   displayName: 'Telegram Adapter',
   kind: 'platform-adapter',
   platform: 'telegram',
@@ -72,19 +74,19 @@ export const telegramPilotContract: TelegramPluginContractV1 = {
 
 export function createTelegramPilotResolvedPlugin(): ResolvedPluginV1 {
   return {
-    pluginId: 'telegram',
+    pluginId: telegramPilotManifest.pluginId,
     platform: 'telegram',
     version: telegramPilotManifest.version,
     manifest: telegramPilotManifest,
     artifacts: [
       {
         kind: 'script',
-        url: 'local://plugins/telegram/runtime.js',
+        url: 'local://plugins/telegram-adapter/runtime.js',
         checksum: '<sha256>'
       },
       {
         kind: 'style',
-        url: 'local://plugins/telegram/styles.css',
+        url: 'local://plugins/telegram-adapter/styles.css',
         checksum: '<sha256>'
       }
     ],
@@ -105,10 +107,111 @@ export function createTelegramPilotResolvedPlugin(): ResolvedPluginV1 {
 export function createTelegramPilotAdapter() {
   return {
     async bootstrap(args: { hostApi: PluginHostApiV1 }) {
+      const activeSession = await args.hostApi.session.getActive();
+
       await args.hostApi.log('info', 'telegram pilot bootstrap attached', {
-        plugin: 'telegram',
+        plugin: telegramPilotManifest.pluginId,
         contract: telegramPilotContract
       });
+
+      await args.hostApi.session.updateState({
+        authState: 'logged_in',
+        accountId: activeSession.accountId ?? 'telegram-pilot-account',
+        conversationId: 'telegram-pilot-conversation',
+        activeConversationId: 'telegram-pilot-conversation',
+        unreadCount: 1,
+        isReady: true,
+        checkpointKey: 'telegram-pilot-bootstrap'
+      });
+
+      await args.hostApi.identity.upsert({
+        platform: 'telegram',
+        accountId: activeSession.accountId ?? 'telegram-pilot-account',
+        uid: 'telegram-fixture',
+        displayName: 'Telegram Fixture',
+        avatarUrl: 'https://kt3.local/pilot/telegram-fixture.png',
+        fetchedAt: new Date().toISOString(),
+        raw: {
+          pilot: true
+        }
+      });
+
+      await args.hostApi.debug.state({
+        pluginId: telegramPilotManifest.pluginId,
+        platform: 'telegram',
+        version: telegramPilotManifest.version,
+        viewId: activeSession.viewId,
+        sessionId: activeSession.sessionId,
+        authState: 'logged_in',
+        currentUrl: activeSession.sourceUrl,
+        extra: {
+          pilot: true,
+          workspaceSessionId: activeSession.workspaceSessionId
+        }
+      });
+
+      await args.hostApi.conversation.emit(createPilotIncomingEvent());
+
+      const draftEvent = createPilotDraftEvent();
+      const sendGate = await args.hostApi.requestSendGate(draftEvent);
+      await args.hostApi.log('info', 'telegram pilot send gate evaluated', {
+        plugin: telegramPilotManifest.pluginId,
+        mode: sendGate.mode,
+        allowed: sendGate.allowed,
+        reasonCode: sendGate.reasonCode,
+        message: sendGate.message
+      });
+
+      await args.hostApi.requestTranslation(createPilotTranslationRequest());
     }
+  };
+}
+
+function createPilotIncomingEvent(): ConversationEventV1 {
+  return {
+    eventId: 'telegram-pilot-message-incoming',
+    conversationId: 'telegram-pilot-conversation',
+    platform: 'telegram',
+    accountId: 'telegram-pilot-account',
+    eventType: 'message.incoming',
+    direction: 'incoming',
+    messageId: 'telegram-pilot-message-1',
+    seq: 1,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      text: 'Telegram pilot bootstrap handshake',
+      senderId: 'telegram-pilot-peer',
+      conversationTitle: 'Telegram Pilot'
+    }
+  };
+}
+
+function createPilotDraftEvent(): ConversationEventV1 {
+  return {
+    eventId: 'telegram-pilot-message-draft',
+    conversationId: 'telegram-pilot-conversation',
+    platform: 'telegram',
+    accountId: 'telegram-pilot-account',
+    eventType: 'message.outgoing.draft',
+    direction: 'outgoing',
+    messageId: 'telegram-pilot-draft-1',
+    clientMessageId: 'telegram-pilot-client-1',
+    seq: 2,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      text: 'Telegram pilot draft from adapter',
+      conversationTitle: 'Telegram Pilot'
+    }
+  };
+}
+
+function createPilotTranslationRequest(): TranslationRequestV1 {
+  return {
+    requestId: 'telegram-pilot-bootstrap-translation',
+    conversationId: 'telegram-pilot-conversation',
+    mode: 'translate',
+    targetLang: 'zh-CN',
+    text: 'Telegram pilot bootstrap translation',
+    contextMessages: ['Incoming: Telegram pilot bootstrap handshake']
   };
 }

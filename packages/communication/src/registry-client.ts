@@ -1,4 +1,13 @@
-import type { RegistryResolveRequestV1, RegistryResolveResponseV1, ResolvedPluginV1 } from '@kt3/contracts';
+import type {
+  ArtifactRefV1,
+  PluginActivationPolicyV1,
+  PluginCapabilityNameV1,
+  PluginChecksumsV1,
+  PluginManifestV1,
+  RegistryResolveRequestV1,
+  RegistryResolveResponseV1,
+  ResolvedPluginV1
+} from '@kt3/contracts';
 import {
   createConfiguredGateway,
   createGetRequest,
@@ -13,37 +22,349 @@ export interface RegistryClient extends ServiceClient {
   getVersion(pluginId: string, version: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
 }
 
+interface LegacyRegistryResolveRequest {
+  desktop: {
+    version: string;
+    pluginApiVersion: string;
+    releaseChannel: string;
+    mode: string;
+  };
+  device: {
+    deviceId?: string;
+    os?: string;
+    arch?: string;
+  };
+  actor: {
+    userId?: string;
+    teamId?: string;
+    tenantId?: string;
+  };
+  workspace: {
+    platforms: string[];
+  };
+  installed: Array<{
+    pluginId: string;
+    version: string;
+  }>;
+}
+
+interface LegacyRegistryResolveResponse {
+  schemaVersion: string;
+  resolvedAt: string;
+  expiresAt?: string;
+  plugins: LegacyResolvedPlugin[];
+  revokedPlugins?: Array<{ pluginId: string; reason?: string }>;
+}
+
+interface LegacyResolvedPlugin {
+  pluginId: string;
+  platform: string;
+  version: string;
+  channel?: string;
+  manifest: LegacyPluginManifest;
+  artifacts: LegacyArtifactDescriptor[];
+  integrity?: LegacyIntegrityMetadata;
+  updateAction?: string;
+}
+
+interface LegacyPluginSummary {
+  pluginId: string;
+  displayName: string;
+  platform: string;
+  latestPublishedVersion: string;
+}
+
+interface LegacyPluginVersionDetails {
+  pluginId: string;
+  version: string;
+  manifest: LegacyPluginManifest;
+  artifacts: LegacyArtifactDescriptor[];
+  integrity?: LegacyIntegrityMetadata;
+}
+
+interface LegacyPluginManifest {
+  schemaVersion: string;
+  pluginId: string;
+  kind?: string;
+  platform: string;
+  version: string;
+  displayName?: string;
+  description?: string;
+  entry: {
+    runtime: string;
+    styles?: string;
+  };
+  hostCompatibility?: {
+    desktop?: string;
+    pluginApi?: string;
+  };
+  capabilities?: string[];
+  permissions?: {
+    domAccess?: string;
+    network?: string[];
+    storage?: string[];
+    debug?: string[];
+  };
+  targetModes?: string[];
+  release?: {
+    channel?: string;
+  };
+}
+
+interface LegacyArtifactDescriptor {
+  type: string;
+  url: string;
+  sha256: string;
+}
+
+interface LegacyIntegrityMetadata {
+  packageSha256?: string;
+  signature?: string;
+}
+
+const KNOWN_CAPABILITIES = new Set<PluginCapabilityNameV1>([
+  'session.getActive',
+  'session.updateState',
+  'identity.upsert',
+  'conversation.emit',
+  'sendGate.evaluate',
+  'translation.request',
+  'contacts.query',
+  'storage.get',
+  'storage.set',
+  'storage.remove',
+  'debug.log',
+  'debug.state'
+]);
+
+const PLATFORM_ORIGINS: Record<string, string[]> = {
+  telegram: ['https://web.telegram.org'],
+  whatsapp: ['https://web.whatsapp.com'],
+  line: ['https://line.me']
+};
+
+function normalizePluginId(pluginId: string, platform: string, kind?: string) {
+  if (pluginId.endsWith('-adapter') || pluginId.endsWith('-runtime')) {
+    return pluginId;
+  }
+  if (kind === 'platform-plugin' || kind === 'platform-adapter' || platform === 'telegram' || platform === 'whatsapp' || platform === 'line') {
+    return `${platform}-adapter`;
+  }
+  return pluginId;
+}
+
+function mapArtifactKind(type: string): ArtifactRefV1['kind'] {
+  if (type.includes('style')) {
+    return 'style';
+  }
+  if (type.includes('runtime') || type.includes('script')) {
+    return 'script';
+  }
+  return 'asset';
+}
+
+function mapActivationPolicy(_plugin: LegacyResolvedPlugin | LegacyPluginVersionDetails): PluginActivationPolicyV1 {
+  return 'nextSession';
+}
+
+function mapChecksums(artifacts: LegacyArtifactDescriptor[], integrity?: LegacyIntegrityMetadata): PluginChecksumsV1 {
+  const runtimeArtifact = artifacts.find((item) => mapArtifactKind(item.type) === 'script');
+  const stylesArtifact = artifacts.find((item) => mapArtifactKind(item.type) === 'style');
+  const assetChecksums = artifacts.reduce<Record<string, string>>((result, item) => {
+    if (mapArtifactKind(item.type) === 'asset') {
+      result[item.url] = item.sha256;
+    }
+    return result;
+  }, {});
+
+  return {
+    runtime: runtimeArtifact?.sha256 ?? integrity?.packageSha256 ?? 'legacy-runtime-checksum-missing',
+    styles: stylesArtifact?.sha256,
+    assets: Object.keys(assetChecksums).length > 0 ? assetChecksums : undefined
+  };
+}
+
+function mapManifest(manifest: LegacyPluginManifest, platform: string): PluginManifestV1 {
+  const normalizedPlatform = platform || manifest.platform || 'common';
+  const normalizedPluginId = normalizePluginId(manifest.pluginId, normalizedPlatform, manifest.kind);
+  const runtimeModes = manifest.targetModes?.filter((item): item is 'official' | 'private' => item === 'official' || item === 'private') ?? [];
+  const capabilities = (manifest.capabilities ?? []).filter(
+    (item): item is PluginCapabilityNameV1 => KNOWN_CAPABILITIES.has(item as PluginCapabilityNameV1)
+  );
+  const debugPermissions = (manifest.permissions?.debug ?? []).flatMap((item) => {
+    if (item === 'plugin-log') {
+      return ['runtime-log'] as const;
+    }
+    if (item === 'runtime-state') {
+      return ['runtime-state'] as const;
+    }
+    return [];
+  });
+
+  return {
+    schemaVersion: '1.0',
+    pluginId: normalizedPluginId,
+    displayName: manifest.displayName ?? normalizedPluginId,
+    kind: manifest.kind === 'common-runtime' ? 'common-runtime' : 'platform-adapter',
+    platform: normalizedPlatform,
+    version: manifest.version,
+    releaseChannel:
+      manifest.release?.channel === 'alpha' || manifest.release?.channel === 'beta' || manifest.release?.channel === 'debug'
+        ? manifest.release.channel
+        : 'stable',
+    runtimeModes: runtimeModes.length > 0 ? runtimeModes : ['official'],
+    entry: {
+      runtime: manifest.entry.runtime,
+      styles: manifest.entry.styles
+    },
+    hostCompatibility: {
+      desktop: manifest.hostCompatibility?.desktop ?? '*',
+      pluginApi: manifest.hostCompatibility?.pluginApi ?? '*',
+      electron: '*',
+      os: ['macos', 'windows', 'linux']
+    },
+    inject: {
+      when: 'dom-ready',
+      match: {
+        origins: PLATFORM_ORIGINS[normalizedPlatform] ?? ['*'],
+        paths: ['*']
+      }
+    },
+    capabilities,
+    permissions: {
+      domAccess: 'full',
+      network: ['platform-origin'],
+      storage: ['plugin-cache'],
+      debug: debugPermissions,
+      responsePatch: false
+    },
+    activationPolicy: 'nextSession',
+    checksums: {
+      runtime: 'legacy-runtime-checksum-missing'
+    }
+  };
+}
+
+function mapArtifacts(artifacts: LegacyArtifactDescriptor[]): ArtifactRefV1[] {
+  return artifacts.map((artifact) => ({
+    kind: mapArtifactKind(artifact.type),
+    url: artifact.url,
+    checksum: artifact.sha256
+  }));
+}
+
+function mapUpdateAction(action?: string): ResolvedPluginV1['updateAction'] {
+  switch (action) {
+    case 'install':
+      return 'install';
+    case 'upgrade':
+      return 'upgrade';
+    case 'remove':
+      return 'rollback';
+    default:
+      return 'none';
+  }
+}
+
+function mapResolvedPlugin(plugin: LegacyResolvedPlugin | LegacyPluginVersionDetails): ResolvedPluginV1 {
+  const platform = plugin.manifest.platform || ('platform' in plugin ? plugin.platform : 'common');
+  const manifest = mapManifest(plugin.manifest, platform);
+  const artifacts = mapArtifacts(plugin.artifacts);
+
+  return {
+    pluginId: manifest.pluginId,
+    platform,
+    version: plugin.version,
+    manifest: {
+      ...manifest,
+      checksums: mapChecksums(plugin.artifacts, plugin.integrity)
+    },
+    artifacts,
+    integrity: {
+      runtime: artifacts.find((item) => item.kind === 'script')?.checksum,
+      styles: artifacts.find((item) => item.kind === 'style')?.checksum,
+      assets: artifacts
+        .filter((item) => item.kind === 'asset')
+        .reduce<Record<string, string>>((result, item) => {
+          result[item.url] = item.checksum;
+          return result;
+        }, {}),
+      signature: plugin.integrity?.signature
+    },
+    activationPolicy: mapActivationPolicy(plugin),
+    priority: 0,
+    responsePatch: undefined,
+    updateAction: 'updateAction' in plugin ? mapUpdateAction(plugin.updateAction) : 'none'
+  };
+}
+
 export function createRegistryClient(options: ServiceClientFactoryOptions): RegistryClient {
   const [info, gateway] = createConfiguredGateway('kt3-plugin-registry', options);
+
+  async function fetchResolvedVersion(pluginId: string, version: string, correlationId: string) {
+    const response = await gateway.send<never, LegacyPluginVersionDetails>(
+      createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}/versions/${version}`, correlationId)
+    );
+    if (!response.success) {
+      throw new Error(response.error ?? 'registry_version_fetch_failed');
+    }
+    return response.data ? mapResolvedPlugin(response.data) : undefined;
+  }
 
   return {
     info() {
       return info;
     },
     async resolve(request, correlationId) {
-      const response = await gateway.send<RegistryResolveRequestV1, RegistryResolveResponseV1>(
-        createPostRequest('/api/plugin-registry/v1/resolve', correlationId, request)
+      const legacyRequest: LegacyRegistryResolveRequest = {
+        desktop: {
+          version: request.desktopVersion,
+          pluginApiVersion: request.pluginApiVersion,
+          releaseChannel: request.releaseChannel,
+          mode: request.runtimeMode
+        },
+        device: {
+          deviceId: request.deviceId,
+          os: request.os,
+          arch: request.arch
+        },
+        actor: {
+          userId: request.userId,
+          teamId: request.teamId,
+          tenantId: request.tenantId
+        },
+        workspace: {
+          platforms: request.platforms
+        },
+        installed: []
+      };
+
+      const response = await gateway.send<LegacyRegistryResolveRequest, LegacyRegistryResolveResponse>(
+        createPostRequest('/api/plugin-registry/v1/resolve', correlationId, legacyRequest)
       );
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'registry_resolve_failed');
       }
-      return response.data;
+      return {
+        schemaVersion: '1.0',
+        resolvedAt: response.data.resolvedAt,
+        expiresAt: response.data.expiresAt,
+        plugins: (response.data.plugins ?? []).map(mapResolvedPlugin),
+        revokedPlugins: (response.data.revokedPlugins ?? []).map((item) => item.pluginId)
+      };
     },
     async getPlugin(pluginId, correlationId) {
-      const response = await gateway.send<never, ResolvedPluginV1>(createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}`, correlationId));
+      const response = await gateway.send<never, LegacyPluginSummary>(createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}`, correlationId));
       if (!response.success) {
         throw new Error(response.error ?? 'registry_plugin_fetch_failed');
       }
-      return response.data;
+      if (!response.data?.latestPublishedVersion) {
+        return undefined;
+      }
+      return fetchResolvedVersion(pluginId, response.data.latestPublishedVersion, correlationId);
     },
     async getVersion(pluginId, version, correlationId) {
-      const response = await gateway.send<never, ResolvedPluginV1>(
-        createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}/versions/${version}`, correlationId)
-      );
-      if (!response.success) {
-        throw new Error(response.error ?? 'registry_version_fetch_failed');
-      }
-      return response.data;
+      return fetchResolvedVersion(pluginId, version, correlationId);
     }
   };
 }

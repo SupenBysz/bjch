@@ -7,7 +7,7 @@ import type {
 
 const whatsappPilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',
-  pluginId: 'whatsapp',
+  pluginId: 'whatsapp-adapter',
   displayName: 'WhatsApp Adapter',
   kind: 'platform-adapter',
   platform: 'whatsapp',
@@ -72,19 +72,19 @@ export const whatsappPilotContract: WhatsAppPluginContractV1 = {
 
 export function createWhatsAppPilotResolvedPlugin(): ResolvedPluginV1 {
   return {
-    pluginId: 'whatsapp',
+    pluginId: whatsappPilotManifest.pluginId,
     platform: 'whatsapp',
     version: whatsappPilotManifest.version,
     manifest: whatsappPilotManifest,
     artifacts: [
       {
         kind: 'script',
-        url: 'local://plugins/whatsapp/runtime.js',
+        url: 'local://plugins/whatsapp-adapter/runtime.js',
         checksum: '<sha256>'
       },
       {
         kind: 'style',
-        url: 'local://plugins/whatsapp/styles.css',
+        url: 'local://plugins/whatsapp-adapter/styles.css',
         checksum: '<sha256>'
       }
     ],
@@ -106,7 +106,7 @@ export function createWhatsAppPilotAdapter() {
   return {
     async bootstrap(args: { hostApi: PluginHostApiV1 }) {
       await args.hostApi.log('info', 'whatsapp pilot bootstrap attached', {
-        plugin: 'whatsapp',
+        plugin: whatsappPilotManifest.pluginId,
         contract: whatsappPilotContract
       });
     }
