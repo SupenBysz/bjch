@@ -851,6 +851,7 @@ export function App() {
   const isResizingSecondaryNavRef = useRef(false);
   const secondaryNavWidthRef = useRef(secondaryNavWidth);
   const platformSelectionMemoryRef = useRef<Record<string, string | null>>({});
+  const primaryNavPointerIntentRef = useRef<string | null>(null);
   const workspaceSelectionRestoredForUserRef = useRef<string | null>(null);
   const workspaceBrowserRestoreKickKeyRef = useRef<string | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
@@ -1304,6 +1305,24 @@ export function App() {
     setSelectedSection('platform');
   }
 
+  function triggerPrimaryNavPointerIntent(key: string, action: () => void) {
+    primaryNavPointerIntentRef.current = key;
+    window.setTimeout(() => {
+      if (primaryNavPointerIntentRef.current === key) {
+        primaryNavPointerIntentRef.current = null;
+      }
+    }, 350);
+    action();
+  }
+
+  function consumePrimaryNavClickIntent(key: string) {
+    if (primaryNavPointerIntentRef.current === key) {
+      primaryNavPointerIntentRef.current = null;
+      return true;
+    }
+    return false;
+  }
+
   function closeFloatingNav(force = false) {
     clearFloatingNavCloseTimer();
     setFloatingNav((current) => {
@@ -1614,11 +1633,7 @@ export function App() {
 
   useEffect(() => {
     if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance) {
-      return;
-    }
-
-    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
-    if (!currentUserId || workspaceSelectionRestoredForUserRef.current !== currentUserId) {
+      workspaceBrowserRestoreKickKeyRef.current = null;
       return;
     }
 
@@ -1626,13 +1641,13 @@ export function App() {
       return;
     }
 
-    const kickKey = `${currentUserId}:${selectedInstance.instanceId}`;
+    const kickKey = `${selectedPlatform}:${selectedInstance.instanceId}:${platformHostBounds.width}x${platformHostBounds.height}`;
     if (workspaceBrowserRestoreKickKeyRef.current === kickKey) {
       return;
     }
 
     workspaceBrowserRestoreKickKeyRef.current = kickKey;
-    const retryDelays = [280, 900, 1800];
+    const retryDelays = [220, 720, 1600];
     const timers = retryDelays.map((delay) =>
       window.setTimeout(() => {
         setWorkspaceBrowserStateRefreshNonce((current) => current + 1);
@@ -1643,11 +1658,10 @@ export function App() {
       timers.forEach((timer) => window.clearTimeout(timer));
     };
   }, [
-    auth?.userId,
     isAuthenticated,
     selectedInstance?.instanceId,
+    selectedPlatform,
     selectedSection,
-    summary?.localPersistence?.currentUserId,
     platformHostBounds.width,
     platformHostBounds.height
   ]);
@@ -2050,8 +2064,14 @@ export function App() {
       const platformId = options?.platformId ?? selectedPlatform;
       const platformLabel = resolvePlatformLabel(platformId);
       const platformInstances = (platformInstanceMap.get(platformId) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
-      const isPlatformHomeActive =
-        selectedSection === 'platform' && selectedPlatform === platformId && selectedInstanceId === null;
+      const rememberedInstanceId = platformSelectionMemoryRef.current[platformId] ?? null;
+      const effectiveSelectedInstanceId =
+        selectedSection === 'platform' && selectedPlatform === platformId
+          ? selectedInstanceId
+          : rememberedInstanceId && platformInstances.some((instance) => instance.instanceId === rememberedInstanceId)
+            ? rememberedInstanceId
+            : null;
+      const isPlatformHomeActive = effectiveSelectedInstanceId === null;
 
       return (
         <Stack gap="sm" h="100%">
@@ -2077,10 +2097,7 @@ export function App() {
           <ScrollArea h="100%">
             <Stack gap="xs">
               {platformInstances.map((instance) => {
-                const isActive =
-                  selectedSection === 'platform' &&
-                  selectedPlatform === platformId &&
-                  selectedInstanceId === instance.instanceId;
+                const isActive = effectiveSelectedInstanceId === instance.instanceId;
                 const isDimmed = !isLoggedInPlatformInstance(instance);
 
                 return (
@@ -2530,7 +2547,21 @@ export function App() {
                   radius="md"
                   variant="transparent"
                   style={navActionStyles(selectedSection === 'home')}
+                  onMouseDown={(event) => {
+                    if (event.button !== 0) {
+                      return;
+                    }
+                    event.preventDefault();
+                    triggerPrimaryNavPointerIntent('primary:home', () => {
+                      markManualWorkspaceSelection();
+                      setSelectedSection('home');
+                      setFloatingNav(null);
+                    });
+                  }}
                   onClick={() => {
+                    if (consumePrimaryNavClickIntent('primary:home')) {
+                      return;
+                    }
                     markManualWorkspaceSelection();
                     setSelectedSection('home');
                     setFloatingNav(null);
@@ -2564,20 +2595,38 @@ export function App() {
                           ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
                           ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
                         }}
-                        onMouseEnter={() => {
-                          if (secondaryNavMode === 'floating') {
-                            if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
-                              return;
-                            }
-                            openFloatingNav('platform', { platformId: platform.id, pinned: false });
+                      onMouseEnter={() => {
+                        if (secondaryNavMode === 'floating') {
+                          if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
+                            return;
                           }
-                        }}
-                        onClick={() => {
+                          openFloatingNav('platform', { platformId: platform.id, pinned: false });
+                        }
+                      }}
+                      onMouseDown={(event) => {
+                        if (event.button !== 0) {
+                          return;
+                        }
+                        event.preventDefault();
+                        triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
                           if (secondaryNavMode === 'floating') {
                             markManualWorkspaceSelection();
                             openFloatingNav('platform', { platformId: platform.id, pinned: true });
                           } else {
                             openPlatformWorkspace(platform.id);
+                            setFloatingNav(null);
+                          }
+                        });
+                      }}
+                      onClick={() => {
+                        if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                          return;
+                        }
+                        if (secondaryNavMode === 'floating') {
+                          markManualWorkspaceSelection();
+                          openFloatingNav('platform', { platformId: platform.id, pinned: true });
+                        } else {
+                          openPlatformWorkspace(platform.id);
                             setFloatingNav(null);
                           }
                         }}
@@ -2611,7 +2660,26 @@ export function App() {
                     openFloatingNav('user', { pinned: false });
                   }
                 }}
+                onMouseDown={(event) => {
+                  if (event.button !== 0) {
+                    return;
+                  }
+                  event.preventDefault();
+                  triggerPrimaryNavPointerIntent('primary:user', () => {
+                    if (secondaryNavMode === 'floating') {
+                      markManualWorkspaceSelection();
+                      openFloatingNav('user', { pinned: true });
+                    } else {
+                      markManualWorkspaceSelection();
+                      setSelectedSection('user');
+                      setFloatingNav(null);
+                    }
+                  });
+                }}
                 onClick={() => {
+                  if (consumePrimaryNavClickIntent('primary:user')) {
+                    return;
+                  }
                   if (secondaryNavMode === 'floating') {
                     markManualWorkspaceSelection();
                     openFloatingNav('user', { pinned: true });
@@ -2637,7 +2705,26 @@ export function App() {
                     openFloatingNav('settings', { pinned: false });
                   }
                 }}
+                onMouseDown={(event) => {
+                  if (event.button !== 0) {
+                    return;
+                  }
+                  event.preventDefault();
+                  triggerPrimaryNavPointerIntent('primary:settings', () => {
+                    if (secondaryNavMode === 'floating') {
+                      markManualWorkspaceSelection();
+                      openFloatingNav('settings', { pinned: true });
+                    } else {
+                      markManualWorkspaceSelection();
+                      setSelectedSection('settings');
+                      setFloatingNav(null);
+                    }
+                  });
+                }}
                 onClick={() => {
+                  if (consumePrimaryNavClickIntent('primary:settings')) {
+                    return;
+                  }
                   if (secondaryNavMode === 'floating') {
                     markManualWorkspaceSelection();
                     openFloatingNav('settings', { pinned: true });
@@ -2663,7 +2750,26 @@ export function App() {
                     openFloatingNav('teams', { pinned: false });
                   }
                 }}
+                onMouseDown={(event) => {
+                  if (event.button !== 0) {
+                    return;
+                  }
+                  event.preventDefault();
+                  triggerPrimaryNavPointerIntent('primary:teams', () => {
+                    if (secondaryNavMode === 'floating') {
+                      markManualWorkspaceSelection();
+                      openFloatingNav('teams', { pinned: true });
+                    } else {
+                      markManualWorkspaceSelection();
+                      setSelectedSection('teams');
+                      setFloatingNav(null);
+                    }
+                  });
+                }}
                 onClick={() => {
+                  if (consumePrimaryNavClickIntent('primary:teams')) {
+                    return;
+                  }
                   if (secondaryNavMode === 'floating') {
                     markManualWorkspaceSelection();
                     openFloatingNav('teams', { pinned: true });

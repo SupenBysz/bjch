@@ -488,11 +488,63 @@ const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>(
 const workspaceBrowserResetAttempts = new Set<string>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let latestWorkspaceBrowserStateRequestId = 0;
+let latestWorkspaceBrowserDesiredState:
+  | {
+      requestId: number;
+      userId: string;
+      visible: boolean;
+      platform?: string | null;
+      instanceId?: string | null;
+      bounds?: WorkspaceBrowserBounds | null;
+    }
+  | null = null;
+let workspaceBrowserRetryTimers: NodeJS.Timeout[] = [];
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let isQuitting = false;
+
+function clearWorkspaceBrowserRetryTimers() {
+  workspaceBrowserRetryTimers.forEach((timer) => clearTimeout(timer));
+  workspaceBrowserRetryTimers = [];
+}
+
+function scheduleWorkspaceBrowserViewRetry(
+  args: {
+    requestId: number;
+    userId: string;
+    visible: boolean;
+    platform?: string | null;
+    instanceId?: string | null;
+    bounds?: WorkspaceBrowserBounds | null;
+  },
+  delays = [180, 620, 1400]
+) {
+  clearWorkspaceBrowserRetryTimers();
+  workspaceBrowserRetryTimers = delays.map((delay) =>
+    setTimeout(() => {
+      if (!latestWorkspaceBrowserDesiredState) {
+        return;
+      }
+      if (
+        latestWorkspaceBrowserDesiredState.requestId !== args.requestId ||
+        !latestWorkspaceBrowserDesiredState.visible ||
+        latestWorkspaceBrowserDesiredState.instanceId !== args.instanceId
+      ) {
+        return;
+      }
+      void syncWorkspaceBrowserView({
+        requestId: args.requestId,
+        userId: args.userId,
+        visible: args.visible,
+        platform: args.platform,
+        instanceId: args.instanceId ?? null,
+        bounds: args.bounds ?? null
+      });
+    }, delay)
+  );
+}
 
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
@@ -1198,7 +1250,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   if (existingHandle && !existingHandle.view.webContents.isDestroyed() && existingHandle.binding.partitionKey === binding.partitionKey) {
     existingHandle.binding = binding;
     existingHandle.lastActivatedAt = Date.now();
-    if (existingHandle.currentUrl !== binding.sourceUrl) {
+    const actualUrl = existingHandle.view.webContents.getURL();
+    if (existingHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank') {
       navigateWorkspaceBrowserView(existingHandle, binding);
     }
     return existingHandle;
@@ -2302,6 +2355,8 @@ ipcMain.handle(
   ) => {
     const authSnapshot = authRuntime.snapshot();
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      latestWorkspaceBrowserDesiredState = null;
+      clearWorkspaceBrowserRetryTimers();
       await disposeWorkspaceBrowserViews();
       return;
     }
@@ -2310,6 +2365,20 @@ ipcMain.handle(
       return;
     }
     latestWorkspaceBrowserStateRequestId = args.requestId;
+    latestWorkspaceBrowserDesiredState = {
+      requestId: args.requestId,
+      userId: authSnapshot.userId,
+      visible: args.visible,
+      platform: args.platform,
+      instanceId: args.instanceId ?? null,
+      bounds: args.bounds ?? null
+    };
+
+    if (!args.visible || !args.instanceId || !args.bounds) {
+      clearWorkspaceBrowserRetryTimers();
+    } else {
+      scheduleWorkspaceBrowserViewRetry(latestWorkspaceBrowserDesiredState);
+    }
 
     await syncWorkspaceBrowserView({
       requestId: args.requestId,
