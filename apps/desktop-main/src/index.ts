@@ -771,11 +771,33 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId ?? binding.accountId,
           authState: input.authState,
+          authObservation:
+            input.authState || (extra && typeof extra.confidence === 'number')
+              ? {
+                  source:
+                    typeof extra?.transportSignalType === 'string' ? 'transport' : 'runtime',
+                  confidence:
+                    typeof extra?.confidence === 'number' ? extra.confidence : undefined,
+                  sourceRuleIds: Array.isArray(extra?.sourceRuleIds)
+                    ? extra.sourceRuleIds.filter(
+                        (value): value is string => typeof value === 'string'
+                      )
+                    : undefined,
+                  observedAt: new Date().toISOString()
+                }
+              : undefined,
           conversationId: input.conversationId,
           activeConversationId: input.activeConversationId,
           unreadCount: input.unreadCount,
           isReady: input.isReady,
           currentConversation,
+          conversationObservation:
+            sessionSignalType === 'session_snapshot'
+              ? {
+                  source: 'dom',
+                  observedAt: new Date().toISOString()
+                }
+              : undefined,
           inputReady:
             inputSignalType === 'input_ready'
               ? {
@@ -786,6 +808,13 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
                     extra?.inputKind === 'plaintext'
                       ? extra.inputKind
                       : undefined
+                }
+              : undefined,
+          inputObservation:
+            inputSignalType === 'input_ready'
+              ? {
+                  source: 'dom',
+                  observedAt: new Date().toISOString()
                 }
               : undefined
         });
@@ -805,6 +834,14 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
             fetchedAt: input.fetchedAt,
             username: typeof raw?.username === 'string' ? raw.username : undefined,
             phone: typeof raw?.phone === 'string' ? raw.phone : undefined
+          },
+          identityObservation: {
+            source: raw?.source === 'transport-signal' ? 'transport' : 'runtime',
+            confidence: typeof raw?.confidence === 'number' ? raw.confidence : undefined,
+            sourceRuleIds: Array.isArray(raw?.sourceRuleIds)
+              ? raw.sourceRuleIds.filter((value): value is string => typeof value === 'string')
+              : undefined,
+            observedAt: input.fetchedAt ?? new Date().toISOString()
           }
         });
         await log('debug', 'identity updated', {
@@ -973,6 +1010,18 @@ function mergeObservedPlatformState(
     unreadCount: patch.unreadCount ?? current.unreadCount,
     isReady: patch.isReady ?? current.isReady,
     identity: patch.identity ? { ...(current.identity ?? {}), ...patch.identity } : current.identity,
+    authObservation: patch.authObservation
+      ? { ...(current.authObservation ?? {}), ...patch.authObservation }
+      : current.authObservation,
+    identityObservation: patch.identityObservation
+      ? { ...(current.identityObservation ?? {}), ...patch.identityObservation }
+      : current.identityObservation,
+    conversationObservation: patch.conversationObservation
+      ? { ...(current.conversationObservation ?? {}), ...patch.conversationObservation }
+      : current.conversationObservation,
+    inputObservation: patch.inputObservation
+      ? { ...(current.inputObservation ?? {}), ...patch.inputObservation }
+      : current.inputObservation,
     currentConversation: patch.currentConversation
       ? { ...(current.currentConversation ?? {}), ...patch.currentConversation }
       : current.currentConversation,

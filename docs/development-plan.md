@@ -204,8 +204,23 @@
 - [Plugin Manifest V1](plugin-manifest-v1.md)
 - [Plugin Capability API V1](plugin-capability-api-v1.md)
 - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
+- [Telegram Adapter Signal Source Analysis V1](telegram-adapter-signal-source-analysis-v1.md)
 
 旧的 `P8 runtime injection` 文档继续保留，但只作为历史切片参考，不再作为 `post-P8` 正式协议来源
+
+## Telegram 第一阶段信号来源边界
+
+当前已冻结：
+
+- `transport`
+  - 登录态识别
+  - 当前账号身份提取
+- `DOM`
+  - 当前会话识别
+  - 输入区可用性识别
+
+详细结论见：
+- [Telegram Adapter Signal Source Analysis V1](telegram-adapter-signal-source-analysis-v1.md)
 
 ## Post-P8 本地持久化基础
 

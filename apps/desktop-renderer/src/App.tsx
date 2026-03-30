@@ -2328,6 +2328,36 @@ export function App() {
     }
   };
 
+  const resolveObservedSourceLabel = (
+    source?: 'transport' | 'dom' | 'runtime'
+  ) => {
+    if (!source) {
+      return locale === 'zh-CN' ? '未知来源' : 'Unknown source';
+    }
+
+    if (locale === 'zh-CN') {
+      switch (source) {
+        case 'transport':
+          return '传输层';
+        case 'dom':
+          return 'DOM';
+        case 'runtime':
+        default:
+          return '运行时';
+      }
+    }
+
+    switch (source) {
+      case 'transport':
+        return 'Transport';
+      case 'dom':
+        return 'DOM';
+      case 'runtime':
+      default:
+        return 'Runtime';
+    }
+  };
+
   function renderSecondaryNavContent(
     section: SecondaryNavSection,
     options?: { platformId?: string; closeOnSelect?: boolean; showModeToggle?: boolean }
@@ -3955,6 +3985,12 @@ export function App() {
                                             <Text size="xs" c="dimmed">
                                               {locale === 'zh-CN' ? '登录态：' : 'Auth: '}
                                               {resolveObservedAuthStateLabel(platformState.authState)}
+                                              {platformState.authObservation?.source
+                                                ? ` · ${resolveObservedSourceLabel(platformState.authObservation.source)}`
+                                                : ''}
+                                              {typeof platformState.authObservation?.confidence === 'number'
+                                                ? ` · ${platformState.authObservation.confidence.toFixed(2)}`
+                                                : ''}
                                               {platformState.accountId
                                                 ? ` · ${locale === 'zh-CN' ? '账号：' : 'Account: '}${platformState.accountId}`
                                                 : ''}
@@ -3965,6 +4001,12 @@ export function App() {
                                                 {platformState.identity.displayName ||
                                                   platformState.identity.uid ||
                                                   platformState.identity.accountId}
+                                                {platformState.identityObservation?.source
+                                                  ? ` · ${resolveObservedSourceLabel(platformState.identityObservation.source)}`
+                                                  : ''}
+                                                {typeof platformState.identityObservation?.confidence === 'number'
+                                                  ? ` · ${platformState.identityObservation.confidence.toFixed(2)}`
+                                                  : ''}
                                                 {platformState.identity.uid
                                                   ? ` · UID ${platformState.identity.uid}`
                                                   : ''}
@@ -3974,6 +4016,9 @@ export function App() {
                                               <Text size="xs" c="dimmed">
                                                 {locale === 'zh-CN' ? '当前会话：' : 'Conversation: '}
                                                 {platformState.currentConversation.title}
+                                                {platformState.conversationObservation?.source
+                                                  ? ` · ${resolveObservedSourceLabel(platformState.conversationObservation.source)}`
+                                                  : ''}
                                                 {platformState.currentConversation.conversationId
                                                   ? ` · ${platformState.currentConversation.conversationId}`
                                                   : ''}
@@ -3988,6 +4033,9 @@ export function App() {
                                                 : locale === 'zh-CN'
                                                   ? '未就绪'
                                                   : 'Not ready'}
+                                              {platformState.inputObservation?.source
+                                                ? ` · ${resolveObservedSourceLabel(platformState.inputObservation.source)}`
+                                                : ''}
                                               {platformState.inputReady?.inputKind
                                                 ? ` · ${platformState.inputReady.inputKind}`
                                                 : ''}

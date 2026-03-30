@@ -272,6 +272,13 @@ export interface HostPluginObservedInputReadySnapshot {
   inputKind?: string;
 }
 
+export interface HostPluginObservedSignalSnapshot {
+  source: 'transport' | 'dom' | 'runtime';
+  confidence?: number;
+  sourceRuleIds?: string[];
+  observedAt?: string;
+}
+
 export interface HostPluginObservedPlatformSnapshot {
   targetPlatform: string;
   accountId?: string;
@@ -284,6 +291,10 @@ export interface HostPluginObservedPlatformSnapshot {
   currentConversation?: TelegramConversationSnapshotV1;
   inputReady?: HostPluginObservedInputReadySnapshot;
   runtimeState?: PluginRuntimeStateSnapshotV1;
+  authObservation?: HostPluginObservedSignalSnapshot;
+  identityObservation?: HostPluginObservedSignalSnapshot;
+  conversationObservation?: HostPluginObservedSignalSnapshot;
+  inputObservation?: HostPluginObservedSignalSnapshot;
   updatedAt?: string;
 }
 
