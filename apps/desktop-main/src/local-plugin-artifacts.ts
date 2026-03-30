@@ -322,6 +322,51 @@ KT3Runtime.define({
       return hash.toString(16);
     }
 
+    function clampConfidence(value) {
+      if (typeof value !== 'number' || Number.isNaN(value)) {
+        return undefined;
+      }
+      if (value < 0) {
+        return 0;
+      }
+      if (value > 0.99) {
+        return 0.99;
+      }
+      return Math.round(value * 100) / 100;
+    }
+
+    function buildNodeSelector(node) {
+      if (!(node instanceof HTMLElement)) {
+        return undefined;
+      }
+
+      if (node.id) {
+        return '#' + node.id;
+      }
+
+      if (node.getAttribute('data-testid')) {
+        return '[data-testid="' + node.getAttribute('data-testid') + '"]';
+      }
+
+      if (node.getAttribute('data-peer-id')) {
+        return '[data-peer-id="' + node.getAttribute('data-peer-id') + '"]';
+      }
+
+      if (node.getAttribute('data-dialog-id')) {
+        return '[data-dialog-id="' + node.getAttribute('data-dialog-id') + '"]';
+      }
+
+      const classes =
+        typeof node.className === 'string'
+          ? node.className
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .join('.')
+          : '';
+      return node.tagName.toLowerCase() + (classes ? '.' + classes : '');
+    }
+
     function isElementVisible(element) {
       if (!(element instanceof HTMLElement)) {
         return false;
@@ -445,10 +490,12 @@ KT3Runtime.define({
       return 'tg:unknown';
     }
 
-    function buildSessionSnapshot(node) {
-      if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+    function buildSessionSnapshot(candidate) {
+      if (!candidate || !(candidate.node instanceof HTMLElement) || !isElementVisible(candidate.node)) {
         return undefined;
       }
+
+      const node = candidate.node;
 
       const title = extractTitleFromNode(node);
       if (!title) {
@@ -462,29 +509,67 @@ KT3Runtime.define({
         title,
         kind: extractConversationKind(node, title),
         unreadCount: extractUnreadCount(node),
-        pinned: /\bpinned\b/.test((node.className || '').toString().toLowerCase())
+        pinned: /\bpinned\b/.test((node.className || '').toString().toLowerCase()),
+        confidence: clampConfidence(candidate.confidence),
+        sourceSignals: candidate.sourceSignals
       };
     }
 
-    function findActiveConversationNode() {
-      const selectors = [
-        'a.chatlist-chat.active',
-        'a.chatlist-chat.is-active',
-        'a.chatlist-chat[aria-selected="true"]',
-        '[data-peer-id].active',
-        '[data-dialog-id].active',
-        '[aria-selected="true"][data-peer-id]',
-        '[aria-selected="true"][data-dialog-id]'
+    function findActiveConversationCandidate() {
+      const selectorRules = [
+        { selector: 'a.chatlist-chat[aria-selected="true"]', confidence: 0.94, signal: 'selector:a.chatlist-chat[aria-selected=\"true\"]' },
+        { selector: '[aria-selected="true"][data-peer-id]', confidence: 0.92, signal: 'selector:[aria-selected=\"true\"][data-peer-id]' },
+        { selector: '[aria-selected="true"][data-dialog-id]', confidence: 0.91, signal: 'selector:[aria-selected=\"true\"][data-dialog-id]' },
+        { selector: 'a.chatlist-chat.active', confidence: 0.89, signal: 'selector:a.chatlist-chat.active' },
+        { selector: 'a.chatlist-chat.is-active', confidence: 0.88, signal: 'selector:a.chatlist-chat.is-active' },
+        { selector: '[data-peer-id].active', confidence: 0.82, signal: 'selector:[data-peer-id].active' },
+        { selector: '[data-dialog-id].active', confidence: 0.81, signal: 'selector:[data-dialog-id].active' }
       ];
 
-      for (const selector of selectors) {
-        const candidate = document.querySelector(selector);
-        if (candidate instanceof HTMLElement && isElementVisible(candidate)) {
-          return candidate;
+      let bestCandidate;
+      for (const rule of selectorRules) {
+        const candidate = document.querySelector(rule.selector);
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          continue;
+        }
+
+        const sourceSignals = [rule.signal, 'visible:true'];
+        let confidence = rule.confidence;
+
+        if (candidate.getAttribute('aria-selected') === 'true') {
+          confidence += 0.03;
+          sourceSignals.push('aria-selected:true');
+        }
+        if (/\b(active|is-active|selected)\b/i.test((candidate.className || '').toString())) {
+          confidence += 0.02;
+          sourceSignals.push('class:active');
+        }
+        if (candidate.getAttribute('data-peer-id') || candidate.dataset.peerId) {
+          confidence += 0.02;
+          sourceSignals.push('dataset:peer-id');
+        }
+        if (candidate.getAttribute('data-dialog-id') || candidate.dataset.dialogId) {
+          confidence += 0.02;
+          sourceSignals.push('dataset:dialog-id');
+        }
+        if (extractTitleFromNode(candidate)) {
+          confidence += 0.02;
+          sourceSignals.push('title:present');
+        }
+
+        const normalizedCandidate = {
+          node: candidate,
+          selector: buildNodeSelector(candidate),
+          confidence: clampConfidence(confidence),
+          sourceSignals
+        };
+
+        if (!bestCandidate || (normalizedCandidate.confidence || 0) > (bestCandidate.confidence || 0)) {
+          bestCandidate = normalizedCandidate;
         }
       }
 
-      return undefined;
+      return bestCandidate;
     }
 
     function emitSessionSnapshotIfChanged(snapshot) {
@@ -518,16 +603,27 @@ KT3Runtime.define({
       return !!path;
     }
 
+    function looksLikeComposerContainer(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      const container = node.closest(
+        '[data-role*="composer"], [class*="composer"], [class*="input"], footer, form'
+      );
+      return !!container;
+    }
+
     function findInputCandidate() {
-      const selectors = [
-        '[contenteditable="true"]',
-        '[contenteditable="plaintext-only"]',
-        '[role="textbox"]',
-        'textarea'
+      const selectorRules = [
+        { selector: 'textarea', confidence: 0.83, signal: 'selector:textarea' },
+        { selector: '[contenteditable="true"]', confidence: 0.78, signal: 'selector:[contenteditable=\"true\"]' },
+        { selector: '[contenteditable="plaintext-only"]', confidence: 0.76, signal: 'selector:[contenteditable=\"plaintext-only\"]' },
+        { selector: '[role="textbox"]', confidence: 0.64, signal: 'selector:[role=\"textbox\"]' }
       ];
 
-      for (const selector of selectors) {
-        const candidates = Array.from(document.querySelectorAll(selector));
+      let bestCandidate;
+      for (const rule of selectorRules) {
+        const candidates = Array.from(document.querySelectorAll(rule.selector));
         for (const candidate of candidates) {
           if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate) || isSearchLikeNode(candidate)) {
             continue;
@@ -539,11 +635,41 @@ KT3Runtime.define({
           if (disabled) {
             continue;
           }
-          return candidate;
+
+          const sourceSignals = [rule.signal, 'visible:true', 'interactive:true', 'search:false'];
+          let confidence = rule.confidence;
+
+          if (candidate.tagName === 'TEXTAREA') {
+            confidence += 0.05;
+            sourceSignals.push('tag:textarea');
+          }
+          if (candidate.getAttribute('contenteditable')) {
+            confidence += 0.03;
+            sourceSignals.push('contenteditable:true');
+          }
+          if (looksLikeComposerContainer(candidate)) {
+            confidence += 0.06;
+            sourceSignals.push('container:composer-like');
+          }
+          if (candidate.getAttribute('placeholder') || candidate.getAttribute('aria-label')) {
+            confidence += 0.02;
+            sourceSignals.push('label:present');
+          }
+
+          const normalizedCandidate = {
+            node: candidate,
+            selector: buildNodeSelector(candidate),
+            confidence: clampConfidence(confidence),
+            sourceSignals
+          };
+
+          if (!bestCandidate || (normalizedCandidate.confidence || 0) > (bestCandidate.confidence || 0)) {
+            bestCandidate = normalizedCandidate;
+          }
         }
       }
 
-      return undefined;
+      return bestCandidate;
     }
 
     function emitInputReadyIfChanged(payload) {
@@ -558,10 +684,12 @@ KT3Runtime.define({
       void emitRuntimeSignal('input_ready', payload);
     }
 
-    function buildInputReadyPayload(node) {
-      if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+    function buildInputReadyPayload(candidate) {
+      if (!candidate || !(candidate.node instanceof HTMLElement) || !isElementVisible(candidate.node)) {
         return undefined;
       }
+
+      const node = candidate.node;
 
       let inputKind = 'plaintext';
       if (node.tagName === 'TEXTAREA') {
@@ -570,23 +698,18 @@ KT3Runtime.define({
         inputKind = 'contenteditable';
       }
 
-      const selector =
-        node.id
-          ? '#' + node.id
-          : node.getAttribute('data-testid')
-            ? '[data-testid="' + node.getAttribute('data-testid') + '"]'
-            : node.tagName.toLowerCase() + (node.className ? '.' + node.className.toString().split(/\s+/).slice(0, 2).join('.') : '');
-
       return {
-        selector,
-        inputKind
+        selector: candidate.selector || buildNodeSelector(node) || node.tagName.toLowerCase(),
+        inputKind,
+        confidence: clampConfidence(candidate.confidence),
+        sourceSignals: candidate.sourceSignals
       };
     }
 
     function runLiveDomProbe() {
       domProbeScheduled = false;
-      const activeConversationNode = findActiveConversationNode();
-      emitSessionSnapshotIfChanged(buildSessionSnapshot(activeConversationNode));
+      const activeConversationCandidate = findActiveConversationCandidate();
+      emitSessionSnapshotIfChanged(buildSessionSnapshot(activeConversationCandidate));
       emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
     }
 
@@ -979,12 +1102,16 @@ KT3Runtime.define({
       conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
       peerId: conversation.dataset.peerId || 'telegram-fixture-peer',
       title: conversation.dataset.title || 'Telegram Fixture Conversation',
-      kind: conversation.dataset.kind || 'user'
+      kind: conversation.dataset.kind || 'user',
+      confidence: 0.94,
+      sourceSignals: ['fixture:conversation', 'data-role:conversation', 'visible:true']
     });
 
     await emit('input_ready', {
       selector: '[data-role="composer"]',
-      inputKind: 'textarea'
+      inputKind: 'textarea',
+      confidence: 0.95,
+      sourceSignals: ['fixture:composer', 'data-role:composer', 'tag:textarea']
     });
 
     Array.from(messages.querySelectorAll('[data-message-id]')).forEach((node) => {

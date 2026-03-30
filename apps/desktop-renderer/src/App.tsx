@@ -2358,6 +2358,18 @@ export function App() {
     }
   };
 
+  const formatObservedSignals = (signals?: string[]) => {
+    if (!signals?.length) {
+      return '';
+    }
+
+    const trimmed = signals.slice(0, 3).join(', ');
+    if (signals.length <= 3) {
+      return trimmed;
+    }
+    return `${trimmed} +${signals.length - 3}`;
+  };
+
   function renderSecondaryNavContent(
     section: SecondaryNavSection,
     options?: { platformId?: string; closeOnSelect?: boolean; showModeToggle?: boolean }
@@ -4019,9 +4031,20 @@ export function App() {
                                                 {platformState.conversationObservation?.source
                                                   ? ` · ${resolveObservedSourceLabel(platformState.conversationObservation.source)}`
                                                   : ''}
+                                                {typeof platformState.conversationObservation?.confidence === 'number'
+                                                  ? ` · ${platformState.conversationObservation.confidence.toFixed(2)}`
+                                                  : ''}
                                                 {platformState.currentConversation.conversationId
                                                   ? ` · ${platformState.currentConversation.conversationId}`
                                                   : ''}
+                                              </Text>
+                                            ) : null}
+                                            {platformState.conversationObservation?.sourceSignals?.length ? (
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '会话信号：' : 'Conversation signals: '}
+                                                {formatObservedSignals(
+                                                  platformState.conversationObservation.sourceSignals
+                                                )}
                                               </Text>
                                             ) : null}
                                             <Text size="xs" c="dimmed">
@@ -4036,6 +4059,9 @@ export function App() {
                                               {platformState.inputObservation?.source
                                                 ? ` · ${resolveObservedSourceLabel(platformState.inputObservation.source)}`
                                                 : ''}
+                                              {typeof platformState.inputObservation?.confidence === 'number'
+                                                ? ` · ${platformState.inputObservation.confidence.toFixed(2)}`
+                                                : ''}
                                               {platformState.inputReady?.inputKind
                                                 ? ` · ${platformState.inputReady.inputKind}`
                                                 : ''}
@@ -4043,6 +4069,12 @@ export function App() {
                                                 ? ` · ${platformState.inputReady.selector}`
                                                 : ''}
                                             </Text>
+                                            {platformState.inputObservation?.sourceSignals?.length ? (
+                                              <Text size="xs" c="dimmed">
+                                                {locale === 'zh-CN' ? '输入信号：' : 'Input signals: '}
+                                                {formatObservedSignals(platformState.inputObservation.sourceSignals)}
+                                              </Text>
+                                            ) : null}
                                             {platformState.runtimeState ? (
                                               <Text size="xs" c="dimmed">
                                                 {locale === 'zh-CN' ? '运行时：' : 'Runtime: '}

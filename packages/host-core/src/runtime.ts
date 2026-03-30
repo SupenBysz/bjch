@@ -276,6 +276,7 @@ export interface HostPluginObservedSignalSnapshot {
   source: 'transport' | 'dom' | 'runtime';
   confidence?: number;
   sourceRuleIds?: string[];
+  sourceSignals?: string[];
   observedAt?: string;
 }
 

@@ -662,7 +662,13 @@ export function createTelegramRuntimeInjectionController(
               title: signal.payload.title,
               kind: signal.payload.kind,
               unreadCount: signal.payload.unreadCount,
-              pinned: signal.payload.pinned
+              pinned: signal.payload.pinned,
+              confidence: signal.payload.confidence,
+              sourceSignals: Array.isArray(signal.payload.sourceSignals)
+                ? signal.payload.sourceSignals.filter(
+                    (value): value is string => typeof value === 'string'
+                  )
+                : undefined
             }
           });
           await options.hostApi.debug.state({
@@ -684,7 +690,13 @@ export function createTelegramRuntimeInjectionController(
             extra: {
               inputSignalType: 'input_ready',
               selector: signal.payload.selector,
-              inputKind: signal.payload.inputKind
+              inputKind: signal.payload.inputKind,
+              confidence: signal.payload.confidence,
+              sourceSignals: Array.isArray(signal.payload.sourceSignals)
+                ? signal.payload.sourceSignals.filter(
+                    (value): value is string => typeof value === 'string'
+                  )
+                : undefined
             }
           });
           await options.hostApi.debug.state({

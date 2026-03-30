@@ -795,6 +795,13 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
             sessionSignalType === 'session_snapshot'
               ? {
                   source: 'dom',
+                  confidence:
+                    typeof extra?.confidence === 'number' ? extra.confidence : undefined,
+                  sourceSignals: Array.isArray(extra?.sourceSignals)
+                    ? extra.sourceSignals.filter(
+                        (value): value is string => typeof value === 'string'
+                      )
+                    : undefined,
                   observedAt: new Date().toISOString()
                 }
               : undefined,
@@ -814,6 +821,13 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
             inputSignalType === 'input_ready'
               ? {
                   source: 'dom',
+                  confidence:
+                    typeof extra?.confidence === 'number' ? extra.confidence : undefined,
+                  sourceSignals: Array.isArray(extra?.sourceSignals)
+                    ? extra.sourceSignals.filter(
+                        (value): value is string => typeof value === 'string'
+                      )
+                    : undefined,
                   observedAt: new Date().toISOString()
                 }
               : undefined

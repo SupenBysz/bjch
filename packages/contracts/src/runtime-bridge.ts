@@ -39,7 +39,10 @@ export type RuntimeInjectionSignalV1 =
       accountId: string;
       occurredAt: string;
       type: 'session_snapshot';
-      payload: TelegramConversationSnapshotV1;
+      payload: TelegramConversationSnapshotV1 & {
+        confidence?: number;
+        sourceSignals?: string[];
+      };
     }
   | {
       platform: 'telegram';
@@ -50,6 +53,8 @@ export type RuntimeInjectionSignalV1 =
       payload: {
         selector: string;
         inputKind: 'contenteditable' | 'textarea' | 'plaintext';
+        confidence?: number;
+        sourceSignals?: string[];
       };
     }
   | {
