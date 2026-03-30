@@ -1,6 +1,7 @@
 import type {
   ConversationEventV1,
   PlatformRuntimeInjectionSnapshotV1,
+  PluginAuthStateV1,
   PluginExecutionContextV1,
   PluginHostApiV1,
   ResolvedPluginV1,
@@ -542,6 +543,24 @@ export function createTelegramRuntimeInjectionController(
     });
   }
 
+  function mapDerivedAuthState(input: unknown): PluginAuthStateV1 | undefined {
+    if (input === 'logged_in') {
+      return 'logged_in';
+    }
+    if (input === 'logged_out' || input === 'qr_required') {
+      return 'logged_out';
+    }
+    if (input === 'locked') {
+      return 'expired';
+    }
+    return undefined;
+  }
+
+  function readStringRecordField(record: Record<string, unknown>, key: string) {
+    const value = record[key];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  }
+
   return {
     platform: 'telegram',
     additionalArguments: [
@@ -571,6 +590,53 @@ export function createTelegramRuntimeInjectionController(
           transportSummary.lastUrl =
             signal.payload.channel === 'transport' ? signal.payload.payload.url : undefined;
           markStage('transport_tap');
+          if (signal.payload.channel === 'signal') {
+            if (signal.payload.type === 'auth.signal') {
+              const payload = signal.payload.payload.payload;
+              const mappedAuthState = mapDerivedAuthState(
+                payload && typeof payload === 'object' ? (payload as Record<string, unknown>).authState : undefined
+              );
+              if (mappedAuthState) {
+                markStage('auth_detect');
+                await options.hostApi.session.updateState({
+                  authState: mappedAuthState,
+                  accountId: options.accountId,
+                  extra: {
+                    transportSignalType: signal.payload.type,
+                    confidence: signal.payload.payload.confidence,
+                    sourceRuleIds: signal.payload.payload.sourceRuleIds,
+                    sample:
+                      payload && typeof payload === 'object'
+                        ? (payload as Record<string, unknown>).sample
+                        : undefined
+                  }
+                });
+              }
+            }
+            if (signal.payload.type === 'identity.signal') {
+              const payload =
+                signal.payload.payload.payload && typeof signal.payload.payload.payload === 'object'
+                  ? (signal.payload.payload.payload as Record<string, unknown>)
+                  : undefined;
+              if (payload) {
+                await options.hostApi.identity.upsert({
+                  platform: 'telegram',
+                  accountId: readStringRecordField(payload, 'accountId') ?? options.accountId,
+                  uid: readStringRecordField(payload, 'uid'),
+                  displayName: readStringRecordField(payload, 'displayName'),
+                  avatarUrl: readStringRecordField(payload, 'avatarUrl'),
+                  fetchedAt: new Date().toISOString(),
+                  raw: {
+                    source: 'transport-signal',
+                    confidence: signal.payload.payload.confidence,
+                    sourceRuleIds: signal.payload.payload.sourceRuleIds,
+                    username: readStringRecordField(payload, 'username'),
+                    phone: readStringRecordField(payload, 'phone')
+                  }
+                });
+              }
+            }
+          }
           if (signal.payload.type === 'transport.error') {
             await options.hostApi.log('warn', '[telegram-runtime] transport tap error observed', {
               payload: signal.payload

@@ -88,6 +88,8 @@ KT3Runtime.define({
     const transportEnabled = !!tapConfig && tapConfig.enabled && tapConfig.whitelist.length > 0;
     const transportQueue = [];
     let transportFlushScheduled = false;
+    let lastDerivedAuthFingerprint;
+    let lastDerivedIdentityFingerprint;
 
     function truncateString(value, maxBytes) {
       if (typeof value !== 'string') {
@@ -175,19 +177,147 @@ KT3Runtime.define({
       });
     }
 
+    function queueMirrorEvent(event) {
+      transportQueue.push(event);
+    }
+
+    function emitDerivedSignal(signalName, payload, sourceRuleIds, confidence) {
+      queueMirrorEvent({
+        eventId: 'signal-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+        occurredAt: new Date().toISOString(),
+        platform: 'telegram',
+        targetViewId: target.viewId,
+        sessionId: target.accountId,
+        workspaceSessionId: args.context.workspaceSessionId,
+        channel: 'signal',
+        type: signalName,
+        payload: {
+          signal: signalName,
+          confidence,
+          sourceRuleIds,
+          payload
+        }
+      });
+    }
+
+    function createTextSample(input) {
+      return [input.url, input.bodySummary, input.frameSummary, input.contentType]
+        .filter((value) => typeof value === 'string' && value.trim())
+        .join('\n');
+    }
+
+    function maybeEmitDerivedAuthSignal(input, sourceRuleIds) {
+      const sample = createTextSample(input);
+      if (!sample) {
+        return;
+      }
+
+      let authState;
+      let confidence = 0.45;
+      if (/\b(qr|qrcode|scan[_ -]?code|login[_ -]?token)\b/i.test(sample)) {
+        authState = 'qr_required';
+        confidence = 0.72;
+      } else if (/\b(password|two[- ]step|2fa|passcode|locked)\b/i.test(sample)) {
+        authState = 'locked';
+        confidence = 0.68;
+      } else if (/\b(dialogs|getme|profile|history|messages|updates?)\b/i.test(sample)) {
+        authState = 'logged_in';
+        confidence = 0.61;
+      } else if (/\b(auth|login|signin|sendcode|phone)\b/i.test(sample)) {
+        authState = 'logged_out';
+        confidence = 0.48;
+      }
+
+      if (!authState) {
+        return;
+      }
+
+      const fingerprint = authState + '::' + sourceRuleIds.join(',');
+      if (fingerprint === lastDerivedAuthFingerprint) {
+        return;
+      }
+      lastDerivedAuthFingerprint = fingerprint;
+
+      emitDerivedSignal(
+        'auth.signal',
+        {
+          authState,
+          sample: truncateString(sample, 256)
+        },
+        sourceRuleIds,
+        confidence
+      );
+    }
+
+    function firstMatch(sample, matcher) {
+      const match = sample.match(matcher);
+      return match && match[1] ? match[1] : undefined;
+    }
+
+    function maybeEmitDerivedIdentitySignal(input, sourceRuleIds) {
+      const sample = createTextSample(input);
+      if (!sample) {
+        return;
+      }
+
+      const uid =
+        firstMatch(sample, /"id"\s*:\s*"?([0-9]{4,}|[A-Za-z0-9_:-]{4,})"?/i) ||
+        firstMatch(sample, /\buser[_-]?id\b[^0-9A-Za-z]*"?([0-9]{4,}|[A-Za-z0-9_:-]{4,})"?/i);
+      const username =
+        firstMatch(sample, /"username"\s*:\s*"([^"]+)"/i) ||
+        firstMatch(sample, /\busername\b[^A-Za-z0-9_]*([A-Za-z0-9_]{3,})/i);
+      const firstName = firstMatch(sample, /"first_name"\s*:\s*"([^"]+)"/i);
+      const lastName = firstMatch(sample, /"last_name"\s*:\s*"([^"]+)"/i);
+      const phone = firstMatch(sample, /"phone"\s*:\s*"([^"]+)"/i);
+      const avatarUrl = firstMatch(sample, /(https?:\/\/[^"'\\s]+(?:jpg|jpeg|png|webp))/i);
+      const displayName = [firstName, lastName].filter(Boolean).join(' ').trim() || username;
+
+      if (!uid && !username && !displayName && !phone && !avatarUrl) {
+        return;
+      }
+
+      const fingerprint = [uid, username, displayName, phone, avatarUrl].filter(Boolean).join('|');
+      if (!fingerprint || fingerprint === lastDerivedIdentityFingerprint) {
+        return;
+      }
+      lastDerivedIdentityFingerprint = fingerprint;
+
+      emitDerivedSignal(
+        'identity.signal',
+        {
+          accountId: target.accountId,
+          uid,
+          username,
+          displayName,
+          phone,
+          avatarUrl
+        },
+        sourceRuleIds,
+        0.56
+      );
+    }
+
     function mirrorTransport(input) {
       if (!transportEnabled) {
         return;
       }
 
+      const matchedRules = [];
       for (const rule of tapConfig.whitelist) {
         if (!matchesRule(rule, input)) {
           continue;
         }
+        matchedRules.push(rule);
+      }
 
+      if (!matchedRules.length) {
+        return;
+      }
+
+      for (const rule of matchedRules) {
         const bodyMode = rule.capture && rule.capture.bodyMode ? rule.capture.bodyMode : 'none';
         const maxBytes = rule.capture && rule.capture.maxBytes ? rule.capture.maxBytes : 0;
-        transportQueue.push({
+        queueMirrorEvent({
           eventId: 'transport-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
           occurredAt: new Date().toISOString(),
           platform: 'telegram',
@@ -216,6 +346,10 @@ KT3Runtime.define({
         });
       }
 
+      const sourceRuleIds = matchedRules.map((rule) => rule.ruleId);
+      maybeEmitDerivedAuthSignal(input, sourceRuleIds);
+      maybeEmitDerivedIdentitySignal(input, sourceRuleIds);
+
       if (transportQueue.length) {
         flushTransportQueue();
       }
@@ -243,6 +377,14 @@ KT3Runtime.define({
 
           try {
             const response = await originalFetch(...fetchArgs);
+            let responseBody;
+            const responseContentType = response.headers && response.headers.get('content-type');
+            if (responseContentType && /json|text|javascript|xml|html/i.test(responseContentType)) {
+              try {
+                responseBody = await response.clone().text();
+              } catch (_error) {
+              }
+            }
             mirrorTransport({
               channel: 'fetch',
               direction: 'response',
@@ -250,7 +392,8 @@ KT3Runtime.define({
               url: response.url || url,
               method,
               status: response.status,
-              contentType: response.headers && response.headers.get('content-type'),
+              contentType: responseContentType,
+              bodySummary: responseBody,
               extra: {
                 ok: response.ok
               }
@@ -304,7 +447,8 @@ KT3Runtime.define({
               url: meta.url,
               method: meta.method,
               status: this.status,
-              contentType: this.getResponseHeader && this.getResponseHeader('content-type')
+              contentType: this.getResponseHeader && this.getResponseHeader('content-type'),
+              bodySummary: typeof this.responseText === 'string' ? this.responseText : undefined
             });
           }, { once: true });
 

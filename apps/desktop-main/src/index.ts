@@ -29,7 +29,9 @@ import type {
   RuntimeSendGateRequestV1,
   SendGateDecisionV1,
   TranslationRequestV1,
-  PluginExecutionContextV1
+  PluginExecutionContextV1,
+  PluginTransportTapConfigV1,
+  PluginTransportTapRuleV1
 } from '@kt3/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
@@ -943,6 +945,58 @@ function createPilotLoadPlanFromResolvedPlugin(
   };
 }
 
+function cloneTransportTapRule(rule: PluginTransportTapRuleV1): PluginTransportTapRuleV1 {
+  return {
+    ...rule,
+    direction: [...rule.direction],
+    match: {
+      ...rule.match
+    },
+    capture: {
+      ...rule.capture
+    }
+  };
+}
+
+function mergeTransportTapConfig(
+  builtinConfig?: PluginTransportTapConfigV1,
+  resolvedConfig?: PluginTransportTapConfigV1
+): PluginTransportTapConfigV1 | undefined {
+  if (!builtinConfig && !resolvedConfig) {
+    return undefined;
+  }
+
+  const mergedRules = new Map<string, PluginTransportTapRuleV1>();
+  for (const rule of builtinConfig?.whitelist ?? []) {
+    mergedRules.set(rule.ruleId, cloneTransportTapRule(rule));
+  }
+  for (const rule of resolvedConfig?.whitelist ?? []) {
+    mergedRules.set(rule.ruleId, cloneTransportTapRule(rule));
+  }
+
+  return {
+    enabled: resolvedConfig?.enabled ?? builtinConfig?.enabled ?? false,
+    whitelist: Array.from(mergedRules.values())
+  };
+}
+
+function withEffectiveTransportTap(plugin: ResolvedPluginV1): ResolvedPluginV1 {
+  const builtinDefinition = getLocalPilotPluginById(plugin.pluginId);
+  const builtinTransportTap = builtinDefinition?.createResolvedPlugin().manifest.transportTap;
+  const effectiveTransportTap = mergeTransportTapConfig(builtinTransportTap, plugin.manifest.transportTap);
+  if (!effectiveTransportTap && !plugin.manifest.transportTap) {
+    return plugin;
+  }
+
+  return {
+    ...plugin,
+    manifest: {
+      ...plugin.manifest,
+      transportTap: effectiveTransportTap
+    }
+  };
+}
+
 function collectLocalPilotPluginChain(
   targetPlatform: LocalPilotPlatform,
   plugin: ResolvedPluginV1,
@@ -1379,6 +1433,7 @@ function buildEffectivePilotLoadPlans() {
   );
   const plans = resolvedPluginChains
     .map(({ plugin, targetPlatform, source }) => {
+      const effectivePlugin = withEffectiveTransportTap(plugin);
       const preparedArtifacts =
         source === 'registry'
           ? pluginResolutionRuntime.getPreparedResolvedPluginArtifacts(plugin)
@@ -1387,17 +1442,17 @@ function buildEffectivePilotLoadPlans() {
             : getLocalPilotPreparedArtifacts(plugin.pluginId);
       if (
         (targetPlatform === 'telegram' || targetPlatform === 'whatsapp') &&
-        plugin.manifest.kind === 'platform-adapter' &&
-        plugin.manifest.executionTarget === 'page-runtime'
+        effectivePlugin.manifest.kind === 'platform-adapter' &&
+        effectivePlugin.manifest.executionTarget === 'page-runtime'
       ) {
         nextRuntimePageSelections.set(targetPlatform, {
-          plugin,
+          plugin: effectivePlugin,
           source,
           preparedArtifacts,
-          context: createPilotExecutionContext(plugin.pluginId, targetPlatform)
+          context: createPilotExecutionContext(effectivePlugin.pluginId, targetPlatform)
         });
       }
-      return createPilotLoadPlanFromResolvedPlugin(plugin, targetPlatform, source, preparedArtifacts);
+      return createPilotLoadPlanFromResolvedPlugin(effectivePlugin, targetPlatform, source, preparedArtifacts);
     })
     .filter((plan): plan is PluginLoadPlan => Boolean(plan));
 

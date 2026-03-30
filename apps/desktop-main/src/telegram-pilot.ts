@@ -103,7 +103,9 @@ const telegramPilotManifest: PluginManifestV1 = {
     { signal: 'transport.ws.open', enabled: true },
     { signal: 'transport.ws.frame.in', enabled: true },
     { signal: 'transport.ws.frame.out', enabled: true },
-    { signal: 'transport.error', enabled: true }
+    { signal: 'transport.error', enabled: true },
+    { signal: 'auth.signal', enabled: true },
+    { signal: 'identity.signal', enabled: true }
   ],
   activationPolicy: 'nextSession',
   checksums: {

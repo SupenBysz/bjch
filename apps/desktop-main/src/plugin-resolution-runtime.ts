@@ -6,6 +6,8 @@ import type {
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   HostOsV1,
+  PluginTransportTapConfigV1,
+  PluginTransportTapRuleV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   ResolvedPluginV1,
@@ -103,12 +105,85 @@ function buildIntegrityFromOverride(override: DebugPluginOverrideV1) {
   };
 }
 
+function cloneTransportTapRule(rule: PluginTransportTapRuleV1): PluginTransportTapRuleV1 {
+  return {
+    ...rule,
+    direction: [...rule.direction],
+    match: {
+      ...rule.match
+    },
+    capture: {
+      ...rule.capture
+    }
+  };
+}
+
+function normalizeTransportTapRule(
+  rule: PluginTransportTapRuleV1,
+  options: {
+    allowRawCapture?: boolean;
+  } = {}
+): PluginTransportTapRuleV1 {
+  const clonedRule = cloneTransportTapRule(rule);
+  if (!options.allowRawCapture && clonedRule.capture.bodyMode === 'raw') {
+    clonedRule.capture.bodyMode = 'summary';
+  }
+  return clonedRule;
+}
+
+function mergeTransportTapConfig(
+  baseConfig?: PluginTransportTapConfigV1,
+  overrideConfig?: PluginTransportTapConfigV1,
+  options: {
+    replace?: boolean;
+    allowRawCapture?: boolean;
+  } = {}
+): PluginTransportTapConfigV1 | undefined {
+  if (!baseConfig && !overrideConfig) {
+    return undefined;
+  }
+
+  const mergedRules = new Map<string, PluginTransportTapRuleV1>();
+  if (!options.replace) {
+    for (const rule of baseConfig?.whitelist ?? []) {
+      mergedRules.set(rule.ruleId, cloneTransportTapRule(rule));
+    }
+  }
+  for (const rule of overrideConfig?.whitelist ?? []) {
+    mergedRules.set(rule.ruleId, normalizeTransportTapRule(rule, options));
+  }
+
+  return {
+    enabled: overrideConfig?.enabled ?? baseConfig?.enabled ?? false,
+    whitelist: Array.from(mergedRules.values())
+  };
+}
+
 function buildResolvedPluginFromOverride(session: DebugSessionV1, override: DebugPluginOverrideV1): ResolvedPluginV1 {
+  const overrideTransportTap =
+    override.transportTapOverride && (override.transportTapOverride.whitelist?.length || override.transportTapOverride.enabled != null)
+      ? {
+          enabled: override.transportTapOverride.enabled ?? override.manifest.transportTap?.enabled ?? true,
+          whitelist: override.transportTapOverride.whitelist ?? []
+        }
+      : undefined;
+  const mergedTransportTap = mergeTransportTapConfig(
+    override.manifest.transportTap,
+    overrideTransportTap,
+    {
+      replace: override.transportTapOverride?.mergeStrategy === 'replace',
+      allowRawCapture: override.transportTapOverride?.rawCaptureEnabled === true
+    }
+  );
+
   return {
     pluginId: override.manifest.pluginId,
     platform: session.target.platform ?? override.manifest.platform,
     version: override.manifest.version,
-    manifest: override.manifest,
+    manifest: {
+      ...override.manifest,
+      transportTap: mergedTransportTap
+    },
     artifacts: override.artifacts,
     integrity: buildIntegrityFromOverride(override),
     activationPolicy: override.activationPolicy,
