@@ -834,6 +834,93 @@ function cleanupDragListeners(cleanupRef: MutableRefObject<(() => void) | null>)
   cleanupRef.current = null;
 }
 
+const USER_AVATAR_COLOR_PALETTE = [
+  '#2563eb',
+  '#0891b2',
+  '#0f766e',
+  '#16a34a',
+  '#ca8a04',
+  '#ea580c',
+  '#dc2626',
+  '#db2777',
+  '#7c3aed',
+  '#4f46e5'
+];
+
+function hashAvatarSeed(input: string) {
+  let hash = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    hash = (hash << 5) - hash + input.charCodeAt(index);
+    hash |= 0;
+  }
+  return Math.abs(hash);
+}
+
+function isChineseCharacter(input: string) {
+  return /[\u3400-\u9fff]/.test(input);
+}
+
+function pickFirstLatinLetter(input: string) {
+  const match = input.match(/[A-Za-z]/);
+  return match ? match[0].toUpperCase() : null;
+}
+
+function buildUserAvatarLetters(input?: string | null) {
+  const normalized = input?.trim();
+  if (!normalized) {
+    return null;
+  }
+
+  const firstChar = Array.from(normalized)[0] ?? '';
+  const containsChinese = /[\u3400-\u9fff]/.test(normalized);
+  const englishWords = normalized
+    .split(/\s+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .filter((segment) => /[A-Za-z]/.test(segment) && !/[\u3400-\u9fff]/.test(segment));
+
+  if (!containsChinese && englishWords.length >= 2) {
+    const first = pickFirstLatinLetter(englishWords[0]);
+    const second = pickFirstLatinLetter(englishWords[1]);
+    const letters = `${first ?? ''}${second ?? ''}`.trim();
+    if (letters) {
+      return letters.toUpperCase();
+    }
+  }
+
+  if (containsChinese && isChineseCharacter(firstChar)) {
+    return firstChar;
+  }
+
+  const firstLatinLetter = pickFirstLatinLetter(normalized);
+  if (firstLatinLetter) {
+    return firstLatinLetter.toUpperCase();
+  }
+
+  return firstChar || null;
+}
+
+function resolveUserAvatarBackground(seed?: string | null) {
+  const normalized = seed?.trim();
+  if (!normalized) {
+    return USER_AVATAR_COLOR_PALETTE[0];
+  }
+  return USER_AVATAR_COLOR_PALETTE[hashAvatarSeed(normalized) % USER_AVATAR_COLOR_PALETTE.length];
+}
+
+function normalizeIdentityAvatarUrl(input?: string | null) {
+  const normalized = input?.trim();
+  if (!normalized) {
+    return null;
+  }
+
+  if (/https:\/\/web\.telegram\.org\/a\/blank\.[^/?#]+\.(png|webp|jpg|jpeg)$/i.test(normalized)) {
+    return null;
+  }
+
+  return normalized;
+}
+
 function clampSecondaryNavWidth(value: number) {
   return Math.max(MIN_SECONDARY_NAV_WIDTH, Math.min(MAX_SECONDARY_NAV_WIDTH, Math.round(value)));
 }
@@ -1585,6 +1672,23 @@ export function App() {
     closeFloatingNav(true);
   }
 
+  async function archivePlatformInstanceFromHomepage(instance: DesktopPlatformInstanceV1) {
+    if (!bridge) {
+      return;
+    }
+
+    const localPersistence = await bridge.archivePlatformInstance({
+      instanceId: instance.instanceId
+    });
+    applyLocalPersistenceSnapshot(localPersistence);
+    setSelectedSection('platform');
+    setSelectedPlatform(instance.platform);
+    if (selectedInstanceId === instance.instanceId) {
+      setSelectedInstanceId(null);
+    }
+    closeFloatingNav(true);
+  }
+
   async function refreshPlatformInstanceView(instance: DesktopPlatformInstanceV1) {
     if (!bridge) {
       return;
@@ -2211,12 +2315,19 @@ export function App() {
     subtitle: string;
     platformId?: string;
     avatarUrl?: string | null;
+    identitySeed?: string | null;
+    accountId?: string | null;
+    loggedIn?: boolean;
+    preferPlatformGlyph?: boolean;
     active?: boolean;
     onClick?: () => void;
   }) => {
     const identityPlatform = args.platformId ? supportedPlatformMap.get(args.platformId) ?? null : null;
     const identityAccent = identityPlatform?.brandColor ?? navAccentColor;
-    const normalizedAvatarUrl = args.avatarUrl?.trim();
+    const normalizedAvatarUrl = normalizeIdentityAvatarUrl(args.avatarUrl);
+    const avatarLetters = args.loggedIn ? buildUserAvatarLetters(args.title) : null;
+    const avatarSeed = args.identitySeed ?? args.accountId ?? args.title;
+    const userAvatarBackground = resolveUserAvatarBackground(avatarSeed);
     const identityContent = (
       <>
         <Box
@@ -2226,16 +2337,33 @@ export function App() {
               ? {
                   width: 45,
                   height: 45,
-                  borderRadius: 12,
-                  background: identityAccent,
-                  borderColor: identityAccent,
-                  color: '#ffffff'
+                  borderRadius: '50%',
+                  background: args.preferPlatformGlyph ? '#f8fafc' : identityAccent,
+                  borderColor: args.preferPlatformGlyph ? '#e5e7eb' : identityAccent,
+                  color: args.preferPlatformGlyph ? identityAccent : '#ffffff'
                 }
               : undefined
           }
         >
-          {normalizedAvatarUrl ? (
+          {args.preferPlatformGlyph && identityPlatform ? (
+            <PlatformGlyph
+              label={identityPlatform.label}
+              asset={identityPlatform.brandAsset}
+              Icon={identityPlatform.icon}
+              size={32}
+              active={false}
+              accentColor={identityAccent}
+              scale={1.04}
+            />
+          ) : normalizedAvatarUrl ? (
             <img src={normalizedAvatarUrl} alt={args.title} className="platform-identity-avatar__image" />
+          ) : args.loggedIn && avatarLetters ? (
+            <Box
+              className="platform-identity-avatar__fallback"
+              style={{ background: userAvatarBackground, color: '#ffffff' }}
+            >
+              <span className="platform-identity-avatar__text">{avatarLetters}</span>
+            </Box>
           ) : identityPlatform ? (
             <PlatformGlyph
               label={identityPlatform.label}
@@ -2280,11 +2408,27 @@ export function App() {
     platformId: string;
     platformLabel: string;
     avatarUrl?: string | null;
+    identityName?: string | null;
+    identityUid?: string | null;
+    accountId?: string | null;
+    loggedIn?: boolean;
     size: number;
   }) => {
-    const normalizedAvatarUrl = args.avatarUrl?.trim();
+    const normalizedAvatarUrl = normalizeIdentityAvatarUrl(args.avatarUrl);
     if (normalizedAvatarUrl) {
       return <img src={normalizedAvatarUrl} alt={args.platformLabel} className="platform-identity-avatar__image" />;
+    }
+
+    const avatarLetters = args.loggedIn ? buildUserAvatarLetters(args.identityName) : null;
+    if (avatarLetters) {
+      return (
+        <Box
+          className="platform-identity-avatar__fallback"
+          style={{ background: resolveUserAvatarBackground(args.identityUid ?? args.accountId ?? args.identityName), color: '#ffffff' }}
+        >
+          <span className="platform-identity-avatar__text">{avatarLetters}</span>
+        </Box>
+      );
     }
 
     return (
@@ -2511,24 +2655,11 @@ export function App() {
               !platformState.accountId ||
               platformState.accountId === effectiveSelectedInstance.instanceId)
         ) ?? null;
-      const isPlatformHomeActive = effectiveSelectedInstanceId === null;
-      const secondaryIdentityTitle =
-        effectiveObservedPlatformState?.identity?.displayName ??
-        effectiveObservedPlatformState?.identity?.username ??
-        effectiveSelectedInstance?.cachedDisplayName ??
-        effectiveSelectedInstance?.displayName ??
-        platformLabel;
-      const secondaryIdentitySubtitle = effectiveSelectedInstance
-        ? effectiveObservedPlatformState?.identity?.uid ??
-          effectiveObservedPlatformState?.identity?.username ??
-          effectiveSelectedInstance.cachedUid ??
-          resolveInstanceStatusLabel(
-            mapObservedAuthStateToInstanceStatus(effectiveObservedPlatformState?.authState) ??
-              effectiveSelectedInstance.status
-          )
-        : locale === 'zh-CN'
-          ? '平台主页 · 全部端口总览'
-          : 'Platform home · All ports';
+      const isPlatformHomeActive =
+        selectedSection === 'platform' && selectedPlatform === platformId && selectedInstanceId === null;
+      const secondaryIdentityTitle = platformLabel;
+      const secondaryIdentitySubtitle =
+        locale === 'zh-CN' ? '平台主页 · 全部端口总览' : 'Platform home · All ports';
 
       return (
         <Stack gap="sm" h="100%">
@@ -2536,7 +2667,11 @@ export function App() {
             title: secondaryIdentityTitle,
             subtitle: secondaryIdentitySubtitle,
             platformId,
-            avatarUrl: effectiveSelectedInstance?.cachedAvatarUrl,
+            avatarUrl: null,
+            identitySeed: null,
+            accountId: null,
+            loggedIn: false,
+            preferPlatformGlyph: isPlatformHomeActive,
             active: isPlatformHomeActive,
             onClick: () => {
               markManualWorkspaceSelection();
@@ -2594,6 +2729,10 @@ export function App() {
                             platformId,
                             platformLabel,
                             avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                            identityName,
+                            identityUid: observedState?.identity?.uid ?? observedState?.identity?.username ?? instance.cachedUid,
+                            accountId: instance.instanceId,
+                            loggedIn: effectiveStatus === 'authenticated',
                             size: 44
                           })}
                         </Box>
@@ -3392,6 +3531,7 @@ export function App() {
                                             key={instance.instanceId}
                                             withBorder
                                             className={`platform-home__card${!isLoggedIn ? ' is-dimmed' : ''}${isExpired ? ' is-expired' : ''}`}
+                                            title={cardActionHint}
                                             onClick={() => {
                                               if (!isLoggedIn) {
                                                 return;
@@ -3417,6 +3557,10 @@ export function App() {
                                                     platformId: instance.platform,
                                                     platformLabel: selectedRuntimePlatformLabel,
                                                     avatarUrl: instance.cachedAvatarUrl,
+                                                    identityName,
+                                                    identityUid,
+                                                    accountId: instance.instanceId,
+                                                    loggedIn: isLoggedIn,
                                                     size: 30
                                                   })}
                                                 </Box>
@@ -3426,11 +3570,39 @@ export function App() {
                                                   <Text className="platform-home__card-meta">{identityUid}</Text>
                                                 </Box>
                                               </Group>
-                                              <Badge variant={isLoggedIn ? 'light' : isExpired ? 'outline' : 'default'}>
-                                                {resolveInstanceStatusLabel(instance.status)}
-                                              </Badge>
+                                              <Box className="platform-home__card-side">
+                                                <Group gap={4} wrap="nowrap" className="platform-home__card-actions">
+                                                  <ActionIcon
+                                                    size={22}
+                                                    radius={3}
+                                                    variant="subtle"
+                                                    color="gray"
+                                                    title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                                    aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                                    onClick={(event) => {
+                                                      event.stopPropagation();
+                                                      openEditPlatformPortDialog(instance);
+                                                    }}
+                                                  >
+                                                    <IconSettings size={14} stroke={1.7} />
+                                                  </ActionIcon>
+                                                  <ActionIcon
+                                                    size={22}
+                                                    radius={3}
+                                                    variant="subtle"
+                                                    color="red"
+                                                    title={locale === 'zh-CN' ? '删除端口' : 'Delete port'}
+                                                    aria-label={locale === 'zh-CN' ? '删除端口' : 'Delete port'}
+                                                    onClick={(event) => {
+                                                      event.stopPropagation();
+                                                      void archivePlatformInstanceFromHomepage(instance);
+                                                    }}
+                                                  >
+                                                    <IconTrash size={14} stroke={1.7} />
+                                                  </ActionIcon>
+                                                </Group>
+                                              </Box>
                                             </Group>
-                                            <Text className="platform-home__card-hint">{cardActionHint}</Text>
                                           </Card>
                                         );
                                       })}
@@ -3515,7 +3687,7 @@ export function App() {
                                         style={{
                                           width: 56,
                                           height: 56,
-                                          borderRadius: 15,
+                                          borderRadius: '50%',
                                           background: 'var(--mantine-color-gray-0)',
                                           display: 'flex',
                                           alignItems: 'center',
@@ -4505,6 +4677,10 @@ export function App() {
                               platformId: selectedPlatform,
                               platformLabel: selectedRuntimePlatformLabel,
                               avatarUrl: selectedInstanceIdentityAvatarUrl,
+                              identityName: selectedInstanceIdentityName,
+                              identityUid: selectedInstanceIdentityUid,
+                              accountId: selectedInstance?.instanceId ?? null,
+                              loggedIn: (selectedEffectiveInstanceStatus ?? selectedInstance?.status) === 'authenticated',
                               size: 30
                             })}
                           </Box>
@@ -4580,6 +4756,10 @@ export function App() {
                                   platformId: selectedPlatform,
                                   platformLabel: selectedRuntimePlatformLabel,
                                   avatarUrl: selectedInstanceIdentityAvatarUrl,
+                                  identityName: selectedInstanceIdentityName,
+                                  identityUid: selectedInstanceIdentityUid,
+                                  accountId: selectedInstance?.instanceId ?? null,
+                                  loggedIn: (selectedEffectiveInstanceStatus ?? selectedInstance?.status) === 'authenticated',
                                   size: 30
                                 })}
                               </Box>

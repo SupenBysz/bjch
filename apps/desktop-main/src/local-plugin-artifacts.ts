@@ -556,6 +556,28 @@ KT3Runtime.define({
       return undefined;
     }
 
+    function pickTelegramAvatarUrl(input) {
+      if (!isObjectLike(input)) {
+        return undefined;
+      }
+
+      const nextAvatarUrl =
+        readNonEmptyString(input.avatarUri) ||
+        readNonEmptyString(input.avatarURL) ||
+        readNonEmptyString(input.avatarUrl) ||
+        readNonEmptyString(input.photoUrl) ||
+        readNonEmptyString(input.photo_url);
+
+      if (
+        nextAvatarUrl &&
+        /https:\/\/web\.telegram\.org\/a\/blank\.[^/?#]+\.(png|webp|jpg|jpeg)$/i.test(nextAvatarUrl)
+      ) {
+        return undefined;
+      }
+
+      return nextAvatarUrl;
+    }
+
     function buildTelegramDisplayName(user) {
       if (!isObjectLike(user)) {
         return undefined;
@@ -661,8 +683,8 @@ KT3Runtime.define({
         readNonEmptyString(userRecord && (userRecord.phone || userRecord.phone_number)) ||
         readNonEmptyString(storageAccount && storageAccount.phone);
       const avatarUrl =
-        readNonEmptyString(userRecord && userRecord.avatarUrl) ||
-        readNonEmptyString(storageAccount && storageAccount.avatarUrl);
+        pickTelegramAvatarUrl(userRecord) ||
+        pickTelegramAvatarUrl(storageAccount);
 
       if (uid) {
         pushUniqueSignal(sourceSignals, 'storage:user-id');

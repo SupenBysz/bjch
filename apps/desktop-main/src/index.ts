@@ -688,6 +688,18 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
           }
           return readNonEmptyString(input.username) || readNonEmptyString(input.user_name) || readNonEmptyString(input.userName);
         };
+        const pickAvatarUrl = (input) => {
+          if (!input || typeof input !== 'object') {
+            return undefined;
+          }
+          const nextAvatarUrl =
+            readNonEmptyString(input.avatarUri) ||
+            readNonEmptyString(input.avatarURL) ||
+            readNonEmptyString(input.avatarUrl) ||
+            readNonEmptyString(input.photoUrl) ||
+            readNonEmptyString(input.photo_url);
+          return isTelegramPlaceholderAvatarUrl(nextAvatarUrl) ? undefined : nextAvatarUrl;
+        };
         const openDb = (name) =>
           new Promise((resolve, reject) => {
             if (!window.indexedDB) {
@@ -758,9 +770,7 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
           phone:
             readNonEmptyString(userRecord && (userRecord.phone || userRecord.phone_number)) ||
             readNonEmptyString(account && account.phone),
-          avatarUrl:
-            readNonEmptyString(userRecord && userRecord.avatarUrl) ||
-            readNonEmptyString(account && account.avatarUrl),
+          avatarUrl: pickAvatarUrl(userRecord) || pickAvatarUrl(account),
           sourceSignals
         };
       })()`,
@@ -1239,7 +1249,11 @@ async function persistObservedPlatformIdentity(
       : typeof raw?.phone === 'string' && raw.phone.trim()
         ? raw.phone.trim()
         : undefined);
-  const nextAvatarUrl = input.avatarUrl?.trim() || undefined;
+  const normalizedAvatarUrl = input.avatarUrl?.trim() || null;
+  const nextAvatarUrl =
+    binding.platform === 'telegram' && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)
+      ? null
+      : normalizedAvatarUrl;
 
   if (!nextDisplayName && !nextUid && !nextAvatarUrl) {
     return;
@@ -2630,6 +2644,76 @@ function resolvePlatformSourceUrl(platform: string, sourceUrl?: string | null) {
   }
 
   return PLATFORM_SOURCE_URLS[platform] ?? 'about:blank';
+}
+
+function isTelegramPlaceholderAvatarUrl(input?: string | null) {
+  const normalized = input?.trim();
+  if (!normalized) {
+    return false;
+  }
+
+  return /https:\/\/web\.telegram\.org\/a\/blank\.[^/?#]+\.(png|webp|jpg|jpeg)$/i.test(normalized);
+}
+
+async function clearPlatformRuntimeCaches(args: {
+  partitionKey: string;
+  platform: string;
+  sourceUrl?: string | null;
+  instanceId: string;
+}) {
+  const partitionSession = session.fromPartition(args.partitionKey);
+  const resolvedSourceUrl = resolvePlatformSourceUrl(args.platform, args.sourceUrl);
+  const origin = (() => {
+    try {
+      return new URL(resolvedSourceUrl).origin;
+    } catch (_error) {
+      return undefined;
+    }
+  })();
+
+  const steps: Array<{ name: string; run: () => Promise<void> }> = [
+    {
+      name: 'closeAllConnections',
+      run: () => partitionSession.closeAllConnections()
+    },
+    {
+      name: 'clearHostResolverCache',
+      run: () => partitionSession.clearHostResolverCache()
+    },
+    {
+      name: 'clearCodeCaches',
+      run: () => partitionSession.clearCodeCaches({ urls: [resolvedSourceUrl] })
+    },
+    {
+      name: 'clearStorageData',
+      run: () =>
+        partitionSession.clearStorageData({
+          origin,
+          storages: ['serviceworkers', 'cachestorage', 'shadercache']
+        })
+    },
+    {
+      name: 'clearSharedDictionaryCache',
+      run: () => partitionSession.clearSharedDictionaryCache()
+    },
+    {
+      name: 'clearCache',
+      run: () => partitionSession.clearCache()
+    }
+  ];
+
+  for (const step of steps) {
+    try {
+      await step.run();
+    } catch (error) {
+      console.warn('[workspace-browser] deep refresh step failed', {
+        instanceId: args.instanceId,
+        platform: args.platform,
+        step: step.name,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
 }
 
 function createWorkspaceBrowserBinding(args: {
@@ -4430,15 +4514,12 @@ ipcMain.handle(
       instanceId: args.instanceId
     });
     if (instance) {
-      try {
-        await session.fromPartition(instance.partitionKey).clearCache();
-      } catch (error) {
-        console.warn('[workspace-browser] clearCache during refresh failed', {
-          instanceId: instance.instanceId,
-          platform: instance.platform,
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
+      await clearPlatformRuntimeCaches({
+        partitionKey: instance.partitionKey,
+        platform: instance.platform,
+        sourceUrl: instance.sourceUrl,
+        instanceId: instance.instanceId
+      });
     }
 
     const activeHandle = Array.from(runtimeWindowHandles.values()).find(
