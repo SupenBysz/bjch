@@ -13,6 +13,10 @@ function createPreparedArtifacts(runtime: string, styles?: string): PluginPrepar
 const commonRuntimeCoreRuntime = String.raw`
 KT3Runtime.define({
   async bootstrap(args) {
+    console.info('[common-runtime-artifact] bootstrap:start', {
+      pluginId: args.plugin && args.plugin.pluginId,
+      source: args.source
+    });
     const activeSession = await args.hostApi.session.getActive();
     const storageKey = 'pilot:common-runtime-artifact:' + activeSession.platform + ':' + activeSession.viewId;
     const now = new Date().toISOString();
@@ -58,6 +62,13 @@ KT3Runtime.define({
         bootstrappedAt: now
       }
     });
+
+    console.info('[common-runtime-artifact] bootstrap:done', {
+      pluginId: args.plugin && args.plugin.pluginId,
+      source: args.source,
+      platform: activeSession.platform,
+      viewId: activeSession.viewId
+    });
   }
 });
 `;
@@ -73,6 +84,8 @@ KT3Runtime.define({
 
     const document = args.document;
     const window = args.window;
+    window.__kt3TelegramPageRuntimeInstalled = true;
+    window.__kt3TelegramArtifactRuntimeInstalled = true;
 
     if (args.preparedArtifacts && args.preparedArtifacts.styles) {
       const styleId = 'kt3-telegram-artifact-style';
@@ -92,7 +105,15 @@ KT3Runtime.define({
     let lastDerivedIdentityFingerprint;
     let lastSessionSnapshotFingerprint;
     let lastInputReadyFingerprint;
+    let sessionCandidateFingerprint;
+    let sessionCandidateSeenCount = 0;
+    let inputCandidateFingerprint;
+    let inputCandidateSeenCount = 0;
     let domProbeScheduled = false;
+    let persistentIdentityProbeInFlight = false;
+    let telegramWebpackRequire;
+    let telegramRuntimeApi;
+    let telegramRuntimeApiLastScanAt = 0;
 
     function truncateString(value, maxBytes) {
       if (typeof value !== 'string') {
@@ -201,6 +222,7 @@ KT3Runtime.define({
           payload
         }
       });
+      flushTransportQueue();
     }
 
     async function emitRuntimeSignal(type, payload) {
@@ -333,6 +355,717 @@ KT3Runtime.define({
         return 0.99;
       }
       return Math.round(value * 100) / 100;
+    }
+
+    function pushUniqueSignal(targetSignals, signal) {
+      if (!Array.isArray(targetSignals) || typeof signal !== 'string' || !signal) {
+        return;
+      }
+      if (!targetSignals.includes(signal)) {
+        targetSignals.push(signal);
+      }
+    }
+
+    function isObjectLike(value) {
+      return !!value && (typeof value === 'object' || typeof value === 'function');
+    }
+
+    function readNonEmptyString(value) {
+      return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    }
+
+    function parseJsonString(value) {
+      if (typeof value !== 'string' || !value.trim()) {
+        return undefined;
+      }
+      try {
+        return JSON.parse(value);
+      } catch (_error) {
+        return undefined;
+      }
+    }
+
+    function safeInvoke(fn, ...invokeArgs) {
+      if (typeof fn !== 'function') {
+        return undefined;
+      }
+      try {
+        return fn(...invokeArgs);
+      } catch (_error) {
+        return undefined;
+      }
+    }
+
+    function getTelegramWebpackRequire() {
+      if (telegramWebpackRequire) {
+        return telegramWebpackRequire;
+      }
+
+      const chunkArray = window.webpackChunktelegram_t;
+      if (!Array.isArray(chunkArray) || typeof chunkArray.push !== 'function') {
+        return undefined;
+      }
+
+      let capturedRequire;
+      try {
+        chunkArray.push([
+          ['kt3-telegram-runtime-probe-' + Date.now()],
+          {},
+          function(require) {
+            capturedRequire = require;
+          }
+        ]);
+      } catch (_error) {
+        return undefined;
+      }
+
+      if (capturedRequire) {
+        telegramWebpackRequire = capturedRequire;
+      }
+      return telegramWebpackRequire;
+    }
+
+    function visitExportCandidates(exportsValue, visit) {
+      if (!isObjectLike(exportsValue)) {
+        return;
+      }
+
+      const candidates = [exportsValue];
+      if (isObjectLike(exportsValue.default) && exportsValue.default !== exportsValue) {
+        candidates.push(exportsValue.default);
+      }
+
+      for (const key of Object.keys(exportsValue)) {
+        const value = exportsValue[key];
+        if (isObjectLike(value) && value !== exportsValue && value !== exportsValue.default) {
+          candidates.push(value);
+        }
+      }
+
+      const visited = new Set();
+      for (const candidate of candidates) {
+        if (!isObjectLike(candidate) || visited.has(candidate)) {
+          continue;
+        }
+        visited.add(candidate);
+        visit(candidate);
+      }
+    }
+
+    function getTelegramRuntimeApi() {
+      if (
+        telegramRuntimeApi
+        && telegramRuntimeApi.getGlobal
+        && telegramRuntimeApi.selectCurrentMessageList
+      ) {
+        return telegramRuntimeApi;
+      }
+
+      const now = Date.now();
+      if (telegramRuntimeApi && now - telegramRuntimeApiLastScanAt < 1500) {
+        return telegramRuntimeApi;
+      }
+      telegramRuntimeApiLastScanAt = now;
+
+      const require = getTelegramWebpackRequire();
+      const runtimeApi = telegramRuntimeApi || {
+        getGlobal: undefined,
+        selectCurrentMessageList: undefined,
+        selectCurrentChat: undefined
+      };
+      if (!require || !require.c) {
+        telegramRuntimeApi = runtimeApi;
+        return runtimeApi;
+      }
+
+      for (const moduleRecord of Object.values(require.c)) {
+        if (!moduleRecord || !moduleRecord.exports) {
+          continue;
+        }
+
+        visitExportCandidates(moduleRecord.exports, (candidate) => {
+          if (!runtimeApi.getGlobal && typeof candidate.getGlobal === 'function') {
+            runtimeApi.getGlobal = candidate.getGlobal;
+          }
+          if (
+            !runtimeApi.selectCurrentMessageList
+            && typeof candidate.selectCurrentMessageList === 'function'
+          ) {
+            runtimeApi.selectCurrentMessageList = candidate.selectCurrentMessageList;
+          }
+          if (!runtimeApi.selectCurrentChat && typeof candidate.selectCurrentChat === 'function') {
+            runtimeApi.selectCurrentChat = candidate.selectCurrentChat;
+          }
+        });
+
+        if (runtimeApi.getGlobal && runtimeApi.selectCurrentMessageList) {
+          break;
+        }
+      }
+
+      telegramRuntimeApi = runtimeApi;
+      return runtimeApi;
+    }
+
+    function getTelegramGlobalState() {
+      const runtimeApi = getTelegramRuntimeApi();
+      const global = safeInvoke(runtimeApi && runtimeApi.getGlobal);
+      return isObjectLike(global) ? global : undefined;
+    }
+
+    function readRuntimePath(root, path) {
+      if (!isObjectLike(root) || !Array.isArray(path) || !path.length) {
+        return undefined;
+      }
+
+      let current = root;
+      for (const segment of path) {
+        if (!isObjectLike(current) || !(segment in current)) {
+          return undefined;
+        }
+        current = current[segment];
+      }
+
+      return current;
+    }
+
+    function pickTelegramUsername(user) {
+      if (!isObjectLike(user)) {
+        return undefined;
+      }
+
+      const directUsername =
+        readNonEmptyString(user.username) ||
+        readNonEmptyString(user.user_name) ||
+        readNonEmptyString(user.userName);
+      if (directUsername) {
+        return directUsername;
+      }
+
+      if (Array.isArray(user.usernames)) {
+        const activeUsername = user.usernames.find((item) => isObjectLike(item) && item.isActive && readNonEmptyString(item.username));
+        if (activeUsername && readNonEmptyString(activeUsername.username)) {
+          return readNonEmptyString(activeUsername.username);
+        }
+        const firstUsername = user.usernames.find((item) => isObjectLike(item) && readNonEmptyString(item.username));
+        if (firstUsername && readNonEmptyString(firstUsername.username)) {
+          return readNonEmptyString(firstUsername.username);
+        }
+      }
+
+      return undefined;
+    }
+
+    function buildTelegramDisplayName(user) {
+      if (!isObjectLike(user)) {
+        return undefined;
+      }
+
+      const firstName =
+        readNonEmptyString(user.firstName) ||
+        readNonEmptyString(user.first_name) ||
+        readNonEmptyString(user.name);
+      const lastName =
+        readNonEmptyString(user.lastName) ||
+        readNonEmptyString(user.last_name) ||
+        readNonEmptyString(user.surname);
+      const fullName = normalizeWhitespace([firstName, lastName].filter(Boolean).join(' '));
+      if (fullName) {
+        return fullName;
+      }
+
+      return pickTelegramUsername(user) || readNonEmptyString(user.title);
+    }
+
+    function readTelegramStorageAccountNumber() {
+      const xtInstance = parseJsonString(window.localStorage.getItem('xt_instance'));
+      const explicitAccountNumber =
+        xtInstance && typeof xtInstance.accountNumber === 'number'
+          ? xtInstance.accountNumber
+          : xtInstance && typeof xtInstance.accountNumber === 'string'
+            ? Number(xtInstance.accountNumber)
+            : undefined;
+      if (Number.isFinite(explicitAccountNumber) && explicitAccountNumber > 0) {
+        return explicitAccountNumber;
+      }
+
+      const accountKeys = Object.keys(window.localStorage).filter((key) => /^account\d+$/.test(key));
+      if (!accountKeys.length) {
+        return undefined;
+      }
+      const smallest = accountKeys
+        .map((key) => Number(key.replace('account', '')))
+        .filter((value) => Number.isFinite(value) && value > 0)
+        .sort((left, right) => left - right)[0];
+      return Number.isFinite(smallest) ? smallest : undefined;
+    }
+
+    function openIndexedDbDatabase(name) {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('indexeddb_unavailable'));
+          return;
+        }
+        const request = window.indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
+      });
+    }
+
+    function readIndexedDbValue(databaseName, storeName, key) {
+      return new Promise(async (resolve, reject) => {
+        let db;
+        try {
+          db = await openIndexedDbDatabase(databaseName);
+        } catch (error) {
+          reject(error);
+          return;
+        }
+
+        try {
+          const transaction = db.transaction(storeName, 'readonly');
+          const store = transaction.objectStore(storeName);
+          const request = store.get(key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error || new Error('indexeddb_get_failed'));
+          transaction.oncomplete = () => {
+            db.close();
+          };
+          transaction.onerror = () => {
+            db.close();
+          };
+        } catch (error) {
+          db.close();
+          reject(error);
+        }
+      });
+    }
+
+    function buildIdentityPayloadFromPersistentSources(storageAccount, userAuth, userRecord, sourceSignals) {
+      const uid = readNonEmptyString(
+        String(
+          (storageAccount && storageAccount.userId) ||
+            (userAuth && userAuth.id) ||
+            (userRecord && userRecord.id) ||
+            ''
+        )
+      );
+      const displayName =
+        buildTelegramDisplayName(userRecord) ||
+        buildTelegramDisplayName(storageAccount) ||
+        readNonEmptyString(storageAccount && storageAccount.firstName);
+      const username =
+        pickTelegramUsername(userRecord) ||
+        pickTelegramUsername(storageAccount);
+      const phone =
+        readNonEmptyString(userRecord && (userRecord.phone || userRecord.phone_number)) ||
+        readNonEmptyString(storageAccount && storageAccount.phone);
+      const avatarUrl =
+        readNonEmptyString(userRecord && userRecord.avatarUrl) ||
+        readNonEmptyString(storageAccount && storageAccount.avatarUrl);
+
+      if (uid) {
+        pushUniqueSignal(sourceSignals, 'storage:user-id');
+      }
+      if (displayName) {
+        pushUniqueSignal(sourceSignals, 'storage:display-name');
+      }
+      if (username) {
+        pushUniqueSignal(sourceSignals, 'storage:username');
+      }
+      if (phone) {
+        pushUniqueSignal(sourceSignals, 'storage:phone');
+      }
+      if (avatarUrl) {
+        pushUniqueSignal(sourceSignals, 'storage:avatar');
+      }
+
+      if (!uid && !displayName && !username && !phone && !avatarUrl) {
+        return undefined;
+      }
+
+      return {
+        accountId: target.accountId,
+        uid,
+        username,
+        displayName,
+        phone,
+        avatarUrl
+      };
+    }
+
+    async function probeTelegramPersistentIdentity() {
+      if (persistentIdentityProbeInFlight) {
+        return;
+      }
+      persistentIdentityProbeInFlight = true;
+
+      try {
+        const accountNumber = readTelegramStorageAccountNumber();
+        const storageAccount = accountNumber
+          ? parseJsonString(window.localStorage.getItem('account' + accountNumber))
+          : undefined;
+        const userAuth = parseJsonString(window.localStorage.getItem('user_auth'));
+        let userRecord;
+
+        const userIdCandidate = readNonEmptyString(
+          String(
+            (storageAccount && storageAccount.userId) ||
+              (userAuth && userAuth.id) ||
+              ''
+          )
+        );
+
+        if (accountNumber && userIdCandidate) {
+          try {
+            userRecord = await readIndexedDbValue(
+              'tweb-account-' + accountNumber,
+              'users',
+              userIdCandidate
+            );
+          } catch (_error) {
+          }
+        }
+
+        const sourceSignals = [];
+        if (accountNumber) {
+          pushUniqueSignal(sourceSignals, 'storage:account-number');
+        }
+        if (storageAccount) {
+          pushUniqueSignal(sourceSignals, 'storage:account');
+        }
+        if (userAuth) {
+          pushUniqueSignal(sourceSignals, 'storage:user-auth');
+        }
+        if (userRecord) {
+          pushUniqueSignal(sourceSignals, 'indexeddb:users');
+        }
+
+        if (storageAccount || userAuth || userRecord) {
+          emitRuntimeDerivedAuthSignal(
+            {
+              authState: 'logged_in'
+            },
+            sourceSignals.length ? sourceSignals : ['storage:session'],
+            0.95
+          );
+        }
+
+        const identityPayload = buildIdentityPayloadFromPersistentSources(
+          storageAccount,
+          userAuth,
+          userRecord,
+          sourceSignals
+        );
+        if (identityPayload) {
+          emitRuntimeDerivedIdentitySignal(identityPayload, sourceSignals, userRecord ? 0.97 : 0.9);
+        }
+      } finally {
+        persistentIdentityProbeInFlight = false;
+      }
+    }
+
+    function mapRuntimeAuthState(rawState) {
+      const state = readNonEmptyString(rawState);
+      if (!state) {
+        return undefined;
+      }
+      if (state === 'authorizationStateReady') {
+        return 'logged_in';
+      }
+      if (state === 'authorizationStateWaitQrCode') {
+        return 'qr_required';
+      }
+      if (/authorizationStateWaitPassword/i.test(state)) {
+        return 'locked';
+      }
+      if (/authorizationStateWait/i.test(state) || /authorizationStateLoggingOut/i.test(state)) {
+        return 'logged_out';
+      }
+      return undefined;
+    }
+
+    function detectTelegramLoggedInDom() {
+      const positiveSelectors = [
+        'div[contenteditable="true"]',
+        '[role="textbox"][contenteditable="true"]',
+        'input[placeholder*="Search"]',
+        'input[placeholder*="search"]',
+        '[aria-label*="Search"]',
+        '[aria-label*="search"]',
+        '[data-peer-id]',
+        '[data-dialog-id]',
+        'a.chatlist-chat',
+        '[aria-selected="true"]'
+      ];
+
+      let matches = 0;
+      for (const selector of positiveSelectors) {
+        const node = document.querySelector(selector);
+        if (node instanceof HTMLElement && isElementVisible(node)) {
+          matches += 1;
+        }
+      }
+
+      return matches >= 2;
+    }
+
+    function emitRuntimeDerivedAuthSignal(payload, sourceRuleIds, confidence) {
+      if (!payload || !payload.authState) {
+        return;
+      }
+
+      const fingerprint = payload.authState + '::' + sourceRuleIds.join(',');
+      if (fingerprint === lastDerivedAuthFingerprint) {
+        return;
+      }
+      lastDerivedAuthFingerprint = fingerprint;
+
+      emitDerivedSignal('auth.signal', payload, sourceRuleIds, confidence);
+    }
+
+    function emitRuntimeDerivedIdentitySignal(payload, sourceRuleIds, confidence) {
+      if (!payload) {
+        return;
+      }
+
+      const fingerprint = [
+        payload.uid,
+        payload.username,
+        payload.displayName,
+        payload.phone,
+        payload.avatarUrl
+      ]
+        .filter(Boolean)
+        .join('|');
+      if (!fingerprint || fingerprint === lastDerivedIdentityFingerprint) {
+        return;
+      }
+      lastDerivedIdentityFingerprint = fingerprint;
+
+      emitDerivedSignal('identity.signal', payload, sourceRuleIds, confidence);
+    }
+
+    function probeTelegramRuntimeState() {
+      const global = getTelegramGlobalState();
+      const authState =
+        mapRuntimeAuthState(
+          readRuntimePath(global, ['auth', 'state']) ||
+            readRuntimePath(global, ['authState']) ||
+            readRuntimePath(global, ['auth', 'authorizationState']) ||
+            readRuntimePath(global, ['authState', 'state']) ||
+            readRuntimePath(global, ['authorizationState']) ||
+            readRuntimePath(global, ['auth', 'authorizationState', '@type']) ||
+            readRuntimePath(global, ['authState', '@type'])
+        ) ||
+        (detectTelegramLoggedInDom() ? 'logged_in' : undefined);
+      if (authState) {
+        emitRuntimeDerivedAuthSignal(
+          {
+            authState
+          },
+          authState === 'logged_in' && detectTelegramLoggedInDom()
+            ? ['dom:telegram-main-layout']
+            : ['runtime:auth-state'],
+          authState === 'logged_in'
+            ? detectTelegramLoggedInDom()
+              ? 0.82
+              : 0.94
+            : 0.9
+        );
+      }
+
+      if (!global) {
+        return;
+      }
+
+      const currentUserId = readNonEmptyString(
+        String(
+          readRuntimePath(global, ['currentUserId']) ||
+            readRuntimePath(global, ['auth', 'userId']) ||
+            readRuntimePath(global, ['selfId']) ||
+            readRuntimePath(global, ['myId']) ||
+            ''
+        )
+      );
+      if (!currentUserId) {
+        return;
+      }
+
+      const user =
+        readRuntimePath(global, ['users', 'byId', currentUserId]) ||
+        readRuntimePath(global, ['users', currentUserId]) ||
+        readRuntimePath(global, ['entities', 'users', 'byId', currentUserId]) ||
+        readRuntimePath(global, ['peerUsers', 'byId', currentUserId]);
+      const displayName = buildTelegramDisplayName(user);
+      const username = pickTelegramUsername(user);
+      const phone =
+        readNonEmptyString(user && user.phoneNumber)
+        || readNonEmptyString(user && user.phone);
+      const sourceSignals = ['runtime:user-id', 'runtime:user-entity'];
+      if (displayName) {
+        pushUniqueSignal(sourceSignals, 'runtime:user-display-name');
+      }
+      if (username) {
+        pushUniqueSignal(sourceSignals, 'runtime:user-username');
+      }
+      if (phone) {
+        pushUniqueSignal(sourceSignals, 'runtime:user-phone');
+      }
+
+      emitRuntimeDerivedIdentitySignal(
+        {
+          accountId: target.accountId,
+          uid: currentUserId,
+          username,
+          displayName,
+          phone,
+          avatarUrl: undefined
+        },
+        sourceSignals,
+        displayName || username ? 0.93 : 0.86
+      );
+    }
+
+    function buildRuntimeConversationId(chatId, threadId) {
+      const normalizedChatId = readNonEmptyString(String(chatId || ''));
+      if (!normalizedChatId) {
+        return undefined;
+      }
+      const normalizedThreadId = readNonEmptyString(String(threadId || ''));
+      return normalizedThreadId ? normalizedChatId + ':' + normalizedThreadId : normalizedChatId;
+    }
+
+    function readRuntimeUnreadCount(chat) {
+      if (!isObjectLike(chat)) {
+        return undefined;
+      }
+      const candidateKeys = ['unreadCount', 'unreadMessagesCount', 'unreadCounter', 'unreadChatCount'];
+      for (const key of candidateKeys) {
+        const value = chat[key];
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          return value;
+        }
+      }
+      return undefined;
+    }
+
+    function mapRuntimeConversationKind(chat, user) {
+      const chatType = readNonEmptyString(chat && chat.type);
+      const userType = readNonEmptyString(user && user.type);
+
+      if (user && (user.isBot || /bot/i.test(String(userType || '')))) {
+        return 'bot';
+      }
+      if (/channel/i.test(String(chatType || '')) || chat && chat.isChannel) {
+        return 'channel';
+      }
+      if (/basicgroup|supergroup|forum/i.test(String(chatType || '')) || chat && chat.isForum) {
+        return 'group';
+      }
+      return 'user';
+    }
+
+    function buildRuntimeSessionSnapshot() {
+      const runtimeApi = getTelegramRuntimeApi();
+      const global = getTelegramGlobalState();
+      if (!global || !runtimeApi || typeof runtimeApi.selectCurrentMessageList !== 'function') {
+        return undefined;
+      }
+
+      const messageList = safeInvoke(runtimeApi.selectCurrentMessageList, global);
+      if (!isObjectLike(messageList) || !readNonEmptyString(String(messageList.chatId || ''))) {
+        return undefined;
+      }
+
+      const chatId = readNonEmptyString(String(messageList.chatId));
+      const threadId = readNonEmptyString(String(messageList.threadId || ''));
+      const chat =
+        safeInvoke(runtimeApi.selectCurrentChat, global)
+        || (global.chats && global.chats.byId && chatId ? global.chats.byId[chatId] : undefined);
+      const user = global.users && global.users.byId && chatId ? global.users.byId[chatId] : undefined;
+      const title =
+        buildTelegramDisplayName(chat)
+        || buildTelegramDisplayName(user)
+        || readNonEmptyString(chat && chat.title);
+
+      if (!chatId || !title) {
+        return undefined;
+      }
+
+      const sourceSignals = ['runtime:selectCurrentMessageList', 'runtime:global.currentUserId'];
+      let confidence = 0.88;
+      if (runtimeApi.selectCurrentChat && chat) {
+        confidence += 0.04;
+        pushUniqueSignal(sourceSignals, 'runtime:selectCurrentChat');
+      }
+      if (chat) {
+        pushUniqueSignal(sourceSignals, 'runtime:global.chats.byId');
+      }
+      if (user) {
+        pushUniqueSignal(sourceSignals, 'runtime:global.users.byId');
+      }
+      if (threadId) {
+        pushUniqueSignal(sourceSignals, 'runtime:messageList.threadId');
+      }
+      if (title) {
+        pushUniqueSignal(sourceSignals, 'runtime:title');
+      }
+
+      const conversationId = buildRuntimeConversationId(chatId, threadId);
+      if (!conversationId) {
+        return undefined;
+      }
+
+      return {
+        conversationId,
+        peerId: chatId,
+        title,
+        kind: mapRuntimeConversationKind(chat, user),
+        unreadCount: readRuntimeUnreadCount(chat),
+        pinned: Boolean(messageList.type === 'pinned' || messageList.isPinned),
+        confidence: clampConfidence(confidence),
+        sourceSignals
+      };
+    }
+
+    function shouldEmitStableObservation(kind, fingerprint, confidence, sourceSignals) {
+      if (!fingerprint) {
+        return false;
+      }
+
+      const isSession = kind === 'session';
+      const lastEmittedFingerprint = isSession
+        ? lastSessionSnapshotFingerprint
+        : lastInputReadyFingerprint;
+      if (fingerprint === lastEmittedFingerprint) {
+        return false;
+      }
+
+      if (isSession) {
+        if (fingerprint === sessionCandidateFingerprint) {
+          sessionCandidateSeenCount += 1;
+        } else {
+          sessionCandidateFingerprint = fingerprint;
+          sessionCandidateSeenCount = 1;
+        }
+      } else if (fingerprint === inputCandidateFingerprint) {
+        inputCandidateSeenCount += 1;
+      } else {
+        inputCandidateFingerprint = fingerprint;
+        inputCandidateSeenCount = 1;
+      }
+
+      const seenCount = isSession ? sessionCandidateSeenCount : inputCandidateSeenCount;
+      if ((confidence || 0) >= 0.95) {
+        pushUniqueSignal(sourceSignals, 'stability:high-confidence');
+        return true;
+      }
+      if (seenCount >= 2) {
+        pushUniqueSignal(sourceSignals, 'stability:confirmed');
+        return true;
+      }
+      return false;
     }
 
     function buildNodeSelector(node) {
@@ -577,7 +1310,14 @@ KT3Runtime.define({
         return;
       }
       const fingerprint = JSON.stringify(snapshot);
-      if (fingerprint === lastSessionSnapshotFingerprint) {
+      if (
+        !shouldEmitStableObservation(
+          'session',
+          fingerprint,
+          snapshot.confidence,
+          snapshot.sourceSignals
+        )
+      ) {
         return;
       }
       lastSessionSnapshotFingerprint = fingerprint;
@@ -677,7 +1417,14 @@ KT3Runtime.define({
         return;
       }
       const fingerprint = JSON.stringify(payload);
-      if (fingerprint === lastInputReadyFingerprint) {
+      if (
+        !shouldEmitStableObservation(
+          'input',
+          fingerprint,
+          payload.confidence,
+          payload.sourceSignals
+        )
+      ) {
         return;
       }
       lastInputReadyFingerprint = fingerprint;
@@ -708,8 +1455,14 @@ KT3Runtime.define({
 
     function runLiveDomProbe() {
       domProbeScheduled = false;
-      const activeConversationCandidate = findActiveConversationCandidate();
-      emitSessionSnapshotIfChanged(buildSessionSnapshot(activeConversationCandidate));
+      probeTelegramRuntimeState();
+      void probeTelegramPersistentIdentity();
+
+      const runtimeSessionSnapshot = buildRuntimeSessionSnapshot();
+      const activeConversationCandidate = runtimeSessionSnapshot
+        ? undefined
+        : findActiveConversationCandidate();
+      emitSessionSnapshotIfChanged(runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate));
       emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
     }
 
@@ -992,6 +1745,10 @@ KT3Runtime.define({
         window.addEventListener('keyup', scheduleLiveDomProbe, true);
 
         scheduleLiveDomProbe();
+        window.setTimeout(scheduleLiveDomProbe, 160);
+        window.setTimeout(scheduleLiveDomProbe, 480);
+        window.setTimeout(scheduleLiveDomProbe, 960);
+        window.setTimeout(scheduleLiveDomProbe, 1800);
       }
       return;
     }

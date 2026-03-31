@@ -18,6 +18,18 @@
 
 只适用于 `kt3-desktop` 新版专用插件体系中的 `telegram-adapter`。
 
+当前正式目标页面固定为：
+
+- `https://web.telegram.org/a`
+
+原因：
+
+- 实际运行中，`https://web.telegram.org/` 在登录后会落到 `/a`
+- `/a` 对应的开源参考线是：
+  - `Ajaxy/telegram-tt`
+  - `TelegramOrg/Telegram-web-z`
+- 根路径 `/` 对应的旧 `webogram` 只作为历史入口参考，不再作为新版 `telegram-adapter` 的主适配目标
+
 不适用于：
 
 - 旧 `kt-desktop` runtime
@@ -74,6 +86,113 @@
 - 输入区可用性
 
 并带来源与置信度。
+
+## `/a` 源码锚点
+
+为了避免后续继续靠 DOM 猜测，这里冻结 `/a` 的第一批源码锚点。
+
+参考仓库：
+
+- `/a` 上游参考：`Ajaxy/telegram-tt`
+- `/a` 官方 fork 参考：`TelegramOrg/Telegram-web-z`
+
+当前以 `Telegram-web-z` 源码为直接锚点，后续实现默认优先对齐这组状态层和组件层。
+
+### 登录态
+
+源码锚点：
+
+- `src/components/auth/Auth.tsx`
+- `src/api/gramjs/methods/auth.ts`
+- `src/global/actions/apiUpdaters/initial.ts`
+- `src/index.tsx`
+
+关键事实：
+
+- `global.auth.state` 是 `/a` 登录态的权威入口
+- 已确认状态包含：
+  - `authorizationStateWaitPhoneNumber`
+  - `authorizationStateWaitCode`
+  - `authorizationStateWaitPassword`
+  - `authorizationStateWaitQrCode`
+  - `authorizationStateReady`
+
+结论：
+
+- 登录态长期主来源仍然是 `transport/state`
+- DOM 登录页结构只作为弱校验，不作为主判定
+
+### 当前账号身份
+
+源码锚点：
+
+- `src/api/gramjs/methods/auth.ts`
+- `src/global/actions/apiUpdaters/initial.ts`
+- `src/global/actions/api/settings.ts`
+
+关键事实：
+
+- `updateCurrentUser` 会把：
+  - `currentUser`
+  - `currentUserFullInfo`
+  回写到全局状态
+- `global.currentUserId` 是稳定的当前账号锚点
+- 当前账号资料会进入：
+  - `global.users.byId[currentUserId]`
+  - `global.fullInfo?.users` 对应条目
+
+结论：
+
+- 名称、用户名、手机号、头像等身份字段优先从 `transport/state` 归并
+- 不依赖 DOM 头像或标题文本作为权威来源
+
+### 当前会话
+
+源码锚点：
+
+- `src/global/selectors/messages.ts`
+- `src/util/routing.ts`
+
+关键事实：
+
+- `/a` 当前会话权威入口是 `selectCurrentMessageList(global, tabId)`
+- `messageLists[messageLists.length - 1]` 代表当前 message list
+- 其中直接包含：
+  - `chatId`
+  - `threadId`
+- `selectCurrentChat(...)` 再从 `chatId` 解析当前 chat
+
+结论：
+
+- 当前会话优先级应调整为：
+  - `runtime state` 优先
+  - `DOM selected item` 作为 fallback
+- 这比旧的纯 DOM `selected dialog` 识别更稳
+
+### 输入区可用性
+
+源码锚点：
+
+- `src/components/middle/composer/MessageInput.tsx`
+- `src/components/middle/MiddleColumn.tsx`
+
+关键事实：
+
+- 输入核心组件是 `MessageInput`
+- 输入 DOM 明确包含：
+  - `contentEditable`
+  - `role=\"textbox\"`
+- 中区还会根据 `canPost`、限制态、订阅态等决定是否展示 composer 或替代按钮
+
+结论：
+
+- 输入区可用性仍然主要依赖 `DOM`
+- 但 probe 应优先围绕：
+  - `MessageInput`
+  - `role=\"textbox\"`
+  - `contenteditable`
+  - `canPost/no-composer` 相关结构
+  而不是泛化 textarea 猜测
 
 ## 能力来源矩阵
 

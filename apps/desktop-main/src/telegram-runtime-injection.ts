@@ -173,9 +173,13 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 </html>`;
 }
 
-function buildTelegramFixtureBootstrapBody() {
+function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
   return String.raw`
   const bridge = window.kt3RuntimeBridge;
+  const embeddedTarget = ${embeddedTargetJson};
+  if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
+    bridge.setTarget(embeddedTarget);
+  }
   if (!bridge || !bridge.target) {
     return;
   }
@@ -331,11 +335,24 @@ function buildTelegramFixtureBootstrapBody() {
   });`;
 }
 
-function buildTelegramFallbackInjectionScript() {
-  return `(() => {${buildTelegramFixtureBootstrapBody()}\n})();`;
+function buildTelegramFallbackInjectionScript(target: {
+  platform: 'telegram';
+  viewId: string;
+  accountId: string;
+}) {
+  return `(() => {${buildTelegramFixtureBootstrapBody(
+    JSON.stringify(target)
+  )}\n})();`;
 }
 
-function buildTelegramArtifactInjectionScript(selection: TelegramPageRuntimeSelection) {
+function buildTelegramArtifactInjectionScript(
+  selection: TelegramPageRuntimeSelection,
+  target: {
+    platform: 'telegram';
+    viewId: string;
+    accountId: string;
+  }
+) {
   const fallbackBody = buildTelegramFixtureBootstrapBody();
   const pluginJson = JSON.stringify(selection.plugin);
   const sourceJson = JSON.stringify(selection.source);
@@ -343,11 +360,16 @@ function buildTelegramArtifactInjectionScript(selection: TelegramPageRuntimeSele
   const preparedArtifactsJson = JSON.stringify(selection.preparedArtifacts ?? null);
   const runtimeSourceJson = JSON.stringify(selection.preparedArtifacts?.runtime ?? '');
   const stylesSourceJson = JSON.stringify(selection.preparedArtifacts?.styles ?? '');
+  const targetJson = JSON.stringify(target);
 
   return `(() => {
   const fallback = () => {${fallbackBody}
   };
   const bridge = window.kt3RuntimeBridge;
+  const embeddedTarget = ${targetJson};
+  if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
+    bridge.setTarget(embeddedTarget);
+  }
   if (!bridge || !bridge.target) {
     return;
   }
@@ -384,7 +406,7 @@ function buildTelegramArtifactInjectionScript(selection: TelegramPageRuntimeSele
   };
 
   try {
-    eval(runtimeSource);
+${selection.preparedArtifacts?.runtime ?? ''}
   } catch (error) {
     void bridge.log('error', 'telegram artifact runtime evaluation failed', {
       pluginId: plugin.pluginId,
@@ -570,10 +592,15 @@ export function createTelegramRuntimeInjectionController(
     ],
     fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
     buildInjectionScript() {
+      const bridgeTarget = {
+        platform: 'telegram' as const,
+        viewId: options.viewId,
+        accountId: options.accountId
+      };
       if (options.pageRuntimeSelection?.preparedArtifacts?.runtime) {
-        return buildTelegramArtifactInjectionScript(options.pageRuntimeSelection);
+        return buildTelegramArtifactInjectionScript(options.pageRuntimeSelection, bridgeTarget);
       }
-      return buildTelegramFallbackInjectionScript();
+      return buildTelegramFallbackInjectionScript(bridgeTarget);
     },
     async handleSignal(signal) {
       if (signal.platform !== 'telegram' || signal.viewId !== options.viewId || signal.accountId !== options.accountId) {

@@ -69,7 +69,8 @@ import type {
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
-  Kt3EntitlementSnapshotV1
+  Kt3EntitlementSnapshotV1,
+  PluginAuthStateV1
 } from '@kt3/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/facebook.svg?raw';
@@ -1872,6 +1873,7 @@ export function App() {
   const homeToolCards = homePlatformCards.filter((platform) => toolPlatformIds.has(platform.id));
   const primaryPlatformNav = homePlatformCards.filter((platform) => platform.count > 0);
   const selectedPortLabel =
+    selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
     `${selectedRuntimePlatformLabel}${locale === 'zh-CN' ? ' 端口' : ' Port'}`;
   const currentSettingsLabel =
@@ -2099,6 +2101,62 @@ export function App() {
         return 'Disabled';
     }
   };
+  const mapObservedAuthStateToInstanceStatus = (
+    authState?: PluginAuthStateV1
+  ): DesktopPlatformInstanceV1['status'] | null => {
+    switch (authState) {
+      case 'logged_in':
+        return 'authenticated';
+      case 'logged_out':
+        return 'initialized';
+      case 'expired':
+        return 'expired';
+      default:
+        return null;
+    }
+  };
+  const selectedObservedPlatformState =
+    selectedSection === 'platform'
+      ? summary?.pluginObserved?.platforms.find(
+          (platformState) =>
+            platformState.targetPlatform === selectedPlatform &&
+            (!selectedInstance || !platformState.accountId || platformState.accountId === selectedInstance.instanceId)
+        ) ?? null
+      : null;
+  const selectedObservedIdentity = selectedObservedPlatformState?.identity;
+  const selectedObservedInstanceStatus =
+    mapObservedAuthStateToInstanceStatus(selectedObservedPlatformState?.authState) ?? null;
+  const selectedEffectiveInstanceStatus =
+    selectedInstance && selectedObservedInstanceStatus ? selectedObservedInstanceStatus : selectedInstance?.status;
+  const selectedInstanceIdentityName =
+    selectedObservedIdentity?.displayName ??
+    selectedObservedIdentity?.username ??
+    selectedInstance?.cachedDisplayName ??
+    selectedInstance?.displayName ??
+    null;
+  const selectedInstanceIdentityUid =
+    selectedObservedIdentity?.uid ??
+    selectedObservedIdentity?.username ??
+    selectedInstance?.cachedUid ??
+    null;
+  const selectedInstanceIdentityAvatarUrl =
+    selectedObservedIdentity?.avatarUrl ??
+    selectedInstance?.cachedAvatarUrl ??
+    null;
+  const selectedInstanceIdentitySubtitle = selectedInstance
+    ? selectedInstanceIdentityUid ?? resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)
+    : locale === 'zh-CN'
+      ? '未选择端口'
+      : 'No port selected';
+  const selectedInstanceIdentityDetail = selectedInstance
+    ? selectedInstanceIdentityUid
+      ? locale === 'zh-CN'
+        ? `UID：${selectedInstanceIdentityUid}`
+        : `UID: ${selectedInstanceIdentityUid}`
+      : locale === 'zh-CN'
+        ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
+        : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
+    : workspaceCopy.profileSummary;
   const resolvePortGroupLabel = (group: 'logged-in' | 'not-logged-in' | 'expired') => {
     if (locale === 'zh-CN') {
       if (group === 'logged-in') return '已登录';
@@ -2152,11 +2210,13 @@ export function App() {
     title: string;
     subtitle: string;
     platformId?: string;
+    avatarUrl?: string | null;
     active?: boolean;
     onClick?: () => void;
   }) => {
     const identityPlatform = args.platformId ? supportedPlatformMap.get(args.platformId) ?? null : null;
     const identityAccent = identityPlatform?.brandColor ?? navAccentColor;
+    const normalizedAvatarUrl = args.avatarUrl?.trim();
     const identityContent = (
       <>
         <Box
@@ -2174,7 +2234,9 @@ export function App() {
               : undefined
           }
         >
-          {identityPlatform ? (
+          {normalizedAvatarUrl ? (
+            <img src={normalizedAvatarUrl} alt={args.title} className="platform-identity-avatar__image" />
+          ) : identityPlatform ? (
             <PlatformGlyph
               label={identityPlatform.label}
               asset={identityPlatform.brandAsset}
@@ -2211,6 +2273,27 @@ export function App() {
       <Group gap="sm" wrap="nowrap" className="workspace-secondary-nav__identity">
         {identityContent}
       </Group>
+    );
+  };
+
+  const renderPlatformInstanceAvatarContent = (args: {
+    platformId: string;
+    platformLabel: string;
+    avatarUrl?: string | null;
+    size: number;
+  }) => {
+    const normalizedAvatarUrl = args.avatarUrl?.trim();
+    if (normalizedAvatarUrl) {
+      return <img src={normalizedAvatarUrl} alt={args.platformLabel} className="platform-identity-avatar__image" />;
+    }
+
+    return (
+      <PlatformGlyph
+        label={args.platformLabel}
+        asset={supportedPlatformMap.get(args.platformId)?.brandAsset}
+        Icon={supportedPlatformMap.get(args.platformId)?.icon}
+        size={args.size}
+      />
     );
   };
 
@@ -2418,14 +2501,42 @@ export function App() {
           : rememberedInstanceId && platformInstances.some((instance) => instance.instanceId === rememberedInstanceId)
             ? rememberedInstanceId
             : null;
+      const effectiveSelectedInstance =
+        platformInstances.find((instance) => instance.instanceId === effectiveSelectedInstanceId) ?? null;
+      const effectiveObservedPlatformState =
+        summary?.pluginObserved?.platforms.find(
+          (platformState) =>
+            platformState.targetPlatform === platformId &&
+            (!effectiveSelectedInstance ||
+              !platformState.accountId ||
+              platformState.accountId === effectiveSelectedInstance.instanceId)
+        ) ?? null;
       const isPlatformHomeActive = effectiveSelectedInstanceId === null;
+      const secondaryIdentityTitle =
+        effectiveObservedPlatformState?.identity?.displayName ??
+        effectiveObservedPlatformState?.identity?.username ??
+        effectiveSelectedInstance?.cachedDisplayName ??
+        effectiveSelectedInstance?.displayName ??
+        platformLabel;
+      const secondaryIdentitySubtitle = effectiveSelectedInstance
+        ? effectiveObservedPlatformState?.identity?.uid ??
+          effectiveObservedPlatformState?.identity?.username ??
+          effectiveSelectedInstance.cachedUid ??
+          resolveInstanceStatusLabel(
+            mapObservedAuthStateToInstanceStatus(effectiveObservedPlatformState?.authState) ??
+              effectiveSelectedInstance.status
+          )
+        : locale === 'zh-CN'
+          ? '平台主页 · 全部端口总览'
+          : 'Platform home · All ports';
 
       return (
         <Stack gap="sm" h="100%">
           {renderSecondaryNavIdentity({
-            title: platformLabel,
-            subtitle: locale === 'zh-CN' ? '平台主页 · 全部端口总览' : 'Platform home · All ports',
+            title: secondaryIdentityTitle,
+            subtitle: secondaryIdentitySubtitle,
             platformId,
+            avatarUrl: effectiveSelectedInstance?.cachedAvatarUrl,
             active: isPlatformHomeActive,
             onClick: () => {
               markManualWorkspaceSelection();
@@ -2445,7 +2556,23 @@ export function App() {
             <Stack gap="xs">
               {platformInstances.map((instance) => {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
-                const isDimmed = !isLoggedInPlatformInstance(instance);
+                const observedState =
+                  isActive && effectiveObservedPlatformState?.accountId === instance.instanceId
+                    ? effectiveObservedPlatformState
+                    : null;
+                const effectiveStatus =
+                  mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                const isDimmed = effectiveStatus !== 'authenticated';
+                const identityName =
+                  observedState?.identity?.displayName ??
+                  observedState?.identity?.username ??
+                  instance.cachedDisplayName ??
+                  instance.displayName;
+                const identitySubtitle =
+                  observedState?.identity?.uid ??
+                  observedState?.identity?.username ??
+                  instance.cachedUid ??
+                  resolveInstanceStatusLabel(effectiveStatus);
 
                 return (
                   <UnstyledButton
@@ -2463,17 +2590,17 @@ export function App() {
                     <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
                       <Group gap="sm" wrap="nowrap" className="workspace-port-nav-item__main">
                         <Box className={`workspace-port-nav-item__icon${isDimmed ? ' is-dimmed' : ''}`}>
-                          <PlatformGlyph
-                            label={platformLabel}
-                            asset={supportedPlatformMap.get(platformId)?.brandAsset}
-                            Icon={supportedPlatformMap.get(platformId)?.icon}
-                            size={44}
-                          />
+                          {renderPlatformInstanceAvatarContent({
+                            platformId,
+                            platformLabel,
+                            avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                            size: 44
+                          })}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
-                          <Text className="workspace-port-nav-item__label">{instance.displayName}</Text>
+                          <Text className="workspace-port-nav-item__label">{identityName}</Text>
                           <Text className="workspace-port-nav-item__description">
-                            {resolveInstanceStatusLabel(instance.status)}
+                            {identitySubtitle}
                           </Text>
                         </Box>
                       </Group>
@@ -3286,12 +3413,12 @@ export function App() {
                                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                                               <Group gap="sm" wrap="nowrap" align="flex-start">
                                                 <Box className={`platform-home__card-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
-                                                  <PlatformGlyph
-                                                    label={selectedRuntimePlatformLabel}
-                                                    asset={supportedPlatformMap.get(instance.platform)?.brandAsset}
-                                                    Icon={supportedPlatformMap.get(instance.platform)?.icon}
-                                                    size={30}
-                                                  />
+                                                  {renderPlatformInstanceAvatarContent({
+                                                    platformId: instance.platform,
+                                                    platformLabel: selectedRuntimePlatformLabel,
+                                                    avatarUrl: instance.cachedAvatarUrl,
+                                                    size: 30
+                                                  })}
                                                 </Box>
                                                 <Box className="platform-home__card-copy">
                                                   <Text className="platform-home__card-title">{identityName}</Text>
@@ -4372,6 +4499,24 @@ export function App() {
                     <>
                       <Card withBorder>
                         <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
+                        <Group gap="sm" mt="sm" wrap="nowrap" align="center">
+                          <Box className={`platform-home__card-avatar${selectedInstance && !isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
+                            {renderPlatformInstanceAvatarContent({
+                              platformId: selectedPlatform,
+                              platformLabel: selectedRuntimePlatformLabel,
+                              avatarUrl: selectedInstanceIdentityAvatarUrl,
+                              size: 30
+                            })}
+                          </Box>
+                          <Box className="workspace-aside-identity-copy">
+                            <Text className="workspace-aside-identity-title">
+                              {selectedInstanceIdentityName ?? selectedRuntimePlatformLabel}
+                            </Text>
+                            <Text className="workspace-aside-identity-subtitle">
+                              {selectedInstanceIdentitySubtitle}
+                            </Text>
+                          </Box>
+                        </Group>
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
@@ -4427,12 +4572,45 @@ export function App() {
 
                       <Card withBorder>
                         <Text fw={700}>{workspaceCopy.contactProfile}</Text>
-                        <Text size="sm" c="dimmed" mt="sm">
-                          {workspaceCopy.profileSummary}
-                        </Text>
-                        <Text size="sm" c="dimmed" mt="xs">
-                          {workspaceCopy.profileDetail}
-                        </Text>
+                        {selectedInstance ? (
+                          <>
+                            <Group gap="sm" mt="sm" wrap="nowrap" align="center">
+                              <Box className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
+                                {renderPlatformInstanceAvatarContent({
+                                  platformId: selectedPlatform,
+                                  platformLabel: selectedRuntimePlatformLabel,
+                                  avatarUrl: selectedInstanceIdentityAvatarUrl,
+                                  size: 30
+                                })}
+                              </Box>
+                              <Box className="workspace-aside-identity-copy">
+                                <Text className="workspace-aside-identity-title">
+                                  {selectedInstanceIdentityName ?? selectedRuntimePlatformLabel}
+                                </Text>
+                                <Text className="workspace-aside-identity-subtitle">
+                                  {selectedInstanceIdentitySubtitle}
+                                </Text>
+                              </Box>
+                            </Group>
+                            <Text size="sm" c="dimmed" mt="sm">
+                              {selectedInstanceIdentityDetail}
+                            </Text>
+                            <Text size="sm" c="dimmed" mt="xs">
+                              {locale === 'zh-CN'
+                                ? '资料来自平台运行时已缓存的身份信号，释放端口后仍会保留为离线资料。'
+                                : 'Profile comes from cached platform runtime identity signals and remains available offline after releasing the port.'}
+                            </Text>
+                          </>
+                        ) : (
+                          <>
+                            <Text size="sm" c="dimmed" mt="sm">
+                              {workspaceCopy.profileSummary}
+                            </Text>
+                            <Text size="sm" c="dimmed" mt="xs">
+                              {workspaceCopy.profileDetail}
+                            </Text>
+                          </>
+                        )}
                       </Card>
 
                       <Card withBorder>

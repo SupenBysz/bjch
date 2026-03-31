@@ -220,6 +220,12 @@ export function createPluginHostSkeleton(): PluginHost {
 
   return {
     async load(plan) {
+      console.info('[plugin-host] load:start', {
+        pluginId: plan.plugin.pluginId,
+        targetPlatform: plan.targetPlatform,
+        source: plan.source,
+        executionTarget: plan.plugin.manifest.executionTarget
+      });
       const handle: PluginRuntimeHandle = {
         handleId: `${plan.plugin.pluginId}:${plan.targetViewId}:${++handleSequence}`,
         pluginId: plan.plugin.pluginId,
@@ -240,12 +246,24 @@ export function createPluginHostSkeleton(): PluginHost {
       let artifactExecutionError: string | undefined;
       let artifactExecutionFailureReason: PluginArtifactExecutionFailureReason | undefined;
       let artifactRuntime: ArtifactRuntimeModule | undefined;
+      const shouldPreferArtifactRuntime =
+        plan.plugin.manifest.executionTarget !== 'page-runtime' &&
+        !!plan.preparedArtifacts?.runtime &&
+        !(plan.plugin.manifest.executionTarget === 'host-runtime' && plan.source === 'local-fallback');
 
       if (plan.plugin.manifest.executionTarget === 'page-runtime') {
         executionPath = 'page-runtime';
-      } else if (plan.preparedArtifacts?.runtime) {
+      } else if (shouldPreferArtifactRuntime) {
         try {
+          console.info('[plugin-host] artifact:evaluate:start', {
+            pluginId: plan.plugin.pluginId,
+            source: plan.source
+          });
           artifactRuntime = evaluateArtifactRuntimeModule(plan);
+          console.info('[plugin-host] artifact:evaluate:ok', {
+            pluginId: plan.plugin.pluginId,
+            source: plan.source
+          });
         } catch (error) {
           artifactExecutionFailureReason =
             error instanceof PluginArtifactExecutionError
@@ -257,6 +275,10 @@ export function createPluginHostSkeleton(): PluginHost {
 
         if (artifactRuntime) {
           try {
+            console.info('[plugin-host] artifact:bootstrap:start', {
+              pluginId: plan.plugin.pluginId,
+              source: plan.source
+            });
             await artifactRuntime.bootstrap?.({
               plugin: plan.plugin,
               source: plan.source,
@@ -265,6 +287,10 @@ export function createPluginHostSkeleton(): PluginHost {
               hostApi: plan.hostApi
             });
             executionPath = 'artifact-runtime';
+            console.info('[plugin-host] artifact:bootstrap:ok', {
+              pluginId: plan.plugin.pluginId,
+              source: plan.source
+            });
           } catch (error) {
             artifactExecutionFailureReason = 'artifact-bootstrap-failed';
             artifactExecutionError =
@@ -320,6 +346,12 @@ export function createPluginHostSkeleton(): PluginHost {
         adapter: plan.adapter,
         artifactRuntime,
         context: plan.executionContext
+      });
+
+      console.info('[plugin-host] load:ready', {
+        pluginId: handle.pluginId,
+        targetPlatform: handle.targetPlatform,
+        executionPath: handle.executionPath
       });
 
       return handle;

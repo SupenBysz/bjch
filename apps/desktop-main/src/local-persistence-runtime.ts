@@ -70,6 +70,7 @@ interface UpdatePlatformInstanceArgs {
   userId: string;
   instanceId: string;
   displayName: string;
+  status?: DesktopPlatformInstanceStatusV1;
   cachedAvatarUrl?: string | null;
   cachedDisplayName?: string | null;
   cachedUid?: string | null;
@@ -648,7 +649,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       const currentRow = db
         .prepare(`
-          SELECT cached_avatar_url, cached_display_name, cached_uid
+          SELECT cached_avatar_url, cached_display_name, cached_uid, status, last_auth_at, last_offline_at
           FROM platform_instance
           WHERE instance_id = ? AND user_id = ?
         `)
@@ -657,13 +658,26 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_avatar_url?: string | null;
             cached_display_name?: string | null;
             cached_uid?: string | null;
+            status?: DesktopPlatformInstanceStatusV1;
+            last_auth_at?: string | null;
+            last_offline_at?: string | null;
           }
         | undefined;
       const now = new Date().toISOString();
+      const nextStatus = args.status ?? currentRow?.status ?? 'initialized';
+      const nextLastAuthAt =
+        nextStatus === 'authenticated'
+          ? now
+          : currentRow?.last_auth_at ?? null;
+      const nextLastOfflineAt =
+        nextStatus === 'initialized' || nextStatus === 'expired'
+          ? now
+          : currentRow?.last_offline_at ?? null;
       db.prepare(`
         UPDATE platform_instance
         SET
           display_name = ?,
+          status = ?,
           cached_avatar_url = ?,
           cached_display_name = ?,
           cached_uid = ?,
@@ -675,10 +689,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           user_agent = ?,
           timezone = ?,
           geo_location = ?,
+          last_auth_at = ?,
+          last_offline_at = ?,
           updated_at = ?
         WHERE instance_id = ? AND user_id = ?
       `).run(
         args.displayName.trim(),
+        nextStatus,
         args.cachedAvatarUrl === undefined ? currentRow?.cached_avatar_url ?? null : args.cachedAvatarUrl,
         args.cachedDisplayName === undefined ? currentRow?.cached_display_name ?? null : args.cachedDisplayName,
         args.cachedUid === undefined ? currentRow?.cached_uid ?? null : args.cachedUid,
@@ -690,6 +707,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.userAgent ?? null,
         args.timezone ?? null,
         args.geoLocation ?? null,
+        nextLastAuthAt,
+        nextLastOfflineAt,
         now,
         args.instanceId,
         args.userId

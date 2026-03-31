@@ -130,6 +130,7 @@ export interface DesktopWindowApi {
 
 export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
+  setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
   requestSendGate(args: {
     conversationId: string;
@@ -161,7 +162,7 @@ function resolveRuntimeTargetMeta(): RuntimeBridgeTargetMetaV1 | null {
   };
 }
 
-const runtimeTarget = resolveRuntimeTargetMeta();
+let runtimeTarget = resolveRuntimeTargetMeta();
 
 const bridgeApi: DesktopBridgeApi = {
   version: '3.6.0',
@@ -258,7 +259,17 @@ const bridgeApi: DesktopBridgeApi = {
 };
 
 const runtimeBridgeApi: RuntimeBridgeApi = {
-  target: runtimeTarget,
+  get target() {
+    return runtimeTarget;
+  },
+  setTarget(target) {
+    runtimeTarget = {
+      platform: target.platform,
+      viewId: target.viewId,
+      accountId: target.accountId
+    };
+    return runtimeTarget;
+  },
   async emit(type, payload) {
     if (!runtimeTarget) {
       throw new Error('runtime bridge target unavailable');

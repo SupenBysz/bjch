@@ -28,9 +28,11 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeSendGateRequestV1,
+  RuntimeSendGateResultV1,
   SendGateDecisionV1,
   TranslationRequestV1,
   PluginExecutionContextV1,
+  PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
   PluginTransportTapConfigV1,
   PluginTransportTapRuleV1,
@@ -58,6 +60,12 @@ import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjection
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
+const IS_DESKTOP_DEV_MODE =
+  process.env.NODE_ENV !== 'production' || Boolean(process.env.KT3_RENDERER_DEV_URL);
+const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
+  process.env.KT3_REMOTE_DEBUGGING_PORT ?? '9222',
+  10
+);
 interface DesktopWindowState {
   platform: NodeJS.Platform;
   isMaximized: boolean;
@@ -80,6 +88,12 @@ function configureGeolocationPermissions() {
 interface PilotHostBinding {
   platform: 'telegram' | 'whatsapp' | 'line';
   accountId: string;
+  instanceId?: string;
+  viewId?: string;
+  sessionId?: string;
+  workspaceSessionId?: string;
+  partitionKey?: string;
+  sourceUrl?: string;
 }
 
 type RuntimePlatform = 'telegram' | 'whatsapp';
@@ -113,6 +127,8 @@ interface WorkspaceBrowserBinding {
   partitionKey: string;
   sourceUrl: string;
   userAgent?: string | null;
+  runtimeBinding?: RuntimeWindowBinding | null;
+  runtimeSelectionSignature?: string | null;
 }
 
 interface WorkspaceBrowserBounds {
@@ -128,6 +144,10 @@ interface WorkspaceBrowserViewHandle {
   currentUrl: string;
   attached: boolean;
   lastActivatedAt: number;
+  runtimeController?: RuntimeInjectionController;
+  runtimeControllerKey?: string;
+  runtimeSelectionSignature?: string | null;
+  runtimeInjectedUrl?: string | null;
 }
 
 interface LanguagePickerWindowHandle {
@@ -169,8 +189,8 @@ const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
   messenger: 'https://www.messenger.com',
-  telegram: 'https://web.telegram.org',
-  'telegram-cn': 'https://web.telegram.org',
+  telegram: 'https://web.telegram.org/a',
+  'telegram-cn': 'https://web.telegram.org/a',
   line: 'https://line.me',
   tiktok: 'https://www.tiktok.com',
   instagram: 'https://www.instagram.com',
@@ -551,15 +571,402 @@ let latestWorkspaceBrowserDesiredState:
     }
   | null = null;
 let workspaceBrowserRetryTimers: NodeJS.Timeout[] = [];
+const workspaceBrowserLoadWatchTimers = new Map<string, NodeJS.Timeout>();
+const workspaceBrowserRuntimeValidationTimers = new Map<string, NodeJS.Timeout[]>();
+const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
+const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
+let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
+
+function configureDevRemoteDebugging() {
+  if (!IS_DESKTOP_DEV_MODE) {
+    return;
+  }
+
+  if (!Number.isFinite(DESKTOP_REMOTE_DEBUGGING_PORT) || DESKTOP_REMOTE_DEBUGGING_PORT <= 0) {
+    console.warn('[cdp] skipped invalid remote debugging port', {
+      port: DESKTOP_REMOTE_DEBUGGING_PORT
+    });
+    return;
+  }
+
+  app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+  app.commandLine.appendSwitch(
+    'remote-debugging-port',
+    String(DESKTOP_REMOTE_DEBUGGING_PORT)
+  );
+  console.info('[cdp] remote debugging enabled', {
+    address: '127.0.0.1',
+    port: DESKTOP_REMOTE_DEBUGGING_PORT,
+    inspectListUrl: `http://127.0.0.1:${DESKTOP_REMOTE_DEBUGGING_PORT}/json/list`
+  });
+}
 
 function clearWorkspaceBrowserRetryTimers() {
   workspaceBrowserRetryTimers.forEach((timer) => clearTimeout(timer));
   workspaceBrowserRetryTimers = [];
+}
+
+function clearWorkspaceBrowserLoadWatch(instanceId: string) {
+  const timer = workspaceBrowserLoadWatchTimers.get(instanceId);
+  if (!timer) {
+    return;
+  }
+
+  clearTimeout(timer);
+  workspaceBrowserLoadWatchTimers.delete(instanceId);
+}
+
+function clearWorkspaceTelegramIdentityProbe(instanceId: string) {
+  const timers = workspaceTelegramIdentityProbeTimers.get(instanceId);
+  if (!timers) {
+    return;
+  }
+
+  for (const timer of timers) {
+    clearTimeout(timer);
+  }
+  workspaceTelegramIdentityProbeTimers.delete(instanceId);
+}
+
+async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle) {
+  if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+    return;
+  }
+
+  const actualUrl = handle.view.webContents.getURL();
+  if (!actualUrl || actualUrl === 'about:blank') {
+    return;
+  }
+
+  let result:
+    | {
+        authState?: string;
+        uid?: string;
+        username?: string;
+        displayName?: string;
+        phone?: string;
+        avatarUrl?: string;
+        sourceSignals?: string[];
+      }
+    | undefined;
+
+  try {
+    result = (await handle.view.webContents.executeJavaScript(
+      String.raw`(async () => {
+        const readNonEmptyString = (value) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
+        const normalizeWhitespace = (value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+        const parseJson = (value) => {
+          if (typeof value !== 'string' || !value.trim()) {
+            return undefined;
+          }
+          try {
+            return JSON.parse(value);
+          } catch (_error) {
+            return undefined;
+          }
+        };
+        const buildDisplayName = (input) => {
+          if (!input || typeof input !== 'object') {
+            return undefined;
+          }
+          const firstName = readNonEmptyString(input.firstName) || readNonEmptyString(input.first_name) || readNonEmptyString(input.name);
+          const lastName = readNonEmptyString(input.lastName) || readNonEmptyString(input.last_name) || readNonEmptyString(input.surname);
+          const fullName = normalizeWhitespace([firstName, lastName].filter(Boolean).join(' '));
+          if (fullName) {
+            return fullName;
+          }
+          return readNonEmptyString(input.username) || readNonEmptyString(input.user_name) || readNonEmptyString(input.title);
+        };
+        const pickUsername = (input) => {
+          if (!input || typeof input !== 'object') {
+            return undefined;
+          }
+          return readNonEmptyString(input.username) || readNonEmptyString(input.user_name) || readNonEmptyString(input.userName);
+        };
+        const openDb = (name) =>
+          new Promise((resolve, reject) => {
+            if (!window.indexedDB) {
+              reject(new Error('indexeddb_unavailable'));
+              return;
+            }
+            const request = window.indexedDB.open(name);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error('indexeddb_open_failed'));
+          });
+        const readDbValue = async (dbName, storeName, key) => {
+          const db = await openDb(dbName);
+          return await new Promise((resolve, reject) => {
+            try {
+              const tx = db.transaction(storeName, 'readonly');
+              const store = tx.objectStore(storeName);
+              const request = store.get(key);
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error || new Error('indexeddb_get_failed'));
+              tx.oncomplete = () => db.close();
+              tx.onerror = () => db.close();
+            } catch (error) {
+              db.close();
+              reject(error);
+            }
+          });
+        };
+
+        const sourceSignals = [];
+        const xtInstance = parseJson(window.localStorage.getItem('xt_instance'));
+        let accountNumber =
+          xtInstance && typeof xtInstance.accountNumber === 'number'
+            ? xtInstance.accountNumber
+            : xtInstance && typeof xtInstance.accountNumber === 'string'
+              ? Number(xtInstance.accountNumber)
+              : undefined;
+        if (!Number.isFinite(accountNumber) || accountNumber <= 0) {
+          const accountKeys = Object.keys(window.localStorage).filter((key) => /^account\d+$/.test(key));
+          if (accountKeys.length) {
+            accountNumber = accountKeys
+              .map((key) => Number(key.replace('account', '')))
+              .filter((value) => Number.isFinite(value) && value > 0)
+              .sort((left, right) => left - right)[0];
+          }
+        }
+
+        const account = accountNumber ? parseJson(window.localStorage.getItem('account' + accountNumber)) : undefined;
+        const userAuth = parseJson(window.localStorage.getItem('user_auth'));
+        const userId = readNonEmptyString(String((account && account.userId) || (userAuth && userAuth.id) || ''));
+        let userRecord;
+        if (accountNumber && userId) {
+          try {
+            userRecord = await readDbValue('tweb-account-' + accountNumber, 'users', userId);
+          } catch (_error) {
+          }
+        }
+
+        if (accountNumber) sourceSignals.push('storage:account-number');
+        if (account) sourceSignals.push('storage:account');
+        if (userAuth) sourceSignals.push('storage:user-auth');
+        if (userRecord) sourceSignals.push('indexeddb:users');
+
+        return {
+          authState: account || userAuth || userRecord ? 'logged_in' : undefined,
+          uid: userId,
+          username: pickUsername(userRecord) || pickUsername(account),
+          displayName: buildDisplayName(userRecord) || buildDisplayName(account),
+          phone:
+            readNonEmptyString(userRecord && (userRecord.phone || userRecord.phone_number)) ||
+            readNonEmptyString(account && account.phone),
+          avatarUrl:
+            readNonEmptyString(userRecord && userRecord.avatarUrl) ||
+            readNonEmptyString(account && account.avatarUrl),
+          sourceSignals
+        };
+      })()`,
+      true
+    )) as typeof result;
+  } catch (error) {
+    console.warn('[workspace-browser] telegram identity probe failed', {
+      instanceId: handle.binding.instanceId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return;
+  }
+
+  const sourceSignals = Array.isArray(result?.sourceSignals)
+    ? result.sourceSignals.filter((value): value is string => typeof value === 'string')
+    : undefined;
+
+  if (result?.authState === 'logged_in') {
+    mergeObservedPlatformState(handle.binding.platform, {
+      accountId: handle.binding.instanceId,
+      authState: 'logged_in',
+      authObservation: {
+        source: 'runtime',
+        confidence: 0.96,
+        sourceRuleIds: sourceSignals,
+        observedAt: new Date().toISOString()
+      }
+    });
+    await persistObservedPlatformAuthState(
+      {
+        platform: handle.binding.platform,
+        accountId: handle.binding.instanceId,
+        instanceId: handle.binding.instanceId
+      },
+      'logged_in'
+    );
+  }
+
+  if (result?.uid || result?.displayName || result?.avatarUrl || result?.username || result?.phone) {
+    mergeObservedPlatformState(handle.binding.platform, {
+      accountId: handle.binding.instanceId,
+      identity: {
+        accountId: handle.binding.instanceId,
+        uid: result.uid,
+        displayName: result.displayName || result.username,
+        avatarUrl: result.avatarUrl,
+        fetchedAt: new Date().toISOString(),
+        username: result.username,
+        phone: result.phone
+      },
+      identityObservation: {
+        source: 'runtime',
+        confidence: 0.96,
+        sourceRuleIds: sourceSignals,
+        observedAt: new Date().toISOString()
+      }
+    });
+    await persistObservedPlatformIdentity(
+      {
+        platform: handle.binding.platform,
+        accountId: handle.binding.instanceId,
+        instanceId: handle.binding.instanceId
+      },
+      {
+        uid: result.uid,
+        displayName: result.displayName || result.username,
+        avatarUrl: result.avatarUrl,
+        raw: {
+          source: 'workspace-identity-probe',
+          username: result.username,
+          phone: result.phone,
+          sourceRuleIds: sourceSignals
+        }
+      }
+    );
+  }
+}
+
+function scheduleWorkspaceTelegramIdentityProbe(
+  handle: WorkspaceBrowserViewHandle,
+  delays = [180, 720, 1800, 3600]
+) {
+  if (handle.binding.platform !== 'telegram') {
+    return;
+  }
+
+  clearWorkspaceTelegramIdentityProbe(handle.binding.instanceId);
+  const timers = delays.map((delay) =>
+    setTimeout(() => {
+      const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+      if (!currentHandle || currentHandle.view !== handle.view || currentHandle.view.webContents.isDestroyed()) {
+        return;
+      }
+      void probeTelegramWorkspaceIdentity(currentHandle);
+    }, delay)
+  );
+  workspaceTelegramIdentityProbeTimers.set(handle.binding.instanceId, timers);
+}
+
+function clearWorkspaceBrowserRuntimeValidationTimers(instanceId: string) {
+  const timers = workspaceBrowserRuntimeValidationTimers.get(instanceId);
+  if (!timers?.length) {
+    workspaceBrowserRuntimeValidationTimers.delete(instanceId);
+    return;
+  }
+
+  timers.forEach((timer) => clearTimeout(timer));
+  workspaceBrowserRuntimeValidationTimers.delete(instanceId);
+}
+
+function resetWorkspaceBrowserRuntimeValidation(instanceId: string) {
+  clearWorkspaceBrowserRuntimeValidationTimers(instanceId);
+  workspaceBrowserRuntimeValidationRetryCounts.delete(instanceId);
+}
+
+function buildWorkspacePageRuntimeValidationScript(platform: string) {
+  if (platform !== 'telegram') {
+    return null;
+  }
+
+  return `
+    (() => {
+      return Boolean(
+        window.__kt3TelegramTransportTapInstalled ||
+        window.__kt3TelegramLiveDomProbeInstalled ||
+        window.__kt3TelegramPageRuntimeInstalled ||
+        window.__kt3TelegramArtifactRuntimeInstalled
+      );
+    })();
+  `;
+}
+
+function scheduleWorkspacePageRuntimeValidation(
+  handle: WorkspaceBrowserViewHandle,
+  delays = [120, 480, 1200]
+) {
+  const validationScript = buildWorkspacePageRuntimeValidationScript(handle.binding.platform);
+  if (!validationScript) {
+    return;
+  }
+
+  clearWorkspaceBrowserRuntimeValidationTimers(handle.binding.instanceId);
+
+  const timers = delays.map((delay) =>
+    setTimeout(() => {
+      const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+      if (!currentHandle || currentHandle.view.webContents.isDestroyed()) {
+        resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
+        return;
+      }
+
+      const actualUrl = currentHandle.view.webContents.getURL();
+      if (
+        !actualUrl ||
+        actualUrl === 'about:blank' ||
+        actualUrl.startsWith('data:text/html,')
+      ) {
+        return;
+      }
+
+      void currentHandle.view.webContents
+        .executeJavaScript(validationScript, true)
+        .then((installed) => {
+          if (installed) {
+            resetWorkspaceBrowserRuntimeValidation(currentHandle.binding.instanceId);
+            return;
+          }
+
+          const retryCount =
+            workspaceBrowserRuntimeValidationRetryCounts.get(currentHandle.binding.instanceId) ?? 0;
+          if (retryCount >= 2) {
+            console.warn('[workspace-runtime] validation exhausted', {
+              instanceId: currentHandle.binding.instanceId,
+              platform: currentHandle.binding.platform,
+              url: actualUrl,
+              retries: retryCount
+            });
+            return;
+          }
+
+          workspaceBrowserRuntimeValidationRetryCounts.set(
+            currentHandle.binding.instanceId,
+            retryCount + 1
+          );
+          clearWorkspaceBrowserRuntimeValidationTimers(currentHandle.binding.instanceId);
+          currentHandle.runtimeInjectedUrl = null;
+          console.warn('[workspace-runtime] validation retry', {
+            instanceId: currentHandle.binding.instanceId,
+            platform: currentHandle.binding.platform,
+            url: actualUrl,
+            retry: retryCount + 1
+          });
+          maybeInjectWorkspacePageRuntimeWithOptions(currentHandle, true);
+        })
+        .catch((error) => {
+          console.warn('[workspace-runtime] validation probe failed', {
+            instanceId: currentHandle.binding.instanceId,
+            platform: currentHandle.binding.platform,
+            url: actualUrl,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+    }, delay)
+  );
+
+  workspaceBrowserRuntimeValidationTimers.set(handle.binding.instanceId, timers);
 }
 
 function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHandle) {
@@ -635,6 +1042,93 @@ function scheduleWorkspaceBrowserViewRetry(
   );
 }
 
+function scheduleWorkspaceBrowserHardResync(instanceId: string, delays = [160, 620, 1400]) {
+  const desiredState = latestWorkspaceBrowserDesiredState;
+  if (!desiredState || !desiredState.visible || desiredState.instanceId !== instanceId) {
+    return;
+  }
+
+  delays.forEach((delay) => {
+    setTimeout(() => {
+      const nextDesiredState = latestWorkspaceBrowserDesiredState;
+      if (
+        !nextDesiredState ||
+        !nextDesiredState.visible ||
+        nextDesiredState.instanceId !== instanceId
+      ) {
+        return;
+      }
+
+      const currentHandle = workspaceBrowserViewHandles.get(instanceId);
+      if (currentHandle) {
+        destroyWorkspaceBrowserView(currentHandle);
+      }
+
+      void syncWorkspaceBrowserView({
+        requestId: nextDesiredState.requestId,
+        userId: nextDesiredState.userId,
+        visible: nextDesiredState.visible,
+        platform: nextDesiredState.platform,
+        instanceId: nextDesiredState.instanceId ?? null,
+        bounds: nextDesiredState.bounds ?? null
+      });
+    }, delay);
+  });
+}
+
+function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, delay = 10000) {
+  clearWorkspaceBrowserLoadWatch(handle.binding.instanceId);
+  const timer = setTimeout(() => {
+    workspaceBrowserLoadWatchTimers.delete(handle.binding.instanceId);
+    const desiredState = latestWorkspaceBrowserDesiredState;
+    if (
+      !desiredState ||
+      !desiredState.visible ||
+      desiredState.instanceId !== handle.binding.instanceId ||
+      !primaryWindow ||
+      primaryWindow.isDestroyed()
+    ) {
+      return;
+    }
+
+    const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+    if (!currentHandle || currentHandle.view.webContents.isDestroyed()) {
+      return;
+    }
+
+    const actualUrl = currentHandle.view.webContents.getURL();
+    const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(currentHandle);
+    const shouldRecover =
+      !actuallyAttached || !actualUrl || actualUrl === 'about:blank' || actualUrl === 'data:text/html,chromewebdata/';
+    if (!shouldRecover) {
+      console.info('[workspace-browser] load watchdog skipped', {
+        instanceId: currentHandle.binding.instanceId,
+        platform: currentHandle.binding.platform,
+        actualUrl,
+        actuallyAttached
+      });
+      return;
+    }
+
+    console.warn('[workspace-browser] load watchdog triggered', {
+      instanceId: currentHandle.binding.instanceId,
+      platform: currentHandle.binding.platform,
+      actualUrl,
+      actuallyAttached
+    });
+    destroyWorkspaceBrowserView(currentHandle);
+    void syncWorkspaceBrowserView({
+      requestId: desiredState.requestId,
+      userId: desiredState.userId,
+      visible: desiredState.visible,
+      platform: desiredState.platform,
+      instanceId: desiredState.instanceId ?? null,
+      bounds: desiredState.bounds ?? null
+    });
+  }, delay);
+  workspaceBrowserLoadWatchTimers.set(handle.binding.instanceId, timer);
+}
+
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
   if (!force && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS) {
@@ -705,6 +1199,119 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1, bin
   return result;
 }
 
+const persistedPlatformIdentityFingerprints = new Map<string, string>();
+
+async function persistObservedPlatformIdentity(
+  binding: PilotHostBinding,
+  input: {
+    uid?: string;
+    displayName?: string;
+    avatarUrl?: string;
+    raw?: Record<string, unknown>;
+  }
+) {
+  const instanceId = binding.instanceId?.trim();
+  if (!instanceId) {
+    return;
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    return;
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId
+  });
+  if (!instance || instance.archivedAt) {
+    return;
+  }
+
+  const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
+  const nextDisplayName =
+    input.displayName?.trim() ||
+    (typeof raw?.username === 'string' && raw.username.trim() ? raw.username.trim() : undefined);
+  const nextUid =
+    input.uid?.trim() ||
+    (typeof raw?.username === 'string' && raw.username.trim()
+      ? raw.username.trim()
+      : typeof raw?.phone === 'string' && raw.phone.trim()
+        ? raw.phone.trim()
+        : undefined);
+  const nextAvatarUrl = input.avatarUrl?.trim() || undefined;
+
+  if (!nextDisplayName && !nextUid && !nextAvatarUrl) {
+    return;
+  }
+
+  const nextFingerprint = [nextDisplayName ?? '', nextUid ?? '', nextAvatarUrl ?? ''].join('|');
+  if (persistedPlatformIdentityFingerprints.get(instanceId) === nextFingerprint) {
+    return;
+  }
+
+  persistedPlatformIdentityFingerprints.set(instanceId, nextFingerprint);
+
+  await localPersistenceRuntime.updatePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId,
+    displayName: instance.displayName,
+    cachedDisplayName: nextDisplayName,
+    cachedUid: nextUid,
+    cachedAvatarUrl: nextAvatarUrl
+  });
+}
+
+function mapObservedAuthStateToInstanceStatus(
+  authState?: PluginAuthStateV1
+): DesktopPlatformInstanceV1['status'] | null {
+  switch (authState) {
+    case 'logged_in':
+      return 'authenticated';
+    case 'logged_out':
+      return 'initialized';
+    case 'expired':
+      return 'expired';
+    default:
+      return null;
+  }
+}
+
+async function persistObservedPlatformAuthState(
+  binding: PilotHostBinding,
+  authState?: PluginAuthStateV1
+) {
+  const instanceId = binding.instanceId?.trim();
+  if (!instanceId) {
+    return;
+  }
+
+  const nextStatus = mapObservedAuthStateToInstanceStatus(authState);
+  if (!nextStatus) {
+    return;
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    return;
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId
+  });
+  if (!instance || instance.archivedAt || instance.status === nextStatus) {
+    return;
+  }
+
+  await localPersistenceRuntime.updatePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId,
+    displayName: instance.displayName,
+    status: nextStatus
+  });
+}
+
 function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   const storage = new Map<string, unknown>();
 
@@ -737,21 +1344,29 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
           deviceId: runtimeContext.identity.deviceId,
           platform: binding.platform,
           runtimeMode: runtimeContext.options.runtimeMode,
-          viewId: `${binding.platform}-pilot-view`,
+          viewId: binding.viewId ?? `${binding.platform}-pilot-view`,
           accountId: binding.accountId,
-          sessionId: `${binding.platform}-pilot-session`,
+          sessionId: binding.sessionId ?? `${binding.platform}-pilot-session`,
+          workspaceSessionId: binding.workspaceSessionId,
+          partitionKey: binding.partitionKey,
+          sourceUrl: binding.sourceUrl,
           authState: 'logged_in'
         };
       },
-      async updateState(input) {
-        const extra = input.extra && typeof input.extra === 'object' ? input.extra : undefined;
-        const sessionSignalType =
-          typeof extra?.sessionSignalType === 'string' ? extra.sessionSignalType : undefined;
-        const inputSignalType =
-          typeof extra?.inputSignalType === 'string' ? extra.inputSignalType : undefined;
+    async updateState(input) {
+      const extra = input.extra && typeof input.extra === 'object' ? input.extra : undefined;
+      const sessionSignalType =
+        typeof extra?.sessionSignalType === 'string' ? extra.sessionSignalType : undefined;
+      const inputSignalType =
+        typeof extra?.inputSignalType === 'string' ? extra.inputSignalType : undefined;
+      const effectiveAuthState =
+        input.authState ??
+        (sessionSignalType === 'session_snapshot' || inputSignalType === 'input_ready'
+          ? 'logged_in'
+          : undefined);
 
-        let currentConversation: TelegramConversationSnapshotV1 | undefined;
-        if (sessionSignalType === 'session_snapshot') {
+      let currentConversation: TelegramConversationSnapshotV1 | undefined;
+      if (sessionSignalType === 'session_snapshot') {
           currentConversation = {
             conversationId: input.conversationId ?? '',
             peerId: typeof extra?.peerId === 'string' ? extra.peerId : '',
@@ -770,12 +1385,16 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
 
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId ?? binding.accountId,
-          authState: input.authState,
+          authState: effectiveAuthState,
           authObservation:
-            input.authState || (extra && typeof extra.confidence === 'number')
+            effectiveAuthState || (extra && typeof extra.confidence === 'number')
               ? {
                   source:
-                    typeof extra?.transportSignalType === 'string' ? 'transport' : 'runtime',
+                    typeof extra?.transportSignalType === 'string'
+                      ? 'transport'
+                      : sessionSignalType === 'session_snapshot' || inputSignalType === 'input_ready'
+                        ? 'dom'
+                        : 'runtime',
                   confidence:
                     typeof extra?.confidence === 'number' ? extra.confidence : undefined,
                   sourceRuleIds: Array.isArray(extra?.sourceRuleIds)
@@ -832,6 +1451,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
                 }
               : undefined
         });
+        await persistObservedPlatformAuthState(binding, effectiveAuthState);
         await log('debug', 'session state updated', { ...input });
       }
     },
@@ -857,6 +1477,12 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
               : undefined,
             observedAt: input.fetchedAt ?? new Date().toISOString()
           }
+        });
+        await persistObservedPlatformIdentity(binding, {
+          uid: input.uid,
+          displayName: input.displayName,
+          avatarUrl: input.avatarUrl,
+          raw
         });
         await log('debug', 'identity updated', {
           ...input,
@@ -1007,12 +1633,19 @@ let pluginExecutionSnapshot: HostPluginExecutionSnapshot = {
   issues: []
 };
 
+function buildObservedPlatformStateKey(targetPlatform: string, accountId?: string | null) {
+  const normalizedAccountId = accountId?.trim();
+  return normalizedAccountId ? `${targetPlatform}:${normalizedAccountId}` : `${targetPlatform}:__platform__`;
+}
+
 function mergeObservedPlatformState(
   targetPlatform: string,
   patch: Partial<HostPluginObservedPlatformSnapshot>
 ) {
-  const current = pluginObservedPlatformStates.get(targetPlatform) ?? {
-    targetPlatform
+  const stateKey = buildObservedPlatformStateKey(targetPlatform, patch.accountId);
+  const current = pluginObservedPlatformStates.get(stateKey) ?? {
+    targetPlatform,
+    accountId: patch.accountId
   };
   const next: HostPluginObservedPlatformSnapshot = {
     ...current,
@@ -1057,7 +1690,7 @@ function mergeObservedPlatformState(
     updatedAt: new Date().toISOString()
   };
 
-  pluginObservedPlatformStates.set(targetPlatform, next);
+  pluginObservedPlatformStates.set(stateKey, next);
 }
 
 function createPilotExecutionContext(pluginId: string, platform: string): PluginExecutionContextV1 {
@@ -1760,9 +2393,14 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   getPluginResolutionSnapshot: async () => pluginResolutionRuntime.snapshot(),
   getPluginExecutionSnapshot: async () => pluginExecutionSnapshot,
   getPluginObservedSnapshot: async () => ({
-    platforms: Array.from(pluginObservedPlatformStates.values()).sort((left, right) =>
-      left.targetPlatform.localeCompare(right.targetPlatform)
-    )
+    platforms: Array.from(pluginObservedPlatformStates.values()).sort((left, right) => {
+      const platformOrder = left.targetPlatform.localeCompare(right.targetPlatform);
+      if (platformOrder !== 0) {
+        return platformOrder;
+      }
+
+      return (left.accountId ?? '').localeCompare(right.accountId ?? '');
+    })
   })
 }, {
   conversationPipeline,
@@ -1820,14 +2458,58 @@ function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): Runtim
     instanceId: instance.instanceId,
     viewId: `${instance.platform}-runtime-${instance.instanceId}`,
     partitionKey: instance.partitionKey,
+    sourceUrl: resolvePlatformSourceUrl(instance.platform, instance.sourceUrl),
     userAgent: instance.userAgent ?? null
   };
+}
+
+function createWorkspaceRuntimeBinding(instance: DesktopPlatformInstanceV1): RuntimeWindowBinding | null {
+  if (!isRuntimePlatform(instance.platform)) {
+    return null;
+  }
+
+  if (!(instance.platform === 'telegram' && runtimePagePluginSelections.has('telegram'))) {
+    return null;
+  }
+
+  return {
+    platform: instance.platform,
+    accountId: instance.instanceId,
+    instanceId: instance.instanceId,
+    viewId: `${instance.platform}-workspace-${instance.instanceId}`,
+    partitionKey: instance.partitionKey,
+    sourceUrl: resolvePlatformSourceUrl(instance.platform, instance.sourceUrl),
+    userAgent: instance.userAgent ?? null
+  };
+}
+
+function getRuntimePageSelectionSignature(platform: RuntimePlatform) {
+  const selection = runtimePagePluginSelections.get(platform);
+  if (!selection) {
+    return null;
+  }
+
+  return [
+    selection.plugin.pluginId,
+    selection.plugin.version,
+    selection.source,
+    selection.preparedArtifacts?.preparedAt ?? ''
+  ].join(':');
+}
+
+function shouldUseWorkspacePageRuntime(platform: RuntimePlatform) {
+  return platform === 'telegram' && runtimePagePluginSelections.has(platform);
 }
 
 function createRuntimeInjectionController(binding: RuntimeWindowBinding): RuntimeInjectionController {
   const hostApi = createPilotHostApi({
     platform: binding.platform,
-    accountId: binding.accountId
+    accountId: binding.accountId,
+    instanceId: binding.instanceId,
+    viewId: binding.viewId,
+    sessionId: binding.viewId,
+    partitionKey: binding.partitionKey,
+    sourceUrl: binding.sourceUrl
   });
 
   if (binding.platform === 'telegram') {
@@ -1865,7 +2547,14 @@ async function closeAllRuntimeWindows() {
 }
 
 async function refreshActiveRuntimeWindows() {
-  const bindings = Array.from(runtimeWindowHandles.values()).map((handle) => handle.binding);
+  const bindings = Array.from(runtimeWindowHandles.values())
+    .map((handle) => handle.binding)
+    .filter((binding) => !shouldUseWorkspacePageRuntime(binding.platform));
+  for (const platform of Array.from(runtimeWindowHandles.keys())) {
+    if (shouldUseWorkspacePageRuntime(platform)) {
+      await closeRuntimeWindow(platform);
+    }
+  }
   for (const binding of bindings) {
     await closeRuntimeWindow(binding.platform);
     await ensureRuntimeWindow(binding);
@@ -1932,6 +2621,11 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
 function resolvePlatformSourceUrl(platform: string, sourceUrl?: string | null) {
   const trimmed = sourceUrl?.trim();
   if (trimmed) {
+    if (platform === 'telegram' || platform === 'telegram-cn') {
+      if (trimmed === 'https://web.telegram.org' || trimmed === 'https://web.telegram.org/') {
+        return 'https://web.telegram.org/a';
+      }
+    }
     return trimmed;
   }
 
@@ -1942,13 +2636,19 @@ function createWorkspaceBrowserBinding(args: {
   userId: string;
   instance: DesktopPlatformInstanceV1;
 }): WorkspaceBrowserBinding {
+  const runtimeBinding = createWorkspaceRuntimeBinding(args.instance);
   return {
     userId: args.userId,
     platform: args.instance.platform,
     instanceId: args.instance.instanceId,
     partitionKey: args.instance.partitionKey,
     sourceUrl: resolvePlatformSourceUrl(args.instance.platform, args.instance.sourceUrl),
-    userAgent: args.instance.userAgent ?? null
+    userAgent: args.instance.userAgent ?? null,
+    runtimeBinding,
+    runtimeSelectionSignature:
+      runtimeBinding && isRuntimePlatform(runtimeBinding.platform)
+        ? getRuntimePageSelectionSignature(runtimeBinding.platform)
+        : null
   };
 }
 
@@ -2152,9 +2852,15 @@ function detachAllWorkspaceBrowserViews(exceptInstanceId?: string | null) {
 }
 
 function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
+  clearWorkspaceBrowserLoadWatch(handle.binding.instanceId);
+  clearWorkspaceTelegramIdentityProbe(handle.binding.instanceId);
+  resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   detachWorkspaceBrowserView(handle);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
   workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
+  if (handle.runtimeControllerKey) {
+    runtimeInjectionControllers.delete(handle.runtimeControllerKey);
+  }
   if (activeWorkspaceBrowserInstanceId === handle.binding.instanceId) {
     activeWorkspaceBrowserInstanceId = null;
   }
@@ -2238,8 +2944,102 @@ function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
   }
 }
 
+function syncWorkspaceRuntimeController(handle: WorkspaceBrowserViewHandle) {
+  if (!handle.binding.runtimeBinding) {
+    if (handle.runtimeControllerKey) {
+      runtimeInjectionControllers.delete(handle.runtimeControllerKey);
+    }
+    handle.runtimeController = undefined;
+    handle.runtimeControllerKey = undefined;
+    handle.runtimeSelectionSignature = null;
+    handle.runtimeInjectedUrl = null;
+    resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
+    return;
+  }
+
+  const nextKey = buildRuntimeControllerKey(handle.binding.runtimeBinding);
+  const nextSignature = handle.binding.runtimeSelectionSignature ?? null;
+  if (
+    handle.runtimeController &&
+    handle.runtimeControllerKey === nextKey &&
+    handle.runtimeSelectionSignature === nextSignature
+  ) {
+    return;
+  }
+
+  if (handle.runtimeControllerKey) {
+    runtimeInjectionControllers.delete(handle.runtimeControllerKey);
+  }
+
+  handle.runtimeController = createRuntimeInjectionController(handle.binding.runtimeBinding);
+  handle.runtimeControllerKey = nextKey;
+  handle.runtimeSelectionSignature = nextSignature;
+  handle.runtimeInjectedUrl = null;
+  resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
+  runtimeInjectionControllers.set(nextKey, handle.runtimeController);
+}
+
+function shouldSkipWorkspacePageRuntimeInjection(handle: WorkspaceBrowserViewHandle) {
+  const actualUrl = handle.view.webContents.getURL();
+  if (!actualUrl || actualUrl === 'about:blank' || actualUrl.startsWith('data:text/html,')) {
+    return true;
+  }
+  return false;
+}
+
+function maybeInjectWorkspacePageRuntime(handle: WorkspaceBrowserViewHandle) {
+  maybeInjectWorkspacePageRuntimeWithOptions(handle, false);
+}
+
+function maybeInjectWorkspacePageRuntimeWithOptions(
+  handle: WorkspaceBrowserViewHandle,
+  force: boolean
+) {
+  if (!handle.runtimeController || shouldSkipWorkspacePageRuntimeInjection(handle)) {
+    return;
+  }
+
+  const actualUrl = handle.view.webContents.getURL();
+  if (
+    !force &&
+    handle.runtimeInjectedUrl === actualUrl &&
+    handle.runtimeSelectionSignature === (handle.binding.runtimeSelectionSignature ?? null)
+  ) {
+    return;
+  }
+
+  const controller = handle.runtimeController;
+  void handle.view.webContents
+    .executeJavaScript(controller.buildInjectionScript(), true)
+    .then(() => {
+      handle.runtimeInjectedUrl = actualUrl;
+      scheduleWorkspacePageRuntimeValidation(handle);
+      console.info('[workspace-runtime] injected', {
+        instanceId: handle.binding.instanceId,
+        platform: handle.binding.platform,
+        url: actualUrl,
+        viewId: handle.binding.runtimeBinding?.viewId,
+        pluginId:
+          handle.binding.platform === 'telegram'
+            ? runtimePagePluginSelections.get('telegram')?.plugin.pluginId
+            : undefined
+      });
+    })
+    .catch((error) => {
+      console.error('[workspace-runtime] injection failed', {
+        instanceId: handle.binding.instanceId,
+        platform: handle.binding.platform,
+        url: actualUrl,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+}
+
 function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
   handle.currentUrl = binding.sourceUrl;
+  handle.runtimeInjectedUrl = null;
+  resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
+  scheduleWorkspaceBrowserLoadWatch(handle);
   void handle.view.webContents
     .loadURL(binding.sourceUrl)
     .then(() => applyWorkspaceAutofix(handle.view, binding))
@@ -2255,12 +3055,20 @@ function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, bindin
 
 async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
   const existingHandle = workspaceBrowserViewHandles.get(binding.instanceId);
-  if (existingHandle && !existingHandle.view.webContents.isDestroyed() && existingHandle.binding.partitionKey === binding.partitionKey) {
+  if (
+    existingHandle &&
+    !existingHandle.view.webContents.isDestroyed() &&
+    existingHandle.binding.partitionKey === binding.partitionKey &&
+    Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
+  ) {
     existingHandle.binding = binding;
+    syncWorkspaceRuntimeController(existingHandle);
     existingHandle.lastActivatedAt = Date.now();
     const actualUrl = existingHandle.view.webContents.getURL();
     if (existingHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank') {
       navigateWorkspaceBrowserView(existingHandle, binding);
+    } else {
+      maybeInjectWorkspacePageRuntime(existingHandle);
     }
     return existingHandle;
   }
@@ -2271,18 +3079,41 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
 
   enforceWorkspaceBrowserPoolLimit(binding.instanceId);
 
+  const initialRuntimeController = binding.runtimeBinding
+    ? createRuntimeInjectionController(binding.runtimeBinding)
+    : undefined;
+
   const view = new BrowserView({
     webPreferences: {
+      preload: binding.runtimeBinding ? resolvePreloadEntry() : undefined,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
       backgroundThrottling: false,
-      partition: binding.partitionKey
+      partition: binding.partitionKey,
+      additionalArguments: initialRuntimeController?.additionalArguments
     }
   });
 
   if (binding.userAgent) {
     view.webContents.setUserAgent(binding.userAgent);
+  }
+
+  const handle: WorkspaceBrowserViewHandle = {
+    binding,
+    view,
+    currentUrl: binding.sourceUrl,
+    attached: false,
+    lastActivatedAt: Date.now(),
+    runtimeController: initialRuntimeController,
+    runtimeControllerKey: binding.runtimeBinding
+      ? buildRuntimeControllerKey(binding.runtimeBinding)
+      : undefined,
+    runtimeSelectionSignature: binding.runtimeSelectionSignature ?? null,
+    runtimeInjectedUrl: null
+  };
+  if (handle.runtimeController && handle.runtimeControllerKey) {
+    runtimeInjectionControllers.set(handle.runtimeControllerKey, handle.runtimeController);
   }
 
   view.setBackgroundColor('#ffffff');
@@ -2298,6 +3129,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     if (!isMainFrame) {
       return;
     }
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
     console.error('[workspace-browser] did-fail-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -2305,27 +3137,50 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       errorDescription,
       validatedURL
     });
+    if (errorCode !== -3) {
+      scheduleWorkspaceBrowserHardResync(binding.instanceId);
+    }
+  });
+  view.webContents.on('did-start-loading', () => {
+    scheduleWorkspaceBrowserLoadWatch(handle);
   });
   view.webContents.on('did-finish-load', () => {
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
       url: view.webContents.getURL()
     });
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 160, 520]);
+    maybeInjectWorkspacePageRuntime(handle);
+    scheduleWorkspaceTelegramIdentityProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
   });
   view.webContents.on('dom-ready', () => {
     void applyWorkspaceAutofix(view, binding);
+    maybeInjectWorkspacePageRuntime(handle);
   });
   view.webContents.on('did-stop-loading', () => {
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
     void applyWorkspaceAutofix(view, binding);
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
+    maybeInjectWorkspacePageRuntime(handle);
+    scheduleWorkspaceTelegramIdentityProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
+  });
+  view.webContents.on('render-process-gone', (_event, details) => {
+    clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    console.error('[workspace-browser] render-process-gone', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason: details.reason,
+      exitCode: details.exitCode
+    });
+    scheduleWorkspaceBrowserHardResync(binding.instanceId);
   });
   view.webContents.on('console-message', (_event, level, message) => {
     if (!message.includes('[kt3-workspace-autofix]')) {
@@ -2339,13 +3194,6 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     });
   });
 
-  const handle: WorkspaceBrowserViewHandle = {
-    binding,
-    view,
-    currentUrl: binding.sourceUrl,
-    attached: false,
-    lastActivatedAt: Date.now()
-  };
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
   navigateWorkspaceBrowserView(handle, binding);
 
@@ -2420,11 +3268,62 @@ async function syncWorkspaceBrowserView(args: {
   primaryWindow.setTopBrowserView(nextHandle.view);
   nextHandle.view.setBounds(bounds);
   nextHandle.lastActivatedAt = Date.now();
+  maybeInjectWorkspacePageRuntime(nextHandle);
+  scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
+  scheduleWorkspaceTelegramIdentityProbe(nextHandle);
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
 }
 
 function findRuntimeInjectionController(target: { platform: string; viewId: string; accountId: string }) {
   return runtimeInjectionControllers.get(buildRuntimeControllerKey(target));
+}
+
+function resolveRuntimeInjectionController(target: {
+  platform: string;
+  viewId: string;
+  accountId: string;
+}) {
+  const existing = findRuntimeInjectionController(target);
+  if (existing) {
+    return existing;
+  }
+
+  if (!isRuntimePlatform(target.platform)) {
+    return undefined;
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    return undefined;
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: target.accountId
+  });
+  if (!instance || instance.archivedAt || instance.platform !== target.platform) {
+    return undefined;
+  }
+
+  let binding: RuntimeWindowBinding | null = null;
+  if (target.viewId === `${instance.platform}-workspace-${instance.instanceId}`) {
+    binding = createWorkspaceRuntimeBinding(instance);
+  } else if (target.viewId === `${instance.platform}-runtime-${instance.instanceId}`) {
+    binding = createRuntimeWindowBinding(instance);
+  }
+
+  if (!binding) {
+    return undefined;
+  }
+
+  const controller = createRuntimeInjectionController(binding);
+  runtimeInjectionControllers.set(buildRuntimeControllerKey(binding), controller);
+  console.warn('[runtime-bridge] controller rehydrated', {
+    platform: target.platform,
+    viewId: target.viewId,
+    accountId: target.accountId
+  });
+  return controller;
 }
 
 async function activatePlatformRuntimeInstance(args: {
@@ -2451,6 +3350,11 @@ async function activatePlatformRuntimeInstance(args: {
 
   if (!isRuntimePlatform(instance.platform)) {
     return snapshot;
+  }
+
+  if (shouldUseWorkspacePageRuntime(instance.platform)) {
+    await closeRuntimeWindow(instance.platform);
+    return localPersistenceRuntime.snapshot();
   }
 
   await closeRuntimeWindow(instance.platform);
@@ -2513,11 +3417,101 @@ function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
 async function createMainWindow(): Promise<BrowserWindow> {
   const mainWindow = new BrowserWindow(resolveMainWindowOptions());
 
+  console.info('[main-window] created', {
+    id: mainWindow.id,
+    visible: mainWindow.isVisible(),
+    minimized: mainWindow.isMinimized(),
+    destroyed: mainWindow.isDestroyed()
+  });
+
   mainWindow.webContents.on('did-finish-load', () => {
+    console.info('[main-window] did-finish-load', {
+      id: mainWindow.id,
+      url: mainWindow.webContents.getURL(),
+      visible: mainWindow.isVisible()
+    });
     emitPrimaryWindowState(mainWindow);
   });
 
-  await loadRendererWindow(mainWindow);
+  mainWindow.webContents.on(
+    'did-fail-load',
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      console.error('[main-window] did-fail-load', {
+        id: mainWindow.id,
+        errorCode,
+        errorDescription,
+        validatedURL,
+        isMainFrame
+      });
+    }
+  );
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[main-window] render-process-gone', {
+      id: mainWindow.id,
+      reason: details.reason,
+      exitCode: details.exitCode
+    });
+  });
+
+  mainWindow.webContents.on('unresponsive', () => {
+    console.warn('[main-window] unresponsive', {
+      id: mainWindow.id
+    });
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    console.info('[main-window] ready-to-show', {
+      id: mainWindow.id,
+      visible: mainWindow.isVisible(),
+      minimized: mainWindow.isMinimized()
+    });
+  });
+
+  mainWindow.on('show', () => {
+    console.info('[main-window] show', {
+      id: mainWindow.id,
+      visible: mainWindow.isVisible()
+    });
+  });
+
+  mainWindow.on('hide', () => {
+    console.warn('[main-window] hide', {
+      id: mainWindow.id
+    });
+  });
+
+  try {
+    console.info('[main-window] load-renderer:start', {
+      id: mainWindow.id,
+      entry: resolveRendererEntry(),
+      devUrl: process.env.KT3_RENDERER_DEV_URL ?? null
+    });
+    await loadRendererWindow(mainWindow);
+    console.info('[main-window] load-renderer:resolved', {
+      id: mainWindow.id,
+      url: mainWindow.webContents.getURL()
+    });
+  } catch (error) {
+    console.error('[main-window] load-renderer:failed', {
+      id: mainWindow.id,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    throw error;
+  }
+
+  if (!mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    console.info('[main-window] show-focus-applied', {
+      id: mainWindow.id,
+      visible: mainWindow.isVisible(),
+      focused: mainWindow.isFocused()
+    });
+  }
 
   primaryWindow = mainWindow;
 
@@ -2949,27 +3943,50 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
-  const controller = findRuntimeInjectionController(signal);
+  const controller = resolveRuntimeInjectionController(signal);
   if (!controller) {
-    throw new Error(`runtime injection controller not found: ${signal.platform}:${signal.viewId}:${signal.accountId}`);
+    console.warn('[runtime-bridge] stale signal ignored', {
+      type: signal.type,
+      platform: signal.platform,
+      viewId: signal.viewId,
+      accountId: signal.accountId
+    });
+    return;
   }
 
   await controller.handleSignal(signal);
 });
 
 ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
-  const controller = findRuntimeInjectionController(request);
+  const controller = resolveRuntimeInjectionController(request);
   if (!controller) {
-    throw new Error(`runtime injection controller not found: ${request.platform}:${request.viewId}:${request.accountId}`);
+    console.warn('[runtime-bridge] stale send gate request ignored', {
+      platform: request.platform,
+      viewId: request.viewId,
+      accountId: request.accountId
+    });
+    return {
+      allowed: false,
+      mode: 'strict',
+      reasonCode: 'runtime_controller_not_found',
+      message: 'runtime controller not found'
+    } satisfies RuntimeSendGateResultV1;
   }
 
   return controller.handleSendGateRequest(request);
 });
 
 ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
-  const controller = findRuntimeInjectionController(signal);
+  const controller = resolveRuntimeInjectionController(signal);
   if (!controller) {
-    throw new Error(`runtime injection controller not found: ${signal.platform}:${signal.viewId}:${signal.accountId}`);
+    console.warn('[runtime-bridge] stale log ignored', {
+      platform: signal.platform,
+      viewId: signal.viewId,
+      accountId: signal.accountId,
+      level: signal.level,
+      message: signal.message
+    });
+    return;
   }
 
   await controller.handleLog(signal);
@@ -3273,6 +4290,7 @@ ipcMain.handle(
       cachedAvatarUrl?: string | null;
       cachedDisplayName?: string | null;
       cachedUid?: string | null;
+      status?: 'placeholder' | 'initialized' | 'authenticated' | 'expired' | 'archived';
       remarkColor?: string | null;
       accountLanguage?: string | null;
       customerLanguage?: string | null;
@@ -3292,6 +4310,7 @@ ipcMain.handle(
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
       displayName: args.displayName,
+      status: args.status,
       cachedAvatarUrl: args.cachedAvatarUrl,
       cachedDisplayName: args.cachedDisplayName,
       cachedUid: args.cachedUid,
@@ -3404,6 +4423,22 @@ ipcMain.handle(
     const authSnapshot = authRuntime.snapshot();
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
       throw new Error('auth_required');
+    }
+
+    const instance = localPersistenceRuntime.resolvePlatformInstance({
+      userId: authSnapshot.userId,
+      instanceId: args.instanceId
+    });
+    if (instance) {
+      try {
+        await session.fromPartition(instance.partitionKey).clearCache();
+      } catch (error) {
+        console.warn('[workspace-browser] clearCache during refresh failed', {
+          instanceId: instance.instanceId,
+          platform: instance.platform,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     const activeHandle = Array.from(runtimeWindowHandles.values()).find(
@@ -3568,6 +4603,8 @@ ipcMain.handle('kt3-window:close', async () => {
   await handlePrimaryWindowClose(primaryWindow);
 });
 
+configureDevRemoteDebugging();
+
 app.whenReady().then(async () => {
   configureGeolocationPermissions();
   const restoredAuth = await authRuntime.restore();
@@ -3581,12 +4618,30 @@ app.whenReady().then(async () => {
     entitlementRuntime.clear();
   }
   await syncPrivateServiceContext(true);
-  await runtime.start();
   await createMainWindow();
+  if (!runtimeStartPromise) {
+    runtimeStartPromise = runtime
+      .start()
+      .then(() => {
+        console.info('[runtime] start:resolved');
+      })
+      .catch((error) => {
+        console.error('[runtime] start:failed', error);
+      });
+  }
 
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       await createMainWindow();
+      return;
+    }
+
+    if (primaryWindow && !primaryWindow.isDestroyed()) {
+      if (primaryWindow.isMinimized()) {
+        primaryWindow.restore();
+      }
+      primaryWindow.show();
+      primaryWindow.focus();
     }
   });
 });

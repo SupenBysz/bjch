@@ -10,6 +10,8 @@
     "packages/*"
   ],
   "scripts": {
+    "dev:renderer": "npm run dev -w @kt3/desktop-renderer",
+    "dev:desktop-debug": "./scripts/dev-desktop-debug.sh",
     "build:contracts": "npm run build -w @kt3/contracts",
     "type-check:contracts": "npm run type-check -w @kt3/contracts",
     "build:packages": "npm run build -w @kt3/contracts && npm run build -w @kt3/plugin-host && npm run build -w @kt3/module-host && npm run build -w @kt3/debug-agent && npm run build -w @kt3/conversation-pipeline && npm run build -w @kt3/translation && npm run build -w @kt3/proxy && npm run build -w @kt3/private-mode && npm run build -w @kt3/lead-gen && npm run build -w @kt3/automation && npm run build -w @kt3/communication && npm run build -w @kt3/host-core",

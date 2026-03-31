@@ -212,6 +212,8 @@
 
 当前已冻结：
 
+- 正式目标页面：
+  - `https://web.telegram.org/a`
 - `transport`
   - 登录态识别
   - 当前账号身份提取
