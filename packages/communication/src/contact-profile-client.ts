@@ -1,0 +1,186 @@
+import type {
+  ContactProfileAccountV1,
+  ContactProfileAccountSnapshotV1,
+  ContactProfileDetailV1,
+  ContactProfileFieldSchemaSetV1,
+  ContactProfileListRequestV1,
+  ContactProfileListResponseV1,
+  ContactProfileSyncStatusV1,
+  UpdateContactProfileRequestV1,
+  UpdateContactProfileResponseV1
+} from '@kt3/contracts';
+import {
+  createConfiguredGateway,
+  createGetRequest,
+  createRequestContext,
+  type ServiceClient,
+  type ServiceClientFactoryOptions
+} from './client';
+
+export interface ContactProfileAuthContext {
+  accessToken?: string;
+  deviceId?: string;
+  userId?: string;
+  username?: string;
+  tenantId?: string;
+}
+
+export interface ContactProfileClient extends ServiceClient {
+  upsertAccountSnapshot(
+    accountId: string,
+    payload: ContactProfileAccountSnapshotV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileAccountV1>;
+  getAccount(accountId: string, auth: ContactProfileAuthContext, correlationId: string): Promise<ContactProfileAccountV1>;
+  listContacts(
+    args: ContactProfileListRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileListResponseV1>;
+  getContactProfile(
+    accountId: string,
+    contactId: string,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileDetailV1>;
+  updateContactProfile(
+    accountId: string,
+    contactId: string,
+    payload: UpdateContactProfileRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<UpdateContactProfileResponseV1>;
+  getFieldSchemas(
+    version: string | null | undefined,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileFieldSchemaSetV1>;
+  getSyncStatus(
+    accountId: string,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileSyncStatusV1>;
+}
+
+function buildAuthHeaders(auth: ContactProfileAuthContext) {
+  const headers: Record<string, string> = {};
+
+  if (auth.accessToken) {
+    headers['X-KT3-Token'] = auth.accessToken;
+  }
+  if (auth.deviceId) {
+    headers['X-KTC-Device-Id'] = auth.deviceId;
+  }
+  if (auth.userId) {
+    headers['X-Debug-User-Id'] = auth.userId;
+  }
+  if (auth.tenantId) {
+    headers['X-Debug-Tenant-Id'] = auth.tenantId;
+    headers['X-KT3-Tenant-Id'] = auth.tenantId;
+  }
+
+  return headers;
+}
+
+export function createContactProfileClient(options: ServiceClientFactoryOptions): ContactProfileClient {
+  const [info, gateway] = createConfiguredGateway('kt3-contact-profile-service', options);
+
+  return {
+    info() {
+      return info;
+    },
+    async upsertAccountSnapshot(accountId, payload, auth, correlationId) {
+      const response = await gateway.send<ContactProfileAccountSnapshotV1, ContactProfileAccountV1>({
+        method: 'PUT',
+        endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/snapshot`,
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_upsert_account_snapshot_failed');
+      }
+      return response.data;
+    },
+    async getAccount(accountId, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileAccountV1>({
+        ...createGetRequest(`/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}`, correlationId),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_account_failed');
+      }
+      return response.data;
+    },
+    async listContacts(args, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileListResponseV1>({
+        ...createGetRequest(
+          `/api/contact-profile/v1/accounts/${encodeURIComponent(args.accountId)}/contacts`,
+          correlationId,
+          {
+            keyword: args.keyword,
+            page: args.page,
+            pageSize: args.pageSize
+          }
+        ),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_list_contacts_failed');
+      }
+      return response.data;
+    },
+    async getContactProfile(accountId, contactId, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileDetailV1>({
+        ...createGetRequest(
+          `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
+          correlationId
+        ),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_contact_failed');
+      }
+      return response.data;
+    },
+    async updateContactProfile(accountId, contactId, payload, auth, correlationId) {
+      const response = await gateway.send<UpdateContactProfileRequestV1, UpdateContactProfileResponseV1>({
+        method: 'PUT',
+        endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_update_contact_failed');
+      }
+      return response.data;
+    },
+    async getFieldSchemas(version, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileFieldSchemaSetV1>({
+        ...createGetRequest('/api/contact-profile/v1/field-schemas', correlationId, {
+          version: version ?? undefined
+        }),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_field_schemas_failed');
+      }
+      return response.data;
+    },
+    async getSyncStatus(accountId, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileSyncStatusV1>({
+        ...createGetRequest(
+          `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/status`,
+          correlationId
+        ),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_sync_status_failed');
+      }
+      return response.data;
+    }
+  };
+}

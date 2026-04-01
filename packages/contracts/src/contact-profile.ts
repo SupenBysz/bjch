@@ -1,0 +1,107 @@
+export interface ContactProfileAccountV1 {
+  id: string;
+  platform: string;
+  instanceId: string;
+  externalAccountUid?: string;
+  displayName: string;
+  avatarUrl?: string;
+  authState: string;
+}
+
+export interface ContactProfileAccountSnapshotV1 {
+  platform: string;
+  instanceId: string;
+  sessionId?: string;
+  externalAccountUid?: string;
+  displayName: string;
+  avatarUrl?: string;
+  authState: string;
+  legacyAccountRaw?: string;
+}
+
+export interface ContactProfileListItemV1 {
+  id: string;
+  targetUid: string;
+  displayName: string;
+  avatarUrl?: string;
+  remarkName?: string;
+  tags: string[];
+  syncStatus: string;
+}
+
+export interface ContactProfileDetailV1 {
+  contact: ContactProfileListItemV1;
+  profileCore: Record<string, unknown>;
+  profileExtensions: Record<string, unknown>;
+  fieldSchemaId?: string;
+  lastLegacySyncAt?: string;
+}
+
+export interface ContactProfileCompatibilitySummaryV1 {
+  syncStatus: string;
+  legacyWritebackState: string;
+  lastLegacySyncAt?: string;
+}
+
+export interface UpdateContactProfileRequestV1 {
+  remarkName: string;
+  tags: string[];
+  profileCore: Record<string, unknown>;
+  profileExtensions: Record<string, unknown>;
+}
+
+export interface UpdateContactProfileResponseV1 {
+  profile: ContactProfileDetailV1;
+  compatibility: ContactProfileCompatibilitySummaryV1;
+}
+
+export interface ContactProfileFieldSchemaV1 {
+  fieldKey: string;
+  label: string;
+  type: string;
+  position: string;
+  sortOrder: number;
+  color?: string;
+  isLegacyCompatible: boolean;
+  isEnabled: boolean;
+  defaultValue?: unknown;
+  validationRule?: unknown;
+}
+
+export interface ContactProfileFieldSchemaSetV1 {
+  version: string;
+  fields: ContactProfileFieldSchemaV1[];
+}
+
+export interface ContactProfileListResponseV1 {
+  account: ContactProfileAccountV1;
+  items: ContactProfileListItemV1[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface ContactProfileSyncStatusV1 {
+  accountId: string;
+  lastImportAt?: string;
+  lastWritebackAt?: string;
+  pendingTasks: number;
+  failedTasks: number;
+  lastError?: string;
+}
+
+export interface ContactProfileListRequestV1 {
+  accountId: string;
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ContactProfileDetailRequestV1 {
+  accountId: string;
+  contactId: string;
+}
+
+export interface ContactProfileFieldSchemaRequestV1 {
+  version?: string | null;
+}

@@ -1278,7 +1278,12 @@ KT3Runtime.define({
         { selector: 'a.chatlist-chat.active', confidence: 0.89, signal: 'selector:a.chatlist-chat.active' },
         { selector: 'a.chatlist-chat.is-active', confidence: 0.88, signal: 'selector:a.chatlist-chat.is-active' },
         { selector: '[data-peer-id].active', confidence: 0.82, signal: 'selector:[data-peer-id].active' },
-        { selector: '[data-dialog-id].active', confidence: 0.81, signal: 'selector:[data-dialog-id].active' }
+        { selector: '[data-dialog-id].active', confidence: 0.81, signal: 'selector:[data-dialog-id].active' },
+        { selector: '.topbar .chat-info', confidence: 0.9, signal: 'selector:.topbar .chat-info' },
+        { selector: '.middle-column-header .chat-info', confidence: 0.89, signal: 'selector:.middle-column-header .chat-info' },
+        { selector: '.chat-info-wrapper .chat-info', confidence: 0.88, signal: 'selector:.chat-info-wrapper .chat-info' },
+        { selector: '[class*="topbar"] [class*="chat-info"]', confidence: 0.86, signal: 'selector:[class*=\"topbar\"] [class*=\"chat-info\"]' },
+        { selector: '[class*="header"] [class*="chat-info"]', confidence: 0.84, signal: 'selector:[class*=\"header\"] [class*=\"chat-info\"]' }
       ];
 
       let bestCandidate;
@@ -1306,6 +1311,10 @@ KT3Runtime.define({
         if (candidate.getAttribute('data-dialog-id') || candidate.dataset.dialogId) {
           confidence += 0.02;
           sourceSignals.push('dataset:dialog-id');
+        }
+        if (/\bchat-info\b/i.test((candidate.className || '').toString())) {
+          confidence += 0.05;
+          sourceSignals.push('class:chat-info');
         }
         if (extractTitleFromNode(candidate)) {
           confidence += 0.02;

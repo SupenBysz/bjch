@@ -61,6 +61,13 @@ import {
   IconVolumeOff
 } from '@tabler/icons-react';
 import type {
+  ContactProfileAccountV1,
+  ContactProfileAccountSnapshotV1,
+  ContactProfileDetailV1,
+  ContactProfileFieldSchemaSetV1,
+  ContactProfileListItemV1,
+  ContactProfileListResponseV1,
+  ContactProfileSyncStatusV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
@@ -70,7 +77,10 @@ import type {
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
   Kt3EntitlementSnapshotV1,
-  PluginAuthStateV1
+  PluginAuthStateV1,
+  TelegramConversationSnapshotV1,
+  UpdateContactProfileRequestV1,
+  UpdateContactProfileResponseV1
 } from '@kt3/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/facebook.svg?raw';
@@ -87,6 +97,7 @@ import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
 import { ANNOUNCEMENTS } from './components/shared/announcements';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
+import { resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   mapInstanceToPortDraft,
   PORT_SOURCE_URLS,
@@ -163,6 +174,25 @@ type DesktopBridgeApi = {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  upsertContactProfileAccount(args: {
+    accountId: string;
+    payload: ContactProfileAccountSnapshotV1;
+  }): Promise<ContactProfileAccountV1>;
+  getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
+  listContactProfiles(args: {
+    accountId: string;
+    keyword?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<ContactProfileListResponseV1>;
+  getContactProfile(args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1>;
+  updateContactProfile(args: {
+    accountId: string;
+    contactId: string;
+    payload: UpdateContactProfileRequestV1;
+  }): Promise<UpdateContactProfileResponseV1>;
+  getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
+  getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -273,6 +303,7 @@ type LoginProxyConfig = {
 };
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'settings';
 type WorkspaceSection = 'home' | 'platform' | 'user' | 'settings' | 'teams';
+type PlatformAsideTab = 'contactTags' | 'platformInfo' | 'quickActions';
 type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection = 'network' | 'appearance' | 'notifications' | 'shortcuts';
@@ -943,6 +974,434 @@ function inferPluginIdFromPlatform(platform: string) {
   return platform ? `${platform}-adapter` : 'telegram-adapter';
 }
 
+function buildContactProfileAccountId(platform: string, instanceId: string | null | undefined) {
+  const normalizedPlatform = platform.trim();
+  const normalizedInstanceId = instanceId?.trim();
+  if (!normalizedPlatform || !normalizedInstanceId) {
+    return null;
+  }
+  return `${normalizedPlatform}:${normalizedInstanceId}`;
+}
+
+function hasRenderableProfileValue(value: unknown) {
+  if (value == null) {
+    return false;
+  }
+  if (typeof value === 'string') {
+    return value.trim().length > 0;
+  }
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value as Record<string, unknown>).length > 0;
+  }
+  return true;
+}
+
+function formatProfileValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((entry): string => formatProfileValue(entry))
+      .filter(Boolean)
+      .join(' / ');
+  }
+  if (value && typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '[object]';
+    }
+  }
+  return '';
+}
+
+type LegacyContactMark = {
+  fieldKey: string;
+  text: string;
+};
+
+type ContactProfileFormEntry = {
+  fieldKey: string;
+  label: string;
+  value: string;
+  multiline?: boolean;
+};
+
+type ContactProfileFormSection = {
+  id: string;
+  label: string;
+  entries: ContactProfileFormEntry[];
+};
+
+const LEGACY_CONTACT_MARK_ORDER = [
+  'displayLanguage',
+  'remarkName',
+  'remarkAge',
+  'remarkBirthday',
+  'remarkIncome',
+  'remarkProfession',
+  'remarkLike',
+  'remarkLocation',
+  'remarkNationality',
+  'beginTime',
+  'remarkMaritalStatus',
+  'remarkIsCut',
+  'remarkIsCertified',
+  'remarkCutCount',
+  'remarkIntention',
+  'remarkTransactionAccount',
+  'remarkVirtualPlatform',
+  'remarkRechargeAmount'
+] as const;
+
+const CONTACT_PROFILE_FORM_SECTION_ORDER = [
+  {
+    id: 'basic',
+    labelZh: '基础资料',
+    labelEn: 'Basic Info',
+    fieldKeys: [
+      'language',
+      'remarkName',
+      'remarkAge',
+      'remarkBirthday',
+      'remarkIncome',
+      'remarkProfession',
+      'remarkLike',
+      'remarkLocation',
+      'remarkNationality'
+    ]
+  },
+  {
+    id: 'status',
+    labelZh: '关系与状态',
+    labelEn: 'Status',
+    fieldKeys: [
+      'beginTime',
+      'remarkMaritalStatus',
+      'remarkIsCut',
+      'remarkIsCertified',
+      'remarkCutCount',
+      'remarkIntention'
+    ]
+  },
+  {
+    id: 'transaction',
+    labelZh: '交易信息',
+    labelEn: 'Transaction',
+    fieldKeys: ['remarkTransactionAccount', 'remarkVirtualPlatform', 'remarkRechargeAmount']
+  },
+  {
+    id: 'remark',
+    labelZh: '其他备注',
+    labelEn: 'Other Remark',
+    fieldKeys: ['otherRemark']
+  }
+] as const;
+
+const LEGACY_PROFILE_FIELD_LABELS: Record<string, { zh: string; en: string }> = {
+  language: { zh: '语种', en: 'Language' },
+  beginTime: { zh: '开始时间', en: 'Start time' },
+  otherRemark: { zh: '其他备注', en: 'Other remark' },
+  remarkIntention: { zh: '意向度', en: 'Intent Score' },
+  remarkVirtualPlatform: { zh: '平台', en: 'Platform' },
+  phone: { zh: '电话', en: 'Phone' }
+};
+
+function normalizeContactProfileAvatarUrl(value: string | null | undefined) {
+  const normalized = (value ?? '').trim();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized === 'false' || normalized === 'null' || normalized === 'undefined') {
+    return undefined;
+  }
+  return normalized;
+}
+
+function normalizeLegacyLanguageCode(value: string) {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) {
+    return '';
+  }
+  const directMap: Record<string, string> = {
+    zh: 'zh-CN',
+    'zh-cn': 'zh-CN',
+    'zh-tw': 'zh-TW',
+    en: 'en-US',
+    fr: 'fr-FR',
+    de: 'de-DE',
+    es: 'es-ES',
+    it: 'it-IT',
+    pt: 'pt-BR',
+    ru: 'ru-RU',
+    ja: 'ja-JP',
+    ko: 'ko-KR',
+    vi: 'vi-VN',
+    th: 'th-TH',
+    id: 'id-ID',
+    ms: 'ms-MY',
+    hi: 'hi-IN',
+    ar: 'ar-SA',
+    tr: 'tr-TR',
+    fa: 'fa-IR'
+  };
+  return directMap[normalized] ?? normalized;
+}
+
+function resolveLegacyFieldLabel(fieldKey: string, locale: Locale, fallback?: string) {
+  const known = LEGACY_PROFILE_FIELD_LABELS[fieldKey];
+  if (known) {
+    return known[locale === 'zh-CN' ? 'zh' : 'en'];
+  }
+  return fallback ?? fieldKey;
+}
+
+function resolveLegacyMarkText(fieldKey: string, value: unknown, locale: Locale): string {
+  const normalized = formatProfileValue(value).trim();
+  if (!normalized) {
+    return '';
+  }
+
+  switch (fieldKey) {
+    case 'displayLanguage': {
+      const languageCode = normalizeLegacyLanguageCode(normalized);
+      const genericLabels: Record<string, { zh: string; en: string }> = {
+        zh: { zh: '中文', en: 'Chinese' },
+        en: { zh: '英语', en: 'English' },
+        ja: { zh: '日语', en: 'Japanese' },
+        ko: { zh: '韩语', en: 'Korean' },
+        vi: { zh: '越南语', en: 'Vietnamese' },
+        th: { zh: '泰语', en: 'Thai' },
+        id: { zh: '印尼语', en: 'Indonesian' },
+        ms: { zh: '马来语', en: 'Malay' },
+        hi: { zh: '印地语', en: 'Hindi' },
+        ar: { zh: '阿拉伯语', en: 'Arabic' },
+        tr: { zh: '土耳其语', en: 'Turkish' },
+        fa: { zh: '波斯语', en: 'Persian' },
+        ru: { zh: '俄语', en: 'Russian' },
+        pt: { zh: '葡萄牙语', en: 'Portuguese' },
+        es: { zh: '西班牙语', en: 'Spanish' },
+        de: { zh: '德语', en: 'German' },
+        fr: { zh: '法语', en: 'French' },
+        it: { zh: '意大利语', en: 'Italian' }
+      };
+      const genericLabel = genericLabels[languageCode];
+      if (genericLabel) {
+        return genericLabel[locale === 'zh-CN' ? 'zh' : 'en'];
+      }
+      return resolvePortLanguageLabel(locale, languageCode);
+    }
+    case 'beginTime': {
+      const parsed = new Date(normalized);
+      if (Number.isNaN(parsed.getTime())) {
+        return normalized;
+      }
+      const today = new Date();
+      const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+      const beginStart = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+      const days = Math.max(1, Math.ceil((todayStart - beginStart) / (1000 * 60 * 60 * 24)) + 1);
+      return locale === 'zh-CN' ? `第${days}天` : `Day ${days}`;
+    }
+    case 'remarkMaritalStatus':
+      if (normalized === '0') {
+        return locale === 'zh-CN' ? '未婚' : 'Unmarried';
+      }
+      if (normalized === '1') {
+        return locale === 'zh-CN' ? '已婚' : 'Married';
+      }
+      if (normalized === '2') {
+        return locale === 'zh-CN' ? '离异' : 'Divorced';
+      }
+      return normalized;
+    case 'remarkIsCut':
+      if (normalized === '1' || normalized.toLowerCase() === 'true') {
+        return locale === 'zh-CN' ? '已买' : 'Purchased';
+      }
+      if (normalized === '0' || normalized.toLowerCase() === 'false') {
+        return locale === 'zh-CN' ? '未买' : 'Not purchased';
+      }
+      return normalized;
+    case 'remarkIsCertified':
+      if (normalized === '1' || normalized.toLowerCase() === 'true') {
+        return locale === 'zh-CN' ? '已认证' : 'Certified';
+      }
+      if (normalized === '0' || normalized.toLowerCase() === 'false') {
+        return locale === 'zh-CN' ? '未认证' : 'Not certified';
+      }
+      return normalized;
+    case 'remarkCutCount':
+      return locale === 'zh-CN' ? `已买:${normalized}` : `Bought:${normalized}`;
+    case 'remarkRechargeAmount':
+      return locale === 'zh-CN' ? `购买:${normalized}` : `Purchase:${normalized}`;
+    default:
+      return normalized;
+  }
+}
+
+function resolveLegacyFormValue(fieldKey: string, value: unknown, locale: Locale): string {
+  const normalized = formatProfileValue(value).trim();
+  if (!normalized) {
+    return '';
+  }
+
+  switch (fieldKey) {
+    case 'language':
+      return resolveLegacyMarkText('displayLanguage', value, locale);
+    case 'beginTime': {
+      const parsed = new Date(normalized);
+      if (Number.isNaN(parsed.getTime())) {
+        return normalized;
+      }
+      const year = parsed.getFullYear();
+      const month = String(parsed.getMonth() + 1).padStart(2, '0');
+      const day = String(parsed.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    case 'remarkMaritalStatus':
+    case 'remarkIsCut':
+    case 'remarkIsCertified':
+      return resolveLegacyMarkText(fieldKey, value, locale);
+    default:
+      return normalized;
+  }
+}
+
+function buildContactProfileFormSections(
+  detail: ContactProfileDetailV1 | null,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
+  locale: Locale
+) {
+  if (!detail) {
+    return [] as ContactProfileFormSection[];
+  }
+
+  const profileCore = detail.profileCore ?? {};
+  const schemaMap = new Map((fieldSchemas?.fields ?? []).map((field) => [field.fieldKey, field]));
+
+  return CONTACT_PROFILE_FORM_SECTION_ORDER.map((section) => {
+    const entries = section.fieldKeys
+      .map((fieldKey) => {
+        const schema = schemaMap.get(fieldKey);
+        if (schema && !schema.isEnabled) {
+          return null;
+        }
+        const value = resolveLegacyFormValue(fieldKey, (profileCore as Record<string, unknown>)[fieldKey], locale);
+        const label = resolveLegacyFieldLabel(fieldKey, locale, schema?.label ?? fieldKey);
+        return {
+          fieldKey,
+          label,
+          value,
+          multiline: fieldKey === 'otherRemark'
+        } satisfies ContactProfileFormEntry;
+      })
+      .filter(Boolean) as ContactProfileFormEntry[];
+
+    return {
+      id: section.id,
+      label: locale === 'zh-CN' ? section.labelZh : section.labelEn,
+      entries
+    } satisfies ContactProfileFormSection;
+  }).filter((section) => section.entries.some((entry) => entry.value));
+}
+
+function buildLegacyContactMarks(
+  detail: ContactProfileDetailV1 | null,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
+  locale: Locale
+) {
+  if (!detail) {
+    return [] as LegacyContactMark[];
+  }
+
+  const profileCore = detail.profileCore ?? {};
+  const schemaMap = new Map((fieldSchemas?.fields ?? []).map((field) => [field.fieldKey, field]));
+
+  const marks: LegacyContactMark[] = [];
+  for (const fieldKey of LEGACY_CONTACT_MARK_ORDER) {
+    const rawValue =
+      fieldKey === 'displayLanguage'
+        ? profileCore.language
+        : (profileCore as Record<string, unknown>)[fieldKey];
+    if (!hasRenderableProfileValue(rawValue)) {
+      continue;
+    }
+    const text = resolveLegacyMarkText(fieldKey, rawValue, locale);
+    if (!text) {
+      continue;
+    }
+    marks.push({ fieldKey, text });
+  }
+
+  marks.sort((left, right) => {
+    const leftSchema = schemaMap.get(left.fieldKey === 'displayLanguage' ? 'language' : left.fieldKey);
+    const rightSchema = schemaMap.get(right.fieldKey === 'displayLanguage' ? 'language' : right.fieldKey);
+    const leftOrder =
+      leftSchema?.sortOrder ??
+      LEGACY_CONTACT_MARK_ORDER.findIndex((fieldKey) => fieldKey === left.fieldKey) ??
+      999;
+    const rightOrder =
+      rightSchema?.sortOrder ??
+      LEGACY_CONTACT_MARK_ORDER.findIndex((fieldKey) => fieldKey === right.fieldKey) ??
+      999;
+    return leftOrder - rightOrder;
+  });
+
+  return marks;
+}
+
+function pickBestMatchingContact(
+  items: ContactProfileListItemV1[],
+  currentConversation: TelegramConversationSnapshotV1 | undefined
+) {
+  if (!currentConversation) {
+    return null;
+  }
+
+  const normalizedTitle = currentConversation.title.trim().toLowerCase();
+  const normalizedPeerId = currentConversation.peerId.trim();
+  const normalizedConversationId = currentConversation.conversationId.trim();
+
+  let best: ContactProfileListItemV1 | null = null;
+  let bestScore = -1;
+
+  for (const item of items) {
+    let score = 0;
+    const targetUid = item.targetUid.trim();
+    const displayName = item.displayName.trim().toLowerCase();
+    const remarkName = (item.remarkName ?? '').trim().toLowerCase();
+
+    if (normalizedPeerId && targetUid === normalizedPeerId) {
+      score += 100;
+    }
+    if (normalizedConversationId && targetUid === normalizedConversationId) {
+      score += 80;
+    }
+    if (normalizedTitle && displayName === normalizedTitle) {
+      score += 60;
+    }
+    if (normalizedTitle && remarkName === normalizedTitle) {
+      score += 55;
+    }
+    if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
+      score += 30;
+    }
+
+    if (score > bestScore) {
+      best = item;
+      bestScore = score;
+    }
+  }
+
+  return bestScore > 0 ? best : null;
+}
+
 export function App() {
   const bridge = window.kt3Desktop;
   const windowBridge = window.kt3Window;
@@ -966,6 +1425,17 @@ export function App() {
   const [isProxyModalOpen, setIsProxyModalOpen] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
+  const [selectedPlatformAsideTab, setSelectedPlatformAsideTab] = useState<PlatformAsideTab>('contactTags');
+  const [contactProfileAccount, setContactProfileAccount] = useState<ContactProfileAccountV1 | null>(null);
+  const [contactProfileFieldSchemas, setContactProfileFieldSchemas] = useState<ContactProfileFieldSchemaSetV1 | null>(null);
+  const [contactProfileSyncStatus, setContactProfileSyncStatus] = useState<ContactProfileSyncStatusV1 | null>(null);
+  const [contactProfileDetail, setContactProfileDetail] = useState<ContactProfileDetailV1 | null>(null);
+  const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
+  const [contactProfileLoading, setContactProfileLoading] = useState(false);
+  const [contactProfileError, setContactProfileError] = useState<string | null>(null);
+  const contactProfileLoadedKeyRef = useRef<string | null>(null);
+  const contactProfileMatchedContactRef = useRef<ContactProfileListItemV1 | null>(null);
+  const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
@@ -2248,7 +2718,8 @@ export function App() {
     selectedInstance?.cachedAvatarUrl ??
     null;
   const selectedInstanceIdentitySubtitle = selectedInstance
-    ? selectedInstanceIdentityUid ?? resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)
+    ? selectedInstanceIdentityUid ||
+      resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)
     : locale === 'zh-CN'
       ? '未选择端口'
       : 'No port selected';
@@ -2261,6 +2732,254 @@ export function App() {
         ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
     : workspaceCopy.profileSummary;
+  const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
+  const selectedObservedConversation = selectedObservedPlatformState?.currentConversation;
+  const contactPanelIdentityName =
+    contactProfileDetail?.contact.displayName ||
+    contactProfileDetail?.contact.remarkName ||
+    contactProfileMatchedContact?.displayName ||
+    contactProfileMatchedContact?.remarkName ||
+    selectedObservedConversation?.title ||
+    selectedInstanceIdentityName ||
+    selectedRuntimePlatformLabel;
+  const contactPanelIdentityUid =
+    contactProfileDetail?.contact.targetUid ??
+    contactProfileMatchedContact?.targetUid ??
+    '';
+  const contactPanelAvatarUrl =
+    normalizeContactProfileAvatarUrl(contactProfileDetail?.contact.avatarUrl) ??
+    normalizeContactProfileAvatarUrl(contactProfileMatchedContact?.avatarUrl);
+  const contactPanelAccountIdentityId =
+    contactProfileMatchedContact?.id ??
+    (selectedObservedConversation?.title ? `conversation:${selectedObservedConversation.title}` : null);
+  const contactPanelSubtitle =
+    contactPanelIdentityUid ||
+    (selectedObservedConversation
+      ? locale === 'zh-CN'
+        ? '当前会话客户'
+        : 'Current conversation'
+      : selectedInstanceIdentitySubtitle);
+  const contactPanelTags = contactProfileDetail?.contact.tags ?? contactProfileMatchedContact?.tags ?? [];
+  const contactPanelFormSections = buildContactProfileFormSections(
+    contactProfileDetail,
+    contactProfileFieldSchemas,
+    locale
+  );
+
+  useEffect(() => {
+    contactProfileMatchedContactRef.current = contactProfileMatchedContact;
+  }, [contactProfileMatchedContact]);
+
+  useEffect(() => {
+    contactProfileDetailRef.current = contactProfileDetail;
+  }, [contactProfileDetail]);
+
+  const platformAsideTabs: Array<{
+    id: PlatformAsideTab;
+    label: string;
+    Icon: ComponentType<{ size?: number; stroke?: number }>;
+  }> = [
+    {
+      id: 'contactTags',
+      label: locale === 'zh-CN' ? '客户标签' : 'Contact Tags',
+      Icon: IconUserCircle
+    },
+    {
+      id: 'platformInfo',
+      label: locale === 'zh-CN' ? '平台信息' : 'Platform Info',
+      Icon: IconSparkles
+    },
+    {
+      id: 'quickActions',
+      label: workspaceCopy.quickActions,
+      Icon: IconSettings
+    }
+  ];
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+
+    async function loadContactProfile() {
+      const requestKey = [
+        selectedContactProfileAccountId ?? '',
+        selectedObservedConversation?.peerId ?? '',
+        selectedObservedConversation?.conversationId ?? '',
+        selectedObservedConversation?.title ?? ''
+      ].join('|');
+      const isBackgroundRefresh =
+        contactProfileLoadedKeyRef.current === requestKey &&
+        (contactProfileMatchedContactRef.current !== null || contactProfileDetailRef.current !== null);
+
+      if (
+        !bridge ||
+        selectedSection !== 'platform' ||
+        selectedPlatformAsideTab !== 'contactTags' ||
+        !selectedContactProfileAccountId
+      ) {
+        if (active) {
+          setContactProfileAccount(null);
+          setContactProfileFieldSchemas(null);
+          setContactProfileSyncStatus(null);
+          setContactProfileDetail(null);
+          setContactProfileMatchedContact(null);
+          setContactProfileError(null);
+          setContactProfileLoading(false);
+          contactProfileLoadedKeyRef.current = null;
+        }
+        return;
+      }
+
+      if (active && !isBackgroundRefresh) {
+        setContactProfileLoading(true);
+        setContactProfileError(null);
+      }
+
+      try {
+        if (!selectedInstance) {
+          setContactProfileAccount(null);
+          setContactProfileFieldSchemas(null);
+          setContactProfileSyncStatus(null);
+          setContactProfileMatchedContact(null);
+          setContactProfileDetail(null);
+          setContactProfileLoading(false);
+          return;
+        }
+
+        const accountSnapshotPayload: ContactProfileAccountSnapshotV1 = {
+          platform: selectedPlatform,
+          instanceId: selectedInstance.instanceId,
+          sessionId: selectedInstance.instanceId,
+          externalAccountUid: selectedInstanceIdentityUid ?? undefined,
+          displayName:
+            selectedInstanceIdentityName ??
+            selectedInstance.cachedDisplayName ??
+            selectedInstance.displayName,
+          avatarUrl: selectedInstanceIdentityAvatarUrl ?? undefined,
+          authState: selectedEffectiveInstanceStatus ?? selectedInstance.status,
+          legacyAccountRaw: selectedInstanceIdentityUid ?? undefined
+        };
+
+        const account = await bridge.upsertContactProfileAccount({
+          accountId: selectedContactProfileAccountId,
+          payload: accountSnapshotPayload
+        });
+
+        if (!active) {
+          return;
+        }
+
+        const [fieldSchemas, syncStatus] = await Promise.all([
+          bridge.getContactProfileFieldSchemas(),
+          bridge.getContactProfileSyncStatus({ accountId: selectedContactProfileAccountId })
+        ]);
+
+        if (!active) {
+          return;
+        }
+
+        setContactProfileAccount(account);
+        setContactProfileFieldSchemas(fieldSchemas);
+        setContactProfileSyncStatus(syncStatus);
+
+        if (!selectedObservedConversation) {
+          setContactProfileMatchedContact(null);
+          setContactProfileDetail(null);
+          return;
+        }
+
+        const queryCandidates = [
+          selectedObservedConversation.peerId,
+          selectedObservedConversation.conversationId,
+          selectedObservedConversation.title
+        ]
+          .map((value) => value?.trim() ?? '')
+          .filter(Boolean);
+
+        const aggregated = new Map<string, ContactProfileListItemV1>();
+        for (const keyword of queryCandidates) {
+          const page = await bridge.listContactProfiles({
+            accountId: selectedContactProfileAccountId,
+            keyword,
+            page: 1,
+            pageSize: 50
+          });
+          for (const item of page.items) {
+            aggregated.set(item.id, item);
+          }
+        }
+
+        const matched = pickBestMatchingContact([...aggregated.values()], selectedObservedConversation);
+        setContactProfileMatchedContact(matched);
+
+        if (!matched) {
+          setContactProfileDetail(null);
+          contactProfileLoadedKeyRef.current = requestKey;
+          return;
+        }
+
+        const detail = await bridge.getContactProfile({
+          accountId: selectedContactProfileAccountId,
+          contactId: matched.id
+        });
+        if (!active) {
+          return;
+        }
+        setContactProfileDetail(detail);
+        contactProfileLoadedKeyRef.current = requestKey;
+      } catch (loadError) {
+        if (!active) {
+          return;
+        }
+        setContactProfileError(loadError instanceof Error ? loadError.message : 'contact_profile_load_failed');
+        setContactProfileMatchedContact(null);
+        setContactProfileDetail(null);
+        contactProfileLoadedKeyRef.current = null;
+      } finally {
+        if (active && !isBackgroundRefresh) {
+          setContactProfileLoading(false);
+        }
+      }
+    }
+
+    void loadContactProfile();
+    if (
+      bridge &&
+      selectedSection === 'platform' &&
+      selectedPlatformAsideTab === 'contactTags' &&
+      selectedContactProfileAccountId
+    ) {
+      timer = window.setInterval(() => {
+        void loadContactProfile();
+      }, 8_000);
+    }
+
+    return () => {
+      active = false;
+      if (timer) {
+        window.clearInterval(timer);
+      }
+    };
+  }, [
+    bridge,
+    selectedSection,
+    selectedPlatform,
+    selectedPlatformAsideTab,
+    selectedContactProfileAccountId,
+    selectedEffectiveInstanceStatus,
+    selectedInstanceIdentityName,
+    selectedInstanceIdentityUid,
+    selectedInstanceIdentityAvatarUrl,
+    selectedInstance?.instanceId,
+    selectedInstance?.displayName,
+    selectedInstance?.cachedDisplayName,
+    selectedInstance?.cachedUid,
+    selectedInstance?.cachedAvatarUrl,
+    selectedInstance?.status,
+    selectedObservedConversation?.peerId,
+    selectedObservedConversation?.conversationId,
+    selectedObservedConversation?.title
+  ]);
   const resolvePortGroupLabel = (group: 'logged-in' | 'not-logged-in' | 'expired') => {
     if (locale === 'zh-CN') {
       if (group === 'logged-in') return '已登录';
@@ -4594,9 +5313,320 @@ export function App() {
               </Box>
             </Box>
 
-            <Box className="workspace-aside-shell" p="sm">
-              <ScrollArea h="100%">
-                <Stack gap="sm">
+            <Box className="workspace-aside-shell">
+              {selectedSection === 'platform' ? (
+                <Box className="workspace-aside-tabs-layout">
+                  <Box className="workspace-aside-tab-rail">
+                    {platformAsideTabs.map((tab) => (
+                      <Tooltip key={tab.id} label={tab.label} position="left" withArrow openDelay={120}>
+                        <UnstyledButton
+                          type="button"
+                          title={tab.label}
+                          className="workspace-aside-tab-button"
+                          data-active={selectedPlatformAsideTab === tab.id}
+                          onClick={() => setSelectedPlatformAsideTab(tab.id)}
+                        >
+                          <tab.Icon size={18} stroke={1.7} />
+                        </UnstyledButton>
+                      </Tooltip>
+                    ))}
+                  </Box>
+
+                  <Box className="workspace-aside-tab-panel">
+                    <ScrollArea h="100%">
+                      <Box className="workspace-aside-panel-box">
+                        {selectedPlatformAsideTab === 'contactTags' ? (
+                          <Stack gap="sm">
+                            {selectedInstance ? (
+                              <Box className="workspace-contact-profile-shell">
+                                <Stack gap="sm">
+                                  {contactProfileMatchedContact ? (
+                                    <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
+                                      <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
+                                        <Box
+                                          className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}
+                                        >
+                                          {renderPlatformInstanceAvatarContent({
+                                            platformId: selectedPlatform,
+                                            platformLabel: selectedRuntimePlatformLabel,
+                                            avatarUrl:
+                                              normalizeContactProfileAvatarUrl(contactProfileDetail?.contact.avatarUrl) ??
+                                              normalizeContactProfileAvatarUrl(contactProfileMatchedContact.avatarUrl),
+                                            identityName:
+                                              contactProfileDetail?.contact.displayName ||
+                                              contactProfileDetail?.contact.remarkName ||
+                                              contactProfileMatchedContact.displayName ||
+                                              contactProfileMatchedContact.remarkName ||
+                                              selectedObservedConversation?.title,
+                                            identityUid:
+                                              contactProfileDetail?.contact.targetUid ??
+                                              contactProfileMatchedContact.targetUid,
+                                            accountId: contactProfileMatchedContact.id,
+                                            loggedIn: true,
+                                            size: 28
+                                          })}
+                                        </Box>
+                                        <Box className="workspace-aside-identity-copy">
+                                          <Text className="workspace-aside-identity-title">
+                                            {contactPanelIdentityName}
+                                          </Text>
+                                          <Text className="workspace-aside-identity-subtitle">
+                                            {contactPanelIdentityUid}
+                                          </Text>
+                                        </Box>
+                                      </Group>
+                                      <Badge
+                                        className="workspace-contact-profile-sync-badge"
+                                        color={
+                                          contactProfileSyncStatus?.failedTasks
+                                            ? 'red'
+                                            : contactProfileSyncStatus?.pendingTasks
+                                              ? 'yellow'
+                                              : 'green'
+                                        }
+                                        variant="light"
+                                      >
+                                        {contactProfileSyncStatus?.failedTasks
+                                          ? locale === 'zh-CN'
+                                            ? '失败'
+                                            : 'Failed'
+                                          : contactProfileSyncStatus?.pendingTasks
+                                            ? locale === 'zh-CN'
+                                              ? '同步中'
+                                              : 'Syncing'
+                                            : locale === 'zh-CN'
+                                              ? '已同步'
+                                              : 'Synced'}
+                                      </Badge>
+                                    </Group>
+                                  ) : null}
+
+                                  {!contactProfileMatchedContact ? (
+                                    <Group justify="flex-end">
+                                      <Badge
+                                        className="workspace-contact-profile-sync-badge"
+                                        color={
+                                          contactProfileSyncStatus?.failedTasks
+                                            ? 'red'
+                                            : contactProfileSyncStatus?.pendingTasks
+                                              ? 'yellow'
+                                              : 'green'
+                                        }
+                                        variant="light"
+                                      >
+                                        {contactProfileSyncStatus?.failedTasks
+                                          ? locale === 'zh-CN'
+                                            ? '失败'
+                                            : 'Failed'
+                                          : contactProfileSyncStatus?.pendingTasks
+                                            ? locale === 'zh-CN'
+                                              ? '同步中'
+                                              : 'Syncing'
+                                            : locale === 'zh-CN'
+                                              ? '已同步'
+                                              : 'Synced'}
+                                      </Badge>
+                                    </Group>
+                                  ) : null}
+
+                                  {contactProfileLoading ? (
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? '正在加载当前客户资料…' : 'Loading current customer profile...'}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileError ? (
+                                    <Text size="sm" c="red">
+                                      {contactProfileError}
+                                    </Text>
+                                  ) : null}
+
+                                  {!contactProfileLoading && !contactProfileError && !selectedObservedConversation ? (
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示旧版标签和资料。'
+                                        : 'No active customer conversation is detected yet. Open a chat first to load legacy tags and profile details here.'}
+                                    </Text>
+                                  ) : null}
+
+                                  {!contactProfileLoading &&
+                                  !contactProfileError &&
+                                  selectedObservedConversation &&
+                                  !contactProfileMatchedContact ? (
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。'
+                                        : 'The current conversation is detected, but no matching contact profile was found yet.'}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileMatchedContact ? (
+                                    <Stack gap={10}>
+                                      {contactPanelTags.length ? (
+                                        <Group gap={6} className="workspace-contact-profile-mark-group">
+                                          {contactPanelTags.map((tag) => (
+                                            <Badge key={tag} variant="light" radius="sm" color="blue">
+                                              {tag}
+                                            </Badge>
+                                          ))}
+                                        </Group>
+                                      ) : null}
+
+                                      {!contactPanelTags.length && !contactPanelFormSections.length ? (
+                                        <Text size="sm" c="dimmed">
+                                          {locale === 'zh-CN' ? '暂无标签或资料' : 'No tags or profile data yet'}
+                                        </Text>
+                                      ) : null}
+
+                                      {contactPanelFormSections.map((section) => (
+                                        <Stack key={section.id} gap={8}>
+                                          <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
+                                            {section.label}
+                                          </Text>
+                                          <Stack gap={8}>
+                                            {section.entries.map((entry) => (
+                                              <Box
+                                                key={entry.fieldKey}
+                                                className="workspace-contact-profile-inline-field"
+                                                data-multiline={entry.multiline ? 'true' : 'false'}
+                                              >
+                                                <Text className="workspace-contact-profile-inline-label">
+                                                  {entry.label}
+                                                </Text>
+                                                <Text className="workspace-contact-profile-inline-value">
+                                                  {entry.value}
+                                                </Text>
+                                              </Box>
+                                            ))}
+                                          </Stack>
+                                        </Stack>
+                                      ))}
+                                    </Stack>
+                                  ) : null}
+                                </Stack>
+                              </Box>
+                            ) : (
+                              <Text size="sm" c="dimmed">
+                                {locale === 'zh-CN'
+                                  ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
+                                  : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
+                              </Text>
+                            )}
+                          </Stack>
+                        ) : null}
+
+                        {selectedPlatformAsideTab === 'platformInfo' ? (
+                          <Stack gap="sm">
+                            <Card withBorder>
+                              <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
+                              <Group gap="sm" mt="sm" wrap="nowrap" align="center">
+                                <Box className={`platform-home__card-avatar${selectedInstance && !isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
+                                  {renderPlatformInstanceAvatarContent({
+                                    platformId: selectedPlatform,
+                                    platformLabel: selectedRuntimePlatformLabel,
+                                    avatarUrl: selectedInstanceIdentityAvatarUrl,
+                                    identityName: selectedInstanceIdentityName,
+                                    identityUid: selectedInstanceIdentityUid,
+                                    accountId: selectedInstance?.instanceId ?? null,
+                                    loggedIn: (selectedEffectiveInstanceStatus ?? selectedInstance?.status) === 'authenticated',
+                                    size: 30
+                                  })}
+                                </Box>
+                                <Box className="workspace-aside-identity-copy">
+                                  <Text className="workspace-aside-identity-title">
+                                    {selectedInstanceIdentityName ?? selectedRuntimePlatformLabel}
+                                  </Text>
+                                  <Text className="workspace-aside-identity-subtitle">
+                                    {selectedInstanceIdentitySubtitle}
+                                  </Text>
+                                </Box>
+                              </Group>
+                              <Stack gap="xs" mt="sm">
+                                <Group justify="space-between">
+                                  <Text size="sm" c="dimmed">
+                                    {locale === 'zh-CN' ? '平台' : 'Platform'}
+                                  </Text>
+                                  <Text size="sm">{selectedRuntimePlatformLabel}</Text>
+                                </Group>
+                                <Group justify="space-between">
+                                  <Text size="sm" c="dimmed">
+                                    {locale === 'zh-CN' ? '当前端口' : 'Current Port'}
+                                  </Text>
+                                  <Text size="sm">{selectedPortLabel}</Text>
+                                </Group>
+                                <Group justify="space-between">
+                                  <Text size="sm" c="dimmed">
+                                    {workspaceCopy.injection}
+                                  </Text>
+                                  <Text size="sm">{coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}</Text>
+                                </Group>
+                                <Group justify="space-between">
+                                  <Text size="sm" c="dimmed">
+                                    {workspaceCopy.lifecycle}
+                                  </Text>
+                                  <Text size="sm">{selectedPlugin?.lifecycleStages.length ?? 0} stages</Text>
+                                </Group>
+                                <Group justify="space-between" align="flex-start">
+                                  <Text size="sm" c="dimmed">
+                                    {locale === 'zh-CN' ? '主页' : 'Home URL'}
+                                  </Text>
+                                  <Text size="sm" ta="right" maw={160}>
+                                    {selectedInstance?.sourceUrl ?? PORT_SOURCE_URLS[selectedPlatform] ?? '-'}
+                                  </Text>
+                                </Group>
+                                <Group justify="space-between">
+                                  <Text size="sm" c="dimmed">
+                                    {workspaceCopy.pipelineState}
+                                  </Text>
+                                  <Text size="sm">{summary?.conversationPipeline.eventCount ?? 0}</Text>
+                                </Group>
+                              </Stack>
+                            </Card>
+                          </Stack>
+                        ) : null}
+
+                        {selectedPlatformAsideTab === 'quickActions' ? (
+                          <Stack gap="sm">
+                            <Card withBorder>
+                              <Text fw={700}>{workspaceCopy.quickActions}</Text>
+                              <Stack gap={6} mt="sm">
+                                {selectedInstance ? (
+                                  <Text size="sm" style={{ cursor: 'pointer' }} onClick={() => openEditPlatformPortDialog(selectedInstance)}>
+                                    {locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                  </Text>
+                                ) : null}
+                                {selectedInstance ? (
+                                  <Text size="sm" c="red" style={{ cursor: 'pointer' }} onClick={() => void releasePlatformInstanceToHomepage(selectedInstance)}>
+                                    {locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                                  </Text>
+                                ) : null}
+                                {workspaceCopy.quickActionsItems.map((item) => (
+                                  <Text key={item} size="sm">
+                                    {item}
+                                  </Text>
+                                ))}
+                              </Stack>
+                            </Card>
+                            <Card withBorder>
+                              <Text fw={700}>{workspaceCopy.replySuggestions}</Text>
+                              <Stack gap={6} mt="sm">
+                                {workspaceCopy.suggestionItems.map((item) => (
+                                  <Text key={item} size="sm">
+                                    {item}
+                                  </Text>
+                                ))}
+                              </Stack>
+                            </Card>
+                          </Stack>
+                        ) : null}
+                      </Box>
+                    </ScrollArea>
+                  </Box>
+                </Box>
+              ) : (
+                <ScrollArea h="100%">
+                  <Box p="sm">
+                    <Stack gap="sm">
                   {selectedSection === 'home' ? (
                     <>
                       <Card withBorder>
@@ -4662,155 +5692,6 @@ export function App() {
                           <Text size="sm">{locale === 'zh-CN' ? '最近使用平台' : 'Recent Platforms'}</Text>
                           <Text size="sm">{locale === 'zh-CN' ? '团队工作区' : 'Team Workspace'}</Text>
                           <Text size="sm">{locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}</Text>
-                        </Stack>
-                      </Card>
-                    </>
-                  ) : null}
-
-                  {selectedSection === 'platform' ? (
-                    <>
-                      <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
-                        <Group gap="sm" mt="sm" wrap="nowrap" align="center">
-                          <Box className={`platform-home__card-avatar${selectedInstance && !isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
-                            {renderPlatformInstanceAvatarContent({
-                              platformId: selectedPlatform,
-                              platformLabel: selectedRuntimePlatformLabel,
-                              avatarUrl: selectedInstanceIdentityAvatarUrl,
-                              identityName: selectedInstanceIdentityName,
-                              identityUid: selectedInstanceIdentityUid,
-                              accountId: selectedInstance?.instanceId ?? null,
-                              loggedIn: (selectedEffectiveInstanceStatus ?? selectedInstance?.status) === 'authenticated',
-                              size: 30
-                            })}
-                          </Box>
-                          <Box className="workspace-aside-identity-copy">
-                            <Text className="workspace-aside-identity-title">
-                              {selectedInstanceIdentityName ?? selectedRuntimePlatformLabel}
-                            </Text>
-                            <Text className="workspace-aside-identity-subtitle">
-                              {selectedInstanceIdentitySubtitle}
-                            </Text>
-                          </Box>
-                        </Group>
-                        <Stack gap="xs" mt="sm">
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '平台' : 'Platform'}
-                            </Text>
-                            <Text size="sm">{selectedRuntimePlatformLabel}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前端口' : 'Current Port'}
-                            </Text>
-                            <Text size="sm">{selectedPortLabel}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {workspaceCopy.injection}
-                            </Text>
-                            <Text size="sm">{coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {workspaceCopy.lifecycle}
-                            </Text>
-                            <Text size="sm">{selectedPlugin?.lifecycleStages.length ?? 0} stages</Text>
-                          </Group>
-                          <Group justify="space-between" align="flex-start">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '主页' : 'Home URL'}
-                            </Text>
-                            <Text size="sm" ta="right" maw={160}>
-                              {selectedInstance?.sourceUrl ?? PORT_SOURCE_URLS[selectedPlatform] ?? '-'}
-                            </Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {workspaceCopy.pipelineState}
-                            </Text>
-                            <Text size="sm">{summary?.conversationPipeline.eventCount ?? 0}</Text>
-                          </Group>
-                        </Stack>
-                      </Card>
-
-                      <Card withBorder>
-                        <Text fw={700}>{workspaceCopy.replySuggestions}</Text>
-                        <Stack gap={6} mt="sm">
-                          {workspaceCopy.suggestionItems.map((item) => (
-                            <Text key={item} size="sm">
-                              {item}
-                            </Text>
-                          ))}
-                        </Stack>
-                      </Card>
-
-                      <Card withBorder>
-                        <Text fw={700}>{workspaceCopy.contactProfile}</Text>
-                        {selectedInstance ? (
-                          <>
-                            <Group gap="sm" mt="sm" wrap="nowrap" align="center">
-                              <Box className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
-                                {renderPlatformInstanceAvatarContent({
-                                  platformId: selectedPlatform,
-                                  platformLabel: selectedRuntimePlatformLabel,
-                                  avatarUrl: selectedInstanceIdentityAvatarUrl,
-                                  identityName: selectedInstanceIdentityName,
-                                  identityUid: selectedInstanceIdentityUid,
-                                  accountId: selectedInstance?.instanceId ?? null,
-                                  loggedIn: (selectedEffectiveInstanceStatus ?? selectedInstance?.status) === 'authenticated',
-                                  size: 30
-                                })}
-                              </Box>
-                              <Box className="workspace-aside-identity-copy">
-                                <Text className="workspace-aside-identity-title">
-                                  {selectedInstanceIdentityName ?? selectedRuntimePlatformLabel}
-                                </Text>
-                                <Text className="workspace-aside-identity-subtitle">
-                                  {selectedInstanceIdentitySubtitle}
-                                </Text>
-                              </Box>
-                            </Group>
-                            <Text size="sm" c="dimmed" mt="sm">
-                              {selectedInstanceIdentityDetail}
-                            </Text>
-                            <Text size="sm" c="dimmed" mt="xs">
-                              {locale === 'zh-CN'
-                                ? '资料来自平台运行时已缓存的身份信号，释放端口后仍会保留为离线资料。'
-                                : 'Profile comes from cached platform runtime identity signals and remains available offline after releasing the port.'}
-                            </Text>
-                          </>
-                        ) : (
-                          <>
-                            <Text size="sm" c="dimmed" mt="sm">
-                              {workspaceCopy.profileSummary}
-                            </Text>
-                            <Text size="sm" c="dimmed" mt="xs">
-                              {workspaceCopy.profileDetail}
-                            </Text>
-                          </>
-                        )}
-                      </Card>
-
-                      <Card withBorder>
-                        <Text fw={700}>{workspaceCopy.quickActions}</Text>
-                        <Stack gap={6} mt="sm">
-                          {selectedInstance ? (
-                            <Text size="sm" style={{ cursor: 'pointer' }} onClick={() => openEditPlatformPortDialog(selectedInstance)}>
-                              {locale === 'zh-CN' ? '端口设置' : 'Port settings'}
-                            </Text>
-                          ) : null}
-                          {selectedInstance ? (
-                            <Text size="sm" c="red" style={{ cursor: 'pointer' }} onClick={() => void releasePlatformInstanceToHomepage(selectedInstance)}>
-                              {locale === 'zh-CN' ? '释放端口' : 'Release port'}
-                            </Text>
-                          ) : null}
-                          {workspaceCopy.quickActionsItems.map((item) => (
-                            <Text key={item} size="sm">
-                              {item}
-                            </Text>
-                          ))}
                         </Stack>
                       </Card>
                     </>
@@ -4918,8 +5799,10 @@ export function App() {
                       </Card>
                     </>
                   ) : null}
-                </Stack>
-              </ScrollArea>
+                    </Stack>
+                  </Box>
+                </ScrollArea>
+              )}
             </Box>
           </Box>
 

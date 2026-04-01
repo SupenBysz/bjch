@@ -1,11 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ContactProfileAccountV1,
+  ContactProfileAccountSnapshotV1,
+  ContactProfileDetailV1,
+  ContactProfileFieldSchemaSetV1,
+  ContactProfileListRequestV1,
+  ContactProfileListResponseV1,
+  ContactProfileSyncStatusV1,
   DebugSessionV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
   RegistryResolveRequestV1,
-  RegistryResolveResponseV1
+  RegistryResolveResponseV1,
+  UpdateContactProfileRequestV1,
+  UpdateContactProfileResponseV1
 } from '@kt3/contracts';
 import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt3/host-core';
 import type {
@@ -108,6 +117,20 @@ export interface DesktopBridgeApi {
   }): Promise<DebugSessionV1 | undefined>;
   clearPluginDebugOverride(): Promise<HostPluginResolutionSnapshot>;
   getPluginResolutionSnapshot(): Promise<HostPluginResolutionSnapshot>;
+  upsertContactProfileAccount(args: {
+    accountId: string;
+    payload: ContactProfileAccountSnapshotV1;
+  }): Promise<ContactProfileAccountV1>;
+  getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
+  listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
+  getContactProfile(args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1>;
+  updateContactProfile(args: {
+    accountId: string;
+    contactId: string;
+    payload: UpdateContactProfileRequestV1;
+  }): Promise<UpdateContactProfileResponseV1>;
+  getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
+  getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -252,6 +275,27 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getPluginResolutionSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-plugin-resolution-snapshot');
+  },
+  async upsertContactProfileAccount(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-account', args);
+  },
+  async getContactProfileAccount(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-account', args);
+  },
+  async listContactProfiles(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-list-contacts', args);
+  },
+  async getContactProfile(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact', args);
+  },
+  async updateContactProfile(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-update-contact', args);
+  },
+  async getContactProfileFieldSchemas(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-field-schemas', args);
+  },
+  async getContactProfileSyncStatus(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-sync-status', args);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

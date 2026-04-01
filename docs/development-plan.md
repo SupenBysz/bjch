@@ -180,6 +180,7 @@
 - `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
 - 智能域名切换、管理员登录和真实平台登录仍未进入当前切片
 - 本地持久化已进入 `SQLite` runtime 阶段，首页/一级导航/平台二级导航已开始读取真实本地注册表
+- `kt3-contact-profile-service` 仍未接入 `kt3-desktop` 的 main/preload/renderer typed gateway
 
 ## 下一步
 
@@ -257,7 +258,26 @@
   - 平台端口最小 CRUD 已接入本地 registry
   - 首页和一级导航开始读本地真实实例注册表
   - 平台二级导航开始读本地真实实例列表
-  - `workspace_preference.last_platform / last_instance_id` 已落本地 registry
+- `workspace_preference.last_platform / last_instance_id` 已落本地 registry
+
+## Contact-profile 接线草图
+
+当前已冻结：
+
+- `kt3-contact-profile-service` 的客户端最小契约
+- `kt3-desktop` 第一阶段的接线顺序、缓存策略和 UI 门禁
+
+参考文档：
+
+- [Contact Profile Gateway Plan V1](contact-profile-gateway-plan-v1.md)
+- [Contact Profile UI Review Gate V1](contact-profile-ui-review-gate-v1.md)
+
+当前明确不做：
+
+- renderer 直连服务
+- 默认平台页 UI 注入
+- 旧 friend API 直连
+- contact-profile 真数据本地双写成第二真相
 - 未落地：
   - 启动恢复时自动恢复最近一次选中的平台端口
 

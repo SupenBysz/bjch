@@ -9,10 +9,24 @@ import type {
   HostRuntimeSnapshot
 } from '@kt3/host-core';
 import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
-import { createAuthClient, createEntitlementClient, createPluginControlClient, createPrivateServiceClient, createRegistryClient } from '@kt3/communication';
+import {
+  createAuthClient,
+  createContactProfileClient,
+  createEntitlementClient,
+  createPluginControlClient,
+  createPrivateServiceClient,
+  createRegistryClient
+} from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
+  ContactProfileAccountV1,
+  ContactProfileAccountSnapshotV1,
+  ContactProfileDetailV1,
+  ContactProfileFieldSchemaSetV1,
+  ContactProfileListRequestV1,
+  ContactProfileListResponseV1,
+  ContactProfileSyncStatusV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
   DesktopLoginNetworkProbeV1,
@@ -36,6 +50,8 @@ import type {
   PluginRuntimeStateSnapshotV1,
   PluginTransportTapConfigV1,
   PluginTransportTapRuleV1,
+  UpdateContactProfileRequestV1,
+  UpdateContactProfileResponseV1,
   TelegramConversationSnapshotV1
 } from '@kt3/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
@@ -44,6 +60,7 @@ import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
+import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
@@ -217,6 +234,10 @@ const pluginControlClient = createPluginControlClient({
   baseUrl: process.env.KT3_PLUGIN_CONTROL_URL ?? 'http://127.0.0.1:9512'
 });
 
+const contactProfileClient = createContactProfileClient({
+  baseUrl: process.env.KT3_CONTACT_PROFILE_SERVICE_URL ?? 'http://127.0.0.1:8096'
+});
+
 const privateServiceClient = createPrivateServiceClient({
   baseUrl: process.env.KT3_PRIVATE_SERVICE_URL ?? 'http://127.0.0.1:9513'
 });
@@ -229,6 +250,10 @@ const authRuntime = createAuthRuntime({
 });
 const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
+  authRuntime
+});
+const contactProfileRuntime = createContactProfileRuntime({
+  client: contactProfileClient,
   authRuntime
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
@@ -575,6 +600,7 @@ const workspaceBrowserLoadWatchTimers = new Map<string, NodeJS.Timeout>();
 const workspaceBrowserRuntimeValidationTimers = new Map<string, NodeJS.Timeout[]>();
 const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
 const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
+const workspaceTelegramConversationProbeTimers = new Map<string, NodeJS.Timeout[]>();
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
@@ -631,6 +657,18 @@ function clearWorkspaceTelegramIdentityProbe(instanceId: string) {
     clearTimeout(timer);
   }
   workspaceTelegramIdentityProbeTimers.delete(instanceId);
+}
+
+function clearWorkspaceTelegramConversationProbe(instanceId: string) {
+  const timers = workspaceTelegramConversationProbeTimers.get(instanceId);
+  if (!timers) {
+    return;
+  }
+
+  for (const timer of timers) {
+    clearTimeout(timer);
+  }
+  workspaceTelegramConversationProbeTimers.delete(instanceId);
 }
 
 async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle) {
@@ -849,6 +887,164 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
   }
 }
 
+async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHandle) {
+  if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+    return;
+  }
+
+  const actualUrl = handle.view.webContents.getURL();
+  if (!actualUrl || actualUrl === 'about:blank') {
+    return;
+  }
+
+  let result:
+    | {
+        title?: string;
+        kind?: 'user' | 'group' | 'channel' | 'bot';
+        sourceSignals?: string[];
+      }
+    | undefined;
+
+  try {
+    result = (await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        const readText = (value) =>
+          typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+
+        const selectors = [
+          '.topbar .chat-info .title',
+          '.topbar .chat-info h3',
+          '.topbar .chat-info [dir="auto"]',
+          '.topbar h3',
+          '.topbar [class*="title"]',
+          '.middle-column-header .chat-info .title',
+          '.middle-column-header .chat-info h3',
+          '.middle-column-header .chat-info [dir="auto"]',
+          '.middle-column-header h3',
+          '.middle-column-header [class*="title"]',
+          'header .chat-info .title',
+          'header .chat-info h3',
+          'header .chat-info [dir="auto"]',
+          'header [class*="title"]',
+          '[class*="topbar"] [class*="chat-info"] [class*="title"]',
+          '[class*="topbar"] [class*="chat-info"] [dir="auto"]',
+          '[class*="header"] [class*="chat-info"] [class*="title"]',
+          '[class*="header"] [class*="chat-info"] [dir="auto"]',
+          '[class*="chat-info"] [class*="title"]',
+          '[class*="chat-info"] h3',
+          '[class*="chat-info"] [dir="auto"]'
+        ];
+
+        const sourceSignals = [];
+        let title = '';
+
+        for (const selector of selectors) {
+          const node = document.querySelector(selector);
+          const nextTitle = readText(node && node.textContent);
+          if (nextTitle) {
+            title = nextTitle;
+            sourceSignals.push('selector:' + selector);
+            break;
+          }
+        }
+
+        if (!title) {
+          const activeSelectors = [
+            '[aria-selected="true"]',
+            '[class*="chatlist"] [class*="active"]',
+            '[class*="dialog"] [class*="active"]',
+            '[class*="row"] [class*="active"]',
+            '[class*="list-item"][class*="active"]',
+            '[class*="selected"]'
+          ];
+          for (const selector of activeSelectors) {
+            const activeItem = document.querySelector(selector);
+            const nextTitle = readText(activeItem && activeItem.textContent);
+            if (nextTitle) {
+              title = nextTitle.split('\n')[0] || nextTitle;
+              sourceSignals.push('selector:' + selector);
+              break;
+            }
+          }
+        }
+
+        if (!title) {
+          const normalizedDocumentTitle = readText(document.title)
+            .replace(/^\(\d+\)\s*/, '')
+            .replace(/\s*[-|·]\s*Telegram.*$/i, '')
+            .replace(/\s+Telegram.*$/i, '')
+            .trim();
+          if (normalizedDocumentTitle && normalizedDocumentTitle.toLowerCase() !== 'telegram') {
+            title = normalizedDocumentTitle;
+            sourceSignals.push('document:title');
+          }
+        }
+
+        if (!title) {
+          return { sourceSignals };
+        }
+
+        const subtitleNode =
+          document.querySelector('.topbar .chat-info [class*="subtitle"]') ||
+          document.querySelector('.middle-column-header .chat-info [class*="subtitle"]') ||
+          document.querySelector('[class*="topbar"] [class*="chat-info"] [class*="subtitle"]');
+        const subtitle = readText(subtitleNode && subtitleNode.textContent);
+
+        let kind = 'user';
+        if (/\bmembers?\b/i.test(subtitle)) {
+          kind = 'group';
+        } else if (/\bsubscribers?\b/i.test(subtitle)) {
+          kind = 'channel';
+        } else if (/\bbot\b/i.test(subtitle)) {
+          kind = 'bot';
+        }
+
+        return {
+          title,
+          kind,
+          sourceSignals
+        };
+      })()`,
+      true
+    )) as typeof result;
+  } catch (error) {
+    console.warn('[workspace-browser] telegram conversation probe failed', {
+      instanceId: handle.binding.instanceId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return;
+  }
+
+  const title = typeof result?.title === 'string' ? result.title.trim() : '';
+  if (!title) {
+    return;
+  }
+
+  const sourceSignals = Array.isArray(result?.sourceSignals)
+    ? result.sourceSignals.filter((value): value is string => typeof value === 'string')
+    : undefined;
+
+  mergeObservedPlatformState(handle.binding.platform, {
+    accountId: handle.binding.instanceId,
+    authState: 'logged_in',
+    currentConversation: {
+      conversationId: title,
+      peerId: '',
+      title,
+      kind:
+        result?.kind === 'group' || result?.kind === 'channel' || result?.kind === 'bot'
+          ? result.kind
+          : 'user'
+    },
+    conversationObservation: {
+      source: 'dom',
+      confidence: 0.9,
+      sourceSignals,
+      observedAt: new Date().toISOString()
+    }
+  });
+}
+
 function scheduleWorkspaceTelegramIdentityProbe(
   handle: WorkspaceBrowserViewHandle,
   delays = [180, 720, 1800, 3600]
@@ -868,6 +1064,42 @@ function scheduleWorkspaceTelegramIdentityProbe(
     }, delay)
   );
   workspaceTelegramIdentityProbeTimers.set(handle.binding.instanceId, timers);
+}
+
+function scheduleWorkspaceTelegramConversationProbe(
+  handle: WorkspaceBrowserViewHandle,
+  delays = [220, 760, 1800, 3600]
+) {
+  if (handle.binding.platform !== 'telegram') {
+    return;
+  }
+
+  clearWorkspaceTelegramConversationProbe(handle.binding.instanceId);
+  const runProbe = () => {
+    const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+    if (
+      !currentHandle ||
+      currentHandle.view !== handle.view ||
+      currentHandle.view.webContents.isDestroyed() ||
+      activeWorkspaceBrowserInstanceId !== handle.binding.instanceId ||
+      !isWorkspaceBrowserViewActuallyAttached(currentHandle)
+    ) {
+      return;
+    }
+    void probeTelegramWorkspaceConversation(currentHandle);
+  };
+
+  const timers: NodeJS.Timeout[] = delays.map((delay) =>
+    setTimeout(() => {
+      runProbe();
+    }, delay)
+  );
+  timers.push(
+    setInterval(() => {
+      runProbe();
+    }, 2200)
+  );
+  workspaceTelegramConversationProbeTimers.set(handle.binding.instanceId, timers);
 }
 
 function clearWorkspaceBrowserRuntimeValidationTimers(instanceId: string) {
@@ -2397,6 +2629,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     entitlementClient.info(),
     registryClient.info(),
     pluginControlClient.info(),
+    contactProfileClient.info(),
     privateServiceClient.info()
   ],
   getAuthSnapshot: async () => authRuntime.snapshot(),
@@ -2938,6 +3171,7 @@ function detachAllWorkspaceBrowserViews(exceptInstanceId?: string | null) {
 function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
   clearWorkspaceBrowserLoadWatch(handle.binding.instanceId);
   clearWorkspaceTelegramIdentityProbe(handle.binding.instanceId);
+  clearWorkspaceTelegramConversationProbe(handle.binding.instanceId);
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   detachWorkspaceBrowserView(handle);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
@@ -3238,6 +3472,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 160, 520]);
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
+    scheduleWorkspaceTelegramConversationProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -3252,6 +3487,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
+    scheduleWorkspaceTelegramConversationProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -3355,6 +3591,7 @@ async function syncWorkspaceBrowserView(args: {
   maybeInjectWorkspacePageRuntime(nextHandle);
   scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
+  scheduleWorkspaceTelegramConversationProbe(nextHandle);
   activeWorkspaceBrowserInstanceId = nextHandle.binding.instanceId;
 }
 
@@ -4159,6 +4396,62 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
 ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();
 });
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-upsert-account',
+  async (_event, args: { accountId: string; payload: ContactProfileAccountSnapshotV1 }): Promise<ContactProfileAccountV1> => {
+    return contactProfileRuntime.upsertAccountSnapshot(args.accountId, args.payload);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-get-account',
+  async (_event, args: { accountId: string }): Promise<ContactProfileAccountV1> => {
+    return contactProfileRuntime.getAccount(args.accountId);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-list-contacts',
+  async (_event, args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1> => {
+    return contactProfileRuntime.listContacts(args);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-get-contact',
+  async (_event, args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1> => {
+    return contactProfileRuntime.getContactProfile(args.accountId, args.contactId);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-update-contact',
+  async (
+    _event,
+    args: {
+      accountId: string;
+      contactId: string;
+      payload: UpdateContactProfileRequestV1;
+    }
+  ): Promise<UpdateContactProfileResponseV1> => {
+    return contactProfileRuntime.updateContactProfile(args.accountId, args.contactId, args.payload);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-get-field-schemas',
+  async (_event, args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1> => {
+    return contactProfileRuntime.getFieldSchemas(args?.version);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-get-sync-status',
+  async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
+    return contactProfileRuntime.getSyncStatus(args.accountId);
+  }
+);
 
 ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({
