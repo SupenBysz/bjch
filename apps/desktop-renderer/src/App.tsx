@@ -12,6 +12,7 @@ import {
   ActionIcon,
   Badge,
   Box,
+  Button,
   Card,
   Divider,
   Group,
@@ -1022,16 +1023,13 @@ function formatProfileValue(value: unknown): string {
   return '';
 }
 
-type LegacyContactMark = {
-  fieldKey: string;
-  text: string;
-};
-
 type ContactProfileFormEntry = {
   fieldKey: string;
   label: string;
   value: string;
   multiline?: boolean;
+  inputType: 'text' | 'date' | 'select';
+  options?: Array<{ value: string; label: string }>;
 };
 
 type ContactProfileFormSection = {
@@ -1039,27 +1037,6 @@ type ContactProfileFormSection = {
   label: string;
   entries: ContactProfileFormEntry[];
 };
-
-const LEGACY_CONTACT_MARK_ORDER = [
-  'displayLanguage',
-  'remarkName',
-  'remarkAge',
-  'remarkBirthday',
-  'remarkIncome',
-  'remarkProfession',
-  'remarkLike',
-  'remarkLocation',
-  'remarkNationality',
-  'beginTime',
-  'remarkMaritalStatus',
-  'remarkIsCut',
-  'remarkIsCertified',
-  'remarkCutCount',
-  'remarkIntention',
-  'remarkTransactionAccount',
-  'remarkVirtualPlatform',
-  'remarkRechargeAmount'
-] as const;
 
 const CONTACT_PROFILE_FORM_SECTION_ORDER = [
   {
@@ -1163,126 +1140,90 @@ function resolveLegacyFieldLabel(fieldKey: string, locale: Locale, fallback?: st
   return fallback ?? fieldKey;
 }
 
-function resolveLegacyMarkText(fieldKey: string, value: unknown, locale: Locale): string {
+function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   const normalized = formatProfileValue(value).trim();
   if (!normalized) {
     return '';
   }
 
-  switch (fieldKey) {
-    case 'displayLanguage': {
-      const languageCode = normalizeLegacyLanguageCode(normalized);
-      const genericLabels: Record<string, { zh: string; en: string }> = {
-        zh: { zh: '中文', en: 'Chinese' },
-        en: { zh: '英语', en: 'English' },
-        ja: { zh: '日语', en: 'Japanese' },
-        ko: { zh: '韩语', en: 'Korean' },
-        vi: { zh: '越南语', en: 'Vietnamese' },
-        th: { zh: '泰语', en: 'Thai' },
-        id: { zh: '印尼语', en: 'Indonesian' },
-        ms: { zh: '马来语', en: 'Malay' },
-        hi: { zh: '印地语', en: 'Hindi' },
-        ar: { zh: '阿拉伯语', en: 'Arabic' },
-        tr: { zh: '土耳其语', en: 'Turkish' },
-        fa: { zh: '波斯语', en: 'Persian' },
-        ru: { zh: '俄语', en: 'Russian' },
-        pt: { zh: '葡萄牙语', en: 'Portuguese' },
-        es: { zh: '西班牙语', en: 'Spanish' },
-        de: { zh: '德语', en: 'German' },
-        fr: { zh: '法语', en: 'French' },
-        it: { zh: '意大利语', en: 'Italian' }
-      };
-      const genericLabel = genericLabels[languageCode];
-      if (genericLabel) {
-        return genericLabel[locale === 'zh-CN' ? 'zh' : 'en'];
-      }
-      return resolvePortLanguageLabel(locale, languageCode);
-    }
-    case 'beginTime': {
-      const parsed = new Date(normalized);
-      if (Number.isNaN(parsed.getTime())) {
-        return normalized;
-      }
-      const today = new Date();
-      const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-      const beginStart = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
-      const days = Math.max(1, Math.ceil((todayStart - beginStart) / (1000 * 60 * 60 * 24)) + 1);
-      return locale === 'zh-CN' ? `第${days}天` : `Day ${days}`;
-    }
-    case 'remarkMaritalStatus':
-      if (normalized === '0') {
-        return locale === 'zh-CN' ? '未婚' : 'Unmarried';
-      }
-      if (normalized === '1') {
-        return locale === 'zh-CN' ? '已婚' : 'Married';
-      }
-      if (normalized === '2') {
-        return locale === 'zh-CN' ? '离异' : 'Divorced';
-      }
-      return normalized;
-    case 'remarkIsCut':
-      if (normalized === '1' || normalized.toLowerCase() === 'true') {
-        return locale === 'zh-CN' ? '已买' : 'Purchased';
-      }
-      if (normalized === '0' || normalized.toLowerCase() === 'false') {
-        return locale === 'zh-CN' ? '未买' : 'Not purchased';
-      }
-      return normalized;
-    case 'remarkIsCertified':
-      if (normalized === '1' || normalized.toLowerCase() === 'true') {
-        return locale === 'zh-CN' ? '已认证' : 'Certified';
-      }
-      if (normalized === '0' || normalized.toLowerCase() === 'false') {
-        return locale === 'zh-CN' ? '未认证' : 'Not certified';
-      }
-      return normalized;
-    case 'remarkCutCount':
-      return locale === 'zh-CN' ? `已买:${normalized}` : `Bought:${normalized}`;
-    case 'remarkRechargeAmount':
-      return locale === 'zh-CN' ? `购买:${normalized}` : `Purchase:${normalized}`;
-    default:
-      return normalized;
-  }
-}
-
-function resolveLegacyFormValue(fieldKey: string, value: unknown, locale: Locale): string {
-  const normalized = formatProfileValue(value).trim();
-  if (!normalized) {
-    return '';
+  if (fieldKey === 'language') {
+    return normalizeLegacyLanguageCode(normalized);
   }
 
-  switch (fieldKey) {
-    case 'language':
-      return resolveLegacyMarkText('displayLanguage', value, locale);
-    case 'beginTime': {
-      const parsed = new Date(normalized);
-      if (Number.isNaN(parsed.getTime())) {
-        return normalized;
-      }
+  if (fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
+    const parsed = new Date(normalized);
+    if (!Number.isNaN(parsed.getTime())) {
       const year = parsed.getFullYear();
       const month = String(parsed.getMonth() + 1).padStart(2, '0');
       const day = String(parsed.getDate()).padStart(2, '0');
       return `${year}-${month}-${day}`;
     }
+  }
+
+  return normalized;
+}
+
+function resolveContactProfileFieldMeta(fieldKey: string, locale: Locale): Pick<ContactProfileFormEntry, 'inputType' | 'multiline' | 'options'> {
+  switch (fieldKey) {
+    case 'language':
+      return {
+        inputType: 'text'
+      };
     case 'remarkMaritalStatus':
+      return {
+        inputType: 'select',
+        options: [
+          { value: '0', label: locale === 'zh-CN' ? '未婚' : 'Unmarried' },
+          { value: '1', label: locale === 'zh-CN' ? '已婚' : 'Married' },
+          { value: '2', label: locale === 'zh-CN' ? '离异' : 'Divorced' }
+        ]
+      };
     case 'remarkIsCut':
+      return {
+        inputType: 'select',
+        options: [
+          { value: '0', label: locale === 'zh-CN' ? '未买' : 'Not purchased' },
+          { value: '1', label: locale === 'zh-CN' ? '已买' : 'Purchased' }
+        ]
+      };
     case 'remarkIsCertified':
-      return resolveLegacyMarkText(fieldKey, value, locale);
+      return {
+        inputType: 'select',
+        options: [
+          { value: '0', label: locale === 'zh-CN' ? '未认证' : 'Not certified' },
+          { value: '1', label: locale === 'zh-CN' ? '已认证' : 'Certified' }
+        ]
+      };
+    case 'beginTime':
+    case 'remarkBirthday':
+      return { inputType: 'date' };
+    case 'otherRemark':
+      return { inputType: 'text', multiline: true };
     default:
-      return normalized;
+      return { inputType: 'text' };
   }
 }
 
-function buildContactProfileFormSections(
-  detail: ContactProfileDetailV1 | null,
-  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
-  locale: Locale
-) {
+function buildContactProfileDraftCore(detail: ContactProfileDetailV1 | null) {
   if (!detail) {
-    return [] as ContactProfileFormSection[];
+    return {} as Record<string, string>;
   }
 
   const profileCore = detail.profileCore ?? {};
+  const nextDraft: Record<string, string> = {};
+  for (const section of CONTACT_PROFILE_FORM_SECTION_ORDER) {
+    for (const fieldKey of section.fieldKeys) {
+      nextDraft[fieldKey] = normalizeContactProfileDraftValue(fieldKey, (profileCore as Record<string, unknown>)[fieldKey]);
+    }
+  }
+  return nextDraft;
+}
+
+function buildContactProfileFormSections(
+  draftProfileCore: Record<string, string>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
+  locale: Locale
+) {
   const schemaMap = new Map((fieldSchemas?.fields ?? []).map((field) => [field.fieldKey, field]));
 
   return CONTACT_PROFILE_FORM_SECTION_ORDER.map((section) => {
@@ -1292,13 +1233,18 @@ function buildContactProfileFormSections(
         if (schema && !schema.isEnabled) {
           return null;
         }
-        const value = resolveLegacyFormValue(fieldKey, (profileCore as Record<string, unknown>)[fieldKey], locale);
         const label = resolveLegacyFieldLabel(fieldKey, locale, schema?.label ?? fieldKey);
+        const meta = resolveContactProfileFieldMeta(fieldKey, locale);
         return {
           fieldKey,
           label,
-          value,
-          multiline: fieldKey === 'otherRemark'
+          value:
+            fieldKey === 'language'
+              ? normalizeLegacyLanguageCode(draftProfileCore[fieldKey] ?? '')
+              : draftProfileCore[fieldKey] ?? '',
+          multiline: meta.multiline,
+          inputType: meta.inputType,
+          options: meta.options
         } satisfies ContactProfileFormEntry;
       })
       .filter(Boolean) as ContactProfileFormEntry[];
@@ -1308,52 +1254,7 @@ function buildContactProfileFormSections(
       label: locale === 'zh-CN' ? section.labelZh : section.labelEn,
       entries
     } satisfies ContactProfileFormSection;
-  }).filter((section) => section.entries.some((entry) => entry.value));
-}
-
-function buildLegacyContactMarks(
-  detail: ContactProfileDetailV1 | null,
-  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
-  locale: Locale
-) {
-  if (!detail) {
-    return [] as LegacyContactMark[];
-  }
-
-  const profileCore = detail.profileCore ?? {};
-  const schemaMap = new Map((fieldSchemas?.fields ?? []).map((field) => [field.fieldKey, field]));
-
-  const marks: LegacyContactMark[] = [];
-  for (const fieldKey of LEGACY_CONTACT_MARK_ORDER) {
-    const rawValue =
-      fieldKey === 'displayLanguage'
-        ? profileCore.language
-        : (profileCore as Record<string, unknown>)[fieldKey];
-    if (!hasRenderableProfileValue(rawValue)) {
-      continue;
-    }
-    const text = resolveLegacyMarkText(fieldKey, rawValue, locale);
-    if (!text) {
-      continue;
-    }
-    marks.push({ fieldKey, text });
-  }
-
-  marks.sort((left, right) => {
-    const leftSchema = schemaMap.get(left.fieldKey === 'displayLanguage' ? 'language' : left.fieldKey);
-    const rightSchema = schemaMap.get(right.fieldKey === 'displayLanguage' ? 'language' : right.fieldKey);
-    const leftOrder =
-      leftSchema?.sortOrder ??
-      LEGACY_CONTACT_MARK_ORDER.findIndex((fieldKey) => fieldKey === left.fieldKey) ??
-      999;
-    const rightOrder =
-      rightSchema?.sortOrder ??
-      LEGACY_CONTACT_MARK_ORDER.findIndex((fieldKey) => fieldKey === right.fieldKey) ??
-      999;
-    return leftOrder - rightOrder;
   });
-
-  return marks;
 }
 
 function pickBestMatchingContact(
@@ -1426,6 +1327,7 @@ export function App() {
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
   const [selectedPlatformAsideTab, setSelectedPlatformAsideTab] = useState<PlatformAsideTab>('contactTags');
+  const [isPlatformAsideExpanded, setIsPlatformAsideExpanded] = useState(false);
   const [contactProfileAccount, setContactProfileAccount] = useState<ContactProfileAccountV1 | null>(null);
   const [contactProfileFieldSchemas, setContactProfileFieldSchemas] = useState<ContactProfileFieldSchemaSetV1 | null>(null);
   const [contactProfileSyncStatus, setContactProfileSyncStatus] = useState<ContactProfileSyncStatusV1 | null>(null);
@@ -1433,6 +1335,11 @@ export function App() {
   const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
   const [contactProfileLoading, setContactProfileLoading] = useState(false);
   const [contactProfileError, setContactProfileError] = useState<string | null>(null);
+  const [contactProfileDraftCore, setContactProfileDraftCore] = useState<Record<string, string>>({});
+  const [contactProfileDraftTagsText, setContactProfileDraftTagsText] = useState('');
+  const [contactProfileDraftDirty, setContactProfileDraftDirty] = useState(false);
+  const [contactProfileSaving, setContactProfileSaving] = useState(false);
+  const [contactProfileSaveError, setContactProfileSaveError] = useState<string | null>(null);
   const contactProfileLoadedKeyRef = useRef<string | null>(null);
   const contactProfileMatchedContactRef = useRef<ContactProfileListItemV1 | null>(null);
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
@@ -2348,12 +2255,13 @@ export function App() {
 
     const floatingNavOffsetWidth =
       selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav ? secondaryNavWidth : 0;
+    const platformAsideOverlayWidth = selectedSection === 'platform' && isPlatformAsideExpanded ? 304 : 0;
     const effectiveBounds =
-      floatingNavOffsetWidth > 0
+      floatingNavOffsetWidth > 0 || platformAsideOverlayWidth > 0
         ? {
             x: platformHostBounds.x + floatingNavOffsetWidth,
             y: platformHostBounds.y,
-            width: Math.max(0, platformHostBounds.width - floatingNavOffsetWidth),
+            width: Math.max(0, platformHostBounds.width - floatingNavOffsetWidth - platformAsideOverlayWidth),
             height: platformHostBounds.height
           }
         : platformHostBounds;
@@ -2386,6 +2294,7 @@ export function App() {
     floatingNav?.section,
     floatingNav?.platformId,
     floatingNav?.pinned,
+    isPlatformAsideExpanded,
     selectedPlatform,
     selectedInstance?.instanceId,
     platformHostBounds.x,
@@ -2405,7 +2314,7 @@ export function App() {
       return;
     }
 
-    const kickKey = `${selectedPlatform}:${selectedInstance.instanceId}:${platformHostBounds.width}x${platformHostBounds.height}`;
+    const kickKey = `${selectedPlatform}:${selectedInstance.instanceId}:${platformHostBounds.width}x${platformHostBounds.height}:${isPlatformAsideExpanded ? 'aside-open' : 'aside-closed'}`;
     if (workspaceBrowserRestoreKickKeyRef.current === kickKey) {
       return;
     }
@@ -2426,6 +2335,7 @@ export function App() {
     selectedInstance?.instanceId,
     selectedPlatform,
     selectedSection,
+    isPlatformAsideExpanded,
     platformHostBounds.width,
     platformHostBounds.height
   ]);
@@ -2746,25 +2656,39 @@ export function App() {
     contactProfileDetail?.contact.targetUid ??
     contactProfileMatchedContact?.targetUid ??
     '';
-  const contactPanelAvatarUrl =
-    normalizeContactProfileAvatarUrl(contactProfileDetail?.contact.avatarUrl) ??
-    normalizeContactProfileAvatarUrl(contactProfileMatchedContact?.avatarUrl);
-  const contactPanelAccountIdentityId =
-    contactProfileMatchedContact?.id ??
-    (selectedObservedConversation?.title ? `conversation:${selectedObservedConversation.title}` : null);
-  const contactPanelSubtitle =
-    contactPanelIdentityUid ||
-    (selectedObservedConversation
-      ? locale === 'zh-CN'
-        ? '当前会话客户'
-        : 'Current conversation'
-      : selectedInstanceIdentitySubtitle);
-  const contactPanelTags = contactProfileDetail?.contact.tags ?? contactProfileMatchedContact?.tags ?? [];
+  const contactPanelTags = contactProfileDraftTagsText
+    .split(/[\n,，]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
   const contactPanelFormSections = buildContactProfileFormSections(
-    contactProfileDetail,
+    contactProfileDraftCore,
     contactProfileFieldSchemas,
     locale
   );
+  const contactProfileSyncBadge = contactProfileSaving
+    ? {
+        color: 'blue',
+        label: locale === 'zh-CN' ? '保存中' : 'Saving'
+      }
+    : contactProfileSaveError
+      ? {
+          color: 'red',
+          label: locale === 'zh-CN' ? '保存失败' : 'Save failed'
+        }
+      : contactProfileSyncStatus?.failedTasks
+        ? {
+            color: 'red',
+            label: locale === 'zh-CN' ? '失败' : 'Failed'
+          }
+        : contactProfileSyncStatus?.pendingTasks
+          ? {
+              color: 'yellow',
+              label: locale === 'zh-CN' ? '同步中' : 'Syncing'
+            }
+          : {
+              color: 'green',
+              label: locale === 'zh-CN' ? '已同步' : 'Synced'
+            };
 
   useEffect(() => {
     contactProfileMatchedContactRef.current = contactProfileMatchedContact;
@@ -2774,15 +2698,33 @@ export function App() {
     contactProfileDetailRef.current = contactProfileDetail;
   }, [contactProfileDetail]);
 
+  useEffect(() => {
+    if (!contactProfileDetail) {
+      setContactProfileDraftCore({});
+      setContactProfileDraftTagsText('');
+      setContactProfileDraftDirty(false);
+      setContactProfileSaveError(null);
+      return;
+    }
+    setContactProfileDraftCore(buildContactProfileDraftCore(contactProfileDetail));
+    setContactProfileDraftTagsText((contactProfileDetail.contact.tags ?? []).join(', '));
+    setContactProfileDraftDirty(false);
+    setContactProfileSaveError(null);
+  }, [contactProfileDetail?.contact.id]);
+
+  const canOpenContactTagsTab = Boolean(selectedObservedConversation || contactProfileMatchedContact || contactProfileDetail);
+
   const platformAsideTabs: Array<{
     id: PlatformAsideTab;
     label: string;
     Icon: ComponentType<{ size?: number; stroke?: number }>;
+    disabled?: boolean;
   }> = [
     {
       id: 'contactTags',
       label: locale === 'zh-CN' ? '客户标签' : 'Contact Tags',
-      Icon: IconUserCircle
+      Icon: IconUserCircle,
+      disabled: !canOpenContactTagsTab
     },
     {
       id: 'platformInfo',
@@ -2795,6 +2737,132 @@ export function App() {
       Icon: IconSettings
     }
   ];
+
+  const handlePlatformAsideTabToggle = (tabId: PlatformAsideTab) => {
+    if (tabId === 'contactTags' && !canOpenContactTagsTab) {
+      return;
+    }
+    if (selectedPlatformAsideTab === tabId) {
+      setIsPlatformAsideExpanded((current) => !current);
+      return;
+    }
+
+    setSelectedPlatformAsideTab(tabId);
+    setIsPlatformAsideExpanded(true);
+  };
+
+  useEffect(() => {
+    if (!canOpenContactTagsTab && selectedPlatformAsideTab === 'contactTags') {
+      setSelectedPlatformAsideTab('platformInfo');
+    }
+  }, [canOpenContactTagsTab, selectedPlatformAsideTab]);
+
+  const handleContactProfileFieldChange = (fieldKey: string, value: string) => {
+    setContactProfileDraftCore((current) => ({
+      ...current,
+      [fieldKey]: value
+    }));
+    setContactProfileDraftDirty(true);
+    setContactProfileSaveError(null);
+  };
+
+  const handleContactProfileTagsChange = (value: string) => {
+    setContactProfileDraftTagsText(value);
+    setContactProfileDraftDirty(true);
+    setContactProfileSaveError(null);
+  };
+
+  async function handleOpenContactProfileLanguagePicker() {
+    if (!bridge) {
+      return;
+    }
+
+    const nextValue = await bridge.openLanguagePicker({
+      locale,
+      field: 'customer',
+      selectedValue: contactProfileDraftCore.language || undefined
+    });
+
+    if (nextValue === null) {
+      return;
+    }
+
+    handleContactProfileFieldChange('language', nextValue);
+  }
+
+  const handleInlineTextFieldFocus = (target: HTMLInputElement | HTMLTextAreaElement) => {
+    window.requestAnimationFrame(() => {
+      target.select();
+    });
+  };
+
+  const resetContactProfileDraft = () => {
+    if (!contactProfileDetail) {
+      return;
+    }
+    setContactProfileDraftCore(buildContactProfileDraftCore(contactProfileDetail));
+    setContactProfileDraftTagsText((contactProfileDetail.contact.tags ?? []).join(', '));
+    setContactProfileDraftDirty(false);
+    setContactProfileSaveError(null);
+  };
+
+  const handleContactProfileSave = async () => {
+    if (!bridge || !selectedContactProfileAccountId || !contactProfileDetail) {
+      return;
+    }
+
+    setContactProfileSaving(true);
+    setContactProfileSaveError(null);
+
+    try {
+      const nextProfileCore: Record<string, unknown> = {
+        ...(contactProfileDetail.profileCore ?? {})
+      };
+      for (const [fieldKey, value] of Object.entries(contactProfileDraftCore)) {
+        nextProfileCore[fieldKey] = value;
+      }
+
+      const nextTags = contactProfileDraftTagsText
+        .split(/[\n,，]/)
+        .map((tag) => tag.trim())
+        .filter(Boolean);
+
+      const result = await bridge.updateContactProfile({
+        accountId: selectedContactProfileAccountId,
+        contactId: contactProfileDetail.contact.id,
+        payload: {
+          remarkName: String(nextProfileCore.remarkName ?? ''),
+          tags: nextTags,
+          profileCore: nextProfileCore,
+          profileExtensions: contactProfileDetail.profileExtensions ?? {}
+        }
+      });
+
+      setContactProfileDetail(result.profile);
+      setContactProfileMatchedContact(result.profile.contact);
+      setContactProfileSyncStatus((current) => ({
+        accountId: selectedContactProfileAccountId,
+        lastImportAt: current?.lastImportAt,
+        lastWritebackAt:
+          result.compatibility.legacyWritebackState === 'synced'
+            ? new Date().toISOString()
+            : current?.lastWritebackAt,
+        pendingTasks: result.compatibility.legacyWritebackState === 'pending' ? 1 : 0,
+        failedTasks: result.compatibility.legacyWritebackState === 'failed' ? 1 : 0,
+        lastError:
+          result.compatibility.legacyWritebackState === 'failed'
+            ? locale === 'zh-CN'
+              ? '旧版兼容回写失败'
+              : 'Legacy writeback failed'
+            : undefined
+      }));
+      setContactProfileDraftDirty(false);
+    } catch (saveError) {
+      setContactProfileSaveError(saveError instanceof Error ? saveError.message : String(saveError));
+    } finally {
+      setContactProfileSaving(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -2814,6 +2882,7 @@ export function App() {
       if (
         !bridge ||
         selectedSection !== 'platform' ||
+        !isPlatformAsideExpanded ||
         selectedPlatformAsideTab !== 'contactTags' ||
         !selectedContactProfileAccountId
       ) {
@@ -2946,6 +3015,7 @@ export function App() {
     if (
       bridge &&
       selectedSection === 'platform' &&
+      isPlatformAsideExpanded &&
       selectedPlatformAsideTab === 'contactTags' &&
       selectedContactProfileAccountId
     ) {
@@ -2964,6 +3034,7 @@ export function App() {
     bridge,
     selectedSection,
     selectedPlatform,
+    isPlatformAsideExpanded,
     selectedPlatformAsideTab,
     selectedContactProfileAccountId,
     selectedEffectiveInstanceStatus,
@@ -3866,7 +3937,15 @@ export function App() {
         </Box>
 
         <Box className="workspace-content-shell">
-          <Box className="workspace-content-main">
+          <Box
+            className="workspace-content-main"
+            style={{
+              gridTemplateColumns:
+                selectedSection === 'platform'
+                  ? '80px minmax(0, 1fr) 52px'
+                  : '80px minmax(0, 1fr) 320px'
+            }}
+          >
             <Box
               className="workspace-primary-nav"
               onMouseEnter={secondaryNavMode === 'floating' ? clearFloatingNavCloseTimer : undefined}
@@ -5313,26 +5392,24 @@ export function App() {
               </Box>
             </Box>
 
-            <Box className="workspace-aside-shell">
+            <Box
+              className="workspace-aside-shell"
+              data-platform-collapsed={selectedSection === 'platform' && !isPlatformAsideExpanded ? 'true' : 'false'}
+              style={
+                selectedSection === 'platform'
+                  ? {
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      width: isPlatformAsideExpanded ? 356 : 52,
+                      zIndex: 6
+                    }
+                  : undefined
+              }
+            >
               {selectedSection === 'platform' ? (
-                <Box className="workspace-aside-tabs-layout">
-                  <Box className="workspace-aside-tab-rail">
-                    {platformAsideTabs.map((tab) => (
-                      <Tooltip key={tab.id} label={tab.label} position="left" withArrow openDelay={120}>
-                        <UnstyledButton
-                          type="button"
-                          title={tab.label}
-                          className="workspace-aside-tab-button"
-                          data-active={selectedPlatformAsideTab === tab.id}
-                          onClick={() => setSelectedPlatformAsideTab(tab.id)}
-                        >
-                          <tab.Icon size={18} stroke={1.7} />
-                        </UnstyledButton>
-                      </Tooltip>
-                    ))}
-                  </Box>
-
-                  <Box className="workspace-aside-tab-panel">
+                <Box className="workspace-aside-tabs-layout" data-collapsed={isPlatformAsideExpanded ? 'false' : 'true'}>
+                  <Box className="workspace-aside-tab-panel" style={{ display: isPlatformAsideExpanded ? 'block' : 'none' }}>
                     <ScrollArea h="100%">
                       <Box className="workspace-aside-panel-box">
                         {selectedPlatformAsideTab === 'contactTags' ? (
@@ -5377,26 +5454,10 @@ export function App() {
                                       </Group>
                                       <Badge
                                         className="workspace-contact-profile-sync-badge"
-                                        color={
-                                          contactProfileSyncStatus?.failedTasks
-                                            ? 'red'
-                                            : contactProfileSyncStatus?.pendingTasks
-                                              ? 'yellow'
-                                              : 'green'
-                                        }
+                                        color={contactProfileSyncBadge.color}
                                         variant="light"
                                       >
-                                        {contactProfileSyncStatus?.failedTasks
-                                          ? locale === 'zh-CN'
-                                            ? '失败'
-                                            : 'Failed'
-                                          : contactProfileSyncStatus?.pendingTasks
-                                            ? locale === 'zh-CN'
-                                              ? '同步中'
-                                              : 'Syncing'
-                                            : locale === 'zh-CN'
-                                              ? '已同步'
-                                              : 'Synced'}
+                                        {contactProfileSyncBadge.label}
                                       </Badge>
                                     </Group>
                                   ) : null}
@@ -5405,26 +5466,10 @@ export function App() {
                                     <Group justify="flex-end">
                                       <Badge
                                         className="workspace-contact-profile-sync-badge"
-                                        color={
-                                          contactProfileSyncStatus?.failedTasks
-                                            ? 'red'
-                                            : contactProfileSyncStatus?.pendingTasks
-                                              ? 'yellow'
-                                              : 'green'
-                                        }
+                                        color={contactProfileSyncBadge.color}
                                         variant="light"
                                       >
-                                        {contactProfileSyncStatus?.failedTasks
-                                          ? locale === 'zh-CN'
-                                            ? '失败'
-                                            : 'Failed'
-                                          : contactProfileSyncStatus?.pendingTasks
-                                            ? locale === 'zh-CN'
-                                              ? '同步中'
-                                              : 'Syncing'
-                                            : locale === 'zh-CN'
-                                              ? '已同步'
-                                              : 'Synced'}
+                                        {contactProfileSyncBadge.label}
                                       </Badge>
                                     </Group>
                                   ) : null}
@@ -5462,17 +5507,19 @@ export function App() {
 
                                   {contactProfileMatchedContact ? (
                                     <Stack gap={10}>
-                                      {contactPanelTags.length ? (
-                                        <Group gap={6} className="workspace-contact-profile-mark-group">
-                                          {contactPanelTags.map((tag) => (
-                                            <Badge key={tag} variant="light" radius="sm" color="blue">
-                                              {tag}
-                                            </Badge>
-                                          ))}
-                                        </Group>
-                                      ) : null}
+                                      <Box className="workspace-contact-profile-inline-field">
+                                        <Text className="workspace-contact-profile-inline-label">
+                                          {locale === 'zh-CN' ? '标签' : 'Tags'}
+                                        </Text>
+                                        <input
+                                          className="workspace-contact-profile-inline-input"
+                                          value={contactProfileDraftTagsText}
+                                          onChange={(event) => handleContactProfileTagsChange(event.currentTarget.value)}
+                                          placeholder={locale === 'zh-CN' ? '多个标签用逗号分隔' : 'Separate tags with commas'}
+                                        />
+                                      </Box>
 
-                                      {!contactPanelTags.length && !contactPanelFormSections.length ? (
+                                      {!contactPanelTags.length && !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
                                         <Text size="sm" c="dimmed">
                                           {locale === 'zh-CN' ? '暂无标签或资料' : 'No tags or profile data yet'}
                                         </Text>
@@ -5493,14 +5540,91 @@ export function App() {
                                                 <Text className="workspace-contact-profile-inline-label">
                                                   {entry.label}
                                                 </Text>
-                                                <Text className="workspace-contact-profile-inline-value">
-                                                  {entry.value}
-                                                </Text>
+                                                {entry.multiline ? (
+                                                  <textarea
+                                                    className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
+                                                    value={entry.value}
+                                                    onChange={(event) =>
+                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                    }
+                                                    onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
+                                                    rows={3}
+                                                  />
+                                                ) : entry.inputType === 'select' ? (
+                                                  <select
+                                                    className="workspace-contact-profile-inline-input"
+                                                    value={entry.value}
+                                                    onChange={(event) =>
+                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                    }
+                                                  >
+                                                    <option value="">
+                                                      {locale === 'zh-CN' ? '请选择' : 'Select'}
+                                                    </option>
+                                                    {(entry.options ?? []).map((option) => (
+                                                      <option key={option.value} value={option.value}>
+                                                        {option.label}
+                                                      </option>
+                                                    ))}
+                                                  </select>
+                                                ) : entry.fieldKey === 'language' ? (
+                                                  <button
+                                                    type="button"
+                                                    className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
+                                                    onClick={() => {
+                                                      void handleOpenContactProfileLanguagePicker();
+                                                    }}
+                                                    title={locale === 'zh-CN' ? '选择语种' : 'Select language'}
+                                                  >
+                                                    {entry.value
+                                                      ? resolvePortLanguageLabel(locale, entry.value)
+                                                      : locale === 'zh-CN'
+                                                        ? '请选择'
+                                                        : 'Select'}
+                                                  </button>
+                                                ) : (
+                                                  <input
+                                                    className="workspace-contact-profile-inline-input"
+                                                    type={entry.inputType === 'date' ? 'date' : 'text'}
+                                                    value={entry.value}
+                                                    onChange={(event) =>
+                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                    }
+                                                    onFocus={(event) => {
+                                                      if (event.currentTarget.type === 'text') {
+                                                        handleInlineTextFieldFocus(event.currentTarget);
+                                                      }
+                                                    }}
+                                                  />
+                                                )}
                                               </Box>
                                             ))}
                                           </Stack>
                                         </Stack>
                                       ))}
+
+                                      {contactProfileSaveError ? (
+                                        <Text size="sm" c="red">
+                                          {contactProfileSaveError}
+                                        </Text>
+                                      ) : null}
+
+                                      <Group justify="flex-end">
+                                        <Button
+                                          variant="default"
+                                          onClick={resetContactProfileDraft}
+                                          disabled={!contactProfileDraftDirty || contactProfileSaving}
+                                        >
+                                          {locale === 'zh-CN' ? '重置' : 'Reset'}
+                                        </Button>
+                                        <Button
+                                          onClick={handleContactProfileSave}
+                                          loading={contactProfileSaving}
+                                          disabled={!contactProfileDraftDirty}
+                                        >
+                                          {locale === 'zh-CN' ? '保存' : 'Save'}
+                                        </Button>
+                                      </Group>
                                     </Stack>
                                   ) : null}
                                 </Stack>
@@ -5621,6 +5745,36 @@ export function App() {
                         ) : null}
                       </Box>
                     </ScrollArea>
+                  </Box>
+
+                  <Box className="workspace-aside-tab-rail">
+                    {platformAsideTabs.map((tab) => (
+                      <Tooltip
+                        key={tab.id}
+                        label={
+                          tab.disabled
+                            ? locale === 'zh-CN'
+                              ? '先进入一个聊天后再查看客户标签'
+                              : 'Open a chat first to view contact tags'
+                            : tab.label
+                        }
+                        position="left"
+                        withArrow
+                        openDelay={120}
+                      >
+                        <UnstyledButton
+                          type="button"
+                          title={tab.label}
+                          className="workspace-aside-tab-button"
+                          data-active={selectedPlatformAsideTab === tab.id}
+                          data-disabled={tab.disabled ? 'true' : 'false'}
+                          disabled={tab.disabled}
+                          onClick={() => handlePlatformAsideTabToggle(tab.id)}
+                        >
+                          <tab.Icon size={18} stroke={1.7} />
+                        </UnstyledButton>
+                      </Tooltip>
+                    ))}
                   </Box>
                 </Box>
               ) : (
