@@ -9,10 +9,13 @@ import type {
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
   DebugSessionV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  PatchContactTagValuesRequestV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   UpdateContactProfileRequestV1,
@@ -155,6 +158,14 @@ export interface DesktopBridgeApi {
     payload: UpdateContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
+  getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
+  upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
+  getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
+  patchContactTagValues(args: {
+    accountId: string;
+    contactId: string;
+    payload: PatchContactTagValuesRequestV1;
+  }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
@@ -328,6 +339,18 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getContactProfileFieldSchemas(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-field-schemas', args);
+  },
+  async getContactTagSchema(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-tag-schema', args);
+  },
+  async upsertContactTagSchema(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-tag-schema', args);
+  },
+  async getContactTagValues(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact-tag-values', args);
+  },
+  async patchContactTagValues(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-patch-contact-tag-values', args);
   },
   async getContactProfileSyncStatus(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-sync-status', args);

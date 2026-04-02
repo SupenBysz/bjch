@@ -21,6 +21,15 @@ function createRuntimeStub() {
       payload
     }),
     getFieldSchemas: async (version) => ({ kind: 'schemas', version }),
+    getTagSchema: async (version) => ({ kind: 'tag-schema', version }),
+    upsertTagSchema: async (payload) => ({ kind: 'upsert-tag-schema', payload }),
+    getContactTagValues: async (accountId, contactId) => ({ kind: 'tag-values', accountId, contactId }),
+    patchContactTagValues: async (accountId, contactId, payload) => ({
+      kind: 'patch-tag-values',
+      accountId,
+      contactId,
+      payload
+    }),
     getSyncStatus: async (accountId) => ({ kind: 'sync', accountId }),
     triggerLegacyImport: async (accountId) => ({ kind: 'import', accountId })
   };
@@ -47,13 +56,17 @@ test('registerContactProfileIpcHandlers wires all contact-profile channels', () 
       'kt3-desktop:contact-profile-find-cached-match',
       'kt3-desktop:contact-profile-get-account',
       'kt3-desktop:contact-profile-get-contact',
+      'kt3-desktop:contact-profile-get-contact-tag-values',
       'kt3-desktop:contact-profile-get-field-schemas',
       'kt3-desktop:contact-profile-get-sync-status',
+      'kt3-desktop:contact-profile-get-tag-schema',
       'kt3-desktop:contact-profile-hydrate-list-items',
       'kt3-desktop:contact-profile-list-contacts',
+      'kt3-desktop:contact-profile-patch-contact-tag-values',
       'kt3-desktop:contact-profile-trigger-legacy-import',
       'kt3-desktop:contact-profile-update-contact',
-      'kt3-desktop:contact-profile-upsert-account'
+      'kt3-desktop:contact-profile-upsert-account',
+      'kt3-desktop:contact-profile-upsert-tag-schema'
     ]
   );
 });
@@ -97,5 +110,42 @@ test('find-cached-match IPC handler delegates lookup request to contactProfileRu
   assert.deepEqual(result, {
     kind: 'match',
     args
+  });
+});
+
+test('get-tag-schema IPC handler delegates schema lookup to contactProfileRuntime', async () => {
+  const ipcMain = createIpcMainStub();
+  const runtime = createRuntimeStub();
+  registerContactProfileIpcHandlers(ipcMain, runtime);
+
+  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-get-tag-schema');
+  assert.equal(typeof handler, 'function');
+
+  const result = await handler({}, { version: 'kt3-tag-v1' });
+
+  assert.deepEqual(result, {
+    kind: 'tag-schema',
+    version: 'kt3-tag-v1'
+  });
+});
+
+test('patch-contact-tag-values IPC handler delegates payload to contactProfileRuntime', async () => {
+  const ipcMain = createIpcMainStub();
+  const runtime = createRuntimeStub();
+  registerContactProfileIpcHandlers(ipcMain, runtime);
+
+  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-patch-contact-tag-values');
+  assert.equal(typeof handler, 'function');
+
+  const payload = {
+    changes: [{ itemId: 'intent-note', value: '已询价' }]
+  };
+  const result = await handler({}, { accountId: 'telegram:account-1', contactId: 'ct-1', payload });
+
+  assert.deepEqual(result, {
+    kind: 'patch-tag-values',
+    accountId: 'telegram:account-1',
+    contactId: 'ct-1',
+    payload
   });
 });

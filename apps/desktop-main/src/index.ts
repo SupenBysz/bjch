@@ -4599,13 +4599,29 @@ ipcMain.handle('kt3-desktop:get-plugin-resolution-snapshot', async (): Promise<H
 
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
   await syncPrivateServiceContext();
-  const selectedNode = await proxySelector.select({
-    platform: 'telegram',
-    sessionId: 'telegram-pilot-session'
-  });
-  const snapshot = await runtime.snapshot();
+  const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
+    proxySelector.select({
+      platform: 'telegram',
+      sessionId: 'telegram-pilot-session'
+    }),
+    runtime.snapshot(),
+    contactProfileRuntime.getServiceCompatibilitySnapshot()
+  ]);
   return {
     ...snapshot,
+    services: snapshot.services.map((service) =>
+      service.serviceName === contactProfileServiceSnapshot.serviceName
+        ? {
+            ...service,
+            status: contactProfileServiceSnapshot.status,
+            capabilities: contactProfileServiceSnapshot.capabilities,
+            requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
+            missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
+            lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
+            lastError: contactProfileServiceSnapshot.lastError
+          }
+        : service
+    ),
     translation: {
       ...snapshot.translation,
       ...translationSnapshot

@@ -8,6 +8,9 @@ import type {
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
+  PatchContactTagValuesRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -27,6 +30,17 @@ interface ContactProfileRuntimeOptions {
   cacheRuntime: ContactProfileCacheRuntime;
 }
 
+export interface ContactProfileServiceCompatibilitySnapshot {
+  serviceName: string;
+  baseUrl: string;
+  status: 'unknown' | 'ready' | 'unavailable' | 'incompatible';
+  capabilities: string[];
+  requiredCapabilities: string[];
+  missingCapabilities: string[];
+  lastCheckedAt?: string;
+  lastError?: string;
+}
+
 export interface ContactProfileRuntime {
   upsertAccountSnapshot(accountId: string, payload: ContactProfileAccountSnapshotV1): Promise<ContactProfileAccountV1>;
   getAccount(accountId: string): Promise<ContactProfileAccountV1>;
@@ -42,6 +56,14 @@ export interface ContactProfileRuntime {
     payload: UpdateContactProfileRequestV1
   ): Promise<UpdateContactProfileResponseV1>;
   getFieldSchemas(version?: string | null): Promise<ContactProfileFieldSchemaSetV1>;
+  getTagSchema(version?: string | null): Promise<ContactTagSchemaV1>;
+  upsertTagSchema(payload: ContactTagSchemaV1): Promise<ContactTagSchemaV1>;
+  getContactTagValues(accountId: string, contactId: string): Promise<ContactTagValuesResponseV1>;
+  patchContactTagValues(
+    accountId: string,
+    contactId: string,
+    payload: PatchContactTagValuesRequestV1
+  ): Promise<ContactTagValuesResponseV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   triggerLegacyImport(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
@@ -49,7 +71,11 @@ export interface ContactProfileRuntime {
     items: ContactProfileListItemV1[],
     options?: { visibleStart?: number; visibleCount?: number }
   ): Promise<ContactProfileListItemV1[]>;
+  getServiceCompatibilitySnapshot(options?: { forceRefresh?: boolean }): Promise<ContactProfileServiceCompatibilitySnapshot>;
 }
+
+const CONTACT_TAG_REQUIRED_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
+const CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS = 15_000;
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}`;
@@ -110,12 +136,45 @@ function didSyncStatusChange(left: ContactProfileSyncStatusV1 | undefined, right
   );
 }
 
+function normalizeCompatibilityErrorMessage(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).trim();
+}
+
+function classifyContactTagServiceError(error: unknown): ContactProfileServiceCompatibilitySnapshot['status'] {
+  const message = normalizeCompatibilityErrorMessage(error).toLowerCase();
+  if (!message || message.includes('auth_required')) {
+    return 'unknown';
+  }
+
+  if (
+    message.includes('404') ||
+    message.includes('not found') ||
+    message.includes('not_found') ||
+    message.includes('page not found')
+  ) {
+    return 'incompatible';
+  }
+
+  return 'unavailable';
+}
+
 export function createContactProfileRuntime(options: ContactProfileRuntimeOptions): ContactProfileRuntime {
   const accountCache = new Map<string, ContactProfileAccountV1>();
   const contactListCache = new Map<string, ContactProfileListResponseV1>();
   const contactDetailCache = new Map<string, ContactProfileDetailV1>();
   const fieldSchemaCache = new Map<string, ContactProfileFieldSchemaSetV1>();
+  const tagSchemaCache = new Map<string, ContactTagSchemaV1>();
+  const contactTagValuesCache = new Map<string, ContactTagValuesResponseV1>();
   const syncStatusCache = new Map<string, ContactProfileSyncStatusV1>();
+  const serviceInfo = options.client.info();
+  let serviceCompatibilitySnapshot: ContactProfileServiceCompatibilitySnapshot = {
+    serviceName: serviceInfo.serviceName,
+    baseUrl: serviceInfo.baseUrl,
+    status: 'unknown',
+    capabilities: [],
+    requiredCapabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES],
+    missingCapabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES]
+  };
 
   function buildAuthContext(): ContactProfileAuthContext {
     const authSnapshot = options.authRuntime.snapshot();
@@ -147,10 +206,16 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         contactListCache.delete(key);
       }
     }
+    for (const key of contactTagValuesCache.keys()) {
+      if (key.startsWith(`${accountId}|`)) {
+        contactTagValuesCache.delete(key);
+      }
+    }
   }
 
   function evictContactFromAccountScopedCache(accountId: string, contactId: string) {
     contactDetailCache.delete(`${accountId}|${contactId}`);
+    contactTagValuesCache.delete(`${accountId}|${contactId}`);
     for (const [key, value] of contactListCache.entries()) {
       if (!key.startsWith(`${accountId}|`)) {
         continue;
@@ -171,6 +236,74 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
             ? Math.max(nextItems.length, value.total - removedCount)
             : value.total
       });
+    }
+  }
+
+  function markContactTagServiceCapabilitiesReady(schema?: ContactTagSchemaV1) {
+    serviceCompatibilitySnapshot = {
+      serviceName: serviceInfo.serviceName,
+      baseUrl: serviceInfo.baseUrl,
+      status: 'ready',
+      capabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES],
+      requiredCapabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES],
+      missingCapabilities: [],
+      lastCheckedAt: new Date().toISOString()
+    };
+    if (schema) {
+      tagSchemaCache.set('__default__', schema);
+      if (schema.version?.trim()) {
+        tagSchemaCache.set(schema.version.trim(), schema);
+      }
+    }
+  }
+
+  function markContactTagServiceCapabilitiesFailure(error: unknown) {
+    const status = classifyContactTagServiceError(error);
+    serviceCompatibilitySnapshot = {
+      serviceName: serviceInfo.serviceName,
+      baseUrl: serviceInfo.baseUrl,
+      status,
+      capabilities: [],
+      requiredCapabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES],
+      missingCapabilities: [...CONTACT_TAG_REQUIRED_CAPABILITIES],
+      lastCheckedAt: new Date().toISOString(),
+      lastError: normalizeCompatibilityErrorMessage(error) || undefined
+    };
+  }
+
+  async function probeContactTagServiceCompatibility(forceRefresh = false) {
+    const lastCheckedAt = serviceCompatibilitySnapshot.lastCheckedAt
+      ? Date.parse(serviceCompatibilitySnapshot.lastCheckedAt)
+      : Number.NaN;
+    if (
+      !forceRefresh &&
+      Number.isFinite(lastCheckedAt) &&
+      Date.now() - lastCheckedAt < CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS
+    ) {
+      return serviceCompatibilitySnapshot;
+    }
+
+    let authContext: ContactProfileAuthContext;
+    try {
+      authContext = buildAuthContext();
+    } catch (error) {
+      if (classifyContactTagServiceError(error) === 'unknown') {
+        return serviceCompatibilitySnapshot;
+      }
+      throw error;
+    }
+
+    try {
+      const schema = await options.client.getTagSchema(
+        undefined,
+        authContext,
+        buildCorrelationId('contact-tag-capability-probe')
+      );
+      markContactTagServiceCapabilitiesReady(schema);
+      return serviceCompatibilitySnapshot;
+    } catch (error) {
+      markContactTagServiceCapabilitiesFailure(error);
+      return serviceCompatibilitySnapshot;
     }
   }
 
@@ -401,6 +534,88 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       fieldSchemaCache.set(cacheKey, result);
       return result;
     },
+    async getTagSchema(version) {
+      const cacheKey = version?.trim() || '__default__';
+      const cached = tagSchemaCache.get(cacheKey);
+      if (cached) {
+        return cached;
+      }
+
+      const result = await options.client.getTagSchema(
+        version,
+        buildAuthContext(),
+        buildCorrelationId('contact-tag-schema')
+      ).catch((error) => {
+        markContactTagServiceCapabilitiesFailure(error);
+        throw error;
+      });
+      markContactTagServiceCapabilitiesReady(result);
+      if (cacheKey !== '__default__') {
+        tagSchemaCache.set(cacheKey, result);
+      }
+      return result;
+    },
+    async upsertTagSchema(payload) {
+      const result = await options.client.upsertTagSchema(
+        payload,
+        buildAuthContext(),
+        buildCorrelationId('contact-tag-schema-upsert')
+      );
+      tagSchemaCache.clear();
+      contactTagValuesCache.clear();
+      markContactTagServiceCapabilitiesReady(result);
+      return result;
+    },
+    async getContactTagValues(accountId, contactId) {
+      const normalizedAccountId = accountId.trim();
+      const normalizedContactId = contactId.trim();
+      const cacheKey = `${normalizedAccountId}|${normalizedContactId}`;
+      const cached = contactTagValuesCache.get(cacheKey);
+      if (cached) {
+        return cached;
+      }
+
+      const result = await options.client.getContactTagValues(
+        normalizedAccountId,
+        normalizedContactId,
+        buildAuthContext(),
+        buildCorrelationId('contact-tag-values')
+      ).catch((error) => {
+        markContactTagServiceCapabilitiesFailure(error);
+        throw error;
+      });
+      markContactTagServiceCapabilitiesReady();
+      contactTagValuesCache.set(cacheKey, result);
+      return result;
+    },
+    async patchContactTagValues(accountId, contactId, payload) {
+      const normalizedAccountId = accountId.trim();
+      const normalizedContactId = contactId.trim();
+      const cacheKey = `${normalizedAccountId}|${normalizedContactId}`;
+      const result = await options.client.patchContactTagValues(
+        normalizedAccountId,
+        normalizedContactId,
+        payload,
+        buildAuthContext(),
+        buildCorrelationId('contact-tag-values-patch')
+      ).catch((error) => {
+        markContactTagServiceCapabilitiesFailure(error);
+        throw error;
+      });
+      markContactTagServiceCapabilitiesReady();
+      contactTagValuesCache.set(cacheKey, result);
+      contactDetailCache.delete(cacheKey);
+      try {
+        await options.cacheRuntime.deleteContact(normalizedAccountId, normalizedContactId);
+      } catch (error) {
+        console.warn('[contact-profile-cache] delete stale detail after tag patch failed', {
+          accountId: normalizedAccountId,
+          contactId: normalizedContactId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+      return result;
+    },
     async getSyncStatus(accountId) {
       const normalizedAccountId = accountId.trim();
       const result = await options.client.getSyncStatus(
@@ -524,6 +739,9 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         start: visibleStart,
         limit: visibleCount
       });
+    },
+    async getServiceCompatibilitySnapshot(request) {
+      return probeContactTagServiceCompatibility(Boolean(request?.forceRefresh));
     }
   };
 }

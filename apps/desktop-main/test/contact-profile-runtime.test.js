@@ -68,6 +68,12 @@ function unexpectedMethod(name) {
 
 function createRuntimeHarness(overrides = {}) {
   const client = {
+    info() {
+      return {
+        serviceName: 'kt3-contact-profile-service',
+        baseUrl: 'http://127.0.0.1:8096'
+      };
+    },
     upsertAccountSnapshot: unexpectedMethod('upsertAccountSnapshot'),
     getAccount: unexpectedMethod('getAccount'),
     listContacts: unexpectedMethod('listContacts'),
@@ -75,6 +81,10 @@ function createRuntimeHarness(overrides = {}) {
     createContactProfile: unexpectedMethod('createContactProfile'),
     updateContactProfile: unexpectedMethod('updateContactProfile'),
     getFieldSchemas: unexpectedMethod('getFieldSchemas'),
+    getTagSchema: unexpectedMethod('getTagSchema'),
+    upsertTagSchema: unexpectedMethod('upsertTagSchema'),
+    getContactTagValues: unexpectedMethod('getContactTagValues'),
+    patchContactTagValues: unexpectedMethod('patchContactTagValues'),
     getSyncStatus: unexpectedMethod('getSyncStatus'),
     triggerLegacyImport: unexpectedMethod('triggerLegacyImport'),
     ...overrides.client
@@ -263,4 +273,101 @@ test('getContactProfile awaits stale detail deletion and evicts in-memory cache'
     runtime.getContactProfile(ACCOUNT.id, CONTACT.id),
     /network_down/i
   );
+});
+
+test('patchContactTagValues waits for stale cached detail deletion before resolving', async () => {
+  const deletion = createDeferred();
+  const deleteCalls = [];
+
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async patchContactTagValues() {
+        return {
+          version: 'kt3-tag-v1',
+          values: [{ itemId: 'intent-note', value: '已询价' }]
+        };
+      }
+    },
+    cacheRuntime: {
+      async deleteContact(accountId, contactId) {
+        deleteCalls.push({ accountId, contactId });
+        await deletion.promise;
+      }
+    }
+  });
+
+  const pending = runtime.patchContactTagValues(ACCOUNT.id, CONTACT.id, {
+    changes: [{ itemId: 'intent-note', value: '已询价' }]
+  });
+  let settled = false;
+  void pending.finally(() => {
+    settled = true;
+  });
+
+  await flushAsyncWork();
+
+  assert.deepEqual(deleteCalls, [
+    {
+      accountId: ACCOUNT.id,
+      contactId: CONTACT.id
+    }
+  ]);
+  assert.equal(settled, false);
+
+  deletion.resolve();
+  const result = await pending;
+
+  assert.deepEqual(result, {
+    version: 'kt3-tag-v1',
+    values: [{ itemId: 'intent-note', value: '已询价' }]
+  });
+});
+
+test('getServiceCompatibilitySnapshot marks old contact-profile service as incompatible and caches the probe', async () => {
+  let getTagSchemaCalls = 0;
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        getTagSchemaCalls += 1;
+        throw new Error('404 page not found');
+      }
+    }
+  });
+
+  const first = await runtime.getServiceCompatibilitySnapshot();
+  const second = await runtime.getServiceCompatibilitySnapshot();
+
+  assert.equal(getTagSchemaCalls, 1);
+  assert.equal(first.status, 'incompatible');
+  assert.deepEqual(first.capabilities, []);
+  assert.deepEqual(first.requiredCapabilities, ['contact-tag-schema-v1', 'contact-tag-values-v1']);
+  assert.deepEqual(first.missingCapabilities, ['contact-tag-schema-v1', 'contact-tag-values-v1']);
+  assert.match(first.lastError, /404 page not found/i);
+  assert.equal(second.status, 'incompatible');
+});
+
+test('getServiceCompatibilitySnapshot marks tag capabilities ready and seeds the tag schema cache', async () => {
+  let getTagSchemaCalls = 0;
+  const schema = {
+    version: 'kt3-tag-v1',
+    groups: [],
+    items: []
+  };
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        getTagSchemaCalls += 1;
+        return schema;
+      }
+    }
+  });
+
+  const snapshot = await runtime.getServiceCompatibilitySnapshot();
+  const cachedSchema = await runtime.getTagSchema();
+
+  assert.equal(snapshot.status, 'ready');
+  assert.deepEqual(snapshot.capabilities, ['contact-tag-schema-v1', 'contact-tag-values-v1']);
+  assert.deepEqual(snapshot.missingCapabilities, []);
+  assert.equal(getTagSchemaCalls, 1);
+  assert.deepEqual(cachedSchema, schema);
 });

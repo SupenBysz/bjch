@@ -8,6 +8,9 @@ import type {
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
+  PatchContactTagValuesRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -108,6 +111,41 @@ export function registerContactProfileIpcHandlers(
     'kt3-desktop:contact-profile-get-field-schemas',
     async (_event, args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1> => {
       return contactProfileRuntime.getFieldSchemas(args?.version);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-get-tag-schema',
+    async (_event, args?: { version?: string | null }): Promise<ContactTagSchemaV1> => {
+      return contactProfileRuntime.getTagSchema(args?.version);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-upsert-tag-schema',
+    async (_event, args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1> => {
+      return contactProfileRuntime.upsertTagSchema(args.payload);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-get-contact-tag-values',
+    async (_event, args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1> => {
+      return contactProfileRuntime.getContactTagValues(args.accountId, args.contactId);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-patch-contact-tag-values',
+    async (
+      _event,
+      args: {
+        accountId: string;
+        contactId: string;
+        payload: PatchContactTagValuesRequestV1;
+      }
+    ): Promise<ContactTagValuesResponseV1> => {
+      return contactProfileRuntime.patchContactTagValues(args.accountId, args.contactId, args.payload);
     }
   );
 
