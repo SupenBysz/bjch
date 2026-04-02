@@ -12,6 +12,9 @@ export interface TelegramConversationSnapshotV1 {
   peerId: string;
   title: string;
   kind: 'user' | 'group' | 'channel' | 'bot';
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
   unreadCount?: number;
   pinned?: boolean;
 }

@@ -1,4 +1,5 @@
 import type {
+  CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
@@ -44,6 +45,12 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileDetailV1>;
+  createContactProfile(
+    accountId: string,
+    payload: CreateContactProfileRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<UpdateContactProfileResponseV1>;
   updateContactProfile(
     accountId: string,
     contactId: string,
@@ -146,6 +153,19 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
       });
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'contact_profile_get_contact_failed');
+      }
+      return response.data;
+    },
+    async createContactProfile(accountId, payload, auth, correlationId) {
+      const response = await gateway.send<CreateContactProfileRequestV1, UpdateContactProfileResponseV1>({
+        method: 'POST',
+        endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts`,
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_create_contact_failed');
       }
       return response.data;
     },

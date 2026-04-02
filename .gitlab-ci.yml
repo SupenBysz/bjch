@@ -1,0 +1,46 @@
+stages:
+  - verify
+  - build
+
+variables:
+  NODE_VERSION: "20"
+  NPM_CONFIG_CACHE: "$CI_PROJECT_DIR/.npm"
+
+default:
+  image: node:${NODE_VERSION}
+  cache:
+    key: "kt3-desktop-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .npm/
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+verify-desktop-shell:
+  stage: verify
+  script:
+    - npm run verify:desktop-shell
+
+build-desktop-shell:
+  stage: build
+  needs:
+    - verify-desktop-shell
+  script:
+    - npm run build:desktop-shell
+  artifacts:
+    paths:
+      - apps/desktop-main/dist/
+      - apps/desktop-preload/dist/
+      - apps/desktop-renderer/dist/
+      - packages/automation/dist/
+      - packages/communication/dist/
+      - packages/contracts/dist/
+      - packages/conversation-pipeline/dist/
+      - packages/debug-agent/dist/
+      - packages/host-core/dist/
+      - packages/lead-gen/dist/
+      - packages/module-host/dist/
+      - packages/plugin-host/dist/
+      - packages/private-mode/dist/
+      - packages/proxy/dist/
+      - packages/translation/dist/
+    expire_in: 1 week

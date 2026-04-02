@@ -373,6 +373,7 @@ plugins/line/                    LINE 第三平台试点 contract 与 manifest �
 npm install
 npm run type-check:packages
 npm run type-check:apps
+npm run verify:apps
 npm run build:packages
 npm run build:apps
 npm run dev -w @kt3/desktop-renderer
@@ -381,7 +382,10 @@ npm run package:mac:dir
 ```
 
 说明：
+- `npm run verify:apps` 会先做 apps type-check，再跑当前接入的 `desktop-main` 自动化回归。
 - `npm run package:mac:dir` 会生成本机 unsigned 的 macOS `.app` 预览包。
+- `npm run package:mac:dir` 现在会先跑 `verify:desktop-shell`，把 type-check 和 `desktop-main` 回归过一遍再打包。
+- 仓内 `.gitlab-ci.yml` 也会先跑 `verify:desktop-shell`，再构建 `desktop-shell` 的 dist 产物。
 - 当前只适合本地架构壳验证，不代表已经具备真实平台登录能力。
 
 参考文档：

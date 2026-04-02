@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
@@ -28,6 +29,19 @@ import type {
   RuntimeInjectionSignalTypeV1,
   RuntimeSendGateResultV1
 } from '@kt3/contracts';
+
+interface ContactProfileCachedMatchRequest {
+  accountId: string;
+  peerId?: string;
+  conversationId?: string;
+  title?: string;
+}
+
+interface ContactProfileCachedMatchResponse {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  cachedAt?: string;
+}
 
 export interface DesktopBridgeApi {
   version: string;
@@ -124,12 +138,17 @@ export interface DesktopBridgeApi {
   }): Promise<ContactProfileAccountV1>;
   getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
   listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
+  findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
   hydrateContactProfileListItems(args: {
     items: ContactProfileListItemV1[];
     visibleStart?: number;
     visibleCount?: number;
   }): Promise<ContactProfileListItemV1[]>;
   getContactProfile(args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1>;
+  createContactProfile(args: {
+    accountId: string;
+    payload: CreateContactProfileRequestV1;
+  }): Promise<UpdateContactProfileResponseV1>;
   updateContactProfile(args: {
     accountId: string;
     contactId: string;
@@ -292,11 +311,17 @@ const bridgeApi: DesktopBridgeApi = {
   async listContactProfiles(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-list-contacts', args);
   },
+  async findCachedContactProfileMatch(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-find-cached-match', args);
+  },
   async hydrateContactProfileListItems(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-hydrate-list-items', args);
   },
   async getContactProfile(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact', args);
+  },
+  async createContactProfile(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-create-contact', args);
   },
   async updateContactProfile(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-update-contact', args);

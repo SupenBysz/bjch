@@ -21,6 +21,7 @@ import {
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
+  CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
@@ -63,6 +64,12 @@ import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/pr
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
 import { createAvatarCacheRuntime } from './avatar-cache-runtime';
+import {
+  createContactProfileCacheRuntime,
+  type ContactProfileCachedMatchRequest,
+  type ContactProfileCachedMatchResponse
+} from './contact-profile-cache-runtime';
+import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
@@ -273,10 +280,14 @@ const avatarCacheRuntime = createAvatarCacheRuntime({
   assetClient,
   authRuntime
 });
+const contactProfileCacheRuntime = createContactProfileCacheRuntime({
+  authRuntime
+});
 const contactProfileRuntime = createContactProfileRuntime({
   client: contactProfileClient,
   authRuntime,
-  avatarCacheRuntime
+  avatarCacheRuntime,
+  cacheRuntime: contactProfileCacheRuntime
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
@@ -927,6 +938,9 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
     | {
         title?: string;
         kind?: 'user' | 'group' | 'channel' | 'bot';
+        avatarUrl?: string;
+        avatarInitials?: string;
+        avatarColor?: string;
         sourceSignals?: string[];
       }
     | undefined;
@@ -936,6 +950,13 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
       String.raw`(() => {
         const readText = (value) =>
           typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+        const readColor = (value) => {
+          const normalized = readText(value);
+          if (!normalized || normalized === 'transparent' || normalized === 'rgba(0, 0, 0, 0)') {
+            return '';
+          }
+          return normalized;
+        };
 
         const selectors = [
           '.topbar .chat-info .title',
@@ -963,12 +984,14 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
 
         const sourceSignals = [];
         let title = '';
+        let titleNode = null;
 
         for (const selector of selectors) {
           const node = document.querySelector(selector);
           const nextTitle = readText(node && node.textContent);
           if (nextTitle) {
             title = nextTitle;
+            titleNode = node;
             sourceSignals.push('selector:' + selector);
             break;
           }
@@ -988,6 +1011,7 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
             const nextTitle = readText(activeItem && activeItem.textContent);
             if (nextTitle) {
               title = nextTitle.split('\n')[0] || nextTitle;
+              titleNode = activeItem;
               sourceSignals.push('selector:' + selector);
               break;
             }
@@ -1010,6 +1034,106 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
           return { sourceSignals };
         }
 
+        const findAvatarData = (scope, scopeLabel) => {
+          if (!scope || typeof scope.querySelector !== 'function') {
+            return null;
+          }
+
+          const imageSelectors = [
+            '.person .avatar img',
+            '.chat-info .avatar img',
+            '[class*="topbar"] [class*="avatar"] img',
+            '[class*="header"] [class*="avatar"] img',
+            '[class*="avatar"] img'
+          ];
+          let avatarUrl = '';
+          for (const selector of imageSelectors) {
+            const node = scope.querySelector(selector);
+            const nextUrl = readText(node && (node.currentSrc || node.getAttribute('src')));
+            if (nextUrl) {
+              avatarUrl = nextUrl;
+              sourceSignals.push('avatar:' + scopeLabel + ':' + selector);
+              break;
+            }
+          }
+
+          const avatarSelectors = [
+            '.person .avatar',
+            '.chat-info .avatar',
+            '[class*="topbar"] [class*="avatar"]',
+            '[class*="header"] [class*="avatar"]',
+            '[class*="avatar"]'
+          ];
+          let avatarInitials = '';
+          let avatarColor = '';
+          for (const selector of avatarSelectors) {
+            const node = scope.querySelector(selector);
+            if (!node) {
+              continue;
+            }
+            const computed = window.getComputedStyle(node);
+            const nextInitials = readText(node.textContent).replace(/\s+/g, '').slice(0, 3);
+            const nextColor =
+              readColor(computed.backgroundColor) ||
+              readColor(node.getAttribute('data-color')) ||
+              readColor(node.style.backgroundColor);
+            if (!avatarInitials && nextInitials) {
+              avatarInitials = nextInitials;
+            }
+            if (!avatarColor && nextColor) {
+              avatarColor = nextColor;
+            }
+            if (avatarInitials || avatarColor) {
+              sourceSignals.push('avatar:' + scopeLabel + ':' + selector);
+              break;
+            }
+          }
+
+          if (!avatarUrl && !avatarInitials && !avatarColor) {
+            return null;
+          }
+          return {
+            avatarUrl,
+            avatarInitials,
+            avatarColor
+          };
+        };
+
+        const avatarScopes = [];
+        const headerRoot =
+          titleNode && typeof titleNode.closest === 'function'
+            ? titleNode.closest('.topbar, .middle-column-header, header, [class*="topbar"], [class*="header"]')
+            : null;
+        if (headerRoot) {
+          avatarScopes.push(['header', headerRoot]);
+        }
+        const activeItem =
+          document.querySelector('[aria-selected="true"]') ||
+          document.querySelector('[class*="chatlist"] [class*="active"]') ||
+          document.querySelector('[class*="dialog"] [class*="active"]') ||
+          document.querySelector('[class*="row"] [class*="active"]') ||
+          document.querySelector('[class*="selected"]');
+        if (activeItem) {
+          avatarScopes.push(['active', activeItem]);
+        }
+        avatarScopes.push(['document', document]);
+
+        let avatarUrl = '';
+        let avatarInitials = '';
+        let avatarColor = '';
+        for (const [scopeLabel, scope] of avatarScopes) {
+          const avatarData = findAvatarData(scope, scopeLabel);
+          if (!avatarData) {
+            continue;
+          }
+          avatarUrl = avatarData.avatarUrl || avatarUrl;
+          avatarInitials = avatarData.avatarInitials || avatarInitials;
+          avatarColor = avatarData.avatarColor || avatarColor;
+          if (avatarUrl || (avatarInitials && avatarColor)) {
+            break;
+          }
+        }
+
         const subtitleNode =
           document.querySelector('.topbar .chat-info [class*="subtitle"]') ||
           document.querySelector('.middle-column-header .chat-info [class*="subtitle"]') ||
@@ -1028,6 +1152,9 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
         return {
           title,
           kind,
+          avatarUrl,
+          avatarInitials,
+          avatarColor,
           sourceSignals
         };
       })()`,
@@ -1057,6 +1184,10 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
       conversationId: title,
       peerId: '',
       title,
+      avatarUrl: typeof result?.avatarUrl === 'string' ? result.avatarUrl.trim() || undefined : undefined,
+      avatarInitials:
+        typeof result?.avatarInitials === 'string' ? result.avatarInitials.trim() || undefined : undefined,
+      avatarColor: typeof result?.avatarColor === 'string' ? result.avatarColor.trim() || undefined : undefined,
       kind:
         result?.kind === 'group' || result?.kind === 'channel' || result?.kind === 'bot'
           ? result.kind
@@ -1703,14 +1834,17 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
           : undefined);
 
       let currentConversation: TelegramConversationSnapshotV1 | undefined;
-      if (sessionSignalType === 'session_snapshot') {
-          currentConversation = {
-            conversationId: input.conversationId ?? '',
-            peerId: typeof extra?.peerId === 'string' ? extra.peerId : '',
-            title: typeof extra?.title === 'string' ? extra.title : '',
-            kind:
-              extra?.kind === 'user' ||
-              extra?.kind === 'group' ||
+	      if (sessionSignalType === 'session_snapshot') {
+	          currentConversation = {
+	            conversationId: input.conversationId ?? '',
+	            peerId: typeof extra?.peerId === 'string' ? extra.peerId : '',
+	            title: typeof extra?.title === 'string' ? extra.title : '',
+	            avatarUrl: typeof extra?.avatarUrl === 'string' ? extra.avatarUrl : undefined,
+	            avatarInitials: typeof extra?.avatarInitials === 'string' ? extra.avatarInitials : undefined,
+	            avatarColor: typeof extra?.avatarColor === 'string' ? extra.avatarColor : undefined,
+	            kind:
+	              extra?.kind === 'user' ||
+	              extra?.kind === 'group' ||
               extra?.kind === 'channel' ||
               extra?.kind === 'bot'
                 ? extra.kind
@@ -4489,85 +4623,7 @@ ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
   return authRuntime.snapshot();
 });
 
-ipcMain.handle(
-  'kt3-desktop:contact-profile-upsert-account',
-  async (_event, args: { accountId: string; payload: ContactProfileAccountSnapshotV1 }): Promise<ContactProfileAccountV1> => {
-    return contactProfileRuntime.upsertAccountSnapshot(args.accountId, args.payload);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-get-account',
-  async (_event, args: { accountId: string }): Promise<ContactProfileAccountV1> => {
-    return contactProfileRuntime.getAccount(args.accountId);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-list-contacts',
-  async (_event, args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1> => {
-    return contactProfileRuntime.listContacts(args);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-hydrate-list-items',
-  async (
-    _event,
-    args: {
-      items: ContactProfileListItemV1[];
-      visibleStart?: number;
-      visibleCount?: number;
-    }
-  ): Promise<ContactProfileListItemV1[]> => {
-    return contactProfileRuntime.hydrateListItems(args.items, {
-      visibleStart: args.visibleStart,
-      visibleCount: args.visibleCount
-    });
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-get-contact',
-  async (_event, args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1> => {
-    return contactProfileRuntime.getContactProfile(args.accountId, args.contactId);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-update-contact',
-  async (
-    _event,
-    args: {
-      accountId: string;
-      contactId: string;
-      payload: UpdateContactProfileRequestV1;
-    }
-  ): Promise<UpdateContactProfileResponseV1> => {
-    return contactProfileRuntime.updateContactProfile(args.accountId, args.contactId, args.payload);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-get-field-schemas',
-  async (_event, args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1> => {
-    return contactProfileRuntime.getFieldSchemas(args?.version);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-get-sync-status',
-  async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
-    return contactProfileRuntime.getSyncStatus(args.accountId);
-  }
-);
-
-ipcMain.handle(
-  'kt3-desktop:contact-profile-trigger-legacy-import',
-  async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
-    return contactProfileRuntime.triggerLegacyImport(args.accountId);
-  }
-);
+registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
 
 ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({

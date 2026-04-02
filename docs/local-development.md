@@ -51,7 +51,12 @@ npm install
 ```bash
 npm run type-check:packages
 npm run type-check:apps
+npm run verify:apps
 ```
+
+说明：
+- `npm run verify:apps` 会先跑 apps type-check，再跑当前接入的 `desktop-main` 自动化回归测试。
+- 仓内 GitLab CI 会复用 `verify:desktop-shell` 作为发布前检查门槛。
 
 3. 构建 packages 和 apps：
 
@@ -90,7 +95,7 @@ npm run package:mac:dir
 ```
 
 说明：
-- 这个命令会先构建 `packages + apps`，再产出 unsigned 的本地 `.app`。
+- 这个命令会先跑 `verify:desktop-shell`，再构建 `packages + apps`，最后产出 unsigned 的本地 `.app`。
 - 当前只适合做新宿主壳和 runtime 状态验证。
 - 当前不代表已经具备真实平台登录和业务操作能力。
 

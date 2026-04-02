@@ -10,6 +10,11 @@
     "packages/*"
   ],
   "scripts": {
+    "test": "npm run test:apps",
+    "test:desktop-main": "npm run test -w @kt3/desktop-main",
+    "test:apps": "npm run test:desktop-main",
+    "verify:apps": "npm run type-check:apps && npm run test:apps",
+    "verify:desktop-shell": "npm run type-check:packages && npm run verify:apps",
     "dev:renderer": "npm run dev -w @kt3/desktop-renderer",
     "dev:desktop-debug": "./scripts/dev-desktop-debug.sh",
     "build:contracts": "npm run build -w @kt3/contracts",
@@ -20,7 +25,7 @@
     "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer",
     "build:desktop-shell": "npm run build:packages && npm run build:apps",
     "start:desktop-shell": "npm run build:desktop-shell && electron apps/desktop-main/dist/index.js",
-    "package:mac:dir": "npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT3 Desktop\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt3desktop --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
+    "package:mac:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT3 Desktop\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt3desktop --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",

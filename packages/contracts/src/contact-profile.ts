@@ -55,6 +55,11 @@ export interface UpdateContactProfileRequestV1 {
   profileExtensions: Record<string, unknown>;
 }
 
+export interface CreateContactProfileRequestV1 extends UpdateContactProfileRequestV1 {
+  targetUid: string;
+  displayName: string;
+}
+
 export interface UpdateContactProfileResponseV1 {
   profile: ContactProfileDetailV1;
   compatibility: ContactProfileCompatibilitySummaryV1;
@@ -110,4 +115,17 @@ export interface ContactProfileDetailRequestV1 {
 
 export interface ContactProfileFieldSchemaRequestV1 {
   version?: string | null;
+}
+
+export interface ContactProfileCachedMatchRequestV1 {
+  accountId: string;
+  peerId?: string;
+  conversationId?: string;
+  title?: string;
+}
+
+export interface ContactProfileCachedMatchResponseV1 {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  cachedAt?: string;
 }

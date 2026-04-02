@@ -1,4 +1,5 @@
 import type {
+  CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
@@ -13,11 +14,17 @@ import type {
 import type { ContactProfileAuthContext, ContactProfileClient } from '@kt3/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { AvatarCacheRuntime } from './avatar-cache-runtime';
+import type {
+  ContactProfileCachedMatchRequest,
+  ContactProfileCachedMatchResponse,
+  ContactProfileCacheRuntime
+} from './contact-profile-cache-runtime';
 
 interface ContactProfileRuntimeOptions {
   client: ContactProfileClient;
   authRuntime: AuthRuntime;
   avatarCacheRuntime: AvatarCacheRuntime;
+  cacheRuntime: ContactProfileCacheRuntime;
 }
 
 export interface ContactProfileRuntime {
@@ -25,6 +32,10 @@ export interface ContactProfileRuntime {
   getAccount(accountId: string): Promise<ContactProfileAccountV1>;
   listContacts(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
   getContactProfile(accountId: string, contactId: string): Promise<ContactProfileDetailV1>;
+  createContactProfile(
+    accountId: string,
+    payload: CreateContactProfileRequestV1
+  ): Promise<UpdateContactProfileResponseV1>;
   updateContactProfile(
     accountId: string,
     contactId: string,
@@ -33,6 +44,7 @@ export interface ContactProfileRuntime {
   getFieldSchemas(version?: string | null): Promise<ContactProfileFieldSchemaSetV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   triggerLegacyImport(accountId: string): Promise<ContactProfileSyncStatusV1>;
+  findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
   hydrateListItems(
     items: ContactProfileListItemV1[],
     options?: { visibleStart?: number; visibleCount?: number }
@@ -59,6 +71,29 @@ function normalizeAvatarPrefetchCount(args: ContactProfileListRequestV1) {
     return 0;
   }
   return Math.max(0, Math.min(requested, pageSize));
+}
+
+function normalizeContactListItems(items: ContactProfileListResponseV1['items'] | null | undefined) {
+  return Array.isArray(items) ? items : [];
+}
+
+function shouldUseContactProfileCacheFallback(error: unknown) {
+  const message = (error instanceof Error ? error.message : String(error)).trim().toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  if (
+    message.includes('not_found') ||
+    message.includes('not found') ||
+    message.includes('"code":"not_found"') ||
+    message.includes('"message":"not found"') ||
+    message.includes('404')
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function didSyncStatusChange(left: ContactProfileSyncStatusV1 | undefined, right: ContactProfileSyncStatusV1) {
@@ -114,24 +149,55 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     }
   }
 
+  function evictContactFromAccountScopedCache(accountId: string, contactId: string) {
+    contactDetailCache.delete(`${accountId}|${contactId}`);
+    for (const [key, value] of contactListCache.entries()) {
+      if (!key.startsWith(`${accountId}|`)) {
+        continue;
+      }
+
+      const items = normalizeContactListItems(value.items);
+      const nextItems = items.filter((item) => item.id !== contactId);
+      if (nextItems.length === items.length) {
+        continue;
+      }
+
+      const removedCount = items.length - nextItems.length;
+      contactListCache.set(key, {
+        ...value,
+        items: nextItems,
+        total:
+          typeof value.total === 'number'
+            ? Math.max(nextItems.length, value.total - removedCount)
+            : value.total
+      });
+    }
+  }
+
   async function hydrateContactListResponse(
     response: ContactProfileListResponseV1,
     prefetchAvatarCount: number
   ): Promise<ContactProfileListResponseV1> {
-    if (prefetchAvatarCount <= 0 || response.items.length === 0) {
-      return response;
+    const items = normalizeContactListItems((response as ContactProfileListResponseV1 & { items?: ContactProfileListItemV1[] | null }).items);
+    if (prefetchAvatarCount <= 0 || items.length === 0) {
+      return items === response.items
+        ? response
+        : {
+            ...response,
+            items
+          };
     }
 
-    const hydratedItems = await options.avatarCacheRuntime.resolveContactProfileListItems(response.items, {
+    const hydratedItems = await options.avatarCacheRuntime.resolveContactProfileListItems(items, {
       limit: prefetchAvatarCount
     });
-    if (hydratedItems === response.items) {
+    if (hydratedItems === items && items === response.items) {
       return response;
     }
 
     let changed = false;
     for (let index = 0; index < hydratedItems.length; index += 1) {
-      if (hydratedItems[index] !== response.items[index]) {
+      if (hydratedItems[index] !== items[index]) {
         changed = true;
         break;
       }
@@ -185,47 +251,113 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       const cacheKey = buildListCacheKey(normalizedArgs);
       const prefetchAvatarCount = normalizeAvatarPrefetchCount(normalizedArgs);
       const cached = contactListCache.get(cacheKey);
-      if (cached) {
+      try {
+        const result = await options.client.listContacts(
+          normalizedArgs,
+          buildAuthContext(),
+          buildCorrelationId('contact-profile-list')
+        );
+        const account = await options.avatarCacheRuntime.resolveContactProfileAccount(result.account);
+        const items = normalizeContactListItems((result as ContactProfileListResponseV1 & { items?: ContactProfileListItemV1[] | null }).items);
+        const initial: ContactProfileListResponseV1 = {
+          ...result,
+          account,
+          items
+        };
+        const hydrated = await hydrateContactListResponse(initial, prefetchAvatarCount);
+        contactListCache.set(cacheKey, hydrated);
+        accountCache.set(normalizedArgs.accountId, account);
+        void options.cacheRuntime.cacheListItems(normalizedArgs.accountId, hydrated.items).catch((error) => {
+          console.warn('[contact-profile-cache] cache list items failed', {
+            accountId: normalizedArgs.accountId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+        return hydrated;
+      } catch (error) {
+        if (!cached || !shouldUseContactProfileCacheFallback(error)) {
+          throw error;
+        }
+
         const hydratedCached = await hydrateContactListResponse(cached, prefetchAvatarCount);
         if (hydratedCached !== cached) {
           contactListCache.set(cacheKey, hydratedCached);
         }
+        console.warn('[contact-profile-runtime] list contacts fallback to cache', {
+          accountId: normalizedArgs.accountId,
+          keyword: normalizedArgs.keyword,
+          error: error instanceof Error ? error.message : String(error)
+        });
         return hydratedCached;
       }
-
-      const result = await options.client.listContacts(
-        normalizedArgs,
-        buildAuthContext(),
-        buildCorrelationId('contact-profile-list')
-      );
-      const account = await options.avatarCacheRuntime.resolveContactProfileAccount(result.account);
-      const initial: ContactProfileListResponseV1 = {
-        ...result,
-        account,
-        items: result.items
-      };
-      const hydrated = await hydrateContactListResponse(initial, prefetchAvatarCount);
-      contactListCache.set(cacheKey, hydrated);
-      accountCache.set(normalizedArgs.accountId, account);
-      return hydrated;
     },
     async getContactProfile(accountId, contactId) {
       const normalizedAccountId = accountId.trim();
       const normalizedContactId = contactId.trim();
       const cacheKey = `${normalizedAccountId}|${normalizedContactId}`;
       const cached = contactDetailCache.get(cacheKey);
-      if (cached) {
+      try {
+        const result = await options.client.getContactProfile(
+          normalizedAccountId,
+          normalizedContactId,
+          buildAuthContext(),
+          buildCorrelationId('contact-profile-detail')
+        );
+        const hydrated = await options.avatarCacheRuntime.resolveContactProfileDetail(result);
+        contactDetailCache.set(cacheKey, hydrated);
+        void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated).catch((error) => {
+          console.warn('[contact-profile-cache] cache detail failed', {
+            accountId: normalizedAccountId,
+            contactId: normalizedContactId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+        return hydrated;
+      } catch (error) {
+        if (!cached || !shouldUseContactProfileCacheFallback(error)) {
+          evictContactFromAccountScopedCache(normalizedAccountId, normalizedContactId);
+          try {
+            await options.cacheRuntime.deleteContact(normalizedAccountId, normalizedContactId);
+          } catch (cacheError) {
+            console.warn('[contact-profile-cache] delete stale detail failed', {
+              accountId: normalizedAccountId,
+              contactId: normalizedContactId,
+              error: cacheError instanceof Error ? cacheError.message : String(cacheError)
+            });
+          }
+          throw error;
+        }
+
+        console.warn('[contact-profile-runtime] detail fallback to cache', {
+          accountId: normalizedAccountId,
+          contactId: normalizedContactId,
+          error: error instanceof Error ? error.message : String(error)
+        });
         return cached;
       }
-
-      const result = await options.client.getContactProfile(
+    },
+    async createContactProfile(accountId, payload) {
+      const normalizedAccountId = accountId.trim();
+      const result = await options.client.createContactProfile(
         normalizedAccountId,
-        normalizedContactId,
+        payload,
         buildAuthContext(),
-        buildCorrelationId('contact-profile-detail')
+        buildCorrelationId('contact-profile-create')
       );
-      const hydrated = await options.avatarCacheRuntime.resolveContactProfileDetail(result);
-      contactDetailCache.set(cacheKey, hydrated);
+      const hydrated: UpdateContactProfileResponseV1 = {
+        ...result,
+        profile: await options.avatarCacheRuntime.resolveContactProfileDetail(result.profile)
+      };
+
+      invalidateAccountScopedCache(normalizedAccountId);
+      contactDetailCache.set(`${normalizedAccountId}|${hydrated.profile.contact.id}`, hydrated.profile);
+      void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile).catch((error) => {
+        console.warn('[contact-profile-cache] cache created detail failed', {
+          accountId: normalizedAccountId,
+          contactId: hydrated.profile.contact.id,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
       return hydrated;
     },
     async updateContactProfile(accountId, contactId, payload) {
@@ -245,6 +377,13 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
 
       invalidateAccountScopedCache(normalizedAccountId);
       contactDetailCache.set(`${normalizedAccountId}|${normalizedContactId}`, hydrated.profile);
+      void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile).catch((error) => {
+        console.warn('[contact-profile-cache] cache updated detail failed', {
+          accountId: normalizedAccountId,
+          contactId: normalizedContactId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
       return hydrated;
     },
     async getFieldSchemas(version) {
@@ -285,6 +424,94 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       invalidateAccountScopedCache(normalizedAccountId);
       syncStatusCache.set(normalizedAccountId, result);
       return result;
+    },
+    async findCachedMatch(args) {
+      const normalizedAccountId = args.accountId.trim();
+      const cached = await options.cacheRuntime.findCachedMatch(args);
+      if (!cached.matched) {
+        return {
+          ...cached,
+          matched: null,
+          detail: null
+        };
+      }
+
+      const cachedContactId = cached.detail?.contact.id ?? cached.matched.id;
+      try {
+        const result = await options.client.getContactProfile(
+          normalizedAccountId,
+          cachedContactId,
+          buildAuthContext(),
+          buildCorrelationId('contact-profile-validate-cached-match')
+        );
+        const detail = await options.avatarCacheRuntime.resolveContactProfileDetail(result);
+        const matched =
+          (
+            await options.avatarCacheRuntime.resolveContactProfileListItems([detail.contact], {
+              start: 0,
+              limit: 1
+            })
+          )[0] ?? detail.contact;
+
+        contactDetailCache.set(`${normalizedAccountId}|${detail.contact.id}`, detail);
+        void options.cacheRuntime.cacheDetail(normalizedAccountId, detail).catch((error) => {
+          console.warn('[contact-profile-cache] refresh cached match detail failed', {
+            accountId: normalizedAccountId,
+            contactId: detail.contact.id,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+
+        return {
+          ...cached,
+          matched,
+          detail
+        };
+      } catch (error) {
+        if (!shouldUseContactProfileCacheFallback(error)) {
+          evictContactFromAccountScopedCache(normalizedAccountId, cachedContactId);
+          try {
+            await options.cacheRuntime.deleteContact(normalizedAccountId, cachedContactId);
+          } catch (cacheError) {
+            console.warn('[contact-profile-cache] delete stale cached match failed', {
+              accountId: normalizedAccountId,
+              contactId: cachedContactId,
+              error: cacheError instanceof Error ? cacheError.message : String(cacheError)
+            });
+          }
+          return {
+            matched: null,
+            detail: null
+          };
+        }
+
+        const matched =
+          (
+            await options.avatarCacheRuntime.resolveContactProfileListItems([cached.matched], {
+              start: 0,
+              limit: 1
+            })
+          )[0] ?? cached.matched;
+        const detail = cached.detail
+          ? await options.avatarCacheRuntime.resolveContactProfileDetail(cached.detail)
+          : null;
+
+        if (detail) {
+          contactDetailCache.set(`${normalizedAccountId}|${detail.contact.id}`, detail);
+        }
+
+        console.warn('[contact-profile-runtime] cached match fallback to cache', {
+          accountId: normalizedAccountId,
+          contactId: cachedContactId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+
+        return {
+          ...cached,
+          matched,
+          detail
+        };
+      }
     },
     async hydrateListItems(items, request) {
       const visibleStart = Math.max(0, Math.floor(request?.visibleStart ?? 0));

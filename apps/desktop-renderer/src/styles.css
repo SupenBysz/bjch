@@ -1091,9 +1091,62 @@ select {
   align-self: center;
 }
 
+.workspace-contact-profile-refresh-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #dbe7f3;
+  background: #f8fbff;
+}
+
+.workspace-contact-profile-refresh-note[data-tone='success'] {
+  border-color: #bae6d5;
+  background: #f0fdf4;
+}
+
+.workspace-contact-profile-refresh-note[data-tone='warning'] {
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
 .workspace-contact-profile-section-title {
   color: #334155;
   margin-top: 2px;
+}
+
+.workspace-contact-profile-loading-shell {
+  padding-top: 2px;
+}
+
+.workspace-contact-profile-loading-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f8fbff 0%, #f3f7fc 100%);
+  border: 1px solid #dbe7f3;
+}
+
+.workspace-contact-profile-loading-line {
+  height: 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.18) 0%, rgba(191, 219, 254, 0.5) 50%, rgba(148, 163, 184, 0.18) 100%);
+}
+
+.workspace-contact-profile-loading-line--short {
+  width: 34%;
+}
+
+.workspace-contact-profile-loading-line--medium {
+  width: 56%;
+}
+
+.workspace-contact-profile-loading-line--full {
+  width: 100%;
 }
 
 .workspace-contact-profile-candidate-list {

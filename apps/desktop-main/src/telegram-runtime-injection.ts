@@ -687,6 +687,10 @@ export function createTelegramRuntimeInjectionController(
               sessionSignalType: 'session_snapshot',
               peerId: signal.payload.peerId,
               title: signal.payload.title,
+              avatarUrl: typeof signal.payload.avatarUrl === 'string' ? signal.payload.avatarUrl : undefined,
+              avatarInitials:
+                typeof signal.payload.avatarInitials === 'string' ? signal.payload.avatarInitials : undefined,
+              avatarColor: typeof signal.payload.avatarColor === 'string' ? signal.payload.avatarColor : undefined,
               kind: signal.payload.kind,
               unreadCount: signal.payload.unreadCount,
               pinned: signal.payload.pinned,
