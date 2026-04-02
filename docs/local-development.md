@@ -18,6 +18,7 @@
 - `translation / proxy / private-mode / lead-gen / automation`
 - `desktop-main / desktop-preload / desktop-renderer`
 - `registry / plugin-control / private-service` typed clients
+- `contact-profile / asset-service` 头像消费与本地缓存链
 - Telegram / WhatsApp / LINE 的 pilot contract、host seam、runtime injection descriptor
 - Telegram 的实际 runtime injection fixture：
   - hidden runtime window
@@ -92,6 +93,46 @@ npm run package:mac:dir
 - 这个命令会先构建 `packages + apps`，再产出 unsigned 的本地 `.app`。
 - 当前只适合做新宿主壳和 runtime 状态验证。
 - 当前不代表已经具备真实平台登录和业务操作能力。
+
+## 本地头像缓存路径
+
+头像缓存当前只由 `desktop-main` 负责写入，renderer 不直接碰磁盘路径。
+
+本地目录约定：
+
+- `app.getPath('userData')/state/auth-session.json`
+  - 登录态持久化
+- `app.getPath('userData')/state/desktop-registry.sqlite`
+  - 本地 metadata registry
+- `app.getPath('userData')/cache/avatar/<user-scope>/by-asset/<prefix>/<avatarAssetId>/avatar.bin`
+  - 优先路径，按 `avatarAssetId` 命中本地头像缓存
+- `app.getPath('userData')/cache/avatar/<user-scope>/by-asset/<prefix>/<avatarAssetId>/meta.json`
+  - 对应头像缓存元数据
+- `app.getPath('userData')/cache/avatar/<user-scope>/by-url/<prefix>/<sha256(url)>/avatar.bin`
+  - 只有服务端还没给出 `avatarAssetId` 时才走的 URL 兜底缓存
+
+约束：
+
+- `<user-scope>` 由当前登录 `userId` 计算，避免本机切号时共用头像缓存。
+- contact-profile 头像、平台实例 `cachedAvatarUrl`、运行时 observed identity 头像统一复用这棵目录。
+- 联系人列表项头像只按调用方给出的 `prefetchAvatarCount` 做分页预热，不做整页全量预拉。
+- `by-asset` 默认保留 30 天，`by-url` 默认保留 7 天；启动恢复和后续缓存命中时都会顺手清理过期项。
+- renderer 只消费 `kt3-media://avatar/...` 本地协议地址，不直接拼接磁盘绝对路径。
+- 客户端优先走 `kt3-contact-profile-service -> kt3-asset-service`，不直连 `MinIO/OSS`。
+
+需要真实跑通头像缓存时，至少配置：
+
+- `KT3_CONTACT_PROFILE_SERVICE_URL`
+- `KT3_ASSET_SERVICE_URL`
+
+## 客户画像异步导入
+
+- 平台右侧 `客户画像 / Contact Profile` 侧栏已接受 contact-profile 冷启动空结果，不再假定首次打开就有完整联系人数据。
+- renderer 会轮询账号级 `GET /api/contact-profile/v1/accounts/{accountId}/sync/status`。
+- 若账号仍未进入导入态，桌面端会补发一次 `POST /api/contact-profile/v1/accounts/{accountId}/sync/import-legacy`。
+- 若服务端返回失败态，侧栏会显示失败标签并允许人工重试。
+- 当前侧栏内的候选联系人列表只对可见区联系人执行头像本地化；scroll 后会继续按当前可见切片补齐，不做整列全量 asset 拉取。
+- 首页 `Contacts` 工具页复用同一套 bridge，但会补上账号切换、搜索、分页和详情查看；列表头像仍然只 hydrate 当前可见区。
 
 ## 下一阶段开发重点
 

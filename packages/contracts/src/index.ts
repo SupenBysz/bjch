@@ -7,6 +7,7 @@ export * from './local-persistence';
 export * from './platform-port-dialog';
 export * from './plugin-runtime';
 export * from './contact-profile';
+export * from './asset';
 export * from './conversation-event';
 export * from './checkpoint';
 export * from './translation';

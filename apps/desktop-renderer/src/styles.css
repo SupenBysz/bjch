@@ -1096,6 +1096,197 @@ select {
   margin-top: 2px;
 }
 
+.workspace-contact-profile-candidate-list {
+  max-height: 244px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.workspace-contact-profile-candidate-item {
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #dbe3ee;
+  background: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.workspace-contact-profile-candidate-item:hover {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.workspace-contact-profile-candidate-item[data-active='true'] {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08);
+}
+
+.workspace-contact-profile-candidate-copy {
+  min-width: 0;
+}
+
+.workspace-contact-profile-candidate-title {
+  color: #0f172a;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-contact-profile-candidate-subtitle {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contacts-tool-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  height: 100%;
+}
+
+.contacts-tool-empty-state {
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contacts-tool-grid {
+  min-height: 0;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.contacts-tool-list-panel,
+.contacts-tool-detail-panel {
+  min-height: 0;
+}
+
+.contacts-tool-list-shell {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.contacts-tool-list {
+  height: 100%;
+  min-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.contacts-tool-account-strip {
+  align-items: stretch;
+}
+
+.contacts-tool-account-chip {
+  min-width: 220px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid #dbe3ee;
+  background: #ffffff;
+  text-align: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 120ms ease;
+}
+
+.contacts-tool-account-chip:hover {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+  transform: translateY(-1px);
+}
+
+.contacts-tool-account-chip[data-active='true'] {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08);
+}
+
+.contacts-tool-account-copy,
+.contacts-tool-contact-copy,
+.contacts-tool-detail-heading {
+  min-width: 0;
+}
+
+.contacts-tool-account-title,
+.contacts-tool-contact-title,
+.contacts-tool-detail-title {
+  color: #0f172a;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contacts-tool-account-subtitle,
+.contacts-tool-contact-subtitle,
+.contacts-tool-detail-subtitle {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contacts-tool-contact-item {
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #dbe3ee;
+  background: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  text-align: left;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.contacts-tool-contact-item:hover {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.contacts-tool-contact-item[data-active='true'] {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.08);
+}
+
+.contacts-tool-detail-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #0f172a;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .workspace-contact-profile-inline-field {
   display: flex;
   align-items: center;
@@ -3024,6 +3215,33 @@ select {
     0 4px 10px rgba(15, 23, 42, 0.03);
 }
 
+.contacts-tool-launcher {
+  margin-bottom: 12px;
+  border: 0;
+  border-radius: 0;
+  background:
+    linear-gradient(135deg, rgba(34, 139, 230, 0.12), rgba(34, 139, 230, 0.03)),
+    #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgba(34, 139, 230, 0.12),
+    0 8px 18px rgba(34, 139, 230, 0.08);
+  cursor: pointer;
+}
+
+.contacts-tool-launcher__title {
+  color: #0f172a;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 800;
+}
+
+.contacts-tool-launcher__lead {
+  margin-top: 6px;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .home-hero {
   padding: 18px 20px 16px;
   background: #ffffff;
@@ -3206,6 +3424,14 @@ select {
 
   .home-hero__metrics {
     flex-wrap: wrap;
+  }
+
+  .contacts-tool-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .contacts-tool-list {
+    min-height: 280px;
   }
 
   .login-form__actions {

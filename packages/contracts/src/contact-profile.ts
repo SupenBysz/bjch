@@ -5,6 +5,7 @@ export interface ContactProfileAccountV1 {
   externalAccountUid?: string;
   displayName: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
   authState: string;
 }
 
@@ -15,6 +16,7 @@ export interface ContactProfileAccountSnapshotV1 {
   externalAccountUid?: string;
   displayName: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
   authState: string;
   legacyAccountRaw?: string;
 }
@@ -24,6 +26,7 @@ export interface ContactProfileListItemV1 {
   targetUid: string;
   displayName: string;
   avatarUrl?: string;
+  avatarAssetId?: string;
   remarkName?: string;
   tags: string[];
   syncStatus: string;
@@ -44,6 +47,8 @@ export interface ContactProfileCompatibilitySummaryV1 {
 }
 
 export interface UpdateContactProfileRequestV1 {
+  avatarUrl?: string;
+  avatarAssetId?: string;
   remarkName: string;
   tags: string[];
   profileCore: Record<string, unknown>;
@@ -95,6 +100,7 @@ export interface ContactProfileListRequestV1 {
   keyword?: string;
   page?: number;
   pageSize?: number;
+  prefetchAvatarCount?: number;
 }
 
 export interface ContactProfileDetailRequestV1 {

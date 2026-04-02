@@ -3,6 +3,7 @@ import type {
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
   ContactProfileFieldSchemaSetV1,
+  ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
@@ -11,10 +12,12 @@ import type {
 } from '@kt3/contracts';
 import type { ContactProfileAuthContext, ContactProfileClient } from '@kt3/communication';
 import type { AuthRuntime } from './auth-runtime';
+import type { AvatarCacheRuntime } from './avatar-cache-runtime';
 
 interface ContactProfileRuntimeOptions {
   client: ContactProfileClient;
   authRuntime: AuthRuntime;
+  avatarCacheRuntime: AvatarCacheRuntime;
 }
 
 export interface ContactProfileRuntime {
@@ -29,6 +32,11 @@ export interface ContactProfileRuntime {
   ): Promise<UpdateContactProfileResponseV1>;
   getFieldSchemas(version?: string | null): Promise<ContactProfileFieldSchemaSetV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
+  triggerLegacyImport(accountId: string): Promise<ContactProfileSyncStatusV1>;
+  hydrateListItems(
+    items: ContactProfileListItemV1[],
+    options?: { visibleStart?: number; visibleCount?: number }
+  ): Promise<ContactProfileListItemV1[]>;
 }
 
 function buildCorrelationId(prefix: string) {
@@ -42,6 +50,29 @@ function buildListCacheKey(args: ContactProfileListRequestV1) {
     String(args.page ?? 1),
     String(args.pageSize ?? 20)
   ].join('|');
+}
+
+function normalizeAvatarPrefetchCount(args: ContactProfileListRequestV1) {
+  const requested = Math.floor(args.prefetchAvatarCount ?? 0);
+  const pageSize = args.pageSize ?? 20;
+  if (!Number.isFinite(requested) || requested <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(requested, pageSize));
+}
+
+function didSyncStatusChange(left: ContactProfileSyncStatusV1 | undefined, right: ContactProfileSyncStatusV1) {
+  if (!left) {
+    return false;
+  }
+
+  return (
+    left.lastImportAt !== right.lastImportAt ||
+    left.lastWritebackAt !== right.lastWritebackAt ||
+    left.pendingTasks !== right.pendingTasks ||
+    left.failedTasks !== right.failedTasks ||
+    left.lastError !== right.lastError
+  );
 }
 
 export function createContactProfileRuntime(options: ContactProfileRuntimeOptions): ContactProfileRuntime {
@@ -83,6 +114,38 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     }
   }
 
+  async function hydrateContactListResponse(
+    response: ContactProfileListResponseV1,
+    prefetchAvatarCount: number
+  ): Promise<ContactProfileListResponseV1> {
+    if (prefetchAvatarCount <= 0 || response.items.length === 0) {
+      return response;
+    }
+
+    const hydratedItems = await options.avatarCacheRuntime.resolveContactProfileListItems(response.items, {
+      limit: prefetchAvatarCount
+    });
+    if (hydratedItems === response.items) {
+      return response;
+    }
+
+    let changed = false;
+    for (let index = 0; index < hydratedItems.length; index += 1) {
+      if (hydratedItems[index] !== response.items[index]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) {
+      return response;
+    }
+
+    return {
+      ...response,
+      items: hydratedItems
+    };
+  }
+
   return {
     async upsertAccountSnapshot(accountId, payload) {
       const cacheKey = accountId.trim();
@@ -92,8 +155,9 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         buildAuthContext(),
         buildCorrelationId('contact-profile-account-snapshot')
       );
-      accountCache.set(cacheKey, result);
-      return result;
+      const hydrated = await options.avatarCacheRuntime.resolveContactProfileAccount(result);
+      accountCache.set(cacheKey, hydrated);
+      return hydrated;
     },
     async getAccount(accountId) {
       const cacheKey = accountId.trim();
@@ -107,8 +171,9 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         buildAuthContext(),
         buildCorrelationId('contact-profile-account')
       );
-      accountCache.set(cacheKey, result);
-      return result;
+      const hydrated = await options.avatarCacheRuntime.resolveContactProfileAccount(result);
+      accountCache.set(cacheKey, hydrated);
+      return hydrated;
     },
     async listContacts(args) {
       const normalizedArgs: ContactProfileListRequestV1 = {
@@ -118,9 +183,14 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         pageSize: args.pageSize ?? 20
       };
       const cacheKey = buildListCacheKey(normalizedArgs);
+      const prefetchAvatarCount = normalizeAvatarPrefetchCount(normalizedArgs);
       const cached = contactListCache.get(cacheKey);
       if (cached) {
-        return cached;
+        const hydratedCached = await hydrateContactListResponse(cached, prefetchAvatarCount);
+        if (hydratedCached !== cached) {
+          contactListCache.set(cacheKey, hydratedCached);
+        }
+        return hydratedCached;
       }
 
       const result = await options.client.listContacts(
@@ -128,9 +198,16 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         buildAuthContext(),
         buildCorrelationId('contact-profile-list')
       );
-      contactListCache.set(cacheKey, result);
-      accountCache.set(normalizedArgs.accountId, result.account);
-      return result;
+      const account = await options.avatarCacheRuntime.resolveContactProfileAccount(result.account);
+      const initial: ContactProfileListResponseV1 = {
+        ...result,
+        account,
+        items: result.items
+      };
+      const hydrated = await hydrateContactListResponse(initial, prefetchAvatarCount);
+      contactListCache.set(cacheKey, hydrated);
+      accountCache.set(normalizedArgs.accountId, account);
+      return hydrated;
     },
     async getContactProfile(accountId, contactId) {
       const normalizedAccountId = accountId.trim();
@@ -147,8 +224,9 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         buildAuthContext(),
         buildCorrelationId('contact-profile-detail')
       );
-      contactDetailCache.set(cacheKey, result);
-      return result;
+      const hydrated = await options.avatarCacheRuntime.resolveContactProfileDetail(result);
+      contactDetailCache.set(cacheKey, hydrated);
+      return hydrated;
     },
     async updateContactProfile(accountId, contactId, payload) {
       const normalizedAccountId = accountId.trim();
@@ -160,10 +238,14 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         buildAuthContext(),
         buildCorrelationId('contact-profile-update')
       );
+      const hydrated: UpdateContactProfileResponseV1 = {
+        ...result,
+        profile: await options.avatarCacheRuntime.resolveContactProfileDetail(result.profile)
+      };
 
       invalidateAccountScopedCache(normalizedAccountId);
-      contactDetailCache.set(`${normalizedAccountId}|${normalizedContactId}`, result.profile);
-      return result;
+      contactDetailCache.set(`${normalizedAccountId}|${normalizedContactId}`, hydrated.profile);
+      return hydrated;
     },
     async getFieldSchemas(version) {
       const cacheKey = version?.trim() || '__default__';
@@ -182,18 +264,39 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     },
     async getSyncStatus(accountId) {
       const normalizedAccountId = accountId.trim();
-      const cached = syncStatusCache.get(normalizedAccountId);
-      if (cached) {
-        return cached;
-      }
-
       const result = await options.client.getSyncStatus(
         normalizedAccountId,
         buildAuthContext(),
         buildCorrelationId('contact-profile-sync-status')
       );
+      if (didSyncStatusChange(syncStatusCache.get(normalizedAccountId), result)) {
+        invalidateAccountScopedCache(normalizedAccountId);
+      }
       syncStatusCache.set(normalizedAccountId, result);
       return result;
+    },
+    async triggerLegacyImport(accountId) {
+      const normalizedAccountId = accountId.trim();
+      const result = await options.client.triggerLegacyImport(
+        normalizedAccountId,
+        buildAuthContext(),
+        buildCorrelationId('contact-profile-trigger-legacy-import')
+      );
+      invalidateAccountScopedCache(normalizedAccountId);
+      syncStatusCache.set(normalizedAccountId, result);
+      return result;
+    },
+    async hydrateListItems(items, request) {
+      const visibleStart = Math.max(0, Math.floor(request?.visibleStart ?? 0));
+      const visibleCount = Math.max(0, Math.floor(request?.visibleCount ?? items.length));
+      if (items.length === 0 || visibleCount === 0) {
+        return items;
+      }
+
+      return options.avatarCacheRuntime.resolveContactProfileListItems(items, {
+        start: visibleStart,
+        limit: visibleCount
+      });
     }
   };
 }

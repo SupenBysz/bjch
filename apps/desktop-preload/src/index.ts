@@ -4,6 +4,7 @@ import type {
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
   ContactProfileFieldSchemaSetV1,
+  ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
@@ -123,6 +124,11 @@ export interface DesktopBridgeApi {
   }): Promise<ContactProfileAccountV1>;
   getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
   listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
+  hydrateContactProfileListItems(args: {
+    items: ContactProfileListItemV1[];
+    visibleStart?: number;
+    visibleCount?: number;
+  }): Promise<ContactProfileListItemV1[]>;
   getContactProfile(args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1>;
   updateContactProfile(args: {
     accountId: string;
@@ -131,6 +137,7 @@ export interface DesktopBridgeApi {
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -285,6 +292,9 @@ const bridgeApi: DesktopBridgeApi = {
   async listContactProfiles(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-list-contacts', args);
   },
+  async hydrateContactProfileListItems(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-hydrate-list-items', args);
+  },
   async getContactProfile(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact', args);
   },
@@ -296,6 +306,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getContactProfileSyncStatus(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-sync-status', args);
+  },
+  async triggerContactProfileLegacyImport(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-trigger-legacy-import', args);
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');

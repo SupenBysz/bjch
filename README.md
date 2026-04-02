@@ -15,6 +15,7 @@
 - 提供新登录壳与 `kt3` 会话持久化。
 - 提供本地持久化基础能力。
   - 当前已冻结本地 metadata registry 与稳定 `persist:` partition 规则。
+  - 当前已接入 contact-profile 头像本地缓存，缓存写入责任留在 `desktop-main`。
   - 当前登录壳已支持中/英切换、网络响应测速和 `3.6.0` 版本展示。
   - 登录后已切到聊天作业台第一版，而不是继续停在纯 runtime 卡片页。
 - 提供自绘窗口外壳。
@@ -53,6 +54,10 @@
   - 尚未落地：
     - 真正的 BrowserView/WebContents 与稳定 partition 的可视容器绑定
     - 单实例会话清理与失效标记
+- contact-profile 账号/联系人头像当前会优先消费 `avatarAssetId`。
+  - `desktop-main` 先向 `kt3-asset-service` 申请 `download-url`
+  - 再落本地头像缓存并通过本地协议地址返回给 renderer
+  - `avatarUrl` 只作为没有 `assetId` 时的兼容兜底
 - 插件运行时与模块运行时分层。
 - 多平台插件优先迁移顺序：
   - Telegram
@@ -81,6 +86,10 @@
   - 远程单点调试控制面。
 - `kt3-private-service`
   - 私有化归档、风控、通知与查询数据面。
+- `kt3-contact-profile-service`
+  - 提供账号/联系人画像与 `avatarAssetId`。
+- `kt3-asset-service`
+  - 提供头像下载地址与统一资产边界。
 
 ### 插件体系部署边界
 
@@ -123,6 +132,7 @@
 - 不承担插件分发决策与发布态只读索引，这属于 `kt3-plugin-registry`。
 - 不承担远程调试会话控制面，这属于 `kt3-plugin-control-service`。
 - 当前阶段不负责旧 `kt-desktop` 的直接迁移兼容层。
+- 不允许客户端直连 `MinIO/OSS` 或把任意外部头像 URL 当作长期主路径。
 
 ## 当前开发状态
 
@@ -143,6 +153,10 @@
   - `post-P8` 已启动本地持久化基础阶段：
     - 目标是先落平台/账号实例 registry 与稳定 `persist:` partition
     - 当前明确不做导出 / 备份 / 跨机迁移
+  - `post-P8` 已开始接入 contact-profile 头像本地缓存：
+    - 优先按 `avatarAssetId` 命中 `kt3-asset-service`
+    - 本地缓存路径按当前登录用户 scope 隔离
+    - 平台端口卡片 / 运行时 identity 头像也统一走同一套本地缓存路径
 - 已落地：
   - 新仓创建
   - README / docs 骨架
@@ -173,6 +187,20 @@
     - `secondaryNavMode` 已开始持久化到本地 registry
     - 首页 / 一级导航 / 平台二级导航已开始读取本地真实平台端口注册表
     - `telegram / whatsapp` 隐藏 runtime container 已开始按选中端口绑定稳定 `partitionKey`
+    - contact-profile 头像缓存已写入 `userData/cache/avatar/*`
+    - renderer 当前通过 `kt3-media://avatar/...` 消费本地缓存头像
+    - 平台实例 `cachedAvatarUrl` 也会在 main 进程内被本地化为 `kt3-media://avatar/...`
+    - 联系人列表项头像按页预热，不做整页全量 asset 拉取
+    - 客户画像侧栏已接异步 legacy import UX：
+      - 冷启动可先显示空结果
+      - 轮询账号级 `sync/status`
+      - 必要时显式触发 `import-legacy`
+      - 导入失败可直接重试
+      - 当前侧栏已补候选联系人列表，并只对可见区联系人做头像本地化
+    - 首页 `Contacts` 工具页已接联系人工作台：
+      - 账号切换、搜索、分页都走 `kt3-contact-profile-service`
+      - 联系人列表头像仍然只按当前可见切片本地化
+      - 联系人详情页复用同一套本地头像协议和 contact-profile 桥
   - `@kt3/contracts` 包骨架
   - 第一批共享协议类型
   - `host-core / communication / plugin-host / debug-agent / conversation-pipeline` skeleton 包

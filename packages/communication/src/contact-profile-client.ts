@@ -61,6 +61,11 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileSyncStatusV1>;
+  triggerLegacyImport(
+    accountId: string,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileSyncStatusV1>;
 }
 
 function buildAuthHeaders(auth: ContactProfileAuthContext) {
@@ -179,6 +184,18 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
       });
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'contact_profile_get_sync_status_failed');
+      }
+      return response.data;
+    },
+    async triggerLegacyImport(accountId, auth, correlationId) {
+      const response = await gateway.send<never, ContactProfileSyncStatusV1>({
+        method: 'POST',
+        endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/import-legacy`,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_trigger_legacy_import_failed');
       }
       return response.data;
     }

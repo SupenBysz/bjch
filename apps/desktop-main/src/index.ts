@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, session, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, type BrowserWindowConstructorOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -11,6 +11,7 @@ import type {
 import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
 import {
   createAuthClient,
+  createAssetClient,
   createContactProfileClient,
   createEntitlementClient,
   createPluginControlClient,
@@ -25,6 +26,7 @@ import type {
   ContactProfileDetailV1,
   ContactProfileFieldSchemaSetV1,
   ContactProfileListRequestV1,
+  ContactProfileListItemV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
   ConversationEventV1,
@@ -60,6 +62,7 @@ import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
 import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
+import { createAvatarCacheRuntime } from './avatar-cache-runtime';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
@@ -77,6 +80,16 @@ import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjection
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'kt3-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true
+    }
+  }
+]);
 const IS_DESKTOP_DEV_MODE =
   process.env.NODE_ENV !== 'production' || Boolean(process.env.KT3_RENDERER_DEV_URL);
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
@@ -234,6 +247,10 @@ const pluginControlClient = createPluginControlClient({
   baseUrl: process.env.KT3_PLUGIN_CONTROL_URL ?? 'http://127.0.0.1:9512'
 });
 
+const assetClient = createAssetClient({
+  baseUrl: process.env.KT3_ASSET_SERVICE_URL ?? 'http://127.0.0.1:8097'
+});
+
 const contactProfileClient = createContactProfileClient({
   baseUrl: process.env.KT3_CONTACT_PROFILE_SERVICE_URL ?? 'http://127.0.0.1:8096'
 });
@@ -252,9 +269,14 @@ const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
   authRuntime
 });
+const avatarCacheRuntime = createAvatarCacheRuntime({
+  assetClient,
+  authRuntime
+});
 const contactProfileRuntime = createContactProfileRuntime({
   client: contactProfileClient,
-  authRuntime
+  authRuntime,
+  avatarCacheRuntime
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
@@ -730,13 +752,16 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
           if (!input || typeof input !== 'object') {
             return undefined;
           }
+          const isPlaceholderAvatarUrl = (value) =>
+            typeof value === 'string' &&
+            /https:\/\/web\.telegram\.org\/a\/blank\.[^/?#]+\.(png|webp|jpg|jpeg)$/i.test(value.trim());
           const nextAvatarUrl =
             readNonEmptyString(input.avatarUri) ||
             readNonEmptyString(input.avatarURL) ||
             readNonEmptyString(input.avatarUrl) ||
             readNonEmptyString(input.photoUrl) ||
             readNonEmptyString(input.photo_url);
-          return isTelegramPlaceholderAvatarUrl(nextAvatarUrl) ? undefined : nextAvatarUrl;
+          return isPlaceholderAvatarUrl(nextAvatarUrl) ? undefined : nextAvatarUrl;
         };
         const openDb = (name) =>
           new Promise((resolve, reject) => {
@@ -848,13 +873,14 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
   }
 
   if (result?.uid || result?.displayName || result?.avatarUrl || result?.username || result?.phone) {
+    const localizedAvatarUrl = await resolvePlatformIdentityAvatarUrl(handle.binding.platform, result.avatarUrl);
     mergeObservedPlatformState(handle.binding.platform, {
       accountId: handle.binding.instanceId,
       identity: {
         accountId: handle.binding.instanceId,
         uid: result.uid,
         displayName: result.displayName || result.username,
-        avatarUrl: result.avatarUrl,
+        avatarUrl: localizedAvatarUrl,
         fetchedAt: new Date().toISOString(),
         username: result.username,
         phone: result.phone
@@ -875,7 +901,7 @@ async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle
       {
         uid: result.uid,
         displayName: result.displayName || result.username,
-        avatarUrl: result.avatarUrl,
+        avatarUrl: localizedAvatarUrl,
         raw: {
           source: 'workspace-identity-probe',
           username: result.username,
@@ -1443,6 +1469,74 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1, bin
 
 const persistedPlatformIdentityFingerprints = new Map<string, string>();
 
+function isLocalAvatarMediaUrl(input?: string | null) {
+  const normalized = input?.trim();
+  return Boolean(normalized && normalized.startsWith('kt3-media://avatar/'));
+}
+
+async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null) {
+  const normalizedAvatarUrl = avatarUrl?.trim() || '';
+  if (!normalizedAvatarUrl) {
+    return undefined;
+  }
+
+  if (isLocalAvatarMediaUrl(normalizedAvatarUrl)) {
+    return normalizedAvatarUrl;
+  }
+
+  if (platform === 'telegram' && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)) {
+    return undefined;
+  }
+
+  return avatarCacheRuntime.resolveAvatarUrl({
+    avatarUrl: normalizedAvatarUrl
+  });
+}
+
+async function reconcilePersistedPlatformAvatarCache(userId: string) {
+  const snapshot = localPersistenceRuntime.snapshot();
+  const instances = snapshot.instances.filter((instance) => instance.userId === userId && !instance.archivedAt);
+
+  for (const instance of instances) {
+    const currentAvatarUrl = instance.cachedAvatarUrl?.trim() || null;
+    if (!currentAvatarUrl) {
+      continue;
+    }
+
+    const nextAvatarUrl = (await resolvePlatformIdentityAvatarUrl(instance.platform, currentAvatarUrl)) ?? null;
+    if (nextAvatarUrl === currentAvatarUrl) {
+      continue;
+    }
+
+    await localPersistenceRuntime.updatePlatformInstance({
+      userId,
+      instanceId: instance.instanceId,
+      displayName: instance.displayName,
+      cachedAvatarUrl: nextAvatarUrl
+    });
+  }
+}
+
+function scheduleCurrentUserAvatarCacheMaintenance(userId?: string | null) {
+  if (!userId) {
+    return;
+  }
+
+  void avatarCacheRuntime.pruneCurrentScope().catch((error) => {
+    console.warn('[avatar-cache] prune current scope failed', {
+      userId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+
+  void reconcilePersistedPlatformAvatarCache(userId).catch((error) => {
+    console.warn('[avatar-cache] reconcile persisted platform avatars failed', {
+      userId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}
+
 async function persistObservedPlatformIdentity(
   binding: PilotHostBinding,
   input: {
@@ -1481,22 +1575,19 @@ async function persistObservedPlatformIdentity(
       : typeof raw?.phone === 'string' && raw.phone.trim()
         ? raw.phone.trim()
         : undefined);
-  const normalizedAvatarUrl = input.avatarUrl?.trim() || null;
-  const nextAvatarUrl =
-    binding.platform === 'telegram' && isTelegramPlaceholderAvatarUrl(normalizedAvatarUrl)
-      ? null
-      : normalizedAvatarUrl;
+  const nextAvatarUrl = (await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)) ?? null;
 
   if (!nextDisplayName && !nextUid && !nextAvatarUrl) {
     return;
   }
 
   const nextFingerprint = [nextDisplayName ?? '', nextUid ?? '', nextAvatarUrl ?? ''].join('|');
-  if (persistedPlatformIdentityFingerprints.get(instanceId) === nextFingerprint) {
+  const fingerprintKey = `${authSnapshot.userId}:${instanceId}`;
+  if (persistedPlatformIdentityFingerprints.get(fingerprintKey) === nextFingerprint) {
     return;
   }
 
-  persistedPlatformIdentityFingerprints.set(instanceId, nextFingerprint);
+  persistedPlatformIdentityFingerprints.set(fingerprintKey, nextFingerprint);
 
   await localPersistenceRuntime.updatePlatformInstance({
     userId: authSnapshot.userId,
@@ -1704,13 +1795,14 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     identity: {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
+        const localizedAvatarUrl = await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl);
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId,
           identity: {
             accountId: input.accountId,
             uid: input.uid,
             displayName: input.displayName,
-            avatarUrl: input.avatarUrl,
+            avatarUrl: localizedAvatarUrl,
             fetchedAt: input.fetchedAt,
             username: typeof raw?.username === 'string' ? raw.username : undefined,
             phone: typeof raw?.phone === 'string' ? raw.phone : undefined
@@ -1727,7 +1819,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         await persistObservedPlatformIdentity(binding, {
           uid: input.uid,
           displayName: input.displayName,
-          avatarUrl: input.avatarUrl,
+          avatarUrl: localizedAvatarUrl,
           raw
         });
         await log('debug', 'identity updated', {
@@ -4419,6 +4511,23 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt3-desktop:contact-profile-hydrate-list-items',
+  async (
+    _event,
+    args: {
+      items: ContactProfileListItemV1[];
+      visibleStart?: number;
+      visibleCount?: number;
+    }
+  ): Promise<ContactProfileListItemV1[]> => {
+    return contactProfileRuntime.hydrateListItems(args.items, {
+      visibleStart: args.visibleStart,
+      visibleCount: args.visibleCount
+    });
+  }
+);
+
+ipcMain.handle(
   'kt3-desktop:contact-profile-get-contact',
   async (_event, args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1> => {
     return contactProfileRuntime.getContactProfile(args.accountId, args.contactId);
@@ -4450,6 +4559,13 @@ ipcMain.handle(
   'kt3-desktop:contact-profile-get-sync-status',
   async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
     return contactProfileRuntime.getSyncStatus(args.accountId);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-trigger-legacy-import',
+  async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
+    return contactProfileRuntime.triggerLegacyImport(args.accountId);
   }
 );
 
@@ -4683,12 +4799,21 @@ ipcMain.handle(
       throw new Error('auth_required');
     }
 
+    const instance = localPersistenceRuntime.resolvePlatformInstance({
+      userId: authSnapshot.userId,
+      instanceId: args.instanceId
+    });
+    const nextCachedAvatarUrl =
+      args.cachedAvatarUrl === undefined
+        ? undefined
+        : (await resolvePlatformIdentityAvatarUrl(instance?.platform ?? '', args.cachedAvatarUrl)) ?? null;
+
     const snapshot = await localPersistenceRuntime.updatePlatformInstance({
       userId: authSnapshot.userId,
       instanceId: args.instanceId,
       displayName: args.displayName,
       status: args.status,
-      cachedAvatarUrl: args.cachedAvatarUrl,
+      cachedAvatarUrl: nextCachedAvatarUrl,
       cachedDisplayName: args.cachedDisplayName,
       cachedUid: args.cachedUid,
       remarkColor: args.remarkColor,
@@ -4900,9 +5025,11 @@ ipcMain.handle(
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
     if (snapshot.status === 'authenticated') {
+      persistedPlatformIdentityFingerprints.clear();
       await localPersistenceRuntime.restore({
         userId: snapshot.userId
       });
+      scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
       await entitlementRuntime.sync('desktop-entitlement-login');
     } else {
       entitlementRuntime.clear();
@@ -4913,6 +5040,7 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
+  persistedPlatformIdentityFingerprints.clear();
   await disposeWorkspaceBrowserViews();
   await closeAllRuntimeWindows();
   await localPersistenceRuntime.clear();
@@ -4981,12 +5109,15 @@ configureDevRemoteDebugging();
 
 app.whenReady().then(async () => {
   configureGeolocationPermissions();
+  await avatarCacheRuntime.registerProtocol(session.defaultSession);
   const restoredAuth = await authRuntime.restore();
+  persistedPlatformIdentityFingerprints.clear();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await localPersistenceRuntime.restore({
     userId: restoredAuth.userId
   });
   if (restoredAuth.status === 'authenticated') {
+    scheduleCurrentUserAvatarCacheMaintenance(restoredAuth.userId);
     await entitlementRuntime.sync('desktop-entitlement-restore');
   } else {
     entitlementRuntime.clear();
