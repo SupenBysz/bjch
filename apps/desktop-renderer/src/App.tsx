@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
@@ -58,6 +59,7 @@ import {
   IconPlus,
   IconSunHigh,
   IconTrash,
+  IconX,
   IconUserCircle,
   IconUsersGroup,
   IconVolume,
@@ -281,6 +283,12 @@ type LoginProxyConfig = {
   password: string;
 };
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'settings';
+type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
+type HomeWorkspaceTab = {
+  id: HomeWorkspaceTabID;
+  tool: WorkbenchTool | null;
+  closable: boolean;
+};
 type WorkspaceSection = 'home' | 'platform' | 'user' | 'settings' | 'teams';
 type PlatformAsideTab = 'contactTags' | 'platformInfo' | 'quickActions';
 type TagCenterWorkspaceTab = 'groups' | 'fields' | 'legacy';
@@ -296,6 +304,12 @@ const COLLAPSED_PLATFORM_ASIDE_WIDTH = 52;
 const DEFAULT_PLATFORM_ASIDE_WIDTH = 356;
 const MIN_PLATFORM_ASIDE_WIDTH = 280;
 const MAX_PLATFORM_ASIDE_WIDTH = 520;
+const HOME_WORKSPACE_DEFAULT_TAB_ID: HomeWorkspaceTabID = 'home-dashboard';
+const HOME_WORKSPACE_DEFAULT_TAB: HomeWorkspaceTab = {
+  id: HOME_WORKSPACE_DEFAULT_TAB_ID,
+  tool: null,
+  closable: false
+};
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -2483,6 +2497,10 @@ const CONTACT_PROFILE_CANDIDATE_OVERSCAN = 2;
 const CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT = 6;
 const CONTACTS_TOOL_PAGE_SIZE = 36;
 
+function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
+  return `tool:${tool}`;
+}
+
 export function App() {
   const bridge = window.kt3Desktop;
   const windowBridge = window.kt3Window;
@@ -2506,7 +2524,21 @@ export function App() {
   const [isProxyModalOpen, setIsProxyModalOpen] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
-  const [selectedWorkbenchTool, setSelectedWorkbenchTool] = useState<WorkbenchTool | null>(null);
+  const [homeWorkspaceTabs, setHomeWorkspaceTabs] = useState<HomeWorkspaceTab[]>(() => [HOME_WORKSPACE_DEFAULT_TAB]);
+  const [activeHomeWorkspaceTabId, setActiveHomeWorkspaceTabId] = useState<HomeWorkspaceTabID>(
+    HOME_WORKSPACE_DEFAULT_TAB_ID
+  );
+  const homeWorkspaceTabsListRef = useRef<HTMLDivElement | null>(null);
+  const homeWorkspaceTabShellRefs = useRef<Partial<Record<HomeWorkspaceTabID, HTMLDivElement | null>>>({});
+  const [homeWorkspaceTabIndicator, setHomeWorkspaceTabIndicator] = useState<{
+    left: number;
+    width: number;
+    ready: boolean;
+  }>({
+    left: 0,
+    width: 0,
+    ready: false
+  });
   const [selectedPlatformAsideTab, setSelectedPlatformAsideTab] = useState<PlatformAsideTab>('contactTags');
   const [isPlatformAsideExpanded, setIsPlatformAsideExpanded] = useState(false);
   const [contactProfileAccount, setContactProfileAccount] = useState<ContactProfileAccountV1 | null>(null);
@@ -2624,6 +2656,9 @@ export function App() {
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
   const workspaceCopy = WORKBENCH_COPY[locale];
+  const activeHomeWorkspaceTab =
+    homeWorkspaceTabs.find((tab) => tab.id === activeHomeWorkspaceTabId) ?? HOME_WORKSPACE_DEFAULT_TAB;
+  const selectedWorkbenchTool = activeHomeWorkspaceTab.tool;
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
   const currentWorkspaceUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
@@ -3363,20 +3398,51 @@ export function App() {
     void persistWorkspaceSection('platform');
   }
 
-  function openWorkbenchTool(tool: WorkbenchTool) {
+  function openHomeWorkspaceTab(tabId: HomeWorkspaceTabID) {
     markManualWorkspaceSelection();
-    setSelectedWorkbenchTool(tool);
+    setActiveHomeWorkspaceTabId(tabId);
     setSelectedSection('home');
     setFloatingNav(null);
     void persistWorkspaceSection('home');
   }
 
+  function closeHomeWorkspaceTab(tabId: HomeWorkspaceTabID) {
+    if (tabId === HOME_WORKSPACE_DEFAULT_TAB_ID) {
+      return;
+    }
+
+    const nextTabs = homeWorkspaceTabs.filter((tab) => tab.id !== tabId);
+    setHomeWorkspaceTabs(nextTabs.length ? nextTabs : [HOME_WORKSPACE_DEFAULT_TAB]);
+
+    if (activeHomeWorkspaceTabId === tabId) {
+      const closedIndex = homeWorkspaceTabs.findIndex((tab) => tab.id === tabId);
+      const fallbackId =
+        nextTabs[closedIndex - 1]?.id ??
+        nextTabs[closedIndex]?.id ??
+        HOME_WORKSPACE_DEFAULT_TAB_ID;
+      setActiveHomeWorkspaceTabId(fallbackId);
+    }
+  }
+
+  function openWorkbenchTool(tool: WorkbenchTool) {
+    const tabId = buildHomeWorkspaceToolTabId(tool);
+    setHomeWorkspaceTabs((current) =>
+      current.some((tab) => tab.id === tabId)
+        ? current
+        : [
+            ...current,
+            {
+              id: tabId,
+              tool,
+              closable: true
+            }
+          ]
+    );
+    openHomeWorkspaceTab(tabId);
+  }
+
   function openHomeWorkspace() {
-    markManualWorkspaceSelection();
-    setSelectedWorkbenchTool(null);
-    setSelectedSection('home');
-    setFloatingNav(null);
-    void persistWorkspaceSection('home');
+    openHomeWorkspaceTab(HOME_WORKSPACE_DEFAULT_TAB_ID);
   }
 
   function openUserWorkspace() {
@@ -3388,7 +3454,6 @@ export function App() {
 
   function openSettingsWorkspace() {
     markManualWorkspaceSelection();
-    setSelectedWorkbenchTool(null);
     setSelectedSection('settings');
     setFloatingNav(null);
     void persistWorkspaceSection('settings');
@@ -3559,7 +3624,7 @@ export function App() {
     const lastSection = summary?.localPersistence?.workspacePreference?.lastSection ?? 'home';
     if (lastSection === 'home' || lastSection === 'user' || lastSection === 'settings' || lastSection === 'teams') {
       setSelectedSection(lastSection);
-      setSelectedWorkbenchTool(null);
+      setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
       return;
     }
 
@@ -4237,7 +4302,14 @@ export function App() {
   const selectedContactsToolUid = selectedContactsToolInstance?.cachedUid ?? '';
   const selectedContactsToolAvatarUrl = selectedContactsToolInstance?.cachedAvatarUrl ?? undefined;
   const selectedContactsToolAccountId = selectedContactsToolEntry?.accountId ?? null;
-  const homeWorkbenchCards = [
+  const homeWorkbenchCards: Array<{
+    tool: WorkbenchTool;
+    label: string;
+    lead: string;
+    accentColor: string;
+    Icon: ComponentType<{ size?: number; stroke?: number }>;
+    badge: string;
+  }> = [
     {
       tool: 'contacts' as const,
       label: workspaceCopy.tools.contacts,
@@ -4286,6 +4358,21 @@ export function App() {
       badge: locale === 'zh-CN' ? '客户端' : 'Client'
     }
   ];
+  const homeWorkbenchCardMap = new Map(homeWorkbenchCards.map((card) => [card.tool, card]));
+  const homeWorkspaceTabItems = homeWorkspaceTabs.map((tab) => {
+    const card = tab.tool ? homeWorkbenchCardMap.get(tab.tool) ?? null : null;
+    return {
+      ...tab,
+      label: tab.tool ? workspaceCopy.tools[tab.tool] : locale === 'zh-CN' ? '首页' : 'Home',
+      lead:
+        card?.lead ??
+        (locale === 'zh-CN'
+          ? '平台入口、工具入口和快捷操作会固定留在这个默认页签里。'
+          : 'Platform entries, tool entries, and quick actions stay pinned in this default tab.'),
+      accentColor: card?.accentColor ?? '#2563eb',
+      Icon: card?.Icon ?? IconHome2
+    };
+  });
   const homeQuickEntryItems = [
     {
       id: 'recent-platform',
@@ -4294,7 +4381,6 @@ export function App() {
       Icon: IconHome2,
       accentColor: '#2563eb',
       onClick: () => {
-        setSelectedWorkbenchTool(null);
         openPlatformWorkspace(selectedPlatform);
       }
     },
@@ -4334,6 +4420,60 @@ export function App() {
       }
     }
   ];
+
+  useLayoutEffect(() => {
+    const listNode = homeWorkspaceTabsListRef.current;
+    const activeShell = homeWorkspaceTabShellRefs.current[activeHomeWorkspaceTabId] ?? null;
+    if (!listNode || !activeShell) {
+      setHomeWorkspaceTabIndicator((current) =>
+        current.ready ? { left: current.left, width: current.width, ready: false } : current
+      );
+      return undefined;
+    }
+
+    const updateIndicator = () => {
+      const nextListNode = homeWorkspaceTabsListRef.current;
+      const nextActiveShell = homeWorkspaceTabShellRefs.current[activeHomeWorkspaceTabId] ?? null;
+      if (!nextListNode || !nextActiveShell) {
+        setHomeWorkspaceTabIndicator((current) =>
+          current.ready ? { left: current.left, width: current.width, ready: false } : current
+        );
+        return;
+      }
+      const listRect = nextListNode.getBoundingClientRect();
+      const shellRect = nextActiveShell.getBoundingClientRect();
+      const nextLeft = Math.round(shellRect.left - listRect.left);
+      const nextWidth = Math.round(shellRect.width);
+      setHomeWorkspaceTabIndicator((current) => {
+        if (current.ready && current.left === nextLeft && current.width === nextWidth) {
+          return current;
+        }
+        return {
+          left: nextLeft,
+          width: nextWidth,
+          ready: true
+        };
+      });
+    };
+
+    updateIndicator();
+    const frameId = window.requestAnimationFrame(updateIndicator);
+    const resizeObserver =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(() => {
+            updateIndicator();
+          })
+        : null;
+    resizeObserver?.observe(listNode);
+    resizeObserver?.observe(activeShell);
+    window.addEventListener('resize', updateIndicator);
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', updateIndicator);
+    };
+  }, [activeHomeWorkspaceTabId, homeWorkspaceTabs]);
   const selectedWorkbenchCard =
     homeWorkbenchCards.find((card) => card.tool === selectedWorkbenchTool) ?? null;
   const contactsToolTotalPages = Math.max(
@@ -7601,21 +7741,95 @@ export function App() {
                   ) : (
                   <Stack gap="md" h="100%">
                     {selectedSection === 'home' ? (
-                      selectedWorkbenchTool === 'contacts' ? (
+                      <Box className="home-workspace-shell">
+                        <Paper withBorder className="home-workspace-tabs-bar">
+                          <ScrollArea type="never" className="home-workspace-tabs-scroll">
+                            <Box
+                              className="home-workspace-tabs-root"
+                              role="tablist"
+                              aria-label={locale === 'zh-CN' ? '首页工作区页签' : 'Home workspace tabs'}
+                            >
+                              <Box className="home-workspace-tabs" ref={homeWorkspaceTabsListRef}>
+                                <Box
+                                  className="home-workspace-tab-indicator"
+                                  data-ready={homeWorkspaceTabIndicator.ready ? 'true' : 'false'}
+                                  style={{
+                                    width: `${homeWorkspaceTabIndicator.width}px`,
+                                    transform: `translateX(${homeWorkspaceTabIndicator.left}px)`
+                                  }}
+                                />
+                                {homeWorkspaceTabItems.map((tab) => {
+                                  const isActive = tab.id === activeHomeWorkspaceTabId;
+                                  return (
+                                    <Box
+                                      key={tab.id}
+                                      className="home-workspace-tab-shell"
+                                      data-active={isActive ? 'true' : 'false'}
+                                      data-closable={tab.closable ? 'true' : 'false'}
+                                      ref={(node) => {
+                                        homeWorkspaceTabShellRefs.current[tab.id] = node;
+                                      }}
+                                      onClick={() => {
+                                        openHomeWorkspaceTab(tab.id);
+                                      }}
+                                    >
+                                      <UnstyledButton
+                                        type="button"
+                                        className="home-workspace-tab"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        data-active={isActive ? 'true' : 'false'}
+                                        onClick={() => {
+                                          openHomeWorkspaceTab(tab.id);
+                                        }}
+                                      >
+                                        <span className="home-workspace-tab__content">
+                                          <span
+                                            className="home-workspace-tab__icon"
+                                            style={{
+                                              color: tab.accentColor
+                                            }}
+                                          >
+                                            <tab.Icon size={15} stroke={1.8} />
+                                          </span>
+                                          <span className="home-workspace-tab__label">{tab.label}</span>
+                                        </span>
+                                      </UnstyledButton>
+                                      <Box className="home-workspace-tab__close-slot" aria-hidden={tab.closable ? undefined : true}>
+                                        {tab.closable ? (
+                                          <ActionIcon
+                                            size={18}
+                                            radius="xl"
+                                            variant="subtle"
+                                            color="gray"
+                                            className="home-workspace-tab__close"
+                                            aria-label={locale === 'zh-CN' ? `关闭 ${tab.label}` : `Close ${tab.label}`}
+                                            onClick={(event) => {
+                                              event.preventDefault();
+                                              event.stopPropagation();
+                                              closeHomeWorkspaceTab(tab.id);
+                                            }}
+                                          >
+                                            <IconX size={12} stroke={2.1} />
+                                          </ActionIcon>
+                                        ) : (
+                                          <span className="home-workspace-tab__close-placeholder" />
+                                        )}
+                                      </Box>
+                                    </Box>
+                                  );
+                                })}
+                              </Box>
+                            </Box>
+                          </ScrollArea>
+                        </Paper>
+                        <Box className="home-workspace-panel">
+                          {selectedWorkbenchTool === 'contacts' ? (
                         <Box className="contacts-tool-workspace">
                           <Paper withBorder p="lg">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box maw={720}>
-                                <Button
-                                  variant="subtle"
-                                  size="compact-sm"
-                                  onClick={() => {
-                                    setSelectedWorkbenchTool(null);
-                                  }}
-                                >
-                                  {locale === 'zh-CN' ? '返回首页' : 'Back to home'}
-                                </Button>
-                                <Title order={3} mt="sm">
+                                <Title order={3}>
                                   {locale === 'zh-CN' ? '联系人工作台' : 'Contacts Workspace'}
                                 </Title>
                                 <Text c="dimmed" mt="xs">
@@ -8003,16 +8217,7 @@ export function App() {
                           <Paper withBorder p="lg">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box maw={760}>
-                                <Button
-                                  variant="subtle"
-                                  size="compact-sm"
-                                  onClick={() => {
-                                    setSelectedWorkbenchTool(null);
-                                  }}
-                                >
-                                  {locale === 'zh-CN' ? '返回首页' : 'Back to home'}
-                                </Button>
-                                <Title order={3} mt="sm">
+                                <Title order={3}>
                                   {workspaceCopy.tools['tag-center']}
                                 </Title>
                                 <Group gap={8} wrap="wrap" mt="sm" className="tag-center-header-badges">
@@ -8908,16 +9113,7 @@ export function App() {
                       ) : selectedWorkbenchTool ? (
                         <Box className="workbench-placeholder-shell">
                           <Paper withBorder p="lg">
-                            <Button
-                              variant="subtle"
-                              size="compact-sm"
-                              onClick={() => {
-                                setSelectedWorkbenchTool(null);
-                              }}
-                            >
-                              {locale === 'zh-CN' ? '返回首页' : 'Back to home'}
-                            </Button>
-                            <Title order={3} mt="sm">
+                            <Title order={3}>
                               {selectedWorkbenchCard?.label ?? workspaceCopy.tools[selectedWorkbenchTool]}
                             </Title>
                             <Text c="dimmed" mt="xs">
@@ -9098,7 +9294,9 @@ export function App() {
                           </SimpleGrid>
                         </Box>
                       </>
-                      )
+                          )}
+                        </Box>
+                      </Box>
                     ) : null}
 
                     {selectedSection === 'user' ? (

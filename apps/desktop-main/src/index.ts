@@ -645,6 +645,7 @@ let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
+let isHandlingPrimaryWindowClose = false;
 
 function configureDevRemoteDebugging() {
   if (!IS_DESKTOP_DEV_MODE) {
@@ -4107,6 +4108,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
 async function exitApplication() {
   isQuitting = true;
+  isHandlingPrimaryWindowClose = false;
 
   try {
     await disposeWorkspaceBrowserViews();
@@ -4130,6 +4132,10 @@ async function exitApplication() {
 }
 
 async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
+  if (isQuitting || isHandlingPrimaryWindowClose) {
+    return;
+  }
+
   const authSnapshot = authRuntime.snapshot();
 
   if (authSnapshot.status !== 'authenticated') {
@@ -4137,19 +4143,26 @@ async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
     return;
   }
 
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'question',
-    buttons: ['取消', '退出'],
-    defaultId: 1,
-    cancelId: 0,
-    noLink: true,
-    title: APP_DISPLAY_NAME,
-    message: '确认退出控天AI智能拓客？',
-    detail: '当前已登录，退出后会关闭聊天作业端。'
-  });
+  isHandlingPrimaryWindowClose = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['取消', '退出'],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+      title: APP_DISPLAY_NAME,
+      message: '确认退出控天AI智能拓客？',
+      detail: '当前已登录，退出后会关闭聊天作业端。'
+    });
 
-  if (response === 1) {
-    await exitApplication();
+    if (response === 1) {
+      await exitApplication();
+    }
+  } finally {
+    if (!isQuitting) {
+      isHandlingPrimaryWindowClose = false;
+    }
   }
 }
 
