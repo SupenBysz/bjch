@@ -55,6 +55,8 @@ export interface DesktopBridgeApi {
   logout(): Promise<DesktopAuthSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
     field: 'account' | 'customer' | 'ui';
@@ -246,6 +248,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setSecondaryNavWidth(width) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-width', width);
+  },
+  async setPlatformAsideWidth(width) {
+    return ipcRenderer.invoke('kt3-desktop:set-platform-aside-width', width);
+  },
+  async setWorkspaceSection(section) {
+    return ipcRenderer.invoke('kt3-desktop:set-workspace-section', section);
   },
   async openLanguagePicker(args) {
     return ipcRenderer.invoke('kt3-desktop:open-language-picker', args);

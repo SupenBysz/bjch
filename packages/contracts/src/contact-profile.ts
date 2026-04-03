@@ -83,7 +83,16 @@ export interface ContactProfileFieldSchemaSetV1 {
   fields: ContactProfileFieldSchemaV1[];
 }
 
-export type ContactTagItemTypeV1 = 'text' | 'divider';
+export type ContactTagItemTypeV1 = 'text' | 'divider' | 'date' | 'single_select' | 'multi_select';
+
+export interface ContactTagOptionV1 {
+  id: string;
+  value: string;
+  label: string;
+  color?: string;
+  sortOrder: number;
+  isEnabled: boolean;
+}
 
 export interface ContactTagGroupV1 {
   id: string;
@@ -102,6 +111,7 @@ export interface ContactTagItemV1 {
   color?: string;
   sortOrder: number;
   placeholderText?: string;
+  options?: ContactTagOptionV1[];
   isEnabled: boolean;
   isLegacyCompatible: boolean;
   legacyBindingKey?: string;
@@ -115,7 +125,9 @@ export interface ContactTagSchemaV1 {
 
 export interface ContactTagValueV1 {
   itemId: string;
-  value: string;
+  value?: string;
+  values?: string[];
+  color?: string;
 }
 
 export interface ContactTagValuesResponseV1 {
@@ -125,7 +137,9 @@ export interface ContactTagValuesResponseV1 {
 
 export interface PatchContactTagValueChangeV1 {
   itemId: string;
-  value: string;
+  value?: string;
+  values?: string[];
+  color?: string;
 }
 
 export interface PatchContactTagValuesRequestV1 {

@@ -305,7 +305,12 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
     const persistenceSnapshot = localPersistenceRuntime.snapshot();
     const workspacePreference = persistenceSnapshot.workspacePreference;
 
-    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !workspacePreference?.lastPlatform) {
+    if (
+      authSnapshot.status !== 'authenticated' ||
+      !authSnapshot.userId ||
+      workspacePreference?.lastSection !== 'platform' ||
+      !workspacePreference?.lastPlatform
+    ) {
       return undefined;
     }
 
@@ -4654,6 +4659,23 @@ ipcMain.handle('kt3-desktop:set-secondary-nav-width', async (_event, width: numb
     secondaryNavWidth: width
   });
 });
+
+ipcMain.handle('kt3-desktop:set-platform-aside-width', async (_event, width: number) => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    platformAsideWidth: width
+  });
+});
+
+ipcMain.handle(
+  'kt3-desktop:set-workspace-section',
+  async (_event, section: 'home' | 'platform' | 'user' | 'settings' | 'teams') => {
+    return localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId,
+      lastSection: section
+    });
+  }
+);
 
 ipcMain.handle(
   'kt3-desktop:open-language-picker',
