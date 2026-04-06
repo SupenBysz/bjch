@@ -1,4 +1,7 @@
 import type {
+  ContactConversationListChipV1,
+  ContactConversationListDecorationsResponseV1,
+  ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -28,6 +31,11 @@ interface ContactProfileRuntimeOptions {
   authRuntime: AuthRuntime;
   avatarCacheRuntime: AvatarCacheRuntime;
   cacheRuntime: ContactProfileCacheRuntime;
+}
+
+interface ConversationListDecorationResolveContext {
+  listResponseCache: Map<string, Promise<ContactProfileListResponseV1 | null>>;
+  tagValuesCache: Map<string, Promise<ContactTagValuesResponseV1>>;
 }
 
 export interface ContactProfileServiceCompatibilitySnapshot {
@@ -64,6 +72,10 @@ export interface ContactProfileRuntime {
     contactId: string,
     payload: PatchContactTagValuesRequestV1
   ): Promise<ContactTagValuesResponseV1>;
+  resolveConversationListDecorations(
+    accountId: string,
+    rows: ContactConversationListLookupV1[]
+  ): Promise<ContactConversationListDecorationsResponseV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   triggerLegacyImport(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
@@ -76,6 +88,8 @@ export interface ContactProfileRuntime {
 
 const CONTACT_TAG_REQUIRED_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
 const CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS = 15_000;
+const CONTACT_CONVERSATION_LIST_CACHE_TTL_MS = 15_000;
+const CONTACT_CONVERSATION_LIST_CHIP_LIMIT = 4;
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}`;
@@ -140,6 +154,127 @@ function normalizeCompatibilityErrorMessage(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).trim();
 }
 
+function buildConversationListDecorationKey(accountId: string, row: ContactConversationListLookupV1) {
+  return [
+    accountId.trim(),
+    row.conversationId.trim(),
+    row.peerId?.trim() ?? '',
+    row.title?.trim() ?? ''
+  ].join('|');
+}
+
+function normalizeConversationListLookupRows(rows: ContactConversationListLookupV1[]) {
+  const deduped = new Map<string, ContactConversationListLookupV1>();
+  for (const row of rows) {
+    const conversationId = row.conversationId?.trim();
+    if (!conversationId) {
+      continue;
+    }
+    const normalized: ContactConversationListLookupV1 = {
+      conversationId,
+      peerId: row.peerId?.trim() || undefined,
+      title: row.title?.trim() || undefined
+    };
+    const dedupeKey = [normalized.conversationId, normalized.peerId ?? '', normalized.title ?? ''].join('|');
+    if (!deduped.has(dedupeKey)) {
+      deduped.set(dedupeKey, normalized);
+    }
+  }
+  return [...deduped.values()];
+}
+
+function normalizeConversationListOrder(sortOrder: number | undefined, fallback: number) {
+  if (typeof sortOrder === 'number' && Number.isFinite(sortOrder) && sortOrder >= 0) {
+    return sortOrder;
+  }
+  return fallback;
+}
+
+function normalizeConversationListChipColor(color: string | undefined) {
+  return color?.trim() || undefined;
+}
+
+function normalizeConversationListIdentity(value: string | undefined) {
+  return value?.trim().replace(/^#/, '') || '';
+}
+
+function buildConversationListTargetUidCandidates(row: ContactConversationListLookupV1) {
+  const candidates = new Set<string>();
+  for (const value of [row.peerId, row.conversationId]) {
+    const normalized = normalizeConversationListIdentity(value);
+    if (!normalized) {
+      continue;
+    }
+    candidates.add(normalized);
+    if (/^-100\d+$/.test(normalized)) {
+      candidates.add(`-${normalized.slice(4)}`);
+    }
+  }
+  return candidates;
+}
+
+function normalizeConversationListLabel(value: string | undefined) {
+  return value?.trim().toLowerCase() || '';
+}
+
+function scoreConversationListItemMatch(
+  item: ContactProfileListItemV1,
+  row: ContactConversationListLookupV1,
+  targetUidCandidates: Set<string>
+) {
+  const targetUid = normalizeConversationListIdentity(item.targetUid);
+  const displayName = normalizeConversationListLabel(item.displayName);
+  const remarkName = normalizeConversationListLabel(item.remarkName);
+  const title = normalizeConversationListLabel(row.title);
+
+  let score = 0;
+  if (targetUid && targetUidCandidates.has(targetUid)) {
+    score += 100;
+  }
+  if (title && displayName === title) {
+    score += 60;
+  }
+  if (title && remarkName === title) {
+    score += 55;
+  }
+  if (title && (displayName.includes(title) || remarkName.includes(title))) {
+    score += 30;
+  }
+  return score;
+}
+
+function resolveConversationListOption(item: ContactTagSchemaV1['items'][number], value: string) {
+  const normalizedValue = value.trim();
+  if (!normalizedValue) {
+    return undefined;
+  }
+  return [...(item.options ?? [])]
+    .filter((option) => option.isEnabled !== false)
+    .sort((left, right) => {
+      if (left.sortOrder === right.sortOrder) {
+        return left.id.localeCompare(right.id);
+      }
+      return left.sortOrder - right.sortOrder;
+    })
+    .find((option) => option.value.trim() === normalizedValue);
+}
+
+function buildConversationListDisplayItems(schema: ContactTagSchemaV1) {
+  return [...schema.items]
+    .filter((item) => item.isEnabled !== false && item.itemType !== 'divider' && item.showInConversationList === true)
+    .sort((left, right) => {
+      const leftOrder = normalizeConversationListOrder(left.conversationListOrder, left.sortOrder);
+      const rightOrder = normalizeConversationListOrder(right.conversationListOrder, right.sortOrder);
+      if (leftOrder === rightOrder) {
+        if (left.sortOrder === right.sortOrder) {
+          return left.id.localeCompare(right.id);
+        }
+        return left.sortOrder - right.sortOrder;
+      }
+      return leftOrder - rightOrder;
+    });
+}
+
 function classifyContactTagServiceError(error: unknown): ContactProfileServiceCompatibilitySnapshot['status'] {
   const message = normalizeCompatibilityErrorMessage(error).toLowerCase();
   if (!message || message.includes('auth_required')) {
@@ -165,6 +300,13 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
   const fieldSchemaCache = new Map<string, ContactProfileFieldSchemaSetV1>();
   const tagSchemaCache = new Map<string, ContactTagSchemaV1>();
   const contactTagValuesCache = new Map<string, ContactTagValuesResponseV1>();
+  const conversationListDecorationCache = new Map<
+    string,
+    {
+      decoration: ContactConversationListDecorationsResponseV1['decorations'][number];
+      cachedAt: number;
+    }
+  >();
   const syncStatusCache = new Map<string, ContactProfileSyncStatusV1>();
   const serviceInfo = options.client.info();
   let serviceCompatibilitySnapshot: ContactProfileServiceCompatibilitySnapshot = {
@@ -211,11 +353,21 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         contactTagValuesCache.delete(key);
       }
     }
+    for (const key of conversationListDecorationCache.keys()) {
+      if (key.startsWith(`${accountId}|`)) {
+        conversationListDecorationCache.delete(key);
+      }
+    }
   }
 
   function evictContactFromAccountScopedCache(accountId: string, contactId: string) {
     contactDetailCache.delete(`${accountId}|${contactId}`);
     contactTagValuesCache.delete(`${accountId}|${contactId}`);
+    for (const key of conversationListDecorationCache.keys()) {
+      if (key.startsWith(`${accountId}|`)) {
+        conversationListDecorationCache.delete(key);
+      }
+    }
     for (const [key, value] of contactListCache.entries()) {
       if (!key.startsWith(`${accountId}|`)) {
         continue;
@@ -254,6 +406,7 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       if (schema.version?.trim()) {
         tagSchemaCache.set(schema.version.trim(), schema);
       }
+      conversationListDecorationCache.clear();
     }
   }
 
@@ -345,7 +498,192 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     };
   }
 
-  return {
+  function buildConversationListDecoration(
+    conversationId: string,
+    matchedContactId: string | undefined,
+    displayItems: ContactTagSchemaV1['items'],
+    values: ContactTagValuesResponseV1
+  ): ContactConversationListDecorationsResponseV1['decorations'][number] {
+    if (displayItems.length === 0) {
+      return {
+        conversationId,
+        matchedContactId,
+        chips: []
+      };
+    }
+
+    const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
+    const chips: ContactConversationListChipV1[] = [];
+
+    for (const item of displayItems) {
+      const valueEntry = valuesByItemId.get(item.id.trim());
+      if (!valueEntry) {
+        continue;
+      }
+
+      if (item.itemType === 'multi_select') {
+        const selectedValues = Array.isArray(valueEntry.values)
+          ? valueEntry.values.map((entry) => entry.trim()).filter(Boolean)
+          : [];
+        if (selectedValues.length === 0) {
+          continue;
+        }
+        const selectedSet = new Set(selectedValues);
+        const enabledOptions = [...(item.options ?? [])]
+          .filter((option) => option.isEnabled !== false)
+          .sort((left, right) => {
+            if (left.sortOrder === right.sortOrder) {
+              return left.id.localeCompare(right.id);
+            }
+            return left.sortOrder - right.sortOrder;
+          });
+
+        for (const option of enabledOptions) {
+          const normalizedOptionValue = option.value.trim();
+          if (!normalizedOptionValue || !selectedSet.has(normalizedOptionValue)) {
+            continue;
+          }
+          chips.push({
+            text: option.label?.trim() || normalizedOptionValue,
+            color: normalizeConversationListChipColor(option.color || item.color)
+          });
+          selectedSet.delete(normalizedOptionValue);
+        }
+
+        if (selectedSet.size > 0) {
+          for (const selectedValue of selectedSet) {
+            chips.push({
+              text: selectedValue,
+              color: normalizeConversationListChipColor(item.color)
+            });
+          }
+        }
+        continue;
+      }
+
+      const rawValue = valueEntry.value?.trim();
+      if (!rawValue) {
+        continue;
+      }
+      const option = item.itemType === 'single_select' ? resolveConversationListOption(item, rawValue) : undefined;
+      const conversationListText =
+        valueEntry.conversationListText?.trim() || option?.label?.trim() || rawValue;
+      chips.push({
+        text: conversationListText,
+        color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color)
+      });
+    }
+
+    return {
+      conversationId,
+      matchedContactId,
+      chips: chips.slice(0, CONTACT_CONVERSATION_LIST_CHIP_LIMIT),
+      overflowCount: chips.length > CONTACT_CONVERSATION_LIST_CHIP_LIMIT ? chips.length - CONTACT_CONVERSATION_LIST_CHIP_LIMIT : undefined
+    };
+  }
+
+  async function resolveConversationListDecorationForRow(
+    accountId: string,
+    row: ContactConversationListLookupV1,
+    displayItems: ContactTagSchemaV1['items'],
+    context: ConversationListDecorationResolveContext
+  ) {
+    const cacheKey = buildConversationListDecorationKey(accountId, row);
+    const cached = conversationListDecorationCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < CONTACT_CONVERSATION_LIST_CACHE_TTL_MS) {
+      return cached.decoration;
+    }
+
+    const match = await runtime.findCachedMatch({
+      accountId,
+      peerId: row.peerId,
+      conversationId: row.conversationId,
+      title: row.title
+    });
+    let matchedContact = match.matched;
+
+    if (!matchedContact) {
+      const targetUidCandidates = buildConversationListTargetUidCandidates(row);
+      const candidateItems = new Map<string, ContactProfileListItemV1>();
+      const requestArgs: ContactProfileListRequestV1[] = [];
+      const normalizedTitle = row.title?.trim();
+
+      if (normalizedTitle) {
+        requestArgs.push({
+          accountId,
+          keyword: normalizedTitle,
+          page: 1,
+          pageSize: 20,
+          prefetchAvatarCount: 0
+        });
+      }
+      requestArgs.push({
+        accountId,
+        page: 1,
+        pageSize: 100,
+        prefetchAvatarCount: 0
+      });
+
+      for (const request of requestArgs) {
+        const requestKey = buildListCacheKey(request);
+        let pendingResponse = context.listResponseCache.get(requestKey);
+        if (!pendingResponse) {
+          pendingResponse = runtime.listContacts(request).catch(() => null);
+          context.listResponseCache.set(requestKey, pendingResponse);
+        }
+        const response = await pendingResponse;
+        if (!response) {
+          continue;
+        }
+        for (const item of normalizeContactListItems(response.items)) {
+          if (!candidateItems.has(item.id)) {
+            candidateItems.set(item.id, item);
+          }
+        }
+
+        let bestItem: ContactProfileListItemV1 | null = null;
+        let bestScore = 0;
+        for (const item of candidateItems.values()) {
+          const score = scoreConversationListItemMatch(item, row, targetUidCandidates);
+          if (score > bestScore) {
+            bestScore = score;
+            bestItem = item;
+          }
+        }
+        if (bestItem && bestScore > 0) {
+          matchedContact = bestItem;
+          break;
+        }
+      }
+    }
+
+    if (!matchedContact) {
+      const emptyDecoration = {
+        conversationId: row.conversationId,
+        chips: []
+      };
+      conversationListDecorationCache.set(cacheKey, {
+        decoration: emptyDecoration,
+        cachedAt: Date.now()
+      });
+      return emptyDecoration;
+    }
+
+    let pendingValues = context.tagValuesCache.get(matchedContact.id);
+    if (!pendingValues) {
+      pendingValues = runtime.getContactTagValues(accountId, matchedContact.id);
+      context.tagValuesCache.set(matchedContact.id, pendingValues);
+    }
+    const values = await pendingValues;
+    const decoration = buildConversationListDecoration(row.conversationId, matchedContact.id, displayItems, values);
+    conversationListDecorationCache.set(cacheKey, {
+      decoration,
+      cachedAt: Date.now()
+    });
+    return decoration;
+  }
+
+  const runtime: ContactProfileRuntime = {
     async upsertAccountSnapshot(accountId, payload) {
       const cacheKey = accountId.trim();
       const result = await options.client.upsertAccountSnapshot(
@@ -563,6 +901,7 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       );
       tagSchemaCache.clear();
       contactTagValuesCache.clear();
+      conversationListDecorationCache.clear();
       markContactTagServiceCapabilitiesReady(result);
       return result;
     },
@@ -605,6 +944,11 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       markContactTagServiceCapabilitiesReady();
       contactTagValuesCache.set(cacheKey, result);
       contactDetailCache.delete(cacheKey);
+      for (const key of conversationListDecorationCache.keys()) {
+        if (key.startsWith(`${normalizedAccountId}|`)) {
+          conversationListDecorationCache.delete(key);
+        }
+      }
       try {
         await options.cacheRuntime.deleteContact(normalizedAccountId, normalizedContactId);
       } catch (error) {
@@ -615,6 +959,35 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         });
       }
       return result;
+    },
+    async resolveConversationListDecorations(accountId, rows) {
+      const normalizedAccountId = accountId.trim();
+      const normalizedRows = normalizeConversationListLookupRows(rows);
+      if (!normalizedAccountId || normalizedRows.length === 0) {
+        return { decorations: [] };
+      }
+
+      const schema = await runtime.getTagSchema();
+      const displayItems = buildConversationListDisplayItems(schema);
+      if (displayItems.length === 0) {
+        return {
+          decorations: normalizedRows.map((row) => ({
+            conversationId: row.conversationId,
+            chips: []
+          }))
+        };
+      }
+
+      const context: ConversationListDecorationResolveContext = {
+        listResponseCache: new Map(),
+        tagValuesCache: new Map()
+      };
+      const decorations = await Promise.all(
+        normalizedRows.map((row) =>
+          resolveConversationListDecorationForRow(normalizedAccountId, row, displayItems, context)
+        )
+      );
+      return { decorations };
     },
     async getSyncStatus(accountId) {
       const normalizedAccountId = accountId.trim();
@@ -744,4 +1117,6 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       return probeContactTagServiceCompatibility(Boolean(request?.forceRefresh));
     }
   };
+
+  return runtime;
 }

@@ -43,6 +43,8 @@ import type {
   RegistryResolveResponseV1,
   ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
+  RuntimeConversationListDecorationsRequestV1,
+  RuntimeConversationListDecorationsResultV1,
   RuntimeInjectionSignalV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
@@ -84,6 +86,9 @@ import {
 import { createPluginResolutionRuntime } from './plugin-resolution-runtime';
 import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
+import { loadDesktopEnv } from './dotenv';
+
+loadDesktopEnv();
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
@@ -2861,6 +2866,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     entitlementClient.info(),
     registryClient.info(),
     pluginControlClient.info(),
+    assetClient.info(),
     contactProfileClient.info(),
     privateServiceClient.info()
   ],
@@ -2924,6 +2930,18 @@ function isRuntimePlatform(platform: string): platform is RuntimePlatform {
 
 function buildRuntimeControllerKey(target: { platform: string; viewId: string; accountId: string }) {
   return `${target.platform}:${target.viewId}:${target.accountId}`;
+}
+
+function buildContactProfileScopedAccountId(platform: string, accountId: string) {
+  const normalizedPlatform = platform.trim();
+  const normalizedAccountId = accountId.trim();
+  if (!normalizedAccountId) {
+    return normalizedAccountId;
+  }
+  if (normalizedAccountId.includes(':') || !normalizedPlatform) {
+    return normalizedAccountId;
+  }
+  return `${normalizedPlatform}:${normalizedAccountId}`;
 }
 
 function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): RuntimeWindowBinding {
@@ -4521,6 +4539,45 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
 
   await controller.handleSignal(signal);
 });
+
+ipcMain.handle(
+  'kt3-desktop:runtime-request-conversation-list-decorations',
+  async (
+    _event,
+    request: RuntimeConversationListDecorationsRequestV1
+  ): Promise<RuntimeConversationListDecorationsResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      console.warn('[runtime-bridge] stale conversation decoration request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        rowCount: request.rows.length
+      });
+      return {
+        decorations: []
+      };
+    }
+
+    try {
+      return await contactProfileRuntime.resolveConversationListDecorations(
+        buildContactProfileScopedAccountId(request.platform, request.accountId),
+        request.rows
+      );
+    } catch (error) {
+      console.warn('[runtime-bridge] conversation decoration request failed', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        rowCount: request.rows.length,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return {
+        decorations: []
+      };
+    }
+  }
+);
 
 ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
   const controller = resolveRuntimeInjectionController(request);

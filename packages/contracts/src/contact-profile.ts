@@ -110,6 +110,8 @@ export interface ContactTagItemV1 {
   itemType: ContactTagItemTypeV1;
   color?: string;
   sortOrder: number;
+  showInConversationList?: boolean;
+  conversationListOrder?: number;
   placeholderText?: string;
   options?: ContactTagOptionV1[];
   isEnabled: boolean;
@@ -128,6 +130,7 @@ export interface ContactTagValueV1 {
   value?: string;
   values?: string[];
   color?: string;
+  conversationListText?: string;
 }
 
 export interface ContactTagValuesResponseV1 {
@@ -144,6 +147,28 @@ export interface PatchContactTagValueChangeV1 {
 
 export interface PatchContactTagValuesRequestV1 {
   changes: PatchContactTagValueChangeV1[];
+}
+
+export interface ContactConversationListLookupV1 {
+  conversationId: string;
+  peerId?: string;
+  title?: string;
+}
+
+export interface ContactConversationListChipV1 {
+  text: string;
+  color?: string;
+}
+
+export interface ContactConversationListDecorationV1 {
+  conversationId: string;
+  matchedContactId?: string;
+  chips: ContactConversationListChipV1[];
+  overflowCount?: number;
+}
+
+export interface ContactConversationListDecorationsResponseV1 {
+  decorations: ContactConversationListDecorationV1[];
 }
 
 export interface ContactProfileListResponseV1 {

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -27,6 +28,7 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformInstanceStatusV1,
+  RuntimeConversationListDecorationsResultV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
@@ -194,6 +196,9 @@ export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
+  requestConversationListDecorations(args: {
+    rows: ContactConversationListLookupV1[];
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   requestSendGate(args: {
     conversationId: string;
     text: string;
@@ -393,6 +398,17 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       occurredAt: new Date().toISOString(),
       type,
       payload
+    });
+  },
+  async requestConversationListDecorations(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-request-conversation-list-decorations', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString(),
+      rows: Array.isArray(args?.rows) ? args.rows : []
     });
   },
   async requestSendGate(args) {

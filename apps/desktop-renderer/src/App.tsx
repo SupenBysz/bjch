@@ -812,6 +812,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'text',
         color: '#1d4ed8',
         sortOrder: 10,
+        showInConversationList: false,
+        conversationListOrder: 10,
         placeholderText: isZh ? '例如 Telegram 群、广告、转介绍' : 'For example Telegram group, ads, or referral',
         isEnabled: true,
         isLegacyCompatible: true,
@@ -825,6 +827,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'divider',
         color: '#94a3b8',
         sortOrder: 20,
+        showInConversationList: false,
+        conversationListOrder: 20,
         isEnabled: true,
         isLegacyCompatible: false
       },
@@ -836,6 +840,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'text',
         color: '#0f766e',
         sortOrder: 30,
+        showInConversationList: false,
+        conversationListOrder: 30,
         placeholderText: isZh ? '例如 投资人、代运营、老板' : 'For example investor, operator, or owner',
         isEnabled: true,
         isLegacyCompatible: false
@@ -848,6 +854,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'text',
         color: '#b45309',
         sortOrder: 10,
+        showInConversationList: false,
+        conversationListOrder: 40,
         placeholderText: isZh ? '例如 5k-10k / 10k+' : 'For example 5k-10k / 10k+',
         isEnabled: true,
         isLegacyCompatible: true,
@@ -861,6 +869,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'text',
         color: '#7c3aed',
         sortOrder: 20,
+        showInConversationList: false,
+        conversationListOrder: 50,
         placeholderText: isZh ? '例如 已询价、已加客服、待确认' : 'For example quoted, connected, or pending confirmation',
         isEnabled: true,
         isLegacyCompatible: true,
@@ -874,6 +884,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'divider',
         color: '#94a3b8',
         sortOrder: 10,
+        showInConversationList: false,
+        conversationListOrder: 60,
         isEnabled: true,
         isLegacyCompatible: false
       },
@@ -885,6 +897,8 @@ function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
         itemType: 'text',
         color: '#be123c',
         sortOrder: 20,
+        showInConversationList: false,
+        conversationListOrder: 70,
         placeholderText: isZh ? '例如 明天回访、发报价、拉群' : 'For example follow up tomorrow, send pricing, or start a group',
         isEnabled: true,
         isLegacyCompatible: false
@@ -1335,6 +1349,11 @@ function normalizeContactTagSchemaDraft(schema: ContactTagSchemaV1, locale: Loca
       ...item,
       groupId: bucketKey || undefined,
       color: item.color?.trim() || TAG_CENTER_DEFAULT_COLOR,
+      showInConversationList: item.itemType !== 'divider' ? item.showInConversationList === true : false,
+      conversationListOrder:
+        typeof item.conversationListOrder === 'number' && Number.isFinite(item.conversationListOrder)
+          ? Math.max(0, Math.floor(item.conversationListOrder))
+          : Math.max(0, item.sortOrder),
       placeholderText:
         item.itemType === 'divider'
           ? ''
@@ -4874,6 +4893,8 @@ export function App() {
         itemType,
         color: TAG_CENTER_DEFAULT_COLOR,
         sortOrder: (peerCount + 1) * 10,
+        showInConversationList: false,
+        conversationListOrder: (peerCount + 1) * 10,
         placeholderText: defaultPlaceholderTextForContactTagItemType(itemType, locale, baseLabel),
         options: isContactTagOptionItemType(itemType)
           ? [buildDefaultContactTagOption(1, locale, TAG_CENTER_DEFAULT_COLOR)]
@@ -5017,6 +5038,8 @@ export function App() {
       | 'groupId'
       | 'itemType'
       | 'color'
+      | 'showInConversationList'
+      | 'conversationListOrder'
       | 'placeholderText'
       | 'legacyBindingKey'
       | 'isEnabled'
@@ -5033,6 +5056,8 @@ export function App() {
           [field]:
             field === 'groupId'
               ? String(value).trim() || undefined
+              : field === 'conversationListOrder'
+                ? Math.max(0, Number.parseInt(String(value), 10) || 0)
               : value
         };
         if (field === 'itemType') {
@@ -5046,6 +5071,7 @@ export function App() {
             nextItem.options = [];
             nextItem.isLegacyCompatible = false;
             nextItem.legacyBindingKey = '';
+            nextItem.showInConversationList = false;
           } else if (isContactTagOptionItemType(nextItemType)) {
             nextItem.options = sortContactTagOptions(item.options);
             if (!nextItem.options.length) {
@@ -5066,12 +5092,18 @@ export function App() {
         if (field === 'isLegacyCompatible' && !value) {
           nextItem.legacyBindingKey = '';
         }
+        if (field === 'showInConversationList' && value && (!nextItem.conversationListOrder || nextItem.conversationListOrder < 0)) {
+          nextItem.conversationListOrder = Math.max(0, nextItem.sortOrder);
+        }
         if (field === 'color' && !String(value).trim()) {
           nextItem.color = TAG_CENTER_DEFAULT_COLOR;
         }
         if (!isContactTagLegacyProjectableType(nextItem.itemType)) {
           nextItem.isLegacyCompatible = false;
           nextItem.legacyBindingKey = '';
+        }
+        if (nextItem.itemType === 'divider') {
+          nextItem.showInConversationList = false;
         }
         return nextItem;
       });
@@ -8770,6 +8802,61 @@ export function App() {
                                                 {locale === 'zh-CN'
                                                   ? '分割线只参与视觉分段，不会存储客户值。'
                                                   : 'Divider items are visual only. They never store customer values.'}
+                                              </Text>
+                                            </Box>
+                                          )}
+                                          {isContactTagValueItemType(tagCenterSelectedItem.item.itemType) ? (
+                                            <Stack gap={6} className="tag-center-editor-field">
+                                              <Text className="tag-center-editor-field__label">
+                                                {locale === 'zh-CN'
+                                                  ? 'Telegram 会话列表展示'
+                                                  : 'Telegram list projection'}
+                                              </Text>
+                                              <label className="tag-center-toggle">
+                                                <input
+                                                  type="checkbox"
+                                                  checked={tagCenterSelectedItem.item.showInConversationList === true}
+                                                  onChange={(event) =>
+                                                    handleTagCenterItemChange(
+                                                      tagCenterSelectedItem.item.id,
+                                                      'showInConversationList',
+                                                      event.currentTarget.checked
+                                                    )
+                                                  }
+                                                />
+                                                <span>
+                                                  {locale === 'zh-CN'
+                                                    ? '在客户列表第三行显示这个字段的值'
+                                                    : 'Show this field value on the third line of the conversation list'}
+                                                </span>
+                                              </label>
+                                              <TextInput
+                                                label={locale === 'zh-CN' ? '列表排序' : 'List order'}
+                                                type="number"
+                                                value={String(
+                                                  tagCenterSelectedItem.item.conversationListOrder ?? tagCenterSelectedItem.item.sortOrder
+                                                )}
+                                                disabled={tagCenterSelectedItem.item.showInConversationList !== true}
+                                                onChange={(event) =>
+                                                  handleTagCenterItemChange(
+                                                    tagCenterSelectedItem.item.id,
+                                                    'conversationListOrder',
+                                                    event.currentTarget.value
+                                                  )
+                                                }
+                                              />
+                                            </Stack>
+                                          ) : (
+                                            <Box className="tag-center-editor-field">
+                                              <Text className="tag-center-editor-field__label">
+                                                {locale === 'zh-CN'
+                                                  ? 'Telegram 会话列表展示'
+                                                  : 'Telegram list projection'}
+                                              </Text>
+                                              <Text size="sm" c="dimmed">
+                                                {locale === 'zh-CN'
+                                                  ? '分割线不会注入到 Telegram 客户列表。'
+                                                  : 'Divider items never render in the Telegram conversation list.'}
                                               </Text>
                                             </Box>
                                           )}
