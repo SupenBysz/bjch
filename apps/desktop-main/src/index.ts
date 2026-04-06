@@ -32,6 +32,7 @@ import type {
   ContactProfileSyncStatusV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopPlatformInstanceV1,
   DesktopPlatformPortDialogPayloadV1,
@@ -4712,6 +4713,10 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
 
 ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();
+});
+
+ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
+  return localPersistenceRuntime.snapshot();
 });
 
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);

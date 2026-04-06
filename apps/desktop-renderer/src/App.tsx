@@ -135,6 +135,7 @@ type DesktopBridgeApi = {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
@@ -2525,6 +2526,7 @@ export function App() {
   const windowBridge = window.kt3Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
+  const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
@@ -2675,12 +2677,15 @@ export function App() {
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
   const workspaceCopy = WORKBENCH_COPY[locale];
+  const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
+  const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
+  const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
   const activeHomeWorkspaceTab =
     homeWorkspaceTabs.find((tab) => tab.id === activeHomeWorkspaceTabId) ?? HOME_WORKSPACE_DEFAULT_TAB;
   const selectedWorkbenchTool = activeHomeWorkspaceTab.tool;
   const isMac = windowState?.platform === 'darwin';
   const isWindows = windowState?.platform === 'win32';
-  const currentWorkspaceUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+  const currentWorkspaceUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
   const inferredPluginPlatform = selectedPlatform || 'telegram';
   const inferredPluginId = inferPluginIdFromPlatform(inferredPluginPlatform);
   const isDevelopmentOrDebugMode =
@@ -2813,6 +2818,25 @@ export function App() {
         setAuth(authSnapshot);
 
         if (authSnapshot.status === 'authenticated') {
+          const localPersistencePromise = bridge.getLocalPersistenceSnapshot().catch(() => null);
+          void localPersistencePromise.then((localPersistence) => {
+            if (!active || !localPersistence) {
+              return;
+            }
+            const persistedNavMode = localPersistence.workspacePreference?.secondaryNavMode;
+            const persistedNavWidth = localPersistence.workspacePreference?.secondaryNavWidth;
+            const persistedPlatformAsideWidth = localPersistence.workspacePreference?.platformAsideWidth;
+            if (persistedNavMode === 'fixed' || persistedNavMode === 'floating') {
+              setSecondaryNavMode(persistedNavMode);
+            }
+            if (typeof persistedNavWidth === 'number' && !isResizingSecondaryNavRef.current) {
+              setSecondaryNavWidth(clampSecondaryNavWidth(persistedNavWidth));
+            }
+            if (typeof persistedPlatformAsideWidth === 'number' && !isResizingPlatformAsideRef.current) {
+              setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
+            }
+            setRestoredLocalPersistence(localPersistence);
+          });
           const [runtimeSummary, pluginResolution] = await Promise.all([
             bridge.getRuntimeSummary(),
             bridge.getPluginResolutionSnapshot().catch(() => null)
@@ -2832,9 +2856,11 @@ export function App() {
           if (typeof persistedPlatformAsideWidth === 'number' && !isResizingPlatformAsideRef.current) {
             setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
           }
+          setRestoredLocalPersistence(runtimeSummary.localPersistence ?? null);
           setSummary(runtimeSummary);
           setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
         } else {
+          setRestoredLocalPersistence(null);
           setSummary(null);
           setPluginResolutionSnapshot(null);
         }
@@ -2859,18 +2885,18 @@ export function App() {
   }, [bridge]);
 
   useEffect(() => {
-    const persistedNavWidth = summary?.localPersistence?.workspacePreference?.secondaryNavWidth;
+    const persistedNavWidth = effectiveWorkspacePreference?.secondaryNavWidth;
     if (typeof persistedNavWidth === 'number' && !isResizingSecondaryNavRef.current) {
       setSecondaryNavWidth(clampSecondaryNavWidth(persistedNavWidth));
     }
-  }, [summary?.localPersistence?.workspacePreference?.secondaryNavWidth]);
+  }, [effectiveWorkspacePreference?.secondaryNavWidth]);
 
   useEffect(() => {
-    const persistedPlatformAsideWidth = summary?.localPersistence?.workspacePreference?.platformAsideWidth;
+    const persistedPlatformAsideWidth = effectiveWorkspacePreference?.platformAsideWidth;
     if (typeof persistedPlatformAsideWidth === 'number' && !isResizingPlatformAsideRef.current) {
       setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
     }
-  }, [summary?.localPersistence?.workspacePreference?.platformAsideWidth]);
+  }, [effectiveWorkspacePreference?.platformAsideWidth]);
 
   useEffect(() => {
     window.localStorage.setItem('kt3-desktop-locale', locale);
@@ -3330,6 +3356,7 @@ export function App() {
   }
 
   function applyLocalPersistenceSnapshot(localPersistence: DesktopLocalPersistenceSnapshotV1) {
+    setRestoredLocalPersistence(localPersistence);
     setSummary((current) => (current ? { ...current, localPersistence } : current));
   }
 
@@ -3518,7 +3545,7 @@ export function App() {
 
   const supportedPlatformMap = new Map(SUPPORTED_PLATFORMS.map((platform) => [platform.id, platform]));
   const resolvePlatformLabel = (platformId: string) => supportedPlatformMap.get(platformId)?.label ?? platformId;
-  const localInstances = summary?.localPersistence?.instances ?? [];
+  const localInstances = effectiveLocalPersistence?.instances ?? [];
   const activeLocalInstances = localInstances.filter((instance) => instance.status !== 'archived' && !instance.archivedAt);
   const platformInstanceMap = new Map<string, DesktopPlatformInstanceV1[]>();
   for (const instance of activeLocalInstances) {
@@ -3617,7 +3644,7 @@ export function App() {
       return;
     }
 
-    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+    const currentUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
     if (
       currentUserId &&
       workspaceSelectionRestoredForUserRef.current &&
@@ -3626,34 +3653,34 @@ export function App() {
       workspaceSelectionRestoredForUserRef.current = null;
       workspaceBrowserRestoreKickKeyRef.current = null;
     }
-  }, [auth?.userId, isAuthenticated, summary?.localPersistence?.currentUserId]);
+  }, [auth?.userId, isAuthenticated, effectiveLocalPersistence?.currentUserId]);
 
   useEffect(() => {
     if (!isAuthenticated || !registeredPlatforms.length) {
       return;
     }
 
-    const currentUserId = auth?.userId ?? summary?.localPersistence?.currentUserId ?? null;
+    const currentUserId = auth?.userId ?? effectiveLocalPersistence?.currentUserId ?? null;
     if (!currentUserId || workspaceSelectionRestoredForUserRef.current === currentUserId) {
       return;
     }
 
     workspaceSelectionRestoredForUserRef.current = currentUserId;
 
-    const lastSection = summary?.localPersistence?.workspacePreference?.lastSection ?? 'home';
+    const lastSection = effectiveWorkspacePreference?.lastSection ?? 'home';
     if (lastSection === 'home' || lastSection === 'user' || lastSection === 'settings' || lastSection === 'teams') {
       setSelectedSection(lastSection);
       setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
       return;
     }
 
-    const lastPlatform = summary?.localPersistence?.workspacePreference?.lastPlatform;
+    const lastPlatform = effectiveWorkspacePreference?.lastPlatform;
     if (!lastPlatform || !registeredPlatforms.includes(lastPlatform)) {
       return;
     }
 
     const candidateInstances = (platformInstanceMap.get(lastPlatform) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
-    const preferredInstanceId = summary?.localPersistence?.workspacePreference?.lastInstanceId ?? null;
+    const preferredInstanceId = effectiveWorkspacePreference?.lastInstanceId ?? null;
     const targetInstanceId =
       preferredInstanceId && candidateInstances.some((instance) => instance.instanceId === preferredInstanceId)
         ? preferredInstanceId
@@ -3667,10 +3694,10 @@ export function App() {
     isAuthenticated,
     platformInstanceMap,
     registeredPlatforms,
-    summary?.localPersistence?.currentUserId,
-    summary?.localPersistence?.workspacePreference?.lastInstanceId,
-    summary?.localPersistence?.workspacePreference?.lastSection,
-    summary?.localPersistence?.workspacePreference?.lastPlatform
+    effectiveLocalPersistence?.currentUserId,
+    effectiveWorkspacePreference?.lastInstanceId,
+    effectiveWorkspacePreference?.lastSection,
+    effectiveWorkspacePreference?.lastPlatform
   ]);
 
   useEffect(() => {
@@ -7344,6 +7371,12 @@ export function App() {
                 </ActionIcon>
               </Tooltip>
 
+              {isLocalPersistenceRestoring ? (
+                <Text size="xs" c="dimmed" ta="center" className="workspace-primary-nav__restore-hint">
+                  {locale === 'zh-CN' ? '正在恢复平台菜单...' : 'Restoring platforms...'}
+                </Text>
+              ) : null}
+
               {primaryPlatformNav.map((platform) => {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
                 return (
@@ -9246,6 +9279,13 @@ export function App() {
                         <Box className="home-section">
                           <MobileSectionTitle className="mobile-section-title--section" title={workspaceCopy.platformLabel} />
                           <Divider className="home-section__divider" />
+                          {isLocalPersistenceRestoring ? (
+                            <Text size="sm" c="dimmed" className="home-section__restore-hint">
+                              {locale === 'zh-CN'
+                                ? '正在恢复本地平台端口与一级菜单...'
+                                : 'Restoring local platform ports and primary navigation...'}
+                            </Text>
+                          ) : null}
                           <SimpleGrid cols={5} spacing={10}>
                             {homeSocialPlatformCards.map((platform) => (
                               <Card

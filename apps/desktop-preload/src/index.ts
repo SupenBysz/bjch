@@ -55,6 +55,7 @@ export interface DesktopBridgeApi {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -247,6 +248,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return ipcRenderer.invoke('kt3-desktop:auth-logout');
+  },
+  async getLocalPersistenceSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-local-persistence-snapshot');
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
