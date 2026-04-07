@@ -670,6 +670,68 @@ test('resolveConversationListDecorations includes language and days from profile
   }
 });
 
+test('resolveConversationListDecorations normalizes regional language codes to labels', async () => {
+  const originalDateNow = Date.now;
+  Date.now = () => Date.parse('2026-04-06T12:00:00.000Z');
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getTagSchema() {
+          return {
+            version: 'kt3-tag-v1',
+            groups: [],
+            items: []
+          };
+        },
+        async getContactTagValues() {
+          return {
+            version: 'kt3-tag-v1',
+            values: []
+          };
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch() {
+          return {
+            matched: { ...CONTACT },
+            detail: createDetail({
+              profileCore: {
+                language: 'EN-US',
+                beginTime: '2026-04-05T00:00:00.000Z'
+              }
+            }),
+            cachedAt: '2026-04-03T03:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: 'peer:6338038143',
+        peerId: 'peer:6338038143',
+        title: CONTACT.displayName
+      }
+    ]);
+
+    assert.deepEqual(result, {
+      decorations: [
+        {
+          conversationId: 'peer:6338038143',
+          matchedContactId: CONTACT.id,
+          chips: [
+            { text: '英语（美国）', color: '#2563eb' },
+            { text: '第2天', color: '#7c3aed' }
+          ]
+        }
+      ]
+    });
+  } finally {
+    Date.now = originalDateNow;
+  }
+});
+
 test('resolveConversationListDecorations uses persisted field schema colors for projected profile chips', async () => {
   const originalDateNow = Date.now;
   Date.now = () => Date.parse('2026-04-06T12:00:00.000Z');

@@ -101,22 +101,45 @@ const LEGACY_CONVERSATION_LANGUAGE_LABELS: Record<string, string> = {
   'zh-cn': '简中',
   'zh-tw': '繁中',
   en: '英语',
+  'en-us': '英语（美国）',
+  'en-gb': '英语（英国）',
+  'en-au': '英语（澳大利亚）',
+  'en-nz': '英语（新西兰）',
   fr: '法语',
+  'fr-fr': '法语',
+  'fr-ca': '法语（加拿大）',
   de: '德语',
+  'de-de': '德语',
   es: '西语',
+  'es-es': '西语',
+  'es-mx': '西语（拉美）',
   it: '意语',
+  'it-it': '意语',
   pt: '葡语',
+  'pt-pt': '葡语（欧洲）',
+  'pt-br': '葡语（巴西）',
   ru: '俄语',
+  'ru-ru': '俄语',
   ja: '日语',
+  'ja-jp': '日语',
   ko: '韩语',
+  'ko-kr': '韩语',
   vi: '越语',
+  'vi-vn': '越南语',
   th: '泰语',
+  'th-th': '泰语',
   id: '印尼语',
+  'id-id': '印尼语',
   ms: '马来语',
+  'ms-my': '马来语',
   hi: '印地语',
+  'hi-in': '印地语',
   ar: '阿语',
+  'ar-sa': '阿拉伯语',
   tr: '土耳其语',
-  fa: '波斯语'
+  'tr-tr': '土耳其语',
+  fa: '波斯语',
+  'fa-ir': '波斯语'
 };
 const LEGACY_CONVERSATION_MARITAL_STATUS_LABELS: Record<string, string> = {
   '0': '未婚',
@@ -337,7 +360,7 @@ function formatLegacyConversationValue(value: unknown): string {
 }
 
 function normalizeLegacyConversationLanguageCode(value: string) {
-  const normalized = value.trim().toLowerCase();
+  const normalized = value.trim().replace(/_/g, '-').toLowerCase();
   if (!normalized) {
     return '';
   }
@@ -347,24 +370,51 @@ function normalizeLegacyConversationLanguageCode(value: string) {
     'zh-cn': 'zh-cn',
     'zh-tw': 'zh-tw',
     en: 'en',
+    'en-us': 'en-us',
+    'en-gb': 'en-gb',
+    'en-au': 'en-au',
+    'en-nz': 'en-nz',
     fr: 'fr',
+    'fr-fr': 'fr-fr',
+    'fr-ca': 'fr-ca',
     de: 'de',
+    'de-de': 'de-de',
     es: 'es',
+    'es-es': 'es-es',
+    'es-mx': 'es-mx',
     it: 'it',
+    'it-it': 'it-it',
     pt: 'pt',
+    'pt-pt': 'pt-pt',
+    'pt-br': 'pt-br',
     ru: 'ru',
+    'ru-ru': 'ru-ru',
     ja: 'ja',
+    'ja-jp': 'ja-jp',
     ko: 'ko',
+    'ko-kr': 'ko-kr',
     vi: 'vi',
+    'vi-vn': 'vi-vn',
     th: 'th',
+    'th-th': 'th-th',
     id: 'id',
+    'id-id': 'id-id',
     ms: 'ms',
+    'ms-my': 'ms-my',
     hi: 'hi',
+    'hi-in': 'hi-in',
     ar: 'ar',
+    'ar-sa': 'ar-sa',
     tr: 'tr',
-    fa: 'fa'
+    'tr-tr': 'tr-tr',
+    fa: 'fa',
+    'fa-ir': 'fa-ir'
   };
-  return directMap[normalized] ?? normalized;
+  if (directMap[normalized]) {
+    return directMap[normalized];
+  }
+  const baseLanguage = normalized.split('-')[0];
+  return directMap[baseLanguage] ?? normalized;
 }
 
 function resolveLegacyConversationLanguageLabel(value: unknown): string {
