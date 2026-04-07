@@ -116,6 +116,7 @@ KT3Runtime.define({
     let conversationListDecorationRerunRequested = false;
     let conversationListDecorationLastFingerprint = '';
     let conversationListDecorationForceRefresh = false;
+    const conversationListDecorationRenderCache = new Map();
     let conversationEditButtonScheduled = false;
     let conversationEditButtonLastFingerprint = '';
     const conversationListRowNodeIds = new WeakMap();
@@ -854,6 +855,78 @@ KT3Runtime.define({
           ].join('|')
         : '';
       return rowsFingerprint + '###' + activeFingerprint;
+    }
+
+    function buildConversationRenderCacheKey(conversation) {
+      if (!conversation) {
+        return '';
+      }
+      return normalizeWhitespace(conversation.conversationId || conversation.peerId || '');
+    }
+
+    function getCachedConversationDecoration(conversation) {
+      const cacheKey = buildConversationRenderCacheKey(conversation);
+      if (!cacheKey) {
+        return null;
+      }
+      const decoration = conversationListDecorationRenderCache.get(cacheKey);
+      return decoration && Array.isArray(decoration.chips) ? decoration : null;
+    }
+
+    function cacheConversationDecorations(decorations) {
+      if (!Array.isArray(decorations)) {
+        return;
+      }
+      for (const decoration of decorations) {
+        if (!decoration || typeof decoration.conversationId !== 'string') {
+          continue;
+        }
+        const cacheKey = buildConversationRenderCacheKey({ conversationId: decoration.conversationId });
+        if (!cacheKey) {
+          continue;
+        }
+        conversationListDecorationRenderCache.set(cacheKey, decoration);
+      }
+    }
+
+    function applyConversationDecorationsFromCache(rows, activeConversation) {
+      const rowDecorationMap = new Map();
+      for (const row of rows) {
+        const decoration = getCachedConversationDecoration(row);
+        rowDecorationMap.set(row, decoration);
+        if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+          clearConversationTagStrip(row.node);
+          continue;
+        }
+        renderConversationTagStrip(row.node, decoration);
+      }
+
+      applyConversationRowLayoutAdjustments(rows, rowDecorationMap);
+
+      if (activeConversation) {
+        const headerDecoration = resolveConversationHeaderDecoration(
+          activeConversation,
+          rows,
+          new Map(
+            Array.from(conversationListDecorationRenderCache.entries()).map(([key, decoration]) => [key, decoration])
+          ),
+          rowDecorationMap
+        );
+        renderConversationHeaderTagStrip(headerDecoration);
+      } else {
+        clearConversationHeaderTagStrip();
+      }
+    }
+
+    function renderVisibleConversationDecorationsFromCache() {
+      const rows = collectVisibleConversationRows();
+      const activeConversation =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      if (!rows.length) {
+        clearConversationHeaderTagStrip();
+        return;
+      }
+      applyConversationDecorationsFromCache(rows, activeConversation);
     }
 
     function isKt3InjectedNode(node) {
@@ -1630,7 +1703,10 @@ KT3Runtime.define({
       return '';
     }
 
-    function collectVisibleConversationRows() {
+    function collectConversationRows(options) {
+      const visibleOnly = Boolean(options && options.visibleOnly);
+      const maxRows = Math.max(1, Math.floor((options && options.maxRows) || 32));
+      const overscan = Math.max(0, Math.floor((options && options.overscan) || 0));
       const selector = [
         '.ListItem.Chat',
         'a.ListItem-button[href^="#"]',
@@ -1659,8 +1735,14 @@ KT3Runtime.define({
           continue;
         }
         const rect = row.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) {
-          continue;
+        if (visibleOnly) {
+          if (rect.bottom < 0 || rect.top > window.innerHeight) {
+            continue;
+          }
+        } else if (overscan > 0) {
+          if (rect.bottom < -overscan || rect.top > window.innerHeight + overscan) {
+            continue;
+          }
         }
         const title = extractTitleFromNode(row);
         if (!title) {
@@ -1679,7 +1761,22 @@ KT3Runtime.define({
           title
         });
       }
-      return rows.slice(0, 32);
+      return rows.slice(0, maxRows);
+    }
+
+    function collectVisibleConversationRows() {
+      return collectConversationRows({
+        visibleOnly: true,
+        maxRows: 32
+      });
+    }
+
+    function collectPrefetchConversationRows() {
+      return collectConversationRows({
+        visibleOnly: false,
+        maxRows: 240,
+        overscan: 0
+      });
     }
 
     function clearConversationTagStrip(node) {
@@ -1782,9 +1879,12 @@ KT3Runtime.define({
       }
 
       const rows = collectVisibleConversationRows();
+      const prefetchRows = collectPrefetchConversationRows();
       const activeConversation =
         buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
-      const requestRows = rows.map((row) => ({
+      applyConversationDecorationsFromCache(rows, activeConversation);
+
+      const requestRows = prefetchRows.map((row) => ({
         conversationId: row.conversationId,
         peerId: row.peerId,
         title: row.title
@@ -1809,21 +1909,32 @@ KT3Runtime.define({
       }
 
       const refreshFingerprint = buildConversationListRefreshFingerprint(rows, activeConversation);
-      if (!conversationListDecorationForceRefresh && refreshFingerprint === conversationListDecorationLastFingerprint) {
+      const requestFingerprint = buildConversationListRefreshFingerprint(prefetchRows, activeConversation);
+      const rowsNeedingPrefetch = requestRows.filter((row) => (
+        conversationListDecorationForceRefresh || !getCachedConversationDecoration(row)
+      ));
+
+      if (
+        !conversationListDecorationForceRefresh
+        && requestFingerprint === conversationListDecorationLastFingerprint
+        && rowsNeedingPrefetch.length === 0
+      ) {
+        return;
+      }
+
+      if (!conversationListDecorationForceRefresh && rowsNeedingPrefetch.length === 0) {
+        conversationListDecorationLastFingerprint = requestFingerprint;
         return;
       }
 
       conversationListDecorationInFlight = true;
       try {
         const response = await bridge.requestConversationListDecorations({
-          rows: requestRows
+          rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
         });
+        cacheConversationDecorations(response && response.decorations);
         const decorationMap = new Map(
-          Array.isArray(response && response.decorations)
-            ? response.decorations
-                .filter((entry) => entry && typeof entry.conversationId === 'string')
-                .map((entry) => [entry.conversationId, entry])
-            : []
+          Array.from(conversationListDecorationRenderCache.entries()).map(([key, decoration]) => [key, decoration])
         );
         const rowDecorationMap = new Map();
 
@@ -1846,7 +1957,7 @@ KT3Runtime.define({
         } else {
           clearConversationHeaderTagStrip();
         }
-        conversationListDecorationLastFingerprint = refreshFingerprint;
+        conversationListDecorationLastFingerprint = requestFingerprint;
         conversationListDecorationForceRefresh = false;
       } catch (error) {
         clearConversationRowLayoutAdjustments();
@@ -1866,6 +1977,7 @@ KT3Runtime.define({
     }
 
     function scheduleConversationListDecorationUpdate(force) {
+      renderVisibleConversationDecorationsFromCache();
       if (force) {
         conversationListDecorationForceRefresh = true;
       }
@@ -3452,6 +3564,7 @@ KT3Runtime.define({
           if (!hasExternalMutation) {
             return;
           }
+          renderVisibleConversationDecorationsFromCache();
           scheduleLiveDomProbe();
         });
         if (document.body) {
@@ -3466,6 +3579,8 @@ KT3Runtime.define({
         window.addEventListener('focus', scheduleLiveDomProbe, true);
         window.addEventListener('click', scheduleLiveDomProbe, true);
         window.addEventListener('keyup', scheduleLiveDomProbe, true);
+        window.addEventListener('scroll', renderVisibleConversationDecorationsFromCache, true);
+        window.addEventListener('resize', renderVisibleConversationDecorationsFromCache, true);
         window.addEventListener('scroll', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('resize', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('scroll', scheduleConversationEditButtonUpdate, true);
