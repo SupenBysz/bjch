@@ -24,19 +24,32 @@ const CONTACT = {
   syncStatus: 'synced'
 };
 
-function createDetail() {
+function createDetail(overrides = {}) {
+  const {
+    contact: contactOverrides = {},
+    profileCore: profileCoreOverrides = {},
+    profileExtensions: profileExtensionsOverrides = {},
+    ...restOverrides
+  } = overrides;
   return {
-    contact: { ...CONTACT },
+    contact: {
+      ...CONTACT,
+      ...contactOverrides
+    },
     profileCore: {
       displayName: CONTACT.displayName,
       remarkName: CONTACT.remarkName,
       conversationId: CONTACT.displayName,
       kind: 'user',
-      otherRemark: 'dev cache invalidation bridge smoke',
-      peerId: ''
+      otherRemark: '',
+      peerId: '',
+      ...profileCoreOverrides
     },
-    profileExtensions: {},
-    fieldSchemaId: 'default-v1'
+    profileExtensions: {
+      ...profileExtensionsOverrides
+    },
+    fieldSchemaId: 'default-v1',
+    ...restOverrides
   };
 }
 
@@ -372,7 +385,7 @@ test('getServiceCompatibilitySnapshot marks tag capabilities ready and seeds the
   assert.deepEqual(cachedSchema, schema);
 });
 
-test('resolveConversationListDecorations formats value-only chips from visible row matches', async () => {
+test('resolveConversationListDecorations flattens enabled KT3 tag values even when list toggles are off', async () => {
   const schema = {
     version: 'kt3-tag-v1',
     groups: [],
@@ -384,7 +397,7 @@ test('resolveConversationListDecorations formats value-only chips from visible r
         itemType: 'single_select',
         color: '#7c3aed',
         sortOrder: 20,
-        showInConversationList: true,
+        showInConversationList: false,
         conversationListOrder: 10,
         placeholderText: '请选择阶段',
         options: [
@@ -402,7 +415,7 @@ test('resolveConversationListDecorations formats value-only chips from visible r
         itemType: 'text',
         color: '#0f766e',
         sortOrder: 10,
-        showInConversationList: true,
+        showInConversationList: false,
         conversationListOrder: 20,
         placeholderText: '请输入意向',
         isEnabled: true,
@@ -416,12 +429,25 @@ test('resolveConversationListDecorations formats value-only chips from visible r
         itemType: 'multi_select',
         color: '#1d4ed8',
         sortOrder: 30,
-        showInConversationList: true,
+        showInConversationList: false,
         conversationListOrder: 30,
         options: [
           { id: 'topic-agent', value: 'agent', label: 'Agent', color: '#2563eb', sortOrder: 10, isEnabled: true },
           { id: 'topic-saas', value: 'saas', label: 'SaaS', color: '#9333ea', sortOrder: 20, isEnabled: true }
         ],
+        isEnabled: true,
+        isLegacyCompatible: false
+      },
+      {
+        id: 'next-step',
+        key: 'nextStep',
+        label: 'Next Step',
+        itemType: 'text',
+        color: '#db2777',
+        sortOrder: 40,
+        showInConversationList: false,
+        conversationListOrder: 40,
+        placeholderText: '请输入下一步动作',
         isEnabled: true,
         isLegacyCompatible: false
       },
@@ -454,7 +480,8 @@ test('resolveConversationListDecorations formats value-only chips from visible r
           values: [
             { itemId: 'lead-stage', value: 'qualified' },
             { itemId: 'intent-note', value: '已询价', color: '#dc2626' },
-            { itemId: 'interest-topics', values: ['saas', 'agent'] }
+            { itemId: 'interest-topics', values: ['saas', 'agent'] },
+            { itemId: 'next-step', value: '明早回访', color: '#db2777' }
           ]
         };
       }
@@ -484,12 +511,12 @@ test('resolveConversationListDecorations formats value-only chips from visible r
         conversationId: 'peer:6338038143',
         matchedContactId: CONTACT.id,
         chips: [
-          { text: 'Qualified', color: '#16a34a' },
           { text: '已询价', color: '#dc2626' },
+          { text: 'Qualified', color: '#16a34a' },
           { text: 'Agent', color: '#2563eb' },
-          { text: 'SaaS', color: '#9333ea' }
-        ],
-        overflowCount: undefined
+          { text: 'SaaS', color: '#9333ea' },
+          { text: '明早回访', color: '#db2777' }
+        ]
       }
     ]
   });
@@ -560,11 +587,406 @@ test('resolveConversationListDecorations prefers service-provided conversationLi
       {
         conversationId: 'peer:6338038143',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '第127天', color: '#2563eb' }],
-        overflowCount: undefined
+        chips: [{ text: '第127天', color: '#2563eb' }]
       }
     ]
   });
+});
+
+test('resolveConversationListDecorations includes language and days from profileCore during normal tag resolution', async () => {
+  const originalDateNow = Date.now;
+  Date.now = () => Date.parse('2026-04-06T12:00:00.000Z');
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getTagSchema() {
+          return {
+            version: 'kt3-tag-v1',
+            groups: [],
+            items: [
+              {
+                id: 'budget-range',
+                key: 'budgetRange',
+                label: 'Budget Range',
+                itemType: 'text',
+                color: '#f97316',
+                sortOrder: 10,
+                showInConversationList: true,
+                conversationListOrder: 10,
+                isEnabled: true,
+                isLegacyCompatible: true,
+                legacyBindingKey: 'remarkRechargeAmount'
+              }
+            ]
+          };
+        },
+        async getContactTagValues() {
+          return {
+            version: 'kt3-tag-v1',
+            values: [{ itemId: 'budget-range', value: '22222', color: '#f97316' }]
+          };
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch() {
+          return {
+            matched: { ...CONTACT },
+            detail: createDetail({
+              profileCore: {
+                language: 'en',
+                beginTime: '2026-04-05T00:00:00.000Z'
+              }
+            }),
+            cachedAt: '2026-04-06T03:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: 'peer:6338038143',
+        peerId: 'peer:6338038143',
+        title: CONTACT.displayName
+      }
+    ]);
+
+    assert.deepEqual(result, {
+      decorations: [
+        {
+          conversationId: 'peer:6338038143',
+          matchedContactId: CONTACT.id,
+          chips: [
+            { text: '英语', color: '#2563eb' },
+            { text: '第2天', color: '#7c3aed' },
+            { text: '22222', color: '#f97316' }
+          ]
+        }
+      ]
+    });
+  } finally {
+    Date.now = originalDateNow;
+  }
+});
+
+test('resolveConversationListDecorations uses persisted field schema colors for projected profile chips', async () => {
+  const originalDateNow = Date.now;
+  Date.now = () => Date.parse('2026-04-06T12:00:00.000Z');
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getFieldSchemas() {
+          return {
+            version: 'default-v1',
+            fields: [
+              {
+                fieldKey: 'language',
+                label: '语种',
+                type: 'string',
+                position: 'left',
+                sortOrder: 10,
+                color: '#123456',
+                isLegacyCompatible: true,
+                isEnabled: true
+              },
+              {
+                fieldKey: 'beginTime',
+                label: '开始时间',
+                type: 'date',
+                position: 'left',
+                sortOrder: 20,
+                color: '#654321',
+                isLegacyCompatible: true,
+                isEnabled: true
+              },
+              {
+                fieldKey: 'remarkRechargeAmount',
+                label: '购买金额',
+                type: 'string',
+                position: 'left',
+                sortOrder: 30,
+                color: '#abcdef',
+                isLegacyCompatible: true,
+                isEnabled: true
+              }
+            ]
+          };
+        },
+        async getTagSchema() {
+          return {
+            version: 'kt3-tag-v1',
+            groups: [],
+            items: [
+              {
+                id: 'budget-range',
+                key: 'budgetRange',
+                label: 'Budget Range',
+                itemType: 'text',
+                color: '#f97316',
+                sortOrder: 10,
+                showInConversationList: true,
+                conversationListOrder: 10,
+                isEnabled: true,
+                isLegacyCompatible: true,
+                legacyBindingKey: 'remarkRechargeAmount'
+              }
+            ]
+          };
+        },
+        async getContactTagValues() {
+          return {
+            version: 'kt3-tag-v1',
+            values: []
+          };
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch() {
+          return {
+            matched: { ...CONTACT },
+            detail: createDetail({
+              profileCore: {
+                language: 'en',
+                beginTime: '2026-04-05T00:00:00.000Z',
+                remarkRechargeAmount: '22222'
+              }
+            }),
+            cachedAt: '2026-04-06T03:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: 'peer:6338038143',
+        peerId: 'peer:6338038143',
+        title: CONTACT.displayName
+      }
+    ]);
+
+    assert.deepEqual(result, {
+      decorations: [
+        {
+          conversationId: 'peer:6338038143',
+          matchedContactId: CONTACT.id,
+          chips: [
+            { text: '英语', color: '#123456' },
+            { text: '第2天', color: '#654321' },
+            { text: '22222', color: '#abcdef' }
+          ]
+        }
+      ]
+    });
+  } finally {
+    Date.now = originalDateNow;
+  }
+});
+
+test('resolveConversationListDecorations keeps language and days when schema items are empty', async () => {
+  const originalDateNow = Date.now;
+  Date.now = () => Date.parse('2026-04-06T12:00:00.000Z');
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getTagSchema() {
+          return {
+            version: 'kt3-tag-v1',
+            groups: [],
+            items: []
+          };
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch() {
+          return {
+            matched: { ...CONTACT },
+            detail: createDetail({
+              profileCore: {
+                language: 'en',
+                beginTime: '2026-04-05T00:00:00.000Z'
+              }
+            }),
+            cachedAt: '2026-04-06T03:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: 'peer:6338038143',
+        peerId: 'peer:6338038143',
+        title: CONTACT.displayName
+      }
+    ]);
+
+    assert.deepEqual(result, {
+      decorations: [
+        {
+          conversationId: 'peer:6338038143',
+          matchedContactId: CONTACT.id,
+          chips: [
+            { text: '英语', color: '#2563eb' },
+            { text: '第2天', color: '#7c3aed' }
+          ]
+        }
+      ]
+    });
+  } finally {
+    Date.now = originalDateNow;
+  }
+});
+
+test('resolveConversationListDecorations projects mapped KT3 profile fields in legacy-compatible order', async () => {
+  const originalDateNow = Date.now;
+  Date.now = () => Date.parse('2026-04-07T12:00:00.000Z');
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getTagSchema() {
+          return {
+            version: 'kt3-tag-v1',
+            groups: [],
+            items: [
+              {
+                id: 'source-channel',
+                key: 'sourceChannel',
+                label: 'Source Channel',
+                itemType: 'text',
+                color: '#0ea5e9',
+                sortOrder: 10,
+                showInConversationList: true,
+                conversationListOrder: 10,
+                isEnabled: true,
+                isLegacyCompatible: true,
+                legacyBindingKey: 'remarkLocation'
+              },
+              {
+                id: 'intent-note',
+                key: 'intentNote',
+                label: 'Intent Note',
+                itemType: 'text',
+                color: '#8b5cf6',
+                sortOrder: 20,
+                showInConversationList: true,
+                conversationListOrder: 20,
+                isEnabled: true,
+                isLegacyCompatible: true,
+                legacyBindingKey: 'remarkIntention'
+              },
+              {
+                id: 'budget-range',
+                key: 'budgetRange',
+                label: 'Budget Range',
+                itemType: 'text',
+                color: '#f97316',
+                sortOrder: 30,
+                showInConversationList: true,
+                conversationListOrder: 30,
+                isEnabled: true,
+                isLegacyCompatible: true,
+                legacyBindingKey: 'remarkRechargeAmount'
+              },
+              {
+                id: 'next-step',
+                key: 'nextStep',
+                label: 'Next Step',
+                itemType: 'text',
+                color: '#db2777',
+                sortOrder: 40,
+                showInConversationList: true,
+                conversationListOrder: 40,
+                isEnabled: true,
+                isLegacyCompatible: false
+              }
+            ]
+          };
+        },
+        async getContactTagValues() {
+          return {
+            version: 'kt3-tag-v1',
+            values: [
+              { itemId: 'source-channel', value: '66', color: '#0ea5e9' },
+              { itemId: 'intent-note', value: '1', color: '#8b5cf6' },
+              { itemId: 'budget-range', value: '22222', color: '#f97316' },
+              { itemId: 'next-step', value: '明早回访', color: '#db2777' }
+            ]
+          };
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch() {
+          return {
+            matched: { ...CONTACT },
+            detail: createDetail({
+              profileCore: {
+                language: 'en',
+                remarkName: '111',
+                remarkAge: '22',
+                remarkIncome: '33',
+                remarkProfession: '44',
+                remarkLike: '55',
+                remarkLocation: '66',
+                remarkNationality: '77',
+                beginTime: '2026-01-19T00:00:00.000Z',
+                remarkMaritalStatus: '1',
+                remarkCutCount: '2',
+                remarkIntention: '1',
+                remarkTransactionAccount: '122',
+                remarkVirtualPlatform: '2131',
+                remarkRechargeAmount: '22222',
+                otherRemark: '6666'
+              }
+            }),
+            cachedAt: '2026-04-07T03:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: 'peer:6338038143',
+        peerId: 'peer:6338038143',
+        title: CONTACT.displayName
+      }
+    ]);
+
+    assert.deepEqual(result, {
+      decorations: [
+        {
+          conversationId: 'peer:6338038143',
+          matchedContactId: CONTACT.id,
+          chips: [
+            { text: '英语', color: '#2563eb' },
+            { text: '111', color: '#22c55e' },
+            { text: '22', color: '#84cc16' },
+            { text: '33', color: '#f97316' },
+            { text: '44', color: '#64748b' },
+            { text: '55', color: '#334155' },
+            { text: '66', color: '#0ea5e9' },
+            { text: '77', color: '#1d4ed8' },
+            { text: '第79天', color: '#7c3aed' },
+            { text: '已婚', color: '#ec4899' },
+            { text: '已买:2', color: '#d97706' },
+            { text: '1', color: '#8b5cf6' },
+            { text: '122', color: '#475569' },
+            { text: '2131', color: '#0f172a' },
+            { text: '22222', color: '#f97316' },
+            { text: '6666', color: '#64748b' },
+            { text: '明早回访', color: '#db2777' }
+          ]
+        }
+      ]
+    });
+  } finally {
+    Date.now = originalDateNow;
+  }
 });
 
 test('patchContactTagValues invalidates cached conversation list decorations', async () => {
@@ -737,11 +1159,280 @@ test('resolveConversationListDecorations falls back to remote list matching when
       {
         conversationId: '-1003490819984',
         matchedContactId: 'ct_remote_match',
-        chips: [{ text: '第127天', color: '#dc2626' }],
-        overflowCount: undefined
+        chips: [{ text: '第127天', color: '#dc2626' }]
       }
     ]
   });
+});
+
+test('resolveConversationListDecorations normalizes Telegram user route ids before cache matching', async () => {
+  const cacheArgs = [];
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        return {
+          version: 'kt3-tag-v1',
+          groups: [],
+          items: [
+            {
+              id: 'intent-note',
+              key: 'intentNote',
+              label: 'Intent Note',
+              itemType: 'text',
+              color: '#7c3aed',
+              sortOrder: 10,
+              showInConversationList: true,
+              conversationListOrder: 10,
+              placeholderText: '请输入意向',
+              isEnabled: true,
+              isLegacyCompatible: true,
+              legacyBindingKey: 'remarkIntention'
+            }
+          ]
+        };
+      },
+      async getContactProfile() {
+        return {
+          contact: {
+            id: 'ct_user_route',
+            targetUid: '6338038143',
+            displayName: 'By Count',
+            remarkName: 'By Count',
+            tags: [],
+            syncStatus: 'synced'
+          },
+          profileCore: {
+            displayName: 'By Count',
+            remarkName: 'By Count',
+            conversationId: '6338038143',
+            kind: 'user',
+            peerId: '6338038143'
+          },
+          profileExtensions: {},
+          fieldSchemaId: 'default-v1'
+        };
+      },
+      async getContactTagValues(accountId, contactId) {
+        assert.equal(accountId, ACCOUNT.id);
+        assert.equal(contactId, 'ct_user_route');
+        return {
+          version: 'kt3-tag-v1',
+          values: [{ itemId: 'intent-note', value: '已加客服', color: '#7c3aed' }]
+        };
+      }
+    },
+    cacheRuntime: {
+      async findCachedMatch(args) {
+        cacheArgs.push({ ...args });
+        return {
+          matched: {
+            id: 'ct_user_route',
+            targetUid: '6338038143',
+            displayName: 'By Count',
+            remarkName: 'By Count',
+            tags: [],
+            syncStatus: 'synced'
+          },
+          detail: null,
+          cachedAt: '2026-04-06T09:00:00.000Z'
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+    {
+      conversationId: '#/im?p=u6338038143',
+      peerId: '#/im?p=u6338038143',
+      title: 'By Count'
+    }
+  ]);
+
+  assert.deepEqual(cacheArgs, [
+    {
+      accountId: ACCOUNT.id,
+      peerId: '6338038143',
+      conversationId: '6338038143',
+      title: 'By Count'
+    }
+  ]);
+  assert.deepEqual(result, {
+    decorations: [
+      {
+        conversationId: '#/im?p=u6338038143',
+        matchedContactId: 'ct_user_route',
+        chips: [{ text: '已加客服', color: '#7c3aed' }]
+      }
+    ]
+  });
+});
+
+test('resolveConversationListDecorations matches Telegram channel routes through normalized target uid candidates', async () => {
+  const listCalls = [];
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getTagSchema() {
+        return {
+          version: 'kt3-tag-v1',
+          groups: [],
+          items: [
+            {
+              id: 'begin-time',
+              key: 'beginTime',
+              label: 'Begin Time',
+              itemType: 'text',
+              color: '#2563eb',
+              sortOrder: 10,
+              showInConversationList: true,
+              conversationListOrder: 10,
+              placeholderText: '请输入开始时间',
+              isEnabled: true,
+              isLegacyCompatible: true,
+              legacyBindingKey: 'beginTime'
+            }
+          ]
+        };
+      },
+      async listContacts(args) {
+        listCalls.push({
+          keyword: args.keyword ?? null,
+          pageSize: args.pageSize
+        });
+        if (args.keyword) {
+          return {
+            account: { ...ACCOUNT },
+            items: [],
+            page: 1,
+            pageSize: args.pageSize ?? 20,
+            total: 0
+          };
+        }
+        return {
+          account: { ...ACCOUNT },
+          items: [
+            {
+              id: 'ct_channel_route',
+              targetUid: '-3490819984',
+              displayName: '牛马AI引擎',
+              remarkName: null,
+              tags: [],
+              syncStatus: 'synced'
+            }
+          ],
+          page: 1,
+          pageSize: args.pageSize ?? 100,
+          total: 1
+        };
+      },
+      async getContactTagValues(accountId, contactId) {
+        assert.equal(accountId, ACCOUNT.id);
+        assert.equal(contactId, 'ct_channel_route');
+        return {
+          version: 'kt3-tag-v1',
+          values: [{ itemId: 'begin-time', value: '第127天', color: '#dc2626' }]
+        };
+      }
+    },
+    cacheRuntime: {
+      async findCachedMatch() {
+        return {
+          matched: null,
+          detail: null
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+    {
+      conversationId: '#/im?p=c3490819984_778899',
+      peerId: '#/im?p=c3490819984_778899',
+      title: '牛马AI引擎'
+    }
+  ]);
+
+  assert.deepEqual(listCalls, [
+    { keyword: '牛马AI引擎', pageSize: 20 },
+    { keyword: null, pageSize: 100 }
+  ]);
+  assert.deepEqual(result, {
+    decorations: [
+      {
+        conversationId: '#/im?p=c3490819984_778899',
+        matchedContactId: 'ct_channel_route',
+        chips: [{ text: '第127天', color: '#dc2626' }]
+      }
+    ]
+  });
+});
+
+test('resolveConversationListDecorations falls back to cached legacy profile chips when tag service is unavailable', async () => {
+  const originalNow = Date.now;
+  Date.now = () => new Date('2026-04-06T00:00:00.000Z').getTime();
+
+  try {
+    const { runtime } = createRuntimeHarness({
+      client: {
+        async getTagSchema() {
+          throw new Error('fetch failed');
+        },
+        async getContactProfile() {
+          throw new Error('network_down');
+        }
+      },
+      cacheRuntime: {
+        async findCachedMatch(args) {
+          assert.equal(args.peerId, '6338038143');
+          return {
+            matched: {
+              id: 'ct_cached_legacy',
+              targetUid: '6338038143',
+              displayName: 'By Count',
+              remarkName: 'By Count',
+              tags: ['重点客户'],
+              syncStatus: 'legacy-imported'
+            },
+            detail: {
+              contact: {
+                id: 'ct_cached_legacy',
+                targetUid: '6338038143',
+                displayName: 'By Count',
+                remarkName: 'By Count',
+                tags: ['重点客户'],
+                syncStatus: 'legacy-imported'
+              },
+              profileCore: {
+                language: 'en',
+                beginTime: '2025-11-27 16:00:00',
+                remarkIsCertified: '1'
+              },
+              profileExtensions: {},
+              fieldSchemaId: 'default-v1'
+            },
+            cachedAt: '2026-04-06T09:00:00.000Z'
+          };
+        }
+      }
+    });
+
+    const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+      {
+        conversationId: '#/im?p=u6338038143',
+        peerId: '#/im?p=u6338038143',
+        title: 'By Count'
+      }
+    ]);
+
+    assert.equal(result.decorations[0].conversationId, '#/im?p=u6338038143');
+    assert.equal(result.decorations[0].matchedContactId, 'ct_cached_legacy');
+    const chipTexts = result.decorations[0].chips.map((chip) => chip.text);
+    assert.equal(chipTexts[0], '英语');
+    assert.match(chipTexts[1], /^第\d+天$/);
+    assert.equal(chipTexts[2], '已认证');
+    assert.equal(chipTexts[3], '重点客户');
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test('resolveConversationListDecorations shares in-flight list and tag-value lookups across visible rows', async () => {
@@ -827,14 +1518,12 @@ test('resolveConversationListDecorations shares in-flight list and tag-value loo
       {
         conversationId: 'peer:row-1',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '已询价', color: '#7c3aed' }],
-        overflowCount: undefined
+        chips: [{ text: '已询价', color: '#7c3aed' }]
       },
       {
         conversationId: 'peer:row-2',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '已询价', color: '#7c3aed' }],
-        overflowCount: undefined
+        chips: [{ text: '已询价', color: '#7c3aed' }]
       }
     ]
   });

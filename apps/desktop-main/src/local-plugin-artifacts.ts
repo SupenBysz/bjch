@@ -114,6 +114,10 @@ KT3Runtime.define({
     let conversationListDecorationScheduled = false;
     let conversationListDecorationInFlight = false;
     let conversationListDecorationRerunRequested = false;
+    let conversationListDecorationLastFingerprint = '';
+    let conversationListDecorationForceRefresh = false;
+    const conversationListRowNodeIds = new WeakMap();
+    let conversationListRowNodeSeq = 1;
     let telegramWebpackRequire;
     let telegramRuntimeApi;
     let telegramRuntimeApiLastScanAt = 0;
@@ -235,11 +239,11 @@ KT3Runtime.define({
       }
     }
 
-    function buildConversationChipBackgroundColor(color) {
+    function parseConversationChipHexColor(color) {
       const normalized = typeof color === 'string' ? color.trim() : '';
       const hex = normalized.replace('#', '');
       if (!/^[0-9a-f]{6}$/i.test(hex) && !/^[0-9a-f]{3}$/i.test(hex)) {
-        return 'rgba(148, 163, 184, 0.18)';
+        return null;
       }
       const expanded = hex.length === 3
         ? hex
@@ -247,20 +251,98 @@ KT3Runtime.define({
             .map((part) => part + part)
             .join('')
         : hex;
-      const red = Number.parseInt(expanded.slice(0, 2), 16);
-      const green = Number.parseInt(expanded.slice(2, 4), 16);
-      const blue = Number.parseInt(expanded.slice(4, 6), 16);
-      return 'rgba(' + red + ', ' + green + ', ' + blue + ', 0.18)';
+      return {
+        red: Number.parseInt(expanded.slice(0, 2), 16),
+        green: Number.parseInt(expanded.slice(2, 4), 16),
+        blue: Number.parseInt(expanded.slice(4, 6), 16)
+      };
+    }
+
+    function buildConversationChipBackgroundColor(color, alpha) {
+      const parsed = parseConversationChipHexColor(color);
+      if (!parsed) {
+        return 'rgb(70, 78, 92)';
+      }
+      return 'rgb(' + parsed.red + ', ' + parsed.green + ', ' + parsed.blue + ')';
+    }
+
+    function mixConversationChipRgb(left, right, ratio) {
+      const resolvedRatio = Math.max(0, Math.min(ratio, 1));
+      return {
+        red: Math.round(left.red + (right.red - left.red) * resolvedRatio),
+        green: Math.round(left.green + (right.green - left.green) * resolvedRatio),
+        blue: Math.round(left.blue + (right.blue - left.blue) * resolvedRatio)
+      };
+    }
+
+    function buildConversationChipTextColor(color) {
+      const parsed = parseConversationChipHexColor(color);
+      if (!parsed) {
+        return 'rgb(148, 163, 184)';
+      }
+
+      const chipBackground = parsed;
+      const white = { red: 248, green: 250, blue: 252 };
+      const black = { red: 15, green: 23, blue: 42 };
+
+      const relativeLuminance = (value) => {
+        const normalized = value / 255;
+        return normalized <= 0.03928 ? normalized / 12.92 : Math.pow((normalized + 0.055) / 1.055, 2.4);
+      };
+
+      const contrastRatio = (foreground, background) => {
+        const foregroundLuminance =
+          0.2126 * relativeLuminance(foreground.red) +
+          0.7152 * relativeLuminance(foreground.green) +
+          0.0722 * relativeLuminance(foreground.blue);
+        const backgroundLuminance =
+          0.2126 * relativeLuminance(background.red) +
+          0.7152 * relativeLuminance(background.green) +
+          0.0722 * relativeLuminance(background.blue);
+        const lighter = Math.max(foregroundLuminance, backgroundLuminance);
+        const darker = Math.min(foregroundLuminance, backgroundLuminance);
+        return (lighter + 0.05) / (darker + 0.05);
+      };
+
+      const candidates = [
+        parsed,
+        mixConversationChipRgb(parsed, white, 0.16),
+        mixConversationChipRgb(parsed, white, 0.32),
+        mixConversationChipRgb(parsed, white, 0.48),
+        mixConversationChipRgb(parsed, white, 0.64),
+        mixConversationChipRgb(parsed, white, 0.78),
+        mixConversationChipRgb(parsed, black, 0.12),
+        mixConversationChipRgb(parsed, black, 0.24),
+        mixConversationChipRgb(parsed, black, 0.36),
+        mixConversationChipRgb(parsed, black, 0.48),
+        mixConversationChipRgb(parsed, black, 0.6)
+      ];
+
+      let bestCandidate = candidates[0];
+      let bestContrast = contrastRatio(bestCandidate, chipBackground);
+      for (const candidate of candidates.slice(1)) {
+        const candidateContrast = contrastRatio(candidate, chipBackground);
+        if (candidateContrast > bestContrast) {
+          bestCandidate = candidate;
+          bestContrast = candidateContrast;
+        }
+      }
+
+      return 'rgb(' + bestCandidate.red + ', ' + bestCandidate.green + ', ' + bestCandidate.blue + ')';
     }
 
     function findConversationTitleNode(node) {
       const titleSelectors = [
         '.title h3',
         '.fullName',
+        '[class*="fullName"]',
         '.dialog-title',
         '.row-title',
         '.person-name',
         '.chat-info h3',
+        '[class*="title"] h3',
+        '[class*="chat-info"] [dir="auto"]',
+        '[class*="title"] [dir="auto"]',
         '.profile-name',
         '.peer-title',
         'h3',
@@ -275,17 +357,42 @@ KT3Runtime.define({
       return null;
     }
 
+    function extractConversationTitleFallback(node) {
+      const fallback = normalizeWhitespace(
+        node.getAttribute('aria-label') ||
+          node.getAttribute('title') ||
+          node.dataset.title ||
+          node.dataset.name
+      );
+      if (fallback) {
+        return fallback;
+      }
+
+      const lines = (node.textContent || '')
+        .split(/\n+/)
+        .map((line) => normalizeWhitespace(line))
+        .filter(Boolean);
+      if (lines.length > 0) {
+        return lines[0];
+      }
+
+      return '';
+    }
+
     function findConversationTagStripHost(node) {
       const titleNode = findConversationTitleNode(node);
       const hostCandidates = [
         node.querySelector('.info.has-tags'),
         node.querySelector('.info'),
-        node.querySelector('.subtitle'),
         node.querySelector('.chatlist-chat-info'),
         node.querySelector('.chat-info'),
         node.querySelector('[class*="chat-info"]'),
         node.querySelector('[class*="content"]'),
+        node.querySelector('.subtitle'),
+        node.querySelector('[class*="subtitle"]'),
         titleNode && titleNode.closest('[class*="info"]'),
+        titleNode && titleNode.closest('.subtitle'),
+        titleNode && titleNode.closest('[class*="subtitle"]'),
         titleNode && titleNode.parentElement && titleNode.parentElement.parentElement,
         titleNode && titleNode.parentElement
       ];
@@ -302,11 +409,1183 @@ KT3Runtime.define({
       return null;
     }
 
+    function isConversationSubtitleNode(node) {
+      return (
+        node instanceof HTMLElement
+        && (node.matches('.subtitle') || node.className.toString().toLowerCase().includes('subtitle'))
+      );
+    }
+
+    function findNativeConversationTagNodes(host) {
+      const row = findConversationTagStripRow(host);
+      if (!(row instanceof HTMLElement)) {
+        return [];
+      }
+
+      const nativeTags = Array.from(row.querySelectorAll('.chat-tag')).filter(
+        (node) => (
+          node instanceof HTMLElement
+          && isElementVisible(node)
+          && !node.closest('[data-kt3-owned="true"]')
+        )
+      );
+      if (!nativeTags.length) {
+        return [];
+      }
+
+      const firstTag = nativeTags.find((node) => node.parentElement instanceof HTMLElement);
+      if (!(firstTag instanceof HTMLElement) || !(firstTag.parentElement instanceof HTMLElement)) {
+        return [];
+      }
+
+      const parent = firstTag.parentElement;
+      return nativeTags.filter((node) => node.parentElement === parent);
+    }
+
+    function resolveConversationSubtitleMount(host) {
+      if (!(host instanceof HTMLElement)) {
+        return null;
+      }
+
+      if (isConversationSubtitleNode(host)) {
+        return {
+          parent: host.parentElement instanceof HTMLElement ? host.parentElement : host,
+          anchor: host
+        };
+      }
+
+      const directSubtitle = Array.from(host.children).find((child) => isConversationSubtitleNode(child));
+      if (directSubtitle instanceof HTMLElement) {
+        return {
+          parent: host,
+          anchor: directSubtitle
+        };
+      }
+
+      const nestedSubtitle = host.querySelector('.subtitle, [class*="subtitle"]');
+      if (nestedSubtitle instanceof HTMLElement && nestedSubtitle.parentElement instanceof HTMLElement) {
+        return {
+          parent: nestedSubtitle.parentElement,
+          anchor: nestedSubtitle
+        };
+      }
+
+      return null;
+    }
+
+    function resolveNativeConversationTagTemplate(host) {
+      const localNativeTags = findNativeConversationTagNodes(host);
+      const tagNode = localNativeTags[0]
+        || document.querySelector('.chat-tag:not([data-kt3-owned="true"])');
+      if (!(tagNode instanceof HTMLElement)) {
+        return {
+          tagClassName: 'chat-tag',
+          rowClassName: ''
+        };
+      }
+
+      return {
+        tagClassName: tagNode.className || 'chat-tag',
+        rowClassName: tagNode.parentElement instanceof HTMLElement ? tagNode.parentElement.className || '' : ''
+      };
+    }
+
+    function buildNativeConversationTagClassName(templateClassName, chip) {
+      const tokens = String(templateClassName || 'chat-tag')
+        .split(/\s+/)
+        .map((token) => token.trim())
+        .filter(Boolean)
+        .filter((token) => !/^peer-color-\d+$/.test(token) && token !== 'kt3-telegram-native-chat-tag');
+      if (!tokens.includes('chat-tag')) {
+        tokens.push('chat-tag');
+      }
+      tokens.push('kt3-telegram-native-chat-tag');
+      return Array.from(new Set(tokens)).join(' ');
+    }
+
+    function ensureOwnedNativeConversationTagRow(host, template) {
+      const subtitleMount = resolveConversationSubtitleMount(host);
+      if (!subtitleMount || !(subtitleMount.parent instanceof HTMLElement)) {
+        return null;
+      }
+
+      const existingRows = Array.from(
+        subtitleMount.parent.querySelectorAll(':scope > .kt3-telegram-native-chat-tag-row[data-kt3-inline-row-owned="true"]')
+      ).filter((node) => node instanceof HTMLElement);
+      const existingRow = existingRows[0];
+      if (existingRow instanceof HTMLElement) {
+        return existingRow;
+      }
+
+      const row = document.createElement('div');
+      row.className = [template && template.rowClassName ? template.rowClassName : '', 'kt3-telegram-native-chat-tag-row']
+        .filter(Boolean)
+        .join(' ');
+      row.dataset.kt3InlineRowOwned = 'true';
+      row.dataset.kt3Owned = 'true';
+      if (subtitleMount.anchor instanceof HTMLElement && subtitleMount.anchor.parentElement === subtitleMount.parent) {
+        subtitleMount.anchor.insertAdjacentElement('afterend', row);
+      } else {
+        subtitleMount.parent.appendChild(row);
+      }
+      return row;
+    }
+
+    function resolveNativeConversationTagMount(host, options) {
+      const allowCreate = !options || options.allowCreate !== false;
+      const template = resolveNativeConversationTagTemplate(host);
+      const nativeTags = findNativeConversationTagNodes(host);
+      if (!nativeTags.length) {
+        if (!allowCreate) {
+          return null;
+        }
+        const createdParent = ensureOwnedNativeConversationTagRow(host, template);
+        if (!(createdParent instanceof HTMLElement)) {
+          return null;
+        }
+        return {
+          parent: createdParent,
+          anchor: null,
+          inline: false,
+          inlineMode: 'create-native',
+          nativeTagTemplateClassName: template.tagClassName,
+          nativeTagParentClassName: template.rowClassName
+        };
+      }
+
+      const parent = nativeTags[0].parentElement;
+      if (!(parent instanceof HTMLElement)) {
+        return null;
+      }
+
+      return {
+        parent,
+        anchor: nativeTags[nativeTags.length - 1],
+        inline: false,
+        inlineMode: 'reuse-native',
+        nativeTagTemplateClassName: template.tagClassName,
+        nativeTagParentClassName: template.rowClassName
+      };
+    }
+
+    function resolveOwnedTagStripMount(host, stripClassName, options) {
+      if (!(host instanceof HTMLElement)) {
+        return null;
+      }
+
+      if (stripClassName !== 'kt3-telegram-conversation-tags') {
+        return resolveConversationSubtitleMount(host) || {
+          parent: host,
+          anchor: null
+        };
+      }
+
+      return resolveNativeConversationTagMount(host, options);
+    }
+
+    function findConversationTagStripRow(host) {
+      if (!(host instanceof HTMLElement)) {
+        return null;
+      }
+      const row = host.closest('.ListItem.Chat');
+      return row instanceof HTMLElement ? row : null;
+    }
+
+    function findConversationHeaderWrapperNode(host) {
+      if (!(host instanceof HTMLElement)) {
+        return null;
+      }
+
+      const selectors = [
+        '.MiddleHeader',
+        '.topbar',
+        '.middle-column-header',
+        '.chat-info-wrapper',
+        '[class*="MiddleHeader"]',
+        '[class*="topbar"]',
+        '[class*="middle-column-header"]',
+        '[class*="Header"]',
+        '[class*="header"]'
+      ];
+      for (const selector of selectors) {
+        const wrapper = host.closest(selector);
+        if (wrapper instanceof HTMLElement) {
+          return wrapper;
+        }
+      }
+      return null;
+    }
+
+    function updateConversationTagStripLayout(host, enabled, stripClassName) {
+      if (!(host instanceof HTMLElement)) {
+        return;
+      }
+
+      const isHeaderStrip = stripClassName === 'kt3-telegram-header-tags';
+      const headerWrapper = isHeaderStrip ? findConversationHeaderWrapperNode(host) : null;
+      host.classList.toggle('kt3-telegram-tag-host', Boolean(enabled));
+      host.classList.toggle('kt3-telegram-header-host', Boolean(enabled && isHeaderStrip));
+      if (headerWrapper) {
+        headerWrapper.classList.toggle('kt3-telegram-header-wrapper-with-tags', Boolean(enabled));
+      }
+    }
+
+    function clearConversationRowLayoutAdjustments() {
+      document.querySelectorAll(
+        '.ListItem.Chat.kt3-telegram-row-with-tags, .ListItem.Chat[data-kt3-row-managed], .ListItem.Chat[data-kt3-row-offset], .ListItem.Chat[data-kt3-row-base-top], .ListItem.Chat[data-kt3-row-has-tags], .ListItem.Chat [data-kt3-row-managed], .ListItem.Chat [data-kt3-row-offset], .ListItem.Chat [data-kt3-row-base-top], .ListItem.Chat [data-kt3-row-has-tags]'
+      ).forEach((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return;
+        }
+        node.classList.remove('kt3-telegram-row-with-tags');
+        if (typeof node.dataset.kt3RowBaseTop === 'string') {
+          node.style.top = node.dataset.kt3RowBaseTop;
+        }
+        node.style.removeProperty('--kt3-row-height');
+        node.style.transform = '';
+        delete node.dataset.kt3RowManaged;
+        delete node.dataset.kt3RowOffset;
+        delete node.dataset.kt3RowBaseTop;
+        delete node.dataset.kt3RowHasTags;
+      });
+    }
+
+    function applyConversationRowLayoutAdjustments(_rows, _decorationsByRow) {
+      clearConversationRowLayoutAdjustments();
+    }
+
+    function findConversationHeaderNode() {
+      const selectors = [
+        '.MiddleHeader .ChatInfo',
+        '.chat-info-wrapper .ChatInfo',
+        '.MiddleHeader',
+        '.ChatInfo',
+        '.topbar .chat-info',
+        '.middle-column-header .chat-info',
+        '.chat-info-wrapper .chat-info',
+        '[class*="MiddleHeader"] [class*="ChatInfo"]',
+        '[class*="MiddleHeader"]',
+        '[class*="ChatInfo"]',
+        '[class*="topbar"] [class*="chat-info"]',
+        '[class*="header"] [class*="chat-info"]',
+        '[class*="Header"] [class*="ChatInfo"]',
+        '[class*="Header"]',
+        '.topbar',
+        '.middle-column-header'
+      ];
+      for (const selector of selectors) {
+        const candidate = document.querySelector(selector);
+        if (candidate instanceof HTMLElement && isElementVisible(candidate)) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function findConversationHeaderTagStripHost() {
+      const headerNode = findConversationHeaderNode();
+      if (!headerNode) {
+        return null;
+      }
+
+      const hostCandidates = [
+        headerNode.querySelector('.ChatInfo .info'),
+        headerNode.querySelector('.ChatInfo [class*="info"]'),
+        headerNode.querySelector('.ChatInfo .content'),
+        headerNode.querySelector('.ChatInfo [class*="content"]'),
+        headerNode.querySelector('.chat-info .info'),
+        headerNode.querySelector('.chat-info [class*="info"]'),
+        headerNode.querySelector('.chat-info .content'),
+        headerNode.querySelector('.chat-info [class*="content"]'),
+        headerNode.querySelector('.ChatInfo'),
+        headerNode.querySelector('.chat-info'),
+        headerNode.querySelector('[class*="ChatInfo"]'),
+        headerNode.querySelector('[class*="chat-info"]'),
+        headerNode.querySelector('.info'),
+        headerNode.querySelector('[class*="info"]'),
+        headerNode.querySelector('.content'),
+        headerNode.querySelector('[class*="content"]'),
+        findConversationTagStripHost(headerNode)
+      ];
+      for (const candidate of hostCandidates) {
+        if (candidate instanceof HTMLElement) {
+          return candidate;
+        }
+      }
+      return headerNode;
+    }
+
+    function buildConversationDecorationSignature(decoration) {
+      if (!decoration || !Array.isArray(decoration.chips)) {
+        return '';
+      }
+      return JSON.stringify({
+        conversationId: typeof decoration.conversationId === 'string' ? decoration.conversationId : '',
+        matchedContactId: typeof decoration.matchedContactId === 'string' ? decoration.matchedContactId : '',
+        chips: decoration.chips
+          .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+          .map((chip) => ({
+            text: chip.text.trim(),
+            color: typeof chip.color === 'string' ? chip.color.trim() : ''
+          }))
+      });
+    }
+
+    function removeOwnedTagStrips(selector) {
+      document.querySelectorAll(selector).forEach((node) => {
+        if (node instanceof HTMLElement) {
+          const host = node.parentElement;
+          node.remove();
+          if (host instanceof HTMLElement && !host.querySelector('[data-kt3-owned="true"]')) {
+            host.classList.remove('kt3-telegram-inline-tag-row');
+            host.classList.remove('kt3-telegram-native-chat-tag-row-active');
+          }
+          if (host instanceof HTMLElement && !host.querySelector('[data-kt3-owned="true"]')) {
+            updateConversationTagStripLayout(
+              host,
+              false,
+              selector.includes('kt3-telegram-header-tags') ? 'kt3-telegram-header-tags' : 'kt3-telegram-conversation-tags'
+            );
+          }
+        }
+      });
+    }
+
+    function removeOwnedTagStrip(host, selector) {
+      if (!(host instanceof HTMLElement)) {
+        return;
+      }
+      const isConversationSelector = selector.includes('kt3-telegram-conversation-tags');
+      const row = isConversationSelector ? findConversationTagStripRow(host) : null;
+      if (row instanceof HTMLElement) {
+        row.querySelectorAll(selector).forEach((node) => {
+          if (!(node instanceof HTMLElement)) {
+            return;
+          }
+          const parent = node.parentElement;
+          node.remove();
+          if (
+            parent instanceof HTMLElement
+            && parent.dataset.kt3InlineRowOwned === 'true'
+            && !parent.childElementCount
+          ) {
+            parent.remove();
+            return;
+          }
+            if (parent instanceof HTMLElement && !parent.querySelector('[data-kt3-owned="true"]')) {
+              parent.classList.remove('kt3-telegram-inline-tag-row');
+              parent.classList.remove('kt3-telegram-native-chat-tag-row-active');
+              updateConversationTagStripLayout(parent, false, 'kt3-telegram-conversation-tags');
+            }
+          });
+        return;
+      }
+      const mount = resolveOwnedTagStripMount(
+        host,
+        selector.includes('kt3-telegram-header-tags') ? 'kt3-telegram-header-tags' : 'kt3-telegram-conversation-tags',
+        { allowCreate: false }
+      );
+      const scope = mount && mount.parent instanceof HTMLElement ? mount.parent : host;
+      const existing = scope.querySelector(selector);
+      if (existing instanceof HTMLElement) {
+        const parent = existing.parentElement;
+        existing.remove();
+        if (
+          parent instanceof HTMLElement
+          && parent.dataset.kt3InlineRowOwned === 'true'
+          && !parent.childElementCount
+        ) {
+          parent.remove();
+        }
+      }
+      const hasOwnedStrips = Boolean(scope.querySelector('[data-kt3-owned="true"]'));
+      if (!hasOwnedStrips) {
+        scope.classList.remove('kt3-telegram-inline-tag-row');
+        scope.classList.remove('kt3-telegram-native-chat-tag-row-active');
+      }
+      if (!hasOwnedStrips) {
+        updateConversationTagStripLayout(
+          host,
+          false,
+          selector.includes('kt3-telegram-header-tags') ? 'kt3-telegram-header-tags' : 'kt3-telegram-conversation-tags'
+        );
+      }
+    }
+
+    function buildConversationAvatarInitials(title) {
+      const normalized = normalizeWhitespace(typeof title === 'string' ? title : '');
+      if (!normalized) {
+        return '';
+      }
+      return normalized.slice(0, 2).toUpperCase();
+    }
+
+    function getConversationListRowNodeId(node) {
+      if (!(node instanceof HTMLElement)) {
+        return 'row:unknown';
+      }
+      let existing = conversationListRowNodeIds.get(node);
+      if (typeof existing === 'number' && Number.isFinite(existing)) {
+        return 'row:' + existing;
+      }
+      existing = conversationListRowNodeSeq++;
+      conversationListRowNodeIds.set(node, existing);
+      return 'row:' + existing;
+    }
+
+    function buildConversationListRefreshFingerprint(rows, activeConversation) {
+      const rowsFingerprint = Array.isArray(rows)
+        ? rows
+            .map((row) => [
+              getConversationListRowNodeId(row && row.node),
+              normalizeWhitespace(row && row.conversationId),
+              normalizeWhitespace(row && row.peerId),
+              normalizeWhitespace(row && row.title)
+            ].join('|'))
+            .join('||')
+        : '';
+      const activeFingerprint = activeConversation
+        ? [
+            normalizeWhitespace(activeConversation.conversationId),
+            normalizeWhitespace(activeConversation.peerId),
+            normalizeWhitespace(activeConversation.title)
+          ].join('|')
+        : '';
+      return rowsFingerprint + '###' + activeFingerprint;
+    }
+
+    function isKt3InjectedNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      if (node.dataset.kt3Owned === 'true' || node.dataset.kt3InlineRowOwned === 'true') {
+        return true;
+      }
+      if (
+        typeof node.className === 'string'
+        && (node.className.includes('kt3-telegram-') || node.className.includes('kt3-'))
+      ) {
+        return true;
+      }
+      const ownedAncestor = node.closest('[data-kt3-owned="true"], [data-kt3-inline-row-owned="true"], [class*="kt3-telegram-"]');
+      return ownedAncestor instanceof HTMLElement;
+    }
+
+    function findConversationEditButtonAnchor(node) {
+      const host = findConversationTagStripHost(node) || node;
+      const subtitleMount = resolveConversationSubtitleMount(host);
+      return subtitleMount && subtitleMount.anchor instanceof HTMLElement ? subtitleMount.anchor : null;
+    }
+
+    function ensureConversationEditButtonOverlayRoot() {
+      let root = document.querySelector('.kt3-telegram-conversation-edit-overlay-root[data-kt3-owned="true"]');
+      if (root instanceof HTMLElement) {
+        return root;
+      }
+      root = document.createElement('div');
+      root.className = 'kt3-telegram-conversation-edit-overlay-root';
+      root.dataset.kt3Owned = 'true';
+      document.body.appendChild(root);
+      return root;
+    }
+
+    function removeLegacyConversationEditButtons() {
+      document.querySelectorAll('.ListItem.Chat .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
+        if (button instanceof HTMLElement) {
+          button.remove();
+        }
+      });
+      document.querySelectorAll('.kt3-telegram-subtitle-with-edit-button').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt3-telegram-subtitle-with-edit-button');
+        }
+      });
+      document.querySelectorAll('.kt3-telegram-edit-button-host').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt3-telegram-edit-button-host');
+        }
+      });
+    }
+
+    function removeConversationEditButton(node) {
+      removeLegacyConversationEditButtons();
+      const rowHost =
+        (node instanceof HTMLElement && node.matches('.ListItem.Chat') ? node : node && node.closest('.ListItem.Chat'));
+      if (!(rowHost instanceof HTMLElement)) {
+        return;
+      }
+      const rowId = getConversationListRowNodeId(rowHost);
+      document.querySelectorAll('.kt3-telegram-conversation-edit-overlay-root[data-kt3-owned="true"] > .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
+        if (button instanceof HTMLElement) {
+          if (button.dataset.kt3RowId === rowId) {
+            button.remove();
+          }
+        }
+      });
+    }
+
+    function clearStaleConversationEditButtons(rows) {
+      removeLegacyConversationEditButtons();
+      const overlayRoot = ensureConversationEditButtonOverlayRoot();
+      const visibleRows = new Set(Array.isArray(rows) ? rows.map((row) => row && row.node).filter(Boolean) : []);
+      const visibleRowIds = new Set(
+        Array.isArray(rows)
+          ? rows
+              .map((row) => row && row.node)
+              .filter((node) => node instanceof HTMLElement)
+              .map((node) => getConversationListRowNodeId(node))
+          : []
+      );
+      overlayRoot.querySelectorAll(':scope > .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
+        if (!(button instanceof HTMLElement)) {
+          return;
+        }
+        const rowId = button.dataset.kt3RowId || '';
+        if (rowId && visibleRowIds.has(rowId)) {
+          return;
+        }
+        button.remove();
+      });
+      visibleRows.forEach((row) => {
+        if (!(row instanceof HTMLElement)) {
+          return;
+        }
+        if (!isElementVisible(row)) {
+          removeConversationEditButton(row);
+        }
+      });
+    }
+
+    function renderConversationEditButton(node, row, decoration) {
+      if (!(node instanceof HTMLElement) || !row) {
+        return;
+      }
+
+      removeLegacyConversationEditButtons();
+      const rowHost = normalizeConversationRowNode(node);
+      const anchor = findConversationEditButtonAnchor(node);
+      if (!(rowHost instanceof HTMLElement) || !(anchor instanceof HTMLElement)) {
+        return;
+      }
+      const overlayRoot = ensureConversationEditButtonOverlayRoot();
+      const rowId = getConversationListRowNodeId(rowHost);
+      const rowRect = rowHost.getBoundingClientRect();
+      const anchorRect = anchor.getBoundingClientRect();
+      if (
+        rowRect.bottom < 0
+        || rowRect.top > window.innerHeight
+        || anchorRect.bottom < 0
+        || anchorRect.top > window.innerHeight
+      ) {
+        removeConversationEditButton(rowHost);
+        return;
+      }
+
+      let button = overlayRoot.querySelector(':scope > .kt3-telegram-conversation-edit-button[data-kt3-row-id="' + rowId + '"][data-kt3-owned="true"]');
+      if (!(button instanceof HTMLButtonElement)) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt3-telegram-conversation-edit-button';
+        button.dataset.kt3Owned = 'true';
+        button.dataset.kt3RowId = rowId;
+        button.setAttribute('aria-label', '编辑客户附加信息');
+        button.title = '编辑客户附加信息';
+        button.textContent = '编辑';
+        const stopEventPropagation = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+          }
+        };
+        const triggerFocusRequest = (event) => {
+          event.preventDefault();
+          stopEventPropagation(event);
+          const now = Date.now();
+          const lastTriggeredAt = Number.parseInt(button.dataset.kt3LastTriggeredAt || '0', 10);
+          if (Number.isFinite(lastTriggeredAt) && now - lastTriggeredAt < 220) {
+            return;
+          }
+          button.dataset.kt3LastTriggeredAt = String(now);
+          const conversationId = normalizeWhitespace(button.dataset.kt3ConversationId || '');
+          const peerId = normalizeWhitespace(button.dataset.kt3PeerId || '') || conversationId;
+          const title = normalizeWhitespace(button.dataset.kt3Title || '');
+          if (!conversationId || !title) {
+            return;
+          }
+          void emitRuntimeSignal('contact_profile_focus', {
+            conversationId,
+            peerId,
+            title,
+            kind: normalizeWhitespace(button.dataset.kt3Kind || '') || 'user',
+            avatarInitials: normalizeWhitespace(button.dataset.kt3AvatarInitials || '') || undefined,
+            matchedContactId: normalizeWhitespace(button.dataset.kt3MatchedContactId || '') || undefined,
+            source: 'conversation-list-edit-button'
+          });
+        };
+        button.addEventListener('pointerdown', stopEventPropagation, true);
+        button.addEventListener('mousedown', stopEventPropagation, true);
+        button.addEventListener('pointerup', triggerFocusRequest, true);
+        button.addEventListener('click', triggerFocusRequest, true);
+        button.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+          }
+          triggerFocusRequest(event);
+        }, true);
+        overlayRoot.appendChild(button);
+      }
+
+      button.style.left = Math.round(rowRect.right - 42) + 'px';
+      button.style.top = Math.round(anchorRect.top + anchorRect.height / 2) + 'px';
+      const signature = JSON.stringify([
+        row.conversationId,
+        row.peerId,
+        row.title
+      ]);
+      if (button.dataset.kt3ButtonSignature !== signature) {
+        button.dataset.kt3ButtonSignature = signature;
+        button.dataset.kt3ConversationId = row.conversationId;
+        button.dataset.kt3PeerId = row.peerId || row.conversationId;
+        button.dataset.kt3Title = row.title;
+        button.dataset.kt3Kind = extractConversationKind(node, row.title);
+        button.dataset.kt3AvatarInitials = buildConversationAvatarInitials(row.title);
+      }
+      const matchedContactId =
+        decoration && typeof decoration.matchedContactId === 'string' ? decoration.matchedContactId.trim() : '';
+      if (matchedContactId) {
+        button.dataset.kt3MatchedContactId = matchedContactId;
+      } else {
+        delete button.dataset.kt3MatchedContactId;
+      }
+    }
+
+    function ensureConversationTagScroller(strip) {
+      if (!(strip instanceof HTMLElement)) {
+        return null;
+      }
+
+      let viewport = strip.querySelector('.kt3-telegram-conversation-tags-viewport');
+      if (!(viewport instanceof HTMLElement)) {
+        viewport = document.createElement('div');
+        viewport.className = 'kt3-telegram-conversation-tags-viewport';
+        strip.appendChild(viewport);
+      }
+
+      let track = viewport.querySelector('.kt3-telegram-conversation-tags-track');
+      if (!(track instanceof HTMLElement)) {
+        track = document.createElement('div');
+        track.className = 'kt3-telegram-conversation-tags-track';
+        viewport.appendChild(track);
+      }
+
+      let button = strip.querySelector('.kt3-telegram-conversation-tags-scroll');
+      if (!(button instanceof HTMLButtonElement)) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt3-telegram-conversation-tags-scroll';
+        button.setAttribute('aria-label', 'scroll tags');
+        button.textContent = '›';
+        const swallowPointerEvent = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+          }
+        };
+        button.addEventListener('pointerdown', swallowPointerEvent, true);
+        button.addEventListener('mousedown', swallowPointerEvent, true);
+        button.addEventListener('mouseup', swallowPointerEvent, true);
+        button.addEventListener('click', (event) => {
+          swallowPointerEvent(event);
+          const currentViewport = strip.querySelector('.kt3-telegram-conversation-tags-viewport');
+          if (!(currentViewport instanceof HTMLElement)) {
+            return;
+          }
+          const maxScrollLeft = Math.max(0, currentViewport.scrollWidth - currentViewport.clientWidth);
+          if (maxScrollLeft <= 0) {
+            return;
+          }
+          const step = Math.max(96, Math.floor(currentViewport.clientWidth * 0.72));
+          const nextLeft = currentViewport.scrollLeft >= maxScrollLeft - 8
+            ? 0
+            : Math.min(maxScrollLeft, currentViewport.scrollLeft + step);
+          animateConversationTagScroll(currentViewport, nextLeft, () => {
+            syncConversationTagScroller(strip);
+          });
+        }, true);
+        strip.appendChild(button);
+      }
+
+      if (viewport instanceof HTMLElement && !viewport.dataset.kt3ScrollBound) {
+        viewport.dataset.kt3ScrollBound = 'true';
+        viewport.addEventListener('scroll', () => {
+          syncConversationTagScroller(strip);
+        }, { passive: true });
+      }
+
+      return { viewport, track, button };
+    }
+
+    function syncConversationTagScroller(strip) {
+      if (!(strip instanceof HTMLElement)) {
+        return;
+      }
+      const viewport = strip.querySelector('.kt3-telegram-conversation-tags-viewport');
+      if (!(viewport instanceof HTMLElement)) {
+        delete strip.dataset.kt3Scrollable;
+        delete strip.dataset.kt3ScrollEnd;
+        return;
+      }
+
+      const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const isScrollable = maxScrollLeft > 8;
+      strip.dataset.kt3Scrollable = isScrollable ? 'true' : 'false';
+      strip.dataset.kt3ScrollEnd = isScrollable && viewport.scrollLeft >= maxScrollLeft - 8 ? 'true' : 'false';
+      if (!isScrollable && viewport.scrollLeft !== 0) {
+        viewport.scrollLeft = 0;
+      }
+    }
+
+    function animateConversationTagScroll(viewport, targetLeft, onComplete) {
+      if (!(viewport instanceof HTMLElement)) {
+        return;
+      }
+
+      const currentAnimationFrame = Number.parseInt(viewport.dataset.kt3ScrollAnimationFrame || '', 10);
+      if (Number.isFinite(currentAnimationFrame) && currentAnimationFrame > 0) {
+        window.cancelAnimationFrame(currentAnimationFrame);
+      }
+
+      const startLeft = viewport.scrollLeft;
+      const boundedTarget = Math.max(0, Math.min(targetLeft, viewport.scrollWidth - viewport.clientWidth));
+      if (Math.abs(boundedTarget - startLeft) <= 1) {
+        viewport.scrollLeft = boundedTarget;
+        delete viewport.dataset.kt3ScrollAnimationFrame;
+        delete viewport.dataset.kt3ScrollAnimating;
+        if (typeof onComplete === 'function') {
+          onComplete();
+        }
+        return;
+      }
+
+      const duration = 220;
+      const startAt = performance.now();
+      viewport.dataset.kt3ScrollAnimating = 'true';
+
+      const easeInOutCubic = (value) => (
+        value < 0.5
+          ? 4 * value * value * value
+          : 1 - Math.pow(-2 * value + 2, 3) / 2
+      );
+
+      const step = (timestamp) => {
+        const elapsed = timestamp - startAt;
+        const progress = Math.max(0, Math.min(1, elapsed / duration));
+        const eased = easeInOutCubic(progress);
+        viewport.scrollLeft = startLeft + (boundedTarget - startLeft) * eased;
+
+        if (progress < 1) {
+          const frame = window.requestAnimationFrame(step);
+          viewport.dataset.kt3ScrollAnimationFrame = String(frame);
+          return;
+        }
+
+        viewport.scrollLeft = boundedTarget;
+        delete viewport.dataset.kt3ScrollAnimationFrame;
+        delete viewport.dataset.kt3ScrollAnimating;
+        if (typeof onComplete === 'function') {
+          onComplete();
+        }
+      };
+
+      const frame = window.requestAnimationFrame(step);
+      viewport.dataset.kt3ScrollAnimationFrame = String(frame);
+    }
+
+    function renderOwnedTagStrip(host, stripClassName, decoration) {
+      if (!(host instanceof HTMLElement)) {
+        return;
+      }
+
+      const isConversationStrip = stripClassName === 'kt3-telegram-conversation-tags';
+      const selector = '.' + stripClassName + '[data-kt3-owned="true"]';
+      const mount = resolveOwnedTagStripMount(host, stripClassName, { allowCreate: true });
+      if (isConversationStrip && (!mount || !(mount.parent instanceof HTMLElement))) {
+        removeOwnedTagStrip(host, selector);
+        return;
+      }
+      let scope = mount && mount.parent instanceof HTMLElement ? mount.parent : host;
+      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+        removeOwnedTagStrip(host, selector);
+        return;
+      }
+
+      let strip = null;
+      if (isConversationStrip) {
+        const row = findConversationTagStripRow(host);
+        if (row instanceof HTMLElement) {
+          row.querySelectorAll(selector).forEach((node) => {
+            if (!(node instanceof HTMLElement)) {
+              return;
+            }
+            if (node.parentElement === scope && !strip) {
+              strip = node;
+              return;
+            }
+            const parent = node.parentElement;
+            node.remove();
+            if (
+              parent instanceof HTMLElement
+              && parent.dataset.kt3InlineRowOwned === 'true'
+              && !parent.childElementCount
+            ) {
+              parent.remove();
+              return;
+            }
+            if (parent instanceof HTMLElement && !parent.querySelector('[data-kt3-owned="true"]')) {
+              parent.classList.remove('kt3-telegram-inline-tag-row');
+              updateConversationTagStripLayout(parent, false, stripClassName);
+            }
+          });
+        }
+      }
+
+      if (!(strip instanceof HTMLElement)) {
+        strip = scope.querySelector(selector);
+      }
+      if (!(strip instanceof HTMLElement)) {
+        strip = document.createElement('div');
+        strip.className = stripClassName;
+        strip.dataset.kt3Owned = 'true';
+        if (mount && mount.anchor instanceof HTMLElement && mount.anchor.parentElement === scope) {
+          mount.anchor.insertAdjacentElement('afterend', strip);
+        } else {
+          scope.appendChild(strip);
+        }
+      } else if (strip.parentElement !== scope) {
+        if (mount && mount.anchor instanceof HTMLElement && mount.anchor.parentElement === scope) {
+          mount.anchor.insertAdjacentElement('afterend', strip);
+        } else {
+          scope.appendChild(strip);
+        }
+      }
+      updateConversationTagStripLayout(host, true, stripClassName);
+      if (isConversationStrip && scope instanceof HTMLElement) {
+        scope.classList.add('kt3-telegram-native-chat-tag-row-active');
+        scope.classList.toggle(
+          'kt3-telegram-inline-tag-row',
+          Boolean(mount && mount.inline && mount.inlineMode !== 'reuse-native')
+        );
+      }
+
+      const conversationScroller = isConversationStrip ? ensureConversationTagScroller(strip) : null;
+      const signature = buildConversationDecorationSignature(decoration);
+      if (strip.dataset.kt3DecorationSignature === signature) {
+        if (conversationScroller) {
+          syncConversationTagScroller(strip);
+        }
+        return;
+      }
+
+      strip.dataset.kt3DecorationSignature = signature;
+      strip.dataset.kt3ConversationId =
+        typeof decoration.conversationId === 'string' ? decoration.conversationId : '';
+      if (typeof decoration.matchedContactId === 'string' && decoration.matchedContactId.trim()) {
+        strip.dataset.kt3MatchedContactId = decoration.matchedContactId.trim();
+      } else {
+        delete strip.dataset.kt3MatchedContactId;
+      }
+      const contentRoot = conversationScroller && conversationScroller.track instanceof HTMLElement
+        ? conversationScroller.track
+        : strip;
+      contentRoot.replaceChildren();
+
+      const chipsToRender = decoration.chips;
+      for (const chip of chipsToRender) {
+        if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+          continue;
+        }
+        const chipEl = document.createElement(isConversationStrip ? 'div' : 'span');
+        chipEl.className = isConversationStrip && mount && typeof mount.nativeTagTemplateClassName === 'string'
+          ? buildNativeConversationTagClassName(mount.nativeTagTemplateClassName, chip)
+          : 'kt3-telegram-conversation-tag-chip';
+        chipEl.textContent = chip.text.trim();
+        if (isConversationStrip && typeof chip.color === 'string' && chip.color.trim()) {
+          chipEl.style.setProperty('--kt3-chat-tag-fg', buildConversationChipTextColor(chip.color));
+          chipEl.style.setProperty('--kt3-chat-tag-bg', buildConversationChipBackgroundColor(chip.color, 0.14));
+        }
+        if (!isConversationStrip && typeof chip.color === 'string' && chip.color.trim()) {
+          chipEl.style.color = chip.color.trim();
+          chipEl.style.backgroundColor = buildConversationChipBackgroundColor(chip.color);
+        }
+        contentRoot.appendChild(chipEl);
+      }
+
+      if (!isConversationStrip) {
+        const overflowCount = typeof decoration.overflowCount === 'number'
+          ? decoration.overflowCount
+          : Math.max(0, decoration.chips.length - chipsToRender.length);
+        if (overflowCount > 0) {
+          const overflowEl = document.createElement('span');
+          overflowEl.className = 'kt3-telegram-conversation-tag-chip kt3-telegram-conversation-tag-chip--overflow';
+          overflowEl.textContent = '+' + overflowCount;
+          contentRoot.appendChild(overflowEl);
+        }
+      }
+
+      if (!contentRoot.childElementCount) {
+        strip.remove();
+        return;
+      }
+
+      if (conversationScroller) {
+        window.requestAnimationFrame(() => {
+          syncConversationTagScroller(strip);
+        });
+      }
+    }
+
+    function safeDecodeConversationIdentityValue(value) {
+      if (typeof value !== 'string') {
+        return '';
+      }
+      try {
+        return decodeURIComponent(value);
+      } catch (_error) {
+        return value;
+      }
+    }
+
+    function appendConversationIdentityCandidate(target, value, visited) {
+      const normalized = normalizeWhitespace(typeof value === 'string' ? value.replace(/^#/, '') : '');
+      if (!normalized) {
+        return;
+      }
+
+      const seen = visited || new Set();
+      if (seen.has(normalized)) {
+        return;
+      }
+      seen.add(normalized);
+
+      const decoded = normalizeWhitespace(safeDecodeConversationIdentityValue(normalized).replace(/^#/, ''));
+      const variants = decoded && decoded !== normalized ? [decoded, normalized] : [normalized];
+      for (const variant of variants) {
+        const routeTokenMatch = variant.match(/(?:^|[?&#])p=([^&#]+)/i);
+        if (routeTokenMatch && routeTokenMatch[1]) {
+          appendConversationIdentityCandidate(target, routeTokenMatch[1], seen);
+        }
+
+        const scopedTokenMatch = variant.match(/^(?:peer|dialog|conversation|chat):(.+)$/i);
+        if (scopedTokenMatch && scopedTokenMatch[1]) {
+          appendConversationIdentityCandidate(target, scopedTokenMatch[1], seen);
+        }
+
+        const userRouteMatch = variant.match(/^u(-?\d{5,})$/i);
+        if (userRouteMatch && userRouteMatch[1]) {
+          appendConversationIdentityCandidate(target, userRouteMatch[1], seen);
+        }
+
+        const channelRouteMatch = variant.match(/^c(\d{5,})(?:_\d+)?$/i);
+        if (channelRouteMatch && channelRouteMatch[1]) {
+          appendConversationIdentityCandidate(target, '-100' + channelRouteMatch[1], seen);
+          appendConversationIdentityCandidate(target, '-' + channelRouteMatch[1], seen);
+          appendConversationIdentityCandidate(target, channelRouteMatch[1], seen);
+        }
+
+        const usernameMatch = variant.match(/^@?([A-Za-z0-9_]{3,})$/);
+        if (usernameMatch && usernameMatch[1]) {
+          target.push(usernameMatch[1]);
+          target.push('@' + usernameMatch[1]);
+        }
+
+        const numericMatches = variant.match(/-100\d{5,}|-\d{5,}|\d{5,}/g) || [];
+        for (const numericMatch of numericMatches) {
+          target.push(numericMatch);
+        }
+      }
+
+      target.push(normalized);
+      if (decoded) {
+        target.push(decoded);
+      }
+    }
+
+    function collectConversationIdentityCandidates(value) {
+      const candidates = [];
+      appendConversationIdentityCandidate(candidates, value, new Set());
+      return candidates.filter((candidate, index) => candidate && candidates.indexOf(candidate) === index);
+    }
+
+    function resolveConversationIdentityCandidate(value) {
+      const candidates = collectConversationIdentityCandidates(value);
+      return candidates.length ? candidates[0] : '';
+    }
+
+    function collectConversationIdentityNodes(node) {
+      const candidates = [];
+      const seen = new Set();
+
+      function pushCandidate(candidate) {
+        if (!(candidate instanceof HTMLElement) || seen.has(candidate)) {
+          return;
+        }
+        seen.add(candidate);
+        candidates.push(candidate);
+      }
+
+      pushCandidate(node);
+      for (const candidate of node.querySelectorAll('[data-peer-id], [data-dialog-id], [data-conversation-id], [data-chat-id], [data-id], a[href], [href]')) {
+        pushCandidate(candidate);
+      }
+
+      return candidates;
+    }
+
+    function extractConversationPeerId(node) {
+      const datasetKeys = [
+        'peerId',
+        'dialogId',
+        'conversationId',
+        'chatId',
+        'id',
+        'peer',
+        'dialog'
+      ];
+      const attributeKeys = ['data-peer-id', 'data-dialog-id', 'data-conversation-id', 'data-chat-id', 'data-id'];
+
+      for (const candidate of collectConversationIdentityNodes(node)) {
+        for (const key of datasetKeys) {
+          const value = candidate.dataset && candidate.dataset[key];
+          const resolved = resolveConversationIdentityCandidate(value);
+          if (resolved) {
+            return resolved;
+          }
+        }
+
+        for (const key of attributeKeys) {
+          const value = candidate.getAttribute(key);
+          const resolved = resolveConversationIdentityCandidate(value || '');
+          if (resolved) {
+            return resolved;
+          }
+        }
+
+        const hrefIdentity = resolveConversationIdentityCandidate(candidate.getAttribute('href') || '');
+        if (hrefIdentity) {
+          return hrefIdentity;
+        }
+      }
+
+      return '';
+    }
+
+    function normalizeConversationRowNode(candidate) {
+      if (!(candidate instanceof HTMLElement)) {
+        return null;
+      }
+
+      const outerRow = candidate.closest('.ListItem.Chat');
+      if (outerRow instanceof HTMLElement) {
+        return outerRow;
+      }
+
+      const rowSelector = [
+        'a.ListItem-button[href]',
+        'a.chatlist-chat[href]',
+        'a[href*="im?p="]',
+        '[data-peer-id]',
+        '[data-dialog-id]',
+        '[data-conversation-id]',
+        '[data-chat-id]',
+        '[data-id]'
+      ].join(', ');
+
+      const nearestRow =
+        candidate.closest(rowSelector)
+        || candidate.closest('[data-chat-id], [data-id]');
+      return nearestRow instanceof HTMLElement ? nearestRow : null;
+    }
+
+    function findActiveConversationRowNode() {
+      const selectors = [
+        'a.chatlist-chat[aria-selected="true"]',
+        'a.ListItem-button[aria-selected="true"]',
+        'a[href*="im?p="][aria-selected="true"]',
+        '.ListItem.Chat[aria-selected="true"]',
+        '.ListItem.Chat.active',
+        '.ListItem.Chat.selected',
+        '.ListItem.Chat.is-active',
+        '.ListItem.Chat.is-selected',
+        '[aria-selected="true"][data-peer-id]',
+        '[aria-selected="true"][data-dialog-id]',
+        'a.ListItem-button.active',
+        'a.ListItem-button.selected',
+        'a.ListItem-button.is-active',
+        'a.ListItem-button.is-selected',
+        'a.chatlist-chat.active',
+        'a.chatlist-chat.is-active',
+        'a[href*="im?p="].active',
+        'a[href*="im?p="].is-active',
+        'a[href*="im?p="].selected',
+        '[data-peer-id].active',
+        '[data-dialog-id].active'
+      ];
+
+      for (const selector of selectors) {
+        const candidate = normalizeConversationRowNode(document.querySelector(selector));
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          continue;
+        }
+        return candidate;
+      }
+
+      const routeIdentity = extractConversationRouteIdentity();
+      if (routeIdentity) {
+        const seen = new Set();
+        const candidates = document.querySelectorAll('.ListItem.Chat, a.ListItem-button[href^="#"], a[href*="im?p="], [data-peer-id], [data-dialog-id]');
+        for (const candidate of candidates) {
+          const row = normalizeConversationRowNode(candidate);
+          if (!(row instanceof HTMLElement) || seen.has(row) || !isElementVisible(row)) {
+            continue;
+          }
+          seen.add(row);
+          const title = extractTitleFromNode(row);
+          const identityCandidates = [
+            ...collectConversationIdentityCandidates(extractConversationIdentity(row, title)),
+            ...collectConversationIdentityCandidates(extractConversationPeerId(row) || '')
+          ];
+          if (identityCandidates.includes(routeIdentity)) {
+            return row;
+          }
+        }
+      }
+
+      return null;
+    }
+
+    function extractConversationRouteIdentity() {
+      const routeSources = [
+        window.location.hash,
+        window.location.search,
+        window.location.pathname
+      ];
+      for (const source of routeSources) {
+        const identity = resolveConversationIdentityCandidate(source || '');
+        if (identity) {
+          return identity;
+        }
+      }
+      return '';
+    }
+
     function collectVisibleConversationRows() {
       const selector = [
         '.ListItem.Chat',
         'a.ListItem-button[href^="#"]',
         'a.chatlist-chat',
+        'a[href*="im?p="]',
         '[data-peer-id]',
         '[data-dialog-id]'
       ].join(', ');
@@ -322,9 +1601,7 @@ KT3Runtime.define({
         ) {
           continue;
         }
-        const row =
-          candidate.closest('.ListItem.Chat, a.ListItem-button, a.chatlist-chat')
-          || candidate.closest('[data-peer-id], [data-dialog-id]');
+        const row = normalizeConversationRowNode(candidate);
         if (!(row instanceof HTMLElement) || seen.has(row)) {
           continue;
         }
@@ -340,6 +1617,7 @@ KT3Runtime.define({
           continue;
         }
         const identity = extractConversationIdentity(row, title);
+        const peerId = extractConversationPeerId(row) || identity;
         if (!identity) {
           continue;
         }
@@ -347,7 +1625,7 @@ KT3Runtime.define({
         rows.push({
           node: row,
           conversationId: identity,
-          peerId: identity,
+          peerId,
           title
         });
       }
@@ -359,55 +1637,88 @@ KT3Runtime.define({
       if (!host) {
         return;
       }
-      const existing = host.querySelector('.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
-      if (existing instanceof HTMLElement) {
-        existing.remove();
-      }
+      removeOwnedTagStrip(host, '.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
     }
 
     function renderConversationTagStrip(node, decoration) {
       const host = findConversationTagStripHost(node);
+      renderOwnedTagStrip(host, 'kt3-telegram-conversation-tags', decoration);
+    }
+
+    function clearConversationHeaderTagStrip() {
+      removeOwnedTagStrips('.kt3-telegram-header-tags[data-kt3-owned="true"]');
+    }
+
+    function renderConversationHeaderTagStrip(decoration) {
+      const host = findConversationHeaderTagStripHost();
       if (!host) {
+        clearConversationHeaderTagStrip();
         return;
       }
+      renderOwnedTagStrip(host, 'kt3-telegram-header-tags', decoration);
+    }
+
+    function resolveConversationDecorationRecord(decorationMap, rows, conversation) {
+      if (!(decorationMap instanceof Map) || !conversation) {
+        return undefined;
+      }
+
+      const identities = [
+        conversation.conversationId,
+        conversation.peerId
+      ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+      for (const identity of identities) {
+        const decoration = decorationMap.get(identity);
+        if (decoration) {
+          return decoration;
+        }
+      }
+
+      const title = normalizeWhitespace(typeof conversation.title === 'string' ? conversation.title : '').toLowerCase();
+      if (!title) {
+        return undefined;
+      }
+
+      const matchedRow = rows.find((row) => normalizeWhitespace(row && row.title).toLowerCase() === title);
+      if (!matchedRow) {
+        return undefined;
+      }
+
+      const fallbackIdentities = [
+        matchedRow.conversationId,
+        matchedRow.peerId
+      ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+      for (const identity of fallbackIdentities) {
+        const decoration = decorationMap.get(identity);
+        if (decoration) {
+          return decoration;
+        }
+      }
+
+      return undefined;
+    }
+
+    function resolveConversationDecoration(decorationMap, rows, conversation) {
+      const decoration = resolveConversationDecorationRecord(decorationMap, rows, conversation);
       if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
-        clearConversationTagStrip(node);
-        return;
+        return undefined;
       }
+      return decoration;
+    }
 
-      let strip = host.querySelector('.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
-      if (!(strip instanceof HTMLElement)) {
-        strip = document.createElement('div');
-        strip.className = 'kt3-telegram-conversation-tags';
-        strip.dataset.kt3Owned = 'true';
-        host.appendChild(strip);
-      }
-      strip.replaceChildren();
-
-      for (const chip of decoration.chips) {
-        if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
-          continue;
+    function resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap) {
+      const activeRowNode = findActiveConversationRowNode();
+      if (activeRowNode instanceof HTMLElement) {
+        const activeRow = rows.find((row) => row && row.node === activeRowNode);
+        if (activeRow && rowDecorationMap instanceof Map) {
+          const rowDecoration = rowDecorationMap.get(activeRow);
+          if (rowDecoration && Array.isArray(rowDecoration.chips) && rowDecoration.chips.length > 0) {
+            return rowDecoration;
+          }
         }
-        const chipEl = document.createElement('span');
-        chipEl.className = 'kt3-telegram-conversation-tag-chip';
-        chipEl.textContent = chip.text.trim();
-        if (typeof chip.color === 'string' && chip.color.trim()) {
-          chipEl.style.color = chip.color.trim();
-          chipEl.style.backgroundColor = buildConversationChipBackgroundColor(chip.color);
-        }
-        strip.appendChild(chipEl);
       }
 
-      if (typeof decoration.overflowCount === 'number' && decoration.overflowCount > 0) {
-        const overflowEl = document.createElement('span');
-        overflowEl.className = 'kt3-telegram-conversation-tag-chip kt3-telegram-conversation-tag-chip--overflow';
-        overflowEl.textContent = '+' + decoration.overflowCount;
-        strip.appendChild(overflowEl);
-      }
-
-      if (!strip.childElementCount) {
-        strip.remove();
-      }
+      return resolveConversationDecoration(decorationMap, rows, activeConversation);
     }
 
     async function refreshConversationListDecorations() {
@@ -421,25 +1732,42 @@ KT3Runtime.define({
       }
 
       const rows = collectVisibleConversationRows();
-      if (!rows.length) {
-        document
-          .querySelectorAll('.kt3-telegram-conversation-tags[data-kt3-owned="true"]')
-          .forEach((node) => {
-            if (node instanceof HTMLElement) {
-              node.remove();
-            }
-          });
+      const activeConversation =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      const requestRows = rows.map((row) => ({
+        conversationId: row.conversationId,
+        peerId: row.peerId,
+        title: row.title
+      }));
+      if (
+        activeConversation &&
+        !requestRows.some((row) => row.conversationId === activeConversation.conversationId)
+      ) {
+        requestRows.push({
+          conversationId: activeConversation.conversationId,
+          peerId: activeConversation.peerId,
+          title: activeConversation.title
+        });
+      }
+
+      if (!requestRows.length) {
+        conversationListDecorationLastFingerprint = '';
+        removeOwnedTagStrips('.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
+        clearStaleConversationEditButtons([]);
+        clearConversationRowLayoutAdjustments();
+        clearConversationHeaderTagStrip();
+        return;
+      }
+
+      const refreshFingerprint = buildConversationListRefreshFingerprint(rows, activeConversation);
+      if (!conversationListDecorationForceRefresh && refreshFingerprint === conversationListDecorationLastFingerprint) {
         return;
       }
 
       conversationListDecorationInFlight = true;
       try {
         const response = await bridge.requestConversationListDecorations({
-          rows: rows.map((row) => ({
-            conversationId: row.conversationId,
-            peerId: row.peerId,
-            title: row.title
-          }))
+          rows: requestRows
         });
         const decorationMap = new Map(
           Array.isArray(response && response.decorations)
@@ -448,16 +1776,35 @@ KT3Runtime.define({
                 .map((entry) => [entry.conversationId, entry])
             : []
         );
+        const rowDecorationMap = new Map();
 
         for (const row of rows) {
-          const decoration = decorationMap.get(row.conversationId);
+          const decorationRecord = resolveConversationDecorationRecord(decorationMap, rows, row);
+          renderConversationEditButton(row.node, row, decorationRecord);
+          const decoration = resolveConversationDecoration(decorationMap, rows, row);
+          rowDecorationMap.set(row, decoration);
           if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
             clearConversationTagStrip(row.node);
             continue;
           }
           renderConversationTagStrip(row.node, decoration);
         }
+
+        clearStaleConversationEditButtons(rows);
+
+        applyConversationRowLayoutAdjustments(rows, rowDecorationMap);
+
+        if (activeConversation) {
+          renderConversationHeaderTagStrip(
+            resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap)
+          );
+        } else {
+          clearConversationHeaderTagStrip();
+        }
+        conversationListDecorationLastFingerprint = refreshFingerprint;
+        conversationListDecorationForceRefresh = false;
       } catch (error) {
+        clearConversationRowLayoutAdjustments();
         try {
           await bridge.log('debug', 'telegram conversation list tag decoration refresh failed', {
             error: error instanceof Error ? error.message : String(error)
@@ -473,13 +1820,20 @@ KT3Runtime.define({
       }
     }
 
-    function scheduleConversationListDecorationUpdate() {
+    function scheduleConversationListDecorationUpdate(force) {
+      if (force) {
+        conversationListDecorationForceRefresh = true;
+      }
       if (conversationListDecorationScheduled) {
         return;
       }
       conversationListDecorationScheduled = true;
       window.setTimeout(refreshConversationListDecorations, 120);
     }
+
+    window.__kt3ForceConversationListDecorationRefresh = () => {
+      scheduleConversationListDecorationUpdate(true);
+    };
 
     function createTextSample(input) {
       return [input.url, input.bodySummary, input.frameSummary, input.contentType]
@@ -1384,33 +2738,15 @@ KT3Runtime.define({
     }
 
     function extractTitleFromNode(node) {
-      const titleSelectors = [
-        '.dialog-title',
-        '.row-title',
-        '.person-name',
-        '.chat-info h3',
-        '.profile-name',
-        '.peer-title',
-        'h3',
-        'h4'
-      ];
-      for (const selector of titleSelectors) {
-        const candidate = node.querySelector(selector);
-        if (candidate instanceof HTMLElement) {
-          const text = normalizeWhitespace(candidate.textContent);
-          if (text) {
-            return text;
-          }
+      const titleNode = findConversationTitleNode(node);
+      if (titleNode instanceof HTMLElement) {
+        const text = normalizeWhitespace(titleNode.textContent);
+        if (text) {
+          return text;
         }
       }
 
-      return normalizeWhitespace(
-        node.getAttribute('aria-label') ||
-          node.getAttribute('title') ||
-          node.dataset.title ||
-          node.dataset.name ||
-          node.textContent
-      );
+      return extractConversationTitleFallback(node);
     }
 
     function extractUnreadCount(node) {
@@ -1454,36 +2790,34 @@ KT3Runtime.define({
     }
 
     function extractConversationIdentity(node, title) {
-      const datasetKeys = [
-        'peerId',
-        'dialogId',
-        'conversationId',
-        'chatId',
-        'id',
-        'peer',
-        'dialog'
-      ];
-      for (const key of datasetKeys) {
-        const value = node.dataset && node.dataset[key];
-        if (typeof value === 'string' && value.trim()) {
-          return value.trim();
+      const datasetKeys = ['peerId', 'dialogId', 'conversationId', 'chatId', 'id', 'peer', 'dialog'];
+      for (const candidate of collectConversationIdentityNodes(node)) {
+        for (const key of datasetKeys) {
+          const value = candidate.dataset && candidate.dataset[key];
+          const resolved = resolveConversationIdentityCandidate(value);
+          if (resolved) {
+            return resolved;
+          }
+        }
+
+        const attributeKeys = ['data-peer-id', 'data-dialog-id', 'data-conversation-id', 'data-chat-id', 'data-id'];
+        for (const key of attributeKeys) {
+          const value = candidate.getAttribute(key);
+          const resolved = resolveConversationIdentityCandidate(value || '');
+          if (resolved) {
+            return resolved;
+          }
+        }
+
+        const hrefIdentity = resolveConversationIdentityCandidate(candidate.getAttribute('href') || '');
+        if (hrefIdentity) {
+          return hrefIdentity;
         }
       }
 
-      const attributeKeys = ['data-peer-id', 'data-dialog-id', 'data-chat-id', 'data-id'];
-      for (const key of attributeKeys) {
-        const value = node.getAttribute(key);
-        if (value && value.trim()) {
-          return value.trim();
-        }
-      }
-
-      const href = node.getAttribute('href');
-      if (href) {
-        const cleanedHref = href.replace(/^#/, '').trim();
-        if (cleanedHref) {
-          return cleanedHref;
-        }
+      const peerId = extractConversationPeerId(node);
+      if (peerId) {
+        return peerId;
       }
 
       const titleSeed = title || normalizeWhitespace(node.textContent);
@@ -1492,6 +2826,45 @@ KT3Runtime.define({
       }
 
       return 'tg:unknown';
+    }
+
+    function resolveActiveConversationPeerId(node) {
+      const directPeerId = extractConversationPeerId(node);
+      if (directPeerId) {
+        return directPeerId;
+      }
+
+      const activeRow = findActiveConversationRowNode();
+      if (activeRow && activeRow !== node) {
+        const rowPeerId = extractConversationPeerId(activeRow);
+        if (rowPeerId) {
+          return rowPeerId;
+        }
+      }
+
+      return extractConversationRouteIdentity();
+    }
+
+    function resolveActiveConversationIdentity(node, title) {
+      const directIdentity = extractConversationIdentity(node, title);
+      if (directIdentity && !/^tg:/i.test(directIdentity)) {
+        return directIdentity;
+      }
+
+      const activeRow = findActiveConversationRowNode();
+      if (activeRow && activeRow !== node) {
+        const rowIdentity = extractConversationIdentity(activeRow, title);
+        if (rowIdentity && !/^tg:/i.test(rowIdentity)) {
+          return rowIdentity;
+        }
+      }
+
+      const routeIdentity = extractConversationRouteIdentity();
+      if (routeIdentity) {
+        return routeIdentity;
+      }
+
+      return directIdentity;
     }
 
     function buildSessionSnapshot(candidate) {
@@ -1506,10 +2879,11 @@ KT3Runtime.define({
         return undefined;
       }
 
-      const identity = extractConversationIdentity(node, title);
+      const identity = resolveActiveConversationIdentity(node, title) || extractConversationIdentity(node, title);
+      const peerId = resolveActiveConversationPeerId(node) || extractConversationPeerId(node) || identity;
       return {
         conversationId: identity,
-        peerId: identity,
+        peerId,
         title,
         kind: extractConversationKind(node, title),
         unreadCount: extractUnreadCount(node),
@@ -2009,7 +3383,29 @@ KT3Runtime.define({
       });
       if (!window.__kt3TelegramLiveDomProbeInstalled) {
         window.__kt3TelegramLiveDomProbeInstalled = true;
-        const liveObserver = new MutationObserver(() => {
+        const liveObserver = new MutationObserver((records) => {
+          const hasExternalMutation = records.some((record) => {
+            if (record.type === 'attributes' && isKt3InjectedNode(record.target)) {
+              return false;
+            }
+
+            for (const node of record.addedNodes) {
+              if (!isKt3InjectedNode(node)) {
+                return true;
+              }
+            }
+
+            for (const node of record.removedNodes) {
+              if (!isKt3InjectedNode(node)) {
+                return true;
+              }
+            }
+
+            return record.type !== 'attributes';
+          });
+          if (!hasExternalMutation) {
+            return;
+          }
           scheduleLiveDomProbe();
         });
         if (document.body) {
@@ -2036,7 +3432,6 @@ KT3Runtime.define({
         window.setTimeout(scheduleConversationListDecorationUpdate, 220);
         window.setTimeout(scheduleConversationListDecorationUpdate, 680);
         window.setTimeout(scheduleConversationListDecorationUpdate, 1320);
-        window.setInterval(scheduleConversationListDecorationUpdate, 2500);
       }
       return;
     }
@@ -2192,37 +3587,285 @@ KT3Runtime.define({
 `;
 
 const telegramAdapterStyles = String.raw`
+.kt3-telegram-tag-host {
+  min-width: 0;
+  overflow: hidden !important;
+}
+
+.ListItem.Chat .kt3-telegram-tag-host,
+.ListItem.Chat .kt3-telegram-tag-host.info,
+.ListItem.Chat .kt3-telegram-tag-host[class*="info"] {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden !important;
+}
+
+.kt3-telegram-tag-host .title,
+.kt3-telegram-tag-host .fullName,
+.kt3-telegram-tag-host [class*="title"],
+.kt3-telegram-tag-host [class*="fullName"],
+.kt3-telegram-tag-host .subtitle,
+.kt3-telegram-tag-host [class*="subtitle"] {
+  min-width: 0;
+}
+
+.kt3-telegram-header-wrapper-with-tags {
+  height: auto !important;
+  min-height: 58px;
+  overflow: visible !important;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.kt3-telegram-header-wrapper-with-tags .chat-info,
+.kt3-telegram-header-wrapper-with-tags [class*="chat-info"],
+.kt3-telegram-header-wrapper-with-tags .chat-info-wrapper,
+.kt3-telegram-header-wrapper-with-tags [class*="chat-info-wrapper"] {
+  overflow: visible !important;
+}
+
+.kt3-telegram-header-host {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 4px;
+  min-height: 0;
+  width: 100%;
+  overflow: visible !important;
+}
+
+.kt3-telegram-tag-host > .subtitle,
+.kt3-telegram-tag-host > [class*="subtitle"] {
+  display: block !important;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.kt3-telegram-conversation-edit-overlay-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483000;
+}
+
+.kt3-telegram-conversation-edit-button {
+  position: fixed;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 18px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 1;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.kt3-telegram-conversation-edit-button:hover {
+  background: rgba(96, 165, 250, 0.24);
+  color: rgba(255, 255, 255, 0.96);
+  transform: translateY(-50%) scale(1.04);
+}
+
+.kt3-telegram-conversation-edit-button:focus-visible {
+  outline: none;
+  background: rgba(96, 165, 250, 0.28);
+  color: rgba(255, 255, 255, 0.98);
+}
+
+.kt3-telegram-inline-tag-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-height: 16px !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  flex-wrap: nowrap !important;
+  width: 100% !important;
+  flex: 0 0 auto !important;
+}
+
+.kt3-telegram-inline-tag-row > * {
+  min-width: 0 !important;
+}
+
+.kt3-telegram-inline-tag-row > :not(.kt3-telegram-conversation-tags) {
+  flex: 0 1 auto !important;
+}
+
+.kt3-telegram-native-chat-tag-row,
+.kt3-telegram-native-chat-tag-row-active {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  flex-wrap: nowrap !important;
+  width: 100% !important;
+}
+
+.kt3-telegram-native-chat-tag-row > *,
+.kt3-telegram-native-chat-tag-row-active > * {
+  min-width: 0 !important;
+}
+
 .kt3-telegram-conversation-tags {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: auto;
+  flex: 0 1 auto;
+  align-self: center;
+  min-height: 16px;
+  vertical-align: middle;
+}
+
+.kt3-telegram-native-chat-tag-row > .kt3-telegram-conversation-tags,
+.kt3-telegram-native-chat-tag-row-active > .kt3-telegram-conversation-tags {
+  flex: 1 1 auto !important;
+  width: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.kt3-telegram-conversation-tags-viewport {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex: 1 1 auto;
   min-width: 0;
-  margin-top: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  pointer-events: auto;
+}
+
+.kt3-telegram-conversation-tags-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.kt3-telegram-conversation-tags-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: max-content;
+  padding-right: 2px;
+}
+
+.kt3-telegram-native-chat-tag {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 88px;
   overflow: hidden;
-  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  align-self: center;
+  color: var(--kt3-chat-tag-fg, inherit) !important;
+  background: var(--kt3-chat-tag-bg, transparent) !important;
+  box-shadow: none !important;
+}
+
+.kt3-telegram-conversation-tags-scroll {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  position: sticky;
+  right: 0;
+  z-index: 8;
+}
+
+.kt3-telegram-conversation-tags[data-kt3-scrollable="true"] .kt3-telegram-conversation-tags-scroll {
+  display: inline-flex;
+}
+
+.kt3-telegram-conversation-tags[data-kt3-scrollable="true"][data-kt3-scroll-end="true"] .kt3-telegram-conversation-tags-scroll {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.64);
 }
 
 .kt3-telegram-conversation-tag-chip {
   display: inline-flex;
   align-items: center;
-  max-width: 104px;
+  flex: 0 0 auto;
+  max-width: 72px;
   min-width: 0;
-  height: 18px;
-  padding: 0 6px;
+  height: 16px;
+  padding: 0 5px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.18);
-  color: #0f172a;
-  font-size: 11px;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .kt3-telegram-conversation-tag-chip--overflow {
-  background: rgba(148, 163, 184, 0.14);
-  color: rgba(15, 23, 42, 0.72);
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.kt3-telegram-header-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 20px;
+  margin-top: 2px;
+  pointer-events: none;
+}
+
+.kt3-telegram-header-tags .kt3-telegram-conversation-tag-chip {
+  max-width: 168px;
+  height: 20px;
+  font-size: 11px;
 }
 `;
 

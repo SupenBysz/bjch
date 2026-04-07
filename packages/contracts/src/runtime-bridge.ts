@@ -84,6 +84,17 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'contact_profile_focus';
+      payload: TelegramConversationSnapshotV1 & {
+        matchedContactId?: string;
+        source?: 'conversation-list-edit-button';
+      };
+    }
+  | {
+      platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'checkpoint';
       payload: {
         conversationId: string;

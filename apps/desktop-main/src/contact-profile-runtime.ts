@@ -36,6 +36,12 @@ interface ContactProfileRuntimeOptions {
 interface ConversationListDecorationResolveContext {
   listResponseCache: Map<string, Promise<ContactProfileListResponseV1 | null>>;
   tagValuesCache: Map<string, Promise<ContactTagValuesResponseV1>>;
+  detailCache: Map<string, Promise<ContactProfileDetailV1 | null>>;
+}
+
+interface ConversationListMatchedContactContext {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
 }
 
 export interface ContactProfileServiceCompatibilitySnapshot {
@@ -64,6 +70,7 @@ export interface ContactProfileRuntime {
     payload: UpdateContactProfileRequestV1
   ): Promise<UpdateContactProfileResponseV1>;
   getFieldSchemas(version?: string | null): Promise<ContactProfileFieldSchemaSetV1>;
+  upsertFieldSchemas(payload: ContactProfileFieldSchemaSetV1): Promise<ContactProfileFieldSchemaSetV1>;
   getTagSchema(version?: string | null): Promise<ContactTagSchemaV1>;
   upsertTagSchema(payload: ContactTagSchemaV1): Promise<ContactTagSchemaV1>;
   getContactTagValues(accountId: string, contactId: string): Promise<ContactTagValuesResponseV1>;
@@ -89,7 +96,34 @@ export interface ContactProfileRuntime {
 const CONTACT_TAG_REQUIRED_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
 const CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS = 15_000;
 const CONTACT_CONVERSATION_LIST_CACHE_TTL_MS = 15_000;
-const CONTACT_CONVERSATION_LIST_CHIP_LIMIT = 4;
+const LEGACY_CONVERSATION_LANGUAGE_LABELS: Record<string, string> = {
+  zh: '中文',
+  'zh-cn': '简中',
+  'zh-tw': '繁中',
+  en: '英语',
+  fr: '法语',
+  de: '德语',
+  es: '西语',
+  it: '意语',
+  pt: '葡语',
+  ru: '俄语',
+  ja: '日语',
+  ko: '韩语',
+  vi: '越语',
+  th: '泰语',
+  id: '印尼语',
+  ms: '马来语',
+  hi: '印地语',
+  ar: '阿语',
+  tr: '土耳其语',
+  fa: '波斯语'
+};
+const LEGACY_CONVERSATION_MARITAL_STATUS_LABELS: Record<string, string> = {
+  '0': '未婚',
+  '1': '已婚',
+  '2': '离异'
+};
+const LEGACY_CONVERSATION_POSITIVE_FLAGS = new Set(['1', 'true', 'yes', 'y', 'on']);
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}`;
@@ -194,20 +228,89 @@ function normalizeConversationListChipColor(color: string | undefined) {
   return color?.trim() || undefined;
 }
 
+function safeDecodeConversationListValue(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function appendConversationListIdentityCandidate(
+  target: Set<string>,
+  value: string | undefined,
+  visited = new Set<string>()
+) {
+  const normalized = value?.trim().replace(/^#/, '') || '';
+  if (!normalized || visited.has(normalized)) {
+    return;
+  }
+  visited.add(normalized);
+
+  const decoded = safeDecodeConversationListValue(normalized).trim().replace(/^#/, '');
+  const variants = decoded && decoded !== normalized ? [decoded, normalized] : [normalized];
+  for (const variant of variants) {
+    const routeToken = variant.match(/(?:^|[?&#])p=([^&#]+)/i)?.[1];
+    if (routeToken) {
+      appendConversationListIdentityCandidate(target, routeToken, visited);
+    }
+
+    const scopedToken = variant.match(/^(?:peer|dialog|conversation|chat):(.+)$/i)?.[1];
+    if (scopedToken) {
+      appendConversationListIdentityCandidate(target, scopedToken, visited);
+    }
+
+    const userRouteToken = variant.match(/^u(-?\d{5,})$/i)?.[1];
+    if (userRouteToken) {
+      appendConversationListIdentityCandidate(target, userRouteToken, visited);
+    }
+
+    const channelRouteToken = variant.match(/^c(\d{5,})(?:_\d+)?$/i)?.[1];
+    if (channelRouteToken) {
+      appendConversationListIdentityCandidate(target, `-100${channelRouteToken}`, visited);
+      appendConversationListIdentityCandidate(target, `-${channelRouteToken}`, visited);
+      appendConversationListIdentityCandidate(target, channelRouteToken, visited);
+    }
+
+    const usernameToken = variant.match(/^@?([A-Za-z0-9_]{3,})$/)?.[1];
+    if (usernameToken) {
+      target.add(usernameToken);
+      target.add(`@${usernameToken}`);
+    }
+
+    const numericMatches = variant.match(/-100\d{5,}|-\d{5,}|\d{5,}/g) ?? [];
+    for (const match of numericMatches) {
+      target.add(match);
+    }
+  }
+
+  target.add(normalized);
+  if (decoded) {
+    target.add(decoded);
+  }
+}
+
+function collectConversationListIdentityCandidates(value: string | undefined) {
+  const candidates = new Set<string>();
+  appendConversationListIdentityCandidate(candidates, value);
+  return [...candidates];
+}
+
 function normalizeConversationListIdentity(value: string | undefined) {
-  return value?.trim().replace(/^#/, '') || '';
+  return collectConversationListIdentityCandidates(value)[0] ?? '';
 }
 
 function buildConversationListTargetUidCandidates(row: ContactConversationListLookupV1) {
   const candidates = new Set<string>();
   for (const value of [row.peerId, row.conversationId]) {
-    const normalized = normalizeConversationListIdentity(value);
-    if (!normalized) {
-      continue;
-    }
-    candidates.add(normalized);
-    if (/^-100\d+$/.test(normalized)) {
-      candidates.add(`-${normalized.slice(4)}`);
+    for (const normalized of collectConversationListIdentityCandidates(value)) {
+      if (!normalized) {
+        continue;
+      }
+      candidates.add(normalized);
+      if (/^-100\d+$/.test(normalized)) {
+        candidates.add(`-${normalized.slice(4)}`);
+      }
     }
   }
   return candidates;
@@ -215,6 +318,370 @@ function buildConversationListTargetUidCandidates(row: ContactConversationListLo
 
 function normalizeConversationListLabel(value: string | undefined) {
   return value?.trim().toLowerCase() || '';
+}
+
+function formatLegacyConversationValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return value.trim();
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => formatLegacyConversationValue(entry))
+      .filter(Boolean)
+      .join(' / ');
+  }
+  return '';
+}
+
+function normalizeLegacyConversationLanguageCode(value: string) {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) {
+    return '';
+  }
+
+  const directMap: Record<string, string> = {
+    zh: 'zh-cn',
+    'zh-cn': 'zh-cn',
+    'zh-tw': 'zh-tw',
+    en: 'en',
+    fr: 'fr',
+    de: 'de',
+    es: 'es',
+    it: 'it',
+    pt: 'pt',
+    ru: 'ru',
+    ja: 'ja',
+    ko: 'ko',
+    vi: 'vi',
+    th: 'th',
+    id: 'id',
+    ms: 'ms',
+    hi: 'hi',
+    ar: 'ar',
+    tr: 'tr',
+    fa: 'fa'
+  };
+  return directMap[normalized] ?? normalized;
+}
+
+function resolveLegacyConversationLanguageLabel(value: unknown): string {
+  const normalized = normalizeLegacyConversationLanguageCode(formatLegacyConversationValue(value));
+  if (!normalized) {
+    return '';
+  }
+  return LEGACY_CONVERSATION_LANGUAGE_LABELS[normalized] ?? normalized;
+}
+
+function buildLegacyConversationDaysLabel(value: unknown): string {
+  const normalized = formatLegacyConversationValue(value);
+  if (!normalized) {
+    return '';
+  }
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return normalized;
+  }
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const diffDays = Math.max(1, Math.floor((Date.now() - parsed.getTime()) / dayMs) + 1);
+  return `第${diffDays}天`;
+}
+
+function readConversationProfileCoreValue(profileCore: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = formatLegacyConversationValue(profileCore[key]);
+    if (value !== '') {
+      return value;
+    }
+  }
+  return '';
+}
+
+function buildLegacyConversationMappedLabel(
+  value: unknown,
+  labels: Record<string, string>,
+  options?: { positiveOnly?: boolean }
+) {
+  const normalized = formatLegacyConversationValue(value);
+  if (!normalized) {
+    return '';
+  }
+  if (options?.positiveOnly && !LEGACY_CONVERSATION_POSITIVE_FLAGS.has(normalized.toLowerCase())) {
+    return '';
+  }
+  return labels[normalized] ?? normalized;
+}
+
+function buildLegacyConversationPurchaseLabel(profileCore: Record<string, unknown>) {
+  const purchaseCount = formatLegacyConversationValue(
+    profileCore.purchaseCount ?? profileCore.remarkCutCount
+  );
+  const purchaseStatus = formatLegacyConversationValue(
+    profileCore.purchaseStatus ?? profileCore.remarkIsCut
+  ).toLowerCase();
+
+  const normalizedCount = Number.parseInt(purchaseCount, 10);
+  if (Number.isFinite(normalizedCount) && normalizedCount > 0) {
+    return `已买:${normalizedCount}`;
+  }
+  if (LEGACY_CONVERSATION_POSITIVE_FLAGS.has(purchaseStatus)) {
+    return '已买';
+  }
+  return '';
+}
+
+function appendConversationListChip(
+  chips: ContactConversationListChipV1[],
+  text: string,
+  color?: string
+) {
+  const normalizedText = text.trim();
+  if (!normalizedText) {
+    return;
+  }
+  if (chips.some((chip) => chip.text === normalizedText)) {
+    return;
+  }
+  chips.push({
+    text: normalizedText,
+    color
+  });
+}
+
+function buildConversationFieldSchemaColorMap(fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined) {
+  const colorMap = new Map<string, string>();
+  for (const field of fieldSchemas?.fields ?? []) {
+    const fieldKey = field.fieldKey?.trim();
+    const color = normalizeConversationListChipColor(field.color);
+    if (!fieldKey || !color) {
+      continue;
+    }
+    colorMap.set(fieldKey, color);
+  }
+  return colorMap;
+}
+
+function resolveConversationFieldSchemaColor(
+  colorMap: Map<string, string>,
+  keys: string[],
+  fallback?: string
+) {
+  for (const key of keys) {
+    const color = colorMap.get(key);
+    if (color) {
+      return color;
+    }
+  }
+  return normalizeConversationListChipColor(fallback);
+}
+
+function buildConversationListItemValueChips(
+  item: ContactTagSchemaV1['items'][number],
+  valueEntry: ContactTagValuesResponseV1['values'][number]
+) {
+  const chips: ContactConversationListChipV1[] = [];
+  if (item.itemType === 'multi_select') {
+    const selectedValues = Array.isArray(valueEntry.values)
+      ? valueEntry.values.map((entry) => entry.trim()).filter(Boolean)
+      : [];
+    if (selectedValues.length === 0) {
+      return chips;
+    }
+
+    const selectedSet = new Set(selectedValues);
+    const enabledOptions = [...(item.options ?? [])]
+      .filter((option) => option.isEnabled !== false)
+      .sort((left, right) => {
+        if (left.sortOrder === right.sortOrder) {
+          return left.id.localeCompare(right.id);
+        }
+        return left.sortOrder - right.sortOrder;
+      });
+
+    for (const option of enabledOptions) {
+      const normalizedOptionValue = option.value.trim();
+      if (!normalizedOptionValue || !selectedSet.has(normalizedOptionValue)) {
+        continue;
+      }
+      chips.push({
+        text: option.label?.trim() || normalizedOptionValue,
+        color: normalizeConversationListChipColor(option.color || item.color)
+      });
+      selectedSet.delete(normalizedOptionValue);
+    }
+
+    if (selectedSet.size > 0) {
+      for (const selectedValue of selectedSet) {
+        chips.push({
+          text: selectedValue,
+          color: normalizeConversationListChipColor(item.color)
+        });
+      }
+    }
+    return chips;
+  }
+
+  const rawValue = valueEntry.value?.trim();
+  if (!rawValue) {
+    return chips;
+  }
+
+  const option = item.itemType === 'single_select' ? resolveConversationListOption(item, rawValue) : undefined;
+  const conversationListText = valueEntry.conversationListText?.trim() || option?.label?.trim() || rawValue;
+  chips.push({
+    text: conversationListText,
+    color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color)
+  });
+  return chips;
+}
+
+function appendRenderedConversationListChips(
+  chips: ContactConversationListChipV1[],
+  renderedChips: ContactConversationListChipV1[]
+) {
+  for (const chip of renderedChips) {
+    appendConversationListChip(chips, chip.text, chip.color);
+  }
+}
+
+function resolveConversationProjectedName(
+  detail: ContactProfileDetailV1 | null | undefined,
+  conversationTitle?: string
+) {
+  const profileCore = detail?.profileCore ?? {};
+  const name = readConversationProfileCoreValue(profileCore, ['name', 'remarkName']);
+  if (!name) {
+    return '';
+  }
+
+  const normalizedName = normalizeConversationListLabel(name);
+  const normalizedTitle = normalizeConversationListLabel(conversationTitle);
+  if (normalizedName && normalizedTitle && normalizedName === normalizedTitle) {
+    return '';
+  }
+  return name;
+}
+
+function appendConversationProfileCoreChips(
+  chips: ContactConversationListChipV1[],
+  detail: ContactProfileDetailV1 | null | undefined,
+  conversationTitle: string | undefined,
+  fieldSchemaColorMap: Map<string, string>
+) {
+  const profileCore = detail?.profileCore ?? {};
+  appendConversationListChip(
+    chips,
+    resolveLegacyConversationLanguageLabel(profileCore.language),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb')
+  );
+  appendConversationListChip(
+    chips,
+    resolveConversationProjectedName(detail, conversationTitle),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['age', 'remarkAge']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['income', 'remarkIncome']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['profession', 'remarkProfession']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['interests', 'remarkLike']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['sourceChannel', 'remarkLocation']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['sourceChannel', 'remarkLocation'], '#0ea5e9')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['location']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['location'], '#0284c7')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['nationality', 'remarkNationality']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationDaysLabel(profileCore.beginTime),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationMappedLabel(
+      profileCore.maritalStatus ?? profileCore.remarkMaritalStatus,
+      LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
+    ),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationPurchaseLabel(profileCore),
+    resolveConversationFieldSchemaColor(
+      fieldSchemaColorMap,
+      ['purchaseStatus', 'remarkIsCut', 'purchaseCount', 'remarkCutCount'],
+      '#d97706'
+    )
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationMappedLabel(
+      profileCore.certificationStatus ?? profileCore.remarkIsCertified,
+      {
+        '1': '已认证',
+        true: '已认证'
+      },
+      { positiveOnly: true }
+    ),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['intentNote', 'remarkIntention']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['intentNote', 'remarkIntention'], '#8b5cf6')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['transactionAccount', 'remarkTransactionAccount']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['virtualPlatform', 'remarkVirtualPlatform']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['budgetRange', 'remarkRechargeAmount']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['budgetRange', 'remarkRechargeAmount'], '#f97316')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['purchaseAmount']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['purchaseAmount'], '#ea580c')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['notes', 'otherRemark']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b')
+  );
 }
 
 function scoreConversationListItemMatch(
@@ -261,7 +728,7 @@ function resolveConversationListOption(item: ContactTagSchemaV1['items'][number]
 
 function buildConversationListDisplayItems(schema: ContactTagSchemaV1) {
   return [...schema.items]
-    .filter((item) => item.isEnabled !== false && item.itemType !== 'divider' && item.showInConversationList === true)
+    .filter((item) => item.isEnabled !== false && item.itemType !== 'divider')
     .sort((left, right) => {
       const leftOrder = normalizeConversationListOrder(left.conversationListOrder, left.sortOrder);
       const rightOrder = normalizeConversationListOrder(right.conversationListOrder, right.sortOrder);
@@ -498,95 +965,176 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
     };
   }
 
-  function buildConversationListDecoration(
-    conversationId: string,
-    matchedContactId: string | undefined,
-    displayItems: ContactTagSchemaV1['items'],
-    values: ContactTagValuesResponseV1
-  ): ContactConversationListDecorationsResponseV1['decorations'][number] {
-    if (displayItems.length === 0) {
-      return {
-        conversationId,
-        matchedContactId,
-        chips: []
-      };
+function buildConversationListDecoration(
+  conversationId: string,
+  rowTitle: string | undefined,
+  matchedContactId: string | undefined,
+  detail: ContactProfileDetailV1 | null,
+  displayItems: ContactTagSchemaV1['items'],
+  values: ContactTagValuesResponseV1,
+  fieldSchemaColorMap: Map<string, string>
+): ContactConversationListDecorationsResponseV1['decorations'][number] {
+  const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
+  const chips: ContactConversationListChipV1[] = [];
+  const consumedItemIds = new Set<string>();
+
+  const appendMappedTagOrProfileChips = (
+    tagKey: string,
+    profileKeys: string[],
+    color?: string
+  ) => {
+    const matchedItem = displayItems.find((item) => item.key.trim() === tagKey);
+    const valueEntry = matchedItem ? valuesByItemId.get(matchedItem.id.trim()) : undefined;
+    if (matchedItem && valueEntry) {
+      const renderedChips = buildConversationListItemValueChips(matchedItem, valueEntry);
+      if (renderedChips.length > 0) {
+        appendRenderedConversationListChips(chips, renderedChips);
+        consumedItemIds.add(matchedItem.id.trim());
+        return;
+      }
     }
+    appendConversationListChip(
+      chips,
+      readConversationProfileCoreValue(detail?.profileCore ?? {}, profileKeys),
+      resolveConversationFieldSchemaColor(fieldSchemaColorMap, profileKeys, color)
+    );
+  };
 
-    const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
-    const chips: ContactConversationListChipV1[] = [];
+  const profileCore = detail?.profileCore ?? {};
+  appendConversationListChip(
+    chips,
+    resolveLegacyConversationLanguageLabel(profileCore.language),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb')
+  );
+  appendConversationListChip(
+    chips,
+    resolveConversationProjectedName(detail, rowTitle),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['age', 'remarkAge']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['income', 'remarkIncome']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['profession', 'remarkProfession']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['interests', 'remarkLike']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155')
+  );
+  appendMappedTagOrProfileChips('sourceChannel', ['sourceChannel', 'remarkLocation'], '#0ea5e9');
+  appendMappedTagOrProfileChips('location', ['location'], '#0284c7');
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['nationality', 'remarkNationality']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationDaysLabel(profileCore.beginTime),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationMappedLabel(
+      profileCore.maritalStatus ?? profileCore.remarkMaritalStatus,
+      LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
+    ),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899')
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationPurchaseLabel(profileCore),
+    resolveConversationFieldSchemaColor(
+      fieldSchemaColorMap,
+      ['purchaseStatus', 'remarkIsCut', 'purchaseCount', 'remarkCutCount'],
+      '#d97706'
+    )
+  );
+  appendConversationListChip(
+    chips,
+    buildLegacyConversationMappedLabel(
+      profileCore.certificationStatus ?? profileCore.remarkIsCertified,
+      {
+        '1': '已认证',
+        true: '已认证'
+      },
+      { positiveOnly: true }
+    ),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2')
+  );
+  appendMappedTagOrProfileChips('intentNote', ['intentNote', 'remarkIntention'], '#8b5cf6');
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['transactionAccount', 'remarkTransactionAccount']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569')
+  );
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['virtualPlatform', 'remarkVirtualPlatform']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a')
+  );
+  appendMappedTagOrProfileChips('budgetRange', ['budgetRange', 'remarkRechargeAmount'], '#f97316');
+  appendMappedTagOrProfileChips('purchaseAmount', ['purchaseAmount'], '#ea580c');
+  appendConversationListChip(
+    chips,
+    readConversationProfileCoreValue(profileCore, ['notes', 'otherRemark']),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b')
+  );
 
-    for (const item of displayItems) {
-      const valueEntry = valuesByItemId.get(item.id.trim());
-      if (!valueEntry) {
-        continue;
-      }
-
-      if (item.itemType === 'multi_select') {
-        const selectedValues = Array.isArray(valueEntry.values)
-          ? valueEntry.values.map((entry) => entry.trim()).filter(Boolean)
-          : [];
-        if (selectedValues.length === 0) {
-          continue;
-        }
-        const selectedSet = new Set(selectedValues);
-        const enabledOptions = [...(item.options ?? [])]
-          .filter((option) => option.isEnabled !== false)
-          .sort((left, right) => {
-            if (left.sortOrder === right.sortOrder) {
-              return left.id.localeCompare(right.id);
-            }
-            return left.sortOrder - right.sortOrder;
-          });
-
-        for (const option of enabledOptions) {
-          const normalizedOptionValue = option.value.trim();
-          if (!normalizedOptionValue || !selectedSet.has(normalizedOptionValue)) {
-            continue;
-          }
-          chips.push({
-            text: option.label?.trim() || normalizedOptionValue,
-            color: normalizeConversationListChipColor(option.color || item.color)
-          });
-          selectedSet.delete(normalizedOptionValue);
-        }
-
-        if (selectedSet.size > 0) {
-          for (const selectedValue of selectedSet) {
-            chips.push({
-              text: selectedValue,
-              color: normalizeConversationListChipColor(item.color)
-            });
-          }
-        }
-        continue;
-      }
-
-      const rawValue = valueEntry.value?.trim();
-      if (!rawValue) {
-        continue;
-      }
-      const option = item.itemType === 'single_select' ? resolveConversationListOption(item, rawValue) : undefined;
-      const conversationListText =
-        valueEntry.conversationListText?.trim() || option?.label?.trim() || rawValue;
-      chips.push({
-        text: conversationListText,
-        color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color)
-      });
+  for (const item of displayItems) {
+    if (consumedItemIds.has(item.id.trim())) {
+      continue;
     }
-
-    return {
-      conversationId,
-      matchedContactId,
-      chips: chips.slice(0, CONTACT_CONVERSATION_LIST_CHIP_LIMIT),
-      overflowCount: chips.length > CONTACT_CONVERSATION_LIST_CHIP_LIMIT ? chips.length - CONTACT_CONVERSATION_LIST_CHIP_LIMIT : undefined
-    };
+    const valueEntry = valuesByItemId.get(item.id.trim());
+    if (!valueEntry) {
+      continue;
+    }
+    appendRenderedConversationListChips(chips, buildConversationListItemValueChips(item, valueEntry));
   }
+
+  return {
+    conversationId,
+    matchedContactId,
+    chips
+  };
+}
+
+function buildLegacyConversationListDecoration(
+  conversationId: string,
+  rowTitle: string | undefined,
+  match: ConversationListMatchedContactContext,
+  fieldSchemaColorMap: Map<string, string>
+): ContactConversationListDecorationsResponseV1['decorations'][number] {
+  const chips: ContactConversationListChipV1[] = [];
+  appendConversationProfileCoreChips(chips, match.detail, rowTitle, fieldSchemaColorMap);
+
+  for (const tag of match.matched?.tags ?? []) {
+    appendConversationListChip(chips, formatLegacyConversationValue(tag), '#64748b');
+  }
+
+  return {
+    conversationId,
+    matchedContactId: match.matched?.id,
+    chips
+  };
+}
 
   async function resolveConversationListDecorationForRow(
     accountId: string,
     row: ContactConversationListLookupV1,
     displayItems: ContactTagSchemaV1['items'],
-    context: ConversationListDecorationResolveContext
+    context: ConversationListDecorationResolveContext,
+    fieldSchemaColorMap: Map<string, string>
   ) {
     const cacheKey = buildConversationListDecorationKey(accountId, row);
     const cached = conversationListDecorationCache.get(cacheKey);
@@ -596,11 +1144,12 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
 
     const match = await runtime.findCachedMatch({
       accountId,
-      peerId: row.peerId,
-      conversationId: row.conversationId,
+      peerId: normalizeConversationListIdentity(row.peerId) || row.peerId,
+      conversationId: normalizeConversationListIdentity(row.conversationId) || row.conversationId,
       title: row.title
     });
     let matchedContact = match.matched;
+    let matchedDetail = match.detail;
 
     if (!matchedContact) {
       const targetUidCandidates = buildConversationListTargetUidCandidates(row);
@@ -669,18 +1218,75 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       return emptyDecoration;
     }
 
+    if (!matchedDetail || matchedDetail.contact?.id !== matchedContact.id) {
+      let pendingDetail = context.detailCache.get(matchedContact.id);
+      if (!pendingDetail) {
+        pendingDetail = runtime.getContactProfile(accountId, matchedContact.id).catch(() => null);
+        context.detailCache.set(matchedContact.id, pendingDetail);
+      }
+      matchedDetail = await pendingDetail;
+    }
+
+    if (displayItems.length === 0) {
+      const decoration = buildConversationListDecoration(
+        row.conversationId,
+        row.title,
+        matchedContact.id,
+        matchedDetail,
+        displayItems,
+        { values: [] },
+        fieldSchemaColorMap
+      );
+      conversationListDecorationCache.set(cacheKey, {
+        decoration,
+        cachedAt: Date.now()
+      });
+      return decoration;
+    }
+
     let pendingValues = context.tagValuesCache.get(matchedContact.id);
     if (!pendingValues) {
       pendingValues = runtime.getContactTagValues(accountId, matchedContact.id);
       context.tagValuesCache.set(matchedContact.id, pendingValues);
     }
     const values = await pendingValues;
-    const decoration = buildConversationListDecoration(row.conversationId, matchedContact.id, displayItems, values);
+    const decoration = buildConversationListDecoration(
+      row.conversationId,
+      row.title,
+      matchedContact.id,
+      matchedDetail,
+      displayItems,
+      values,
+      fieldSchemaColorMap
+    );
     conversationListDecorationCache.set(cacheKey, {
       decoration,
       cachedAt: Date.now()
     });
     return decoration;
+  }
+
+  async function resolveConversationListLegacyFallbackDecorations(
+    accountId: string,
+    rows: ContactConversationListLookupV1[],
+    fieldSchemaColorMap: Map<string, string>
+  ) {
+    const decorations: ContactConversationListDecorationsResponseV1['decorations'] = [];
+    for (const row of rows) {
+      const match = await runtime.findCachedMatch({
+        accountId,
+        peerId: normalizeConversationListIdentity(row.peerId) || row.peerId,
+        conversationId: normalizeConversationListIdentity(row.conversationId) || row.conversationId,
+        title: row.title
+      });
+      decorations.push(buildLegacyConversationListDecoration(
+        row.conversationId,
+        row.title,
+        match,
+        fieldSchemaColorMap
+      ));
+    }
+    return { decorations };
   }
 
   const runtime: ContactProfileRuntime = {
@@ -872,6 +1478,18 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       fieldSchemaCache.set(cacheKey, result);
       return result;
     },
+    async upsertFieldSchemas(payload) {
+      const result = await options.client.upsertFieldSchemas(
+        payload,
+        buildAuthContext(),
+        buildCorrelationId('contact-profile-field-schema-upsert')
+      );
+      fieldSchemaCache.clear();
+      conversationListDecorationCache.clear();
+      const resultCacheKey = result.version?.trim() || '__default__';
+      fieldSchemaCache.set(resultCacheKey, result);
+      return result;
+    },
     async getTagSchema(version) {
       const cacheKey = version?.trim() || '__default__';
       const cached = tagSchemaCache.get(cacheKey);
@@ -967,24 +1585,35 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         return { decorations: [] };
       }
 
-      const schema = await runtime.getTagSchema();
-      const displayItems = buildConversationListDisplayItems(schema);
-      if (displayItems.length === 0) {
-        return {
-          decorations: normalizedRows.map((row) => ({
-            conversationId: row.conversationId,
-            chips: []
-          }))
-        };
+      const fieldSchemas = await runtime.getFieldSchemas().catch(() => null);
+      const fieldSchemaColorMap = buildConversationFieldSchemaColorMap(fieldSchemas);
+
+      let schema: ContactTagSchemaV1;
+      try {
+        schema = await runtime.getTagSchema();
+      } catch {
+        return resolveConversationListLegacyFallbackDecorations(
+          normalizedAccountId,
+          normalizedRows,
+          fieldSchemaColorMap
+        );
       }
+      const displayItems = buildConversationListDisplayItems(schema);
 
       const context: ConversationListDecorationResolveContext = {
         listResponseCache: new Map(),
-        tagValuesCache: new Map()
+        tagValuesCache: new Map(),
+        detailCache: new Map()
       };
       const decorations = await Promise.all(
         normalizedRows.map((row) =>
-          resolveConversationListDecorationForRow(normalizedAccountId, row, displayItems, context)
+          resolveConversationListDecorationForRow(
+            normalizedAccountId,
+            row,
+            displayItems,
+            context,
+            fieldSchemaColorMap
+          )
         )
       );
       return { decorations };
