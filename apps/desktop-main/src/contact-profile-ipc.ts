@@ -18,7 +18,11 @@ import type {
   ContactProfileCachedMatchRequest,
   ContactProfileCachedMatchResponse
 } from './contact-profile-cache-runtime';
-import type { ContactProfileRuntime } from './contact-profile-runtime';
+import type {
+  ContactProfileObservedConversationResolveRequest,
+  ContactProfileObservedConversationResolveResponse,
+  ContactProfileRuntime
+} from './contact-profile-runtime';
 
 export interface IpcMainHandleLike {
   handle(channel: string, listener: (...args: any[]) => unknown): void;
@@ -81,6 +85,16 @@ export function registerContactProfileIpcHandlers(
   );
 
   ipcMain.handle(
+    'kt3-desktop:contact-profile-resolve-observed-conversation',
+    async (
+      _event,
+      args: ContactProfileObservedConversationResolveRequest
+    ): Promise<ContactProfileObservedConversationResolveResponse> => {
+      return contactProfileRuntime.resolveObservedConversation(args);
+    }
+  );
+
+  ipcMain.handle(
     'kt3-desktop:contact-profile-create-contact',
     async (
       _event,
@@ -111,6 +125,13 @@ export function registerContactProfileIpcHandlers(
     'kt3-desktop:contact-profile-get-field-schemas',
     async (_event, args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1> => {
       return contactProfileRuntime.getFieldSchemas(args?.version);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-upsert-field-schemas',
+    async (_event, args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1> => {
+      return contactProfileRuntime.upsertFieldSchemas(args.payload);
     }
   );
 

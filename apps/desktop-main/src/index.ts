@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -1214,6 +1214,40 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   });
 }
 
+async function refreshTelegramConversationDecorations(instanceId?: string | null) {
+  const normalizedInstanceId = typeof instanceId === 'string' && instanceId.trim() ? instanceId.trim() : null;
+  const handles = Array.from(workspaceBrowserViewHandles.values()).filter((handle) => {
+    if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    if (normalizedInstanceId && handle.binding.instanceId !== normalizedInstanceId) {
+      return false;
+    }
+    const currentUrl = handle.view.webContents.getURL();
+    return Boolean(currentUrl && currentUrl !== 'about:blank');
+  });
+
+  await Promise.all(
+    handles.map(async (handle) => {
+      try {
+        await handle.view.webContents.executeJavaScript(
+          String.raw`(() => {
+            if (typeof window.__kt3ForceConversationListDecorationRefresh === 'function') {
+              window.__kt3ForceConversationListDecorationRefresh();
+            }
+          })()`,
+          true
+        );
+      } catch (error) {
+        console.warn('[workspace-browser] refresh telegram conversation decorations failed', {
+          instanceId: handle.binding.instanceId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  );
+}
+
 function scheduleWorkspaceTelegramIdentityProbe(
   handle: WorkspaceBrowserViewHandle,
   delays = [180, 720, 1800, 3600]
@@ -1386,6 +1420,27 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   }
 
   return primaryWindow.getBrowserViews().includes(handle.view);
+}
+
+function resolvePreferredDevToolsTarget() {
+  const desiredState = latestWorkspaceBrowserDesiredState;
+  if (desiredState?.visible && desiredState.instanceId) {
+    const workspaceHandle = workspaceBrowserViewHandles.get(desiredState.instanceId);
+    if (workspaceHandle && !workspaceHandle.view.webContents.isDestroyed()) {
+      return workspaceHandle.view.webContents;
+    }
+  }
+
+  const focusedContents = webContents.getFocusedWebContents();
+  if (focusedContents && !focusedContents.isDestroyed()) {
+    return focusedContents;
+  }
+
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    return primaryWindow.webContents;
+  }
+
+  return null;
 }
 
 function scheduleWorkspaceBrowserViewResyncForInstance(instanceId: string, delays = [0, 180, 620]) {
@@ -4527,6 +4582,32 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
+  if (signal.platform === 'telegram' && signal.type === 'contact_profile_focus') {
+    if (primaryWindow && !primaryWindow.isDestroyed()) {
+      primaryWindow.webContents.send('kt3-desktop:contact-profile-focus-requested', {
+        platform: 'telegram',
+        instanceId: signal.accountId,
+        matchedContactId:
+          typeof signal.payload.matchedContactId === 'string' ? signal.payload.matchedContactId : null,
+        source: signal.payload.source === 'conversation-list-edit-button'
+          ? 'conversation-list-edit-button'
+          : 'conversation-list-edit-button',
+        conversation: {
+          conversationId: signal.payload.conversationId,
+          peerId: signal.payload.peerId,
+          title: signal.payload.title,
+          kind: signal.payload.kind,
+          avatarUrl: signal.payload.avatarUrl,
+          avatarInitials: signal.payload.avatarInitials,
+          avatarColor: signal.payload.avatarColor,
+          unreadCount: signal.payload.unreadCount,
+          pinned: signal.payload.pinned
+        }
+      });
+    }
+    return;
+  }
+
   const controller = resolveRuntimeInjectionController(signal);
   if (!controller) {
     console.warn('[runtime-bridge] stale signal ignored', {
@@ -4673,6 +4754,18 @@ ipcMain.handle('kt3-desktop:get-plugin-resolution-snapshot', async (): Promise<H
   return pluginResolutionRuntime.snapshot();
 });
 
+ipcMain.handle(
+  'kt3-desktop:contact-profile-refresh-conversation-decorations',
+  async (
+    _event,
+    args?: {
+      instanceId?: string | null;
+    }
+  ): Promise<void> => {
+    await refreshTelegramConversationDecorations(args?.instanceId ?? null);
+  }
+);
+
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
   await syncPrivateServiceContext();
   const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
@@ -4720,6 +4813,48 @@ ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<D
 });
 
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-confirm-context-switch',
+  async (
+    _event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      targetTitle: string;
+    }
+  ): Promise<'cancel' | 'discard' | 'save'> => {
+    const isZh = args?.locale !== 'en-US';
+    const targetTitle = String(args?.targetTitle ?? '').trim() || (isZh ? '新的客户会话' : 'the next customer conversation');
+    const ownerWindow = primaryWindow ?? BrowserWindow.getFocusedWindow() ?? null;
+    const dialogOptions: MessageBoxOptions = {
+      type: 'question',
+      buttons: [
+        isZh ? '取消' : 'Cancel',
+        isZh ? '放弃修改并切换' : 'Discard and switch',
+        isZh ? '保存并切换' : 'Save and switch'
+      ] as string[],
+      defaultId: 2,
+      cancelId: 0,
+      noLink: true,
+      title: APP_DISPLAY_NAME,
+      message: isZh ? '有未保存的附加信息修改' : 'Unsaved customer profile changes',
+      detail: isZh
+        ? `当前附加信息表单还有未保存修改。切换到「${targetTitle}」前，先决定是否保存当前修改。`
+        : `The current customer profile form has unsaved changes. Decide whether to save them before switching to "${targetTitle}".`
+    };
+    const { response } = ownerWindow
+      ? await dialog.showMessageBox(ownerWindow, dialogOptions)
+      : await dialog.showMessageBox(dialogOptions);
+
+    if (response === 2) {
+      return 'save';
+    }
+    if (response === 1) {
+      return 'discard';
+    }
+    return 'cancel';
+  }
+);
 
 ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({
@@ -5263,6 +5398,23 @@ ipcMain.handle('kt3-window:toggle-maximize', async (): Promise<DesktopWindowStat
     isFullScreen: false,
     isFocused: false
   };
+});
+
+ipcMain.handle('kt3-window:toggle-devtools', async () => {
+  const target = resolvePreferredDevToolsTarget();
+  if (!target) {
+    return;
+  }
+
+  if (target.isDevToolsOpened()) {
+    target.closeDevTools();
+    return;
+  }
+
+  target.openDevTools({
+    mode: 'detach',
+    activate: true
+  });
 });
 
 ipcMain.handle('kt3-window:close', async () => {

@@ -13,6 +13,7 @@ function createRuntimeStub() {
     hydrateListItems: async (items, options) => ({ kind: 'hydrate', items, options }),
     getContactProfile: async (accountId, contactId) => ({ kind: 'detail', accountId, contactId }),
     findCachedMatch: async (args) => ({ kind: 'match', args }),
+    resolveObservedConversation: async (args) => ({ kind: 'resolve-observed-conversation', args }),
     createContactProfile: async (accountId, payload) => ({ kind: 'create', accountId, payload }),
     updateContactProfile: async (accountId, contactId, payload) => ({
       kind: 'update',
@@ -21,6 +22,7 @@ function createRuntimeStub() {
       payload
     }),
     getFieldSchemas: async (version) => ({ kind: 'schemas', version }),
+    upsertFieldSchemas: async (payload) => ({ kind: 'upsert-field-schemas', payload }),
     getTagSchema: async (version) => ({ kind: 'tag-schema', version }),
     upsertTagSchema: async (payload) => ({ kind: 'upsert-tag-schema', payload }),
     getContactTagValues: async (accountId, contactId) => ({ kind: 'tag-values', accountId, contactId }),
@@ -63,9 +65,11 @@ test('registerContactProfileIpcHandlers wires all contact-profile channels', () 
       'kt3-desktop:contact-profile-hydrate-list-items',
       'kt3-desktop:contact-profile-list-contacts',
       'kt3-desktop:contact-profile-patch-contact-tag-values',
+      'kt3-desktop:contact-profile-resolve-observed-conversation',
       'kt3-desktop:contact-profile-trigger-legacy-import',
       'kt3-desktop:contact-profile-update-contact',
       'kt3-desktop:contact-profile-upsert-account',
+      'kt3-desktop:contact-profile-upsert-field-schemas',
       'kt3-desktop:contact-profile-upsert-tag-schema'
     ]
   );
@@ -113,6 +117,28 @@ test('find-cached-match IPC handler delegates lookup request to contactProfileRu
   });
 });
 
+test('resolve-observed-conversation IPC handler delegates lookup request to contactProfileRuntime', async () => {
+  const ipcMain = createIpcMainStub();
+  const runtime = createRuntimeStub();
+  registerContactProfileIpcHandlers(ipcMain, runtime);
+
+  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-resolve-observed-conversation');
+  assert.equal(typeof handler, 'function');
+
+  const args = {
+    accountId: 'telegram:account-1',
+    peerId: '#/im?p=u100',
+    conversationId: '#/im?p=u100',
+    title: '技术小组协同'
+  };
+  const result = await handler({}, args);
+
+  assert.deepEqual(result, {
+    kind: 'resolve-observed-conversation',
+    args
+  });
+});
+
 test('get-tag-schema IPC handler delegates schema lookup to contactProfileRuntime', async () => {
   const ipcMain = createIpcMainStub();
   const runtime = createRuntimeStub();
@@ -126,6 +152,26 @@ test('get-tag-schema IPC handler delegates schema lookup to contactProfileRuntim
   assert.deepEqual(result, {
     kind: 'tag-schema',
     version: 'kt3-tag-v1'
+  });
+});
+
+test('upsert-field-schemas IPC handler delegates payload to contactProfileRuntime', async () => {
+  const ipcMain = createIpcMainStub();
+  const runtime = createRuntimeStub();
+  registerContactProfileIpcHandlers(ipcMain, runtime);
+
+  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-upsert-field-schemas');
+  assert.equal(typeof handler, 'function');
+
+  const payload = {
+    version: 'default-v1',
+    fields: [{ fieldKey: 'language', label: '语种', type: 'text', position: 'left', sortOrder: 10, color: '#2563eb', isLegacyCompatible: true, isEnabled: true }]
+  };
+  const result = await handler({}, { payload });
+
+  assert.deepEqual(result, {
+    kind: 'upsert-field-schemas',
+    payload
   });
 });
 

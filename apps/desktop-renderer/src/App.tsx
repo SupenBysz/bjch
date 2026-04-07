@@ -38,6 +38,7 @@ import type {
 } from '@kt3/host-core';
 import {
   IconBell,
+  IconBug,
   IconBrandChrome,
   IconBrandFacebook,
   IconBrandInstagram,
@@ -108,7 +109,7 @@ import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
 import { ANNOUNCEMENTS } from './components/shared/announcements';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
-import { resolvePortLanguageLabel } from './components/shared/port-language';
+import { PORT_LANGUAGE_OPTIONS, resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   mapInstanceToPortDraft,
   PORT_SOURCE_URLS,
@@ -127,6 +128,26 @@ interface ContactProfileCachedMatchResponse {
   matched: ContactProfileListItemV1 | null;
   detail: ContactProfileDetailV1 | null;
   cachedAt?: string;
+}
+
+interface ContactProfileObservedConversationResolveResponse {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  matchSource: 'none' | 'cache' | 'live';
+}
+
+interface DesktopContactProfileFocusRequest {
+  platform: 'telegram';
+  instanceId: string;
+  matchedContactId?: string | null;
+  source: 'conversation-list-edit-button';
+  conversation: TelegramConversationSnapshotV1;
+}
+
+interface PendingContactProfileContextSwitch {
+  kind: 'focus' | 'selection';
+  targetConversation: TelegramConversationSnapshotV1 | null;
+  request?: DesktopContactProfileFocusRequest;
 }
 
 const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
@@ -216,6 +237,12 @@ type DesktopBridgeApi = {
     prefetchAvatarCount?: number;
   }): Promise<ContactProfileListResponseV1>;
   findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
+  resolveObservedContactProfileConversation(args: {
+    accountId: string;
+    peerId?: string;
+    conversationId?: string;
+    title?: string;
+  }): Promise<ContactProfileObservedConversationResolveResponse>;
   hydrateContactProfileListItems(args: {
     items: ContactProfileListItemV1[];
     visibleStart?: number;
@@ -232,6 +259,8 @@ type DesktopBridgeApi = {
     payload: UpdateContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
+  upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
+  refreshContactProfileConversationDecorations(args?: { instanceId?: string | null }): Promise<void>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
   getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
@@ -242,6 +271,13 @@ type DesktopBridgeApi = {
   }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  confirmContactProfileContextSwitch(args: {
+    locale: Locale;
+    targetTitle: string;
+  }): Promise<'cancel' | 'discard' | 'save'>;
+  onContactProfileFocusRequest(
+    listener: (request: DesktopContactProfileFocusRequest) => void
+  ): () => void;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -270,6 +306,7 @@ type DesktopWindowApi = {
   maximize(): Promise<void>;
   unmaximize(): Promise<void>;
   toggleMaximize(): Promise<DesktopWindowState>;
+  toggleDevTools(): Promise<void>;
   close(): Promise<void>;
   onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
 };
@@ -1915,6 +1952,8 @@ type ContactProfileFormEntry = {
   fieldKey: string;
   label: string;
   value: string;
+  color?: string;
+  schemaEditable?: boolean;
   multiline?: boolean;
   inputType: 'text' | 'date' | 'select';
   options?: Array<{ value: string; label: string }>;
@@ -1998,7 +2037,17 @@ function normalizeContactProfileAvatarUrl(value: string | null | undefined) {
 }
 
 function normalizeLegacyLanguageCode(value: string) {
-  const normalized = value.trim().toLowerCase();
+  const raw = value.trim().replace(/_/g, '-');
+  if (!raw) {
+    return '';
+  }
+
+  const matchedOption = PORT_LANGUAGE_OPTIONS.find((item) => item.value.toLowerCase() === raw.toLowerCase());
+  if (matchedOption) {
+    return matchedOption.value;
+  }
+
+  const normalized = raw.toLowerCase();
   if (!normalized) {
     return '';
   }
@@ -2024,7 +2073,27 @@ function normalizeLegacyLanguageCode(value: string) {
     tr: 'tr-TR',
     fa: 'fa-IR'
   };
-  return directMap[normalized] ?? normalized;
+  const directMatch = directMap[normalized];
+  if (directMatch) {
+    return directMatch;
+  }
+
+  return raw
+    .split('-')
+    .filter(Boolean)
+    .map((segment, index) => {
+      if (index === 0) {
+        return segment.toLowerCase();
+      }
+      if (segment.length === 4) {
+        return `${segment.charAt(0).toUpperCase()}${segment.slice(1).toLowerCase()}`;
+      }
+      if (segment.length === 2 || segment.length === 3) {
+        return segment.toUpperCase();
+      }
+      return segment;
+    })
+    .join('-');
 }
 
 function resolveLegacyFieldLabel(fieldKey: string, locale: Locale, fallback?: string) {
@@ -2155,6 +2224,8 @@ function buildContactProfileFormSections(
             fieldKey === 'language'
               ? normalizeLegacyLanguageCode(draftProfileCore[fieldKey] ?? '')
               : draftProfileCore[fieldKey] ?? '',
+          color: normalizeContactTagDraftColor(schema?.color) || undefined,
+          schemaEditable: Boolean(schema),
           multiline: meta.multiline,
           inputType: meta.inputType,
           options: meta.options
@@ -2226,87 +2297,6 @@ function buildContactProfileDetailSignature(detail: ContactProfileDetailV1 | nul
   });
 }
 
-function pickBestMatchingContact(
-  items: ContactProfileListItemV1[],
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  if (!currentConversation) {
-    return null;
-  }
-
-  const normalizedTitle = currentConversation.title.trim().toLowerCase();
-  const normalizedPeerId = currentConversation.peerId.trim();
-  const normalizedConversationId = currentConversation.conversationId.trim();
-
-  let best: ContactProfileListItemV1 | null = null;
-  let bestScore = -1;
-
-  for (const item of items) {
-    let score = 0;
-    const targetUid = item.targetUid.trim();
-    const displayName = item.displayName.trim().toLowerCase();
-    const remarkName = (item.remarkName ?? '').trim().toLowerCase();
-
-    if (normalizedPeerId && targetUid === normalizedPeerId) {
-      score += 100;
-    }
-    if (normalizedConversationId && targetUid === normalizedConversationId) {
-      score += 80;
-    }
-    if (normalizedTitle && displayName === normalizedTitle) {
-      score += 60;
-    }
-    if (normalizedTitle && remarkName === normalizedTitle) {
-      score += 55;
-    }
-    if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
-      score += 30;
-    }
-
-    if (score > bestScore) {
-      best = item;
-      bestScore = score;
-    }
-  }
-
-  return bestScore > 0 ? best : null;
-}
-
-function scoreContactProfileCandidate(
-  item: ContactProfileListItemV1,
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  if (!currentConversation) {
-    return 0;
-  }
-
-  const normalizedTitle = currentConversation.title.trim().toLowerCase();
-  const normalizedPeerId = currentConversation.peerId.trim();
-  const normalizedConversationId = currentConversation.conversationId.trim();
-  const targetUid = item.targetUid.trim();
-  const displayName = item.displayName.trim().toLowerCase();
-  const remarkName = (item.remarkName ?? '').trim().toLowerCase();
-
-  let score = 0;
-  if (normalizedPeerId && targetUid === normalizedPeerId) {
-    score += 100;
-  }
-  if (normalizedConversationId && targetUid === normalizedConversationId) {
-    score += 80;
-  }
-  if (normalizedTitle && displayName === normalizedTitle) {
-    score += 60;
-  }
-  if (normalizedTitle && remarkName === normalizedTitle) {
-    score += 55;
-  }
-  if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
-    score += 30;
-  }
-
-  return score;
-}
-
 function isObservedConversationUidMatch(
   targetUid: string | null | undefined,
   currentConversation: TelegramConversationSnapshotV1 | undefined
@@ -2330,17 +2320,12 @@ function resolveObservedConversationDisplayName(
   currentConversation: TelegramConversationSnapshotV1 | undefined
 ) {
   const latestTitle = currentConversation?.title.trim() ?? '';
-  if (contact && latestTitle && isObservedConversationUidMatch(contact.targetUid, currentConversation)) {
+  if (latestTitle) {
     return latestTitle;
   }
 
-  const remarkName = contact?.remarkName?.trim() ?? '';
-  if (remarkName) {
-    return remarkName;
-  }
-
   const displayName = contact?.displayName?.trim() ?? '';
-  return displayName || latestTitle;
+  return displayName || '';
 }
 
 function readProfileCoreString(profileCore: Record<string, unknown> | null | undefined, key: string) {
@@ -2470,28 +2455,6 @@ function buildContactProfileUpdatePayloadIfChanged(
   };
 }
 
-function sortContactProfileCandidates(
-  items: ContactProfileListItemV1[],
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  return [...items].sort((left, right) => {
-    const scoreDelta =
-      scoreContactProfileCandidate(right, currentConversation) -
-      scoreContactProfileCandidate(left, currentConversation);
-    if (scoreDelta !== 0) {
-      return scoreDelta;
-    }
-
-    const leftName = `${left.remarkName ?? left.displayName}`.trim().toLowerCase();
-    const rightName = `${right.remarkName ?? right.displayName}`.trim().toLowerCase();
-    if (leftName !== rightName) {
-      return leftName.localeCompare(rightName);
-    }
-
-    return left.targetUid.localeCompare(right.targetUid);
-  });
-}
-
 function didContactProfileListItemsChange(left: ContactProfileListItemV1[], right: ContactProfileListItemV1[]) {
   if (left.length !== right.length) {
     return true;
@@ -2510,6 +2473,18 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
   }
 
   return false;
+}
+
+function buildObservedConversationSignature(conversation: TelegramConversationSnapshotV1 | null | undefined) {
+  if (!conversation) {
+    return '';
+  }
+
+  return [
+    conversation.peerId.trim(),
+    conversation.conversationId.trim(),
+    conversation.title.trim()
+  ].join('|');
 }
 
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
@@ -2564,6 +2539,8 @@ export function App() {
   const [isPlatformAsideExpanded, setIsPlatformAsideExpanded] = useState(false);
   const [contactProfileAccount, setContactProfileAccount] = useState<ContactProfileAccountV1 | null>(null);
   const [contactProfileFieldSchemas, setContactProfileFieldSchemas] = useState<ContactProfileFieldSchemaSetV1 | null>(null);
+  const [contactProfileFieldSchemaSavingFieldKey, setContactProfileFieldSchemaSavingFieldKey] = useState<string | null>(null);
+  const [contactProfileFieldSchemaSaveError, setContactProfileFieldSchemaSaveError] = useState<string | null>(null);
   const [contactTagSchema, setContactTagSchema] = useState<ContactTagSchemaV1 | null>(null);
   const [contactTagSchemaLoading, setContactTagSchemaLoading] = useState(false);
   const [contactTagSchemaError, setContactTagSchemaError] = useState<string | null>(null);
@@ -2583,6 +2560,9 @@ export function App() {
   const [contactProfileSyncStatus, setContactProfileSyncStatus] = useState<ContactProfileSyncStatusV1 | null>(null);
   const [contactProfileDetail, setContactProfileDetail] = useState<ContactProfileDetailV1 | null>(null);
   const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
+  const [contactProfileFocusRequest, setContactProfileFocusRequest] = useState<DesktopContactProfileFocusRequest | null>(null);
+  const [contactProfileHeldObservedConversation, setContactProfileHeldObservedConversation] = useState<TelegramConversationSnapshotV1 | null>(null);
+  const [contactProfilePendingContextSwitch, setContactProfilePendingContextSwitch] = useState<PendingContactProfileContextSwitch | null>(null);
   const [contactProfileCandidateItems, setContactProfileCandidateItems] = useState<ContactProfileListItemV1[]>([]);
   const [contactProfileLoading, setContactProfileLoading] = useState(false);
   const [contactProfileRefreshStatus, setContactProfileRefreshStatus] = useState<ContactProfileRefreshStatus>('idle');
@@ -2623,12 +2603,17 @@ export function App() {
   const contactProfileAutoImportRequestedRef = useRef<string | null>(null);
   const contactProfileAutoMergeSignatureRef = useRef<string | null>(null);
   const contactProfileDraftContactIdRef = useRef<string | null>(null);
+  const contactProfileFieldSchemaSaveTimerRef = useRef<number | null>(null);
+  const contactProfileFieldSchemaSaveRequestIdRef = useRef(0);
   const contactProfileCandidateListRef = useRef<HTMLDivElement | null>(null);
   const contactsToolAutoImportRequestedRef = useRef<string | null>(null);
   const contactsToolListRef = useRef<HTMLDivElement | null>(null);
   const contactProfileRefreshStatusTimerRef = useRef<number | null>(null);
   const contactProfileDraftDirtyRef = useRef(false);
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
+  const contactProfileFocusOriginConversationSignatureRef = useRef<string | null>(null);
+  const selectedObservedConversationRef = useRef<TelegramConversationSnapshotV1 | null>(null);
+  const selectedObservedConversationSignatureRef = useRef('');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
@@ -3991,6 +3976,18 @@ export function App() {
   const isContactTagServiceIncompatible =
     contactProfileService?.status === 'incompatible' || contactTagMissingServiceCapabilities.length > 0;
   const isContactTagServiceUnavailable = contactProfileService?.status === 'unavailable';
+  const contactProfileServiceFailureHints = [
+    contactProfileService?.lastError ?? '',
+    contactProfileError ?? '',
+    contactProfileImportError ?? ''
+  ]
+    .join(' ')
+    .toLowerCase();
+  const isEffectiveContactProfileServiceUnavailable =
+    isContactTagServiceUnavailable ||
+    /fetch failed|failed to fetch|failed to connect|econnrefused|couldn't connect|networkerror|network error|operation was aborted|aborterror|not_configured/.test(
+      contactProfileServiceFailureHints
+    );
   const contactTagServiceGuardMessage = isContactTagServiceIncompatible
     ? locale === 'zh-CN'
       ? `当前 kt3-contact-profile-service 版本过旧，缺少 ${contactTagMissingServiceCapabilities.join('、') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join('、')}。当前只展示本地 fallback，保存标签前请先切到当前工作树版本。`
@@ -4000,6 +3997,15 @@ export function App() {
         ? `当前无法连接 kt3-contact-profile-service，标签 schema 会退回本地 fallback。${contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''}`
         : `kt3-contact-profile-service is currently unreachable, so the tag schema falls back locally.${contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''}`
       : null;
+  const contactProfileServiceGuardMessage = isEffectiveContactProfileServiceUnavailable
+    ? locale === 'zh-CN'
+      ? `当前无法连接 kt3-contact-profile-service，右侧客户资料和 Telegram 列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
+          contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''
+        }`
+      : `kt3-contact-profile-service is currently unreachable, so the customer profile panel and Telegram list decorations cannot fully load. Start the contact-profile service first.${
+          contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''
+        }`
+    : null;
   const contactTagServiceGuardColor = isContactTagServiceIncompatible ? 'orange' : isContactTagServiceUnavailable ? 'red' : null;
   const isTagCenterSaveBlocked = !bridge || !isAuthenticated || isContactTagServiceIncompatible || isContactTagServiceUnavailable;
   const primaryPlatformNav = homePlatformCards.filter((platform) => platform.count > 0);
@@ -4291,6 +4297,22 @@ export function App() {
     : workspaceCopy.profileSummary;
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const selectedObservedConversation = selectedObservedPlatformState?.currentConversation;
+  const selectedObservedConversationSignature = buildObservedConversationSignature(selectedObservedConversation);
+  const effectiveContactProfileFocusRequest =
+    contactProfileFocusRequest &&
+    contactProfileFocusRequest.platform === 'telegram' &&
+    selectedPlatform === 'telegram' &&
+    selectedInstance?.instanceId === contactProfileFocusRequest.instanceId
+      ? contactProfileFocusRequest
+      : null;
+  const effectiveContactProfileSelectionConversation = contactProfileHeldObservedConversation ?? selectedObservedConversation;
+  const contactProfileObservedConversation =
+    effectiveContactProfileFocusRequest?.conversation ?? effectiveContactProfileSelectionConversation;
+  const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
+  const contactProfileFocusedMatchedContactId =
+    typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
+      ? effectiveContactProfileFocusRequest.matchedContactId.trim()
+      : '';
   const contactsToolInstances: Array<{
     accountId: string;
     instance: DesktopPlatformInstanceV1;
@@ -4578,33 +4600,37 @@ export function App() {
     }))
     .filter((section) => section.entries.length > 0);
   const contactPanelIdentityName =
-    resolveObservedConversationDisplayName(contactProfileDetail?.contact, selectedObservedConversation) ||
-    resolveObservedConversationDisplayName(contactProfileMatchedContact, selectedObservedConversation) ||
+    resolveObservedConversationDisplayName(contactProfileDetail?.contact, contactProfileObservedConversation) ||
+    resolveObservedConversationDisplayName(contactProfileMatchedContact, contactProfileObservedConversation) ||
     selectedInstanceIdentityName ||
     selectedRuntimePlatformLabel;
   const contactPanelIdentityUid =
     contactProfileDetail?.contact.targetUid ||
     contactProfileMatchedContact?.targetUid ||
-    selectedObservedConversation?.peerId.trim() ||
-    selectedObservedConversation?.conversationId.trim() ||
+    contactProfileObservedConversation?.peerId.trim() ||
+    contactProfileObservedConversation?.conversationId.trim() ||
     '';
   const contactPanelAvatarUrl =
     normalizeContactProfileAvatarUrl(contactProfileDetail?.contact.avatarUrl) ??
     normalizeContactProfileAvatarUrl(contactProfileMatchedContact?.avatarUrl) ??
-    normalizeContactProfileAvatarUrl(selectedObservedConversation?.avatarUrl);
-  const contactPanelAvatarLetters = selectedObservedConversation?.avatarInitials?.trim() ?? null;
-  const contactPanelAvatarColor = selectedObservedConversation?.avatarColor?.trim() ?? null;
+    normalizeContactProfileAvatarUrl(contactProfileObservedConversation?.avatarUrl);
+  const contactPanelAvatarLetters = contactProfileObservedConversation?.avatarInitials?.trim() ?? null;
+  const contactPanelAvatarColor = contactProfileObservedConversation?.avatarColor?.trim() ?? null;
+  const contactProfilePendingSwitchTargetTitle =
+    contactProfilePendingContextSwitch?.targetConversation?.title.trim() ||
+    (locale === 'zh-CN' ? '新的客户会话' : 'the next customer conversation');
   const isResolvedContactProfileDetailReady = Boolean(
     contactProfileMatchedContact &&
       contactProfileDetail &&
       contactProfileDetail.contact.id === contactProfileMatchedContact.id
   );
   const canCreateContactProfileForCurrentConversation = Boolean(
-    selectedObservedConversation &&
+    contactProfileObservedConversation &&
       !contactProfileMatchedContact &&
       !contactProfileLoading &&
       !contactProfileError &&
-      selectedContactProfileAccountId
+      selectedContactProfileAccountId &&
+      !isEffectiveContactProfileServiceUnavailable
   );
   const shouldRenderContactProfileForm = Boolean(isResolvedContactProfileDetailReady || canCreateContactProfileForCurrentConversation);
   const contactPanelTagSections = buildContactTagPreviewSections(contactTagPreviewSchema, locale);
@@ -4647,7 +4673,8 @@ export function App() {
       selectedContactProfileAccountId &&
       !contactProfileSaving &&
       !contactProfileImporting &&
-      !contactProfileHasPendingTasks
+      !contactProfileHasPendingTasks &&
+      !isEffectiveContactProfileServiceUnavailable
   );
   const contactProfileSyncErrorMessage = contactProfileImportError ?? contactProfileSyncStatus?.lastError ?? null;
   const contactProfileRefreshFeedback =
@@ -4691,11 +4718,13 @@ export function App() {
         color: 'blue',
         label: locale === 'zh-CN' ? '保存中' : 'Saving'
       }
-    : contactProfileImporting
+    : isEffectiveContactProfileServiceUnavailable
       ? {
-          color: 'blue',
-          label: locale === 'zh-CN' ? '启动导入' : 'Starting import'
+          color: 'red',
+          label: locale === 'zh-CN' ? '服务离线' : 'Service offline'
         }
+    : contactProfileImporting
+      ? null
     : contactProfileSaveError
       ? {
           color: 'red',
@@ -4707,19 +4736,13 @@ export function App() {
             label: locale === 'zh-CN' ? '导入失败' : 'Import failed'
           }
         : contactProfileHasPendingTasks
-          ? {
-              color: 'yellow',
-              label: locale === 'zh-CN' ? '导入中' : 'Importing'
-            }
+          ? null
           : contactProfileHasImported
             ? {
                 color: 'green',
                 label: locale === 'zh-CN' ? '已同步' : 'Synced'
               }
-            : {
-              color: 'gray',
-              label: locale === 'zh-CN' ? '待导入' : 'Pending import'
-            };
+            : null;
   const contactProfileImportActionLabel = contactProfileHasFailedTasks
     ? locale === 'zh-CN'
       ? '重试导入'
@@ -5510,14 +5533,14 @@ export function App() {
       !bridge ||
       !selectedContactProfileAccountId ||
       !contactProfileDetail ||
-      !selectedObservedConversation ||
+      !contactProfileObservedConversation ||
       contactProfileDraftDirty ||
       contactProfileSaving
     ) {
       return;
     }
 
-    const mergePayload = buildObservedConversationMergePayload(contactProfileDetail, selectedObservedConversation);
+    const mergePayload = buildObservedConversationMergePayload(contactProfileDetail, contactProfileObservedConversation);
     if (!mergePayload) {
       contactProfileAutoMergeSignatureRef.current = null;
       return;
@@ -5570,24 +5593,24 @@ export function App() {
     contactProfileDraftDirty,
     contactProfileSaving,
     selectedContactProfileAccountId,
-    selectedObservedConversation
+    contactProfileObservedConversation
   ]);
 
   useEffect(() => {
     const nextDraftSourceId =
       contactProfileDetail?.contact.id ??
-      (selectedObservedConversation && !contactProfileMatchedContact && selectedContactProfileAccountId
-        ? `draft:${selectedContactProfileAccountId}|${selectedObservedConversation.peerId}|${selectedObservedConversation.conversationId}|${selectedObservedConversation.title}`
+      (contactProfileObservedConversation && !contactProfileMatchedContact && selectedContactProfileAccountId
+        ? `draft:${selectedContactProfileAccountId}|${contactProfileObservedConversation.peerId}|${contactProfileObservedConversation.conversationId}|${contactProfileObservedConversation.title}`
         : null);
     const didContactChange = contactProfileDraftContactIdRef.current !== nextDraftSourceId;
     contactProfileDraftContactIdRef.current = nextDraftSourceId;
 
     if (!contactProfileDetail) {
-      if (selectedObservedConversation && !contactProfileMatchedContact) {
+      if (contactProfileObservedConversation && !contactProfileMatchedContact) {
         if (!didContactChange && contactProfileDraftDirty) {
           return;
         }
-        setContactProfileDraftCore(buildObservedConversationDraftCore(selectedObservedConversation));
+        setContactProfileDraftCore(buildObservedConversationDraftCore(contactProfileObservedConversation));
         setContactProfileDraftTagsText('');
         setContactProfileDraftTagValues({});
         setContactProfileDraftTagValueColors({});
@@ -5629,10 +5652,69 @@ export function App() {
     contactProfileTagValues,
     contactProfileTagValuesContactId,
     selectedContactProfileAccountId,
-    selectedObservedConversation
+    contactProfileObservedConversation
   ]);
 
-  const canOpenContactTagsTab = Boolean(selectedInstance && selectedContactProfileAccountId);
+  const resetContactProfilePanelForContextSwitch = (conversation: TelegramConversationSnapshotV1 | null | undefined) => {
+    setContactProfileMatchedContact(null);
+    setContactProfileDetail(null);
+    setContactProfileCandidateItems([]);
+    setContactProfileTagValues(null);
+    setContactProfileTagValuesContactId(null);
+    setContactProfileTagValuesError(null);
+    setContactProfileError(null);
+    setContactProfileSaveError(null);
+    setContactProfileImportError(null);
+    setContactProfileLoading(
+      Boolean(
+        bridge &&
+          selectedSection === 'platform' &&
+          isPlatformAsideExpanded &&
+          selectedPlatformAsideTab === 'contactTags' &&
+          selectedContactProfileAccountId &&
+          conversation
+      )
+    );
+    setContactProfileDraftCore(conversation ? buildObservedConversationDraftCore(conversation) : {});
+    setContactProfileDraftTagsText('');
+    setContactProfileDraftTagValues({});
+    setContactProfileDraftTagValueColors({});
+    setContactProfileDraftDirty(false);
+    contactProfileLoadedKeyRef.current = null;
+    showContactProfileRefreshStatus('idle');
+  };
+
+  const clearContactProfileFocusContext = () => {
+    contactProfileFocusOriginConversationSignatureRef.current = null;
+    setContactProfileFocusRequest(null);
+  };
+
+  const applyContactProfileSelectionContext = (conversation: TelegramConversationSnapshotV1 | null) => {
+    clearContactProfileFocusContext();
+    setContactProfileHeldObservedConversation(null);
+    resetContactProfilePanelForContextSwitch(conversation);
+  };
+
+  const applyContactProfileFocusContext = (request: DesktopContactProfileFocusRequest) => {
+    markManualWorkspaceSelection();
+    workspaceBrowserRestoreKickKeyRef.current = null;
+    setSelectedSection('platform');
+    setSelectedPlatform('telegram');
+    setSelectedInstanceId(request.instanceId);
+    setSelectedPlatformAsideTab('contactTags');
+    setIsPlatformAsideExpanded(true);
+    setFloatingNav(null);
+    setContactProfileHeldObservedConversation(null);
+    contactProfileFocusOriginConversationSignatureRef.current = selectedObservedConversationSignature;
+    setContactProfileFocusRequest(request);
+    resetContactProfilePanelForContextSwitch(request.conversation);
+    void persistWorkspaceSection('platform');
+  };
+
+  const canOpenContactTagsTab = Boolean(
+    (selectedInstance && selectedContactProfileAccountId)
+      || effectiveContactProfileFocusRequest?.instanceId
+  );
 
   const platformAsideTabs: Array<{
     id: PlatformAsideTab;
@@ -5672,10 +5754,128 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!canOpenContactTagsTab && selectedPlatformAsideTab === 'contactTags') {
+    if (!bridge || typeof bridge.onContactProfileFocusRequest !== 'function') {
+      return;
+    }
+
+    return bridge.onContactProfileFocusRequest((request) => {
+      if (!request || request.platform !== 'telegram' || !request.instanceId) {
+        return;
+      }
+
+      const nextConversationSignature = buildObservedConversationSignature(request.conversation);
+      if (contactProfileDraftDirtyRef.current && nextConversationSignature !== contactProfileObservedConversationSignature) {
+        setContactProfilePendingContextSwitch({
+          kind: 'focus',
+          request,
+          targetConversation: request.conversation
+        });
+        return;
+      }
+
+      setContactProfilePendingContextSwitch(null);
+      applyContactProfileFocusContext(request);
+    });
+  }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
+
+  useEffect(() => {
+    if (!effectiveContactProfileFocusRequest) {
+      return;
+    }
+    setSelectedPlatformAsideTab('contactTags');
+    setIsPlatformAsideExpanded(true);
+  }, [effectiveContactProfileFocusRequest]);
+
+  useLayoutEffect(() => {
+    const previousSignature = selectedObservedConversationSignatureRef.current;
+    const previousConversation = selectedObservedConversationRef.current;
+
+    if (previousSignature === selectedObservedConversationSignature) {
+      return;
+    }
+
+    selectedObservedConversationSignatureRef.current = selectedObservedConversationSignature;
+    selectedObservedConversationRef.current = selectedObservedConversation ?? null;
+
+    if (selectedSection !== 'platform' || selectedPlatformAsideTab !== 'contactTags') {
+      return;
+    }
+
+    const panelConversationBeforeChange =
+      effectiveContactProfileFocusRequest?.conversation ??
+      contactProfileHeldObservedConversation ??
+      previousConversation;
+    const panelConversationBeforeChangeSignature =
+      buildObservedConversationSignature(panelConversationBeforeChange);
+
+    if (effectiveContactProfileFocusRequest) {
+      const focusConversationSignature = buildObservedConversationSignature(effectiveContactProfileFocusRequest.conversation);
+      const originSignature = contactProfileFocusOriginConversationSignatureRef.current ?? previousSignature;
+      if (selectedObservedConversationSignature === originSignature) {
+        return;
+      }
+
+      if (selectedObservedConversationSignature === focusConversationSignature) {
+        clearContactProfileFocusContext();
+        setContactProfileHeldObservedConversation(null);
+        return;
+      }
+
+      if (
+        contactProfileDraftDirtyRef.current &&
+        panelConversationBeforeChangeSignature &&
+        selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
+      ) {
+        setContactProfilePendingContextSwitch({
+          kind: 'selection',
+          targetConversation: selectedObservedConversation ?? null
+        });
+        return;
+      }
+
+      applyContactProfileSelectionContext(selectedObservedConversation ?? null);
+      return;
+    }
+
+    if (panelConversationBeforeChangeSignature === selectedObservedConversationSignature) {
+      if (contactProfileHeldObservedConversation && selectedObservedConversationSignature) {
+        setContactProfileHeldObservedConversation(null);
+      }
+      return;
+    }
+
+    if (
+      contactProfileDraftDirtyRef.current &&
+      panelConversationBeforeChangeSignature &&
+      selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
+    ) {
+      setContactProfileHeldObservedConversation(panelConversationBeforeChange ?? null);
+      setContactProfilePendingContextSwitch({
+        kind: 'selection',
+        targetConversation: selectedObservedConversation ?? null
+      });
+      return;
+    }
+
+    applyContactProfileSelectionContext(selectedObservedConversation ?? null);
+  }, [
+    contactProfileHeldObservedConversation,
+    effectiveContactProfileFocusRequest,
+    selectedObservedConversation,
+    selectedObservedConversationSignature,
+    selectedPlatformAsideTab,
+    selectedSection
+  ]);
+
+  useEffect(() => {
+    if (
+      !canOpenContactTagsTab
+      && !effectiveContactProfileFocusRequest
+      && selectedPlatformAsideTab === 'contactTags'
+    ) {
       setSelectedPlatformAsideTab('platformInfo');
     }
-  }, [canOpenContactTagsTab, selectedPlatformAsideTab]);
+  }, [canOpenContactTagsTab, effectiveContactProfileFocusRequest, selectedPlatformAsideTab]);
 
   const handleContactProfileFieldChange = (fieldKey: string, value: string) => {
     setContactProfileDraftCore((current) => ({
@@ -5750,10 +5950,10 @@ export function App() {
 
   const resetContactProfileDraft = () => {
     if (!contactProfileDetail) {
-      if (!selectedObservedConversation) {
+      if (!contactProfileObservedConversation) {
         return;
       }
-      setContactProfileDraftCore(buildObservedConversationDraftCore(selectedObservedConversation));
+      setContactProfileDraftCore(buildObservedConversationDraftCore(contactProfileObservedConversation));
       setContactProfileDraftTagsText('');
       setContactProfileDraftTagValues({});
       setContactProfileDraftTagValueColors({});
@@ -5783,6 +5983,19 @@ export function App() {
 
   const handleTriggerContactProfileLegacyImport = async (mode: 'auto' | 'manual' = 'manual') => {
     if (!bridge || !selectedContactProfileAccountId || contactProfileImporting) {
+      return;
+    }
+
+    if (isEffectiveContactProfileServiceUnavailable) {
+      const message =
+        contactProfileServiceGuardMessage ??
+        (locale === 'zh-CN'
+          ? '当前无法连接 kt3-contact-profile-service，请先启动服务后再导入旧资料。'
+          : 'kt3-contact-profile-service is unavailable. Start the service before importing legacy data.');
+      setContactProfileImportError(message);
+      if (mode === 'manual') {
+        setContactProfileError(message);
+      }
       return;
     }
 
@@ -5919,6 +6132,74 @@ export function App() {
     }
   };
 
+  const handleContactProfileFieldColorChange = async (fieldKey: string, color: string) => {
+    if (!bridge || !contactProfileFieldSchemas) {
+      return;
+    }
+
+    const normalizedColor = normalizeContactTagColorInputValue(color, TAG_CENTER_DEFAULT_COLOR);
+    const currentColor =
+      contactProfileFieldSchemas.fields.find((field) => field.fieldKey === fieldKey)?.color?.trim() || '';
+    if (normalizedColor === currentColor) {
+      return;
+    }
+
+    const previousSchemas = contactProfileFieldSchemas;
+    const nextPayload: ContactProfileFieldSchemaSetV1 = {
+      ...previousSchemas,
+      fields: previousSchemas.fields.map((field) =>
+        field.fieldKey === fieldKey
+          ? {
+              ...field,
+              color: normalizedColor
+            }
+          : field
+      )
+    };
+
+    setContactProfileFieldSchemas(nextPayload);
+    setContactProfileFieldSchemaSavingFieldKey(fieldKey);
+    setContactProfileFieldSchemaSaveError(null);
+    const requestId = contactProfileFieldSchemaSaveRequestIdRef.current + 1;
+    contactProfileFieldSchemaSaveRequestIdRef.current = requestId;
+
+    if (contactProfileFieldSchemaSaveTimerRef.current !== null) {
+      window.clearTimeout(contactProfileFieldSchemaSaveTimerRef.current);
+    }
+
+    contactProfileFieldSchemaSaveTimerRef.current = window.setTimeout(() => {
+      void bridge
+        .upsertContactProfileFieldSchemas({
+          payload: nextPayload
+        })
+        .then((result) => {
+          if (contactProfileFieldSchemaSaveRequestIdRef.current !== requestId) {
+            return;
+          }
+          setContactProfileFieldSchemas(result);
+          if (selectedPlatform === 'telegram' && selectedInstance?.instanceId) {
+            void bridge.refreshContactProfileConversationDecorations({
+              instanceId: selectedInstance.instanceId
+            });
+          }
+        })
+        .catch((saveError) => {
+          if (contactProfileFieldSchemaSaveRequestIdRef.current !== requestId) {
+            return;
+          }
+          setContactProfileFieldSchemas((current) => (current === nextPayload ? previousSchemas : current));
+          setContactProfileFieldSchemaSaveError(saveError instanceof Error ? saveError.message : String(saveError));
+        })
+        .finally(() => {
+          if (contactProfileFieldSchemaSaveRequestIdRef.current !== requestId) {
+            return;
+          }
+          setContactProfileFieldSchemaSavingFieldKey((current) => (current === fieldKey ? null : current));
+          contactProfileFieldSchemaSaveTimerRef.current = null;
+        });
+    }, 180);
+  };
+
   const applyContactProfileUpdateResult = (result: UpdateContactProfileResponseV1) => {
     setContactProfileDetail(result.profile);
     setContactProfileMatchedContact(result.profile.contact);
@@ -5945,7 +6226,7 @@ export function App() {
 
   const handleContactProfileSave = async () => {
     if (!bridge || !selectedContactProfileAccountId) {
-      return;
+      return false;
     }
 
     if (shouldBlockIncompatibleContactTagSave) {
@@ -5954,7 +6235,7 @@ export function App() {
           ? '当前 kt3-contact-profile-service 版本过旧，缺少标签保存接口。请先切到当前工作树版本后再保存标签。'
           : 'The current kt3-contact-profile-service is too old for tag-value saves. Switch to the current workspace service before saving tags.'
       );
-      return;
+      return false;
     }
 
     setContactProfileSaving(true);
@@ -5979,7 +6260,7 @@ export function App() {
         }
       } else {
         const payload = buildCreateContactProfilePayload(
-          selectedObservedConversation,
+          contactProfileObservedConversation,
           contactProfileDraftCore,
           contactProfileDraftTagsText
         );
@@ -6034,13 +6315,100 @@ export function App() {
         setContactProfileDraftTagValues(buildContactTagDraftValues(nextTagValues));
         setContactProfileDraftTagValueColors(buildContactTagDraftColors(nextTagValues));
       }
+      if (
+        selectedPlatform === 'telegram' &&
+        selectedInstance?.instanceId &&
+        (Boolean(result) || tagPatchRequest.changes.length > 0)
+      ) {
+        await bridge.refreshContactProfileConversationDecorations({
+          instanceId: selectedInstance.instanceId
+        });
+      }
       setContactProfileDraftDirty(false);
+      return true;
     } catch (saveError) {
       setContactProfileSaveError(saveError instanceof Error ? saveError.message : String(saveError));
+      return false;
     } finally {
       setContactProfileSaving(false);
     }
   };
+
+  const applyPendingContactProfileContextSwitch = (pendingSwitch: PendingContactProfileContextSwitch) => {
+    if (pendingSwitch.kind === 'focus' && pendingSwitch.request) {
+      applyContactProfileFocusContext(pendingSwitch.request);
+      return;
+    }
+
+    applyContactProfileSelectionContext(pendingSwitch.targetConversation ?? null);
+  };
+
+  useEffect(() => {
+    if (!bridge || !contactProfilePendingContextSwitch || contactProfileSaving) {
+      return;
+    }
+
+    let active = true;
+
+    void bridge
+      .confirmContactProfileContextSwitch({
+        locale,
+        targetTitle: contactProfilePendingSwitchTargetTitle
+      })
+      .then(async (action) => {
+        if (!active) {
+          return;
+        }
+
+        if (action === 'save') {
+          const didSave = await handleContactProfileSave();
+          if (!active) {
+            return;
+          }
+          if (!didSave) {
+            setContactProfilePendingContextSwitch(null);
+            return;
+          }
+          applyPendingContactProfileContextSwitch(contactProfilePendingContextSwitch);
+          setContactProfilePendingContextSwitch(null);
+          return;
+        }
+
+        if (action === 'discard') {
+          setContactProfileSaveError(null);
+          setContactProfileDraftDirty(false);
+          applyPendingContactProfileContextSwitch(contactProfilePendingContextSwitch);
+          setContactProfilePendingContextSwitch(null);
+          return;
+        }
+
+        setContactProfilePendingContextSwitch(null);
+      })
+      .catch(() => {
+        if (!active) {
+          return;
+        }
+        setContactProfilePendingContextSwitch(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    bridge,
+    contactProfilePendingContextSwitch,
+    contactProfilePendingSwitchTargetTitle,
+    contactProfileSaving,
+    locale
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (contactProfileFieldSchemaSaveTimerRef.current !== null) {
+        window.clearTimeout(contactProfileFieldSchemaSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -6049,9 +6417,10 @@ export function App() {
     async function loadContactProfile() {
       const requestKey = [
         selectedContactProfileAccountId ?? '',
-        selectedObservedConversation?.peerId ?? '',
-        selectedObservedConversation?.conversationId ?? '',
-        selectedObservedConversation?.title ?? ''
+        contactProfileObservedConversation?.peerId ?? '',
+        contactProfileObservedConversation?.conversationId ?? '',
+        contactProfileObservedConversation?.title ?? '',
+        contactProfileFocusedMatchedContactId
       ].join('|');
       const isBackgroundRefresh = contactProfileLoadedKeyRef.current === requestKey;
 
@@ -6065,6 +6434,8 @@ export function App() {
         if (active) {
           setContactProfileAccount(null);
           setContactProfileFieldSchemas(null);
+          setContactProfileFieldSchemaSaveError(null);
+          setContactProfileFieldSchemaSavingFieldKey(null);
           setContactProfileTagValues(null);
           setContactProfileTagValuesContactId(null);
           setContactProfileTagValuesError(null);
@@ -6088,12 +6459,16 @@ export function App() {
         setContactProfileError(null);
       }
 
-      try {
-        let cachedDetail: ContactProfileDetailV1 | null = null;
+      let cachedDetail: ContactProfileDetailV1 | null = null;
+      let cachedMatchedContact: ContactProfileListItemV1 | null = null;
+      let resolvedObservedConversation: ContactProfileObservedConversationResolveResponse | null = null;
 
+      try {
         if (!selectedInstance) {
           setContactProfileAccount(null);
           setContactProfileFieldSchemas(null);
+          setContactProfileFieldSchemaSaveError(null);
+          setContactProfileFieldSchemaSavingFieldKey(null);
           setContactProfileSyncStatus(null);
           setContactProfileMatchedContact(null);
           setContactProfileDetail(null);
@@ -6106,21 +6481,22 @@ export function App() {
         }
 
         if (!isBackgroundRefresh) {
-          if (selectedObservedConversation) {
-            const cachedMatch = await bridge
-              .findCachedContactProfileMatch({
+          if (contactProfileObservedConversation) {
+            resolvedObservedConversation = await bridge
+              .resolveObservedContactProfileConversation({
                 accountId: selectedContactProfileAccountId,
-                peerId: selectedObservedConversation.peerId,
-                conversationId: selectedObservedConversation.conversationId,
-                title: selectedObservedConversation.title
+                peerId: contactProfileObservedConversation.peerId,
+                conversationId: contactProfileObservedConversation.conversationId,
+                title: contactProfileObservedConversation.title
               })
               .catch(() => null);
             if (!active) {
               return;
             }
-            setContactProfileMatchedContact(cachedMatch?.matched ?? null);
-            setContactProfileDetail(cachedMatch?.detail ?? null);
-            cachedDetail = cachedMatch?.detail ?? null;
+            cachedMatchedContact = resolvedObservedConversation?.matched ?? null;
+            setContactProfileMatchedContact(cachedMatchedContact);
+            setContactProfileDetail(resolvedObservedConversation?.detail ?? null);
+            cachedDetail = resolvedObservedConversation?.detail ?? null;
             showContactProfileRefreshStatus(cachedDetail ? 'syncing-local' : 'idle');
           } else {
             setContactProfileMatchedContact(null);
@@ -6173,6 +6549,7 @@ export function App() {
 
         setContactProfileAccount(account);
         setContactProfileFieldSchemas(fieldSchemas);
+        setContactProfileFieldSchemaSaveError(null);
         if (tagSchemaResult.schema) {
           setContactTagSchema(tagSchemaResult.schema);
           setContactTagSchemaError(null);
@@ -6182,7 +6559,7 @@ export function App() {
         setContactProfileSyncStatus(syncStatus);
         setContactProfileImportError(null);
 
-        if (!selectedObservedConversation) {
+        if (!contactProfileObservedConversation) {
           setContactProfileMatchedContact(null);
           setContactProfileDetail(null);
           setContactProfileCandidateItems([]);
@@ -6190,29 +6567,34 @@ export function App() {
           return;
         }
 
-        const queryCandidates = [
-          selectedObservedConversation.peerId,
-          selectedObservedConversation.conversationId,
-          selectedObservedConversation.title
-        ]
-          .map((value) => value?.trim() ?? '')
-          .filter(Boolean);
-
-        const aggregated = new Map<string, ContactProfileListItemV1>();
-        for (const keyword of queryCandidates) {
-          const page = await bridge.listContactProfiles({
+        if (contactProfileFocusedMatchedContactId) {
+          const focusedDetail = await bridge.getContactProfile({
             accountId: selectedContactProfileAccountId,
-            keyword,
-            page: 1,
-            pageSize: 50,
-            prefetchAvatarCount: 0
+            contactId: contactProfileFocusedMatchedContactId
           });
-          for (const item of page.items) {
-            aggregated.set(item.id, item);
+          if (!active) {
+            return;
           }
+          setContactProfileMatchedContact(focusedDetail.contact);
+          setContactProfileDetail(focusedDetail);
+          setContactProfileCandidateItems([focusedDetail.contact]);
+          showContactProfileRefreshStatus('idle');
+          contactProfileLoadedKeyRef.current = requestKey;
+          return;
         }
 
-        const candidates = sortContactProfileCandidates([...aggregated.values()], selectedObservedConversation);
+        const observedResolution =
+          resolvedObservedConversation ??
+          (await bridge.resolveObservedContactProfileConversation({
+            accountId: selectedContactProfileAccountId,
+            peerId: contactProfileObservedConversation.peerId,
+            conversationId: contactProfileObservedConversation.conversationId,
+            title: contactProfileObservedConversation.title
+          }));
+        if (!active) {
+          return;
+        }
+
         if (!isBackgroundRefresh) {
           setContactProfileCandidateViewport({
             start: 0,
@@ -6222,8 +6604,8 @@ export function App() {
             contactProfileCandidateListRef.current.scrollTop = 0;
           }
         }
-        setContactProfileCandidateItems(candidates);
-        const matched = pickBestMatchingContact(candidates, selectedObservedConversation);
+        setContactProfileCandidateItems(observedResolution.matched ? [observedResolution.matched] : []);
+        const matched = observedResolution.matched;
         setContactProfileMatchedContact(matched);
 
         if (!matched) {
@@ -6241,12 +6623,20 @@ export function App() {
               : null;
         const baselineSignature = buildContactProfileDetailSignature(baselineDetail);
 
-        setContactProfileDetail((current) => (current?.contact.id === matched.id ? current : null));
+        const resolvedDetail =
+          observedResolution.detail && observedResolution.detail.contact.id === matched.id
+            ? observedResolution.detail
+            : null;
+        setContactProfileDetail((current) =>
+          resolvedDetail ? resolvedDetail : current?.contact.id === matched.id ? current : null
+        );
 
-        const detail = await bridge.getContactProfile({
-          accountId: selectedContactProfileAccountId,
-          contactId: matched.id
-        });
+        const detail =
+          resolvedDetail ??
+          (await bridge.getContactProfile({
+            accountId: selectedContactProfileAccountId,
+            contactId: matched.id
+          }));
         if (!active) {
           return;
         }
@@ -6273,12 +6663,22 @@ export function App() {
         if (!active) {
           return;
         }
-        setContactProfileError(loadError instanceof Error ? loadError.message : 'contact_profile_load_failed');
-        setContactProfileMatchedContact(null);
-        setContactProfileDetail(null);
-        setContactProfileCandidateItems([]);
-        showContactProfileRefreshStatus('idle');
-        contactProfileLoadedKeyRef.current = null;
+        const message = loadError instanceof Error ? loadError.message : 'contact_profile_load_failed';
+        if (cachedDetail || cachedMatchedContact) {
+          setContactProfileError(null);
+          setContactProfileMatchedContact(cachedMatchedContact);
+          setContactProfileDetail(cachedDetail);
+          setContactProfileCandidateItems(cachedMatchedContact ? [cachedMatchedContact] : []);
+          showContactProfileRefreshStatus('idle');
+          contactProfileLoadedKeyRef.current = requestKey;
+        } else {
+          setContactProfileError(message);
+          setContactProfileMatchedContact(null);
+          setContactProfileDetail(null);
+          setContactProfileCandidateItems([]);
+          showContactProfileRefreshStatus('idle');
+          contactProfileLoadedKeyRef.current = null;
+        }
       } finally {
         if (active && !isBackgroundRefresh) {
           setContactProfileLoading(false);
@@ -6322,9 +6722,10 @@ export function App() {
     selectedInstance?.cachedUid,
     selectedInstance?.cachedAvatarUrl,
     selectedInstance?.status,
-    selectedObservedConversation?.peerId,
-    selectedObservedConversation?.conversationId,
-    selectedObservedConversation?.title
+    contactProfileFocusedMatchedContactId,
+    contactProfileObservedConversation?.peerId,
+    contactProfileObservedConversation?.conversationId,
+    contactProfileObservedConversation?.title
   ]);
 
   useEffect(() => {
@@ -6400,6 +6801,7 @@ export function App() {
       !selectedContactProfileAccountId ||
       !contactProfileSyncStatus ||
       contactProfileImporting ||
+      isEffectiveContactProfileServiceUnavailable ||
       contactProfileHasPendingTasks ||
       contactProfileHasFailedTasks ||
       contactProfileHasImported
@@ -6421,6 +6823,7 @@ export function App() {
     selectedContactProfileAccountId,
     contactProfileSyncStatus,
     contactProfileImporting,
+    isEffectiveContactProfileServiceUnavailable,
     contactProfileHasPendingTasks,
     contactProfileHasFailedTasks,
     contactProfileHasImported
@@ -7248,6 +7651,17 @@ export function App() {
           </Box>
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
+              <ActionIcon
+                size={42}
+                variant="subtle"
+                color="gray"
+                aria-label={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
+                title={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
+                onClick={() => void windowBridge?.toggleDevTools()}
+              >
+                <IconBug size={24} stroke={1.45} />
+              </ActionIcon>
+
               <ActionIcon
                 size={42}
                 variant="subtle"
@@ -10265,7 +10679,7 @@ export function App() {
                             {selectedInstance ? (
                               <Box className="workspace-contact-profile-shell">
                                 <Stack gap="sm">
-                                  {contactProfileMatchedContact || selectedObservedConversation ? (
+                                  {contactProfileMatchedContact || contactProfileObservedConversation ? (
                                     <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
                                       <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
                                         <Box
@@ -10294,13 +10708,15 @@ export function App() {
                                         </Box>
                                       </Group>
                                       <Stack gap={6} align="flex-end">
-                                        <Badge
-                                          className="workspace-contact-profile-sync-badge"
-                                          color={contactProfileSyncBadge.color}
-                                          variant="light"
-                                        >
-                                          {contactProfileSyncBadge.label}
-                                        </Badge>
+                                        {contactProfileSyncBadge ? (
+                                          <Badge
+                                            className="workspace-contact-profile-sync-badge"
+                                            color={contactProfileSyncBadge.color}
+                                            variant="light"
+                                          >
+                                            {contactProfileSyncBadge.label}
+                                          </Badge>
+                                        ) : null}
                                         {contactProfileCanTriggerLegacyImport && (!contactProfileHasImported || contactProfileHasFailedTasks) ? (
                                           <Button
                                             size="compact-xs"
@@ -10316,9 +10732,15 @@ export function App() {
                                     </Group>
                                   ) : null}
 
-                                  {contactProfileLoading && !contactProfileMatchedContact ? (
+                                  {contactProfileServiceGuardMessage ? (
+                                    <Text size="sm" c="red">
+                                      {contactProfileServiceGuardMessage}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
                                     <Text size="sm" c="dimmed">
-                                      {selectedObservedConversation
+                                      {contactProfileObservedConversation
                                         ? locale === 'zh-CN'
                                           ? '正在识别并加载当前客户资料…'
                                           : 'Resolving and loading the current customer profile...'
@@ -10328,13 +10750,13 @@ export function App() {
                                     </Text>
                                   ) : null}
 
-                                  {contactProfileError ? (
+                                  {contactProfileError && !isEffectiveContactProfileServiceUnavailable ? (
                                     <Text size="sm" c="red">
                                       {contactProfileError}
                                     </Text>
                                   ) : null}
 
-                                  {!contactProfileError && contactProfileSyncErrorMessage ? (
+                                  {!contactProfileError && contactProfileSyncErrorMessage && !isEffectiveContactProfileServiceUnavailable ? (
                                     <Text size="sm" c="red">
                                       {contactProfileSyncErrorMessage}
                                     </Text>
@@ -10364,7 +10786,7 @@ export function App() {
                                     </Group>
                                   ) : null}
 
-                                  {!contactProfileLoading && !contactProfileError && !selectedObservedConversation ? (
+                                  {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN'
                                         ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示旧版标签和资料。'
@@ -10374,10 +10796,14 @@ export function App() {
 
                                   {!contactProfileLoading &&
                                   !contactProfileError &&
-                                  selectedObservedConversation &&
+                                  contactProfileObservedConversation &&
                                   !contactProfileMatchedContact ? (
                                     <Text size="sm" c="dimmed">
-                                      {contactProfileHasPendingTasks
+                                      {isEffectiveContactProfileServiceUnavailable
+                                        ? locale === 'zh-CN'
+                                          ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
+                                          : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
+                                        : contactProfileHasPendingTasks
                                         ? locale === 'zh-CN'
                                           ? '已识别当前会话，旧资料仍在后台导入，先显示空结果。'
                                           : 'The current conversation is detected. Legacy contacts are still importing in the background, so the panel may stay empty for now.'
@@ -10422,10 +10848,7 @@ export function App() {
                                       ) : null}
 
                                       <Stack gap={8}>
-                                        <Group justify="space-between" align="center" wrap="nowrap">
-                                          <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
-                                            {locale === 'zh-CN' ? '客户标签' : 'Customer Tags'}
-                                          </Text>
+                                        <Group justify="flex-end" align="center" wrap="nowrap">
                                           <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
                                             {isContactTagSchemaFromService
                                               ? locale === 'zh-CN'
@@ -10451,6 +10874,11 @@ export function App() {
                                         {contactTagServiceGuardMessage ? (
                                           <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'}>
                                             {contactTagServiceGuardMessage}
+                                          </Text>
+                                        ) : null}
+                                        {contactProfileFieldSchemaSaveError ? (
+                                          <Text size="sm" c="red">
+                                            {contactProfileFieldSchemaSaveError}
                                           </Text>
                                         ) : null}
                                         <ContactTagSectionList
@@ -10487,63 +10915,98 @@ export function App() {
                                                 <Text className="workspace-contact-profile-inline-label">
                                                   {entry.label}
                                                 </Text>
-                                                {entry.multiline ? (
-                                                  <textarea
-                                                    className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
-                                                    value={entry.value}
-                                                    onChange={(event) =>
-                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                    }
-                                                    onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
-                                                    rows={3}
-                                                  />
-                                                ) : entry.inputType === 'select' ? (
-                                                  <select
-                                                    className="workspace-contact-profile-inline-input"
-                                                    value={entry.value}
-                                                    onChange={(event) =>
-                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                    }
-                                                  >
-                                                    <option value="">
-                                                      {locale === 'zh-CN' ? '请选择' : 'Select'}
-                                                    </option>
-                                                    {(entry.options ?? []).map((option) => (
-                                                      <option key={option.value} value={option.value}>
-                                                        {option.label}
-                                                      </option>
-                                                    ))}
-                                                  </select>
-                                                ) : entry.fieldKey === 'language' ? (
-                                                  <button
-                                                    type="button"
-                                                    className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
-                                                    onClick={() => {
-                                                      void handleOpenContactProfileLanguagePicker();
-                                                    }}
-                                                    title={locale === 'zh-CN' ? '选择语种' : 'Select language'}
-                                                  >
-                                                    {entry.value
-                                                      ? resolvePortLanguageLabel(locale, entry.value)
-                                                      : locale === 'zh-CN'
-                                                        ? '请选择'
-                                                        : 'Select'}
-                                                  </button>
-                                                ) : (
-                                                  <input
-                                                    className="workspace-contact-profile-inline-input"
-                                                    type={entry.inputType === 'date' ? 'date' : 'text'}
-                                                    value={entry.value}
-                                                    onChange={(event) =>
-                                                      handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                    }
-                                                    onFocus={(event) => {
-                                                      if (event.currentTarget.type === 'text') {
-                                                        handleInlineTextFieldFocus(event.currentTarget);
+                                                <Box className="workspace-contact-profile-inline-control">
+                                                  {entry.multiline ? (
+                                                    <textarea
+                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
+                                                      value={entry.value}
+                                                      onChange={(event) =>
+                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
                                                       }
+                                                      onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
+                                                      rows={3}
+                                                    />
+                                                  ) : entry.inputType === 'select' ? (
+                                                    <select
+                                                      className="workspace-contact-profile-inline-input"
+                                                      value={entry.value}
+                                                      onChange={(event) =>
+                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                      }
+                                                    >
+                                                      <option value="">
+                                                        {locale === 'zh-CN' ? '请选择' : 'Select'}
+                                                      </option>
+                                                      {(entry.options ?? []).map((option) => (
+                                                        <option key={option.value} value={option.value}>
+                                                          {option.label}
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                  ) : entry.fieldKey === 'language' ? (
+                                                    <button
+                                                      type="button"
+                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
+                                                      onClick={() => {
+                                                        void handleOpenContactProfileLanguagePicker();
+                                                      }}
+                                                      title={locale === 'zh-CN' ? '选择语种' : 'Select language'}
+                                                    >
+                                                      {entry.value
+                                                        ? resolvePortLanguageLabel(locale, entry.value)
+                                                        : locale === 'zh-CN'
+                                                          ? '请选择'
+                                                          : 'Select'}
+                                                    </button>
+                                                  ) : (
+                                                    <input
+                                                      className="workspace-contact-profile-inline-input"
+                                                      type={entry.inputType === 'date' ? 'date' : 'text'}
+                                                      value={entry.value}
+                                                      onChange={(event) =>
+                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                      }
+                                                      onFocus={(event) => {
+                                                        if (event.currentTarget.type === 'text') {
+                                                          handleInlineTextFieldFocus(event.currentTarget);
+                                                        }
+                                                      }}
+                                                    />
+                                                  )}
+                                                </Box>
+                                                <Box
+                                                  className="workspace-contact-profile-inline-swatch-shell"
+                                                >
+                                                  <input
+                                                    className="workspace-contact-profile-inline-swatch"
+                                                    type="color"
+                                                    aria-label={
+                                                      locale === 'zh-CN'
+                                                        ? `${entry.label}字段颜色`
+                                                        : `${entry.label} field color`
+                                                    }
+                                                    value={normalizeContactTagColorInputValue(
+                                                      entry.color,
+                                                      TAG_CENTER_DEFAULT_COLOR
+                                                    )}
+                                                    disabled={
+                                                      !entry.schemaEditable ||
+                                                      contactProfileFieldSchemaSavingFieldKey === entry.fieldKey
+                                                    }
+                                                    onInput={(event) => {
+                                                      void handleContactProfileFieldColorChange(
+                                                        entry.fieldKey,
+                                                        event.currentTarget.value
+                                                      );
+                                                    }}
+                                                    onChange={(event) => {
+                                                      void handleContactProfileFieldColorChange(
+                                                        entry.fieldKey,
+                                                        event.currentTarget.value
+                                                      );
                                                     }}
                                                   />
-                                                )}
+                                                </Box>
                                               </Box>
                                             ))}
                                           </Stack>

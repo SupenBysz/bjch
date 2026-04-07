@@ -1798,6 +1798,17 @@ select {
   font-weight: 700;
 }
 
+.workspace-contact-profile-inline-control {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+}
+
+.workspace-contact-profile-inline-field[data-multiline='true'] .workspace-contact-profile-inline-control {
+  align-items: flex-start;
+}
+
 .workspace-contact-profile-inline-value {
   min-width: 0;
   flex: 1 1 auto;
@@ -1853,23 +1864,72 @@ select {
   cursor: pointer;
 }
 
-.workspace-contact-tag-value-swatch {
-  width: 34px;
-  min-width: 34px;
-  height: 24px;
-  flex: 0 0 34px;
+.workspace-contact-profile-inline-swatch-shell {
+  width: 28px;
+  min-width: 28px;
+  height: 18px;
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-contact-profile-inline-swatch {
+  width: 28px;
+  min-width: 28px;
+  height: 18px;
+  flex: 0 0 28px;
   padding: 0;
-  border: 1px solid #dbe3ee;
-  border-radius: 8px;
-  background: #ffffff;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+  appearance: none;
+}
+
+.workspace-contact-profile-inline-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+  border-radius: 3px;
+}
+
+.workspace-contact-profile-inline-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
+.workspace-contact-profile-inline-swatch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.workspace-contact-tag-value-swatch {
+  width: 28px;
+  min-width: 28px;
+  height: 18px;
+  flex: 0 0 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
   cursor: pointer;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.08);
+  appearance: none;
 }
 
 .workspace-contact-tag-value-swatch:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.workspace-contact-tag-value-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+  border-radius: 3px;
+}
+
+.workspace-contact-tag-value-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
 }
 
 .workspace-contact-profile-inline-field[data-multiline='true'] .workspace-contact-profile-inline-input {
