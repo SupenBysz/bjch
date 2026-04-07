@@ -116,6 +116,8 @@ KT3Runtime.define({
     let conversationListDecorationRerunRequested = false;
     let conversationListDecorationLastFingerprint = '';
     let conversationListDecorationForceRefresh = false;
+    let conversationEditButtonScheduled = false;
+    let conversationEditButtonLastFingerprint = '';
     const conversationListRowNodeIds = new WeakMap();
     let conversationListRowNodeSeq = 1;
     let telegramWebpackRequire;
@@ -871,28 +873,48 @@ KT3Runtime.define({
       return ownedAncestor instanceof HTMLElement;
     }
 
-    function findConversationEditButtonAnchor(node) {
-      const host = findConversationTagStripHost(node) || node;
-      const subtitleMount = resolveConversationSubtitleMount(host);
-      return subtitleMount && subtitleMount.anchor instanceof HTMLElement ? subtitleMount.anchor : null;
-    }
-
-    function ensureConversationEditButtonOverlayRoot() {
-      let root = document.querySelector('.kt3-telegram-conversation-edit-overlay-root[data-kt3-owned="true"]');
-      if (root instanceof HTMLElement) {
-        return root;
+    function findConversationEditButtonMount(node) {
+      const rowHost = normalizeConversationRowNode(node);
+      if (!(rowHost instanceof HTMLElement)) {
+        return null;
       }
-      root = document.createElement('div');
-      root.className = 'kt3-telegram-conversation-edit-overlay-root';
-      root.dataset.kt3Owned = 'true';
-      document.body.appendChild(root);
-      return root;
+
+      const titleNode = findConversationTitleNode(rowHost);
+      if (!(titleNode instanceof HTMLElement)) {
+        return null;
+      }
+
+      const titleRow =
+        titleNode.closest('.info-row')
+        || titleNode.closest('.dialog-title')
+        || titleNode.closest('.row-title-row')
+        || titleNode.parentElement;
+      if (!(titleRow instanceof HTMLElement)) {
+        return null;
+      }
+
+      const titleRect = titleNode.getBoundingClientRect();
+      const directChildren = Array.from(titleRow.children).filter(
+        (child) => child instanceof HTMLElement && isElementVisible(child)
+      );
+      const rightContainer = directChildren.find((child) => (
+        child instanceof HTMLElement
+        && child !== titleNode
+        && !child.contains(titleNode)
+        && child.getBoundingClientRect().left >= titleRect.right - 4
+      ));
+
+      if (rightContainer instanceof HTMLElement) {
+        return rightContainer;
+      }
+
+      return null;
     }
 
     function removeLegacyConversationEditButtons() {
-      document.querySelectorAll('.ListItem.Chat .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
-        if (button instanceof HTMLElement) {
-          button.remove();
+      document.querySelectorAll('.kt3-telegram-conversation-edit-overlay-root[data-kt3-owned="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.remove();
         }
       });
       document.querySelectorAll('.kt3-telegram-subtitle-with-edit-button').forEach((node) => {
@@ -900,34 +922,26 @@ KT3Runtime.define({
           node.classList.remove('kt3-telegram-subtitle-with-edit-button');
         }
       });
-      document.querySelectorAll('.kt3-telegram-edit-button-host').forEach((node) => {
-        if (node instanceof HTMLElement) {
-          node.classList.remove('kt3-telegram-edit-button-host');
-        }
-      });
     }
 
     function removeConversationEditButton(node) {
-      removeLegacyConversationEditButtons();
       const rowHost =
         (node instanceof HTMLElement && node.matches('.ListItem.Chat') ? node : node && node.closest('.ListItem.Chat'));
       if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const rowId = getConversationListRowNodeId(rowHost);
-      document.querySelectorAll('.kt3-telegram-conversation-edit-overlay-root[data-kt3-owned="true"] > .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
+      rowHost.querySelectorAll('.kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
         if (button instanceof HTMLElement) {
-          if (button.dataset.kt3RowId === rowId) {
-            button.remove();
+          const mount = button.parentElement;
+          button.remove();
+          if (mount instanceof HTMLElement && !mount.querySelector('.kt3-telegram-conversation-edit-button[data-kt3-owned="true"]')) {
+            mount.classList.remove('kt3-telegram-conversation-edit-button-mount');
           }
         }
       });
     }
 
     function clearStaleConversationEditButtons(rows) {
-      removeLegacyConversationEditButtons();
-      const overlayRoot = ensureConversationEditButtonOverlayRoot();
-      const visibleRows = new Set(Array.isArray(rows) ? rows.map((row) => row && row.node).filter(Boolean) : []);
       const visibleRowIds = new Set(
         Array.isArray(rows)
           ? rows
@@ -936,52 +950,52 @@ KT3Runtime.define({
               .map((node) => getConversationListRowNodeId(node))
           : []
       );
-      overlayRoot.querySelectorAll(':scope > .kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
+      document.querySelectorAll('.kt3-telegram-conversation-edit-button[data-kt3-owned="true"]').forEach((button) => {
         if (!(button instanceof HTMLElement)) {
           return;
         }
         const rowId = button.dataset.kt3RowId || '';
-        if (rowId && visibleRowIds.has(rowId)) {
+        if (!rowId || visibleRowIds.has(rowId)) {
           return;
         }
+        const mount = button.parentElement;
         button.remove();
-      });
-      visibleRows.forEach((row) => {
-        if (!(row instanceof HTMLElement)) {
-          return;
-        }
-        if (!isElementVisible(row)) {
-          removeConversationEditButton(row);
+        if (mount instanceof HTMLElement && !mount.querySelector('.kt3-telegram-conversation-edit-button[data-kt3-owned="true"]')) {
+          mount.classList.remove('kt3-telegram-conversation-edit-button-mount');
         }
       });
     }
 
-    function renderConversationEditButton(node, row, decoration) {
+    function renderConversationEditButton(node, row) {
       if (!(node instanceof HTMLElement) || !row) {
         return;
       }
 
-      removeLegacyConversationEditButtons();
       const rowHost = normalizeConversationRowNode(node);
-      const anchor = findConversationEditButtonAnchor(node);
-      if (!(rowHost instanceof HTMLElement) || !(anchor instanceof HTMLElement)) {
+      if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const overlayRoot = ensureConversationEditButtonOverlayRoot();
-      const rowId = getConversationListRowNodeId(rowHost);
       const rowRect = rowHost.getBoundingClientRect();
-      const anchorRect = anchor.getBoundingClientRect();
-      if (
-        rowRect.bottom < 0
-        || rowRect.top > window.innerHeight
-        || anchorRect.bottom < 0
-        || anchorRect.top > window.innerHeight
-      ) {
+      if (rowRect.bottom < 0 || rowRect.top > window.innerHeight) {
         removeConversationEditButton(rowHost);
         return;
       }
 
-      let button = overlayRoot.querySelector(':scope > .kt3-telegram-conversation-edit-button[data-kt3-row-id="' + rowId + '"][data-kt3-owned="true"]');
+      const mount = findConversationEditButtonMount(rowHost);
+      if (!(mount instanceof HTMLElement)) {
+        removeConversationEditButton(rowHost);
+        return;
+      }
+      mount.classList.add('kt3-telegram-conversation-edit-button-mount');
+
+      const rowId = getConversationListRowNodeId(rowHost);
+      const existingButtons = Array.from(
+        rowHost.querySelectorAll('.kt3-telegram-conversation-edit-button[data-kt3-owned="true"][data-kt3-row-id="' + rowId + '"]')
+      ).filter((button) => button instanceof HTMLButtonElement);
+      let button = existingButtons[0];
+      for (const duplicate of existingButtons.slice(1)) {
+        duplicate.remove();
+      }
       if (!(button instanceof HTMLButtonElement)) {
         button = document.createElement('button');
         button.type = 'button';
@@ -1033,11 +1047,11 @@ KT3Runtime.define({
           }
           triggerFocusRequest(event);
         }, true);
-        overlayRoot.appendChild(button);
+      }
+      if (button.parentElement !== mount) {
+        mount.appendChild(button);
       }
 
-      button.style.left = Math.round(rowRect.right - 42) + 'px';
-      button.style.top = Math.round(anchorRect.top + anchorRect.height / 2) + 'px';
       const signature = JSON.stringify([
         row.conversationId,
         row.peerId,
@@ -1051,13 +1065,49 @@ KT3Runtime.define({
         button.dataset.kt3Kind = extractConversationKind(node, row.title);
         button.dataset.kt3AvatarInitials = buildConversationAvatarInitials(row.title);
       }
-      const matchedContactId =
-        decoration && typeof decoration.matchedContactId === 'string' ? decoration.matchedContactId.trim() : '';
-      if (matchedContactId) {
-        button.dataset.kt3MatchedContactId = matchedContactId;
-      } else {
-        delete button.dataset.kt3MatchedContactId;
+      delete button.dataset.kt3MatchedContactId;
+    }
+
+    function buildConversationEditButtonFingerprint(rows) {
+      return Array.isArray(rows)
+        ? rows
+            .map((row) => [
+              getConversationListRowNodeId(row && row.node),
+              normalizeWhitespace(row && row.conversationId),
+              normalizeWhitespace(row && row.peerId),
+              normalizeWhitespace(row && row.title)
+            ].join('|'))
+            .join('||')
+        : '';
+    }
+
+    function refreshConversationEditButtons() {
+      conversationEditButtonScheduled = false;
+      const rows = collectVisibleConversationRows();
+      if (!rows.length) {
+        conversationEditButtonLastFingerprint = '';
+        removeLegacyConversationEditButtons();
+        return;
       }
+
+      const fingerprint = buildConversationEditButtonFingerprint(rows);
+      if (fingerprint === conversationEditButtonLastFingerprint) {
+        return;
+      }
+
+      for (const row of rows) {
+        renderConversationEditButton(row.node, row);
+      }
+      clearStaleConversationEditButtons(rows);
+      conversationEditButtonLastFingerprint = fingerprint;
+    }
+
+    function scheduleConversationEditButtonUpdate() {
+      if (conversationEditButtonScheduled) {
+        return;
+      }
+      conversationEditButtonScheduled = true;
+      window.setTimeout(refreshConversationEditButtons, 80);
     }
 
     function ensureConversationTagScroller(strip) {
@@ -1753,7 +1803,6 @@ KT3Runtime.define({
       if (!requestRows.length) {
         conversationListDecorationLastFingerprint = '';
         removeOwnedTagStrips('.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
-        clearStaleConversationEditButtons([]);
         clearConversationRowLayoutAdjustments();
         clearConversationHeaderTagStrip();
         return;
@@ -1779,8 +1828,6 @@ KT3Runtime.define({
         const rowDecorationMap = new Map();
 
         for (const row of rows) {
-          const decorationRecord = resolveConversationDecorationRecord(decorationMap, rows, row);
-          renderConversationEditButton(row.node, row, decorationRecord);
           const decoration = resolveConversationDecoration(decorationMap, rows, row);
           rowDecorationMap.set(row, decoration);
           if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
@@ -1789,8 +1836,6 @@ KT3Runtime.define({
           }
           renderConversationTagStrip(row.node, decoration);
         }
-
-        clearStaleConversationEditButtons(rows);
 
         applyConversationRowLayoutAdjustments(rows, rowDecorationMap);
 
@@ -3119,6 +3164,7 @@ KT3Runtime.define({
       emitSessionSnapshotIfChanged(runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate));
       emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
       scheduleConversationListDecorationUpdate();
+      scheduleConversationEditButtonUpdate();
     }
 
     function scheduleLiveDomProbe() {
@@ -3422,9 +3468,12 @@ KT3Runtime.define({
         window.addEventListener('keyup', scheduleLiveDomProbe, true);
         window.addEventListener('scroll', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('resize', scheduleConversationListDecorationUpdate, true);
+        window.addEventListener('scroll', scheduleConversationEditButtonUpdate, true);
+        window.addEventListener('resize', scheduleConversationEditButtonUpdate, true);
 
         scheduleLiveDomProbe();
         scheduleConversationListDecorationUpdate();
+        scheduleConversationEditButtonUpdate();
         window.setTimeout(scheduleLiveDomProbe, 160);
         window.setTimeout(scheduleLiveDomProbe, 480);
         window.setTimeout(scheduleLiveDomProbe, 960);
@@ -3432,6 +3481,9 @@ KT3Runtime.define({
         window.setTimeout(scheduleConversationListDecorationUpdate, 220);
         window.setTimeout(scheduleConversationListDecorationUpdate, 680);
         window.setTimeout(scheduleConversationListDecorationUpdate, 1320);
+        window.setTimeout(scheduleConversationEditButtonUpdate, 220);
+        window.setTimeout(scheduleConversationEditButtonUpdate, 680);
+        window.setTimeout(scheduleConversationEditButtonUpdate, 1320);
       }
       return;
     }
@@ -3651,46 +3703,45 @@ const telegramAdapterStyles = String.raw`
   text-overflow: ellipsis !important;
 }
 
-.kt3-telegram-conversation-edit-overlay-root {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483000;
+.kt3-telegram-conversation-edit-button-mount {
+  position: relative !important;
+  z-index: 100001 !important;
+  pointer-events: auto !important;
 }
 
 .kt3-telegram-conversation-edit-button {
-  position: fixed;
-  transform: translateY(-50%);
+  position: relative;
+  z-index: 100002;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
-  height: 18px;
-  padding: 0 6px;
+  min-width: 0;
+  height: auto;
+  margin-left: 10px;
+  padding: 2px 8px;
   border: none;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-  color: rgba(255, 255, 255, 0.74);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
+  background: transparent;
+  color: var(--secondary-text-color, rgba(255, 255, 255, 0.74));
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
-  z-index: 1;
-  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+  flex: 0 0 auto;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .kt3-telegram-conversation-edit-button:hover {
-  background: rgba(96, 165, 250, 0.24);
-  color: rgba(255, 255, 255, 0.96);
-  transform: translateY(-50%) scale(1.04);
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--primary-text-color, rgba(255, 255, 255, 0.96));
 }
 
 .kt3-telegram-conversation-edit-button:focus-visible {
   outline: none;
-  background: rgba(96, 165, 250, 0.28);
-  color: rgba(255, 255, 255, 0.98);
+  background: rgba(148, 163, 184, 0.22);
+  color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }
 
 .kt3-telegram-inline-tag-row {
