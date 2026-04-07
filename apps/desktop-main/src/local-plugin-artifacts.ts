@@ -600,6 +600,9 @@ KT3Runtime.define({
       }
 
       const selectors = [
+        '.sidebar-header.topbar',
+        '.topbar.sidebar-header',
+        'div.sidebar-header.topbar',
         '.MiddleHeader',
         '.topbar',
         '.middle-column-header',
@@ -659,6 +662,28 @@ KT3Runtime.define({
 
     function findConversationHeaderNode() {
       const selectors = [
+        '#MiddleColumn .MiddleHeader',
+        '#MiddleColumn [class*="MiddleHeader"]',
+        '#MiddleColumn .sidebar-header.topbar',
+        '#MiddleColumn .topbar.sidebar-header',
+        '#MiddleColumn div.sidebar-header.topbar',
+        '#MiddleColumn .MiddleHeader .ChatInfo',
+        '#MiddleColumn .chat-info-wrapper .ChatInfo',
+        '#MiddleColumn .MiddleHeader',
+        '#MiddleColumn .ChatInfo',
+        '#MiddleColumn .topbar .chat-info',
+        '#MiddleColumn .middle-column-header .chat-info',
+        '#MiddleColumn .chat-info-wrapper .chat-info',
+        '#MiddleColumn [class*="MiddleHeader"] [class*="ChatInfo"]',
+        '#MiddleColumn [class*="MiddleHeader"]',
+        '#MiddleColumn [class*="ChatInfo"]',
+        '#MiddleColumn [class*="topbar"] [class*="chat-info"]',
+        '#MiddleColumn [class*="header"] [class*="chat-info"]',
+        '.MiddleHeader',
+        '[class*="MiddleHeader"]',
+        '.sidebar-header.topbar',
+        '.topbar.sidebar-header',
+        'div.sidebar-header.topbar',
         '.MiddleHeader .ChatInfo',
         '.chat-info-wrapper .ChatInfo',
         '.MiddleHeader',
@@ -685,37 +710,26 @@ KT3Runtime.define({
       return null;
     }
 
+    function resolveConversationHeaderStripMount(host) {
+      if (!(host instanceof HTMLElement)) {
+        return null;
+      }
+
+      return {
+        parent: host,
+        anchor: null
+      };
+    }
+
     function findConversationHeaderTagStripHost() {
       const headerNode = findConversationHeaderNode();
       if (!headerNode) {
         return null;
       }
-
-      const hostCandidates = [
-        headerNode.querySelector('.ChatInfo .info'),
-        headerNode.querySelector('.ChatInfo [class*="info"]'),
-        headerNode.querySelector('.ChatInfo .content'),
-        headerNode.querySelector('.ChatInfo [class*="content"]'),
-        headerNode.querySelector('.chat-info .info'),
-        headerNode.querySelector('.chat-info [class*="info"]'),
-        headerNode.querySelector('.chat-info .content'),
-        headerNode.querySelector('.chat-info [class*="content"]'),
-        headerNode.querySelector('.ChatInfo'),
-        headerNode.querySelector('.chat-info'),
-        headerNode.querySelector('[class*="ChatInfo"]'),
-        headerNode.querySelector('[class*="chat-info"]'),
-        headerNode.querySelector('.info'),
-        headerNode.querySelector('[class*="info"]'),
-        headerNode.querySelector('.content'),
-        headerNode.querySelector('[class*="content"]'),
-        findConversationTagStripHost(headerNode)
-      ];
-      for (const candidate of hostCandidates) {
-        if (candidate instanceof HTMLElement) {
-          return candidate;
-        }
-      }
-      return headerNode;
+      const middleHeader = headerNode.matches('.MiddleHeader, [class*="MiddleHeader"]')
+        ? headerNode
+        : headerNode.closest('.MiddleHeader, [class*="MiddleHeader"]');
+      return middleHeader instanceof HTMLElement ? middleHeader : headerNode;
     }
 
     function buildConversationDecorationSignature(decoration) {
@@ -732,6 +746,41 @@ KT3Runtime.define({
             color: typeof chip.color === 'string' ? chip.color.trim() : ''
           }))
       });
+    }
+
+    function parseConversationDecorationSignature(signature) {
+      if (typeof signature !== 'string' || !signature.trim()) {
+        return undefined;
+      }
+      try {
+        const parsed = JSON.parse(signature);
+        if (!parsed || !Array.isArray(parsed.chips) || parsed.chips.length === 0) {
+          return undefined;
+        }
+        return {
+          conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : '',
+          matchedContactId: typeof parsed.matchedContactId === 'string' ? parsed.matchedContactId : undefined,
+          chips: parsed.chips
+            .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+            .map((chip) => ({
+              text: chip.text.trim(),
+              color: typeof chip.color === 'string' ? chip.color.trim() : undefined
+            }))
+        };
+      } catch (_error) {
+        return undefined;
+      }
+    }
+
+    function extractRenderedConversationDecoration(node) {
+      if (!(node instanceof HTMLElement)) {
+        return undefined;
+      }
+      const strip = node.querySelector('.kt3-telegram-conversation-tags[data-kt3-owned="true"]');
+      if (!(strip instanceof HTMLElement)) {
+        return undefined;
+      }
+      return parseConversationDecorationSignature(strip.dataset.kt3DecorationSignature || '');
     }
 
     function removeOwnedTagStrips(selector) {
@@ -903,19 +952,15 @@ KT3Runtime.define({
 
       applyConversationRowLayoutAdjustments(rows, rowDecorationMap);
 
-      if (activeConversation) {
-        const headerDecoration = resolveConversationHeaderDecoration(
-          activeConversation,
-          rows,
-          new Map(
-            Array.from(conversationListDecorationRenderCache.entries()).map(([key, decoration]) => [key, decoration])
-          ),
-          rowDecorationMap
-        );
-        renderConversationHeaderTagStrip(headerDecoration);
-      } else {
-        clearConversationHeaderTagStrip();
-      }
+      const headerDecoration = resolveConversationHeaderDecoration(
+        activeConversation,
+        rows,
+        new Map(
+          Array.from(conversationListDecorationRenderCache.entries()).map(([key, decoration]) => [key, decoration])
+        ),
+        rowDecorationMap
+      );
+      renderConversationHeaderTagStrip(headerDecoration);
     }
 
     function renderVisibleConversationDecorationsFromCache() {
@@ -1793,7 +1838,20 @@ KT3Runtime.define({
     }
 
     function clearConversationHeaderTagStrip() {
-      removeOwnedTagStrips('.kt3-telegram-header-tags[data-kt3-owned="true"]');
+      document.querySelectorAll('.kt3-telegram-header-tags[data-kt3-owned="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.remove();
+        }
+      });
+      document
+        .querySelectorAll('.kt3-telegram-header-host, .kt3-telegram-header-wrapper-with-tags')
+        .forEach((node) => {
+          if (!(node instanceof HTMLElement)) {
+            return;
+          }
+          node.classList.remove('kt3-telegram-header-host');
+          node.classList.remove('kt3-telegram-header-wrapper-with-tags');
+        });
     }
 
     function renderConversationHeaderTagStrip(decoration) {
@@ -1802,7 +1860,87 @@ KT3Runtime.define({
         clearConversationHeaderTagStrip();
         return;
       }
-      renderOwnedTagStrip(host, 'kt3-telegram-header-tags', decoration);
+      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+        clearConversationHeaderTagStrip();
+        return;
+      }
+
+      const mount = resolveConversationHeaderStripMount(host);
+      if (!mount || !(mount.parent instanceof HTMLElement)) {
+        clearConversationHeaderTagStrip();
+        return;
+      }
+
+      let strip = null;
+      const existingStrips = Array.from(
+        document.querySelectorAll('.kt3-telegram-header-tags[data-kt3-owned="true"]')
+      ).filter((node) => node instanceof HTMLElement);
+      for (const candidate of existingStrips) {
+        if (!(candidate instanceof HTMLElement)) {
+          continue;
+        }
+        if (candidate.parentElement === mount.parent && !strip) {
+          strip = candidate;
+          continue;
+        }
+        candidate.remove();
+      }
+
+      if (!(strip instanceof HTMLElement)) {
+        strip = document.createElement('div');
+        strip.className = 'status profile-tags kt3-telegram-header-tags';
+        strip.dataset.kt3Owned = 'true';
+        mount.parent.appendChild(strip);
+      } else if (strip.parentElement !== mount.parent) {
+        mount.parent.appendChild(strip);
+      }
+
+      updateConversationTagStripLayout(host, true, 'kt3-telegram-header-tags');
+      strip.style.position = 'absolute';
+      strip.style.left = '8px';
+      strip.style.right = '8px';
+      strip.style.bottom = '-28px';
+      strip.style.height = '24px';
+      strip.style.zIndex = '3';
+      strip.style.display = 'flex';
+      strip.style.alignItems = 'center';
+      strip.style.gap = '4px';
+      strip.style.overflow = 'hidden';
+      strip.style.textAlign = 'center';
+      strip.style.pointerEvents = 'none';
+      strip.style.justifyContent = 'center';
+      const signature = buildConversationDecorationSignature(decoration);
+      if (strip.dataset.kt3DecorationSignature === signature) {
+        return;
+      }
+
+      strip.dataset.kt3DecorationSignature = signature;
+      strip.dataset.kt3ConversationId =
+        typeof decoration.conversationId === 'string' ? decoration.conversationId : '';
+      if (typeof decoration.matchedContactId === 'string' && decoration.matchedContactId.trim()) {
+        strip.dataset.kt3MatchedContactId = decoration.matchedContactId.trim();
+      } else {
+        delete strip.dataset.kt3MatchedContactId;
+      }
+
+      strip.replaceChildren();
+      for (const chip of decoration.chips) {
+        if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+          continue;
+        }
+        const chipEl = document.createElement('span');
+        chipEl.className = 'kt3-telegram-conversation-tag-chip';
+        chipEl.textContent = chip.text.trim();
+        if (typeof chip.color === 'string' && chip.color.trim()) {
+          chipEl.style.color = buildConversationChipTextColor(chip.color);
+          chipEl.style.backgroundColor = buildConversationChipBackgroundColor(chip.color);
+        }
+        strip.appendChild(chipEl);
+      }
+
+      if (!strip.childElementCount) {
+        clearConversationHeaderTagStrip();
+      }
     }
 
     function resolveConversationDecorationRecord(decorationMap, rows, conversation) {
@@ -1856,6 +1994,10 @@ KT3Runtime.define({
     function resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap) {
       const activeRowNode = findActiveConversationRowNode();
       if (activeRowNode instanceof HTMLElement) {
+        const renderedDecoration = extractRenderedConversationDecoration(activeRowNode);
+        if (renderedDecoration && Array.isArray(renderedDecoration.chips) && renderedDecoration.chips.length > 0) {
+          return renderedDecoration;
+        }
         const activeRow = rows.find((row) => row && row.node === activeRowNode);
         if (activeRow && rowDecorationMap instanceof Map) {
           const rowDecoration = rowDecorationMap.get(activeRow);
@@ -1950,13 +2092,9 @@ KT3Runtime.define({
 
         applyConversationRowLayoutAdjustments(rows, rowDecorationMap);
 
-        if (activeConversation) {
-          renderConversationHeaderTagStrip(
-            resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap)
-          );
-        } else {
-          clearConversationHeaderTagStrip();
-        }
+        renderConversationHeaderTagStrip(
+          resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap)
+        );
         conversationListDecorationLastFingerprint = requestFingerprint;
         conversationListDecorationForceRefresh = false;
       } catch (error) {
@@ -3786,7 +3924,7 @@ const telegramAdapterStyles = String.raw`
   min-height: 58px;
   overflow: visible !important;
   padding-top: 6px;
-  padding-bottom: 6px;
+  padding-bottom: 32px;
 }
 
 .kt3-telegram-header-wrapper-with-tags .chat-info,
@@ -3797,11 +3935,7 @@ const telegramAdapterStyles = String.raw`
 }
 
 .kt3-telegram-header-host {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: flex-start !important;
-  justify-content: flex-start !important;
-  gap: 4px;
+  position: relative !important;
   min-height: 0;
   width: 100%;
   overflow: visible !important;
@@ -4019,16 +4153,28 @@ const telegramAdapterStyles = String.raw`
 .kt3-telegram-header-tags {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  width: 100%;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  left: 8px;
+  right: 8px;
+  bottom: -28px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  margin: 0;
   min-width: 0;
-  min-height: 20px;
-  margin-top: 2px;
+  max-width: none;
+  overflow: hidden;
   pointer-events: none;
+  position: absolute;
+  z-index: 3;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .kt3-telegram-header-tags .kt3-telegram-conversation-tag-chip {
+  flex: 0 0 auto;
   max-width: 168px;
   height: 20px;
   font-size: 11px;
