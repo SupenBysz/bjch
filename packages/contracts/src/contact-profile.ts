@@ -217,3 +217,16 @@ export interface ContactProfileCachedMatchResponseV1 {
   detail: ContactProfileDetailV1 | null;
   cachedAt?: string;
 }
+
+export interface ContactProfileObservedConversationResolveRequestV1 {
+  accountId: string;
+  peerId?: string;
+  conversationId?: string;
+  title?: string;
+}
+
+export interface ContactProfileObservedConversationResolveResponseV1 {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  matchSource: 'none' | 'cache' | 'live';
+}

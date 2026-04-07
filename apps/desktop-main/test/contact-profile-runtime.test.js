@@ -1497,6 +1497,106 @@ test('resolveConversationListDecorations falls back to cached legacy profile chi
   }
 });
 
+test('resolveObservedConversation falls back to cached legacy match when service is unavailable', async () => {
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async getContactProfile() {
+        throw new Error('network_down');
+      }
+    },
+    cacheRuntime: {
+      async findCachedMatch(args) {
+        assert.equal(args.peerId, '6338038143');
+        return {
+          matched: {
+            id: 'ct_cached_legacy',
+            targetUid: '6338038143',
+            displayName: 'By Count',
+            remarkName: 'By Count',
+            tags: ['重点客户'],
+            syncStatus: 'legacy-imported'
+          },
+          detail: {
+            contact: {
+              id: 'ct_cached_legacy',
+              targetUid: '6338038143',
+              displayName: 'By Count',
+              remarkName: 'By Count',
+              tags: ['重点客户'],
+              syncStatus: 'legacy-imported'
+            },
+            profileCore: {
+              language: 'en',
+              beginTime: '2025-11-27 16:00:00'
+            },
+            profileExtensions: {},
+            fieldSchemaId: 'default-v1'
+          },
+          cachedAt: '2026-04-06T09:00:00.000Z'
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveObservedConversation({
+    accountId: ACCOUNT.id,
+    peerId: '#/im?p=u6338038143',
+    conversationId: '#/im?p=u6338038143',
+    title: 'By Count'
+  });
+
+  assert.equal(result.matchSource, 'cache');
+  assert.equal(result.matched?.id, 'ct_cached_legacy');
+  assert.equal(result.detail?.contact.id, 'ct_cached_legacy');
+});
+
+test('resolveObservedConversation uses the same live list matching path as conversation decorations', async () => {
+  const detail = createDetail({
+    contact: {
+      id: 'ct_live_match',
+      targetUid: 'live-target-uid',
+      displayName: 'EA-AI记忆中枢',
+      remarkName: 'EA-AI记忆中枢',
+      tags: [],
+      syncStatus: 'synced'
+    },
+    profileCore: {
+      displayName: 'EA-AI记忆中枢',
+      remarkName: 'EA-AI记忆中枢'
+    }
+  });
+
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async listContacts() {
+        return {
+          account: { ...ACCOUNT },
+          items: [detail.contact],
+          page: 1,
+          pageSize: 20,
+          total: 1
+        };
+      },
+      async getContactProfile(accountId, contactId) {
+        assert.equal(accountId, ACCOUNT.id);
+        assert.equal(contactId, 'ct_live_match');
+        return detail;
+      }
+    }
+  });
+
+  const result = await runtime.resolveObservedConversation({
+    accountId: ACCOUNT.id,
+    peerId: '#/im?p=u100',
+    conversationId: '#/im?p=u100',
+    title: 'EA-AI记忆中枢'
+  });
+
+  assert.equal(result.matchSource, 'live');
+  assert.equal(result.matched?.id, 'ct_live_match');
+  assert.equal(result.detail?.contact.id, 'ct_live_match');
+});
+
 test('resolveConversationListDecorations shares in-flight list and tag-value lookups across visible rows', async () => {
   const listLookup = createDeferred();
   const tagValuesLookup = createDeferred();

@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -4813,6 +4813,48 @@ ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<D
 });
 
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-confirm-context-switch',
+  async (
+    _event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      targetTitle: string;
+    }
+  ): Promise<'cancel' | 'discard' | 'save'> => {
+    const isZh = args?.locale !== 'en-US';
+    const targetTitle = String(args?.targetTitle ?? '').trim() || (isZh ? '新的客户会话' : 'the next customer conversation');
+    const ownerWindow = primaryWindow ?? BrowserWindow.getFocusedWindow() ?? null;
+    const dialogOptions: MessageBoxOptions = {
+      type: 'question',
+      buttons: [
+        isZh ? '取消' : 'Cancel',
+        isZh ? '放弃修改并切换' : 'Discard and switch',
+        isZh ? '保存并切换' : 'Save and switch'
+      ] as string[],
+      defaultId: 2,
+      cancelId: 0,
+      noLink: true,
+      title: APP_DISPLAY_NAME,
+      message: isZh ? '有未保存的附加信息修改' : 'Unsaved customer profile changes',
+      detail: isZh
+        ? `当前附加信息表单还有未保存修改。切换到「${targetTitle}」前，先决定是否保存当前修改。`
+        : `The current customer profile form has unsaved changes. Decide whether to save them before switching to "${targetTitle}".`
+    };
+    const { response } = ownerWindow
+      ? await dialog.showMessageBox(ownerWindow, dialogOptions)
+      : await dialog.showMessageBox(dialogOptions);
+
+    if (response === 2) {
+      return 'save';
+    }
+    if (response === 1) {
+      return 'discard';
+    }
+    return 'cancel';
+  }
+);
 
 ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({
