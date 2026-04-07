@@ -115,6 +115,13 @@ export function registerContactProfileIpcHandlers(
   );
 
   ipcMain.handle(
+    'kt3-desktop:contact-profile-upsert-field-schemas',
+    async (_event, args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1> => {
+      return contactProfileRuntime.upsertFieldSchemas(args.payload);
+    }
+  );
+
+  ipcMain.handle(
     'kt3-desktop:contact-profile-get-tag-schema',
     async (_event, args?: { version?: string | null }): Promise<ContactTagSchemaV1> => {
       return contactProfileRuntime.getTagSchema(args?.version);

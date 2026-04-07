@@ -66,6 +66,11 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileFieldSchemaSetV1>;
+  upsertFieldSchemas(
+    payload: ContactProfileFieldSchemaSetV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileFieldSchemaSetV1>;
   getTagSchema(
     version: string | null | undefined,
     auth: ContactProfileAuthContext,
@@ -123,6 +128,7 @@ function buildAuthHeaders(auth: ContactProfileAuthContext) {
 
 export function createContactProfileClient(options: ServiceClientFactoryOptions): ContactProfileClient {
   const [info, gateway] = createConfiguredGateway('kt3-contact-profile-service', options);
+  const LEGACY_IMPORT_REQUEST_TIMEOUT_MS = 60_000;
 
   return {
     info() {
@@ -220,6 +226,19 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
       }
       return response.data;
     },
+    async upsertFieldSchemas(payload, auth, correlationId) {
+      const response = await gateway.send<ContactProfileFieldSchemaSetV1, ContactProfileFieldSchemaSetV1>({
+        method: 'PUT',
+        endpoint: '/api/contact-profile/v1/field-schemas',
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_upsert_field_schemas_failed');
+      }
+      return response.data;
+    },
     async getTagSchema(version, auth, correlationId) {
       const response = await gateway.send<never, ContactTagSchemaV1>({
         ...createGetRequest('/api/contact-profile/v1/tag-schema', correlationId, {
@@ -289,7 +308,7 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
         method: 'POST',
         endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/import-legacy`,
         headers: buildAuthHeaders(auth),
-        context: createRequestContext(correlationId)
+        context: createRequestContext(correlationId, LEGACY_IMPORT_REQUEST_TIMEOUT_MS)
       });
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'contact_profile_trigger_legacy_import_failed');
