@@ -130,12 +130,24 @@ interface ContactProfileCachedMatchResponse {
   cachedAt?: string;
 }
 
+interface ContactProfileObservedConversationResolveResponse {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  matchSource: 'none' | 'cache' | 'live';
+}
+
 interface DesktopContactProfileFocusRequest {
   platform: 'telegram';
   instanceId: string;
   matchedContactId?: string | null;
   source: 'conversation-list-edit-button';
   conversation: TelegramConversationSnapshotV1;
+}
+
+interface PendingContactProfileContextSwitch {
+  kind: 'focus' | 'selection';
+  targetConversation: TelegramConversationSnapshotV1 | null;
+  request?: DesktopContactProfileFocusRequest;
 }
 
 const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
@@ -224,6 +236,12 @@ type DesktopBridgeApi = {
     prefetchAvatarCount?: number;
   }): Promise<ContactProfileListResponseV1>;
   findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
+  resolveObservedContactProfileConversation(args: {
+    accountId: string;
+    peerId?: string;
+    conversationId?: string;
+    title?: string;
+  }): Promise<ContactProfileObservedConversationResolveResponse>;
   hydrateContactProfileListItems(args: {
     items: ContactProfileListItemV1[];
     visibleStart?: number;
@@ -252,6 +270,10 @@ type DesktopBridgeApi = {
   }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  confirmContactProfileContextSwitch(args: {
+    locale: Locale;
+    targetTitle: string;
+  }): Promise<'cancel' | 'discard' | 'save'>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -2274,87 +2296,6 @@ function buildContactProfileDetailSignature(detail: ContactProfileDetailV1 | nul
   });
 }
 
-function pickBestMatchingContact(
-  items: ContactProfileListItemV1[],
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  if (!currentConversation) {
-    return null;
-  }
-
-  const normalizedTitle = currentConversation.title.trim().toLowerCase();
-  const normalizedPeerId = currentConversation.peerId.trim();
-  const normalizedConversationId = currentConversation.conversationId.trim();
-
-  let best: ContactProfileListItemV1 | null = null;
-  let bestScore = -1;
-
-  for (const item of items) {
-    let score = 0;
-    const targetUid = item.targetUid.trim();
-    const displayName = item.displayName.trim().toLowerCase();
-    const remarkName = (item.remarkName ?? '').trim().toLowerCase();
-
-    if (normalizedPeerId && targetUid === normalizedPeerId) {
-      score += 100;
-    }
-    if (normalizedConversationId && targetUid === normalizedConversationId) {
-      score += 80;
-    }
-    if (normalizedTitle && displayName === normalizedTitle) {
-      score += 60;
-    }
-    if (normalizedTitle && remarkName === normalizedTitle) {
-      score += 55;
-    }
-    if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
-      score += 30;
-    }
-
-    if (score > bestScore) {
-      best = item;
-      bestScore = score;
-    }
-  }
-
-  return bestScore > 0 ? best : null;
-}
-
-function scoreContactProfileCandidate(
-  item: ContactProfileListItemV1,
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  if (!currentConversation) {
-    return 0;
-  }
-
-  const normalizedTitle = currentConversation.title.trim().toLowerCase();
-  const normalizedPeerId = currentConversation.peerId.trim();
-  const normalizedConversationId = currentConversation.conversationId.trim();
-  const targetUid = item.targetUid.trim();
-  const displayName = item.displayName.trim().toLowerCase();
-  const remarkName = (item.remarkName ?? '').trim().toLowerCase();
-
-  let score = 0;
-  if (normalizedPeerId && targetUid === normalizedPeerId) {
-    score += 100;
-  }
-  if (normalizedConversationId && targetUid === normalizedConversationId) {
-    score += 80;
-  }
-  if (normalizedTitle && displayName === normalizedTitle) {
-    score += 60;
-  }
-  if (normalizedTitle && remarkName === normalizedTitle) {
-    score += 55;
-  }
-  if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
-    score += 30;
-  }
-
-  return score;
-}
-
 function isObservedConversationUidMatch(
   targetUid: string | null | undefined,
   currentConversation: TelegramConversationSnapshotV1 | undefined
@@ -2513,28 +2454,6 @@ function buildContactProfileUpdatePayloadIfChanged(
   };
 }
 
-function sortContactProfileCandidates(
-  items: ContactProfileListItemV1[],
-  currentConversation: TelegramConversationSnapshotV1 | undefined
-) {
-  return [...items].sort((left, right) => {
-    const scoreDelta =
-      scoreContactProfileCandidate(right, currentConversation) -
-      scoreContactProfileCandidate(left, currentConversation);
-    if (scoreDelta !== 0) {
-      return scoreDelta;
-    }
-
-    const leftName = `${left.remarkName ?? left.displayName}`.trim().toLowerCase();
-    const rightName = `${right.remarkName ?? right.displayName}`.trim().toLowerCase();
-    if (leftName !== rightName) {
-      return leftName.localeCompare(rightName);
-    }
-
-    return left.targetUid.localeCompare(right.targetUid);
-  });
-}
-
 function didContactProfileListItemsChange(left: ContactProfileListItemV1[], right: ContactProfileListItemV1[]) {
   if (left.length !== right.length) {
     return true;
@@ -2553,6 +2472,18 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
   }
 
   return false;
+}
+
+function buildObservedConversationSignature(conversation: TelegramConversationSnapshotV1 | null | undefined) {
+  if (!conversation) {
+    return '';
+  }
+
+  return [
+    conversation.peerId.trim(),
+    conversation.conversationId.trim(),
+    conversation.title.trim()
+  ].join('|');
 }
 
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
@@ -2628,6 +2559,8 @@ export function App() {
   const [contactProfileDetail, setContactProfileDetail] = useState<ContactProfileDetailV1 | null>(null);
   const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
   const [contactProfileFocusRequest, setContactProfileFocusRequest] = useState<DesktopContactProfileFocusRequest | null>(null);
+  const [contactProfileHeldObservedConversation, setContactProfileHeldObservedConversation] = useState<TelegramConversationSnapshotV1 | null>(null);
+  const [contactProfilePendingContextSwitch, setContactProfilePendingContextSwitch] = useState<PendingContactProfileContextSwitch | null>(null);
   const [contactProfileCandidateItems, setContactProfileCandidateItems] = useState<ContactProfileListItemV1[]>([]);
   const [contactProfileLoading, setContactProfileLoading] = useState(false);
   const [contactProfileRefreshStatus, setContactProfileRefreshStatus] = useState<ContactProfileRefreshStatus>('idle');
@@ -2676,6 +2609,9 @@ export function App() {
   const contactProfileRefreshStatusTimerRef = useRef<number | null>(null);
   const contactProfileDraftDirtyRef = useRef(false);
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
+  const contactProfileFocusOriginConversationSignatureRef = useRef<string | null>(null);
+  const selectedObservedConversationRef = useRef<TelegramConversationSnapshotV1 | null>(null);
+  const selectedObservedConversationSignatureRef = useRef('');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
@@ -4334,6 +4270,7 @@ export function App() {
     : workspaceCopy.profileSummary;
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const selectedObservedConversation = selectedObservedPlatformState?.currentConversation;
+  const selectedObservedConversationSignature = buildObservedConversationSignature(selectedObservedConversation);
   const effectiveContactProfileFocusRequest =
     contactProfileFocusRequest &&
     contactProfileFocusRequest.platform === 'telegram' &&
@@ -4341,8 +4278,10 @@ export function App() {
     selectedInstance?.instanceId === contactProfileFocusRequest.instanceId
       ? contactProfileFocusRequest
       : null;
+  const effectiveContactProfileSelectionConversation = contactProfileHeldObservedConversation ?? selectedObservedConversation;
   const contactProfileObservedConversation =
-    effectiveContactProfileFocusRequest?.conversation ?? selectedObservedConversation;
+    effectiveContactProfileFocusRequest?.conversation ?? effectiveContactProfileSelectionConversation;
+  const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
       ? effectiveContactProfileFocusRequest.matchedContactId.trim()
@@ -4650,6 +4589,9 @@ export function App() {
     normalizeContactProfileAvatarUrl(contactProfileObservedConversation?.avatarUrl);
   const contactPanelAvatarLetters = contactProfileObservedConversation?.avatarInitials?.trim() ?? null;
   const contactPanelAvatarColor = contactProfileObservedConversation?.avatarColor?.trim() ?? null;
+  const contactProfilePendingSwitchTargetTitle =
+    contactProfilePendingContextSwitch?.targetConversation?.title.trim() ||
+    (locale === 'zh-CN' ? '新的客户会话' : 'the next customer conversation');
   const isResolvedContactProfileDetailReady = Boolean(
     contactProfileMatchedContact &&
       contactProfileDetail &&
@@ -5686,6 +5628,62 @@ export function App() {
     contactProfileObservedConversation
   ]);
 
+  const resetContactProfilePanelForContextSwitch = (conversation: TelegramConversationSnapshotV1 | null | undefined) => {
+    setContactProfileMatchedContact(null);
+    setContactProfileDetail(null);
+    setContactProfileCandidateItems([]);
+    setContactProfileTagValues(null);
+    setContactProfileTagValuesContactId(null);
+    setContactProfileTagValuesError(null);
+    setContactProfileError(null);
+    setContactProfileSaveError(null);
+    setContactProfileImportError(null);
+    setContactProfileLoading(
+      Boolean(
+        bridge &&
+          selectedSection === 'platform' &&
+          isPlatformAsideExpanded &&
+          selectedPlatformAsideTab === 'contactTags' &&
+          selectedContactProfileAccountId &&
+          conversation
+      )
+    );
+    setContactProfileDraftCore(conversation ? buildObservedConversationDraftCore(conversation) : {});
+    setContactProfileDraftTagsText('');
+    setContactProfileDraftTagValues({});
+    setContactProfileDraftTagValueColors({});
+    setContactProfileDraftDirty(false);
+    contactProfileLoadedKeyRef.current = null;
+    showContactProfileRefreshStatus('idle');
+  };
+
+  const clearContactProfileFocusContext = () => {
+    contactProfileFocusOriginConversationSignatureRef.current = null;
+    setContactProfileFocusRequest(null);
+  };
+
+  const applyContactProfileSelectionContext = (conversation: TelegramConversationSnapshotV1 | null) => {
+    clearContactProfileFocusContext();
+    setContactProfileHeldObservedConversation(null);
+    resetContactProfilePanelForContextSwitch(conversation);
+  };
+
+  const applyContactProfileFocusContext = (request: DesktopContactProfileFocusRequest) => {
+    markManualWorkspaceSelection();
+    workspaceBrowserRestoreKickKeyRef.current = null;
+    setSelectedSection('platform');
+    setSelectedPlatform('telegram');
+    setSelectedInstanceId(request.instanceId);
+    setSelectedPlatformAsideTab('contactTags');
+    setIsPlatformAsideExpanded(true);
+    setFloatingNav(null);
+    setContactProfileHeldObservedConversation(null);
+    contactProfileFocusOriginConversationSignatureRef.current = selectedObservedConversationSignature;
+    setContactProfileFocusRequest(request);
+    resetContactProfilePanelForContextSwitch(request.conversation);
+    void persistWorkspaceSection('platform');
+  };
+
   const canOpenContactTagsTab = Boolean(
     (selectedInstance && selectedContactProfileAccountId)
       || effectiveContactProfileFocusRequest?.instanceId
@@ -5738,26 +5736,20 @@ export function App() {
         return;
       }
 
-      markManualWorkspaceSelection();
-      workspaceBrowserRestoreKickKeyRef.current = null;
-      setSelectedSection('platform');
-      setSelectedPlatform('telegram');
-      setSelectedInstanceId(request.instanceId);
-      setSelectedPlatformAsideTab('contactTags');
-      setIsPlatformAsideExpanded(true);
-      setFloatingNav(null);
-      setContactProfileFocusRequest(request);
-      setContactProfileMatchedContact(null);
-      setContactProfileDetail(null);
-      setContactProfileCandidateItems([]);
-      setContactProfileTagValues(null);
-      setContactProfileTagValuesContactId(null);
-      setContactProfileError(null);
-      setContactProfileSaveError(null);
-      contactProfileLoadedKeyRef.current = null;
-      void persistWorkspaceSection('platform');
+      const nextConversationSignature = buildObservedConversationSignature(request.conversation);
+      if (contactProfileDraftDirtyRef.current && nextConversationSignature !== contactProfileObservedConversationSignature) {
+        setContactProfilePendingContextSwitch({
+          kind: 'focus',
+          request,
+          targetConversation: request.conversation
+        });
+        return;
+      }
+
+      setContactProfilePendingContextSwitch(null);
+      applyContactProfileFocusContext(request);
     });
-  }, [bridge]);
+  }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
 
   useEffect(() => {
     if (!effectiveContactProfileFocusRequest) {
@@ -5766,6 +5758,87 @@ export function App() {
     setSelectedPlatformAsideTab('contactTags');
     setIsPlatformAsideExpanded(true);
   }, [effectiveContactProfileFocusRequest]);
+
+  useLayoutEffect(() => {
+    const previousSignature = selectedObservedConversationSignatureRef.current;
+    const previousConversation = selectedObservedConversationRef.current;
+
+    if (previousSignature === selectedObservedConversationSignature) {
+      return;
+    }
+
+    selectedObservedConversationSignatureRef.current = selectedObservedConversationSignature;
+    selectedObservedConversationRef.current = selectedObservedConversation ?? null;
+
+    if (selectedSection !== 'platform' || selectedPlatformAsideTab !== 'contactTags') {
+      return;
+    }
+
+    const panelConversationBeforeChange =
+      effectiveContactProfileFocusRequest?.conversation ??
+      contactProfileHeldObservedConversation ??
+      previousConversation;
+    const panelConversationBeforeChangeSignature =
+      buildObservedConversationSignature(panelConversationBeforeChange);
+
+    if (effectiveContactProfileFocusRequest) {
+      const focusConversationSignature = buildObservedConversationSignature(effectiveContactProfileFocusRequest.conversation);
+      const originSignature = contactProfileFocusOriginConversationSignatureRef.current ?? previousSignature;
+      if (selectedObservedConversationSignature === originSignature) {
+        return;
+      }
+
+      if (selectedObservedConversationSignature === focusConversationSignature) {
+        clearContactProfileFocusContext();
+        setContactProfileHeldObservedConversation(null);
+        return;
+      }
+
+      if (
+        contactProfileDraftDirtyRef.current &&
+        panelConversationBeforeChangeSignature &&
+        selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
+      ) {
+        setContactProfilePendingContextSwitch({
+          kind: 'selection',
+          targetConversation: selectedObservedConversation ?? null
+        });
+        return;
+      }
+
+      applyContactProfileSelectionContext(selectedObservedConversation ?? null);
+      return;
+    }
+
+    if (panelConversationBeforeChangeSignature === selectedObservedConversationSignature) {
+      if (contactProfileHeldObservedConversation && selectedObservedConversationSignature) {
+        setContactProfileHeldObservedConversation(null);
+      }
+      return;
+    }
+
+    if (
+      contactProfileDraftDirtyRef.current &&
+      panelConversationBeforeChangeSignature &&
+      selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
+    ) {
+      setContactProfileHeldObservedConversation(panelConversationBeforeChange ?? null);
+      setContactProfilePendingContextSwitch({
+        kind: 'selection',
+        targetConversation: selectedObservedConversation ?? null
+      });
+      return;
+    }
+
+    applyContactProfileSelectionContext(selectedObservedConversation ?? null);
+  }, [
+    contactProfileHeldObservedConversation,
+    effectiveContactProfileFocusRequest,
+    selectedObservedConversation,
+    selectedObservedConversationSignature,
+    selectedPlatformAsideTab,
+    selectedSection
+  ]);
 
   useEffect(() => {
     if (
@@ -6126,7 +6199,7 @@ export function App() {
 
   const handleContactProfileSave = async () => {
     if (!bridge || !selectedContactProfileAccountId) {
-      return;
+      return false;
     }
 
     if (shouldBlockIncompatibleContactTagSave) {
@@ -6135,7 +6208,7 @@ export function App() {
           ? '当前 kt3-contact-profile-service 版本过旧，缺少标签保存接口。请先切到当前工作树版本后再保存标签。'
           : 'The current kt3-contact-profile-service is too old for tag-value saves. Switch to the current workspace service before saving tags.'
       );
-      return;
+      return false;
     }
 
     setContactProfileSaving(true);
@@ -6225,12 +6298,82 @@ export function App() {
         });
       }
       setContactProfileDraftDirty(false);
+      return true;
     } catch (saveError) {
       setContactProfileSaveError(saveError instanceof Error ? saveError.message : String(saveError));
+      return false;
     } finally {
       setContactProfileSaving(false);
     }
   };
+
+  const applyPendingContactProfileContextSwitch = (pendingSwitch: PendingContactProfileContextSwitch) => {
+    if (pendingSwitch.kind === 'focus' && pendingSwitch.request) {
+      applyContactProfileFocusContext(pendingSwitch.request);
+      return;
+    }
+
+    applyContactProfileSelectionContext(pendingSwitch.targetConversation ?? null);
+  };
+
+  useEffect(() => {
+    if (!bridge || !contactProfilePendingContextSwitch || contactProfileSaving) {
+      return;
+    }
+
+    let active = true;
+
+    void bridge
+      .confirmContactProfileContextSwitch({
+        locale,
+        targetTitle: contactProfilePendingSwitchTargetTitle
+      })
+      .then(async (action) => {
+        if (!active) {
+          return;
+        }
+
+        if (action === 'save') {
+          const didSave = await handleContactProfileSave();
+          if (!active) {
+            return;
+          }
+          if (!didSave) {
+            setContactProfilePendingContextSwitch(null);
+            return;
+          }
+          applyPendingContactProfileContextSwitch(contactProfilePendingContextSwitch);
+          setContactProfilePendingContextSwitch(null);
+          return;
+        }
+
+        if (action === 'discard') {
+          setContactProfileSaveError(null);
+          setContactProfileDraftDirty(false);
+          applyPendingContactProfileContextSwitch(contactProfilePendingContextSwitch);
+          setContactProfilePendingContextSwitch(null);
+          return;
+        }
+
+        setContactProfilePendingContextSwitch(null);
+      })
+      .catch(() => {
+        if (!active) {
+          return;
+        }
+        setContactProfilePendingContextSwitch(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    bridge,
+    contactProfilePendingContextSwitch,
+    contactProfilePendingSwitchTargetTitle,
+    contactProfileSaving,
+    locale
+  ]);
 
   useEffect(() => {
     return () => {
@@ -6291,6 +6434,7 @@ export function App() {
 
       let cachedDetail: ContactProfileDetailV1 | null = null;
       let cachedMatchedContact: ContactProfileListItemV1 | null = null;
+      let resolvedObservedConversation: ContactProfileObservedConversationResolveResponse | null = null;
 
       try {
         if (!selectedInstance) {
@@ -6311,8 +6455,8 @@ export function App() {
 
         if (!isBackgroundRefresh) {
           if (contactProfileObservedConversation) {
-            const cachedMatch = await bridge
-              .findCachedContactProfileMatch({
+            resolvedObservedConversation = await bridge
+              .resolveObservedContactProfileConversation({
                 accountId: selectedContactProfileAccountId,
                 peerId: contactProfileObservedConversation.peerId,
                 conversationId: contactProfileObservedConversation.conversationId,
@@ -6322,10 +6466,10 @@ export function App() {
             if (!active) {
               return;
             }
-            cachedMatchedContact = cachedMatch?.matched ?? null;
+            cachedMatchedContact = resolvedObservedConversation?.matched ?? null;
             setContactProfileMatchedContact(cachedMatchedContact);
-            setContactProfileDetail(cachedMatch?.detail ?? null);
-            cachedDetail = cachedMatch?.detail ?? null;
+            setContactProfileDetail(resolvedObservedConversation?.detail ?? null);
+            cachedDetail = resolvedObservedConversation?.detail ?? null;
             showContactProfileRefreshStatus(cachedDetail ? 'syncing-local' : 'idle');
           } else {
             setContactProfileMatchedContact(null);
@@ -6412,29 +6556,18 @@ export function App() {
           return;
         }
 
-        const queryCandidates = [
-          contactProfileObservedConversation.peerId,
-          contactProfileObservedConversation.conversationId,
-          contactProfileObservedConversation.title
-        ]
-          .map((value) => value?.trim() ?? '')
-          .filter(Boolean);
-
-        const aggregated = new Map<string, ContactProfileListItemV1>();
-        for (const keyword of queryCandidates) {
-          const page = await bridge.listContactProfiles({
+        const observedResolution =
+          resolvedObservedConversation ??
+          (await bridge.resolveObservedContactProfileConversation({
             accountId: selectedContactProfileAccountId,
-            keyword,
-            page: 1,
-            pageSize: 50,
-            prefetchAvatarCount: 0
-          });
-          for (const item of page.items) {
-            aggregated.set(item.id, item);
-          }
+            peerId: contactProfileObservedConversation.peerId,
+            conversationId: contactProfileObservedConversation.conversationId,
+            title: contactProfileObservedConversation.title
+          }));
+        if (!active) {
+          return;
         }
 
-        const candidates = sortContactProfileCandidates([...aggregated.values()], contactProfileObservedConversation);
         if (!isBackgroundRefresh) {
           setContactProfileCandidateViewport({
             start: 0,
@@ -6444,8 +6577,8 @@ export function App() {
             contactProfileCandidateListRef.current.scrollTop = 0;
           }
         }
-        setContactProfileCandidateItems(candidates);
-        const matched = pickBestMatchingContact(candidates, contactProfileObservedConversation);
+        setContactProfileCandidateItems(observedResolution.matched ? [observedResolution.matched] : []);
+        const matched = observedResolution.matched;
         setContactProfileMatchedContact(matched);
 
         if (!matched) {
@@ -6463,12 +6596,20 @@ export function App() {
               : null;
         const baselineSignature = buildContactProfileDetailSignature(baselineDetail);
 
-        setContactProfileDetail((current) => (current?.contact.id === matched.id ? current : null));
+        const resolvedDetail =
+          observedResolution.detail && observedResolution.detail.contact.id === matched.id
+            ? observedResolution.detail
+            : null;
+        setContactProfileDetail((current) =>
+          resolvedDetail ? resolvedDetail : current?.contact.id === matched.id ? current : null
+        );
 
-        const detail = await bridge.getContactProfile({
-          accountId: selectedContactProfileAccountId,
-          contactId: matched.id
-        });
+        const detail =
+          resolvedDetail ??
+          (await bridge.getContactProfile({
+            accountId: selectedContactProfileAccountId,
+            contactId: matched.id
+          }));
         if (!active) {
           return;
         }

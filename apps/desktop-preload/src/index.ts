@@ -156,6 +156,18 @@ export interface DesktopBridgeApi {
   getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
   listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
   findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
+  resolveObservedContactProfileConversation(
+    args: {
+      accountId: string;
+      peerId?: string;
+      conversationId?: string;
+      title?: string;
+    }
+  ): Promise<{
+    matched: ContactProfileListItemV1 | null;
+    detail: ContactProfileDetailV1 | null;
+    matchSource: 'none' | 'cache' | 'live';
+  }>;
   hydrateContactProfileListItems(args: {
     items: ContactProfileListItemV1[];
     visibleStart?: number;
@@ -184,6 +196,10 @@ export interface DesktopBridgeApi {
   }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  confirmContactProfileContextSwitch(args: {
+    locale: 'zh-CN' | 'en-US';
+    targetTitle: string;
+  }): Promise<'cancel' | 'discard' | 'save'>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -357,6 +373,9 @@ const bridgeApi: DesktopBridgeApi = {
   async findCachedContactProfileMatch(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-find-cached-match', args);
   },
+  async resolveObservedContactProfileConversation(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-resolve-observed-conversation', args);
+  },
   async hydrateContactProfileListItems(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-hydrate-list-items', args);
   },
@@ -395,6 +414,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async triggerContactProfileLegacyImport(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-trigger-legacy-import', args);
+  },
+  async confirmContactProfileContextSwitch(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-confirm-context-switch', args);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (

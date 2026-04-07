@@ -18,7 +18,11 @@ import type {
   ContactProfileCachedMatchRequest,
   ContactProfileCachedMatchResponse
 } from './contact-profile-cache-runtime';
-import type { ContactProfileRuntime } from './contact-profile-runtime';
+import type {
+  ContactProfileObservedConversationResolveRequest,
+  ContactProfileObservedConversationResolveResponse,
+  ContactProfileRuntime
+} from './contact-profile-runtime';
 
 export interface IpcMainHandleLike {
   handle(channel: string, listener: (...args: any[]) => unknown): void;
@@ -77,6 +81,16 @@ export function registerContactProfileIpcHandlers(
     'kt3-desktop:contact-profile-find-cached-match',
     async (_event, args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse> => {
       return contactProfileRuntime.findCachedMatch(args);
+    }
+  );
+
+  ipcMain.handle(
+    'kt3-desktop:contact-profile-resolve-observed-conversation',
+    async (
+      _event,
+      args: ContactProfileObservedConversationResolveRequest
+    ): Promise<ContactProfileObservedConversationResolveResponse> => {
+      return contactProfileRuntime.resolveObservedConversation(args);
     }
   );
 

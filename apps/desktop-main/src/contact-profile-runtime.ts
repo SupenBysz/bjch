@@ -42,6 +42,20 @@ interface ConversationListDecorationResolveContext {
 interface ConversationListMatchedContactContext {
   matched: ContactProfileListItemV1 | null;
   detail: ContactProfileDetailV1 | null;
+  matchSource?: 'none' | 'cache' | 'live';
+}
+
+export interface ContactProfileObservedConversationResolveRequest {
+  accountId: string;
+  peerId?: string;
+  conversationId?: string;
+  title?: string;
+}
+
+export interface ContactProfileObservedConversationResolveResponse {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  matchSource: 'none' | 'cache' | 'live';
 }
 
 export interface ContactProfileServiceCompatibilitySnapshot {
@@ -86,6 +100,9 @@ export interface ContactProfileRuntime {
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   triggerLegacyImport(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
+  resolveObservedConversation(
+    args: ContactProfileObservedConversationResolveRequest
+  ): Promise<ContactProfileObservedConversationResolveResponse>;
   hydrateListItems(
     items: ContactProfileListItemV1[],
     options?: { visibleStart?: number; visibleCount?: number }
@@ -1179,6 +1196,102 @@ function buildLegacyConversationListDecoration(
   };
 }
 
+async function resolveConversationListMatchedContactContext(
+  runtime: ContactProfileRuntime,
+  accountId: string,
+  row: ContactConversationListLookupV1,
+  context: ConversationListDecorationResolveContext
+): Promise<ConversationListMatchedContactContext> {
+  const match = await runtime.findCachedMatch({
+    accountId,
+    peerId: normalizeConversationListIdentity(row.peerId) || row.peerId,
+    conversationId: normalizeConversationListIdentity(row.conversationId) || row.conversationId,
+    title: row.title
+  });
+  let matchedContact = match.matched;
+  let matchedDetail = match.detail;
+  let matchSource: ConversationListMatchedContactContext['matchSource'] = matchedContact ? 'cache' : 'none';
+
+  if (!matchedContact) {
+    const targetUidCandidates = buildConversationListTargetUidCandidates(row);
+    const candidateItems = new Map<string, ContactProfileListItemV1>();
+    const requestArgs: ContactProfileListRequestV1[] = [];
+    const normalizedTitle = row.title?.trim();
+
+    if (normalizedTitle) {
+      requestArgs.push({
+        accountId,
+        keyword: normalizedTitle,
+        page: 1,
+        pageSize: 20,
+        prefetchAvatarCount: 0
+      });
+    }
+    requestArgs.push({
+      accountId,
+      page: 1,
+      pageSize: 100,
+      prefetchAvatarCount: 0
+    });
+
+    for (const request of requestArgs) {
+      const requestKey = buildListCacheKey(request);
+      let pendingResponse = context.listResponseCache.get(requestKey);
+      if (!pendingResponse) {
+        pendingResponse = runtime.listContacts(request).catch(() => null);
+        context.listResponseCache.set(requestKey, pendingResponse);
+      }
+      const response = await pendingResponse;
+      if (!response) {
+        continue;
+      }
+      for (const item of normalizeContactListItems(response.items)) {
+        if (!candidateItems.has(item.id)) {
+          candidateItems.set(item.id, item);
+        }
+      }
+
+      let bestItem: ContactProfileListItemV1 | null = null;
+      let bestScore = 0;
+      for (const item of candidateItems.values()) {
+        const score = scoreConversationListItemMatch(item, row, targetUidCandidates);
+        if (score > bestScore) {
+          bestScore = score;
+          bestItem = item;
+        }
+      }
+      if (bestItem && bestScore > 0) {
+        matchedContact = bestItem;
+        matchSource = 'live';
+        break;
+      }
+    }
+  }
+
+  if (!matchedContact) {
+    return {
+      matched: null,
+      detail: null,
+      matchSource: 'none'
+    };
+  }
+
+  if (!matchedDetail || matchedDetail.contact?.id !== matchedContact.id) {
+    let pendingDetail = context.detailCache.get(matchedContact.id);
+    if (!pendingDetail) {
+      pendingDetail = runtime.getContactProfile(accountId, matchedContact.id).catch(() => null);
+      context.detailCache.set(matchedContact.id, pendingDetail);
+    }
+    matchedDetail = await pendingDetail;
+  }
+
+  return {
+    matched: matchedContact,
+    detail: matchedDetail,
+    matchSource
+  };
+}
+
   async function resolveConversationListDecorationForRow(
     accountId: string,
     row: ContactConversationListLookupV1,
@@ -1192,69 +1305,12 @@ function buildLegacyConversationListDecoration(
       return cached.decoration;
     }
 
-    const match = await runtime.findCachedMatch({
+    const { matched: matchedContact, detail: matchedDetail } = await resolveConversationListMatchedContactContext(
+      runtime,
       accountId,
-      peerId: normalizeConversationListIdentity(row.peerId) || row.peerId,
-      conversationId: normalizeConversationListIdentity(row.conversationId) || row.conversationId,
-      title: row.title
-    });
-    let matchedContact = match.matched;
-    let matchedDetail = match.detail;
-
-    if (!matchedContact) {
-      const targetUidCandidates = buildConversationListTargetUidCandidates(row);
-      const candidateItems = new Map<string, ContactProfileListItemV1>();
-      const requestArgs: ContactProfileListRequestV1[] = [];
-      const normalizedTitle = row.title?.trim();
-
-      if (normalizedTitle) {
-        requestArgs.push({
-          accountId,
-          keyword: normalizedTitle,
-          page: 1,
-          pageSize: 20,
-          prefetchAvatarCount: 0
-        });
-      }
-      requestArgs.push({
-        accountId,
-        page: 1,
-        pageSize: 100,
-        prefetchAvatarCount: 0
-      });
-
-      for (const request of requestArgs) {
-        const requestKey = buildListCacheKey(request);
-        let pendingResponse = context.listResponseCache.get(requestKey);
-        if (!pendingResponse) {
-          pendingResponse = runtime.listContacts(request).catch(() => null);
-          context.listResponseCache.set(requestKey, pendingResponse);
-        }
-        const response = await pendingResponse;
-        if (!response) {
-          continue;
-        }
-        for (const item of normalizeContactListItems(response.items)) {
-          if (!candidateItems.has(item.id)) {
-            candidateItems.set(item.id, item);
-          }
-        }
-
-        let bestItem: ContactProfileListItemV1 | null = null;
-        let bestScore = 0;
-        for (const item of candidateItems.values()) {
-          const score = scoreConversationListItemMatch(item, row, targetUidCandidates);
-          if (score > bestScore) {
-            bestScore = score;
-            bestItem = item;
-          }
-        }
-        if (bestItem && bestScore > 0) {
-          matchedContact = bestItem;
-          break;
-        }
-      }
-    }
+      row,
+      context
+    );
 
     if (!matchedContact) {
       const emptyDecoration = {
@@ -1266,15 +1322,6 @@ function buildLegacyConversationListDecoration(
         cachedAt: Date.now()
       });
       return emptyDecoration;
-    }
-
-    if (!matchedDetail || matchedDetail.contact?.id !== matchedContact.id) {
-      let pendingDetail = context.detailCache.get(matchedContact.id);
-      if (!pendingDetail) {
-        pendingDetail = runtime.getContactProfile(accountId, matchedContact.id).catch(() => null);
-        context.detailCache.set(matchedContact.id, pendingDetail);
-      }
-      matchedDetail = await pendingDetail;
     }
 
     if (displayItems.length === 0) {
@@ -1779,6 +1826,44 @@ function buildLegacyConversationListDecoration(
           detail
         };
       }
+    },
+    async resolveObservedConversation(args) {
+      const normalizedAccountId = args.accountId.trim();
+      if (!normalizedAccountId) {
+        return {
+          matched: null,
+          detail: null,
+          matchSource: 'none'
+        };
+      }
+
+      const normalizedRows = normalizeConversationListLookupRows([
+        {
+          conversationId: args.conversationId ?? args.peerId ?? args.title ?? '',
+          peerId: args.peerId,
+          title: args.title
+        }
+      ]);
+      const row = normalizedRows[0];
+      if (!row) {
+        return {
+          matched: null,
+          detail: null,
+          matchSource: 'none'
+        };
+      }
+
+      const context: ConversationListDecorationResolveContext = {
+        listResponseCache: new Map(),
+        tagValuesCache: new Map(),
+        detailCache: new Map()
+      };
+      const resolved = await resolveConversationListMatchedContactContext(runtime, normalizedAccountId, row, context);
+      return {
+        matched: resolved.matched,
+        detail: resolved.detail,
+        matchSource: resolved.matchSource ?? (resolved.matched ? 'cache' : 'none')
+      };
     },
     async hydrateListItems(items, request) {
       const visibleStart = Math.max(0, Math.floor(request?.visibleStart ?? 0));

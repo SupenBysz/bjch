@@ -13,6 +13,7 @@ function createRuntimeStub() {
     hydrateListItems: async (items, options) => ({ kind: 'hydrate', items, options }),
     getContactProfile: async (accountId, contactId) => ({ kind: 'detail', accountId, contactId }),
     findCachedMatch: async (args) => ({ kind: 'match', args }),
+    resolveObservedConversation: async (args) => ({ kind: 'resolve-observed-conversation', args }),
     createContactProfile: async (accountId, payload) => ({ kind: 'create', accountId, payload }),
     updateContactProfile: async (accountId, contactId, payload) => ({
       kind: 'update',
@@ -64,6 +65,7 @@ test('registerContactProfileIpcHandlers wires all contact-profile channels', () 
       'kt3-desktop:contact-profile-hydrate-list-items',
       'kt3-desktop:contact-profile-list-contacts',
       'kt3-desktop:contact-profile-patch-contact-tag-values',
+      'kt3-desktop:contact-profile-resolve-observed-conversation',
       'kt3-desktop:contact-profile-trigger-legacy-import',
       'kt3-desktop:contact-profile-update-contact',
       'kt3-desktop:contact-profile-upsert-account',
@@ -111,6 +113,28 @@ test('find-cached-match IPC handler delegates lookup request to contactProfileRu
 
   assert.deepEqual(result, {
     kind: 'match',
+    args
+  });
+});
+
+test('resolve-observed-conversation IPC handler delegates lookup request to contactProfileRuntime', async () => {
+  const ipcMain = createIpcMainStub();
+  const runtime = createRuntimeStub();
+  registerContactProfileIpcHandlers(ipcMain, runtime);
+
+  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-resolve-observed-conversation');
+  assert.equal(typeof handler, 'function');
+
+  const args = {
+    accountId: 'telegram:account-1',
+    peerId: '#/im?p=u100',
+    conversationId: '#/im?p=u100',
+    title: '技术小组协同'
+  };
+  const result = await handler({}, args);
+
+  assert.deepEqual(result, {
+    kind: 'resolve-observed-conversation',
     args
   });
 });
