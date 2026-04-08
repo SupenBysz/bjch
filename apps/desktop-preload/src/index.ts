@@ -248,6 +248,66 @@ export interface DesktopConversationAssetProcessingSnapshot {
       uploadedAt?: string | null;
     }>;
   };
+  objectUploadPreparation?: {
+    input: {
+      limit: number;
+    };
+    summary: {
+      itemCount: number;
+      readyCount: number;
+      missingAuthorizationCount: number;
+      missingLocalFileCount: number;
+      inProgressCount: number;
+    };
+    items: Array<{
+      assetLocalId: string;
+      platform: string;
+      instanceId: string;
+      accountId: string;
+      conversationId: string;
+      messageId?: string | null;
+      kind: string;
+      mimeType?: string | null;
+      fileName?: string | null;
+      sizeBytes?: number | null;
+      sha256?: string | null;
+      sourceUrl?: string | null;
+      localStagingPath?: string | null;
+      assetServiceAssetId?: string | null;
+      objectKey?: string | null;
+      downloadUrlSnapshot?: string | null;
+      uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+      processingStatus?: string | null;
+      processingAction?: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none' | null;
+      processingReason?: string | null;
+      localStagingExists?: boolean;
+      captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+      captureCapable?: boolean | null;
+      uploadAuthorizationId?: string | null;
+      uploadAuthorizationExpiresAt?: string | null;
+      uploadAuthorizationConsumedAt?: string | null;
+      objectUploadReady: boolean;
+      objectUploadBlockingReason?: string | null;
+      objectUploadMaterial: {
+        assetLocalId: string;
+        platform: string;
+        instanceId: string;
+        accountId: string;
+        conversationId: string;
+        messageId?: string | null;
+        kind: string;
+        mimeType?: string | null;
+        fileName?: string | null;
+        sizeBytes?: number | null;
+        sha256?: string | null;
+        localStagingPath: string;
+        uploadAuthorizationId: string;
+        uploadAuthorizationExpiresAt?: string | null;
+      } | null;
+      createdAt: string;
+      uploadedAt?: string | null;
+    }>;
+  };
   registrationPreparation?: {
     input: {
       limit: number;

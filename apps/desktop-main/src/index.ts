@@ -98,6 +98,7 @@ import {
 } from './conversation-asset-processing-driver';
 import { enrichConversationArchiveAttachmentViewWithProcessing } from './conversation-asset-query-enrichment';
 import { buildConversationArchiveAttachmentProcessingSummary } from './conversation-asset-query-enrichment';
+import { buildConversationAssetObjectUploadPreparationResult } from './conversation-asset-object-upload-preparation';
 import { buildConversationAssetRegistrationPreparationResult } from './conversation-asset-registration-preparation';
 import { buildConversationAssetUploadPreparationResult } from './conversation-asset-upload-preparation';
 import {
@@ -5281,6 +5282,13 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async (
         limit: 50
       },
       enrichedPendingUploadItems
+    ),
+    objectUploadPreparation: buildConversationAssetObjectUploadPreparationResult(
+      {
+        limit: 50
+      },
+      enrichedPendingUploadItems,
+      conversationAssetRuntime.snapshot()
     ),
     registrationPreparation: buildConversationAssetRegistrationPreparationResult(
       {
