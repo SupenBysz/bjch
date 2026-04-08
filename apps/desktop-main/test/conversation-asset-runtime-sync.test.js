@@ -40,6 +40,9 @@ test('builds archive patch from a runtime record', () => {
   const uploadedAt = '2026-04-09T10:00:00.000Z';
   const patch = buildConversationArchiveAssetUploadRecordPatch({
     assetLocalId: 'asset-5',
+    platform: 'telegram',
+    instanceId: 'telegram:instance-1',
+    accountId: 'telegram:account-1',
     conversationId: 'conversation-1',
     messageId: 'message-1',
     kind: 'image',

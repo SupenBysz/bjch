@@ -1,4 +1,6 @@
+import path from 'node:path';
 import type { ConversationAssetRecord, ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
+import { buildConversationAssetStagingPlan } from './conversation-asset-staging';
 
 export type ConversationAssetProcessingAction =
   | 'capture_locally'
@@ -10,12 +12,18 @@ export type ConversationAssetProcessingAction =
 
 export interface ConversationAssetProcessingRecordView {
   assetLocalId: string;
+  platform?: string | null;
+  instanceId?: string | null;
+  accountId?: string | null;
   conversationId?: string | null;
   messageId?: string | null;
   action: ConversationAssetProcessingAction;
   reason: string;
   retryCount: number;
   status: string;
+  plannedLocalStagingPath?: string | null;
+  plannedLocalStagingRelativePath?: string | null;
+  localStagingPath?: string | null;
 }
 
 export interface ConversationAssetProcessingSnapshot {
@@ -31,15 +39,37 @@ export interface ConversationAssetProcessingSnapshot {
   items: ConversationAssetProcessingRecordView[];
 }
 
+interface ConversationAssetProcessingSnapshotOptions {
+  stagingRootPath?: string | null;
+}
+
 function buildConversationAssetProcessingRecordView(
-  record: ConversationAssetRecord
+  record: ConversationAssetRecord,
+  options: ConversationAssetProcessingSnapshotOptions
 ): ConversationAssetProcessingRecordView {
+  const stagingPlan =
+    options.stagingRootPath && !record.uploadState.localStagingPath
+      ? buildConversationAssetStagingPlan(options.stagingRootPath, record)
+      : null;
+
+  const shared = {
+    assetLocalId: record.assetLocalId,
+    platform: record.platform ?? null,
+    instanceId: record.instanceId ?? null,
+    accountId: record.accountId ?? null,
+    conversationId: record.conversationId ?? null,
+    messageId: record.messageId ?? null,
+    localStagingPath: record.uploadState.localStagingPath ?? null,
+    plannedLocalStagingPath: stagingPlan?.absoluteFilePath ?? null,
+    plannedLocalStagingRelativePath: stagingPlan
+      ? path.join(stagingPlan.relativeDirectoryPath, stagingPlan.fileName)
+      : null
+  };
+
   switch (record.uploadState.status) {
     case 'pending_capture':
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'capture_locally',
         reason: 'missing_local_staging_or_source_url',
         retryCount: record.uploadState.retryCount,
@@ -48,9 +78,7 @@ function buildConversationAssetProcessingRecordView(
     case 'staging_local':
     case 'pending_upload_authorization':
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'request_upload_authorization',
         reason: 'awaiting_temporary_upload_authorization',
         retryCount: record.uploadState.retryCount,
@@ -59,9 +87,7 @@ function buildConversationAssetProcessingRecordView(
     case 'upload_authorized':
     case 'uploading_object_storage':
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'upload_object_storage',
         reason: 'awaiting_or_running_object_storage_upload',
         retryCount: record.uploadState.retryCount,
@@ -70,9 +96,7 @@ function buildConversationAssetProcessingRecordView(
     case 'awaiting_asset_service_registration':
     case 'registering_asset_service':
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'register_asset_service',
         reason: 'awaiting_asset_service_registration',
         retryCount: record.uploadState.retryCount,
@@ -80,9 +104,7 @@ function buildConversationAssetProcessingRecordView(
       };
     case 'retryable_failed':
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'retry',
         reason: record.uploadState.lastError ?? 'retryable_failure',
         retryCount: record.uploadState.retryCount,
@@ -92,9 +114,7 @@ function buildConversationAssetProcessingRecordView(
     case 'permanent_failed':
     default:
       return {
-        assetLocalId: record.assetLocalId,
-        conversationId: record.conversationId ?? null,
-        messageId: record.messageId ?? null,
+        ...shared,
         action: 'none',
         reason:
           record.uploadState.status === 'uploaded'
@@ -125,10 +145,11 @@ function rankConversationAssetProcessingAction(action: ConversationAssetProcessi
 }
 
 export function buildConversationAssetProcessingSnapshot(
-  runtimeSnapshot: ConversationAssetRuntimeSnapshot
+  runtimeSnapshot: ConversationAssetRuntimeSnapshot,
+  options: ConversationAssetProcessingSnapshotOptions = {}
 ): ConversationAssetProcessingSnapshot {
   const items = runtimeSnapshot.records
-    .map(buildConversationAssetProcessingRecordView)
+    .map((record) => buildConversationAssetProcessingRecordView(record, options))
     .sort((left, right) => {
       const actionRankDiff = rankConversationAssetProcessingAction(left.action) - rankConversationAssetProcessingAction(right.action);
       if (actionRankDiff !== 0) {

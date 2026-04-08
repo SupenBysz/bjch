@@ -886,6 +886,9 @@ function readConversationContextAttachments(
   const rows = db.prepare(`
     SELECT
       asset_local_id,
+      platform,
+      instance_id,
+      account_id,
       conversation_id,
       message_id,
       kind,
@@ -918,6 +921,9 @@ function readConversationContextAttachments(
     input.attachmentLimit ?? input.messageLimit
   ) as Array<{
     asset_local_id: string;
+    platform: string;
+    instance_id: string;
+    account_id: string;
     conversation_id: string;
     message_id?: string | null;
     kind: string;
@@ -937,6 +943,9 @@ function readConversationContextAttachments(
 
   return rows.map((row) => ({
     assetLocalId: row.asset_local_id,
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
     conversationId: row.conversation_id,
     messageId: row.message_id ?? null,
     kind: row.kind,
@@ -972,6 +981,9 @@ function readConversationAssetUploadQueue(
   const rows = db.prepare(`
     SELECT
       asset_local_id,
+      platform,
+      instance_id,
+      account_id,
       conversation_id,
       message_id,
       kind,
@@ -994,6 +1006,9 @@ function readConversationAssetUploadQueue(
     LIMIT ?
   `).all(userId, ...statuses, normalizedLimit) as Array<{
     asset_local_id: string;
+    platform: string;
+    instance_id: string;
+    account_id: string;
     conversation_id: string;
     message_id?: string | null;
     kind: string;
@@ -1018,6 +1033,9 @@ function readConversationAssetUploadQueue(
     },
     items: rows.map((row) => ({
       assetLocalId: row.asset_local_id,
+      platform: row.platform,
+      instanceId: row.instance_id,
+      accountId: row.account_id,
       conversationId: row.conversation_id,
       messageId: row.message_id ?? null,
       kind: row.kind,
@@ -1091,6 +1109,9 @@ function readConversationAssetByLocalId(
   const row = db.prepare(`
     SELECT
       asset_local_id,
+      platform,
+      instance_id,
+      account_id,
       conversation_id,
       message_id,
       kind,
@@ -1113,6 +1134,9 @@ function readConversationAssetByLocalId(
   `).get(userId, assetLocalId) as
     | {
         asset_local_id: string;
+        platform: string;
+        instance_id: string;
+        account_id: string;
         conversation_id: string;
         message_id?: string | null;
         kind: string;
@@ -1137,6 +1161,9 @@ function readConversationAssetByLocalId(
 
   return {
     assetLocalId: row.asset_local_id,
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
     conversationId: row.conversation_id,
     messageId: row.message_id ?? null,
     kind: row.kind,

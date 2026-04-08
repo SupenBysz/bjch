@@ -158,21 +158,33 @@ export interface DesktopConversationAssetProcessingSnapshot {
   };
   nextItem: {
     assetLocalId: string;
+    platform?: string | null;
+    instanceId?: string | null;
+    accountId?: string | null;
     conversationId?: string | null;
     messageId?: string | null;
     action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
     reason: string;
     retryCount: number;
     status: string;
+    plannedLocalStagingPath?: string | null;
+    plannedLocalStagingRelativePath?: string | null;
+    localStagingPath?: string | null;
   } | null;
   items: Array<{
     assetLocalId: string;
+    platform?: string | null;
+    instanceId?: string | null;
+    accountId?: string | null;
     conversationId?: string | null;
     messageId?: string | null;
     action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
     reason: string;
     retryCount: number;
     status: string;
+    plannedLocalStagingPath?: string | null;
+    plannedLocalStagingRelativePath?: string | null;
+    localStagingPath?: string | null;
   }>;
 }
 

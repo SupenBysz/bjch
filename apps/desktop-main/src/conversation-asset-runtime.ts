@@ -19,6 +19,9 @@ export interface ConversationAssetRuntimeSnapshot {
 
 export interface ConversationAssetRecord {
   assetLocalId: string;
+  platform: string | null;
+  instanceId: string | null;
+  accountId: string | null;
   conversationId?: string | null;
   messageId?: string | null;
   kind: string | null;
@@ -78,6 +81,9 @@ export function createConversationAssetRecordFromArchiveItem(
     case 'pending_upload':
       return {
         assetLocalId: item.assetLocalId,
+        platform: item.platform,
+        instanceId: item.instanceId,
+        accountId: item.accountId,
         conversationId: item.conversationId,
         messageId: item.messageId ?? null,
         kind: item.kind ?? null,
@@ -97,6 +103,9 @@ export function createConversationAssetRecordFromArchiveItem(
     case 'uploaded':
       return {
         assetLocalId: item.assetLocalId,
+        platform: item.platform,
+        instanceId: item.instanceId,
+        accountId: item.accountId,
         conversationId: item.conversationId,
         messageId: item.messageId ?? null,
         kind: item.kind ?? null,
@@ -116,6 +125,9 @@ export function createConversationAssetRecordFromArchiveItem(
     case 'failed':
       return {
         assetLocalId: item.assetLocalId,
+        platform: item.platform,
+        instanceId: item.instanceId,
+        accountId: item.accountId,
         conversationId: item.conversationId,
         messageId: item.messageId ?? null,
         kind: item.kind ?? null,
@@ -138,6 +150,9 @@ export function createConversationAssetRecordFromArchiveItem(
     default:
       return {
         assetLocalId: item.assetLocalId,
+        platform: item.platform,
+        instanceId: item.instanceId,
+        accountId: item.accountId,
         conversationId: item.conversationId,
         messageId: item.messageId ?? null,
         kind: item.kind ?? null,

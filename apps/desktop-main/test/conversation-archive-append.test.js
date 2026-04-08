@@ -322,6 +322,8 @@ test('conversation archive runtime queries attachment metadata view alongside co
 
     assert.equal(uploadQueue.items.length, 1);
     assert.equal(uploadQueue.items[0].assetLocalId, 'asset-local-1');
+    assert.equal(uploadQueue.items[0].platform, 'telegram');
+    assert.equal(uploadQueue.items[0].accountId, 'instance-telegram-assets');
     assert.equal(uploadQueue.items[0].uploadStatus, 'pending_upload');
 
     const uploadedAsset = await runtime.updateAssetUploadRecord({
@@ -361,6 +363,7 @@ test('conversation archive runtime queries attachment metadata view alongside co
     assert.equal(contextResult.messages[0].attachmentCount, 1);
     assert.equal(contextResult.attachmentView.length, 1);
     assert.equal(contextResult.attachmentView[0].assetLocalId, 'asset-local-1');
+    assert.equal(contextResult.attachmentView[0].platform, 'telegram');
     assert.equal(contextResult.attachmentView[0].uploadStatus, 'uploaded');
     assert.equal(contextResult.attachmentView[0].sourceUrl, 'https://example.invalid/asset.png');
   } finally {

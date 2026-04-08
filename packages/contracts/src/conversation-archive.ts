@@ -175,6 +175,9 @@ export interface ConversationArchiveQueryConversationTextViewItemV1 {
 
 export interface ConversationArchiveQueryConversationAttachmentItemV1 {
   assetLocalId: string;
+  platform: string;
+  instanceId: string;
+  accountId: string;
   conversationId: string;
   messageId?: string | null;
   kind: string;

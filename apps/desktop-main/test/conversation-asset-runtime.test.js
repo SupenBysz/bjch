@@ -12,6 +12,9 @@ const { createConversationAssetUploadState } = require('../dist/conversation-ass
 function createRecord(assetLocalId, statusOverrides = {}) {
   return {
     assetLocalId,
+    platform: 'telegram',
+    instanceId: 'telegram:instance-1',
+    accountId: 'telegram:account-1',
     conversationId: 'conversation-1',
     messageId: 'message-1',
     kind: 'file',
@@ -90,6 +93,9 @@ test('conversation asset runtime hydrates pending upload queue records from arch
   await runtime.hydrate([
     createConversationAssetRecordFromArchiveItem({
       assetLocalId: 'asset-queue-1',
+      platform: 'telegram',
+      instanceId: 'telegram:instance-1',
+      accountId: 'telegram:account-1',
       conversationId: 'conversation-1',
       messageId: 'message-1',
       kind: 'image',
@@ -108,6 +114,9 @@ test('conversation asset runtime hydrates pending upload queue records from arch
     }),
     createConversationAssetRecordFromArchiveItem({
       assetLocalId: 'asset-queue-2',
+      platform: 'telegram',
+      instanceId: 'telegram:instance-1',
+      accountId: 'telegram:account-1',
       conversationId: 'conversation-1',
       messageId: 'message-2',
       kind: 'audio',
@@ -130,6 +139,8 @@ test('conversation asset runtime hydrates pending upload queue records from arch
   assert.equal(snapshot.status, 'failed');
   assert.equal(snapshot.pendingCount, 2);
   assert.equal(snapshot.retryableFailureCount, 1);
+  assert.equal(snapshot.records[0].platform, 'telegram');
+  assert.equal(snapshot.records[0].accountId, 'telegram:account-1');
   assert.equal(snapshot.records[0].uploadState.status, 'pending_upload_authorization');
   assert.equal(snapshot.records[1].uploadState.status, 'retryable_failed');
 });

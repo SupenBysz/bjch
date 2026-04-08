@@ -10,6 +10,9 @@ const { createConversationAssetUploadState } = require('../dist/conversation-ass
 function createRecord(assetLocalId, status, overrides = {}) {
   return {
     assetLocalId,
+    platform: 'telegram',
+    instanceId: 'telegram:instance-1',
+    accountId: 'telegram:account-1',
     conversationId: 'conversation-1',
     messageId: `message-${assetLocalId}`,
     kind: 'file',
@@ -43,7 +46,9 @@ test('conversation asset processing snapshot ranks actionable items and counts a
     createRecord('asset-done', 'uploaded')
   ]);
 
-  const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot());
+  const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
+    stagingRootPath: '/tmp/kt3-archive-staging'
+  });
 
   assert.equal(snapshot.status, 'blocked');
   assert.deepEqual(snapshot.actionableCounts, {
@@ -56,4 +61,8 @@ test('conversation asset processing snapshot ranks actionable items and counts a
   assert.equal(snapshot.nextItem?.assetLocalId, 'asset-retry');
   assert.equal(snapshot.nextItem?.action, 'retry');
   assert.equal(snapshot.items.find((item) => item.assetLocalId === 'asset-done')?.action, 'none');
+  assert.equal(
+    snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.plannedLocalStagingPath,
+    '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
+  );
 });

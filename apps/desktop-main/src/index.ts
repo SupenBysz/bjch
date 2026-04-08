@@ -5164,7 +5164,9 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () =
 });
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
-  return buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot());
+  return buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
+    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+  });
 });
 
 ipcMain.handle(
