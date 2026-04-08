@@ -126,6 +126,36 @@ test('retryable failures preserve the prior stage and can be retried', () => {
   assert.equal(retried.state.retryCount, 1);
 });
 
+test('expired upload authorization returns to pending upload authorization', () => {
+  const authorized = advanceConversationAssetUploadState(
+    advanceConversationAssetUploadState(
+      advanceConversationAssetUploadState(createConversationAssetUploadState('asset-expire-auth'), {
+        type: 'start-local-staging'
+      }).state,
+      {
+        type: 'complete-local-staging',
+        localStagingPath: '/tmp/staging/asset-expire-auth.bin'
+      }
+    ).state,
+    {
+      type: 'issue-upload-authorization',
+      authorizationId: 'auth-expire',
+      authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
+    }
+  ).state;
+
+  const expired = advanceConversationAssetUploadState(authorized, {
+    type: 'expire-upload-authorization',
+    at: '2026-04-08T10:13:00.000Z'
+  });
+
+  assert.equal(expired.applied, true);
+  assert.equal(expired.state.status, 'pending_upload_authorization');
+  assert.equal(expired.state.uploadAuthorizationId, null);
+  assert.equal(expired.state.uploadAuthorizationExpiresAt, null);
+  assert.equal(expired.state.uploadAuthorizationConsumedAt, null);
+});
+
 test('permanent failures terminate unfinished uploads', () => {
   const uploading = advanceConversationAssetUploadState(
     advanceConversationAssetUploadState(

@@ -19,6 +19,11 @@ export interface ConversationAssetProcessingReadyResult {
   advancedAssetLocalIds: string[];
 }
 
+export interface ConversationAssetProcessingAuthorizationExpiryResult {
+  expiredCount: number;
+  expiredAssetLocalIds: string[];
+}
+
 export interface ConversationAssetProcessingRetryResult {
   retriedCount: number;
   retriedAssetLocalIds: string[];
@@ -88,6 +93,48 @@ export async function retryConversationAssetLocalProcessingFailures(
   return {
     retriedCount: retriedAssetLocalIds.length,
     retriedAssetLocalIds
+  };
+}
+
+export async function expireConversationAssetUploadAuthorizations(
+  options: ConversationAssetProcessingDriverOptions
+): Promise<ConversationAssetProcessingAuthorizationExpiryResult> {
+  const now = Date.now();
+  const expiringItems = options.runtime
+    .snapshot()
+    .records
+    .filter((record) => {
+      if (record.uploadState.status !== 'upload_authorized') {
+        return false;
+      }
+
+      const expiresAt = `${record.uploadState.uploadAuthorizationExpiresAt ?? ''}`.trim();
+      if (!expiresAt) {
+        return false;
+      }
+
+      const expiresAtMs = Date.parse(expiresAt);
+      return Number.isFinite(expiresAtMs) && expiresAtMs <= now;
+    });
+
+  const expiredAssetLocalIds: string[] = [];
+
+  for (const record of expiringItems) {
+    const transitioned = await options.runtime.transition(record.assetLocalId, {
+      type: 'expire-upload-authorization'
+    });
+
+    if (!transitioned) {
+      continue;
+    }
+
+    expiredAssetLocalIds.push(record.assetLocalId);
+    await options.persistRecord(transitioned);
+  }
+
+  return {
+    expiredCount: expiredAssetLocalIds.length,
+    expiredAssetLocalIds
   };
 }
 

@@ -14,6 +14,7 @@ export type ConversationAssetUploadTransitionType =
   | 'start-local-staging'
   | 'complete-local-staging'
   | 'issue-upload-authorization'
+  | 'expire-upload-authorization'
   | 'begin-object-storage-upload'
   | 'complete-object-storage-upload'
   | 'begin-asset-service-registration'
@@ -178,6 +179,23 @@ export function advanceConversationAssetUploadState(
           status: 'upload_authorized',
           uploadAuthorizationId: transition.authorizationId ?? current.uploadAuthorizationId,
           uploadAuthorizationExpiresAt: transition.authorizationExpiresAt ?? current.uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt: null,
+          lastError: null,
+          previousStatus: null
+        }, at)
+      };
+
+    case 'expire-upload-authorization':
+      if (current.status !== 'upload_authorized') {
+        return buildInvalidTransitionResult(current, 'upload_authorization_expiry_requires_upload_authorized');
+      }
+
+      return {
+        applied: true,
+        state: buildUpdatedState(current, {
+          status: 'pending_upload_authorization',
+          uploadAuthorizationId: null,
+          uploadAuthorizationExpiresAt: null,
           uploadAuthorizationConsumedAt: null,
           lastError: null,
           previousStatus: null

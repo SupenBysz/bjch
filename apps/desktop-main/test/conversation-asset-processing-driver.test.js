@@ -8,6 +8,7 @@ const test = require('node:test');
 
 const {
   advanceConversationAssetReadyForUploadAuthorization,
+  expireConversationAssetUploadAuthorizations,
   prepareConversationAssetLocalStaging,
   retryConversationAssetLocalProcessingFailures
 } = require('../dist/conversation-asset-processing-driver.js');
@@ -284,5 +285,46 @@ test('retryConversationAssetLocalProcessingFailures restores retryable asset reg
   assert.equal(result.retriedCount, 1);
   assert.deepEqual(result.retriedAssetLocalIds, ['asset-retry-register']);
   assert.equal(runtime.get('asset-retry-register')?.uploadState.status, 'awaiting_asset_service_registration');
+  assert.equal(persisted.length, 1);
+});
+
+test('expireConversationAssetUploadAuthorizations returns expired authorizations to pending upload authorization', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-expired-auth'),
+      uploadState: createConversationAssetUploadState('asset-expired-auth', {
+        status: 'upload_authorized',
+        localStagingPath: '/tmp/kt3-asset-expired.png',
+        uploadAuthorizationId: 'auth-expired',
+        uploadAuthorizationExpiresAt: '2026-04-01T00:00:00.000Z'
+      })
+    },
+    {
+      ...createRecord('asset-valid-auth'),
+      uploadState: createConversationAssetUploadState('asset-valid-auth', {
+        status: 'upload_authorized',
+        localStagingPath: '/tmp/kt3-asset-valid.png',
+        uploadAuthorizationId: 'auth-valid',
+        uploadAuthorizationExpiresAt: '2099-04-01T00:00:00.000Z'
+      })
+    }
+  ]);
+
+  const persisted = [];
+  const result = await expireConversationAssetUploadAuthorizations({
+    runtime,
+    stagingRootPath: '/tmp/kt3-asset-driver-expire',
+    persistRecord: async (record) => {
+      persisted.push(record);
+      return record;
+    }
+  });
+
+  assert.equal(result.expiredCount, 1);
+  assert.deepEqual(result.expiredAssetLocalIds, ['asset-expired-auth']);
+  assert.equal(runtime.get('asset-expired-auth')?.uploadState.status, 'pending_upload_authorization');
+  assert.equal(runtime.get('asset-expired-auth')?.uploadState.uploadAuthorizationId, null);
+  assert.equal(runtime.get('asset-valid-auth')?.uploadState.status, 'upload_authorized');
   assert.equal(persisted.length, 1);
 });
