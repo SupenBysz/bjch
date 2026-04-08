@@ -26,6 +26,13 @@ export interface ConversationArchiveTableCountsV1 {
   analysisSnapshotCount: number;
 }
 
+export interface ConversationArchiveAssetUploadSummaryV1 {
+  pendingCaptureCount: number;
+  pendingUploadCount: number;
+  uploadedCount: number;
+  failedCount: number;
+}
+
 export interface ConversationArchiveLastAppendV1 {
   platform: string;
   accountId: string;
@@ -58,6 +65,7 @@ export interface ConversationArchiveRuntimeSnapshotV1 {
   userId?: string | null;
   lastError?: string | null;
   counts: ConversationArchiveTableCountsV1;
+  assetUploadSummary: ConversationArchiveAssetUploadSummaryV1;
   lastAppend?: ConversationArchiveLastAppendV1 | null;
   lastOpenConversation?: ConversationArchiveLastOpenConversationV1 | null;
 }
@@ -191,4 +199,14 @@ export interface ConversationArchiveQueryConversationContextResultV1 {
   sourceView: ConversationArchiveQueryConversationTextViewItemV1[];
   translatedView: ConversationArchiveQueryConversationTextViewItemV1[];
   attachmentView: ConversationArchiveQueryConversationAttachmentItemV1[];
+}
+
+export interface ConversationArchiveQueryAssetUploadQueueInputV1 {
+  limit: number;
+  statuses?: ConversationAssetUploadStatusV1[];
+}
+
+export interface ConversationArchiveQueryAssetUploadQueueResultV1 {
+  input: ConversationArchiveQueryAssetUploadQueueInputV1;
+  items: ConversationArchiveQueryConversationAttachmentItemV1[];
 }

@@ -310,6 +310,20 @@ test('conversation archive runtime queries attachment metadata view alongside co
       }
     });
 
+    const snapshot = runtime.snapshot();
+    assert.equal(snapshot.assetUploadSummary.pendingCaptureCount, 1);
+    assert.equal(snapshot.assetUploadSummary.pendingUploadCount, 0);
+    assert.equal(snapshot.assetUploadSummary.uploadedCount, 0);
+    assert.equal(snapshot.assetUploadSummary.failedCount, 0);
+
+    const uploadQueue = await runtime.queryAssetUploadQueue({
+      limit: 10
+    });
+
+    assert.equal(uploadQueue.items.length, 1);
+    assert.equal(uploadQueue.items[0].assetLocalId, 'asset-local-1');
+    assert.equal(uploadQueue.items[0].uploadStatus, 'pending_capture');
+
     const contextResult = await runtime.queryConversationContext({
       platform: 'telegram',
       accountId: 'instance-telegram-assets',

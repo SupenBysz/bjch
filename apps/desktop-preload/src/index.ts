@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ConversationArchiveQueryAssetUploadQueueInputV1,
+  ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationContextInputV1,
   ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
@@ -82,6 +84,12 @@ export interface DesktopConversationArchiveSnapshot {
     messageAssetCount: number;
     analysisSnapshotCount: number;
   };
+  assetUploadSummary: {
+    pendingCaptureCount: number;
+    pendingUploadCount: number;
+    uploadedCount: number;
+    failedCount: number;
+  };
   lastAppend?: {
     platform: string;
     accountId: string;
@@ -118,6 +126,9 @@ export interface DesktopBridgeApi {
   openConversationArchiveConversation(
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryConversationArchiveAssetUploadQueue(
+    args: ConversationArchiveQueryAssetUploadQueueInputV1
+  ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1>;
   queryConversationArchiveContext(
     args: ConversationArchiveQueryConversationContextInputV1
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
@@ -344,6 +355,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openConversationArchiveConversation(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
+  },
+  async queryConversationArchiveAssetUploadQueue(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-asset-upload-queue', args);
   },
   async queryConversationArchiveContext(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-context', args);

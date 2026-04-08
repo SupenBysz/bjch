@@ -21,6 +21,8 @@ import {
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
+  ConversationArchiveQueryAssetUploadQueueInputV1,
+  ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationContextInputV1,
   ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
@@ -5087,6 +5089,16 @@ ipcMain.handle(
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1> => {
     return conversationArchiveRuntime.openConversation(args);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:conversation-archive-query-asset-upload-queue',
+  async (
+    _event,
+    args: ConversationArchiveQueryAssetUploadQueueInputV1
+  ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1> => {
+    return conversationArchiveRuntime.queryAssetUploadQueue(args);
   }
 );
 

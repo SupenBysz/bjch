@@ -1,6 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  ConversationArchiveQueryAssetUploadQueueInputV1,
+  ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationAttachmentItemV1,
   ConversationArchiveQueryConversationContextInputV1,
   ConversationArchiveQueryConversationContextResultV1,
@@ -55,6 +57,12 @@ export interface ConversationArchiveRuntimeSnapshot {
     messageAssetCount: number;
     analysisSnapshotCount: number;
   };
+  assetUploadSummary: {
+    pendingCaptureCount: number;
+    pendingUploadCount: number;
+    uploadedCount: number;
+    failedCount: number;
+  };
   lastAppend?: {
     platform: string;
     accountId: string;
@@ -104,6 +112,9 @@ export interface ConversationArchiveRuntime {
     mode: string;
   }): Promise<ConversationTranslationArchiveRecordV1 | null>;
   openConversation(input: ConversationArchiveOpenConversationQueryInputV1): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryAssetUploadQueue(
+    input: ConversationArchiveQueryAssetUploadQueueInputV1
+  ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1>;
   queryConversationContext(
     input: ConversationArchiveQueryConversationContextInputV1
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
@@ -141,6 +152,13 @@ const EMPTY_ARCHIVE_COUNTS: ConversationArchiveTableCounts = {
   assetCount: 0,
   messageAssetCount: 0,
   analysisSnapshotCount: 0
+};
+
+const EMPTY_ASSET_UPLOAD_SUMMARY: ConversationArchiveRuntimeSnapshot['assetUploadSummary'] = {
+  pendingCaptureCount: 0,
+  pendingUploadCount: 0,
+  uploadedCount: 0,
+  failedCount: 0
 };
 
 function normalizeUserId(userId: string) {
@@ -195,6 +213,35 @@ function readArchiveTableCounts(db: DatabaseSync): ConversationArchiveTableCount
     assetCount: Number(row?.asset_count ?? 0),
     messageAssetCount: Number(row?.message_asset_count ?? 0),
     analysisSnapshotCount: Number(row?.analysis_snapshot_count ?? 0)
+  };
+}
+
+function readArchiveAssetUploadSummary(
+  db: DatabaseSync,
+  userId: string
+): ConversationArchiveRuntimeSnapshot['assetUploadSummary'] {
+  const row = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN upload_status = 'pending_capture' THEN 1 ELSE 0 END), 0) AS pending_capture_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'pending_upload' THEN 1 ELSE 0 END), 0) AS pending_upload_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'uploaded' THEN 1 ELSE 0 END), 0) AS uploaded_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count
+    FROM conversation_asset
+    WHERE user_id = ?
+  `).get(userId) as
+    | {
+        pending_capture_count?: number;
+        pending_upload_count?: number;
+        uploaded_count?: number;
+        failed_count?: number;
+      }
+    | undefined;
+
+  return {
+    pendingCaptureCount: Number(row?.pending_capture_count ?? 0),
+    pendingUploadCount: Number(row?.pending_upload_count ?? 0),
+    uploadedCount: Number(row?.uploaded_count ?? 0),
+    failedCount: Number(row?.failed_count ?? 0)
   };
 }
 
@@ -896,6 +943,88 @@ function readConversationContextAttachments(
   }));
 }
 
+function readConversationAssetUploadQueue(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryAssetUploadQueueInputV1
+): ConversationArchiveQueryAssetUploadQueueResultV1 {
+  const normalizedLimit = Math.max(1, Math.min(200, Math.trunc(input.limit || 50)));
+  const requestedStatuses = Array.isArray(input.statuses)
+    ? input.statuses.filter((status): status is NonNullable<typeof status> => Boolean(status))
+    : [];
+  const statuses: ConversationArchiveQueryAssetUploadQueueResultV1['input']['statuses'] =
+    requestedStatuses.length > 0
+      ? [...new Set(requestedStatuses)]
+      : ['pending_capture', 'pending_upload', 'failed'];
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = db.prepare(`
+    SELECT
+      asset_local_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND upload_status IN (${placeholders})
+    ORDER BY created_at DESC, asset_local_id DESC
+    LIMIT ?
+  `).all(userId, ...statuses, normalizedLimit) as Array<{
+    asset_local_id: string;
+    conversation_id: string;
+    message_id?: string | null;
+    kind: string;
+    mime_type?: string | null;
+    file_name?: string | null;
+    size_bytes?: number | null;
+    sha256?: string | null;
+    source_url?: string | null;
+    local_staging_path?: string | null;
+    asset_service_asset_id?: string | null;
+    object_key?: string | null;
+    download_url_snapshot?: string | null;
+    upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    created_at: string;
+    uploaded_at?: string | null;
+  }>;
+
+  return {
+    input: {
+      limit: normalizedLimit,
+      statuses
+    },
+    items: rows.map((row) => ({
+      assetLocalId: row.asset_local_id,
+      conversationId: row.conversation_id,
+      messageId: row.message_id ?? null,
+      kind: row.kind,
+      mimeType: row.mime_type ?? null,
+      fileName: row.file_name ?? null,
+      sizeBytes: row.size_bytes ?? null,
+      sha256: row.sha256 ?? null,
+      sourceUrl: row.source_url ?? null,
+      localStagingPath: row.local_staging_path ?? null,
+      assetServiceAssetId: row.asset_service_asset_id ?? null,
+      objectKey: row.object_key ?? null,
+      downloadUrlSnapshot: row.download_url_snapshot ?? null,
+      uploadStatus: row.upload_status,
+      createdAt: row.created_at,
+      uploadedAt: row.uploaded_at ?? null
+    }))
+  };
+}
+
 function readReusableTranslation(
   db: DatabaseSync,
   userId: string,
@@ -1004,6 +1133,9 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
   let status: ConversationArchiveRuntimeSnapshot['status'] = 'idle';
   let lastError: string | null = null;
   let counts: ConversationArchiveTableCounts = { ...EMPTY_ARCHIVE_COUNTS };
+  let assetUploadSummary: ConversationArchiveRuntimeSnapshot['assetUploadSummary'] = {
+    ...EMPTY_ASSET_UPLOAD_SUMMARY
+  };
   let lastAppend: ConversationArchiveRuntimeSnapshot['lastAppend'] = null;
   let lastOpenConversation: ConversationArchiveRuntimeSnapshot['lastOpenConversation'] = null;
 
@@ -1022,6 +1154,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       userId: currentUserId,
       lastError,
       counts: { ...counts },
+      assetUploadSummary: { ...assetUploadSummary },
       lastAppend: lastAppend ? { ...lastAppend } : null,
       lastOpenConversation: lastOpenConversation ? { ...lastOpenConversation } : null
     };
@@ -1039,6 +1172,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
     database.close();
     database = null;
     counts = { ...EMPTY_ARCHIVE_COUNTS };
+    assetUploadSummary = { ...EMPTY_ASSET_UPLOAD_SUMMARY };
   }
 
   function openDatabaseForUser(userId: string) {
@@ -1055,6 +1189,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
     database.exec('PRAGMA foreign_keys = ON;');
     schemaVersion = applyMigrations(database);
     counts = readArchiveTableCounts(database);
+    assetUploadSummary = readArchiveAssetUploadSummary(database, userId);
     status = 'ready';
     lastError = null;
     return database;
@@ -1124,6 +1259,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         upsertConversationAssets(readyDatabase, activeUserId, _event);
       });
       counts = readArchiveTableCounts(readyDatabase);
+      assetUploadSummary = readArchiveAssetUploadSummary(readyDatabase, activeUserId);
       lastAppend = {
         platform: _event.platform,
         accountId: _event.accountId,
@@ -1177,6 +1313,19 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         openedAt: new Date().toISOString()
       };
       return result;
+    },
+    async queryAssetUploadQueue(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readConversationAssetUploadQueue(database, activeUserId, input);
     },
     async queryConversationContext(input) {
       const activeUserId = currentUserId;
