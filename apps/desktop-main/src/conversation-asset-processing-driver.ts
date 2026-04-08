@@ -8,6 +8,11 @@ export interface ConversationAssetProcessingDriverResult {
   preparedAssetLocalIds: string[];
 }
 
+export interface ConversationAssetProcessingReadyResult {
+  advancedCount: number;
+  advancedAssetLocalIds: string[];
+}
+
 interface ConversationAssetProcessingDriverOptions {
   runtime: ConversationAssetRuntime;
   stagingRootPath?: string | null;
@@ -62,5 +67,56 @@ export async function prepareConversationAssetLocalStaging(
   return {
     preparedCount: preparedAssetLocalIds.length,
     preparedAssetLocalIds
+  };
+}
+
+export async function advanceConversationAssetReadyForUploadAuthorization(
+  options: ConversationAssetProcessingDriverOptions
+): Promise<ConversationAssetProcessingReadyResult> {
+  const stagingRootPath = `${options.stagingRootPath ?? ''}`.trim();
+
+  if (!stagingRootPath) {
+    return {
+      advancedCount: 0,
+      advancedAssetLocalIds: []
+    };
+  }
+
+  const snapshot = buildConversationAssetProcessingSnapshot(options.runtime.snapshot(), {
+    stagingRootPath
+  });
+
+  const readyItems = snapshot.items.filter(
+    (item) =>
+      item.action === 'request_upload_authorization' &&
+      item.status === 'staging_local' &&
+      item.localStagingExists &&
+      item.localStagingPath
+  );
+
+  const advancedAssetLocalIds: string[] = [];
+
+  for (const item of readyItems) {
+    const localStagingPath = `${item.localStagingPath ?? ''}`.trim();
+    if (!localStagingPath) {
+      continue;
+    }
+
+    const transitioned = await options.runtime.transition(item.assetLocalId, {
+      type: 'complete-local-staging',
+      localStagingPath
+    });
+
+    if (!transitioned) {
+      continue;
+    }
+
+    advancedAssetLocalIds.push(item.assetLocalId);
+    await options.persistRecord(transitioned);
+  }
+
+  return {
+    advancedCount: advancedAssetLocalIds.length,
+    advancedAssetLocalIds
   };
 }

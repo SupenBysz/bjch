@@ -89,7 +89,10 @@ import {
   createConversationAssetRuntime
 } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
-import { prepareConversationAssetLocalStaging } from './conversation-asset-processing-driver';
+import {
+  advanceConversationAssetReadyForUploadAuthorization,
+  prepareConversationAssetLocalStaging
+} from './conversation-asset-processing-driver';
 import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
@@ -399,7 +402,7 @@ async function syncConversationAssetRuntimeFromArchiveQueue() {
     await conversationAssetRuntime.hydrate(
       queue.items.map((item) => createConversationAssetRecordFromArchiveItem(item))
     );
-    await prepareConversationAssetLocalStagingFromRuntime();
+    await reconcileConversationAssetLocalProcessingFromRuntime();
   } catch (error) {
     console.warn('[kt3-desktop] conversation-asset-runtime-sync-failed', {
       userId: authSnapshot.userId,
@@ -408,21 +411,34 @@ async function syncConversationAssetRuntimeFromArchiveQueue() {
   }
 }
 
-async function prepareConversationAssetLocalStagingFromRuntime() {
+async function reconcileConversationAssetLocalProcessingFromRuntime() {
   const archiveSnapshot = conversationArchiveRuntime.snapshot();
 
   if (archiveSnapshot.status !== 'ready' || !archiveSnapshot.assetStagingPath) {
     return {
       preparedCount: 0,
-      preparedAssetLocalIds: []
+      preparedAssetLocalIds: [],
+      advancedCount: 0,
+      advancedAssetLocalIds: []
     };
   }
 
-  return prepareConversationAssetLocalStaging({
+  const prepared = await prepareConversationAssetLocalStaging({
     runtime: conversationAssetRuntime,
     stagingRootPath: archiveSnapshot.assetStagingPath,
     persistRecord: persistConversationAssetRuntimeRecord
   });
+
+  const advanced = await advanceConversationAssetReadyForUploadAuthorization({
+    runtime: conversationAssetRuntime,
+    stagingRootPath: archiveSnapshot.assetStagingPath,
+    persistRecord: persistConversationAssetRuntimeRecord
+  });
+
+  return {
+    ...prepared,
+    ...advanced
+  };
 }
 
 async function persistConversationAssetRuntimeRecord(record: ReturnType<typeof conversationAssetRuntime.get>) {
@@ -5179,10 +5195,12 @@ ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
 });
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () => {
+  await reconcileConversationAssetLocalProcessingFromRuntime();
   return conversationAssetRuntime.snapshot();
 });
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
+  await reconcileConversationAssetLocalProcessingFromRuntime();
   return buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
     stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
   });
@@ -5216,7 +5234,9 @@ ipcMain.handle(
       };
     }
   ) => {
-    return transitionConversationAssetUploadRuntime(args);
+    const transitioned = await transitionConversationAssetUploadRuntime(args);
+    await reconcileConversationAssetLocalProcessingFromRuntime();
+    return transitioned;
   }
 );
 
