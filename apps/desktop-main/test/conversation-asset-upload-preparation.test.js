@@ -72,13 +72,62 @@ test('buildConversationAssetUploadPreparationResult includes only authorization-
   assert.deepEqual(result.summary, {
     itemCount: 2,
     readyCount: 1,
-    missingLocalFileCount: 1
+    missingLocalFileCount: 1,
+    missingIdentityCount: 0
   });
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].assetLocalId, 'asset-ready');
   assert.equal(result.items[0].readyForAuthorization, true);
+  assert.equal(result.items[0].authorizationBlockingReason, null);
   assert.equal(result.items[0].localFileSizeBytes, 6);
+  assert.deepEqual(result.items[0].authorizationMaterial, {
+    assetLocalId: 'asset-ready',
+    platform: 'telegram',
+    instanceId: 'telegram:instance-1',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'message-asset-ready',
+    kind: 'image',
+    mimeType: 'image/png',
+    fileName: 'asset-ready.png',
+    sizeBytes: 128,
+    sha256: 'sha256-asset-ready',
+    localStagingPath: readyPath,
+    localFileSizeBytes: 6
+  });
   assert.equal(result.items[1].assetLocalId, 'asset-missing');
   assert.equal(result.items[1].readyForAuthorization, false);
+  assert.equal(result.items[1].authorizationBlockingReason, 'missing_local_file');
   assert.equal(result.items[1].localFileSizeBytes, null);
+  assert.equal(result.items[1].authorizationMaterial, null);
+});
+
+test('buildConversationAssetUploadPreparationResult reports missing authorization identity separately', async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-upload-preparation-missing-identity-'));
+  const readyPath = path.join(tempRoot, 'ready.png');
+  await fs.writeFile(readyPath, 'binary');
+
+  try {
+    const result = buildConversationAssetUploadPreparationResult(
+      { limit: 10 },
+      [
+        createAttachmentItem('asset-missing-identity', {
+          platform: '',
+          localStagingPath: readyPath,
+          localStagingExists: true
+        })
+      ]
+    );
+
+    assert.deepEqual(result.summary, {
+      itemCount: 1,
+      readyCount: 0,
+      missingLocalFileCount: 0,
+      missingIdentityCount: 1
+    });
+    assert.equal(result.items[0].authorizationBlockingReason, 'missing_authorization_identity');
+    assert.equal(result.items[0].authorizationMaterial, null);
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
 });

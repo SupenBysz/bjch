@@ -200,6 +200,7 @@ export interface DesktopConversationAssetProcessingSnapshot {
       itemCount: number;
       readyCount: number;
       missingLocalFileCount: number;
+      missingIdentityCount: number;
     };
     items: Array<{
       assetLocalId: string;
@@ -227,6 +228,22 @@ export interface DesktopConversationAssetProcessingSnapshot {
       captureCapable?: boolean | null;
       localFileSizeBytes?: number | null;
       readyForAuthorization: boolean;
+      authorizationBlockingReason?: string | null;
+      authorizationMaterial: {
+        assetLocalId: string;
+        platform: string;
+        instanceId: string;
+        accountId: string;
+        conversationId: string;
+        messageId?: string | null;
+        kind: string;
+        mimeType?: string | null;
+        fileName?: string | null;
+        sizeBytes?: number | null;
+        sha256?: string | null;
+        localStagingPath: string;
+        localFileSizeBytes: number;
+      } | null;
       createdAt: string;
       uploadedAt?: string | null;
     }>;
