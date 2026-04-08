@@ -102,6 +102,15 @@ export interface ConversationArchiveRuntime {
   open(userId: string): Promise<ConversationArchiveRuntimeSnapshot>;
   ensureReady(userId?: string): Promise<ConversationArchiveRuntimeSnapshot>;
   append(event: ConversationEventV1): Promise<ConversationArchiveAppendResult>;
+  updateAssetUploadRecord(input: {
+    assetLocalId: string;
+    uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    localStagingPath?: string | null;
+    assetServiceAssetId?: string | null;
+    objectKey?: string | null;
+    downloadUrlSnapshot?: string | null;
+    uploadedAt?: string | null;
+  }): Promise<ConversationArchiveQueryConversationAttachmentItemV1 | null>;
   findReusableTranslation(input: {
     platform: string;
     accountId: string;
@@ -437,7 +446,10 @@ function normalizeConversationAssetMetadata(
         sourceUrl: `${asset?.sourceUrl ?? ''}`.trim() || null,
         localStagingPath: `${asset?.localStagingPath ?? ''}`.trim() || null,
         sortOrder,
-        uploadStatus: 'pending_capture' as const,
+        uploadStatus:
+          (`${asset?.localStagingPath ?? ''}`.trim() || `${asset?.sourceUrl ?? ''}`.trim())
+            ? ('pending_upload' as const)
+            : ('pending_capture' as const),
         createdAt: event.occurredAt
       };
     })
@@ -1025,6 +1037,124 @@ function readConversationAssetUploadQueue(
   };
 }
 
+function updateConversationAssetUploadRecord(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  input: {
+    assetLocalId: string;
+    uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    localStagingPath?: string | null;
+    assetServiceAssetId?: string | null;
+    objectKey?: string | null;
+    downloadUrlSnapshot?: string | null;
+    uploadedAt?: string | null;
+  }
+) {
+  const assetLocalId = `${input.assetLocalId ?? ''}`.trim();
+  if (!assetLocalId) {
+    return 0;
+  }
+
+  return db.prepare(`
+    UPDATE conversation_asset
+    SET upload_status = ?,
+        local_staging_path = COALESCE(?, local_staging_path),
+        asset_service_asset_id = COALESCE(?, asset_service_asset_id),
+        object_key = COALESCE(?, object_key),
+        download_url_snapshot = COALESCE(?, download_url_snapshot),
+        uploaded_at = CASE
+          WHEN ? IS NOT NULL THEN ?
+          WHEN ? = 'uploaded' AND uploaded_at IS NULL THEN CURRENT_TIMESTAMP
+          ELSE uploaded_at
+        END
+    WHERE user_id = ?
+      AND asset_local_id = ?
+  `).run(
+    input.uploadStatus,
+    input.localStagingPath ?? null,
+    input.assetServiceAssetId ?? null,
+    input.objectKey ?? null,
+    input.downloadUrlSnapshot ?? null,
+    input.uploadedAt ?? null,
+    input.uploadedAt ?? null,
+    input.uploadStatus,
+    userId,
+    assetLocalId
+  ).changes;
+}
+
+function readConversationAssetByLocalId(
+  db: DatabaseSync,
+  userId: string,
+  assetLocalId: string
+): ConversationArchiveQueryConversationAttachmentItemV1 | null {
+  const row = db.prepare(`
+    SELECT
+      asset_local_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND asset_local_id = ?
+    LIMIT 1
+  `).get(userId, assetLocalId) as
+    | {
+        asset_local_id: string;
+        conversation_id: string;
+        message_id?: string | null;
+        kind: string;
+        mime_type?: string | null;
+        file_name?: string | null;
+        size_bytes?: number | null;
+        sha256?: string | null;
+        source_url?: string | null;
+        local_staging_path?: string | null;
+        asset_service_asset_id?: string | null;
+        object_key?: string | null;
+        download_url_snapshot?: string | null;
+        upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+        created_at: string;
+        uploaded_at?: string | null;
+      }
+    | undefined;
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    assetLocalId: row.asset_local_id,
+    conversationId: row.conversation_id,
+    messageId: row.message_id ?? null,
+    kind: row.kind,
+    mimeType: row.mime_type ?? null,
+    fileName: row.file_name ?? null,
+    sizeBytes: row.size_bytes ?? null,
+    sha256: row.sha256 ?? null,
+    sourceUrl: row.source_url ?? null,
+    localStagingPath: row.local_staging_path ?? null,
+    assetServiceAssetId: row.asset_service_asset_id ?? null,
+    objectKey: row.object_key ?? null,
+    downloadUrlSnapshot: row.download_url_snapshot ?? null,
+    uploadStatus: row.upload_status,
+    createdAt: row.created_at,
+    uploadedAt: row.uploaded_at ?? null
+  };
+}
+
 function readReusableTranslation(
   db: DatabaseSync,
   userId: string,
@@ -1272,6 +1402,33 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       };
 
       return { accepted: true };
+    },
+    async updateAssetUploadRecord(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const assetLocalId = `${input.assetLocalId ?? ''}`.trim();
+      if (!assetLocalId) {
+        return null;
+      }
+
+      const updated = updateConversationAssetUploadRecord(database, activeUserId, {
+        ...input,
+        assetLocalId
+      });
+      if (updated === 0) {
+        return null;
+      }
+
+      assetUploadSummary = readArchiveAssetUploadSummary(database, activeUserId);
+      return readConversationAssetByLocalId(database, activeUserId, assetLocalId);
     },
     async findReusableTranslation(input) {
       const activeUserId = currentUserId;

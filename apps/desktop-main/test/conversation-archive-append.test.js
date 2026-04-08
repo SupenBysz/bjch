@@ -311,8 +311,8 @@ test('conversation archive runtime queries attachment metadata view alongside co
     });
 
     const snapshot = runtime.snapshot();
-    assert.equal(snapshot.assetUploadSummary.pendingCaptureCount, 1);
-    assert.equal(snapshot.assetUploadSummary.pendingUploadCount, 0);
+    assert.equal(snapshot.assetUploadSummary.pendingCaptureCount, 0);
+    assert.equal(snapshot.assetUploadSummary.pendingUploadCount, 1);
     assert.equal(snapshot.assetUploadSummary.uploadedCount, 0);
     assert.equal(snapshot.assetUploadSummary.failedCount, 0);
 
@@ -322,7 +322,31 @@ test('conversation archive runtime queries attachment metadata view alongside co
 
     assert.equal(uploadQueue.items.length, 1);
     assert.equal(uploadQueue.items[0].assetLocalId, 'asset-local-1');
-    assert.equal(uploadQueue.items[0].uploadStatus, 'pending_capture');
+    assert.equal(uploadQueue.items[0].uploadStatus, 'pending_upload');
+
+    const uploadedAsset = await runtime.updateAssetUploadRecord({
+      assetLocalId: 'asset-local-1',
+      uploadStatus: 'uploaded',
+      assetServiceAssetId: 'asset-service-asset-1',
+      objectKey: 'objects/conversation-assets/asset.png',
+      downloadUrlSnapshot: 'https://download.invalid/asset.png',
+      uploadedAt: '2026-04-08T10:00:06.000Z'
+    });
+
+    assert.equal(uploadedAsset?.uploadStatus, 'uploaded');
+    assert.equal(uploadedAsset?.assetServiceAssetId, 'asset-service-asset-1');
+    assert.equal(uploadedAsset?.objectKey, 'objects/conversation-assets/asset.png');
+
+    const uploadedSnapshot = runtime.snapshot();
+    assert.equal(uploadedSnapshot.assetUploadSummary.pendingCaptureCount, 0);
+    assert.equal(uploadedSnapshot.assetUploadSummary.pendingUploadCount, 0);
+    assert.equal(uploadedSnapshot.assetUploadSummary.uploadedCount, 1);
+    assert.equal(uploadedSnapshot.assetUploadSummary.failedCount, 0);
+
+    const pendingQueueAfterUpload = await runtime.queryAssetUploadQueue({
+      limit: 10
+    });
+    assert.equal(pendingQueueAfterUpload.items.length, 0);
 
     const contextResult = await runtime.queryConversationContext({
       platform: 'telegram',
@@ -337,7 +361,7 @@ test('conversation archive runtime queries attachment metadata view alongside co
     assert.equal(contextResult.messages[0].attachmentCount, 1);
     assert.equal(contextResult.attachmentView.length, 1);
     assert.equal(contextResult.attachmentView[0].assetLocalId, 'asset-local-1');
-    assert.equal(contextResult.attachmentView[0].uploadStatus, 'pending_capture');
+    assert.equal(contextResult.attachmentView[0].uploadStatus, 'uploaded');
     assert.equal(contextResult.attachmentView[0].sourceUrl, 'https://example.invalid/asset.png');
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
