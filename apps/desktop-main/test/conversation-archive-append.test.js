@@ -109,6 +109,15 @@ test('conversation archive runtime appends events, materializes current messages
       lastObservedAt: '2026-04-08T08:00:01.000Z',
       lastMessageId: 'message-1'
     });
+    assert.deepEqual(openConversation.summary, {
+      recentMessageCount: 1,
+      incomingMessageCount: 1,
+      outgoingMessageCount: 0,
+      reusableTranslationCount: 1,
+      latestTranslationCount: 0,
+      missingTranslationCount: 0,
+      gapFillRequestCount: 0
+    });
     assert.equal(openConversation.items.length, 1);
     assert.equal(openConversation.items[0].needsGapFill, false);
     assert.equal(openConversation.items[0].reusableTranslation.translatedText, '你好，世界');
@@ -123,6 +132,15 @@ test('conversation archive runtime appends events, materializes current messages
       attachmentLimit: 20
     });
     assert.deepEqual(contextResult.thread, openConversation.thread);
+    assert.deepEqual(contextResult.summary, {
+      messageCount: 1,
+      incomingMessageCount: 1,
+      outgoingMessageCount: 0,
+      translatedMessageCount: 1,
+      sourceViewCount: 1,
+      translatedViewCount: 1,
+      attachmentCount: 0
+    });
     assert.equal(contextResult.messages.length, 1);
     assert.equal(contextResult.messages[0].sourceText, 'Hello world');
     assert.equal(contextResult.messages[0].translatedTextLatest, '你好，世界');
@@ -385,6 +403,15 @@ test('conversation archive runtime queries attachment metadata view alongside co
       firstObservedAt: '2026-04-08T10:00:00.000Z',
       lastObservedAt: '2026-04-08T10:00:00.000Z',
       lastMessageId: 'message-assets-1'
+    });
+    assert.deepEqual(contextResult.summary, {
+      messageCount: 1,
+      incomingMessageCount: 1,
+      outgoingMessageCount: 0,
+      translatedMessageCount: 0,
+      sourceViewCount: 1,
+      translatedViewCount: 0,
+      attachmentCount: 1
     });
     assert.equal(contextResult.messages.length, 1);
     assert.equal(contextResult.messages[0].attachmentCount, 1);

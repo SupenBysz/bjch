@@ -95,6 +95,15 @@ export interface ConversationArchiveOpenConversationItem {
 export interface ConversationArchiveOpenConversationResult {
   input: ConversationArchiveOpenConversationQueryInput;
   thread: ConversationArchiveThreadSummary | null;
+  summary: {
+    recentMessageCount: number;
+    incomingMessageCount: number;
+    outgoingMessageCount: number;
+    reusableTranslationCount: number;
+    latestTranslationCount: number;
+    missingTranslationCount: number;
+    gapFillRequestCount: number;
+  };
   queries: ConversationArchiveOpenConversationQueries;
   recentMessages: ConversationArchiveOpenConversationRecentMessageRow[];
   historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[];
@@ -163,6 +172,15 @@ export interface ConversationArchiveQueryConversationAttachmentItem {
 export interface ConversationArchiveQueryConversationContextResult {
   input: ConversationArchiveQueryConversationContextInput;
   thread: ConversationArchiveThreadSummary | null;
+  summary: {
+    messageCount: number;
+    incomingMessageCount: number;
+    outgoingMessageCount: number;
+    translatedMessageCount: number;
+    sourceViewCount: number;
+    translatedViewCount: number;
+    attachmentCount: number;
+  };
   messages: ConversationArchiveQueryConversationMessageRow[];
   translatedMessages: ConversationArchiveQueryConversationMessageRow[];
   sourceView: ConversationArchiveQueryConversationTextViewItem[];
@@ -240,6 +258,15 @@ export function buildConversationArchiveOpenConversationResult(
   return {
     input,
     thread,
+    summary: {
+      recentMessageCount: recentMessages.length,
+      incomingMessageCount: items.filter((item) => item.message.direction === 'incoming').length,
+      outgoingMessageCount: items.filter((item) => item.message.direction === 'outgoing').length,
+      reusableTranslationCount: items.filter((item) => item.translationResolution === 'reused').length,
+      latestTranslationCount: items.filter((item) => item.translationResolution === 'message_latest').length,
+      missingTranslationCount: items.filter((item) => item.translationResolution === 'missing').length,
+      gapFillRequestCount: items.filter((item) => item.needsGapFill).length
+    },
     queries,
     recentMessages,
     historicalTranslations,
@@ -274,6 +301,15 @@ export function buildConversationArchiveQueryConversationContextResult(
   return {
     input,
     thread,
+    summary: {
+      messageCount: messages.length,
+      incomingMessageCount: messages.filter((item) => item.direction === 'incoming').length,
+      outgoingMessageCount: messages.filter((item) => item.direction === 'outgoing').length,
+      translatedMessageCount: translatedMessages.length,
+      sourceViewCount: messages.filter((item) => `${item.sourceText ?? ''}`.trim()).length,
+      translatedViewCount: translatedMessages.length,
+      attachmentCount: attachmentView.length
+    },
     messages,
     translatedMessages,
     sourceView: messages

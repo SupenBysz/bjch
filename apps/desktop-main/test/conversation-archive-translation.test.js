@@ -273,6 +273,15 @@ test('buildConversationArchiveOpenConversationResult joins reusable translations
     }
   });
   assert.deepEqual(result.thread, buildThread());
+  assert.deepEqual(result.summary, {
+    recentMessageCount: 2,
+    incomingMessageCount: 2,
+    outgoingMessageCount: 0,
+    reusableTranslationCount: 1,
+    latestTranslationCount: 0,
+    missingTranslationCount: 1,
+    gapFillRequestCount: 1
+  });
 
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].needsGapFill, false);
@@ -327,6 +336,15 @@ test('buildConversationArchiveOpenConversationResult falls back to latest messag
 
   assert.equal(result.items.length, 1);
   assert.equal(result.thread?.lastMessageId, 'msg-latest');
+  assert.deepEqual(result.summary, {
+    recentMessageCount: 1,
+    incomingMessageCount: 1,
+    outgoingMessageCount: 0,
+    reusableTranslationCount: 0,
+    latestTranslationCount: 1,
+    missingTranslationCount: 0,
+    gapFillRequestCount: 0
+  });
   assert.equal(result.items[0].translationResolution, 'message_latest');
   assert.equal(result.items[0].resolvedTranslatedText, '已经翻译');
   assert.equal(result.items[0].needsGapFill, false);

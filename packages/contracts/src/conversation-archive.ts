@@ -110,6 +110,16 @@ export interface ConversationArchiveThreadSummaryV1 {
   lastMessageId?: string | null;
 }
 
+export interface ConversationArchiveOpenConversationSummaryV1 {
+  recentMessageCount: number;
+  incomingMessageCount: number;
+  outgoingMessageCount: number;
+  reusableTranslationCount: number;
+  latestTranslationCount: number;
+  missingTranslationCount: number;
+  gapFillRequestCount: number;
+}
+
 export interface ConversationTranslationArchiveRecordV1 {
   translationId?: string | null;
   requestId?: string | null;
@@ -153,6 +163,7 @@ export interface ConversationArchiveOpenConversationItemV1 {
 export interface ConversationArchiveOpenConversationResultV1 {
   input: ConversationArchiveOpenConversationQueryInputV1;
   thread: ConversationArchiveThreadSummaryV1 | null;
+  summary: ConversationArchiveOpenConversationSummaryV1;
   recentMessages: ConversationArchiveOpenConversationRecentMessageRowV1[];
   historicalTranslations: ConversationTranslationArchiveRecordV1[];
   items: ConversationArchiveOpenConversationItemV1[];
@@ -220,6 +231,15 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
 export interface ConversationArchiveQueryConversationContextResultV1 {
   input: ConversationArchiveQueryConversationContextInputV1;
   thread: ConversationArchiveThreadSummaryV1 | null;
+  summary: {
+    messageCount: number;
+    incomingMessageCount: number;
+    outgoingMessageCount: number;
+    translatedMessageCount: number;
+    sourceViewCount: number;
+    translatedViewCount: number;
+    attachmentCount: number;
+  };
   messages: ConversationArchiveQueryConversationMessageRowV1[];
   translatedMessages: ConversationArchiveQueryConversationMessageRowV1[];
   sourceView: ConversationArchiveQueryConversationTextViewItemV1[];
