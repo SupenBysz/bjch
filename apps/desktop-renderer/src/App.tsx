@@ -145,9 +145,9 @@ interface DesktopContactProfileFocusRequest {
 }
 
 interface PendingContactProfileContextSwitch {
-  kind: 'focus' | 'selection';
+  kind: 'focus';
   targetConversation: TelegramConversationSnapshotV1 | null;
-  request?: DesktopContactProfileFocusRequest;
+  request: DesktopContactProfileFocusRequest;
 }
 
 const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
@@ -2535,7 +2535,7 @@ export function App() {
     width: 0,
     ready: false
   });
-  const [selectedPlatformAsideTab, setSelectedPlatformAsideTab] = useState<PlatformAsideTab>('contactTags');
+  const [selectedPlatformAsideTab, setSelectedPlatformAsideTab] = useState<PlatformAsideTab>('platformInfo');
   const [isPlatformAsideExpanded, setIsPlatformAsideExpanded] = useState(false);
   const [contactProfileAccount, setContactProfileAccount] = useState<ContactProfileAccountV1 | null>(null);
   const [contactProfileFieldSchemas, setContactProfileFieldSchemas] = useState<ContactProfileFieldSchemaSetV1 | null>(null);
@@ -2561,7 +2561,6 @@ export function App() {
   const [contactProfileDetail, setContactProfileDetail] = useState<ContactProfileDetailV1 | null>(null);
   const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
   const [contactProfileFocusRequest, setContactProfileFocusRequest] = useState<DesktopContactProfileFocusRequest | null>(null);
-  const [contactProfileHeldObservedConversation, setContactProfileHeldObservedConversation] = useState<TelegramConversationSnapshotV1 | null>(null);
   const [contactProfilePendingContextSwitch, setContactProfilePendingContextSwitch] = useState<PendingContactProfileContextSwitch | null>(null);
   const [contactProfileCandidateItems, setContactProfileCandidateItems] = useState<ContactProfileListItemV1[]>([]);
   const [contactProfileLoading, setContactProfileLoading] = useState(false);
@@ -2611,9 +2610,6 @@ export function App() {
   const contactProfileRefreshStatusTimerRef = useRef<number | null>(null);
   const contactProfileDraftDirtyRef = useRef(false);
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
-  const contactProfileFocusOriginConversationSignatureRef = useRef<string | null>(null);
-  const selectedObservedConversationRef = useRef<TelegramConversationSnapshotV1 | null>(null);
-  const selectedObservedConversationSignatureRef = useRef('');
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
@@ -4296,8 +4292,6 @@ export function App() {
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
     : workspaceCopy.profileSummary;
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
-  const selectedObservedConversation = selectedObservedPlatformState?.currentConversation;
-  const selectedObservedConversationSignature = buildObservedConversationSignature(selectedObservedConversation);
   const effectiveContactProfileFocusRequest =
     contactProfileFocusRequest &&
     contactProfileFocusRequest.platform === 'telegram' &&
@@ -4305,9 +4299,7 @@ export function App() {
     selectedInstance?.instanceId === contactProfileFocusRequest.instanceId
       ? contactProfileFocusRequest
       : null;
-  const effectiveContactProfileSelectionConversation = contactProfileHeldObservedConversation ?? selectedObservedConversation;
-  const contactProfileObservedConversation =
-    effectiveContactProfileFocusRequest?.conversation ?? effectiveContactProfileSelectionConversation;
+  const contactProfileObservedConversation = effectiveContactProfileFocusRequest?.conversation ?? null;
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -5684,17 +5676,6 @@ export function App() {
     showContactProfileRefreshStatus('idle');
   };
 
-  const clearContactProfileFocusContext = () => {
-    contactProfileFocusOriginConversationSignatureRef.current = null;
-    setContactProfileFocusRequest(null);
-  };
-
-  const applyContactProfileSelectionContext = (conversation: TelegramConversationSnapshotV1 | null) => {
-    clearContactProfileFocusContext();
-    setContactProfileHeldObservedConversation(null);
-    resetContactProfilePanelForContextSwitch(conversation);
-  };
-
   const applyContactProfileFocusContext = (request: DesktopContactProfileFocusRequest) => {
     markManualWorkspaceSelection();
     workspaceBrowserRestoreKickKeyRef.current = null;
@@ -5704,17 +5685,10 @@ export function App() {
     setSelectedPlatformAsideTab('contactTags');
     setIsPlatformAsideExpanded(true);
     setFloatingNav(null);
-    setContactProfileHeldObservedConversation(null);
-    contactProfileFocusOriginConversationSignatureRef.current = selectedObservedConversationSignature;
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
     void persistWorkspaceSection('platform');
   };
-
-  const canOpenContactTagsTab = Boolean(
-    (selectedInstance && selectedContactProfileAccountId)
-      || effectiveContactProfileFocusRequest?.instanceId
-  );
 
   const platformAsideTabs: Array<{
     id: PlatformAsideTab;
@@ -5722,12 +5696,6 @@ export function App() {
     Icon: ComponentType<{ size?: number; stroke?: number }>;
     disabled?: boolean;
   }> = [
-    {
-      id: 'contactTags',
-      label: locale === 'zh-CN' ? '客户标签' : 'Contact Tags',
-      Icon: IconUserCircle,
-      disabled: !canOpenContactTagsTab
-    },
     {
       id: 'platformInfo',
       label: locale === 'zh-CN' ? '平台信息' : 'Platform Info',
@@ -5741,14 +5709,15 @@ export function App() {
   ];
 
   const handlePlatformAsideTabToggle = (tabId: PlatformAsideTab) => {
-    if (tabId === 'contactTags' && !canOpenContactTagsTab) {
-      return;
-    }
     if (selectedPlatformAsideTab === tabId) {
       setIsPlatformAsideExpanded((current) => !current);
       return;
     }
 
+    if (tabId !== 'contactTags') {
+      setContactProfilePendingContextSwitch(null);
+      setContactProfileFocusRequest(null);
+    }
     setSelectedPlatformAsideTab(tabId);
     setIsPlatformAsideExpanded(true);
   };
@@ -5779,103 +5748,10 @@ export function App() {
   }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
 
   useEffect(() => {
-    if (!effectiveContactProfileFocusRequest) {
-      return;
-    }
-    setSelectedPlatformAsideTab('contactTags');
-    setIsPlatformAsideExpanded(true);
-  }, [effectiveContactProfileFocusRequest]);
-
-  useLayoutEffect(() => {
-    const previousSignature = selectedObservedConversationSignatureRef.current;
-    const previousConversation = selectedObservedConversationRef.current;
-
-    if (previousSignature === selectedObservedConversationSignature) {
-      return;
-    }
-
-    selectedObservedConversationSignatureRef.current = selectedObservedConversationSignature;
-    selectedObservedConversationRef.current = selectedObservedConversation ?? null;
-
-    if (selectedSection !== 'platform' || selectedPlatformAsideTab !== 'contactTags') {
-      return;
-    }
-
-    const panelConversationBeforeChange =
-      effectiveContactProfileFocusRequest?.conversation ??
-      contactProfileHeldObservedConversation ??
-      previousConversation;
-    const panelConversationBeforeChangeSignature =
-      buildObservedConversationSignature(panelConversationBeforeChange);
-
-    if (effectiveContactProfileFocusRequest) {
-      const focusConversationSignature = buildObservedConversationSignature(effectiveContactProfileFocusRequest.conversation);
-      const originSignature = contactProfileFocusOriginConversationSignatureRef.current ?? previousSignature;
-      if (selectedObservedConversationSignature === originSignature) {
-        return;
-      }
-
-      if (selectedObservedConversationSignature === focusConversationSignature) {
-        clearContactProfileFocusContext();
-        setContactProfileHeldObservedConversation(null);
-        return;
-      }
-
-      if (
-        contactProfileDraftDirtyRef.current &&
-        panelConversationBeforeChangeSignature &&
-        selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
-      ) {
-        setContactProfilePendingContextSwitch({
-          kind: 'selection',
-          targetConversation: selectedObservedConversation ?? null
-        });
-        return;
-      }
-
-      applyContactProfileSelectionContext(selectedObservedConversation ?? null);
-      return;
-    }
-
-    if (panelConversationBeforeChangeSignature === selectedObservedConversationSignature) {
-      if (contactProfileHeldObservedConversation && selectedObservedConversationSignature) {
-        setContactProfileHeldObservedConversation(null);
-      }
-      return;
-    }
-
-    if (
-      contactProfileDraftDirtyRef.current &&
-      panelConversationBeforeChangeSignature &&
-      selectedObservedConversationSignature !== panelConversationBeforeChangeSignature
-    ) {
-      setContactProfileHeldObservedConversation(panelConversationBeforeChange ?? null);
-      setContactProfilePendingContextSwitch({
-        kind: 'selection',
-        targetConversation: selectedObservedConversation ?? null
-      });
-      return;
-    }
-
-    applyContactProfileSelectionContext(selectedObservedConversation ?? null);
-  }, [
-    contactProfileHeldObservedConversation,
-    effectiveContactProfileFocusRequest,
-    selectedObservedConversation,
-    selectedObservedConversationSignature,
-    selectedPlatformAsideTab,
-    selectedSection
-  ]);
-
-  useEffect(() => {
-    if (
-      !canOpenContactTagsTab
-      && !effectiveContactProfileFocusRequest
-      && selectedPlatformAsideTab === 'contactTags'
-    ) {
+    if (!effectiveContactProfileFocusRequest && selectedPlatformAsideTab === 'contactTags') {
       setSelectedPlatformAsideTab('platformInfo');
     }
-  }, [canOpenContactTagsTab, effectiveContactProfileFocusRequest, selectedPlatformAsideTab]);
+  }, [effectiveContactProfileFocusRequest, selectedPlatformAsideTab]);
 
   const handleContactProfileFieldChange = (fieldKey: string, value: string) => {
     setContactProfileDraftCore((current) => ({
@@ -6260,7 +6136,7 @@ export function App() {
         }
       } else {
         const payload = buildCreateContactProfilePayload(
-          contactProfileObservedConversation,
+          contactProfileObservedConversation ?? undefined,
           contactProfileDraftCore,
           contactProfileDraftTagsText
         );
@@ -6335,12 +6211,7 @@ export function App() {
   };
 
   const applyPendingContactProfileContextSwitch = (pendingSwitch: PendingContactProfileContextSwitch) => {
-    if (pendingSwitch.kind === 'focus' && pendingSwitch.request) {
-      applyContactProfileFocusContext(pendingSwitch.request);
-      return;
-    }
-
-    applyContactProfileSelectionContext(pendingSwitch.targetConversation ?? null);
+    applyContactProfileFocusContext(pendingSwitch.request);
   };
 
   useEffect(() => {
