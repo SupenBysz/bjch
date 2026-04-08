@@ -9,6 +9,7 @@ const test = require('node:test');
 const {
   advanceConversationAssetReadyForUploadAuthorization,
   expireConversationAssetUploadAuthorizations,
+  invalidateConversationAssetMissingLocalStaging,
   prepareConversationAssetLocalStaging,
   retryConversationAssetLocalProcessingFailures
 } = require('../dist/conversation-asset-processing-driver.js');
@@ -326,5 +327,35 @@ test('expireConversationAssetUploadAuthorizations returns expired authorizations
   assert.equal(runtime.get('asset-expired-auth')?.uploadState.status, 'pending_upload_authorization');
   assert.equal(runtime.get('asset-expired-auth')?.uploadState.uploadAuthorizationId, null);
   assert.equal(runtime.get('asset-valid-auth')?.uploadState.status, 'upload_authorized');
+  assert.equal(persisted.length, 1);
+});
+
+test('invalidateConversationAssetMissingLocalStaging returns missing staged files to staging_local', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-missing-staging'),
+      uploadState: createConversationAssetUploadState('asset-missing-staging', {
+        status: 'pending_upload_authorization',
+        localStagingPath: '/tmp/kt3-asset-missing.png',
+        lastError: null
+      })
+    }
+  ]);
+
+  const persisted = [];
+  const result = await invalidateConversationAssetMissingLocalStaging({
+    runtime,
+    stagingRootPath: '/tmp/kt3-asset-driver-missing-staging',
+    persistRecord: async (record) => {
+      persisted.push(record);
+      return record;
+    }
+  });
+
+  assert.equal(result.invalidatedCount, 1);
+  assert.deepEqual(result.invalidatedAssetLocalIds, ['asset-missing-staging']);
+  assert.equal(runtime.get('asset-missing-staging')?.uploadState.status, 'staging_local');
+  assert.equal(runtime.get('asset-missing-staging')?.uploadState.lastError, 'local_staging_missing');
   assert.equal(persisted.length, 1);
 });

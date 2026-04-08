@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import type { ConversationAssetRecord, ConversationAssetRuntime } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
@@ -17,6 +18,11 @@ export interface ConversationAssetProcessingDriverResult {
 export interface ConversationAssetProcessingReadyResult {
   advancedCount: number;
   advancedAssetLocalIds: string[];
+}
+
+export interface ConversationAssetProcessingMissingLocalStagingResult {
+  invalidatedCount: number;
+  invalidatedAssetLocalIds: string[];
 }
 
 export interface ConversationAssetProcessingAuthorizationExpiryResult {
@@ -135,6 +141,46 @@ export async function expireConversationAssetUploadAuthorizations(
   return {
     expiredCount: expiredAssetLocalIds.length,
     expiredAssetLocalIds
+  };
+}
+
+export async function invalidateConversationAssetMissingLocalStaging(
+  options: ConversationAssetProcessingDriverOptions
+): Promise<ConversationAssetProcessingMissingLocalStagingResult> {
+  const invalidItems = options.runtime
+    .snapshot()
+    .records
+    .filter((record) => {
+      if (
+        record.uploadState.status !== 'pending_upload_authorization' &&
+        record.uploadState.status !== 'upload_authorized'
+      ) {
+        return false;
+      }
+
+      const localStagingPath = `${record.uploadState.localStagingPath ?? ''}`.trim();
+      return Boolean(localStagingPath) && !existsSync(localStagingPath);
+    });
+
+  const invalidatedAssetLocalIds: string[] = [];
+
+  for (const record of invalidItems) {
+    const transitioned = await options.runtime.transition(record.assetLocalId, {
+      type: 'invalidate-local-staging',
+      error: 'local_staging_missing'
+    });
+
+    if (!transitioned) {
+      continue;
+    }
+
+    invalidatedAssetLocalIds.push(record.assetLocalId);
+    await options.persistRecord(transitioned);
+  }
+
+  return {
+    invalidatedCount: invalidatedAssetLocalIds.length,
+    invalidatedAssetLocalIds
   };
 }
 

@@ -92,6 +92,7 @@ import { buildConversationAssetProcessingSnapshot } from './conversation-asset-p
 import {
   advanceConversationAssetReadyForUploadAuthorization,
   expireConversationAssetUploadAuthorizations,
+  invalidateConversationAssetMissingLocalStaging,
   prepareConversationAssetLocalStaging,
   retryConversationAssetLocalProcessingFailures
 } from './conversation-asset-processing-driver';
@@ -391,6 +392,8 @@ runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
 let lastConversationAssetProcessingReconcile: {
   at: string;
+  invalidatedCount: number;
+  invalidatedAssetLocalIds: string[];
   expiredCount: number;
   expiredAssetLocalIds: string[];
   retriedCount: number;
@@ -434,6 +437,8 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
 
   if (archiveSnapshot.status !== 'ready' || !archiveSnapshot.assetStagingPath) {
     const result = {
+      invalidatedCount: 0,
+      invalidatedAssetLocalIds: [],
       expiredCount: 0,
       expiredAssetLocalIds: [],
       retriedCount: 0,
@@ -451,6 +456,12 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
     };
     return result;
   }
+
+  const invalidated = await invalidateConversationAssetMissingLocalStaging({
+    runtime: conversationAssetRuntime,
+    stagingRootPath: archiveSnapshot.assetStagingPath,
+    persistRecord: persistConversationAssetRuntimeRecord
+  });
 
   const expired = await expireConversationAssetUploadAuthorizations({
     runtime: conversationAssetRuntime,
@@ -477,6 +488,7 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
   });
 
   const result = {
+    ...invalidated,
     ...expired,
     ...retried,
     ...prepared,

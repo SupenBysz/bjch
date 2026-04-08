@@ -13,6 +13,7 @@ export type ConversationAssetUploadStatus =
 export type ConversationAssetUploadTransitionType =
   | 'start-local-staging'
   | 'complete-local-staging'
+  | 'invalidate-local-staging'
   | 'issue-upload-authorization'
   | 'expire-upload-authorization'
   | 'begin-object-storage-upload'
@@ -164,6 +165,23 @@ export function advanceConversationAssetUploadState(
           status: 'pending_upload_authorization',
           localStagingPath: transition.localStagingPath,
           lastError: null,
+          previousStatus: null
+        }, at)
+      };
+
+    case 'invalidate-local-staging':
+      if (current.status !== 'pending_upload_authorization' && current.status !== 'upload_authorized') {
+        return buildInvalidTransitionResult(current, 'local_staging_invalidation_requires_pending_upload_authorization_or_upload_authorized');
+      }
+
+      return {
+        applied: true,
+        state: buildUpdatedState(current, {
+          status: 'staging_local',
+          uploadAuthorizationId: null,
+          uploadAuthorizationExpiresAt: null,
+          uploadAuthorizationConsumedAt: null,
+          lastError: transition.error ?? 'local_staging_missing',
           previousStatus: null
         }, at)
       };

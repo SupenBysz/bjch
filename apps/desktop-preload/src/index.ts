@@ -233,6 +233,8 @@ export interface DesktopConversationAssetProcessingSnapshot {
   };
   lastReconcile?: {
     at: string;
+    invalidatedCount: number;
+    invalidatedAssetLocalIds: string[];
     expiredCount: number;
     expiredAssetLocalIds: string[];
     retriedCount: number;

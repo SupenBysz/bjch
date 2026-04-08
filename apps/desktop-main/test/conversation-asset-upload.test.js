@@ -156,6 +156,39 @@ test('expired upload authorization returns to pending upload authorization', () 
   assert.equal(expired.state.uploadAuthorizationConsumedAt, null);
 });
 
+test('missing local staging invalidates upload authorization and returns to staging_local', () => {
+  const authorized = advanceConversationAssetUploadState(
+    advanceConversationAssetUploadState(
+      advanceConversationAssetUploadState(createConversationAssetUploadState('asset-invalidate-local'), {
+        type: 'start-local-staging',
+        localStagingPath: '/tmp/staging/asset-invalidate-local.bin'
+      }).state,
+      {
+        type: 'complete-local-staging',
+        localStagingPath: '/tmp/staging/asset-invalidate-local.bin'
+      }
+    ).state,
+    {
+      type: 'issue-upload-authorization',
+      authorizationId: 'auth-local',
+      authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
+    }
+  ).state;
+
+  const invalidated = advanceConversationAssetUploadState(authorized, {
+    type: 'invalidate-local-staging',
+    at: '2026-04-08T10:11:00.000Z',
+    error: 'local_staging_missing'
+  });
+
+  assert.equal(invalidated.applied, true);
+  assert.equal(invalidated.state.status, 'staging_local');
+  assert.equal(invalidated.state.uploadAuthorizationId, null);
+  assert.equal(invalidated.state.uploadAuthorizationExpiresAt, null);
+  assert.equal(invalidated.state.uploadAuthorizationConsumedAt, null);
+  assert.equal(invalidated.state.lastError, 'local_staging_missing');
+});
+
 test('permanent failures terminate unfinished uploads', () => {
   const uploading = advanceConversationAssetUploadState(
     advanceConversationAssetUploadState(
