@@ -2,10 +2,13 @@ import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import type { ConversationAssetRecord, ConversationAssetRuntime } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
+import { captureConversationAssetLocally } from './conversation-asset-local-capture';
 
 export interface ConversationAssetProcessingDriverResult {
   preparedCount: number;
   preparedAssetLocalIds: string[];
+  capturedCount: number;
+  capturedAssetLocalIds: string[];
 }
 
 export interface ConversationAssetProcessingReadyResult {
@@ -27,7 +30,9 @@ export async function prepareConversationAssetLocalStaging(
   if (!stagingRootPath) {
     return {
       preparedCount: 0,
-      preparedAssetLocalIds: []
+      preparedAssetLocalIds: [],
+      capturedCount: 0,
+      capturedAssetLocalIds: []
     };
   }
 
@@ -38,35 +43,52 @@ export async function prepareConversationAssetLocalStaging(
   const pendingCaptureItems = snapshot.items.filter(
     (item) =>
       item.action === 'capture_locally' &&
-      item.status === 'pending_capture' &&
-      item.plannedLocalStagingPath
+      (item.status === 'pending_capture' || item.status === 'staging_local') &&
+      (item.localStagingPath || item.plannedLocalStagingPath)
   );
 
   const preparedAssetLocalIds: string[] = [];
+  const capturedAssetLocalIds: string[] = [];
 
   for (const item of pendingCaptureItems) {
-    const localStagingPath = `${item.plannedLocalStagingPath ?? ''}`.trim();
+    const localStagingPath = `${item.localStagingPath ?? item.plannedLocalStagingPath ?? ''}`.trim();
     if (!localStagingPath) {
       continue;
     }
 
-    await mkdir(path.dirname(localStagingPath), { recursive: true });
-    const transitioned = await options.runtime.transition(item.assetLocalId, {
-      type: 'start-local-staging',
-      localStagingPath
-    });
+    let activeRecord = options.runtime.get(item.assetLocalId);
 
-    if (!transitioned) {
+    if (item.status === 'pending_capture') {
+      await mkdir(path.dirname(localStagingPath), { recursive: true });
+      const transitioned = await options.runtime.transition(item.assetLocalId, {
+        type: 'start-local-staging',
+        localStagingPath
+      });
+
+      if (!transitioned) {
+        continue;
+      }
+
+      preparedAssetLocalIds.push(item.assetLocalId);
+      await options.persistRecord(transitioned);
+      activeRecord = transitioned;
+    }
+
+    if (!activeRecord) {
       continue;
     }
 
-    preparedAssetLocalIds.push(item.assetLocalId);
-    await options.persistRecord(transitioned);
+    const captured = await captureConversationAssetLocally(activeRecord, localStagingPath);
+    if (captured.captured) {
+      capturedAssetLocalIds.push(item.assetLocalId);
+    }
   }
 
   return {
     preparedCount: preparedAssetLocalIds.length,
-    preparedAssetLocalIds
+    preparedAssetLocalIds,
+    capturedCount: capturedAssetLocalIds.length,
+    capturedAssetLocalIds
   };
 }
 

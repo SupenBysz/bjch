@@ -57,6 +57,8 @@ test('prepareConversationAssetLocalStaging assigns deterministic local staging p
 
   assert.equal(result.preparedCount, 1);
   assert.deepEqual(result.preparedAssetLocalIds, ['asset-local-1']);
+  assert.equal(result.capturedCount, 0);
+  assert.deepEqual(result.capturedAssetLocalIds, []);
   assert.equal(persisted.length, 1);
 
   const transitioned = runtime.get('asset-local-1');
@@ -120,4 +122,65 @@ test('advanceConversationAssetReadyForUploadAuthorization promotes staging_local
   assert.deepEqual(result.advancedAssetLocalIds, ['asset-local-ready']);
   assert.equal(persisted.length, 1);
   assert.equal(runtime.get('asset-local-ready')?.uploadState.status, 'pending_upload_authorization');
+});
+
+test('prepareConversationAssetLocalStaging materializes local file sources into planned staging path', async (t) => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-capture-file-'));
+  t.after(async () => {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const sourcePath = path.join(tempRoot, 'source-image.png');
+  await fs.writeFile(sourcePath, 'png-binary');
+
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-local-file'),
+      sourceUrl: `file://${sourcePath}`
+    }
+  ]);
+
+  const result = await prepareConversationAssetLocalStaging({
+    runtime,
+    stagingRootPath: tempRoot,
+    persistRecord: async (record) => record
+  });
+
+  const transitioned = runtime.get('asset-local-file');
+  const stagedPath = transitioned?.uploadState.localStagingPath;
+
+  assert.equal(result.preparedCount, 1);
+  assert.equal(result.capturedCount, 1);
+  assert.ok(stagedPath);
+  assert.equal(await fs.readFile(stagedPath, 'utf8'), 'png-binary');
+});
+
+test('prepareConversationAssetLocalStaging materializes data url sources into planned staging path', async (t) => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-capture-data-'));
+  t.after(async () => {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-local-data'),
+      sourceUrl: 'data:text/plain;base64,aGVsbG8td29ybGQ='
+    }
+  ]);
+
+  const result = await prepareConversationAssetLocalStaging({
+    runtime,
+    stagingRootPath: tempRoot,
+    persistRecord: async (record) => record
+  });
+
+  const transitioned = runtime.get('asset-local-data');
+  const stagedPath = transitioned?.uploadState.localStagingPath;
+
+  assert.equal(result.preparedCount, 1);
+  assert.equal(result.capturedCount, 1);
+  assert.ok(stagedPath);
+  assert.equal(await fs.readFile(stagedPath, 'utf8'), 'hello-world');
 });
