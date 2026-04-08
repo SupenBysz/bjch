@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
+  ConversationTranslationArchiveRecordV1,
   ConversationEventV1
 } from '@kt3/contracts';
 import { conversationArchiveMigrations } from './conversation-archive-migrations';
@@ -84,6 +85,15 @@ export interface ConversationArchiveRuntime {
   open(userId: string): Promise<ConversationArchiveRuntimeSnapshot>;
   ensureReady(userId?: string): Promise<ConversationArchiveRuntimeSnapshot>;
   append(event: ConversationEventV1): Promise<ConversationArchiveAppendResult>;
+  findReusableTranslation(input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    messageId: string;
+    sourceText: string;
+    targetLang: string;
+    mode: string;
+  }): Promise<ConversationTranslationArchiveRecordV1 | null>;
   openConversation(input: ConversationArchiveOpenConversationQueryInputV1): Promise<ConversationArchiveOpenConversationResultV1>;
 }
 
@@ -573,6 +583,99 @@ function readHistoricalTranslations(
   }));
 }
 
+function readReusableTranslation(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    messageId: string;
+    sourceText: string;
+    targetLang: string;
+    mode: string;
+  }
+): ConversationTranslationArchiveRecordV1 | null {
+  const row = db.prepare(`
+    SELECT
+      translation_id,
+      request_id,
+      source_text,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    FROM conversation_translation
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+      AND source_text_hash = ?
+      AND target_lang = ?
+      AND mode = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.messageId,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ) as
+    | {
+        translation_id?: string | null;
+        request_id?: string | null;
+        source_text: string;
+        source_lang?: string | null;
+        target_lang: string;
+        translated_text: string;
+        provider?: string | null;
+        mode: string;
+        context_digest?: string | null;
+        created_at: string;
+      }
+    | undefined;
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: input.messageId,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      sourceTextHash: buildConversationTranslationSourceTextHash(input.sourceText),
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  };
+}
+
 export function createConversationArchiveRuntime(options: ConversationArchiveRuntimeOptions): ConversationArchiveRuntime {
   const userDataPath = `${options.userDataPath}`.trim();
   if (!userDataPath) {
@@ -719,6 +822,19 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       };
 
       return { accepted: true };
+    },
+    async findReusableTranslation(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readReusableTranslation(database, activeUserId, input);
     },
     async openConversation(input) {
       const activeUserId = currentUserId;

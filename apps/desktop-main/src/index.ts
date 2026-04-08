@@ -23,6 +23,7 @@ import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
+  ConversationTranslationArchiveRecordV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -79,6 +80,7 @@ import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
+import { buildConversationTranslationReuseKey } from './conversation-translation-archive';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
   getLocalPilotPluginById,
@@ -124,6 +126,34 @@ type TranslationArchiveAwareRequest = TranslationRequestV1 & {
   messageId?: string;
   clientMessageId?: string;
 };
+
+function coerceTranslationProviderId(provider?: string | null): 'google-local' | 'p2p-assist' | 'ai-context' {
+  if (provider === 'google-local' || provider === 'p2p-assist' || provider === 'ai-context') {
+    return provider;
+  }
+  return 'ai-context';
+}
+
+function buildArchiveReusableTranslationCacheKey(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  sourceText: string;
+  targetLang: string;
+  mode: string;
+}) {
+  const reuseKey = buildConversationTranslationReuseKey(input);
+  return [
+    reuseKey.platform,
+    reuseKey.accountId,
+    reuseKey.conversationId,
+    reuseKey.messageId,
+    reuseKey.sourceTextHash,
+    reuseKey.targetLang,
+    reuseKey.mode
+  ].join('::');
+}
 
 app.setName(APP_DISPLAY_NAME);
 
@@ -622,6 +652,7 @@ const privateModeModule = createPrivateModeModuleSkeleton({
 
 let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
+const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
 
 function resolveConversationArchiveTranslationMode(platform: string): TranslationRequestV1['mode'] {
   return platform === 'whatsapp' ? 'translate_with_context' : 'translate';
@@ -1667,6 +1698,60 @@ async function processConversationEvent(event: ConversationEventV1) {
 }
 
 async function requestTranslationWithPipeline(request: TranslationArchiveAwareRequest, binding: PilotHostBinding) {
+  const sourceText = `${request.text ?? ''}`.trim();
+  if (request.messageId && sourceText) {
+    const reusableTranslationCacheKey = buildArchiveReusableTranslationCacheKey({
+      platform: binding.platform,
+      accountId: binding.accountId,
+      conversationId: request.conversationId,
+      messageId: request.messageId,
+      sourceText,
+      targetLang: request.targetLang,
+      mode: request.mode
+    });
+    const cachedReusableTranslation = conversationArchiveReusableTranslationCache.get(reusableTranslationCacheKey);
+    const reusableTranslation =
+      cachedReusableTranslation ??
+      (await conversationArchiveRuntime.findReusableTranslation({
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId: request.conversationId,
+        messageId: request.messageId,
+        sourceText,
+        targetLang: request.targetLang,
+        mode: request.mode
+      }).catch((error) => {
+        console.warn('[kt3-desktop] conversation-archive-translation-reuse-query-failed', {
+          platform: binding.platform,
+          accountId: binding.accountId,
+          conversationId: request.conversationId,
+          messageId: request.messageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        return null;
+      }));
+
+    if (reusableTranslation) {
+      conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, reusableTranslation);
+      return {
+        requestId: request.requestId,
+        translatedText: reusableTranslation.translatedText,
+        detectedSourceLang: reusableTranslation.sourceLang ?? request.sourceLang,
+        confidence: 1,
+        contextUsed: Boolean(reusableTranslation.contextDigest),
+        usage: {
+          sourceCharCount: sourceText.length,
+          resultCharCount: reusableTranslation.translatedText.length,
+          billableCharCount: 0,
+          provider: coerceTranslationProviderId(reusableTranslation.provider),
+          mode: request.mode,
+          latencyMs: 0,
+          success: true
+        }
+      };
+    }
+  }
+
   await processConversationEvent({
     eventId: `${request.requestId}:requested`,
     conversationId: request.conversationId,
@@ -1690,6 +1775,43 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
 
   const result = await translationOrchestrator.translate(request);
   translationSnapshot = translationOrchestrator.snapshot();
+
+  if (request.messageId && sourceText && result.translatedText?.trim()) {
+    const reusableTranslationCacheKey = buildArchiveReusableTranslationCacheKey({
+      platform: binding.platform,
+      accountId: binding.accountId,
+      conversationId: request.conversationId,
+      messageId: request.messageId,
+      sourceText,
+      targetLang: request.targetLang,
+      mode: request.mode
+    });
+    conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, {
+      translationId: `${request.requestId}:completed`,
+      requestId: request.requestId,
+      platform: binding.platform,
+      accountId: binding.accountId,
+      conversationId: request.conversationId,
+      messageId: request.messageId,
+      sourceText,
+      sourceLang: result.detectedSourceLang ?? request.sourceLang ?? null,
+      targetLang: request.targetLang,
+      translatedText: result.translatedText.trim(),
+      provider: result.usage.provider,
+      mode: request.mode,
+      contextDigest: request.contextMessages?.join('\n') ?? null,
+      createdAt: new Date().toISOString(),
+      reuseKey: buildConversationTranslationReuseKey({
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId: request.conversationId,
+        messageId: request.messageId,
+        sourceText,
+        targetLang: request.targetLang,
+        mode: request.mode
+      })
+    });
+  }
 
   await processConversationEvent({
     eventId: `${request.requestId}:completed`,
@@ -1944,6 +2066,22 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         error: error instanceof Error ? error.message : String(error)
       });
       return;
+    }
+
+    for (const item of archiveResult.items) {
+      if (!item.reusableTranslation) {
+        continue;
+      }
+      const cacheKey = buildArchiveReusableTranslationCacheKey({
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId,
+        messageId: item.message.messageId,
+        sourceText: item.message.sourceText,
+        targetLang,
+        mode
+      });
+      conversationArchiveReusableTranslationCache.set(cacheKey, item.reusableTranslation);
     }
 
     const requests = buildConversationArchiveGapFillTranslationRequests({

@@ -178,3 +178,78 @@ test('conversation archive runtime appends events, materializes current messages
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
+
+test('conversation archive runtime finds reusable translations by reuse key and ignores stale source text', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-incoming-2',
+      conversationId: 'conversation-2',
+      platform: 'telegram',
+      accountId: 'instance-telegram-2',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-2',
+      seq: 20,
+      occurredAt: '2026-04-08T09:00:00.000Z',
+      payload: {
+        text: 'Hello archive reuse',
+        html: '<p>Hello archive reuse</p>',
+        senderId: 'peer-2',
+        sourceLangDetected: 'en-US',
+        conversationTitle: 'Conversation Two'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-request-2:completed',
+      conversationId: 'conversation-2',
+      platform: 'telegram',
+      accountId: 'instance-telegram-2',
+      eventType: 'translation.completed',
+      messageId: 'message-2',
+      seq: 21,
+      occurredAt: '2026-04-08T09:00:01.000Z',
+      payload: {
+        requestId: 'translation-request-2',
+        text: 'Hello archive reuse',
+        targetLang: 'zh-CN',
+        translatedText: '你好，归档复用',
+        provider: 'ai-context',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    });
+
+    const reusableTranslation = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-2',
+      conversationId: 'conversation-2',
+      messageId: 'message-2',
+      sourceText: 'Hello archive reuse',
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(reusableTranslation?.translatedText, '你好，归档复用');
+    assert.equal(reusableTranslation?.sourceLang, 'en-US');
+
+    const staleTranslation = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-2',
+      conversationId: 'conversation-2',
+      messageId: 'message-2',
+      sourceText: 'Hello archive reuse changed',
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(staleTranslation, null);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
