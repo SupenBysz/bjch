@@ -88,6 +88,7 @@ import {
   createConversationAssetRecordFromArchiveItem,
   createConversationAssetRuntime
 } from './conversation-asset-runtime';
+import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
 import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
@@ -5160,6 +5161,10 @@ ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () => {
   return conversationAssetRuntime.snapshot();
+});
+
+ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
+  return buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot());
 });
 
 ipcMain.handle(

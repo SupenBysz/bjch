@@ -147,6 +147,35 @@ export interface DesktopConversationAssetRuntimeSnapshot {
   }>;
 }
 
+export interface DesktopConversationAssetProcessingSnapshot {
+  status: 'idle' | 'ready' | 'blocked';
+  actionableCounts: {
+    captureLocallyCount: number;
+    requestUploadAuthorizationCount: number;
+    uploadObjectStorageCount: number;
+    registerAssetServiceCount: number;
+    retryCount: number;
+  };
+  nextItem: {
+    assetLocalId: string;
+    conversationId?: string | null;
+    messageId?: string | null;
+    action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    reason: string;
+    retryCount: number;
+    status: string;
+  } | null;
+  items: Array<{
+    assetLocalId: string;
+    conversationId?: string | null;
+    messageId?: string | null;
+    action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    reason: string;
+    retryCount: number;
+    status: string;
+  }>;
+}
+
 export interface DesktopConversationAssetUploadTransition {
   type:
     | 'start-local-staging'
@@ -178,6 +207,7 @@ export interface DesktopBridgeApi {
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
+  getConversationAssetProcessingSnapshot(): Promise<DesktopConversationAssetProcessingSnapshot>;
   transitionConversationAssetRuntime(
     args: {
       assetLocalId: string;
@@ -416,6 +446,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getConversationAssetRuntimeSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-runtime-snapshot');
+  },
+  async getConversationAssetProcessingSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-processing-snapshot');
   },
   async transitionConversationAssetRuntime(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-asset-runtime-transition', args);

@@ -1,0 +1,188 @@
+import type { ConversationAssetRecord, ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
+
+export type ConversationAssetProcessingAction =
+  | 'capture_locally'
+  | 'request_upload_authorization'
+  | 'upload_object_storage'
+  | 'register_asset_service'
+  | 'retry'
+  | 'none';
+
+export interface ConversationAssetProcessingRecordView {
+  assetLocalId: string;
+  conversationId?: string | null;
+  messageId?: string | null;
+  action: ConversationAssetProcessingAction;
+  reason: string;
+  retryCount: number;
+  status: string;
+}
+
+export interface ConversationAssetProcessingSnapshot {
+  status: 'idle' | 'ready' | 'blocked';
+  actionableCounts: {
+    captureLocallyCount: number;
+    requestUploadAuthorizationCount: number;
+    uploadObjectStorageCount: number;
+    registerAssetServiceCount: number;
+    retryCount: number;
+  };
+  nextItem: ConversationAssetProcessingRecordView | null;
+  items: ConversationAssetProcessingRecordView[];
+}
+
+function buildConversationAssetProcessingRecordView(
+  record: ConversationAssetRecord
+): ConversationAssetProcessingRecordView {
+  switch (record.uploadState.status) {
+    case 'pending_capture':
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'capture_locally',
+        reason: 'missing_local_staging_or_source_url',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+    case 'staging_local':
+    case 'pending_upload_authorization':
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'request_upload_authorization',
+        reason: 'awaiting_temporary_upload_authorization',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+    case 'upload_authorized':
+    case 'uploading_object_storage':
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'upload_object_storage',
+        reason: 'awaiting_or_running_object_storage_upload',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+    case 'awaiting_asset_service_registration':
+    case 'registering_asset_service':
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'register_asset_service',
+        reason: 'awaiting_asset_service_registration',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+    case 'retryable_failed':
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'retry',
+        reason: record.uploadState.lastError ?? 'retryable_failure',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+    case 'uploaded':
+    case 'permanent_failed':
+    default:
+      return {
+        assetLocalId: record.assetLocalId,
+        conversationId: record.conversationId ?? null,
+        messageId: record.messageId ?? null,
+        action: 'none',
+        reason:
+          record.uploadState.status === 'uploaded'
+            ? 'upload_completed'
+            : record.uploadState.lastError ?? 'permanent_failure',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
+  }
+}
+
+function rankConversationAssetProcessingAction(action: ConversationAssetProcessingAction) {
+  switch (action) {
+    case 'retry':
+      return 0;
+    case 'register_asset_service':
+      return 1;
+    case 'upload_object_storage':
+      return 2;
+    case 'request_upload_authorization':
+      return 3;
+    case 'capture_locally':
+      return 4;
+    case 'none':
+    default:
+      return 99;
+  }
+}
+
+export function buildConversationAssetProcessingSnapshot(
+  runtimeSnapshot: ConversationAssetRuntimeSnapshot
+): ConversationAssetProcessingSnapshot {
+  const items = runtimeSnapshot.records
+    .map(buildConversationAssetProcessingRecordView)
+    .sort((left, right) => {
+      const actionRankDiff = rankConversationAssetProcessingAction(left.action) - rankConversationAssetProcessingAction(right.action);
+      if (actionRankDiff !== 0) {
+        return actionRankDiff;
+      }
+      const retryDiff = left.retryCount - right.retryCount;
+      if (retryDiff !== 0) {
+        return retryDiff;
+      }
+      return left.assetLocalId.localeCompare(right.assetLocalId);
+    });
+
+  const actionableItems = items.filter((item) => item.action !== 'none');
+  const actionableCounts = actionableItems.reduce(
+    (acc, item) => {
+      switch (item.action) {
+        case 'capture_locally':
+          acc.captureLocallyCount += 1;
+          break;
+        case 'request_upload_authorization':
+          acc.requestUploadAuthorizationCount += 1;
+          break;
+        case 'upload_object_storage':
+          acc.uploadObjectStorageCount += 1;
+          break;
+        case 'register_asset_service':
+          acc.registerAssetServiceCount += 1;
+          break;
+        case 'retry':
+          acc.retryCount += 1;
+          break;
+        default:
+          break;
+      }
+      return acc;
+    },
+    {
+      captureLocallyCount: 0,
+      requestUploadAuthorizationCount: 0,
+      uploadObjectStorageCount: 0,
+      registerAssetServiceCount: 0,
+      retryCount: 0
+    }
+  );
+
+  return {
+    status:
+      actionableItems.length === 0
+        ? 'idle'
+        : runtimeSnapshot.status === 'failed'
+          ? 'blocked'
+          : 'ready',
+    actionableCounts,
+    nextItem: actionableItems[0] ?? null,
+    items
+  };
+}
