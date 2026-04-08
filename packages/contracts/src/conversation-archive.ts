@@ -96,6 +96,20 @@ export interface ConversationArchiveOpenConversationRecentMessageRowV1 {
   updatedAt?: string | null;
 }
 
+export interface ConversationArchiveThreadSummaryV1 {
+  platform: string;
+  instanceId: string;
+  accountId: string;
+  conversationId: string;
+  peerId?: string | null;
+  conversationTitle?: string | null;
+  contactProfileContactId?: string | null;
+  customerLanguageProfile?: string | null;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  lastMessageId?: string | null;
+}
+
 export interface ConversationTranslationArchiveRecordV1 {
   translationId?: string | null;
   requestId?: string | null;
@@ -138,6 +152,7 @@ export interface ConversationArchiveOpenConversationItemV1 {
 
 export interface ConversationArchiveOpenConversationResultV1 {
   input: ConversationArchiveOpenConversationQueryInputV1;
+  thread: ConversationArchiveThreadSummaryV1 | null;
   recentMessages: ConversationArchiveOpenConversationRecentMessageRowV1[];
   historicalTranslations: ConversationTranslationArchiveRecordV1[];
   items: ConversationArchiveOpenConversationItemV1[];
@@ -204,6 +219,7 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
 
 export interface ConversationArchiveQueryConversationContextResultV1 {
   input: ConversationArchiveQueryConversationContextInputV1;
+  thread: ConversationArchiveThreadSummaryV1 | null;
   messages: ConversationArchiveQueryConversationMessageRowV1[];
   translatedMessages: ConversationArchiveQueryConversationMessageRowV1[];
   sourceView: ConversationArchiveQueryConversationTextViewItemV1[];

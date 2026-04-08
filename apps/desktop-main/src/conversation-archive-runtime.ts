@@ -15,6 +15,7 @@ import type {
 import { conversationArchiveMigrations } from './conversation-archive-migrations';
 import {
   buildConversationArchiveQueryConversationContextResult,
+  type ConversationArchiveThreadSummary,
   type ConversationArchiveQueryConversationAttachmentItem,
   type ConversationArchiveQueryConversationContextInput,
   type ConversationArchiveQueryConversationContextResult,
@@ -828,6 +829,76 @@ function readHistoricalTranslations(
   }));
 }
 
+function readConversationThreadSummary(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+  }
+): ConversationArchiveThreadSummary | null {
+  const row = db.prepare(`
+    SELECT
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      peer_id,
+      conversation_title,
+      contact_profile_contact_id,
+      customer_language_profile,
+      first_observed_at,
+      last_observed_at,
+      last_message_id
+    FROM conversation_thread
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    LIMIT 1
+  `).get(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId
+  ) as
+    | {
+        platform: string;
+        instance_id: string;
+        account_id: string;
+        conversation_id: string;
+        peer_id?: string | null;
+        conversation_title?: string | null;
+        contact_profile_contact_id?: string | null;
+        customer_language_profile?: string | null;
+        first_observed_at: string;
+        last_observed_at: string;
+        last_message_id?: string | null;
+      }
+    | undefined;
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
+    conversationId: row.conversation_id,
+    peerId: row.peer_id ?? null,
+    conversationTitle: row.conversation_title ?? null,
+    contactProfileContactId: row.contact_profile_contact_id ?? null,
+    customerLanguageProfile: row.customer_language_profile ?? null,
+    firstObservedAt: row.first_observed_at,
+    lastObservedAt: row.last_observed_at,
+    lastMessageId: row.last_message_id ?? null
+  };
+}
+
 function readConversationContextMessages(
   db: DatabaseSync,
   userId: string,
@@ -1506,9 +1577,10 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         throw new Error('conversation_archive_database_unavailable');
       }
 
+      const thread = readConversationThreadSummary(database, activeUserId, input);
       const recentMessages = readRecentMessages(database, activeUserId, input);
       const historicalTranslations = readHistoricalTranslations(database, activeUserId, input);
-      const result = buildConversationArchiveOpenConversationResult(input, recentMessages, historicalTranslations);
+      const result = buildConversationArchiveOpenConversationResult(input, thread, recentMessages, historicalTranslations);
       lastOpenConversation = {
         platform: input.platform,
         accountId: input.accountId,
@@ -1547,9 +1619,10 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         throw new Error('conversation_archive_database_unavailable');
       }
 
+      const thread = readConversationThreadSummary(database, activeUserId, input);
       const messages = readConversationContextMessages(database, activeUserId, input);
       const attachmentView = readConversationContextAttachments(database, activeUserId, input);
-      return buildConversationArchiveQueryConversationContextResult(input, messages, attachmentView);
+      return buildConversationArchiveQueryConversationContextResult(input, thread, messages, attachmentView);
     }
   };
 }

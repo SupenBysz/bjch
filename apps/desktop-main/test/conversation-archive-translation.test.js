@@ -55,6 +55,23 @@ function buildTranslation(overrides = {}) {
   };
 }
 
+function buildThread(overrides = {}) {
+  return {
+    platform: 'telegram',
+    instanceId: 'telegram:account-1',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    peerId: 'peer-1',
+    conversationTitle: 'Conversation One',
+    contactProfileContactId: null,
+    customerLanguageProfile: 'en-US',
+    firstObservedAt: '2026-04-08T01:00:00.000Z',
+    lastObservedAt: '2026-04-08T01:05:00.000Z',
+    lastMessageId: 'msg-1',
+    ...overrides
+  };
+}
+
 test('buildConversationTranslationSourceTextHash normalizes line endings but preserves text content', () => {
   assert.equal(
     buildConversationTranslationSourceTextHash('Hello\r\nworld'),
@@ -206,6 +223,7 @@ test('buildConversationArchiveOpenConversationResult joins reusable translations
 
   const result = buildConversationArchiveOpenConversationResult(
     input,
+    buildThread(),
     [
       buildMessage({
         messageId: 'msg-1',
@@ -254,6 +272,7 @@ test('buildConversationArchiveOpenConversationResult joins reusable translations
       limit: 10
     }
   });
+  assert.deepEqual(result.thread, buildThread());
 
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].needsGapFill, false);
@@ -290,6 +309,10 @@ test('buildConversationArchiveOpenConversationResult falls back to latest messag
 
   const result = buildConversationArchiveOpenConversationResult(
     input,
+    buildThread({
+      conversationId: 'conversation-1',
+      lastMessageId: 'msg-latest'
+    }),
     [
       buildMessage({
         messageId: 'msg-latest',
@@ -303,6 +326,7 @@ test('buildConversationArchiveOpenConversationResult falls back to latest messag
   );
 
   assert.equal(result.items.length, 1);
+  assert.equal(result.thread?.lastMessageId, 'msg-latest');
   assert.equal(result.items[0].translationResolution, 'message_latest');
   assert.equal(result.items[0].resolvedTranslatedText, '已经翻译');
   assert.equal(result.items[0].needsGapFill, false);

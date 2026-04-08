@@ -96,6 +96,19 @@ test('conversation archive runtime appends events, materializes current messages
       targetLang: 'zh-CN',
       mode: 'translate'
     });
+    assert.deepEqual(openConversation.thread, {
+      platform: 'telegram',
+      instanceId: 'instance-telegram-1',
+      accountId: 'instance-telegram-1',
+      conversationId: 'conversation-1',
+      peerId: 'peer-1',
+      conversationTitle: 'Conversation One',
+      contactProfileContactId: null,
+      customerLanguageProfile: null,
+      firstObservedAt: '2026-04-08T08:00:00.000Z',
+      lastObservedAt: '2026-04-08T08:00:01.000Z',
+      lastMessageId: 'message-1'
+    });
     assert.equal(openConversation.items.length, 1);
     assert.equal(openConversation.items[0].needsGapFill, false);
     assert.equal(openConversation.items[0].reusableTranslation.translatedText, '你好，世界');
@@ -109,6 +122,7 @@ test('conversation archive runtime appends events, materializes current messages
       translatedMessageLimit: 20,
       attachmentLimit: 20
     });
+    assert.deepEqual(contextResult.thread, openConversation.thread);
     assert.equal(contextResult.messages.length, 1);
     assert.equal(contextResult.messages[0].sourceText, 'Hello world');
     assert.equal(contextResult.messages[0].translatedTextLatest, '你好，世界');
@@ -359,6 +373,19 @@ test('conversation archive runtime queries attachment metadata view alongside co
       attachmentLimit: 10
     });
 
+    assert.deepEqual(contextResult.thread, {
+      platform: 'telegram',
+      instanceId: 'instance-telegram-assets',
+      accountId: 'instance-telegram-assets',
+      conversationId: 'conversation-assets',
+      peerId: 'peer-assets',
+      conversationTitle: 'Conversation Assets',
+      contactProfileContactId: null,
+      customerLanguageProfile: null,
+      firstObservedAt: '2026-04-08T10:00:00.000Z',
+      lastObservedAt: '2026-04-08T10:00:00.000Z',
+      lastMessageId: 'message-assets-1'
+    });
     assert.equal(contextResult.messages.length, 1);
     assert.equal(contextResult.messages[0].attachmentCount, 1);
     assert.equal(contextResult.attachmentView.length, 1);

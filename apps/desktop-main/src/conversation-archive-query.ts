@@ -52,6 +52,20 @@ export interface ConversationArchiveOpenConversationRecentMessageRow {
   updatedAt?: string | null;
 }
 
+export interface ConversationArchiveThreadSummary {
+  platform: string;
+  instanceId: string;
+  accountId: string;
+  conversationId: string;
+  peerId?: string | null;
+  conversationTitle?: string | null;
+  contactProfileContactId?: string | null;
+  customerLanguageProfile?: string | null;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  lastMessageId?: string | null;
+}
+
 export interface ConversationArchiveOpenConversationHistoricalTranslationRow extends ConversationTranslationArchiveRecord {
   reuseKey: ConversationTranslationReuseKey;
 }
@@ -80,6 +94,7 @@ export interface ConversationArchiveOpenConversationItem {
 
 export interface ConversationArchiveOpenConversationResult {
   input: ConversationArchiveOpenConversationQueryInput;
+  thread: ConversationArchiveThreadSummary | null;
   queries: ConversationArchiveOpenConversationQueries;
   recentMessages: ConversationArchiveOpenConversationRecentMessageRow[];
   historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[];
@@ -147,6 +162,7 @@ export interface ConversationArchiveQueryConversationAttachmentItem {
 
 export interface ConversationArchiveQueryConversationContextResult {
   input: ConversationArchiveQueryConversationContextInput;
+  thread: ConversationArchiveThreadSummary | null;
   messages: ConversationArchiveQueryConversationMessageRow[];
   translatedMessages: ConversationArchiveQueryConversationMessageRow[];
   sourceView: ConversationArchiveQueryConversationTextViewItem[];
@@ -179,6 +195,7 @@ export function buildConversationArchiveOpenConversationQueries(
 
 export function buildConversationArchiveOpenConversationResult(
   input: ConversationArchiveOpenConversationQueryInput,
+  thread: ConversationArchiveThreadSummary | null,
   recentMessages: ConversationArchiveOpenConversationRecentMessageRow[],
   historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[]
 ): ConversationArchiveOpenConversationResult {
@@ -222,6 +239,7 @@ export function buildConversationArchiveOpenConversationResult(
 
   return {
     input,
+    thread,
     queries,
     recentMessages,
     historicalTranslations,
@@ -245,6 +263,7 @@ export function buildConversationArchiveOpenConversationResult(
 
 export function buildConversationArchiveQueryConversationContextResult(
   input: ConversationArchiveQueryConversationContextInput,
+  thread: ConversationArchiveThreadSummary | null,
   messages: ConversationArchiveQueryConversationMessageRow[],
   attachmentView: ConversationArchiveQueryConversationAttachmentItem[]
 ): ConversationArchiveQueryConversationContextResult {
@@ -254,6 +273,7 @@ export function buildConversationArchiveQueryConversationContextResult(
 
   return {
     input,
+    thread,
     messages,
     translatedMessages,
     sourceView: messages
