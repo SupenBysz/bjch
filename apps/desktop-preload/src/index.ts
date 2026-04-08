@@ -363,6 +363,17 @@ export interface DesktopConversationAssetProcessingSnapshot {
       uploadedAt?: string | null;
     }>;
   };
+  executionPlan?: {
+    status: 'idle' | 'ready' | 'blocked';
+    totalActionableCount: number;
+    nextAction: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    stages: Array<{
+      action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+      pendingCount: number;
+      readyCount: number;
+      blockedCount: number;
+    }>;
+  };
   lastReconcile?: {
     at: string;
     invalidatedCount: number;
@@ -412,6 +423,7 @@ export interface DesktopBridgeApi {
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
   getConversationAssetProcessingSnapshot(): Promise<DesktopConversationAssetProcessingSnapshot>;
+  runConversationAssetProcessingReconcile(): Promise<DesktopConversationAssetProcessingSnapshot>;
   transitionConversationAssetRuntime(
     args: {
       assetLocalId: string;
@@ -653,6 +665,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getConversationAssetProcessingSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-processing-snapshot');
+  },
+  async runConversationAssetProcessingReconcile() {
+    return ipcRenderer.invoke('kt3-desktop:run-conversation-asset-processing-reconcile');
   },
   async transitionConversationAssetRuntime(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-asset-runtime-transition', args);

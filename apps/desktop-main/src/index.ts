@@ -99,6 +99,7 @@ import {
 import { enrichConversationArchiveAttachmentViewWithProcessing } from './conversation-asset-query-enrichment';
 import { buildConversationArchiveAttachmentProcessingSummary } from './conversation-asset-query-enrichment';
 import { buildConversationAssetObjectUploadPreparationResult } from './conversation-asset-object-upload-preparation';
+import { buildConversationAssetExecutionPlan } from './conversation-asset-execution-plan';
 import { buildConversationAssetRegistrationPreparationResult } from './conversation-asset-registration-preparation';
 import { buildConversationAssetUploadPreparationResult } from './conversation-asset-upload-preparation';
 import {
@@ -5275,27 +5276,83 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async (
     runtimeSnapshot: conversationAssetRuntime.snapshot(),
     stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
   });
+  const uploadPreparation = buildConversationAssetUploadPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems
+  );
+  const objectUploadPreparation = buildConversationAssetObjectUploadPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems,
+    conversationAssetRuntime.snapshot()
+  );
+  const registrationPreparation = buildConversationAssetRegistrationPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems
+  );
   return {
     ...processingSnapshot,
-    uploadPreparation: buildConversationAssetUploadPreparationResult(
-      {
-        limit: 50
-      },
-      enrichedPendingUploadItems
-    ),
-    objectUploadPreparation: buildConversationAssetObjectUploadPreparationResult(
-      {
-        limit: 50
-      },
-      enrichedPendingUploadItems,
-      conversationAssetRuntime.snapshot()
-    ),
-    registrationPreparation: buildConversationAssetRegistrationPreparationResult(
-      {
-        limit: 50
-      },
-      enrichedPendingUploadItems
-    ),
+    uploadPreparation,
+    objectUploadPreparation,
+    registrationPreparation,
+    executionPlan: buildConversationAssetExecutionPlan({
+      processingSnapshot,
+      uploadPreparation,
+      objectUploadPreparation,
+      registrationPreparation
+    }),
+    lastReconcile: lastConversationAssetProcessingReconcile
+  };
+});
+
+ipcMain.handle('kt3-desktop:run-conversation-asset-processing-reconcile', async () => {
+  await reconcileConversationAssetLocalProcessingFromRuntime();
+  const processingSnapshot = buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
+    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+  });
+  const pendingUploadQueue = await conversationArchiveRuntime.queryAssetUploadQueue({
+    limit: 50,
+    statuses: ['pending_upload']
+  });
+  const enrichedPendingUploadItems = enrichConversationArchiveAttachmentViewWithProcessing(pendingUploadQueue.items, {
+    runtimeSnapshot: conversationAssetRuntime.snapshot(),
+    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+  });
+  const uploadPreparation = buildConversationAssetUploadPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems
+  );
+  const objectUploadPreparation = buildConversationAssetObjectUploadPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems,
+    conversationAssetRuntime.snapshot()
+  );
+  const registrationPreparation = buildConversationAssetRegistrationPreparationResult(
+    {
+      limit: 50
+    },
+    enrichedPendingUploadItems
+  );
+  return {
+    ...processingSnapshot,
+    uploadPreparation,
+    objectUploadPreparation,
+    registrationPreparation,
+    executionPlan: buildConversationAssetExecutionPlan({
+      processingSnapshot,
+      uploadPreparation,
+      objectUploadPreparation,
+      registrationPreparation
+    }),
     lastReconcile: lastConversationAssetProcessingReconcile
   };
 });
