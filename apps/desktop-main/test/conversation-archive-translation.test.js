@@ -1,0 +1,269 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+  areConversationTranslationReuseKeysEqual,
+  buildConversationTranslationReuseKey,
+  buildConversationTranslationSourceTextHash,
+  canReuseConversationTranslation,
+  selectReusableConversationTranslation
+} = require('../dist/conversation-translation-archive.js');
+
+const {
+  buildConversationArchiveOpenConversationQueries,
+  buildConversationArchiveOpenConversationResult
+} = require('../dist/conversation-archive-query.js');
+
+function buildMessage(overrides = {}) {
+  return {
+    messageId: 'msg-1',
+    clientMessageId: 'client-msg-1',
+    sourceText: 'Hello\r\nworld',
+    sourceTextHash: buildConversationTranslationSourceTextHash('Hello\r\nworld'),
+    sourceLangDetected: 'en',
+    sentAt: '2026-04-08T01:02:03.000Z',
+    updatedAt: '2026-04-08T01:02:03.000Z',
+    ...overrides
+  };
+}
+
+function buildTranslation(overrides = {}) {
+  return {
+    translationId: 'translation-1',
+    requestId: 'request-1',
+    reuseKey: buildConversationTranslationReuseKey({
+      platform: 'telegram',
+      accountId: 'telegram:account-1',
+      conversationId: 'conversation-1',
+      messageId: 'msg-1',
+      sourceText: 'Hello\r\nworld',
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    }),
+    translatedText: '你好，世界',
+    provider: 'ai-context',
+    createdAt: '2026-04-08T01:02:03.000Z',
+    ...overrides
+  };
+}
+
+test('buildConversationTranslationSourceTextHash normalizes line endings but preserves text content', () => {
+  assert.equal(
+    buildConversationTranslationSourceTextHash('Hello\r\nworld'),
+    buildConversationTranslationSourceTextHash('Hello\nworld')
+  );
+  assert.notEqual(
+    buildConversationTranslationSourceTextHash('Hello world'),
+    buildConversationTranslationSourceTextHash('Hello  world')
+  );
+});
+
+test('buildConversationTranslationReuseKey derives the hash and key equality is exact', () => {
+  const left = buildConversationTranslationReuseKey({
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-1',
+    sourceText: 'Hello\r\nworld',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+  const right = buildConversationTranslationReuseKey({
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-1',
+    sourceText: 'Hello\nworld',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+  const differentMode = buildConversationTranslationReuseKey({
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-1',
+    sourceText: 'Hello\nworld',
+    targetLang: 'zh-CN',
+    mode: 'translate_with_context'
+  });
+
+  assert.deepEqual(left, right);
+  assert.equal(areConversationTranslationReuseKeysEqual(left, right), true);
+  assert.equal(areConversationTranslationReuseKeysEqual(left, differentMode), false);
+});
+
+test('canReuseConversationTranslation only returns true for matching reuse keys', () => {
+  const reuseKey = buildConversationTranslationReuseKey({
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-1',
+    sourceText: 'Hello\r\nworld',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+
+  assert.equal(canReuseConversationTranslation(buildTranslation(), reuseKey), true);
+  assert.equal(
+    canReuseConversationTranslation(
+      buildTranslation({
+        reuseKey: {
+          ...reuseKey,
+          sourceTextHash: buildConversationTranslationSourceTextHash('Hello world')
+        }
+      }),
+      reuseKey
+    ),
+    false
+  );
+  assert.equal(canReuseConversationTranslation(null, reuseKey), false);
+});
+
+test('selectReusableConversationTranslation prefers the latest matching record', () => {
+  const reuseKey = buildConversationTranslationReuseKey({
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-1',
+    sourceText: 'Hello\r\nworld',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+
+  const older = buildTranslation({
+    translationId: 'translation-older',
+    translatedText: '旧译文',
+    createdAt: '2026-04-08T01:02:03.000Z',
+    reuseKey
+  });
+  const newer = buildTranslation({
+    translationId: 'translation-newer',
+    translatedText: '新译文',
+    createdAt: '2026-04-08T01:05:03.000Z',
+    reuseKey
+  });
+
+  assert.equal(selectReusableConversationTranslation([older, newer], reuseKey), newer);
+});
+
+test('buildConversationArchiveOpenConversationQueries builds the recent-message and historical-translation inputs', () => {
+  assert.deepEqual(
+    buildConversationArchiveOpenConversationQueries({
+      platform: 'telegram',
+      accountId: 'telegram:account-1',
+      conversationId: 'conversation-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate_with_context'
+    }),
+    {
+      recentMessages: {
+        platform: 'telegram',
+        accountId: 'telegram:account-1',
+        conversationId: 'conversation-1',
+        limit: 20
+      },
+      historicalTranslations: {
+        platform: 'telegram',
+        accountId: 'telegram:account-1',
+        conversationId: 'conversation-1',
+        targetLang: 'zh-CN',
+        mode: 'translate_with_context',
+        limit: 20
+      }
+    }
+  );
+});
+
+test('buildConversationArchiveOpenConversationResult joins reusable translations and emits gap-fill requests', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    recentMessageLimit: 20,
+    historicalTranslationLimit: 10,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  };
+
+  const matchingReuseKey = buildConversationTranslationReuseKey({
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: 'msg-1',
+    sourceText: 'Hello\r\nworld',
+    targetLang: input.targetLang,
+    mode: input.mode
+  });
+
+  const result = buildConversationArchiveOpenConversationResult(
+    input,
+    [
+      buildMessage({
+        messageId: 'msg-1',
+        sourceText: 'Hello\r\nworld',
+        sourceTextHash: buildConversationTranslationSourceTextHash('Hello\r\nworld')
+      }),
+      buildMessage({
+        messageId: 'msg-2',
+        sourceText: 'Needs translation',
+        sourceTextHash: buildConversationTranslationSourceTextHash('Needs translation')
+      })
+    ],
+    [
+      buildTranslation({
+        translationId: 'translation-1',
+        reuseKey: matchingReuseKey,
+        translatedText: '你好，世界',
+        createdAt: '2026-04-08T01:02:03.000Z'
+      }),
+      buildTranslation({
+        translationId: 'translation-2',
+        reuseKey: {
+          ...matchingReuseKey,
+          messageId: 'msg-2',
+          sourceTextHash: buildConversationTranslationSourceTextHash('Different text')
+        },
+        translatedText: '别的译文',
+        createdAt: '2026-04-08T01:03:03.000Z'
+      })
+    ]
+  );
+
+  assert.deepEqual(result.queries, {
+    recentMessages: {
+      platform: 'telegram',
+      accountId: 'telegram:account-1',
+      conversationId: 'conversation-1',
+      limit: 20
+    },
+    historicalTranslations: {
+      platform: 'telegram',
+      accountId: 'telegram:account-1',
+      conversationId: 'conversation-1',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      limit: 10
+    }
+  });
+
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[0].needsGapFill, false);
+  assert.equal(result.items[0].reusableTranslation.translatedText, '你好，世界');
+  assert.equal(result.items[1].needsGapFill, true);
+  assert.equal(result.gapFillRequests.length, 1);
+  assert.deepEqual(result.gapFillRequests[0], {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'msg-2',
+    sourceText: 'Needs translation',
+    sourceTextHash: buildConversationTranslationSourceTextHash('Needs translation'),
+    sourceLangDetected: 'en',
+    targetLang: 'zh-CN',
+    mode: 'translate',
+    reuseKey: result.items[1].reuseKey
+  });
+});
