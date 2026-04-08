@@ -417,13 +417,44 @@ export function createWhatsAppRuntimeInjectionController(
       switch (signal.type) {
         case 'auth_state':
           markStage('auth_detect');
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            authState: signal.payload.authState === 'logged_in' ? 'logged_in' : 'unknown'
+          });
           break;
         case 'session_snapshot':
           lastConversation = signal.payload;
           markStage('session_detect');
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            conversationId: signal.payload.conversationId,
+            activeConversationId: signal.payload.conversationId,
+            extra: {
+              sessionSignalType: 'session_snapshot',
+              peerId: typeof signal.payload.chatId === 'string' ? signal.payload.chatId : '',
+              title: signal.payload.title,
+              kind:
+                signal.payload.kind === 'user'
+                  ? 'user'
+                  : signal.payload.kind === 'group' || signal.payload.kind === 'community'
+                    ? 'group'
+                    : signal.payload.kind === 'broadcast'
+                      ? 'channel'
+                      : 'user'
+            }
+          });
           break;
         case 'input_ready':
           markStage('input_runtime');
+          await options.hostApi.session.updateState({
+            accountId: options.accountId,
+            isReady: true,
+            extra: {
+              inputSignalType: 'input_ready',
+              selector: signal.payload.selector,
+              inputKind: signal.payload.inputKind
+            }
+          });
           break;
         case 'message_observed':
           await emitObservedMessage(signal.payload);

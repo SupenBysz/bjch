@@ -39,6 +39,7 @@ export interface ConversationArchiveOpenConversationQueries {
 export interface ConversationArchiveOpenConversationRecentMessageRow {
   messageId: string;
   clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
   sourceText: string;
   sourceTextHash: string;
   sourceLangDetected?: string | null;
@@ -124,7 +125,7 @@ export function buildConversationArchiveOpenConversationResult(
       message,
       reuseKey,
       reusableTranslation,
-      needsGapFill: reusableTranslation === null
+      needsGapFill: message.direction === 'incoming' && reusableTranslation === null
     };
   });
 

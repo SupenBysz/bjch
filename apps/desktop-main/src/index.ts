@@ -77,6 +77,7 @@ import {
 import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
+import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
@@ -620,6 +621,25 @@ const privateModeModule = createPrivateModeModuleSkeleton({
 });
 
 let translationSnapshot = translationOrchestrator.snapshot();
+const conversationArchiveGapFillInFlight = new Set<string>();
+
+function resolveConversationArchiveTranslationMode(platform: string): TranslationRequestV1['mode'] {
+  return platform === 'whatsapp' ? 'translate_with_context' : 'translate';
+}
+
+function resolveConversationArchiveTargetLang() {
+  return 'zh-CN';
+}
+
+function buildConversationArchiveHydrationFingerprint(
+  platform: string,
+  accountId: string,
+  conversationId: string,
+  targetLang: string,
+  mode: TranslationRequestV1['mode']
+) {
+  return [platform, accountId, conversationId, targetLang, mode].join('|');
+}
 
 let privateSyncSnapshot: {
   status: 'idle' | 'success' | 'failed';
@@ -1882,6 +1902,74 @@ async function persistObservedPlatformAuthState(
 
 function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   const storage = new Map<string, unknown>();
+  let lastConversationArchiveHydrationFingerprint: string | null = null;
+
+  async function hydrateConversationArchiveHistory(currentConversation: TelegramConversationSnapshotV1 | undefined) {
+    const conversationId = currentConversation?.conversationId?.trim();
+    if (!conversationId) {
+      lastConversationArchiveHydrationFingerprint = null;
+      return;
+    }
+
+    const targetLang = resolveConversationArchiveTargetLang();
+    const mode = resolveConversationArchiveTranslationMode(binding.platform);
+    const hydrationFingerprint = buildConversationArchiveHydrationFingerprint(
+      binding.platform,
+      binding.accountId,
+      conversationId,
+      targetLang,
+      mode
+    );
+    if (lastConversationArchiveHydrationFingerprint === hydrationFingerprint) {
+      return;
+    }
+    lastConversationArchiveHydrationFingerprint = hydrationFingerprint;
+
+    let archiveResult: ConversationArchiveOpenConversationResultV1;
+    try {
+      archiveResult = await conversationArchiveRuntime.openConversation({
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId,
+        recentMessageLimit: 50,
+        historicalTranslationLimit: 100,
+        targetLang,
+        mode
+      });
+    } catch (error) {
+      console.warn('[kt3-desktop] conversation-archive-open-conversation-failed', {
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return;
+    }
+
+    const requests = buildConversationArchiveGapFillTranslationRequests({
+      result: archiveResult,
+      conversationTitle: currentConversation?.title
+    });
+    for (const request of requests) {
+      if (conversationArchiveGapFillInFlight.has(request.requestId)) {
+        continue;
+      }
+      conversationArchiveGapFillInFlight.add(request.requestId);
+      void requestTranslationWithPipeline(request, binding)
+        .catch((error) => {
+          console.warn('[kt3-desktop] conversation-archive-gap-fill-failed', {
+            platform: binding.platform,
+            accountId: binding.accountId,
+            conversationId,
+            messageId: request.messageId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        })
+        .finally(() => {
+          conversationArchiveGapFillInFlight.delete(request.requestId);
+        });
+    }
+  }
 
   async function log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
     console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
@@ -2022,6 +2110,9 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
                 }
               : undefined
         });
+        if (sessionSignalType === 'session_snapshot') {
+          void hydrateConversationArchiveHistory(currentConversation);
+        }
         await persistObservedPlatformAuthState(binding, effectiveAuthState);
         await log('debug', 'session state updated', { ...input });
       }

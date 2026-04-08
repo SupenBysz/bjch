@@ -20,6 +20,7 @@ function buildMessage(overrides = {}) {
   return {
     messageId: 'msg-1',
     clientMessageId: 'client-msg-1',
+    direction: 'incoming',
     sourceText: 'Hello\r\nworld',
     sourceTextHash: buildConversationTranslationSourceTextHash('Hello\r\nworld'),
     sourceLangDetected: 'en',

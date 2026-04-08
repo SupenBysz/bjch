@@ -364,6 +364,7 @@ function readRecentMessages(
     SELECT
       message_id,
       client_message_id,
+      direction,
       source_text,
       source_lang_detected,
       sent_at,
@@ -388,6 +389,7 @@ function readRecentMessages(
   ) as Array<{
     message_id: string;
     client_message_id?: string | null;
+    direction?: 'incoming' | 'outgoing' | null;
     source_text: string;
     source_lang_detected?: string | null;
     sent_at?: string | null;
@@ -397,6 +399,7 @@ function readRecentMessages(
   return rows.map((row) => ({
     messageId: row.message_id,
     clientMessageId: row.client_message_id ?? null,
+    direction: row.direction ?? null,
     sourceText: row.source_text,
     sourceTextHash: buildConversationTranslationSourceTextHash(row.source_text),
     sourceLangDetected: row.source_lang_detected ?? null,

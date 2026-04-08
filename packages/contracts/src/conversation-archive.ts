@@ -38,6 +38,7 @@ export interface ConversationArchiveOpenConversationQueryInputV1 {
 export interface ConversationArchiveOpenConversationRecentMessageRowV1 {
   messageId: string;
   clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
   sourceText: string;
   sourceTextHash: string;
   sourceLangDetected?: string | null;
