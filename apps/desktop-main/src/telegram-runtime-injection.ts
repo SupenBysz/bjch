@@ -522,6 +522,7 @@ export function createTelegramRuntimeInjectionController(
       payload: {
         text: message.text,
         html: message.html,
+        attachments: message.attachments,
         senderId: message.senderId,
         sentAt: message.sentAt,
         conversationTitle: message.conversationTitle ?? lastConversation.title

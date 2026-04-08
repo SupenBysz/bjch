@@ -121,6 +121,18 @@ interface ConversationArchiveTableCounts {
   analysisSnapshotCount: number;
 }
 
+interface ConversationMessageAssetMetadataRecord {
+  assetLocalId?: string;
+  kind?: string;
+  mimeType?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  sourceUrl?: string;
+  localStagingPath?: string;
+  sortOrder?: number;
+}
+
 const EMPTY_ARCHIVE_COUNTS: ConversationArchiveTableCounts = {
   threadCount: 0,
   messageEventCount: 0,
@@ -326,6 +338,143 @@ function insertAppendOnlyEvent(db: ConversationArchiveWriteConnection, userId: s
     result.appendOnlyEventRecord.payloadJson
   );
   return result;
+}
+
+interface ConversationArchiveNormalizedAssetRecord {
+  assetLocalId: string;
+  messageId: string;
+  kind: string;
+  mimeType: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  sha256: string | null;
+  sourceUrl: string | null;
+  localStagingPath: string | null;
+  sortOrder: number;
+  uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+  createdAt: string;
+}
+
+function normalizeConversationAssetMetadata(
+  event: ConversationEventV1
+): ConversationArchiveNormalizedAssetRecord[] {
+  const rawAttachments = Array.isArray(event.payload.attachments)
+    ? (event.payload.attachments as ConversationMessageAssetMetadataRecord[])
+    : [];
+  const messageId = `${event.messageId ?? event.clientMessageId ?? ''}`.trim();
+  if (!messageId || rawAttachments.length === 0) {
+    return [];
+  }
+
+  return rawAttachments
+    .map((asset, index) => {
+      const kind = `${asset?.kind ?? 'unknown'}`.trim() || 'unknown';
+      const assetLocalId =
+        `${asset?.assetLocalId ?? ''}`.trim() || `${event.eventId}:asset:${messageId}:${index}`;
+      const sizeBytes =
+        typeof asset?.sizeBytes === 'number' && Number.isFinite(asset.sizeBytes)
+          ? Math.max(0, Math.trunc(asset.sizeBytes))
+          : null;
+      const sortOrder =
+        typeof asset?.sortOrder === 'number' && Number.isFinite(asset.sortOrder)
+          ? Math.max(0, Math.trunc(asset.sortOrder))
+          : index;
+      return {
+        assetLocalId,
+        messageId,
+        kind,
+        mimeType: `${asset?.mimeType ?? ''}`.trim() || null,
+        fileName: `${asset?.fileName ?? ''}`.trim() || null,
+        sizeBytes,
+        sha256: `${asset?.sha256 ?? ''}`.trim() || null,
+        sourceUrl: `${asset?.sourceUrl ?? ''}`.trim() || null,
+        localStagingPath: `${asset?.localStagingPath ?? ''}`.trim() || null,
+        sortOrder,
+        uploadStatus: 'pending_capture' as const,
+        createdAt: event.occurredAt
+      };
+    })
+    .filter((asset) => Boolean(asset.assetLocalId && asset.messageId));
+}
+
+function upsertConversationAssets(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1
+) {
+  const assets = normalizeConversationAssetMetadata(event);
+  if (assets.length === 0) {
+    return;
+  }
+
+  for (const asset of assets) {
+    db.prepare(`
+      INSERT INTO conversation_asset (
+        asset_local_id,
+        user_id,
+        platform,
+        instance_id,
+        account_id,
+        conversation_id,
+        message_id,
+        kind,
+        mime_type,
+        file_name,
+        size_bytes,
+        sha256,
+        source_url,
+        local_staging_path,
+        asset_service_asset_id,
+        object_key,
+        download_url_snapshot,
+        upload_status,
+        created_at,
+        uploaded_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL)
+      ON CONFLICT(asset_local_id) DO UPDATE SET
+        message_id = excluded.message_id,
+        kind = excluded.kind,
+        mime_type = excluded.mime_type,
+        file_name = excluded.file_name,
+        size_bytes = excluded.size_bytes,
+        sha256 = excluded.sha256,
+        source_url = excluded.source_url,
+        local_staging_path = excluded.local_staging_path,
+        upload_status = excluded.upload_status
+    `).run(
+      asset.assetLocalId,
+      userId,
+      event.platform,
+      event.accountId,
+      event.accountId,
+      event.conversationId,
+      asset.messageId,
+      asset.kind,
+      asset.mimeType,
+      asset.fileName,
+      asset.sizeBytes,
+      asset.sha256,
+      asset.sourceUrl,
+      asset.localStagingPath,
+      asset.uploadStatus,
+      asset.createdAt
+    );
+
+    db.prepare(`
+      INSERT OR REPLACE INTO conversation_message_asset (
+        conversation_id,
+        message_id,
+        asset_local_id,
+        sort_order
+      ) VALUES (?, ?, ?, ?)
+    `).run(
+      event.conversationId,
+      asset.messageId,
+      asset.assetLocalId,
+      asset.sortOrder
+    );
+  }
 }
 
 function upsertCurrentMessage(
@@ -972,6 +1121,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
           upsertCurrentMessage(readyDatabase, activeUserId, _event, result.materializedMessage);
         }
         appendTranslationArchive(readyDatabase, activeUserId, _event);
+        upsertConversationAssets(readyDatabase, activeUserId, _event);
       });
       counts = readArchiveTableCounts(readyDatabase);
       lastAppend = {

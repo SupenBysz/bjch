@@ -273,7 +273,6 @@ test('conversation archive runtime finds reusable translations by reuse key and 
 test('conversation archive runtime queries attachment metadata view alongside conversation context', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
-  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
   const runtime = createConversationArchiveRuntime({ userDataPath });
 
   try {
@@ -294,68 +293,22 @@ test('conversation archive runtime queries attachment metadata view alongside co
         text: 'Asset carrying message',
         html: '<p>Asset carrying message</p>',
         senderId: 'peer-assets',
-        conversationTitle: 'Conversation Assets'
+        conversationTitle: 'Conversation Assets',
+        attachments: [
+          {
+            assetLocalId: 'asset-local-1',
+            kind: 'image',
+            mimeType: 'image/png',
+            fileName: 'asset.png',
+            sizeBytes: 1234,
+            sha256: 'sha256-asset',
+            sourceUrl: 'https://example.invalid/asset.png',
+            localStagingPath: '/tmp/asset.png',
+            sortOrder: 1
+          }
+        ]
       }
     });
-
-    const db = openDb(databasePath);
-    try {
-      db.prepare(`
-        INSERT INTO conversation_asset (
-          asset_local_id,
-          user_id,
-          platform,
-          instance_id,
-          account_id,
-          conversation_id,
-          message_id,
-          kind,
-          mime_type,
-          file_name,
-          size_bytes,
-          sha256,
-          source_url,
-          local_staging_path,
-          asset_service_asset_id,
-          object_key,
-          download_url_snapshot,
-          upload_status,
-          created_at,
-          uploaded_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        'asset-local-1',
-        userId,
-        'telegram',
-        'instance-telegram-assets',
-        'instance-telegram-assets',
-        'conversation-assets',
-        'message-assets-1',
-        'image',
-        'image/png',
-        'asset.png',
-        1234,
-        'sha256-asset',
-        'https://example.invalid/asset.png',
-        '/tmp/asset.png',
-        'asset-service-1',
-        'objects/asset.png',
-        'https://download.invalid/asset.png',
-        'uploaded',
-        '2026-04-08T10:00:05.000Z',
-        '2026-04-08T10:00:06.000Z'
-      );
-      db.prepare(`
-        INSERT INTO conversation_message_asset (
-          conversation_id,
-          message_id,
-          asset_local_id,
-          sort_order
-        ) VALUES (?, ?, ?, ?)
-      `).run('conversation-assets', 'message-assets-1', 'asset-local-1', 1);
-    } finally {
-      db.close();
-    }
 
     const contextResult = await runtime.queryConversationContext({
       platform: 'telegram',
@@ -370,8 +323,8 @@ test('conversation archive runtime queries attachment metadata view alongside co
     assert.equal(contextResult.messages[0].attachmentCount, 1);
     assert.equal(contextResult.attachmentView.length, 1);
     assert.equal(contextResult.attachmentView[0].assetLocalId, 'asset-local-1');
-    assert.equal(contextResult.attachmentView[0].uploadStatus, 'uploaded');
-    assert.equal(contextResult.attachmentView[0].objectKey, 'objects/asset.png');
+    assert.equal(contextResult.attachmentView[0].uploadStatus, 'pending_capture');
+    assert.equal(contextResult.attachmentView[0].sourceUrl, 'https://example.invalid/asset.png');
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

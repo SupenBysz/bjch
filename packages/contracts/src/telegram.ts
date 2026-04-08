@@ -1,3 +1,5 @@
+import type { ConversationMessageAssetMetadataV1 } from './asset';
+
 export type TelegramAuthStateV1 = 'logged_out' | 'qr_required' | 'logged_in' | 'locked';
 
 export interface TelegramAccountSnapshotV1 {
@@ -27,6 +29,7 @@ export interface TelegramMessageSnapshotV1 {
   direction: 'incoming' | 'outgoing';
   text?: string;
   html?: string;
+  attachments?: ConversationMessageAssetMetadataV1[];
   sentAt: string;
   editedAt?: string;
   deleted?: boolean;
