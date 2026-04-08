@@ -129,7 +129,9 @@ test('conversation archive runtime appends events, materializes current messages
       conversationId: 'conversation-1',
       messageLimit: 20,
       translatedMessageLimit: 20,
-      attachmentLimit: 20
+      attachmentLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
     });
     assert.deepEqual(contextResult.thread, openConversation.thread);
     assert.deepEqual(contextResult.summary, {
@@ -139,11 +141,16 @@ test('conversation archive runtime appends events, materializes current messages
       translatedMessageCount: 1,
       sourceViewCount: 1,
       translatedViewCount: 1,
-      attachmentCount: 0
+      attachmentCount: 0,
+      reusedTranslationCount: 1,
+      latestTranslationCount: 0,
+      missingTranslationCount: 0
     });
     assert.equal(contextResult.messages.length, 1);
     assert.equal(contextResult.messages[0].sourceText, 'Hello world');
     assert.equal(contextResult.messages[0].translatedTextLatest, '你好，世界');
+    assert.equal(contextResult.messages[0].translationResolution, 'reused');
+    assert.equal(contextResult.messages[0].resolvedTranslatedText, '你好，世界');
     assert.equal(contextResult.translatedMessages.length, 1);
     assert.equal(contextResult.sourceView[0].text, 'Hello world');
     assert.equal(contextResult.translatedView[0].text, '你好，世界');

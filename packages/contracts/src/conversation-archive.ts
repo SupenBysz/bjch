@@ -177,6 +177,8 @@ export interface ConversationArchiveQueryConversationContextInputV1 {
   messageLimit: number;
   translatedMessageLimit?: number;
   attachmentLimit?: number;
+  targetLang?: string;
+  mode?: string;
 }
 
 export interface ConversationArchiveQueryConversationMessageRowV1 {
@@ -192,6 +194,8 @@ export interface ConversationArchiveQueryConversationMessageRowV1 {
   sentAt?: string | null;
   updatedAt?: string | null;
   attachmentCount: number;
+  translationResolution?: 'reused' | 'message_latest' | 'missing' | null;
+  resolvedTranslatedText?: string | null;
 }
 
 export interface ConversationArchiveQueryConversationTextViewItemV1 {
@@ -239,6 +243,9 @@ export interface ConversationArchiveQueryConversationContextResultV1 {
     sourceViewCount: number;
     translatedViewCount: number;
     attachmentCount: number;
+    reusedTranslationCount?: number;
+    latestTranslationCount?: number;
+    missingTranslationCount?: number;
   };
   messages: ConversationArchiveQueryConversationMessageRowV1[];
   translatedMessages: ConversationArchiveQueryConversationMessageRowV1[];

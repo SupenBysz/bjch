@@ -829,6 +829,99 @@ function readHistoricalTranslations(
   }));
 }
 
+function readConversationContextHistoricalTranslations(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang?: string;
+    mode?: string;
+    limit: number;
+  }
+): ConversationArchiveOpenConversationHistoricalTranslationRow[] {
+  const targetLang = `${input.targetLang ?? ''}`.trim();
+  const mode = `${input.mode ?? ''}`.trim();
+  if (!targetLang || !mode) {
+    return [];
+  }
+
+  const rows = db.prepare(`
+    SELECT
+      translation_id,
+      request_id,
+      message_id,
+      source_text,
+      source_text_hash,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    FROM conversation_translation
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND target_lang = ?
+      AND mode = ?
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    targetLang,
+    mode,
+    Math.max(1, Number(input.limit) || 1)
+  ) as Array<{
+    translation_id?: string | null;
+    request_id?: string | null;
+    message_id: string;
+    source_text: string;
+    source_text_hash: string;
+    source_lang?: string | null;
+    target_lang: string;
+    translated_text: string;
+    provider?: string | null;
+    mode: string;
+    context_digest?: string | null;
+    created_at: string;
+  }>;
+
+  return rows.map((row) => ({
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: row.message_id,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: row.message_id,
+      sourceTextHash: row.source_text_hash,
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  }));
+}
+
 function readConversationThreadSummary(
   db: DatabaseSync,
   userId: string,
@@ -1622,7 +1715,21 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       const thread = readConversationThreadSummary(database, activeUserId, input);
       const messages = readConversationContextMessages(database, activeUserId, input);
       const attachmentView = readConversationContextAttachments(database, activeUserId, input);
-      return buildConversationArchiveQueryConversationContextResult(input, thread, messages, attachmentView);
+      const historicalTranslations = readConversationContextHistoricalTranslations(database, activeUserId, {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        targetLang: input.targetLang,
+        mode: input.mode,
+        limit: input.translatedMessageLimit ?? input.messageLimit
+      });
+      return buildConversationArchiveQueryConversationContextResult(
+        input,
+        thread,
+        messages,
+        attachmentView,
+        historicalTranslations
+      );
     }
   };
 }

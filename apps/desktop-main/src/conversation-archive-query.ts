@@ -118,6 +118,8 @@ export interface ConversationArchiveQueryConversationContextInput {
   messageLimit: number;
   translatedMessageLimit?: number;
   attachmentLimit?: number;
+  targetLang?: string;
+  mode?: string;
 }
 
 export interface ConversationArchiveQueryConversationMessageRow {
@@ -133,6 +135,8 @@ export interface ConversationArchiveQueryConversationMessageRow {
   sentAt?: string | null;
   updatedAt?: string | null;
   attachmentCount: number;
+  translationResolution?: 'reused' | 'message_latest' | 'missing' | null;
+  resolvedTranslatedText?: string | null;
 }
 
 export interface ConversationArchiveQueryConversationTextViewItem {
@@ -180,6 +184,9 @@ export interface ConversationArchiveQueryConversationContextResult {
     sourceViewCount: number;
     translatedViewCount: number;
     attachmentCount: number;
+    reusedTranslationCount?: number;
+    latestTranslationCount?: number;
+    missingTranslationCount?: number;
   };
   messages: ConversationArchiveQueryConversationMessageRow[];
   translatedMessages: ConversationArchiveQueryConversationMessageRow[];
@@ -187,6 +194,8 @@ export interface ConversationArchiveQueryConversationContextResult {
   translatedView: ConversationArchiveQueryConversationTextViewItem[];
   attachmentView: ConversationArchiveQueryConversationAttachmentItem[];
 }
+
+type ConversationQueryTranslationResolution = 'reused' | 'message_latest' | 'missing' | null;
 
 export function buildConversationArchiveOpenConversationQueries(
   input: ConversationArchiveOpenConversationQueryInput
@@ -292,50 +301,108 @@ export function buildConversationArchiveQueryConversationContextResult(
   input: ConversationArchiveQueryConversationContextInput,
   thread: ConversationArchiveThreadSummary | null,
   messages: ConversationArchiveQueryConversationMessageRow[],
-  attachmentView: ConversationArchiveQueryConversationAttachmentItem[]
+  attachmentView: ConversationArchiveQueryConversationAttachmentItem[],
+  historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[] = []
 ): ConversationArchiveQueryConversationContextResult {
-  const translatedMessages = messages
-    .filter((item) => `${item.translatedTextLatest ?? ''}`.trim())
+  const translationAware = `${input.targetLang ?? ''}`.trim() && `${input.mode ?? ''}`.trim();
+  const resolvedMessages = translationAware
+    ? messages.map((message) => {
+        const sourceText = `${message.sourceText ?? ''}`.trim();
+        if (!sourceText) {
+          return {
+            ...message,
+            translationResolution: null,
+            resolvedTranslatedText: null
+          };
+        }
+        const reuseKey = buildConversationTranslationReuseKey({
+          platform: input.platform,
+          accountId: input.accountId,
+          conversationId: input.conversationId,
+          messageId: message.messageId,
+          sourceText,
+          targetLang: `${input.targetLang}`,
+          mode: `${input.mode}`
+        });
+        const reusableTranslation = selectReusableConversationTranslation(historicalTranslations, reuseKey);
+        const latestTranslationUsable =
+          `${message.translatedTextLatest ?? ''}`.trim() &&
+          `${message.translatedTargetLangLatest ?? ''}`.trim() === `${input.targetLang}`;
+        const translationResolution: ConversationQueryTranslationResolution =
+          reusableTranslation !== null
+            ? 'reused'
+            : latestTranslationUsable
+              ? 'message_latest'
+              : 'missing';
+        return {
+          ...message,
+          translationResolution,
+          resolvedTranslatedText:
+            reusableTranslation?.translatedText ??
+            (latestTranslationUsable ? `${message.translatedTextLatest ?? ''}`.trim() : null)
+        } satisfies ConversationArchiveQueryConversationMessageRow;
+      })
+    : messages.map((message) => ({
+        ...message,
+        translationResolution: (`${message.translatedTextLatest ?? ''}`.trim()
+          ? 'message_latest'
+          : null) as ConversationQueryTranslationResolution,
+        resolvedTranslatedText: `${message.translatedTextLatest ?? ''}`.trim() || null
+      }));
+
+  const translatedMessages = resolvedMessages
+    .filter((item) => `${item.resolvedTranslatedText ?? ''}`.trim())
     .slice(0, input.translatedMessageLimit ?? input.messageLimit);
+
+  const sourceView = resolvedMessages
+    .filter((item) => `${item.sourceText ?? ''}`.trim())
+    .map((item) => ({
+      messageId: item.messageId,
+      clientMessageId: item.clientMessageId ?? null,
+      direction: item.direction ?? null,
+      senderRole: item.senderRole ?? null,
+      text: `${item.sourceText ?? ''}`.trim(),
+      lang: item.sourceLangDetected ?? null,
+      targetLang: null,
+      sentAt: item.sentAt ?? null,
+      updatedAt: item.updatedAt ?? null
+    }));
+
+  const translatedView = translatedMessages.map((item) => ({
+    messageId: item.messageId,
+    clientMessageId: item.clientMessageId ?? null,
+    direction: item.direction ?? null,
+    senderRole: item.senderRole ?? null,
+    text: `${item.resolvedTranslatedText ?? ''}`.trim(),
+    lang: item.sourceLangDetected ?? null,
+    targetLang: input.targetLang ?? item.translatedTargetLangLatest ?? null,
+    sentAt: item.sentAt ?? null,
+    updatedAt: item.updatedAt ?? null
+  }));
 
   return {
     input,
     thread,
     summary: {
-      messageCount: messages.length,
-      incomingMessageCount: messages.filter((item) => item.direction === 'incoming').length,
-      outgoingMessageCount: messages.filter((item) => item.direction === 'outgoing').length,
+      messageCount: resolvedMessages.length,
+      incomingMessageCount: resolvedMessages.filter((item) => item.direction === 'incoming').length,
+      outgoingMessageCount: resolvedMessages.filter((item) => item.direction === 'outgoing').length,
       translatedMessageCount: translatedMessages.length,
-      sourceViewCount: messages.filter((item) => `${item.sourceText ?? ''}`.trim()).length,
+      sourceViewCount: sourceView.length,
       translatedViewCount: translatedMessages.length,
-      attachmentCount: attachmentView.length
+      attachmentCount: attachmentView.length,
+      ...(translationAware
+        ? {
+            reusedTranslationCount: resolvedMessages.filter((item) => item.translationResolution === 'reused').length,
+            latestTranslationCount: resolvedMessages.filter((item) => item.translationResolution === 'message_latest').length,
+            missingTranslationCount: resolvedMessages.filter((item) => item.translationResolution === 'missing').length
+          }
+        : {})
     },
-    messages,
+    messages: resolvedMessages,
     translatedMessages,
-    sourceView: messages
-      .filter((item) => `${item.sourceText ?? ''}`.trim())
-      .map((item) => ({
-        messageId: item.messageId,
-        clientMessageId: item.clientMessageId ?? null,
-        direction: item.direction ?? null,
-        senderRole: item.senderRole ?? null,
-        text: `${item.sourceText ?? ''}`.trim(),
-        lang: item.sourceLangDetected ?? null,
-        targetLang: null,
-        sentAt: item.sentAt ?? null,
-        updatedAt: item.updatedAt ?? null
-      })),
-    translatedView: translatedMessages.map((item) => ({
-      messageId: item.messageId,
-      clientMessageId: item.clientMessageId ?? null,
-      direction: item.direction ?? null,
-      senderRole: item.senderRole ?? null,
-      text: `${item.translatedTextLatest ?? ''}`.trim(),
-      lang: item.sourceLangDetected ?? null,
-      targetLang: item.translatedTargetLangLatest ?? null,
-      sentAt: item.sentAt ?? null,
-      updatedAt: item.updatedAt ?? null
-    })),
+    sourceView,
+    translatedView,
     attachmentView
   };
 }

@@ -13,7 +13,8 @@ const {
 
 const {
   buildConversationArchiveOpenConversationQueries,
-  buildConversationArchiveOpenConversationResult
+  buildConversationArchiveOpenConversationResult,
+  buildConversationArchiveQueryConversationContextResult
 } = require('../dist/conversation-archive-query.js');
 
 function buildMessage(overrides = {}) {
@@ -349,4 +350,75 @@ test('buildConversationArchiveOpenConversationResult falls back to latest messag
   assert.equal(result.items[0].resolvedTranslatedText, '已经翻译');
   assert.equal(result.items[0].needsGapFill, false);
   assert.equal(result.gapFillRequests.length, 0);
+});
+
+test('buildConversationArchiveQueryConversationContextResult reuses historical translations when target context is provided', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageLimit: 20,
+    translatedMessageLimit: 20,
+    attachmentLimit: 20,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  };
+
+  const messages = [
+    buildMessage({
+      messageId: 'msg-1',
+      sourceText: 'Hello\r\nworld',
+      sourceTextHash: buildConversationTranslationSourceTextHash('Hello\r\nworld'),
+      translatedTextLatest: null,
+      translatedTargetLangLatest: null
+    }),
+    buildMessage({
+      messageId: 'msg-2',
+      sourceText: 'Needs translation',
+      sourceTextHash: buildConversationTranslationSourceTextHash('Needs translation'),
+      translatedTextLatest: '已有最新译文',
+      translatedTargetLangLatest: 'zh-CN'
+    })
+  ];
+
+  const result = buildConversationArchiveQueryConversationContextResult(
+    input,
+    buildThread(),
+    messages,
+    [],
+    [
+      buildTranslation({
+        translationId: 'translation-reuse',
+        reuseKey: buildConversationTranslationReuseKey({
+          platform: input.platform,
+          accountId: input.accountId,
+          conversationId: input.conversationId,
+          messageId: 'msg-1',
+          sourceText: 'Hello\r\nworld',
+          targetLang: input.targetLang,
+          mode: input.mode
+        }),
+        translatedText: '你好，世界'
+      })
+    ]
+  );
+
+  assert.equal(result.messages[0].translationResolution, 'reused');
+  assert.equal(result.messages[0].resolvedTranslatedText, '你好，世界');
+  assert.equal(result.messages[1].translationResolution, 'message_latest');
+  assert.equal(result.messages[1].resolvedTranslatedText, '已有最新译文');
+  assert.deepEqual(result.summary, {
+    messageCount: 2,
+    incomingMessageCount: 2,
+    outgoingMessageCount: 0,
+    translatedMessageCount: 2,
+    sourceViewCount: 2,
+    translatedViewCount: 2,
+    attachmentCount: 0,
+    reusedTranslationCount: 1,
+    latestTranslationCount: 1,
+    missingTranslationCount: 0
+  });
+  assert.equal(result.translatedView[0].text, '你好，世界');
+  assert.equal(result.translatedView[1].text, '已有最新译文');
 });
