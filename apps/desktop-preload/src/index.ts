@@ -170,6 +170,7 @@ export interface DesktopConversationAssetProcessingSnapshot {
     plannedLocalStagingPath?: string | null;
     plannedLocalStagingRelativePath?: string | null;
     localStagingPath?: string | null;
+    localStagingExists?: boolean;
   } | null;
   items: Array<{
     assetLocalId: string;
@@ -185,6 +186,7 @@ export interface DesktopConversationAssetProcessingSnapshot {
     plannedLocalStagingPath?: string | null;
     plannedLocalStagingRelativePath?: string | null;
     localStagingPath?: string | null;
+    localStagingExists?: boolean;
   }>;
 }
 

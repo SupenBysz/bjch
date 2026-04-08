@@ -1,6 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 
 const { buildConversationAssetProcessingSnapshot } = require('../dist/conversation-asset-processing.js');
@@ -65,4 +68,59 @@ test('conversation asset processing snapshot ranks actionable items and counts a
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.plannedLocalStagingPath,
     '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
   );
+});
+
+test('conversation asset processing snapshot keeps staging_local in capture_locally until local file exists', async () => {
+  const runtime = createConversationAssetRuntime();
+
+  await runtime.hydrate([
+    createRecord('asset-staging-pending', 'staging_local', {
+      localStagingPath: '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-staging-pending.pdf'
+    })
+  ]);
+
+  const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
+    stagingRootPath: '/tmp/kt3-archive-staging'
+  });
+
+  assert.equal(snapshot.status, 'ready');
+  assert.equal(snapshot.nextItem?.assetLocalId, 'asset-staging-pending');
+  assert.equal(snapshot.nextItem?.action, 'capture_locally');
+  assert.equal(snapshot.nextItem?.localStagingExists, false);
+});
+
+test('conversation asset processing snapshot advances staging_local to request_upload_authorization after local file exists', async (t) => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-processing-'));
+  t.after(async () => {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const localStagingPath = path.join(
+    tempRoot,
+    'telegram',
+    'telegram_instance-1',
+    'telegram_account-1',
+    'conversation-1',
+    'asset-staging-ready.pdf'
+  );
+
+  await fs.mkdir(path.dirname(localStagingPath), { recursive: true });
+  await fs.writeFile(localStagingPath, 'ready');
+
+  const runtime = createConversationAssetRuntime();
+
+  await runtime.hydrate([
+    createRecord('asset-staging-ready', 'staging_local', {
+      localStagingPath
+    })
+  ]);
+
+  const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
+    stagingRootPath: tempRoot
+  });
+
+  assert.equal(snapshot.status, 'ready');
+  assert.equal(snapshot.nextItem?.assetLocalId, 'asset-staging-ready');
+  assert.equal(snapshot.nextItem?.action, 'request_upload_authorization');
+  assert.equal(snapshot.nextItem?.localStagingExists, true);
 });

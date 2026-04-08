@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { ConversationAssetRecord, ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
 import { buildConversationAssetStagingPlan } from './conversation-asset-staging';
@@ -24,6 +25,7 @@ export interface ConversationAssetProcessingRecordView {
   plannedLocalStagingPath?: string | null;
   plannedLocalStagingRelativePath?: string | null;
   localStagingPath?: string | null;
+  localStagingExists?: boolean;
 }
 
 export interface ConversationAssetProcessingSnapshot {
@@ -60,6 +62,10 @@ function buildConversationAssetProcessingRecordView(
     conversationId: record.conversationId ?? null,
     messageId: record.messageId ?? null,
     localStagingPath: record.uploadState.localStagingPath ?? null,
+    localStagingExists:
+      record.uploadState.localStagingPath
+        ? existsSync(record.uploadState.localStagingPath)
+        : false,
     plannedLocalStagingPath: stagingPlan?.absoluteFilePath ?? null,
     plannedLocalStagingRelativePath: stagingPlan
       ? path.join(stagingPlan.relativeDirectoryPath, stagingPlan.fileName)
@@ -76,6 +82,15 @@ function buildConversationAssetProcessingRecordView(
         status: record.uploadState.status
       };
     case 'staging_local':
+      return {
+        ...shared,
+        action: shared.localStagingExists ? 'request_upload_authorization' : 'capture_locally',
+        reason: shared.localStagingExists
+          ? 'local_staging_ready_for_upload_authorization'
+          : 'awaiting_local_capture_into_planned_path',
+        retryCount: record.uploadState.retryCount,
+        status: record.uploadState.status
+      };
     case 'pending_upload_authorization':
       return {
         ...shared,

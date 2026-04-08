@@ -89,6 +89,7 @@ import {
   createConversationAssetRuntime
 } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
+import { prepareConversationAssetLocalStaging } from './conversation-asset-processing-driver';
 import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
@@ -398,12 +399,30 @@ async function syncConversationAssetRuntimeFromArchiveQueue() {
     await conversationAssetRuntime.hydrate(
       queue.items.map((item) => createConversationAssetRecordFromArchiveItem(item))
     );
+    await prepareConversationAssetLocalStagingFromRuntime();
   } catch (error) {
     console.warn('[kt3-desktop] conversation-asset-runtime-sync-failed', {
       userId: authSnapshot.userId,
       error: error instanceof Error ? error.message : String(error)
     });
   }
+}
+
+async function prepareConversationAssetLocalStagingFromRuntime() {
+  const archiveSnapshot = conversationArchiveRuntime.snapshot();
+
+  if (archiveSnapshot.status !== 'ready' || !archiveSnapshot.assetStagingPath) {
+    return {
+      preparedCount: 0,
+      preparedAssetLocalIds: []
+    };
+  }
+
+  return prepareConversationAssetLocalStaging({
+    runtime: conversationAssetRuntime,
+    stagingRootPath: archiveSnapshot.assetStagingPath,
+    persistRecord: persistConversationAssetRuntimeRecord
+  });
 }
 
 async function persistConversationAssetRuntimeRecord(record: ReturnType<typeof conversationAssetRuntime.get>) {
