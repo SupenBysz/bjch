@@ -8,7 +8,8 @@ const test = require('node:test');
 
 const {
   advanceConversationAssetReadyForUploadAuthorization,
-  prepareConversationAssetLocalStaging
+  prepareConversationAssetLocalStaging,
+  retryConversationAssetLocalProcessingFailures
 } = require('../dist/conversation-asset-processing-driver.js');
 const { createConversationAssetRuntime } = require('../dist/conversation-asset-runtime.js');
 const { createConversationAssetUploadState } = require('../dist/conversation-asset-upload.js');
@@ -183,4 +184,44 @@ test('prepareConversationAssetLocalStaging materializes data url sources into pl
   assert.equal(result.capturedCount, 1);
   assert.ok(stagedPath);
   assert.equal(await fs.readFile(stagedPath, 'utf8'), 'hello-world');
+});
+
+test('retryConversationAssetLocalProcessingFailures restores retryable local capture work to previous active status', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-retry-local'),
+      sourceUrl: 'data:text/plain;base64,aGVsbG8=',
+      uploadState: createConversationAssetUploadState('asset-retry-local', {
+        status: 'retryable_failed',
+        previousStatus: 'pending_capture',
+        lastError: 'capture_failed_once'
+      })
+    },
+    {
+      ...createRecord('asset-retry-remote'),
+      sourceUrl: 'https://example.invalid/file.pdf',
+      uploadState: createConversationAssetUploadState('asset-retry-remote', {
+        status: 'retryable_failed',
+        previousStatus: 'pending_capture',
+        lastError: 'remote_capture_not_supported'
+      })
+    }
+  ]);
+
+  const persisted = [];
+  const result = await retryConversationAssetLocalProcessingFailures({
+    runtime,
+    stagingRootPath: '/tmp/kt3-asset-driver-retry',
+    persistRecord: async (record) => {
+      persisted.push(record);
+      return record;
+    }
+  });
+
+  assert.equal(result.retriedCount, 1);
+  assert.deepEqual(result.retriedAssetLocalIds, ['asset-retry-local']);
+  assert.equal(runtime.get('asset-retry-local')?.uploadState.status, 'pending_capture');
+  assert.equal(runtime.get('asset-retry-remote')?.uploadState.status, 'retryable_failed');
+  assert.equal(persisted.length, 1);
 });

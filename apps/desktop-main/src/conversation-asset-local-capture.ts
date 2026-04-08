@@ -52,6 +52,21 @@ function resolveConversationAssetLocalSourcePath(record: ConversationAssetRecord
   return null;
 }
 
+export function resolveConversationAssetLocalCaptureSourceKind(
+  record: ConversationAssetRecord
+): ConversationAssetLocalCaptureResult['sourceKind'] {
+  const sourceUrl = `${record.sourceUrl ?? ''}`.trim();
+  if (!sourceUrl) {
+    return 'none';
+  }
+
+  if (sourceUrl.startsWith('data:')) {
+    return decodeConversationAssetDataUrl(sourceUrl) ? 'data_url' : 'none';
+  }
+
+  return resolveConversationAssetLocalSourcePath(record) ? 'file' : 'none';
+}
+
 export async function captureConversationAssetLocally(
   record: ConversationAssetRecord,
   targetPath: string

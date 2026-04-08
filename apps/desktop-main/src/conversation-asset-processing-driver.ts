@@ -2,7 +2,10 @@ import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import type { ConversationAssetRecord, ConversationAssetRuntime } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
-import { captureConversationAssetLocally } from './conversation-asset-local-capture';
+import {
+  captureConversationAssetLocally,
+  resolveConversationAssetLocalCaptureSourceKind
+} from './conversation-asset-local-capture';
 
 export interface ConversationAssetProcessingDriverResult {
   preparedCount: number;
@@ -16,10 +19,62 @@ export interface ConversationAssetProcessingReadyResult {
   advancedAssetLocalIds: string[];
 }
 
+export interface ConversationAssetProcessingRetryResult {
+  retriedCount: number;
+  retriedAssetLocalIds: string[];
+}
+
 interface ConversationAssetProcessingDriverOptions {
   runtime: ConversationAssetRuntime;
   stagingRootPath?: string | null;
   persistRecord: (record: ConversationAssetRecord | null) => Promise<unknown>;
+}
+
+function canRetryConversationAssetLocalProcessing(record: ConversationAssetRecord) {
+  const previousStatus = record.uploadState.previousStatus;
+
+  if (previousStatus === 'pending_capture') {
+    return resolveConversationAssetLocalCaptureSourceKind(record) !== 'none';
+  }
+
+  if (previousStatus === 'staging_local') {
+    return Boolean(record.uploadState.localStagingPath || resolveConversationAssetLocalCaptureSourceKind(record) !== 'none');
+  }
+
+  return false;
+}
+
+export async function retryConversationAssetLocalProcessingFailures(
+  options: ConversationAssetProcessingDriverOptions
+): Promise<ConversationAssetProcessingRetryResult> {
+  const retryableItems = options.runtime
+    .snapshot()
+    .records
+    .filter(
+      (record) =>
+        record.uploadState.status === 'retryable_failed' &&
+        canRetryConversationAssetLocalProcessing(record)
+    );
+
+  const retriedAssetLocalIds: string[] = [];
+
+  for (const record of retryableItems) {
+    const transitioned = await options.runtime.transition(record.assetLocalId, {
+      type: 'retry'
+    });
+
+    if (!transitioned) {
+      continue;
+    }
+
+    retriedAssetLocalIds.push(record.assetLocalId);
+    await options.persistRecord(transitioned);
+  }
+
+  return {
+    retriedCount: retriedAssetLocalIds.length,
+    retriedAssetLocalIds
+  };
 }
 
 export async function prepareConversationAssetLocalStaging(

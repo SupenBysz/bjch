@@ -91,7 +91,8 @@ import {
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
 import {
   advanceConversationAssetReadyForUploadAuthorization,
-  prepareConversationAssetLocalStaging
+  prepareConversationAssetLocalStaging,
+  retryConversationAssetLocalProcessingFailures
 } from './conversation-asset-processing-driver';
 import {
   buildConversationArchiveAssetUploadRecordPatch
@@ -416,12 +417,22 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
 
   if (archiveSnapshot.status !== 'ready' || !archiveSnapshot.assetStagingPath) {
     return {
+      retriedCount: 0,
+      retriedAssetLocalIds: [],
       preparedCount: 0,
       preparedAssetLocalIds: [],
+      capturedCount: 0,
+      capturedAssetLocalIds: [],
       advancedCount: 0,
       advancedAssetLocalIds: []
     };
   }
+
+  const retried = await retryConversationAssetLocalProcessingFailures({
+    runtime: conversationAssetRuntime,
+    stagingRootPath: archiveSnapshot.assetStagingPath,
+    persistRecord: persistConversationAssetRuntimeRecord
+  });
 
   const prepared = await prepareConversationAssetLocalStaging({
     runtime: conversationAssetRuntime,
@@ -436,6 +447,7 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
   });
 
   return {
+    ...retried,
     ...prepared,
     ...advanced
   };
