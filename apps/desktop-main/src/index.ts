@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -32,6 +32,7 @@ import type {
   ContactProfileSyncStatusV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopPlatformInstanceV1,
   DesktopPlatformPortDialogPayloadV1,
@@ -43,6 +44,8 @@ import type {
   RegistryResolveResponseV1,
   ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
+  RuntimeConversationListDecorationsRequestV1,
+  RuntimeConversationListDecorationsResultV1,
   RuntimeInjectionSignalV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
@@ -84,6 +87,9 @@ import {
 import { createPluginResolutionRuntime } from './plugin-resolution-runtime';
 import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
+import { loadDesktopEnv } from './dotenv';
+
+loadDesktopEnv();
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
@@ -305,7 +311,12 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
     const persistenceSnapshot = localPersistenceRuntime.snapshot();
     const workspacePreference = persistenceSnapshot.workspacePreference;
 
-    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !workspacePreference?.lastPlatform) {
+    if (
+      authSnapshot.status !== 'authenticated' ||
+      !authSnapshot.userId ||
+      workspacePreference?.lastSection !== 'platform' ||
+      !workspacePreference?.lastPlatform
+    ) {
       return undefined;
     }
 
@@ -640,6 +651,7 @@ let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
+let isHandlingPrimaryWindowClose = false;
 
 function configureDevRemoteDebugging() {
   if (!IS_DESKTOP_DEV_MODE) {
@@ -1202,6 +1214,40 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   });
 }
 
+async function refreshTelegramConversationDecorations(instanceId?: string | null) {
+  const normalizedInstanceId = typeof instanceId === 'string' && instanceId.trim() ? instanceId.trim() : null;
+  const handles = Array.from(workspaceBrowserViewHandles.values()).filter((handle) => {
+    if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    if (normalizedInstanceId && handle.binding.instanceId !== normalizedInstanceId) {
+      return false;
+    }
+    const currentUrl = handle.view.webContents.getURL();
+    return Boolean(currentUrl && currentUrl !== 'about:blank');
+  });
+
+  await Promise.all(
+    handles.map(async (handle) => {
+      try {
+        await handle.view.webContents.executeJavaScript(
+          String.raw`(() => {
+            if (typeof window.__kt3ForceConversationListDecorationRefresh === 'function') {
+              window.__kt3ForceConversationListDecorationRefresh();
+            }
+          })()`,
+          true
+        );
+      } catch (error) {
+        console.warn('[workspace-browser] refresh telegram conversation decorations failed', {
+          instanceId: handle.binding.instanceId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  );
+}
+
 function scheduleWorkspaceTelegramIdentityProbe(
   handle: WorkspaceBrowserViewHandle,
   delays = [180, 720, 1800, 3600]
@@ -1374,6 +1420,27 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   }
 
   return primaryWindow.getBrowserViews().includes(handle.view);
+}
+
+function resolvePreferredDevToolsTarget() {
+  const desiredState = latestWorkspaceBrowserDesiredState;
+  if (desiredState?.visible && desiredState.instanceId) {
+    const workspaceHandle = workspaceBrowserViewHandles.get(desiredState.instanceId);
+    if (workspaceHandle && !workspaceHandle.view.webContents.isDestroyed()) {
+      return workspaceHandle.view.webContents;
+    }
+  }
+
+  const focusedContents = webContents.getFocusedWebContents();
+  if (focusedContents && !focusedContents.isDestroyed()) {
+    return focusedContents;
+  }
+
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    return primaryWindow.webContents;
+  }
+
+  return null;
 }
 
 function scheduleWorkspaceBrowserViewResyncForInstance(instanceId: string, delays = [0, 180, 620]) {
@@ -2855,6 +2922,7 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
     entitlementClient.info(),
     registryClient.info(),
     pluginControlClient.info(),
+    assetClient.info(),
     contactProfileClient.info(),
     privateServiceClient.info()
   ],
@@ -2918,6 +2986,18 @@ function isRuntimePlatform(platform: string): platform is RuntimePlatform {
 
 function buildRuntimeControllerKey(target: { platform: string; viewId: string; accountId: string }) {
   return `${target.platform}:${target.viewId}:${target.accountId}`;
+}
+
+function buildContactProfileScopedAccountId(platform: string, accountId: string) {
+  const normalizedPlatform = platform.trim();
+  const normalizedAccountId = accountId.trim();
+  if (!normalizedAccountId) {
+    return normalizedAccountId;
+  }
+  if (normalizedAccountId.includes(':') || !normalizedPlatform) {
+    return normalizedAccountId;
+  }
+  return `${normalizedPlatform}:${normalizedAccountId}`;
 }
 
 function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): RuntimeWindowBinding {
@@ -4102,6 +4182,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
 
 async function exitApplication() {
   isQuitting = true;
+  isHandlingPrimaryWindowClose = false;
 
   try {
     await disposeWorkspaceBrowserViews();
@@ -4125,6 +4206,10 @@ async function exitApplication() {
 }
 
 async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
+  if (isQuitting || isHandlingPrimaryWindowClose) {
+    return;
+  }
+
   const authSnapshot = authRuntime.snapshot();
 
   if (authSnapshot.status !== 'authenticated') {
@@ -4132,19 +4217,26 @@ async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
     return;
   }
 
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'question',
-    buttons: ['取消', '退出'],
-    defaultId: 1,
-    cancelId: 0,
-    noLink: true,
-    title: APP_DISPLAY_NAME,
-    message: '确认退出控天AI智能拓客？',
-    detail: '当前已登录，退出后会关闭聊天作业端。'
-  });
+  isHandlingPrimaryWindowClose = true;
+  try {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      buttons: ['取消', '退出'],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+      title: APP_DISPLAY_NAME,
+      message: '确认退出控天AI智能拓客？',
+      detail: '当前已登录，退出后会关闭聊天作业端。'
+    });
 
-  if (response === 1) {
-    await exitApplication();
+    if (response === 1) {
+      await exitApplication();
+    }
+  } finally {
+    if (!isQuitting) {
+      isHandlingPrimaryWindowClose = false;
+    }
   }
 }
 
@@ -4490,6 +4582,32 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
+  if (signal.platform === 'telegram' && signal.type === 'contact_profile_focus') {
+    if (primaryWindow && !primaryWindow.isDestroyed()) {
+      primaryWindow.webContents.send('kt3-desktop:contact-profile-focus-requested', {
+        platform: 'telegram',
+        instanceId: signal.accountId,
+        matchedContactId:
+          typeof signal.payload.matchedContactId === 'string' ? signal.payload.matchedContactId : null,
+        source: signal.payload.source === 'conversation-list-edit-button'
+          ? 'conversation-list-edit-button'
+          : 'conversation-list-edit-button',
+        conversation: {
+          conversationId: signal.payload.conversationId,
+          peerId: signal.payload.peerId,
+          title: signal.payload.title,
+          kind: signal.payload.kind,
+          avatarUrl: signal.payload.avatarUrl,
+          avatarInitials: signal.payload.avatarInitials,
+          avatarColor: signal.payload.avatarColor,
+          unreadCount: signal.payload.unreadCount,
+          pinned: signal.payload.pinned
+        }
+      });
+    }
+    return;
+  }
+
   const controller = resolveRuntimeInjectionController(signal);
   if (!controller) {
     console.warn('[runtime-bridge] stale signal ignored', {
@@ -4503,6 +4621,45 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
 
   await controller.handleSignal(signal);
 });
+
+ipcMain.handle(
+  'kt3-desktop:runtime-request-conversation-list-decorations',
+  async (
+    _event,
+    request: RuntimeConversationListDecorationsRequestV1
+  ): Promise<RuntimeConversationListDecorationsResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      console.warn('[runtime-bridge] stale conversation decoration request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        rowCount: request.rows.length
+      });
+      return {
+        decorations: []
+      };
+    }
+
+    try {
+      return await contactProfileRuntime.resolveConversationListDecorations(
+        buildContactProfileScopedAccountId(request.platform, request.accountId),
+        request.rows
+      );
+    } catch (error) {
+      console.warn('[runtime-bridge] conversation decoration request failed', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        rowCount: request.rows.length,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return {
+        decorations: []
+      };
+    }
+  }
+);
 
 ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
   const controller = resolveRuntimeInjectionController(request);
@@ -4597,15 +4754,43 @@ ipcMain.handle('kt3-desktop:get-plugin-resolution-snapshot', async (): Promise<H
   return pluginResolutionRuntime.snapshot();
 });
 
+ipcMain.handle(
+  'kt3-desktop:contact-profile-refresh-conversation-decorations',
+  async (
+    _event,
+    args?: {
+      instanceId?: string | null;
+    }
+  ): Promise<void> => {
+    await refreshTelegramConversationDecorations(args?.instanceId ?? null);
+  }
+);
+
 ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
   await syncPrivateServiceContext();
-  const selectedNode = await proxySelector.select({
-    platform: 'telegram',
-    sessionId: 'telegram-pilot-session'
-  });
-  const snapshot = await runtime.snapshot();
+  const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
+    proxySelector.select({
+      platform: 'telegram',
+      sessionId: 'telegram-pilot-session'
+    }),
+    runtime.snapshot(),
+    contactProfileRuntime.getServiceCompatibilitySnapshot()
+  ]);
   return {
     ...snapshot,
+    services: snapshot.services.map((service) =>
+      service.serviceName === contactProfileServiceSnapshot.serviceName
+        ? {
+            ...service,
+            status: contactProfileServiceSnapshot.status,
+            capabilities: contactProfileServiceSnapshot.capabilities,
+            requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
+            missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
+            lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
+            lastError: contactProfileServiceSnapshot.lastError
+          }
+        : service
+    ),
     translation: {
       ...snapshot.translation,
       ...translationSnapshot
@@ -4623,7 +4808,53 @@ ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
   return authRuntime.snapshot();
 });
 
+ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
+  return localPersistenceRuntime.snapshot();
+});
+
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
+
+ipcMain.handle(
+  'kt3-desktop:contact-profile-confirm-context-switch',
+  async (
+    _event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      targetTitle: string;
+    }
+  ): Promise<'cancel' | 'discard' | 'save'> => {
+    const isZh = args?.locale !== 'en-US';
+    const targetTitle = String(args?.targetTitle ?? '').trim() || (isZh ? '新的客户会话' : 'the next customer conversation');
+    const ownerWindow = primaryWindow ?? BrowserWindow.getFocusedWindow() ?? null;
+    const dialogOptions: MessageBoxOptions = {
+      type: 'question',
+      buttons: [
+        isZh ? '取消' : 'Cancel',
+        isZh ? '放弃修改并切换' : 'Discard and switch',
+        isZh ? '保存并切换' : 'Save and switch'
+      ] as string[],
+      defaultId: 2,
+      cancelId: 0,
+      noLink: true,
+      title: APP_DISPLAY_NAME,
+      message: isZh ? '有未保存的附加信息修改' : 'Unsaved customer profile changes',
+      detail: isZh
+        ? `当前附加信息表单还有未保存修改。切换到「${targetTitle}」前，先决定是否保存当前修改。`
+        : `The current customer profile form has unsaved changes. Decide whether to save them before switching to "${targetTitle}".`
+    };
+    const { response } = ownerWindow
+      ? await dialog.showMessageBox(ownerWindow, dialogOptions)
+      : await dialog.showMessageBox(dialogOptions);
+
+    if (response === 2) {
+      return 'save';
+    }
+    if (response === 1) {
+      return 'discard';
+    }
+    return 'cancel';
+  }
+);
 
 ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({
@@ -4638,6 +4869,23 @@ ipcMain.handle('kt3-desktop:set-secondary-nav-width', async (_event, width: numb
     secondaryNavWidth: width
   });
 });
+
+ipcMain.handle('kt3-desktop:set-platform-aside-width', async (_event, width: number) => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    platformAsideWidth: width
+  });
+});
+
+ipcMain.handle(
+  'kt3-desktop:set-workspace-section',
+  async (_event, section: 'home' | 'platform' | 'user' | 'settings' | 'teams') => {
+    return localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId,
+      lastSection: section
+    });
+  }
+);
 
 ipcMain.handle(
   'kt3-desktop:open-language-picker',
@@ -5150,6 +5398,23 @@ ipcMain.handle('kt3-window:toggle-maximize', async (): Promise<DesktopWindowStat
     isFullScreen: false,
     isFocused: false
   };
+});
+
+ipcMain.handle('kt3-window:toggle-devtools', async () => {
+  const target = resolvePreferredDevToolsTarget();
+  if (!target) {
+    return;
+  }
+
+  if (target.isDevToolsOpened()) {
+    target.closeDevTools();
+    return;
+  }
+
+  target.openDevTools({
+    mode: 'detach',
+    activate: true
+  });
 });
 
 ipcMain.handle('kt3-window:close', async () => {

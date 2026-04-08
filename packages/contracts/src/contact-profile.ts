@@ -83,6 +83,95 @@ export interface ContactProfileFieldSchemaSetV1 {
   fields: ContactProfileFieldSchemaV1[];
 }
 
+export type ContactTagItemTypeV1 = 'text' | 'divider' | 'date' | 'single_select' | 'multi_select';
+
+export interface ContactTagOptionV1 {
+  id: string;
+  value: string;
+  label: string;
+  color?: string;
+  sortOrder: number;
+  isEnabled: boolean;
+}
+
+export interface ContactTagGroupV1 {
+  id: string;
+  key: string;
+  label: string;
+  sortOrder: number;
+  isEnabled: boolean;
+}
+
+export interface ContactTagItemV1 {
+  id: string;
+  key: string;
+  groupId?: string;
+  label: string;
+  itemType: ContactTagItemTypeV1;
+  color?: string;
+  sortOrder: number;
+  showInConversationList?: boolean;
+  conversationListOrder?: number;
+  placeholderText?: string;
+  options?: ContactTagOptionV1[];
+  isEnabled: boolean;
+  isLegacyCompatible: boolean;
+  legacyBindingKey?: string;
+}
+
+export interface ContactTagSchemaV1 {
+  version: string;
+  groups: ContactTagGroupV1[];
+  items: ContactTagItemV1[];
+}
+
+export interface ContactTagValueV1 {
+  itemId: string;
+  value?: string;
+  values?: string[];
+  color?: string;
+  conversationListText?: string;
+}
+
+export interface ContactTagValuesResponseV1 {
+  version?: string;
+  values: ContactTagValueV1[];
+}
+
+export interface PatchContactTagValueChangeV1 {
+  itemId: string;
+  value?: string;
+  values?: string[];
+  color?: string;
+}
+
+export interface PatchContactTagValuesRequestV1 {
+  changes: PatchContactTagValueChangeV1[];
+}
+
+export interface ContactConversationListLookupV1 {
+  conversationId: string;
+  peerId?: string;
+  title?: string;
+}
+
+export interface ContactConversationListChipV1 {
+  text: string;
+  color?: string;
+  label?: string;
+}
+
+export interface ContactConversationListDecorationV1 {
+  conversationId: string;
+  matchedContactId?: string;
+  chips: ContactConversationListChipV1[];
+  overflowCount?: number;
+}
+
+export interface ContactConversationListDecorationsResponseV1 {
+  decorations: ContactConversationListDecorationV1[];
+}
+
 export interface ContactProfileListResponseV1 {
   account: ContactProfileAccountV1;
   items: ContactProfileListItemV1[];
@@ -128,4 +217,17 @@ export interface ContactProfileCachedMatchResponseV1 {
   matched: ContactProfileListItemV1 | null;
   detail: ContactProfileDetailV1 | null;
   cachedAt?: string;
+}
+
+export interface ContactProfileObservedConversationResolveRequestV1 {
+  accountId: string;
+  peerId?: string;
+  conversationId?: string;
+  title?: string;
+}
+
+export interface ContactProfileObservedConversationResolveResponseV1 {
+  matched: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  matchSource: 'none' | 'cache' | 'live';
 }

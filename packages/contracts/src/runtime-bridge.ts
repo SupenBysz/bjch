@@ -1,5 +1,9 @@
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1 } from './send-gate';
+import type {
+  ContactConversationListDecorationsResponseV1,
+  ContactConversationListLookupV1
+} from './contact-profile';
 import type { TelegramAccountSnapshotV1, TelegramAuthStateV1, TelegramConversationSnapshotV1, TelegramMessageSnapshotV1 } from './telegram';
 import type {
   WhatsAppAccountSnapshotV1,
@@ -80,6 +84,17 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'contact_profile_focus';
+      payload: TelegramConversationSnapshotV1 & {
+        matchedContactId?: string;
+        source?: 'conversation-list-edit-button';
+      };
+    }
+  | {
+      platform: 'telegram';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'checkpoint';
       payload: {
         conversationId: string;
@@ -153,3 +168,10 @@ export interface RuntimeSendGateRequestV1 extends RuntimeBridgeTargetMetaV1 {
 }
 
 export type RuntimeSendGateResultV1 = SendGateDecisionV1;
+
+export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  rows: ContactConversationListLookupV1[];
+}
+
+export type RuntimeConversationListDecorationsResultV1 = ContactConversationListDecorationsResponseV1;

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -9,12 +10,16 @@ import type {
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
   DebugSessionV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  PatchContactTagValuesRequestV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
+  TelegramConversationSnapshotV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -24,6 +29,7 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformInstanceStatusV1,
+  RuntimeConversationListDecorationsResultV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
@@ -43,6 +49,14 @@ interface ContactProfileCachedMatchResponse {
   cachedAt?: string;
 }
 
+export interface DesktopContactProfileFocusRequest {
+  platform: 'telegram';
+  instanceId: string;
+  matchedContactId?: string | null;
+  source: 'conversation-list-edit-button';
+  conversation: TelegramConversationSnapshotV1;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -50,8 +64,11 @@ export interface DesktopBridgeApi {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
     field: 'account' | 'customer' | 'ui';
@@ -139,6 +156,18 @@ export interface DesktopBridgeApi {
   getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
   listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
   findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
+  resolveObservedContactProfileConversation(
+    args: {
+      accountId: string;
+      peerId?: string;
+      conversationId?: string;
+      title?: string;
+    }
+  ): Promise<{
+    matched: ContactProfileListItemV1 | null;
+    detail: ContactProfileDetailV1 | null;
+    matchSource: 'none' | 'cache' | 'live';
+  }>;
   hydrateContactProfileListItems(args: {
     items: ContactProfileListItemV1[];
     visibleStart?: number;
@@ -155,8 +184,25 @@ export interface DesktopBridgeApi {
     payload: UpdateContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
+  upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
+  refreshContactProfileConversationDecorations(args?: { instanceId?: string | null }): Promise<void>;
+  getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
+  upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
+  getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
+  patchContactTagValues(args: {
+    accountId: string;
+    contactId: string;
+    payload: PatchContactTagValuesRequestV1;
+  }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  confirmContactProfileContextSwitch(args: {
+    locale: 'zh-CN' | 'en-US';
+    targetTitle: string;
+  }): Promise<'cancel' | 'discard' | 'save'>;
+  onContactProfileFocusRequest(
+    listener: (request: DesktopContactProfileFocusRequest) => void
+  ): () => void;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -173,6 +219,7 @@ export interface DesktopWindowApi {
   maximize(): Promise<void>;
   unmaximize(): Promise<void>;
   toggleMaximize(): Promise<DesktopWindowState>;
+  toggleDevTools(): Promise<void>;
   close(): Promise<void>;
   onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
 }
@@ -181,6 +228,9 @@ export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
+  requestConversationListDecorations(args: {
+    rows: ContactConversationListLookupV1[];
+  }): Promise<RuntimeConversationListDecorationsResultV1>;
   requestSendGate(args: {
     conversationId: string;
     text: string;
@@ -230,11 +280,20 @@ const bridgeApi: DesktopBridgeApi = {
   async logout() {
     return ipcRenderer.invoke('kt3-desktop:auth-logout');
   },
+  async getLocalPersistenceSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-local-persistence-snapshot');
+  },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
   },
   async setSecondaryNavWidth(width) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-width', width);
+  },
+  async setPlatformAsideWidth(width) {
+    return ipcRenderer.invoke('kt3-desktop:set-platform-aside-width', width);
+  },
+  async setWorkspaceSection(section) {
+    return ipcRenderer.invoke('kt3-desktop:set-workspace-section', section);
   },
   async openLanguagePicker(args) {
     return ipcRenderer.invoke('kt3-desktop:open-language-picker', args);
@@ -314,6 +373,9 @@ const bridgeApi: DesktopBridgeApi = {
   async findCachedContactProfileMatch(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-find-cached-match', args);
   },
+  async resolveObservedContactProfileConversation(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-resolve-observed-conversation', args);
+  },
   async hydrateContactProfileListItems(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-hydrate-list-items', args);
   },
@@ -329,11 +391,44 @@ const bridgeApi: DesktopBridgeApi = {
   async getContactProfileFieldSchemas(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-field-schemas', args);
   },
+  async upsertContactProfileFieldSchemas(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-field-schemas', args);
+  },
+  async refreshContactProfileConversationDecorations(args) {
+    await ipcRenderer.invoke('kt3-desktop:contact-profile-refresh-conversation-decorations', args);
+  },
+  async getContactTagSchema(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-tag-schema', args);
+  },
+  async upsertContactTagSchema(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-tag-schema', args);
+  },
+  async getContactTagValues(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact-tag-values', args);
+  },
+  async patchContactTagValues(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-patch-contact-tag-values', args);
+  },
   async getContactProfileSyncStatus(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-get-sync-status', args);
   },
   async triggerContactProfileLegacyImport(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-trigger-legacy-import', args);
+  },
+  async confirmContactProfileContextSwitch(args) {
+    return ipcRenderer.invoke('kt3-desktop:contact-profile-confirm-context-switch', args);
+  },
+  onContactProfileFocusRequest(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: DesktopContactProfileFocusRequest
+    ) => {
+      listener(request);
+    };
+    ipcRenderer.on('kt3-desktop:contact-profile-focus-requested', handler);
+    return () => {
+      ipcRenderer.removeListener('kt3-desktop:contact-profile-focus-requested', handler);
+    };
   },
   async getRuntimeSummary() {
     return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');
@@ -362,6 +457,17 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       occurredAt: new Date().toISOString(),
       type,
       payload
+    });
+  },
+  async requestConversationListDecorations(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-request-conversation-list-decorations', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString(),
+      rows: Array.isArray(args?.rows) ? args.rows : []
     });
   },
   async requestSendGate(args) {
@@ -405,6 +511,9 @@ const windowApi: DesktopWindowApi = {
   },
   async toggleMaximize() {
     return ipcRenderer.invoke('kt3-window:toggle-maximize');
+  },
+  async toggleDevTools() {
+    await ipcRenderer.invoke('kt3-window:toggle-devtools');
   },
   async close() {
     await ipcRenderer.invoke('kt3-window:close');

@@ -36,9 +36,13 @@ export interface DesktopPlatformInstanceV1 {
 export interface DesktopWorkspacePreferenceSnapshotV1 {
   secondaryNavMode: 'fixed' | 'floating';
   secondaryNavWidth: number;
+  platformAsideWidth: number;
+  lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
 }
+
+export type DesktopWorkspaceSectionV1 = 'home' | 'platform' | 'user' | 'settings' | 'teams';
 
 export interface DesktopLocalPersistenceSnapshotV1 {
   status: 'idle' | 'ready' | 'failed';

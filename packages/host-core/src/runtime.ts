@@ -45,6 +45,12 @@ export interface HostRuntimeContext {
 export interface HostServiceEndpoint {
   serviceName: string;
   baseUrl: string;
+  status?: 'unknown' | 'ready' | 'unavailable' | 'incompatible';
+  capabilities?: string[];
+  requiredCapabilities?: string[];
+  missingCapabilities?: string[];
+  lastCheckedAt?: string;
+  lastError?: string;
 }
 
 export interface HostTranslationSnapshot {

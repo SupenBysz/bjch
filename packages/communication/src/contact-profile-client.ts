@@ -4,9 +4,12 @@ import type {
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
   ContactProfileFieldSchemaSetV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  PatchContactTagValuesRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -63,6 +66,34 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileFieldSchemaSetV1>;
+  upsertFieldSchemas(
+    payload: ContactProfileFieldSchemaSetV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileFieldSchemaSetV1>;
+  getTagSchema(
+    version: string | null | undefined,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactTagSchemaV1>;
+  upsertTagSchema(
+    payload: ContactTagSchemaV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactTagSchemaV1>;
+  getContactTagValues(
+    accountId: string,
+    contactId: string,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactTagValuesResponseV1>;
+  patchContactTagValues(
+    accountId: string,
+    contactId: string,
+    payload: PatchContactTagValuesRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactTagValuesResponseV1>;
   getSyncStatus(
     accountId: string,
     auth: ContactProfileAuthContext,
@@ -97,6 +128,7 @@ function buildAuthHeaders(auth: ContactProfileAuthContext) {
 
 export function createContactProfileClient(options: ServiceClientFactoryOptions): ContactProfileClient {
   const [info, gateway] = createConfiguredGateway('kt3-contact-profile-service', options);
+  const LEGACY_IMPORT_REQUEST_TIMEOUT_MS = 60_000;
 
   return {
     info() {
@@ -194,6 +226,70 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
       }
       return response.data;
     },
+    async upsertFieldSchemas(payload, auth, correlationId) {
+      const response = await gateway.send<ContactProfileFieldSchemaSetV1, ContactProfileFieldSchemaSetV1>({
+        method: 'PUT',
+        endpoint: '/api/contact-profile/v1/field-schemas',
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_upsert_field_schemas_failed');
+      }
+      return response.data;
+    },
+    async getTagSchema(version, auth, correlationId) {
+      const response = await gateway.send<never, ContactTagSchemaV1>({
+        ...createGetRequest('/api/contact-profile/v1/tag-schema', correlationId, {
+          version: version ?? undefined
+        }),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_tag_schema_failed');
+      }
+      return response.data;
+    },
+    async upsertTagSchema(payload, auth, correlationId) {
+      const response = await gateway.send<ContactTagSchemaV1, ContactTagSchemaV1>({
+        method: 'PUT',
+        endpoint: '/api/contact-profile/v1/tag-schema',
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_upsert_tag_schema_failed');
+      }
+      return response.data;
+    },
+    async getContactTagValues(accountId, contactId, auth, correlationId) {
+      const response = await gateway.send<never, ContactTagValuesResponseV1>({
+        ...createGetRequest(
+          `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
+          correlationId
+        ),
+        headers: buildAuthHeaders(auth)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_get_contact_tag_values_failed');
+      }
+      return response.data;
+    },
+    async patchContactTagValues(accountId, contactId, payload, auth, correlationId) {
+      const response = await gateway.send<PatchContactTagValuesRequestV1, ContactTagValuesResponseV1>({
+        method: 'PATCH',
+        endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
+        payload,
+        headers: buildAuthHeaders(auth),
+        context: createRequestContext(correlationId)
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? 'contact_profile_patch_contact_tag_values_failed');
+      }
+      return response.data;
+    },
     async getSyncStatus(accountId, auth, correlationId) {
       const response = await gateway.send<never, ContactProfileSyncStatusV1>({
         ...createGetRequest(
@@ -212,7 +308,7 @@ export function createContactProfileClient(options: ServiceClientFactoryOptions)
         method: 'POST',
         endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/import-legacy`,
         headers: buildAuthHeaders(auth),
-        context: createRequestContext(correlationId)
+        context: createRequestContext(correlationId, LEGACY_IMPORT_REQUEST_TIMEOUT_MS)
       });
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'contact_profile_trigger_legacy_import_failed');
