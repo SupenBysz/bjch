@@ -40,9 +40,14 @@ export interface ConversationArchiveOpenConversationRecentMessageRow {
   messageId: string;
   clientMessageId?: string | null;
   direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
   sourceText: string;
   sourceTextHash: string;
+  translatedTextLatest?: string | null;
+  translatedTargetLangLatest?: string | null;
   sourceLangDetected?: string | null;
+  messageState: string;
+  attachmentCount: number;
   sentAt?: string | null;
   updatedAt?: string | null;
 }
@@ -68,6 +73,8 @@ export interface ConversationArchiveOpenConversationItem {
   message: ConversationArchiveOpenConversationRecentMessageRow;
   reuseKey: ConversationTranslationReuseKey;
   reusableTranslation: ConversationArchiveOpenConversationHistoricalTranslationRow | null;
+  translationResolution: 'reused' | 'message_latest' | 'missing';
+  resolvedTranslatedText?: string | null;
   needsGapFill: boolean;
 }
 
@@ -187,12 +194,29 @@ export function buildConversationArchiveOpenConversationResult(
       mode: input.mode
     });
     const reusableTranslation = selectReusableConversationTranslation(historicalTranslations, reuseKey);
+    const latestTranslationUsable =
+      `${message.translatedTextLatest ?? ''}`.trim() &&
+      `${message.translatedTargetLangLatest ?? ''}`.trim() === input.targetLang;
+    const translationResolution: ConversationArchiveOpenConversationItem['translationResolution'] =
+      reusableTranslation !== null
+        ? 'reused'
+        : latestTranslationUsable
+          ? 'message_latest'
+          : 'missing';
+    const resolvedTranslatedText =
+      reusableTranslation?.translatedText ??
+      (latestTranslationUsable ? `${message.translatedTextLatest ?? ''}`.trim() : null);
 
     return {
       message,
       reuseKey,
       reusableTranslation,
-      needsGapFill: message.direction === 'incoming' && reusableTranslation === null
+      translationResolution,
+      resolvedTranslatedText,
+      needsGapFill:
+        message.direction === 'incoming' &&
+        reusableTranslation === null &&
+        !latestTranslationUsable
     };
   });
 

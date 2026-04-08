@@ -84,9 +84,14 @@ export interface ConversationArchiveOpenConversationRecentMessageRowV1 {
   messageId: string;
   clientMessageId?: string | null;
   direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
   sourceText: string;
   sourceTextHash: string;
+  translatedTextLatest?: string | null;
+  translatedTargetLangLatest?: string | null;
   sourceLangDetected?: string | null;
+  messageState: string;
+  attachmentCount: number;
   sentAt?: string | null;
   updatedAt?: string | null;
 }
@@ -126,6 +131,8 @@ export interface ConversationArchiveOpenConversationItemV1 {
   message: ConversationArchiveOpenConversationRecentMessageRowV1;
   reuseKey: ConversationTranslationReuseKeyV1;
   reusableTranslation: ConversationTranslationArchiveRecordV1 | null;
+  translationResolution: 'reused' | 'message_latest' | 'missing';
+  resolvedTranslatedText?: string | null;
   needsGapFill: boolean;
 }
 

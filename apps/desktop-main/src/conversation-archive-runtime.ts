@@ -676,22 +676,37 @@ function readRecentMessages(
 ): ConversationArchiveOpenConversationRecentMessageRow[] {
   const rows = db.prepare(`
     SELECT
-      message_id,
-      client_message_id,
-      direction,
-      source_text,
-      source_lang_detected,
-      sent_at,
-      updated_at
+      conversation_message.message_id AS message_id,
+      conversation_message.client_message_id AS client_message_id,
+      conversation_message.direction AS direction,
+      conversation_message.sender_role AS sender_role,
+      conversation_message.source_text AS source_text,
+      conversation_message.translated_text_latest AS translated_text_latest,
+      conversation_message.translated_target_lang_latest AS translated_target_lang_latest,
+      conversation_message.source_lang_detected AS source_lang_detected,
+      conversation_message.message_state AS message_state,
+      conversation_message.sent_at AS sent_at,
+      conversation_message.updated_at AS updated_at,
+      COALESCE(a.asset_count, 0) AS attachment_count
     FROM conversation_message
-    WHERE user_id = ?
-      AND platform = ?
-      AND instance_id = ?
-      AND account_id = ?
-      AND conversation_id = ?
-      AND source_text IS NOT NULL
-      AND source_text != ''
-    ORDER BY COALESCE(sent_at, updated_at) DESC, message_id DESC
+    LEFT JOIN (
+      SELECT
+        conversation_id,
+        message_id,
+        COUNT(*) AS asset_count
+      FROM conversation_message_asset
+      GROUP BY conversation_id, message_id
+    ) AS a
+      ON a.conversation_id = conversation_message.conversation_id
+     AND a.message_id = conversation_message.message_id
+    WHERE conversation_message.user_id = ?
+      AND conversation_message.platform = ?
+      AND conversation_message.instance_id = ?
+      AND conversation_message.account_id = ?
+      AND conversation_message.conversation_id = ?
+      AND conversation_message.source_text IS NOT NULL
+      AND conversation_message.source_text != ''
+    ORDER BY COALESCE(conversation_message.sent_at, conversation_message.updated_at) DESC, conversation_message.message_id DESC
     LIMIT ?
   `).all(
     userId,
@@ -704,19 +719,29 @@ function readRecentMessages(
     message_id: string;
     client_message_id?: string | null;
     direction?: 'incoming' | 'outgoing' | null;
+    sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
     source_text: string;
+    translated_text_latest?: string | null;
+    translated_target_lang_latest?: string | null;
     source_lang_detected?: string | null;
+    message_state: string;
     sent_at?: string | null;
     updated_at?: string | null;
+    attachment_count?: number | null;
   }>;
 
   return rows.map((row) => ({
     messageId: row.message_id,
     clientMessageId: row.client_message_id ?? null,
     direction: row.direction ?? null,
+    senderRole: row.sender_role ?? null,
     sourceText: row.source_text,
     sourceTextHash: buildConversationTranslationSourceTextHash(row.source_text),
+    translatedTextLatest: row.translated_text_latest ?? null,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
     sourceLangDetected: row.source_lang_detected ?? null,
+    messageState: row.message_state,
+    attachmentCount: Number(row.attachment_count ?? 0),
     sentAt: row.sent_at ?? null,
     updatedAt: row.updated_at ?? null
   }));

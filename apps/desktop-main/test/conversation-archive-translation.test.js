@@ -21,9 +21,14 @@ function buildMessage(overrides = {}) {
     messageId: 'msg-1',
     clientMessageId: 'client-msg-1',
     direction: 'incoming',
+    senderRole: 'peer',
     sourceText: 'Hello\r\nworld',
     sourceTextHash: buildConversationTranslationSourceTextHash('Hello\r\nworld'),
+    translatedTextLatest: null,
+    translatedTargetLangLatest: null,
     sourceLangDetected: 'en',
+    messageState: 'normal',
+    attachmentCount: 0,
     sentAt: '2026-04-08T01:02:03.000Z',
     updatedAt: '2026-04-08T01:02:03.000Z',
     ...overrides
@@ -252,8 +257,11 @@ test('buildConversationArchiveOpenConversationResult joins reusable translations
 
   assert.equal(result.items.length, 2);
   assert.equal(result.items[0].needsGapFill, false);
+  assert.equal(result.items[0].translationResolution, 'reused');
+  assert.equal(result.items[0].resolvedTranslatedText, '你好，世界');
   assert.equal(result.items[0].reusableTranslation.translatedText, '你好，世界');
   assert.equal(result.items[1].needsGapFill, true);
+  assert.equal(result.items[1].translationResolution, 'missing');
   assert.equal(result.gapFillRequests.length, 1);
   assert.deepEqual(result.gapFillRequests[0], {
     platform: 'telegram',
@@ -267,4 +275,36 @@ test('buildConversationArchiveOpenConversationResult joins reusable translations
     mode: 'translate',
     reuseKey: result.items[1].reuseKey
   });
+});
+
+test('buildConversationArchiveOpenConversationResult falls back to latest message translation for matching target language', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    recentMessageLimit: 20,
+    historicalTranslationLimit: 10,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  };
+
+  const result = buildConversationArchiveOpenConversationResult(
+    input,
+    [
+      buildMessage({
+        messageId: 'msg-latest',
+        sourceText: 'Already translated',
+        sourceTextHash: buildConversationTranslationSourceTextHash('Already translated'),
+        translatedTextLatest: '已经翻译',
+        translatedTargetLangLatest: 'zh-CN'
+      })
+    ],
+    []
+  );
+
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].translationResolution, 'message_latest');
+  assert.equal(result.items[0].resolvedTranslatedText, '已经翻译');
+  assert.equal(result.items[0].needsGapFill, false);
+  assert.equal(result.gapFillRequests.length, 0);
 });
