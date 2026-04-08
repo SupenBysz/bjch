@@ -95,6 +95,7 @@ import {
   retryConversationAssetLocalProcessingFailures
 } from './conversation-asset-processing-driver';
 import { enrichConversationArchiveAttachmentViewWithProcessing } from './conversation-asset-query-enrichment';
+import { buildConversationAssetUploadPreparationResult } from './conversation-asset-upload-preparation';
 import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
@@ -5236,10 +5237,25 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () =
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
   await reconcileConversationAssetLocalProcessingFromRuntime();
+  const processingSnapshot = buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
+    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+  });
+  const pendingUploadQueue = await conversationArchiveRuntime.queryAssetUploadQueue({
+    limit: 50,
+    statuses: ['pending_upload']
+  });
+  const enrichedPendingUploadItems = enrichConversationArchiveAttachmentViewWithProcessing(pendingUploadQueue.items, {
+    runtimeSnapshot: conversationAssetRuntime.snapshot(),
+    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+  });
   return {
-    ...buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
-      stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
-    }),
+    ...processingSnapshot,
+    uploadPreparation: buildConversationAssetUploadPreparationResult(
+      {
+        limit: 50
+      },
+      enrichedPendingUploadItems
+    ),
     lastReconcile: lastConversationAssetProcessingReconcile
   };
 });

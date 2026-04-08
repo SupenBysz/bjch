@@ -192,6 +192,45 @@ export interface DesktopConversationAssetProcessingSnapshot {
     captureSourceKind?: 'none' | 'file' | 'data_url' | null;
     captureCapable?: boolean;
   }>;
+  uploadPreparation?: {
+    input: {
+      limit: number;
+    };
+    summary: {
+      itemCount: number;
+      readyCount: number;
+      missingLocalFileCount: number;
+    };
+    items: Array<{
+      assetLocalId: string;
+      platform: string;
+      instanceId: string;
+      accountId: string;
+      conversationId: string;
+      messageId?: string | null;
+      kind: string;
+      mimeType?: string | null;
+      fileName?: string | null;
+      sizeBytes?: number | null;
+      sha256?: string | null;
+      sourceUrl?: string | null;
+      localStagingPath?: string | null;
+      assetServiceAssetId?: string | null;
+      objectKey?: string | null;
+      downloadUrlSnapshot?: string | null;
+      uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+      processingStatus?: string | null;
+      processingAction?: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none' | null;
+      processingReason?: string | null;
+      localStagingExists?: boolean;
+      captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+      captureCapable?: boolean | null;
+      localFileSizeBytes?: number | null;
+      readyForAuthorization: boolean;
+      createdAt: string;
+      uploadedAt?: string | null;
+    }>;
+  };
   lastReconcile?: {
     at: string;
     retriedCount: number;
