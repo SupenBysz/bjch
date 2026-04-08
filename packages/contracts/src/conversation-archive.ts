@@ -6,6 +6,26 @@ export type ConversationAssetUploadStatusV1 =
   | 'uploaded'
   | 'failed';
 
+export type ConversationAssetProcessingStatusV1 =
+  | 'pending_capture'
+  | 'staging_local'
+  | 'pending_upload_authorization'
+  | 'upload_authorized'
+  | 'uploading_object_storage'
+  | 'awaiting_asset_service_registration'
+  | 'registering_asset_service'
+  | 'uploaded'
+  | 'retryable_failed'
+  | 'permanent_failed';
+
+export type ConversationAssetProcessingActionV1 =
+  | 'capture_locally'
+  | 'request_upload_authorization'
+  | 'upload_object_storage'
+  | 'register_asset_service'
+  | 'retry'
+  | 'none';
+
 export interface ConversationTranslationReuseKeyV1 {
   platform: string;
   accountId: string;
@@ -228,6 +248,12 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
   objectKey?: string | null;
   downloadUrlSnapshot?: string | null;
   uploadStatus: ConversationAssetUploadStatusV1;
+  processingStatus?: ConversationAssetProcessingStatusV1 | null;
+  processingAction?: ConversationAssetProcessingActionV1 | null;
+  processingReason?: string | null;
+  localStagingExists?: boolean;
+  captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+  captureCapable?: boolean | null;
   createdAt: string;
   uploadedAt?: string | null;
 }

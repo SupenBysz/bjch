@@ -94,6 +94,7 @@ import {
   prepareConversationAssetLocalStaging,
   retryConversationAssetLocalProcessingFailures
 } from './conversation-asset-processing-driver';
+import { enrichConversationArchiveAttachmentViewWithProcessing } from './conversation-asset-query-enrichment';
 import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
@@ -5303,7 +5304,15 @@ ipcMain.handle(
     _event,
     args: ConversationArchiveQueryConversationContextInputV1
   ): Promise<ConversationArchiveQueryConversationContextResultV1> => {
-    return conversationArchiveRuntime.queryConversationContext(args);
+    await reconcileConversationAssetLocalProcessingFromRuntime();
+    const result = await conversationArchiveRuntime.queryConversationContext(args);
+    return {
+      ...result,
+      attachmentView: enrichConversationArchiveAttachmentViewWithProcessing(result.attachmentView, {
+        runtimeSnapshot: conversationAssetRuntime.snapshot(),
+        stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+      })
+    };
   }
 );
 
