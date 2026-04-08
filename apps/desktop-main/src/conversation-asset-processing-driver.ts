@@ -33,12 +33,26 @@ interface ConversationAssetProcessingDriverOptions {
 function canRetryConversationAssetLocalProcessing(record: ConversationAssetRecord) {
   const previousStatus = record.uploadState.previousStatus;
 
+  if (!previousStatus) {
+    return false;
+  }
+
   if (previousStatus === 'pending_capture') {
     return resolveConversationAssetLocalCaptureSourceKind(record) !== 'none';
   }
 
   if (previousStatus === 'staging_local') {
     return Boolean(record.uploadState.localStagingPath || resolveConversationAssetLocalCaptureSourceKind(record) !== 'none');
+  }
+
+  if (
+    previousStatus === 'pending_upload_authorization' ||
+    previousStatus === 'upload_authorized' ||
+    previousStatus === 'uploading_object_storage' ||
+    previousStatus === 'awaiting_asset_service_registration' ||
+    previousStatus === 'registering_asset_service'
+  ) {
+    return true;
   }
 
   return false;

@@ -225,3 +225,64 @@ test('retryConversationAssetLocalProcessingFailures restores retryable local cap
   assert.equal(runtime.get('asset-retry-remote')?.uploadState.status, 'retryable_failed');
   assert.equal(persisted.length, 1);
 });
+
+test('retryConversationAssetLocalProcessingFailures also restores retryable upload authorization work', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-retry-auth'),
+      uploadState: createConversationAssetUploadState('asset-retry-auth', {
+        status: 'retryable_failed',
+        previousStatus: 'pending_upload_authorization',
+        localStagingPath: '/tmp/kt3-asset-auth.png',
+        lastError: 'authorization_request_failed'
+      })
+    }
+  ]);
+
+  const persisted = [];
+  const result = await retryConversationAssetLocalProcessingFailures({
+    runtime,
+    stagingRootPath: '/tmp/kt3-asset-driver-retry-auth',
+    persistRecord: async (record) => {
+      persisted.push(record);
+      return record;
+    }
+  });
+
+  assert.equal(result.retriedCount, 1);
+  assert.deepEqual(result.retriedAssetLocalIds, ['asset-retry-auth']);
+  assert.equal(runtime.get('asset-retry-auth')?.uploadState.status, 'pending_upload_authorization');
+  assert.equal(persisted.length, 1);
+});
+
+test('retryConversationAssetLocalProcessingFailures restores retryable asset registration work', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-retry-register'),
+      uploadState: createConversationAssetUploadState('asset-retry-register', {
+        status: 'retryable_failed',
+        previousStatus: 'awaiting_asset_service_registration',
+        localStagingPath: '/tmp/kt3-asset-register.png',
+        objectKey: 'conversation-assets/telegram/x.png',
+        lastError: 'asset_service_registration_failed'
+      })
+    }
+  ]);
+
+  const persisted = [];
+  const result = await retryConversationAssetLocalProcessingFailures({
+    runtime,
+    stagingRootPath: '/tmp/kt3-asset-driver-retry-register',
+    persistRecord: async (record) => {
+      persisted.push(record);
+      return record;
+    }
+  });
+
+  assert.equal(result.retriedCount, 1);
+  assert.deepEqual(result.retriedAssetLocalIds, ['asset-retry-register']);
+  assert.equal(runtime.get('asset-retry-register')?.uploadState.status, 'awaiting_asset_service_registration');
+  assert.equal(persisted.length, 1);
+});
