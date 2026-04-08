@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+  buildConversationArchiveAttachmentProcessingSummary,
   enrichConversationArchiveAttachmentViewWithProcessing
 } = require('../dist/conversation-asset-query-enrichment.js');
 const { createConversationAssetRuntime } = require('../dist/conversation-asset-runtime.js');
@@ -94,4 +95,46 @@ test('enrichConversationArchiveAttachmentViewWithProcessing falls back to upload
   assert.equal(item.processingStatus, 'uploaded');
   assert.equal(item.processingAction, 'none');
   assert.equal(item.processingReason, 'upload_completed');
+});
+
+test('buildConversationArchiveAttachmentProcessingSummary summarizes enriched attachment processing coverage', () => {
+  const summary = buildConversationArchiveAttachmentProcessingSummary([
+    createAttachmentViewItem('asset-capture', 'pending_capture', {
+      processingStatus: 'pending_capture',
+      processingAction: 'capture_locally'
+    }),
+    createAttachmentViewItem('asset-auth', 'pending_upload', {
+      processingStatus: 'pending_upload_authorization',
+      processingAction: 'request_upload_authorization'
+    }),
+    createAttachmentViewItem('asset-upload', 'pending_upload', {
+      processingStatus: 'uploading_object_storage',
+      processingAction: 'upload_object_storage'
+    }),
+    createAttachmentViewItem('asset-register', 'pending_upload', {
+      processingStatus: 'awaiting_asset_service_registration',
+      processingAction: 'register_asset_service'
+    }),
+    createAttachmentViewItem('asset-retry', 'failed', {
+      processingStatus: 'retryable_failed',
+      processingAction: 'retry'
+    }),
+    createAttachmentViewItem('asset-done', 'uploaded', {
+      processingStatus: 'uploaded',
+      processingAction: 'none'
+    })
+  ]);
+
+  assert.equal(summary.totalCount, 6);
+  assert.equal(summary.pendingCaptureCount, 1);
+  assert.equal(summary.pendingUploadAuthorizationCount, 1);
+  assert.equal(summary.uploadingObjectStorageCount, 1);
+  assert.equal(summary.awaitingAssetServiceRegistrationCount, 1);
+  assert.equal(summary.retryableFailureCount, 1);
+  assert.equal(summary.uploadedCount, 1);
+  assert.equal(summary.captureLocallyCount, 1);
+  assert.equal(summary.requestUploadAuthorizationCount, 1);
+  assert.equal(summary.uploadObjectStorageCount, 1);
+  assert.equal(summary.registerAssetServiceCount, 1);
+  assert.equal(summary.retryCount, 1);
 });

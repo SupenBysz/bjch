@@ -258,6 +258,25 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
   uploadedAt?: string | null;
 }
 
+export interface ConversationArchiveAttachmentProcessingSummaryV1 {
+  totalCount: number;
+  pendingCaptureCount: number;
+  stagingLocalCount: number;
+  pendingUploadAuthorizationCount: number;
+  uploadAuthorizedCount: number;
+  uploadingObjectStorageCount: number;
+  awaitingAssetServiceRegistrationCount: number;
+  registeringAssetServiceCount: number;
+  uploadedCount: number;
+  retryableFailureCount: number;
+  permanentFailureCount: number;
+  captureLocallyCount: number;
+  requestUploadAuthorizationCount: number;
+  uploadObjectStorageCount: number;
+  registerAssetServiceCount: number;
+  retryCount: number;
+}
+
 export interface ConversationArchiveQueryConversationContextResultV1 {
   input: ConversationArchiveQueryConversationContextInputV1;
   thread: ConversationArchiveThreadSummaryV1 | null;
@@ -269,6 +288,7 @@ export interface ConversationArchiveQueryConversationContextResultV1 {
     sourceViewCount: number;
     translatedViewCount: number;
     attachmentCount: number;
+    attachmentProcessingSummary?: ConversationArchiveAttachmentProcessingSummaryV1;
     reusedTranslationCount?: number;
     latestTranslationCount?: number;
     missingTranslationCount?: number;

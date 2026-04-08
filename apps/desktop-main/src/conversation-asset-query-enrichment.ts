@@ -85,3 +85,88 @@ export function enrichConversationArchiveAttachmentViewWithProcessing(
     };
   });
 }
+
+export function buildConversationArchiveAttachmentProcessingSummary(
+  attachmentView: ConversationArchiveQueryConversationAttachmentItemV1[]
+) {
+  return attachmentView.reduce(
+    (summary, item) => {
+      summary.totalCount += 1;
+
+      switch (item.processingStatus) {
+        case 'pending_capture':
+          summary.pendingCaptureCount += 1;
+          break;
+        case 'staging_local':
+          summary.stagingLocalCount += 1;
+          break;
+        case 'pending_upload_authorization':
+          summary.pendingUploadAuthorizationCount += 1;
+          break;
+        case 'upload_authorized':
+          summary.uploadAuthorizedCount += 1;
+          break;
+        case 'uploading_object_storage':
+          summary.uploadingObjectStorageCount += 1;
+          break;
+        case 'awaiting_asset_service_registration':
+          summary.awaitingAssetServiceRegistrationCount += 1;
+          break;
+        case 'registering_asset_service':
+          summary.registeringAssetServiceCount += 1;
+          break;
+        case 'uploaded':
+          summary.uploadedCount += 1;
+          break;
+        case 'retryable_failed':
+          summary.retryableFailureCount += 1;
+          break;
+        case 'permanent_failed':
+          summary.permanentFailureCount += 1;
+          break;
+        default:
+          break;
+      }
+
+      switch (item.processingAction) {
+        case 'capture_locally':
+          summary.captureLocallyCount += 1;
+          break;
+        case 'request_upload_authorization':
+          summary.requestUploadAuthorizationCount += 1;
+          break;
+        case 'upload_object_storage':
+          summary.uploadObjectStorageCount += 1;
+          break;
+        case 'register_asset_service':
+          summary.registerAssetServiceCount += 1;
+          break;
+        case 'retry':
+          summary.retryCount += 1;
+          break;
+        default:
+          break;
+      }
+
+      return summary;
+    },
+    {
+      totalCount: 0,
+      pendingCaptureCount: 0,
+      stagingLocalCount: 0,
+      pendingUploadAuthorizationCount: 0,
+      uploadAuthorizedCount: 0,
+      uploadingObjectStorageCount: 0,
+      awaitingAssetServiceRegistrationCount: 0,
+      registeringAssetServiceCount: 0,
+      uploadedCount: 0,
+      retryableFailureCount: 0,
+      permanentFailureCount: 0,
+      captureLocallyCount: 0,
+      requestUploadAuthorizationCount: 0,
+      uploadObjectStorageCount: 0,
+      registerAssetServiceCount: 0,
+      retryCount: 0
+    }
+  );
+}

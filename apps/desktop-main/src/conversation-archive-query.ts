@@ -184,6 +184,24 @@ export interface ConversationArchiveQueryConversationContextResult {
     sourceViewCount: number;
     translatedViewCount: number;
     attachmentCount: number;
+    attachmentProcessingSummary?: {
+      totalCount: number;
+      pendingCaptureCount: number;
+      stagingLocalCount: number;
+      pendingUploadAuthorizationCount: number;
+      uploadAuthorizedCount: number;
+      uploadingObjectStorageCount: number;
+      awaitingAssetServiceRegistrationCount: number;
+      registeringAssetServiceCount: number;
+      uploadedCount: number;
+      retryableFailureCount: number;
+      permanentFailureCount: number;
+      captureLocallyCount: number;
+      requestUploadAuthorizationCount: number;
+      uploadObjectStorageCount: number;
+      registerAssetServiceCount: number;
+      retryCount: number;
+    };
     reusedTranslationCount?: number;
     latestTranslationCount?: number;
     missingTranslationCount?: number;
