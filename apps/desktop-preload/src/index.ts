@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ConversationArchiveOpenConversationQueryInputV1,
+  ConversationArchiveOpenConversationResultV1,
   ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
@@ -57,6 +59,20 @@ export interface DesktopContactProfileFocusRequest {
   conversation: TelegramConversationSnapshotV1;
 }
 
+export interface DesktopConversationArchiveSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  backend: 'sqlite';
+  storageVersion: number;
+  schemaVersion: number;
+  userDataPath: string;
+  storageRootPath: string;
+  relativePath: string;
+  databasePath: string | null;
+  assetStagingPath: string | null;
+  userId?: string | null;
+  lastError?: string | null;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -65,6 +81,10 @@ export interface DesktopBridgeApi {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
+  openConversationArchiveConversation(
+    args: ConversationArchiveOpenConversationQueryInputV1
+  ): Promise<ConversationArchiveOpenConversationResultV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -282,6 +302,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getLocalPersistenceSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-local-persistence-snapshot');
+  },
+  async getConversationArchiveSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-archive-snapshot');
+  },
+  async openConversationArchiveConversation(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);

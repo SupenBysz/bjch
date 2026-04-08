@@ -531,14 +531,16 @@ export function createTelegramRuntimeInjectionController(
     await options.hostApi.emitConversationEvent(event);
 
     if (message.direction === 'incoming' && message.text?.trim()) {
-      const translationRequest: TranslationRequestV1 = {
+      const translationRequest = {
         requestId: `telegram-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,
+        messageId: message.messageId,
+        clientMessageId: message.clientMessageId,
         mode: 'translate',
         targetLang: 'zh-CN',
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`]
-      };
+      } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
       await options.hostApi.requestTranslation(translationRequest);
     }
 

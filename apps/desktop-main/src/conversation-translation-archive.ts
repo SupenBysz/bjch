@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ConversationTranslationReuseKeyV1 } from '@kt3/contracts';
+import type { ConversationEventV1, ConversationTranslationReuseKeyV1 } from '@kt3/contracts';
 
 export interface ConversationTranslationReuseKey extends ConversationTranslationReuseKeyV1 {}
 
@@ -16,10 +16,65 @@ export interface ConversationTranslationReuseKeyInput {
 export interface ConversationTranslationArchiveRecord {
   translationId?: string | null;
   requestId?: string | null;
+  platform?: string;
+  accountId?: string;
+  conversationId?: string;
+  messageId?: string;
+  sourceText?: string;
+  sourceLang?: string | null;
+  targetLang?: string;
+  mode?: string;
+  contextDigest?: string | null;
   reuseKey: ConversationTranslationReuseKey;
   translatedText: string;
   provider: string;
   createdAt: string;
+}
+
+export function createConversationTranslationArchiveRecordFromCompletedEvent(
+  event: ConversationEventV1
+): ConversationTranslationArchiveRecord | null {
+  if (event.eventType !== 'translation.completed') {
+    return null;
+  }
+
+  const sourceText = `${event.payload.text ?? event.payload.sourceText ?? ''}`.trim();
+  const targetLang = `${event.payload.targetLang ?? ''}`.trim();
+  const translatedText = `${event.payload.translatedText ?? ''}`.trim();
+  const mode = `${event.payload.mode ?? 'translate'}`.trim() || 'translate';
+  const provider = `${event.payload.provider ?? 'unknown'}`.trim() || 'unknown';
+  const messageId =
+    `${event.messageId ?? event.payload.messageId ?? event.clientMessageId ?? event.payload.clientMessageId ?? event.payload.requestId ?? ''}`.trim();
+
+  if (!sourceText || !targetLang || !translatedText || !messageId) {
+    return null;
+  }
+
+  return {
+    translationId: event.eventId,
+    requestId: `${event.payload.requestId ?? ''}`.trim() || null,
+    platform: event.platform,
+    accountId: event.accountId,
+    conversationId: event.conversationId,
+    messageId,
+    sourceText,
+    sourceLang: `${event.payload.sourceLang ?? event.payload.detectedSourceLang ?? ''}`.trim() || null,
+    targetLang,
+    translatedText,
+    provider,
+    mode,
+    contextDigest: `${event.payload.contextDigest ?? ''}`.trim() || null,
+    reuseKey: buildConversationTranslationReuseKey({
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      messageId,
+      sourceText,
+      targetLang,
+      mode
+    }),
+    createdAt: event.occurredAt
+  };
 }
 
 export function normalizeConversationTranslationSourceText(sourceText: string | null | undefined): string {

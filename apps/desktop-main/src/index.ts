@@ -21,6 +21,8 @@ import {
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
+  ConversationArchiveOpenConversationQueryInputV1,
+  ConversationArchiveOpenConversationResultV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -75,6 +77,7 @@ import {
 import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
+import { createConversationArchiveRuntime } from './conversation-archive-runtime';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
   getLocalPilotPluginById,
@@ -115,6 +118,11 @@ interface DesktopWindowState {
   isFullScreen: boolean;
   isFocused: boolean;
 }
+
+type TranslationArchiveAwareRequest = TranslationRequestV1 & {
+  messageId?: string;
+  clientMessageId?: string;
+};
 
 app.setName(APP_DISPLAY_NAME);
 
@@ -297,6 +305,9 @@ const contactProfileRuntime = createContactProfileRuntime({
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
+});
+const conversationArchiveRuntime = createConversationArchiveRuntime({
+  userDataPath: app.getPath('userData')
 });
 const pluginResolutionRuntime = createPluginResolutionRuntime({
   registryClient,
@@ -1616,6 +1627,15 @@ async function syncPrivateServiceContext(force = false) {
 async function processConversationEvent(event: ConversationEventV1) {
   await conversationPipeline.append(event);
   try {
+    await conversationArchiveRuntime.append(event);
+  } catch (error) {
+    console.error('[kt3-desktop] conversation-archive-append-failed', {
+      eventType: event.eventType,
+      conversationId: event.conversationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  try {
     await privateModeModule.ingest(event);
   } catch (error) {
     privateSyncSnapshot = {
@@ -1626,20 +1646,25 @@ async function processConversationEvent(event: ConversationEventV1) {
   }
 }
 
-async function requestTranslationWithPipeline(request: TranslationRequestV1, binding: PilotHostBinding) {
+async function requestTranslationWithPipeline(request: TranslationArchiveAwareRequest, binding: PilotHostBinding) {
   await processConversationEvent({
     eventId: `${request.requestId}:requested`,
     conversationId: request.conversationId,
     platform: binding.platform,
     accountId: binding.accountId,
     eventType: 'translation.requested',
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
     seq: Date.now(),
     occurredAt: new Date().toISOString(),
     payload: {
+      requestId: request.requestId,
       provider: request.provider,
       mode: request.mode,
+      sourceLang: request.sourceLang,
       targetLang: request.targetLang,
-      text: request.text
+      text: request.text,
+      contextMessages: request.contextMessages ?? []
     }
   });
 
@@ -1652,13 +1677,21 @@ async function requestTranslationWithPipeline(request: TranslationRequestV1, bin
     platform: binding.platform,
     accountId: binding.accountId,
     eventType: 'translation.completed',
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
     seq: Date.now() + 1,
     occurredAt: new Date().toISOString(),
     payload: {
+      requestId: request.requestId,
+      text: request.text,
+      sourceLang: request.sourceLang,
+      targetLang: request.targetLang,
+      detectedSourceLang: result.detectedSourceLang,
       translatedText: result.translatedText,
       provider: result.usage.provider,
       mode: result.usage.mode,
-      billableCharCount: result.usage.billableCharCount
+      billableCharCount: result.usage.billableCharCount,
+      contextDigest: request.contextMessages?.join('\n') ?? null
     }
   });
 
@@ -4812,6 +4845,20 @@ ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<D
   return localPersistenceRuntime.snapshot();
 });
 
+ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
+  return conversationArchiveRuntime.snapshot();
+});
+
+ipcMain.handle(
+  'kt3-desktop:conversation-archive-open-conversation',
+  async (
+    _event,
+    args: ConversationArchiveOpenConversationQueryInputV1
+  ): Promise<ConversationArchiveOpenConversationResultV1> => {
+    return conversationArchiveRuntime.openConversation(args);
+  }
+);
+
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
 
 ipcMain.handle(
@@ -5328,11 +5375,12 @@ ipcMain.handle(
     }
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
-    if (snapshot.status === 'authenticated') {
+    if (snapshot.status === 'authenticated' && snapshot.userId) {
       persistedPlatformIdentityFingerprints.clear();
       await localPersistenceRuntime.restore({
         userId: snapshot.userId
       });
+      await conversationArchiveRuntime.open(snapshot.userId);
       scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
       await entitlementRuntime.sync('desktop-entitlement-login');
     } else {
@@ -5431,13 +5479,15 @@ configureDevRemoteDebugging();
 app.whenReady().then(async () => {
   configureGeolocationPermissions();
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
+  await conversationArchiveRuntime.init();
   const restoredAuth = await authRuntime.restore();
   persistedPlatformIdentityFingerprints.clear();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await localPersistenceRuntime.restore({
     userId: restoredAuth.userId
   });
-  if (restoredAuth.status === 'authenticated') {
+  if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
+    await conversationArchiveRuntime.open(restoredAuth.userId);
     scheduleCurrentUserAvatarCacheMaintenance(restoredAuth.userId);
     await entitlementRuntime.sync('desktop-entitlement-restore');
   } else {

@@ -1,0 +1,157 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+  createConversationArchiveRuntime
+} = require('../dist/conversation-archive-runtime.js');
+const {
+  buildConversationArchiveDatabasePath
+} = require('../dist/conversation-archive-schema.js');
+
+async function createTempUserDataPath() {
+  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt3-archive-append-'));
+}
+
+function openDb(databasePath) {
+  return new DatabaseSync(databasePath);
+}
+
+test('conversation archive runtime appends events, materializes current messages, and archives translations', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    const incomingEvent = {
+      eventId: 'event-incoming-1',
+      conversationId: 'conversation-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-1',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-1',
+      seq: 10,
+      occurredAt: '2026-04-08T08:00:00.000Z',
+      payload: {
+        text: 'Hello world',
+        html: '<p>Hello world</p>',
+        senderId: 'peer-1',
+        sourceLangDetected: 'en-US',
+        conversationTitle: 'Conversation One'
+      }
+    };
+
+    const translationCompletedEvent = {
+      eventId: 'translation-request-1:completed',
+      conversationId: 'conversation-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-1',
+      eventType: 'translation.completed',
+      messageId: 'message-1',
+      seq: 11,
+      occurredAt: '2026-04-08T08:00:01.000Z',
+      payload: {
+        requestId: 'translation-request-1',
+        text: 'Hello world',
+        targetLang: 'zh-CN',
+        translatedText: '你好，世界',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    };
+
+    assert.deepEqual(await runtime.append(incomingEvent), { accepted: true });
+    assert.deepEqual(await runtime.append(translationCompletedEvent), { accepted: true });
+
+    const openConversation = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-1',
+      conversationId: 'conversation-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(openConversation.items.length, 1);
+    assert.equal(openConversation.items[0].needsGapFill, false);
+    assert.equal(openConversation.items[0].reusableTranslation.translatedText, '你好，世界');
+    assert.equal(openConversation.gapFillRequests.length, 0);
+
+    const db = openDb(databasePath);
+    try {
+      const threadRow = db.prepare(`
+        SELECT conversation_title, last_message_id
+        FROM conversation_thread
+        WHERE user_id = ? AND conversation_id = ?
+      `).get(userId, 'conversation-1');
+      assert.deepEqual({ ...threadRow }, {
+        conversation_title: 'Conversation One',
+        last_message_id: 'message-1'
+      });
+
+      const eventCount = db.prepare(`
+        SELECT COUNT(*) AS total
+        FROM conversation_message_event
+        WHERE user_id = ? AND conversation_id = ?
+      `).get(userId, 'conversation-1');
+      assert.equal(eventCount.total, 2);
+
+      const messageRow = db.prepare(`
+        SELECT
+          source_text,
+          source_lang_detected,
+          message_state,
+          translated_text_latest,
+          translated_target_lang_latest
+        FROM conversation_message
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-1', 'message-1');
+      assert.deepEqual({ ...messageRow }, {
+        source_text: 'Hello world',
+        source_lang_detected: 'en-US',
+        message_state: 'received',
+        translated_text_latest: '你好，世界',
+        translated_target_lang_latest: 'zh-CN'
+      });
+
+      const translationRow = db.prepare(`
+        SELECT
+          request_id,
+          message_id,
+          source_text,
+          source_text_hash,
+          source_lang,
+          target_lang,
+          translated_text,
+          provider,
+          mode
+        FROM conversation_translation
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-1', 'message-1');
+      assert.equal(translationRow.request_id, 'translation-request-1');
+      assert.equal(translationRow.message_id, 'message-1');
+      assert.equal(translationRow.source_text, 'Hello world');
+      assert.equal(translationRow.source_lang, 'en-US');
+      assert.equal(translationRow.target_lang, 'zh-CN');
+      assert.equal(translationRow.translated_text, '你好，世界');
+      assert.equal(translationRow.provider, 'google-local');
+      assert.equal(translationRow.mode, 'translate');
+      assert.equal(typeof translationRow.source_text_hash, 'string');
+      assert.equal(translationRow.source_text_hash.length, 64);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});

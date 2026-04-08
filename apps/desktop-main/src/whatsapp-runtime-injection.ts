@@ -227,14 +227,16 @@ export function createWhatsAppRuntimeInjectionController(
     await options.hostApi.emitConversationEvent(event);
 
     if (message.direction === 'incoming' && message.text?.trim()) {
-      const translationRequest: TranslationRequestV1 = {
+      const translationRequest = {
         requestId: `whatsapp-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,
+        messageId: message.messageId,
+        clientMessageId: message.clientMessageId,
         mode: 'translate_with_context',
         targetLang: 'zh-CN',
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
-      };
+      } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
       await options.hostApi.requestTranslation(translationRequest);
     }
 

@@ -24,3 +24,69 @@ export interface ConversationArchiveRuntimeSnapshotV1 {
   userId?: string | null;
   lastError?: string | null;
 }
+
+export interface ConversationArchiveOpenConversationQueryInputV1 {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  recentMessageLimit: number;
+  historicalTranslationLimit?: number;
+  targetLang: string;
+  mode: string;
+}
+
+export interface ConversationArchiveOpenConversationRecentMessageRowV1 {
+  messageId: string;
+  clientMessageId?: string | null;
+  sourceText: string;
+  sourceTextHash: string;
+  sourceLangDetected?: string | null;
+  sentAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ConversationTranslationArchiveRecordV1 {
+  translationId?: string | null;
+  requestId?: string | null;
+  platform?: string;
+  accountId?: string;
+  conversationId?: string;
+  messageId?: string;
+  sourceText?: string;
+  sourceLang?: string | null;
+  targetLang?: string;
+  translatedText: string;
+  provider: string;
+  mode?: string;
+  contextDigest?: string | null;
+  createdAt: string;
+  reuseKey: ConversationTranslationReuseKeyV1;
+}
+
+export interface ConversationArchiveGapFillTranslationRequestV1 {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  sourceText: string;
+  sourceTextHash: string;
+  sourceLangDetected?: string | null;
+  targetLang: string;
+  mode: string;
+  reuseKey: ConversationTranslationReuseKeyV1;
+}
+
+export interface ConversationArchiveOpenConversationItemV1 {
+  message: ConversationArchiveOpenConversationRecentMessageRowV1;
+  reuseKey: ConversationTranslationReuseKeyV1;
+  reusableTranslation: ConversationTranslationArchiveRecordV1 | null;
+  needsGapFill: boolean;
+}
+
+export interface ConversationArchiveOpenConversationResultV1 {
+  input: ConversationArchiveOpenConversationQueryInputV1;
+  recentMessages: ConversationArchiveOpenConversationRecentMessageRowV1[];
+  historicalTranslations: ConversationTranslationArchiveRecordV1[];
+  items: ConversationArchiveOpenConversationItemV1[];
+  gapFillRequests: ConversationArchiveGapFillTranslationRequestV1[];
+}
