@@ -3,7 +3,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { createConversationAssetRuntime } = require('../dist/conversation-asset-runtime.js');
+const {
+  createConversationAssetRuntime,
+  createConversationAssetRecordFromArchiveItem
+} = require('../dist/conversation-asset-runtime.js');
 const { createConversationAssetUploadState } = require('../dist/conversation-asset-upload.js');
 
 function createRecord(assetLocalId, statusOverrides = {}) {
@@ -79,4 +82,54 @@ test('conversation asset runtime captures retryable and permanent failures', asy
   assert.equal(snapshot.permanentFailureCount, 1);
   assert.equal(snapshot.pendingCount, 1);
   assert.equal(snapshot.lastError, 'asset_service_rejected_file');
+});
+
+test('conversation asset runtime hydrates pending upload queue records from archive items', async () => {
+  const runtime = createConversationAssetRuntime();
+
+  await runtime.hydrate([
+    createConversationAssetRecordFromArchiveItem({
+      assetLocalId: 'asset-queue-1',
+      conversationId: 'conversation-1',
+      messageId: 'message-1',
+      kind: 'image',
+      mimeType: 'image/png',
+      fileName: 'image.png',
+      sizeBytes: 2048,
+      sha256: 'sha256-image',
+      sourceUrl: 'https://example.invalid/image.png',
+      localStagingPath: '/tmp/staging/image.png',
+      assetServiceAssetId: null,
+      objectKey: null,
+      downloadUrlSnapshot: null,
+      uploadStatus: 'pending_upload',
+      createdAt: '2026-04-08T10:00:00.000Z',
+      uploadedAt: null
+    }),
+    createConversationAssetRecordFromArchiveItem({
+      assetLocalId: 'asset-queue-2',
+      conversationId: 'conversation-1',
+      messageId: 'message-2',
+      kind: 'audio',
+      mimeType: 'audio/ogg',
+      fileName: 'voice.ogg',
+      sizeBytes: 4096,
+      sha256: 'sha256-audio',
+      sourceUrl: null,
+      localStagingPath: null,
+      assetServiceAssetId: null,
+      objectKey: null,
+      downloadUrlSnapshot: null,
+      uploadStatus: 'failed',
+      createdAt: '2026-04-08T10:05:00.000Z',
+      uploadedAt: null
+    })
+  ]);
+
+  const snapshot = runtime.snapshot();
+  assert.equal(snapshot.status, 'failed');
+  assert.equal(snapshot.pendingCount, 2);
+  assert.equal(snapshot.retryableFailureCount, 1);
+  assert.equal(snapshot.records[0].uploadState.status, 'pending_upload_authorization');
+  assert.equal(snapshot.records[1].uploadState.status, 'retryable_failed');
 });

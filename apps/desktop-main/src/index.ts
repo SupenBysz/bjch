@@ -84,6 +84,13 @@ import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
+import {
+  createConversationAssetRecordFromArchiveItem,
+  createConversationAssetRuntime
+} from './conversation-asset-runtime';
+import {
+  buildConversationArchiveAssetUploadRecordPatch
+} from './conversation-asset-runtime-sync';
 import { buildConversationTranslationReuseKey } from './conversation-translation-archive';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
@@ -344,6 +351,7 @@ const localPersistenceRuntime = createLocalPersistenceRuntime({
 const conversationArchiveRuntime = createConversationArchiveRuntime({
   userDataPath: app.getPath('userData')
 });
+const conversationAssetRuntime = createConversationAssetRuntime();
 const pluginResolutionRuntime = createPluginResolutionRuntime({
   registryClient,
   pluginControlClient,
@@ -371,6 +379,71 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
   }
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
+
+async function syncConversationAssetRuntimeFromArchiveQueue() {
+  const authSnapshot = authRuntime.snapshot();
+
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    conversationAssetRuntime.clear();
+    return;
+  }
+
+  try {
+    const queue = await conversationArchiveRuntime.queryAssetUploadQueue({
+      limit: 1000,
+      statuses: ['pending_capture', 'pending_upload', 'failed']
+    });
+
+    await conversationAssetRuntime.hydrate(
+      queue.items.map((item) => createConversationAssetRecordFromArchiveItem(item))
+    );
+  } catch (error) {
+    console.warn('[kt3-desktop] conversation-asset-runtime-sync-failed', {
+      userId: authSnapshot.userId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function persistConversationAssetRuntimeRecord(record: ReturnType<typeof conversationAssetRuntime.get>) {
+  if (!record) {
+    return null;
+  }
+
+  try {
+    return await conversationArchiveRuntime.updateAssetUploadRecord(
+      buildConversationArchiveAssetUploadRecordPatch(record)
+    );
+  } catch (error) {
+    console.warn('[kt3-desktop] conversation-asset-runtime-persist-failed', {
+      assetLocalId: record.assetLocalId,
+      status: record.uploadState.status,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  }
+}
+
+async function transitionConversationAssetUploadRuntime(args: {
+  assetLocalId: string;
+  transition: Parameters<typeof conversationAssetRuntime.transition>[1];
+}) {
+  const assetLocalId = `${args.assetLocalId ?? ''}`.trim();
+
+  if (!assetLocalId) {
+    return null;
+  }
+
+  const transitioned = await conversationAssetRuntime.transition(assetLocalId, args.transition);
+
+  if (!transitioned) {
+    return null;
+  }
+
+  await persistConversationAssetRuntimeRecord(transitioned);
+
+  return transitioned;
+}
 
 async function measureEndpointLatency(
   probeId: 'network' | 'business' | 'kt3-auth',
@@ -1683,6 +1756,9 @@ async function processConversationEvent(event: ConversationEventV1) {
   await conversationPipeline.append(event);
   try {
     await conversationArchiveRuntime.append(event);
+    if (Array.isArray(event.payload.attachments) && event.payload.attachments.length > 0) {
+      await syncConversationAssetRuntimeFromArchiveQueue();
+    }
   } catch (error) {
     console.error('[kt3-desktop] conversation-archive-append-failed', {
       eventType: event.eventType,
@@ -5082,6 +5158,42 @@ ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
   return conversationArchiveRuntime.snapshot();
 });
 
+ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () => {
+  return conversationAssetRuntime.snapshot();
+});
+
+ipcMain.handle(
+  'kt3-desktop:conversation-asset-runtime-transition',
+  async (
+    _event,
+    args: {
+      assetLocalId: string;
+      transition: {
+        type:
+          | 'start-local-staging'
+          | 'complete-local-staging'
+          | 'issue-upload-authorization'
+          | 'begin-object-storage-upload'
+          | 'complete-object-storage-upload'
+          | 'begin-asset-service-registration'
+          | 'complete-asset-service-registration'
+          | 'mark-retryable-failure'
+          | 'mark-permanent-failure'
+          | 'retry';
+        at?: string;
+        error?: string;
+        localStagingPath?: string;
+        authorizationId?: string;
+        authorizationExpiresAt?: string;
+        objectKey?: string;
+        assetServiceAssetId?: string;
+      };
+    }
+  ) => {
+    return transitionConversationAssetUploadRuntime(args);
+  }
+);
+
 ipcMain.handle(
   'kt3-desktop:conversation-archive-open-conversation',
   async (
@@ -5634,10 +5746,12 @@ ipcMain.handle(
         userId: snapshot.userId
       });
       await conversationArchiveRuntime.open(snapshot.userId);
+      await syncConversationAssetRuntimeFromArchiveQueue();
       scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
       await entitlementRuntime.sync('desktop-entitlement-login');
     } else {
       entitlementRuntime.clear();
+      conversationAssetRuntime.clear();
     }
     return snapshot;
   }
@@ -5650,6 +5764,7 @@ ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
   await closeAllRuntimeWindows();
   await localPersistenceRuntime.clear();
   entitlementRuntime.clear();
+  conversationAssetRuntime.clear();
   return snapshot;
 });
 
@@ -5741,10 +5856,12 @@ app.whenReady().then(async () => {
   });
   if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
     await conversationArchiveRuntime.open(restoredAuth.userId);
+    await syncConversationAssetRuntimeFromArchiveQueue();
     scheduleCurrentUserAvatarCacheMaintenance(restoredAuth.userId);
     await entitlementRuntime.sync('desktop-entitlement-restore');
   } else {
     entitlementRuntime.clear();
+    conversationAssetRuntime.clear();
   }
   await syncPrivateServiceContext(true);
   await createMainWindow();

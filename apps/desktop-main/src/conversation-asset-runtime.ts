@@ -1,5 +1,7 @@
+import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt3/contracts';
 import {
   advanceConversationAssetUploadState,
+  createConversationAssetUploadState,
   isConversationAssetUploadRetryableFailure,
   isConversationAssetUploadTerminal,
   type ConversationAssetUploadState,
@@ -34,6 +36,7 @@ export interface ConversationAssetRecordView extends ConversationAssetRecord {
 
 export interface ConversationAssetRuntime {
   snapshot(): ConversationAssetRuntimeSnapshot;
+  hydrate(records: ConversationAssetRecord[]): Promise<void>;
   enqueue(record: ConversationAssetRecord): Promise<void>;
   transition(assetLocalId: string, transition: ConversationAssetUploadTransition): Promise<ConversationAssetRecord | null>;
   get(assetLocalId: string): ConversationAssetRecord | null;
@@ -57,6 +60,100 @@ function cloneConversationAssetRecord(record: ConversationAssetRecord): Conversa
 
 function buildInitialRecordView(record: ConversationAssetRecord): ConversationAssetRecordView {
   return cloneConversationAssetRecord(record);
+}
+
+export function createConversationAssetRecordFromArchiveItem(
+  item: ConversationArchiveQueryConversationAttachmentItemV1
+): ConversationAssetRecord {
+  const createdAt = `${item.createdAt ?? ''}`.trim() || null;
+  const uploadedAt = `${item.uploadedAt ?? ''}`.trim() || null;
+  const localStagingPath = `${item.localStagingPath ?? ''}`.trim() || null;
+  const sourceUrl = `${item.sourceUrl ?? ''}`.trim() || null;
+  const previousStatus =
+    localStagingPath || sourceUrl
+      ? 'pending_upload_authorization'
+      : 'pending_capture';
+
+  switch (item.uploadStatus) {
+    case 'pending_upload':
+      return {
+        assetLocalId: item.assetLocalId,
+        conversationId: item.conversationId,
+        messageId: item.messageId ?? null,
+        kind: item.kind ?? null,
+        mimeType: item.mimeType ?? null,
+        fileName: item.fileName ?? null,
+        sizeBytes: item.sizeBytes ?? null,
+        sha256: item.sha256 ?? null,
+        sourceUrl,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'pending_upload_authorization',
+          localStagingPath,
+          objectKey: item.objectKey ?? null,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'uploaded':
+      return {
+        assetLocalId: item.assetLocalId,
+        conversationId: item.conversationId,
+        messageId: item.messageId ?? null,
+        kind: item.kind ?? null,
+        mimeType: item.mimeType ?? null,
+        fileName: item.fileName ?? null,
+        sizeBytes: item.sizeBytes ?? null,
+        sha256: item.sha256 ?? null,
+        sourceUrl,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'uploaded',
+          localStagingPath,
+          objectKey: item.objectKey ?? null,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'failed':
+      return {
+        assetLocalId: item.assetLocalId,
+        conversationId: item.conversationId,
+        messageId: item.messageId ?? null,
+        kind: item.kind ?? null,
+        mimeType: item.mimeType ?? null,
+        fileName: item.fileName ?? null,
+        sizeBytes: item.sizeBytes ?? null,
+        sha256: item.sha256 ?? null,
+        sourceUrl,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'retryable_failed',
+          localStagingPath,
+          objectKey: item.objectKey ?? null,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          previousStatus,
+          lastError: 'archive_marked_failed',
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'pending_capture':
+    default:
+      return {
+        assetLocalId: item.assetLocalId,
+        conversationId: item.conversationId,
+        messageId: item.messageId ?? null,
+        kind: item.kind ?? null,
+        mimeType: item.mimeType ?? null,
+        fileName: item.fileName ?? null,
+        sizeBytes: item.sizeBytes ?? null,
+        sha256: item.sha256 ?? null,
+        sourceUrl,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          localStagingPath,
+          objectKey: item.objectKey ?? null,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+  }
 }
 
 function buildConversationAssetRuntimeSnapshot(records: ConversationAssetRecord[]): ConversationAssetRuntimeSnapshot {
@@ -89,6 +186,12 @@ export function createConversationAssetRuntime(options: ConversationAssetRuntime
   return {
     snapshot() {
       return buildConversationAssetRuntimeSnapshot([...records.values()]);
+    },
+    async hydrate(nextRecords) {
+      records.clear();
+      for (const record of nextRecords) {
+        records.set(record.assetLocalId, cloneConversationAssetRecord(record));
+      }
     },
     async enqueue(record) {
       records.set(record.assetLocalId, cloneConversationAssetRecord(record));

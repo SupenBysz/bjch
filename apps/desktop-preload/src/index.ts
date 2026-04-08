@@ -114,6 +114,60 @@ export interface DesktopConversationArchiveSnapshot {
   } | null;
 }
 
+export interface DesktopConversationAssetRuntimeSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  pendingCount: number;
+  retryableFailureCount: number;
+  permanentFailureCount: number;
+  lastError?: string | null;
+  records: Array<{
+    assetLocalId: string;
+    conversationId?: string | null;
+    messageId?: string | null;
+    kind: string | null;
+    mimeType: string | null;
+    fileName: string | null;
+    sizeBytes: number | null;
+    sha256: string | null;
+    sourceUrl: string | null;
+    uploadState: {
+      assetLocalId: string;
+      status: string;
+      retryCount: number;
+      localStagingPath: string | null;
+      uploadAuthorizationId: string | null;
+      uploadAuthorizationExpiresAt: string | null;
+      uploadAuthorizationConsumedAt: string | null;
+      objectKey: string | null;
+      assetServiceAssetId: string | null;
+      previousStatus: string | null;
+      lastTransitionAt: string | null;
+      lastError: string | null;
+    };
+  }>;
+}
+
+export interface DesktopConversationAssetUploadTransition {
+  type:
+    | 'start-local-staging'
+    | 'complete-local-staging'
+    | 'issue-upload-authorization'
+    | 'begin-object-storage-upload'
+    | 'complete-object-storage-upload'
+    | 'begin-asset-service-registration'
+    | 'complete-asset-service-registration'
+    | 'mark-retryable-failure'
+    | 'mark-permanent-failure'
+    | 'retry';
+  at?: string;
+  error?: string;
+  localStagingPath?: string;
+  authorizationId?: string;
+  authorizationExpiresAt?: string;
+  objectKey?: string;
+  assetServiceAssetId?: string;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -123,6 +177,13 @@ export interface DesktopBridgeApi {
   logout(): Promise<DesktopAuthSnapshotV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
+  getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
+  transitionConversationAssetRuntime(
+    args: {
+      assetLocalId: string;
+      transition: DesktopConversationAssetUploadTransition;
+    }
+  ): Promise<DesktopConversationAssetRuntimeSnapshot['records'][number] | null>;
   openConversationArchiveConversation(
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1>;
@@ -352,6 +413,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getConversationArchiveSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-conversation-archive-snapshot');
+  },
+  async getConversationAssetRuntimeSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-runtime-snapshot');
+  },
+  async transitionConversationAssetRuntime(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-asset-runtime-transition', args);
   },
   async openConversationArchiveConversation(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
