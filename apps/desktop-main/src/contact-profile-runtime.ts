@@ -504,7 +504,8 @@ function buildLegacyConversationPurchaseLabel(profileCore: Record<string, unknow
 function appendConversationListChip(
   chips: ContactConversationListChipV1[],
   text: string,
-  color?: string
+  color?: string,
+  label?: string
 ) {
   const normalizedText = text.trim();
   if (!normalizedText) {
@@ -515,7 +516,8 @@ function appendConversationListChip(
   }
   chips.push({
     text: normalizedText,
-    color
+    color,
+    label: typeof label === 'string' && label.trim() ? label.trim() : undefined
   });
 }
 
@@ -576,7 +578,8 @@ function buildConversationListItemValueChips(
       }
       chips.push({
         text: option.label?.trim() || normalizedOptionValue,
-        color: normalizeConversationListChipColor(option.color || item.color)
+        color: normalizeConversationListChipColor(option.color || item.color),
+        label: item.label?.trim() || undefined
       });
       selectedSet.delete(normalizedOptionValue);
     }
@@ -585,7 +588,8 @@ function buildConversationListItemValueChips(
       for (const selectedValue of selectedSet) {
         chips.push({
           text: selectedValue,
-          color: normalizeConversationListChipColor(item.color)
+          color: normalizeConversationListChipColor(item.color),
+          label: item.label?.trim() || undefined
         });
       }
     }
@@ -601,7 +605,8 @@ function buildConversationListItemValueChips(
   const conversationListText = valueEntry.conversationListText?.trim() || option?.label?.trim() || rawValue;
   chips.push({
     text: conversationListText,
-    color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color)
+    color: normalizeConversationListChipColor(valueEntry.color || option?.color || item.color),
+    label: item.label?.trim() || undefined
   });
   return chips;
 }
@@ -611,7 +616,7 @@ function appendRenderedConversationListChips(
   renderedChips: ContactConversationListChipV1[]
 ) {
   for (const chip of renderedChips) {
-    appendConversationListChip(chips, chip.text, chip.color);
+    appendConversationListChip(chips, chip.text, chip.color, chip.label);
   }
 }
 
@@ -643,52 +648,62 @@ function appendConversationProfileCoreChips(
   appendConversationListChip(
     chips,
     resolveLegacyConversationLanguageLabel(profileCore.language),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb'),
+    '语种'
   );
   appendConversationListChip(
     chips,
     resolveConversationProjectedName(detail, conversationTitle),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e'),
+    '姓名'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['age', 'remarkAge']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16'),
+    '年龄'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['income', 'remarkIncome']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316'),
+    '收入'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['profession', 'remarkProfession']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b'),
+    '职业'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['interests', 'remarkLike']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155'),
+    '爱好'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['sourceChannel', 'remarkLocation']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['sourceChannel', 'remarkLocation'], '#0ea5e9')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['sourceChannel', 'remarkLocation'], '#0ea5e9'),
+    '来源渠道'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['location']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['location'], '#0284c7')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['location'], '#0284c7'),
+    '所在地'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['nationality', 'remarkNationality']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8'),
+    '国籍'
   );
   appendConversationListChip(
     chips,
     buildLegacyConversationDaysLabel(profileCore.beginTime),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed'),
+    '开始时间'
   );
   appendConversationListChip(
     chips,
@@ -696,7 +711,8 @@ function appendConversationProfileCoreChips(
       profileCore.maritalStatus ?? profileCore.remarkMaritalStatus,
       LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899'),
+    '婚姻状态'
   );
   appendConversationListChip(
     chips,
@@ -705,7 +721,8 @@ function appendConversationProfileCoreChips(
       fieldSchemaColorMap,
       ['purchaseStatus', 'remarkIsCut', 'purchaseCount', 'remarkCutCount'],
       '#d97706'
-    )
+    ),
+    '购买状态'
   );
   appendConversationListChip(
     chips,
@@ -717,37 +734,44 @@ function appendConversationProfileCoreChips(
       },
       { positiveOnly: true }
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2'),
+    '是否认证'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['intentNote', 'remarkIntention']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['intentNote', 'remarkIntention'], '#8b5cf6')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['intentNote', 'remarkIntention'], '#8b5cf6'),
+    '意向判断'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['transactionAccount', 'remarkTransactionAccount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569'),
+    '交易账号'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['virtualPlatform', 'remarkVirtualPlatform']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a'),
+    '虚拟平台'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['budgetRange', 'remarkRechargeAmount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['budgetRange', 'remarkRechargeAmount'], '#f97316')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['budgetRange', 'remarkRechargeAmount'], '#f97316'),
+    '预算区间'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['purchaseAmount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['purchaseAmount'], '#ea580c')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['purchaseAmount'], '#ea580c'),
+    '购买金额'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['notes', 'otherRemark']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b'),
+    '其他备注'
   );
 }
 
@@ -1048,7 +1072,8 @@ function buildConversationListDecoration(
   const appendMappedTagOrProfileChips = (
     tagKey: string,
     profileKeys: string[],
-    color?: string
+    color?: string,
+    label?: string
   ) => {
     const matchedItem = displayItems.find((item) => item.key.trim() === tagKey);
     const valueEntry = matchedItem ? valuesByItemId.get(matchedItem.id.trim()) : undefined;
@@ -1063,7 +1088,8 @@ function buildConversationListDecoration(
     appendConversationListChip(
       chips,
       readConversationProfileCoreValue(detail?.profileCore ?? {}, profileKeys),
-      resolveConversationFieldSchemaColor(fieldSchemaColorMap, profileKeys, color)
+      resolveConversationFieldSchemaColor(fieldSchemaColorMap, profileKeys, color),
+      label
     );
   };
 
@@ -1071,44 +1097,52 @@ function buildConversationListDecoration(
   appendConversationListChip(
     chips,
     resolveLegacyConversationLanguageLabel(profileCore.language),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb'),
+    '语种'
   );
   appendConversationListChip(
     chips,
     resolveConversationProjectedName(detail, rowTitle),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name', 'remarkName'], '#22c55e'),
+    '姓名'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['age', 'remarkAge']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age', 'remarkAge'], '#84cc16'),
+    '年龄'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['income', 'remarkIncome']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income', 'remarkIncome'], '#f97316'),
+    '收入'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['profession', 'remarkProfession']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession', 'remarkProfession'], '#64748b'),
+    '职业'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['interests', 'remarkLike']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests', 'remarkLike'], '#334155'),
+    '爱好'
   );
-  appendMappedTagOrProfileChips('sourceChannel', ['sourceChannel', 'remarkLocation'], '#0ea5e9');
-  appendMappedTagOrProfileChips('location', ['location'], '#0284c7');
+  appendMappedTagOrProfileChips('sourceChannel', ['sourceChannel', 'remarkLocation'], '#0ea5e9', '来源渠道');
+  appendMappedTagOrProfileChips('location', ['location'], '#0284c7', '所在地');
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['nationality', 'remarkNationality']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality', 'remarkNationality'], '#1d4ed8'),
+    '国籍'
   );
   appendConversationListChip(
     chips,
     buildLegacyConversationDaysLabel(profileCore.beginTime),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed'),
+    '开始时间'
   );
   appendConversationListChip(
     chips,
@@ -1116,7 +1150,8 @@ function buildConversationListDecoration(
       profileCore.maritalStatus ?? profileCore.remarkMaritalStatus,
       LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus', 'remarkMaritalStatus'], '#ec4899'),
+    '婚姻状态'
   );
   appendConversationListChip(
     chips,
@@ -1125,7 +1160,8 @@ function buildConversationListDecoration(
       fieldSchemaColorMap,
       ['purchaseStatus', 'remarkIsCut', 'purchaseCount', 'remarkCutCount'],
       '#d97706'
-    )
+    ),
+    '购买状态'
   );
   appendConversationListChip(
     chips,
@@ -1137,25 +1173,29 @@ function buildConversationListDecoration(
       },
       { positiveOnly: true }
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus', 'remarkIsCertified'], '#0891b2'),
+    '是否认证'
   );
-  appendMappedTagOrProfileChips('intentNote', ['intentNote', 'remarkIntention'], '#8b5cf6');
+  appendMappedTagOrProfileChips('intentNote', ['intentNote', 'remarkIntention'], '#8b5cf6', '意向判断');
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['transactionAccount', 'remarkTransactionAccount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount', 'remarkTransactionAccount'], '#475569'),
+    '交易账号'
   );
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['virtualPlatform', 'remarkVirtualPlatform']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform', 'remarkVirtualPlatform'], '#0f172a'),
+    '虚拟平台'
   );
-  appendMappedTagOrProfileChips('budgetRange', ['budgetRange', 'remarkRechargeAmount'], '#f97316');
-  appendMappedTagOrProfileChips('purchaseAmount', ['purchaseAmount'], '#ea580c');
+  appendMappedTagOrProfileChips('budgetRange', ['budgetRange', 'remarkRechargeAmount'], '#f97316', '预算区间');
+  appendMappedTagOrProfileChips('purchaseAmount', ['purchaseAmount'], '#ea580c', '购买金额');
   appendConversationListChip(
     chips,
     readConversationProfileCoreValue(profileCore, ['notes', 'otherRemark']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b')
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes', 'otherRemark'], '#64748b'),
+    '其他备注'
   );
 
   for (const item of displayItems) {
@@ -1186,7 +1226,7 @@ function buildLegacyConversationListDecoration(
   appendConversationProfileCoreChips(chips, match.detail, rowTitle, fieldSchemaColorMap);
 
   for (const tag of match.matched?.tags ?? []) {
-    appendConversationListChip(chips, formatLegacyConversationValue(tag), '#64748b');
+    appendConversationListChip(chips, formatLegacyConversationValue(tag), '#64748b', '标签');
   }
 
   return {

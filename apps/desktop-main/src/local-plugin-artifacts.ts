@@ -803,7 +803,8 @@ KT3Runtime.define({
           .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
           .map((chip) => ({
             text: chip.text.trim(),
-            color: typeof chip.color === 'string' ? chip.color.trim() : ''
+            color: typeof chip.color === 'string' ? chip.color.trim() : '',
+            label: typeof chip.label === 'string' ? chip.label.trim() : ''
           }))
       });
     }
@@ -824,7 +825,8 @@ KT3Runtime.define({
             .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
             .map((chip) => ({
               text: chip.text.trim(),
-              color: typeof chip.color === 'string' ? chip.color.trim() : undefined
+              color: typeof chip.color === 'string' ? chip.color.trim() : undefined,
+              label: typeof chip.label === 'string' && chip.label.trim() ? chip.label.trim() : undefined
             }))
         };
       } catch (_error) {
@@ -1539,6 +1541,10 @@ KT3Runtime.define({
           ? buildNativeConversationTagClassName(mount.nativeTagTemplateClassName, chip)
           : 'kt3-telegram-conversation-tag-chip';
         chipEl.textContent = chip.text.trim();
+        if (!isConversationStrip && typeof chip.label === 'string' && chip.label.trim()) {
+          chipEl.title = chip.label.trim();
+          chipEl.setAttribute('aria-label', chip.label.trim());
+        }
         if (isConversationStrip && typeof chip.color === 'string' && chip.color.trim()) {
           chipEl.style.setProperty('--kt3-chat-tag-fg', buildConversationChipTextColor(chip.color));
           chipEl.style.setProperty('--kt3-chat-tag-bg', buildConversationChipBackgroundColor(chip.color, 0.14));
@@ -1911,8 +1917,60 @@ KT3Runtime.define({
           }
           node.classList.remove('kt3-telegram-header-host');
           node.classList.remove('kt3-telegram-header-wrapper-with-tags');
-        });
+      });
       updateConversationHeaderStickyDateSpacing(false);
+      hideConversationHeaderTagTooltip();
+    }
+
+    function ensureConversationHeaderTagTooltip() {
+      const existing = document.querySelector('.kt3-telegram-header-tag-tooltip[data-kt3-owned="true"]');
+      if (existing instanceof HTMLElement) {
+        return existing;
+      }
+      const tooltip = document.createElement('div');
+      tooltip.className = 'kt3-telegram-header-tag-tooltip';
+      tooltip.dataset.kt3Owned = 'true';
+      document.body.appendChild(tooltip);
+      return tooltip;
+    }
+
+    function hideConversationHeaderTagTooltip() {
+      const tooltip = document.querySelector('.kt3-telegram-header-tag-tooltip[data-kt3-owned="true"]');
+      if (!(tooltip instanceof HTMLElement)) {
+        return;
+      }
+      tooltip.classList.remove('kt3-telegram-header-tag-tooltip--visible');
+      tooltip.textContent = '';
+    }
+
+    function showConversationHeaderTagTooltip(target, label) {
+      if (!(target instanceof HTMLElement)) {
+        hideConversationHeaderTagTooltip();
+        return;
+      }
+      const normalizedLabel = typeof label === 'string' ? label.trim() : '';
+      if (!normalizedLabel) {
+        hideConversationHeaderTagTooltip();
+        return;
+      }
+      const tooltip = ensureConversationHeaderTagTooltip();
+      tooltip.textContent = normalizedLabel;
+      tooltip.classList.add('kt3-telegram-header-tag-tooltip--visible');
+      tooltip.style.left = '0px';
+      tooltip.style.top = '0px';
+      requestAnimationFrame(() => {
+        if (!tooltip.isConnected) {
+          return;
+        }
+        const rect = target.getBoundingClientRect();
+        const tooltipRect = tooltip.getBoundingClientRect();
+        const viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
+        let left = rect.left + rect.width / 2 - tooltipRect.width / 2;
+        left = Math.max(8, Math.min(left, Math.max(8, viewportWidth - tooltipRect.width - 8)));
+        const top = Math.max(8, rect.top - tooltipRect.height - 8);
+        tooltip.style.left = String(Math.round(left)) + 'px';
+        tooltip.style.top = String(Math.round(top)) + 'px';
+      });
     }
 
     function renderConversationHeaderTagStrip(decoration) {
@@ -1969,7 +2027,7 @@ KT3Runtime.define({
       strip.style.gap = '4px';
       strip.style.overflow = 'hidden';
       strip.style.textAlign = 'center';
-      strip.style.pointerEvents = 'none';
+      strip.style.pointerEvents = 'auto';
       strip.style.justifyContent = 'center';
       const signature = buildConversationDecorationSignature(decoration);
       if (strip.dataset.kt3DecorationSignature === signature) {
@@ -1993,6 +2051,23 @@ KT3Runtime.define({
         const chipEl = document.createElement('span');
         chipEl.className = 'kt3-telegram-conversation-tag-chip';
         chipEl.textContent = chip.text.trim();
+        if (typeof chip.label === 'string' && chip.label.trim()) {
+          chipEl.title = chip.label.trim();
+          chipEl.setAttribute('aria-label', chip.label.trim());
+          chipEl.tabIndex = 0;
+          chipEl.addEventListener('pointerenter', () => {
+            showConversationHeaderTagTooltip(chipEl, chip.label);
+          });
+          chipEl.addEventListener('pointerleave', () => {
+            hideConversationHeaderTagTooltip();
+          });
+          chipEl.addEventListener('focus', () => {
+            showConversationHeaderTagTooltip(chipEl, chip.label);
+          });
+          chipEl.addEventListener('blur', () => {
+            hideConversationHeaderTagTooltip();
+          });
+        }
         if (typeof chip.color === 'string' && chip.color.trim()) {
           chipEl.style.color = buildConversationChipTextColor(chip.color);
           chipEl.style.backgroundColor = buildConversationChipBackgroundColor(chip.color);
@@ -4228,7 +4303,7 @@ const telegramAdapterStyles = String.raw`
   min-width: 0;
   max-width: none;
   overflow: hidden;
-  pointer-events: none;
+  pointer-events: auto;
   position: absolute;
   z-index: 3;
   white-space: nowrap;
@@ -4240,6 +4315,44 @@ const telegramAdapterStyles = String.raw`
   max-width: 168px;
   height: 20px;
   font-size: 11px;
+  cursor: help;
+  pointer-events: auto;
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease;
+}
+
+.kt3-telegram-header-tags .kt3-telegram-conversation-tag-chip:hover,
+.kt3-telegram-header-tags .kt3-telegram-conversation-tag-chip:focus-visible {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+  outline: none;
+}
+
+.kt3-telegram-header-tag-tooltip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483647;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(2px);
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24);
+}
+
+.kt3-telegram-header-tag-tooltip--visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 `;
 

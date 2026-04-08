@@ -158,6 +158,7 @@ export interface ContactConversationListLookupV1 {
 export interface ContactConversationListChipV1 {
   text: string;
   color?: string;
+  label?: string;
 }
 
 export interface ContactConversationListDecorationV1 {
