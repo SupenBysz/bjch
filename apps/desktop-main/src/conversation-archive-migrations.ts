@@ -8,6 +8,187 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
   {
     version: 1,
     description: 'conversation archive foundation tables',
-    statements: []
+    statements: [
+      `
+      CREATE TABLE IF NOT EXISTS storage_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        schema_version INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_thread (
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        peer_id TEXT,
+        conversation_title TEXT,
+        contact_profile_contact_id TEXT,
+        customer_language_profile TEXT,
+        first_observed_at TEXT NOT NULL,
+        last_observed_at TEXT NOT NULL,
+        last_message_id TEXT,
+        PRIMARY KEY (user_id, platform, instance_id, account_id, conversation_id)
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_message_event (
+        event_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT,
+        client_message_id TEXT,
+        event_type TEXT NOT NULL,
+        direction TEXT,
+        seq INTEGER NOT NULL,
+        occurred_at TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_message (
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        client_message_id TEXT,
+        direction TEXT NOT NULL,
+        sender_id TEXT,
+        sender_role TEXT,
+        source_text TEXT,
+        source_html TEXT,
+        source_lang_detected TEXT,
+        message_state TEXT NOT NULL,
+        sent_at TEXT,
+        updated_at TEXT NOT NULL,
+        translated_text_latest TEXT,
+        translated_target_lang_latest TEXT,
+        PRIMARY KEY (user_id, platform, instance_id, account_id, conversation_id, message_id)
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_translation (
+        translation_id TEXT PRIMARY KEY,
+        request_id TEXT,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        source_text TEXT NOT NULL,
+        source_text_hash TEXT NOT NULL,
+        source_lang TEXT,
+        target_lang TEXT NOT NULL,
+        translated_text TEXT NOT NULL,
+        provider TEXT,
+        mode TEXT NOT NULL,
+        context_digest TEXT,
+        created_at TEXT NOT NULL
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_asset (
+        asset_local_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        message_id TEXT,
+        kind TEXT NOT NULL,
+        mime_type TEXT,
+        file_name TEXT,
+        size_bytes INTEGER,
+        sha256 TEXT,
+        source_url TEXT,
+        local_staging_path TEXT,
+        asset_service_asset_id TEXT,
+        object_key TEXT,
+        download_url_snapshot TEXT,
+        upload_status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        uploaded_at TEXT
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_message_asset (
+        conversation_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        asset_local_id TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        PRIMARY KEY (conversation_id, message_id, asset_local_id)
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_analysis_snapshot (
+        analysis_id TEXT PRIMARY KEY,
+        scope_type TEXT NOT NULL,
+        scope_id TEXT NOT NULL,
+        analysis_type TEXT NOT NULL,
+        model_id TEXT,
+        version TEXT NOT NULL,
+        result_json TEXT NOT NULL,
+        computed_at TEXT NOT NULL
+      )
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_thread_lookup
+      ON conversation_thread (user_id, platform, instance_id, account_id, conversation_id)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_thread_recent
+      ON conversation_thread (user_id, platform, instance_id, account_id, last_observed_at DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_message_event_conversation
+      ON conversation_message_event (user_id, platform, instance_id, account_id, conversation_id, occurred_at DESC, seq DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_message_event_message
+      ON conversation_message_event (user_id, platform, instance_id, account_id, message_id, occurred_at DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_message_conversation
+      ON conversation_message (user_id, platform, instance_id, account_id, conversation_id, sent_at DESC, message_id DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_message_client_message
+      ON conversation_message (user_id, platform, instance_id, account_id, client_message_id)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_translation_lookup
+      ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, message_id, source_text_hash, target_lang, mode)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_translation_recent
+      ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, created_at DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_asset_conversation
+      ON conversation_asset (user_id, platform, instance_id, account_id, conversation_id, created_at DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_asset_upload_status
+      ON conversation_asset (user_id, upload_status, created_at DESC)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_message_asset_asset
+      ON conversation_message_asset (asset_local_id, sort_order)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_analysis_scope
+      ON conversation_analysis_snapshot (scope_type, scope_id, analysis_type, version, computed_at DESC)
+      `
+    ]
   }
 ];
