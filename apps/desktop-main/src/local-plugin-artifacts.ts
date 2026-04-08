@@ -732,6 +732,66 @@ KT3Runtime.define({
       return middleHeader instanceof HTMLElement ? middleHeader : headerNode;
     }
 
+    function findConversationHeaderStickyDateSpan() {
+      const selectors = [
+        '#MiddleColumn .messages-container .message-date-group.first-message-date-group .sticky-date.interactive > span',
+        '#MiddleColumn .messages-container .message-date-group.first-message-date-group .sticky-date > span',
+        '#MiddleColumn .message-date-group.first-message-date-group .sticky-date.interactive > span',
+        '#MiddleColumn .message-date-group.first-message-date-group .sticky-date > span',
+        '.messages-container .message-date-group.first-message-date-group .sticky-date.interactive > span',
+        '.messages-container .message-date-group.first-message-date-group .sticky-date > span',
+        '.message-date-group.first-message-date-group .sticky-date.interactive > span',
+        '.message-date-group.first-message-date-group .sticky-date > span'
+      ];
+      for (const selector of selectors) {
+        const candidates = Array.from(document.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement)) {
+            continue;
+          }
+          const stickyNode = candidate.parentElement;
+          if (stickyNode instanceof HTMLElement && isElementVisible(stickyNode)) {
+            return candidate;
+          }
+        }
+      }
+      return null;
+    }
+
+    function updateConversationHeaderStickyDateSpacing(enabled) {
+      const managedSelector =
+        '.message-date-group.first-message-date-group .sticky-date > span[data-kt3-header-tag-spacing=\"true\"]';
+      document.querySelectorAll(managedSelector).forEach((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return;
+        }
+        if (!enabled) {
+          const originalMarginTop = node.dataset.kt3HeaderTagOriginalMarginTop;
+          if (typeof originalMarginTop === 'string' && originalMarginTop) {
+            node.style.marginTop = originalMarginTop;
+          } else {
+            node.style.removeProperty('margin-top');
+          }
+          delete node.dataset.kt3HeaderTagSpacing;
+          delete node.dataset.kt3HeaderTagOriginalMarginTop;
+        }
+      });
+
+      if (!enabled) {
+        return;
+      }
+
+      const span = findConversationHeaderStickyDateSpan();
+      if (!(span instanceof HTMLElement)) {
+        return;
+      }
+      if (typeof span.dataset.kt3HeaderTagOriginalMarginTop === 'undefined') {
+        span.dataset.kt3HeaderTagOriginalMarginTop = span.style.marginTop || '';
+      }
+      span.dataset.kt3HeaderTagSpacing = 'true';
+      span.style.marginTop = '26px';
+    }
+
     function buildConversationDecorationSignature(decoration) {
       if (!decoration || !Array.isArray(decoration.chips)) {
         return '';
@@ -1852,6 +1912,7 @@ KT3Runtime.define({
           node.classList.remove('kt3-telegram-header-host');
           node.classList.remove('kt3-telegram-header-wrapper-with-tags');
         });
+      updateConversationHeaderStickyDateSpacing(false);
     }
 
     function renderConversationHeaderTagStrip(decoration) {
@@ -1896,6 +1957,7 @@ KT3Runtime.define({
       }
 
       updateConversationTagStripLayout(host, true, 'kt3-telegram-header-tags');
+      updateConversationHeaderStickyDateSpacing(true);
       strip.style.position = 'absolute';
       strip.style.left = '8px';
       strip.style.right = '8px';
