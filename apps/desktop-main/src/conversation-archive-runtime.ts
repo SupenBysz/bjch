@@ -36,6 +36,37 @@ export interface ConversationArchiveRuntimeSnapshot {
   assetStagingPath: string | null;
   userId?: string | null;
   lastError?: string | null;
+  counts: {
+    threadCount: number;
+    messageEventCount: number;
+    currentMessageCount: number;
+    translationCount: number;
+    assetCount: number;
+    messageAssetCount: number;
+    analysisSnapshotCount: number;
+  };
+  lastAppend?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    eventType: string;
+    messageId?: string | null;
+    clientMessageId?: string | null;
+    occurredAt: string;
+    appendedAt: string;
+  } | null;
+  lastOpenConversation?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang: string;
+    mode: string;
+    recentMessageCount: number;
+    historicalTranslationCount: number;
+    reusableTranslationCount: number;
+    gapFillRequestCount: number;
+    openedAt: string;
+  } | null;
 }
 
 export interface ConversationArchiveAppendResult {
@@ -58,6 +89,26 @@ export interface ConversationArchiveRuntime {
 
 type ConversationArchiveWriteConnection = Pick<DatabaseSync, 'prepare' | 'exec'>;
 
+interface ConversationArchiveTableCounts {
+  threadCount: number;
+  messageEventCount: number;
+  currentMessageCount: number;
+  translationCount: number;
+  assetCount: number;
+  messageAssetCount: number;
+  analysisSnapshotCount: number;
+}
+
+const EMPTY_ARCHIVE_COUNTS: ConversationArchiveTableCounts = {
+  threadCount: 0,
+  messageEventCount: 0,
+  currentMessageCount: 0,
+  translationCount: 0,
+  assetCount: 0,
+  messageAssetCount: 0,
+  analysisSnapshotCount: 0
+};
+
 function normalizeUserId(userId: string) {
   const normalized = `${userId}`.trim();
   if (!normalized) {
@@ -78,6 +129,39 @@ function readSchemaVersion(db: DatabaseSync) {
   } catch {
     return 0;
   }
+}
+
+function readArchiveTableCounts(db: DatabaseSync): ConversationArchiveTableCounts {
+  const row = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM conversation_thread) AS thread_count,
+      (SELECT COUNT(*) FROM conversation_message_event) AS message_event_count,
+      (SELECT COUNT(*) FROM conversation_message) AS current_message_count,
+      (SELECT COUNT(*) FROM conversation_translation) AS translation_count,
+      (SELECT COUNT(*) FROM conversation_asset) AS asset_count,
+      (SELECT COUNT(*) FROM conversation_message_asset) AS message_asset_count,
+      (SELECT COUNT(*) FROM conversation_analysis_snapshot) AS analysis_snapshot_count
+  `).get() as
+    | {
+        thread_count?: number;
+        message_event_count?: number;
+        current_message_count?: number;
+        translation_count?: number;
+        asset_count?: number;
+        message_asset_count?: number;
+        analysis_snapshot_count?: number;
+      }
+    | undefined;
+
+  return {
+    threadCount: Number(row?.thread_count ?? 0),
+    messageEventCount: Number(row?.message_event_count ?? 0),
+    currentMessageCount: Number(row?.current_message_count ?? 0),
+    translationCount: Number(row?.translation_count ?? 0),
+    assetCount: Number(row?.asset_count ?? 0),
+    messageAssetCount: Number(row?.message_asset_count ?? 0),
+    analysisSnapshotCount: Number(row?.analysis_snapshot_count ?? 0)
+  };
 }
 
 function applyMigrations(db: DatabaseSync) {
@@ -503,6 +587,9 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
   let schemaVersion = 0;
   let status: ConversationArchiveRuntimeSnapshot['status'] = 'idle';
   let lastError: string | null = null;
+  let counts: ConversationArchiveTableCounts = { ...EMPTY_ARCHIVE_COUNTS };
+  let lastAppend: ConversationArchiveRuntimeSnapshot['lastAppend'] = null;
+  let lastOpenConversation: ConversationArchiveRuntimeSnapshot['lastOpenConversation'] = null;
 
   function buildSnapshot(): ConversationArchiveRuntimeSnapshot {
     const relativePath = currentUserId ? buildConversationArchiveRelativePath(currentUserId) : buildConversationArchiveRelativePath('<userId>');
@@ -517,7 +604,10 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       databasePath,
       assetStagingPath,
       userId: currentUserId,
-      lastError
+      lastError,
+      counts: { ...counts },
+      lastAppend: lastAppend ? { ...lastAppend } : null,
+      lastOpenConversation: lastOpenConversation ? { ...lastOpenConversation } : null
     };
   }
 
@@ -532,6 +622,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
 
     database.close();
     database = null;
+    counts = { ...EMPTY_ARCHIVE_COUNTS };
   }
 
   function openDatabaseForUser(userId: string) {
@@ -547,6 +638,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
     database.exec('PRAGMA journal_mode = WAL;');
     database.exec('PRAGMA foreign_keys = ON;');
     schemaVersion = applyMigrations(database);
+    counts = readArchiveTableCounts(database);
     status = 'ready';
     lastError = null;
     return database;
@@ -614,6 +706,17 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         }
         appendTranslationArchive(readyDatabase, activeUserId, _event);
       });
+      counts = readArchiveTableCounts(readyDatabase);
+      lastAppend = {
+        platform: _event.platform,
+        accountId: _event.accountId,
+        conversationId: _event.conversationId,
+        eventType: _event.eventType,
+        messageId: _event.messageId ?? null,
+        clientMessageId: _event.clientMessageId ?? null,
+        occurredAt: _event.occurredAt,
+        appendedAt: new Date().toISOString()
+      };
 
       return { accepted: true };
     },
@@ -630,7 +733,20 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
 
       const recentMessages = readRecentMessages(database, activeUserId, input);
       const historicalTranslations = readHistoricalTranslations(database, activeUserId, input);
-      return buildConversationArchiveOpenConversationResult(input, recentMessages, historicalTranslations);
+      const result = buildConversationArchiveOpenConversationResult(input, recentMessages, historicalTranslations);
+      lastOpenConversation = {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        targetLang: input.targetLang,
+        mode: input.mode,
+        recentMessageCount: result.recentMessages.length,
+        historicalTranslationCount: result.historicalTranslations.length,
+        reusableTranslationCount: result.items.filter((item) => item.reusableTranslation !== null).length,
+        gapFillRequestCount: result.gapFillRequests.length,
+        openedAt: new Date().toISOString()
+      };
+      return result;
     }
   };
 }

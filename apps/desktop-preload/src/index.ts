@@ -71,6 +71,37 @@ export interface DesktopConversationArchiveSnapshot {
   assetStagingPath: string | null;
   userId?: string | null;
   lastError?: string | null;
+  counts: {
+    threadCount: number;
+    messageEventCount: number;
+    currentMessageCount: number;
+    translationCount: number;
+    assetCount: number;
+    messageAssetCount: number;
+    analysisSnapshotCount: number;
+  };
+  lastAppend?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    eventType: string;
+    messageId?: string | null;
+    clientMessageId?: string | null;
+    occurredAt: string;
+    appendedAt: string;
+  } | null;
+  lastOpenConversation?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang: string;
+    mode: string;
+    recentMessageCount: number;
+    historicalTranslationCount: number;
+    reusableTranslationCount: number;
+    gapFillRequestCount: number;
+    openedAt: string;
+  } | null;
 }
 
 export interface DesktopBridgeApi {

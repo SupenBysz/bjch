@@ -16,6 +16,40 @@ export interface ConversationTranslationReuseKeyV1 {
   mode: string;
 }
 
+export interface ConversationArchiveTableCountsV1 {
+  threadCount: number;
+  messageEventCount: number;
+  currentMessageCount: number;
+  translationCount: number;
+  assetCount: number;
+  messageAssetCount: number;
+  analysisSnapshotCount: number;
+}
+
+export interface ConversationArchiveLastAppendV1 {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  eventType: string;
+  messageId?: string | null;
+  clientMessageId?: string | null;
+  occurredAt: string;
+  appendedAt: string;
+}
+
+export interface ConversationArchiveLastOpenConversationV1 {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  targetLang: string;
+  mode: string;
+  recentMessageCount: number;
+  historicalTranslationCount: number;
+  reusableTranslationCount: number;
+  gapFillRequestCount: number;
+  openedAt: string;
+}
+
 export interface ConversationArchiveRuntimeSnapshotV1 {
   status: 'idle' | 'ready' | 'failed';
   backend: ConversationArchiveStorageBackendV1;
@@ -23,6 +57,9 @@ export interface ConversationArchiveRuntimeSnapshotV1 {
   relativePath: string;
   userId?: string | null;
   lastError?: string | null;
+  counts: ConversationArchiveTableCountsV1;
+  lastAppend?: ConversationArchiveLastAppendV1 | null;
+  lastOpenConversation?: ConversationArchiveLastOpenConversationV1 | null;
 }
 
 export interface ConversationArchiveOpenConversationQueryInputV1 {

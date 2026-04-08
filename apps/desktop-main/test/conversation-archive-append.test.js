@@ -74,6 +74,20 @@ test('conversation archive runtime appends events, materializes current messages
     assert.deepEqual(await runtime.append(incomingEvent), { accepted: true });
     assert.deepEqual(await runtime.append(translationCompletedEvent), { accepted: true });
 
+    const afterAppendSnapshot = runtime.snapshot();
+    assert.deepEqual(afterAppendSnapshot.counts, {
+      threadCount: 1,
+      messageEventCount: 2,
+      currentMessageCount: 1,
+      translationCount: 1,
+      assetCount: 0,
+      messageAssetCount: 0,
+      analysisSnapshotCount: 0
+    });
+    assert.equal(afterAppendSnapshot.lastAppend?.eventType, 'translation.completed');
+    assert.equal(afterAppendSnapshot.lastAppend?.conversationId, 'conversation-1');
+    assert.equal(afterAppendSnapshot.lastAppend?.messageId, 'message-1');
+
     const openConversation = await runtime.openConversation({
       platform: 'telegram',
       accountId: 'instance-telegram-1',
@@ -86,6 +100,15 @@ test('conversation archive runtime appends events, materializes current messages
     assert.equal(openConversation.items[0].needsGapFill, false);
     assert.equal(openConversation.items[0].reusableTranslation.translatedText, '你好，世界');
     assert.equal(openConversation.gapFillRequests.length, 0);
+
+    const afterOpenSnapshot = runtime.snapshot();
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.conversationId, 'conversation-1');
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.targetLang, 'zh-CN');
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.mode, 'translate');
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.recentMessageCount, 1);
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.historicalTranslationCount, 1);
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.reusableTranslationCount, 1);
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.gapFillRequestCount, 0);
 
     const db = openDb(databasePath);
     try {

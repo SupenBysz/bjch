@@ -127,6 +127,17 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(initial.userId, null);
     assert.equal(initial.databasePath, null);
     assert.equal(initial.storageRootPath, path.join(userDataPath, 'state'));
+    assert.deepEqual(initial.counts, {
+      threadCount: 0,
+      messageEventCount: 0,
+      currentMessageCount: 0,
+      translationCount: 0,
+      assetCount: 0,
+      messageAssetCount: 0,
+      analysisSnapshotCount: 0
+    });
+    assert.equal(initial.lastAppend, null);
+    assert.equal(initial.lastOpenConversation, null);
 
     const afterInit = await runtime.init();
     assert.equal(afterInit.status, 'idle');
@@ -140,6 +151,15 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
     assert.equal(afterOpen.schemaVersion, 1);
+    assert.deepEqual(afterOpen.counts, {
+      threadCount: 0,
+      messageEventCount: 0,
+      currentMessageCount: 0,
+      translationCount: 0,
+      assetCount: 0,
+      messageAssetCount: 0,
+      analysisSnapshotCount: 0
+    });
     assert.equal(fs.existsSync(databasePath), true);
 
     const afterEnsureReady = await runtime.ensureReady();
@@ -166,4 +186,3 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
-
