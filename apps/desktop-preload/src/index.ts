@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ContactConversationListLookupV1,
@@ -116,6 +118,9 @@ export interface DesktopBridgeApi {
   openConversationArchiveConversation(
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryConversationArchiveContext(
+    args: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -339,6 +344,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openConversationArchiveConversation(args) {
     return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
+  },
+  async queryConversationArchiveContext(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-context', args);
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);

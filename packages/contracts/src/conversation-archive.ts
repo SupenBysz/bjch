@@ -128,3 +128,67 @@ export interface ConversationArchiveOpenConversationResultV1 {
   items: ConversationArchiveOpenConversationItemV1[];
   gapFillRequests: ConversationArchiveGapFillTranslationRequestV1[];
 }
+
+export interface ConversationArchiveQueryConversationContextInputV1 {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageLimit: number;
+  translatedMessageLimit?: number;
+  attachmentLimit?: number;
+}
+
+export interface ConversationArchiveQueryConversationMessageRowV1 {
+  messageId: string;
+  clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
+  sourceText?: string | null;
+  translatedTextLatest?: string | null;
+  translatedTargetLangLatest?: string | null;
+  sourceLangDetected?: string | null;
+  messageState: string;
+  sentAt?: string | null;
+  updatedAt?: string | null;
+  attachmentCount: number;
+}
+
+export interface ConversationArchiveQueryConversationTextViewItemV1 {
+  messageId: string;
+  clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
+  text: string;
+  lang?: string | null;
+  targetLang?: string | null;
+  sentAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ConversationArchiveQueryConversationAttachmentItemV1 {
+  assetLocalId: string;
+  conversationId: string;
+  messageId?: string | null;
+  kind: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  sourceUrl?: string | null;
+  localStagingPath?: string | null;
+  assetServiceAssetId?: string | null;
+  objectKey?: string | null;
+  downloadUrlSnapshot?: string | null;
+  uploadStatus: ConversationAssetUploadStatusV1;
+  createdAt: string;
+  uploadedAt?: string | null;
+}
+
+export interface ConversationArchiveQueryConversationContextResultV1 {
+  input: ConversationArchiveQueryConversationContextInputV1;
+  messages: ConversationArchiveQueryConversationMessageRowV1[];
+  translatedMessages: ConversationArchiveQueryConversationMessageRowV1[];
+  sourceView: ConversationArchiveQueryConversationTextViewItemV1[];
+  translatedView: ConversationArchiveQueryConversationTextViewItemV1[];
+  attachmentView: ConversationArchiveQueryConversationAttachmentItemV1[];
+}

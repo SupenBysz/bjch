@@ -80,6 +80,70 @@ export interface ConversationArchiveOpenConversationResult {
   gapFillRequests: ConversationArchiveGapFillTranslationRequest[];
 }
 
+export interface ConversationArchiveQueryConversationContextInput {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageLimit: number;
+  translatedMessageLimit?: number;
+  attachmentLimit?: number;
+}
+
+export interface ConversationArchiveQueryConversationMessageRow {
+  messageId: string;
+  clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
+  sourceText?: string | null;
+  translatedTextLatest?: string | null;
+  translatedTargetLangLatest?: string | null;
+  sourceLangDetected?: string | null;
+  messageState: string;
+  sentAt?: string | null;
+  updatedAt?: string | null;
+  attachmentCount: number;
+}
+
+export interface ConversationArchiveQueryConversationTextViewItem {
+  messageId: string;
+  clientMessageId?: string | null;
+  direction?: 'incoming' | 'outgoing' | null;
+  senderRole?: 'self' | 'peer' | 'system' | 'unknown' | null;
+  text: string;
+  lang?: string | null;
+  targetLang?: string | null;
+  sentAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ConversationArchiveQueryConversationAttachmentItem {
+  assetLocalId: string;
+  conversationId: string;
+  messageId?: string | null;
+  kind: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  sourceUrl?: string | null;
+  localStagingPath?: string | null;
+  assetServiceAssetId?: string | null;
+  objectKey?: string | null;
+  downloadUrlSnapshot?: string | null;
+  uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+  createdAt: string;
+  uploadedAt?: string | null;
+}
+
+export interface ConversationArchiveQueryConversationContextResult {
+  input: ConversationArchiveQueryConversationContextInput;
+  messages: ConversationArchiveQueryConversationMessageRow[];
+  translatedMessages: ConversationArchiveQueryConversationMessageRow[];
+  sourceView: ConversationArchiveQueryConversationTextViewItem[];
+  translatedView: ConversationArchiveQueryConversationTextViewItem[];
+  attachmentView: ConversationArchiveQueryConversationAttachmentItem[];
+}
+
 export function buildConversationArchiveOpenConversationQueries(
   input: ConversationArchiveOpenConversationQueryInput
 ): ConversationArchiveOpenConversationQueries {
@@ -149,5 +213,46 @@ export function buildConversationArchiveOpenConversationResult(
         mode: input.mode,
         reuseKey: item.reuseKey
       }))
+  };
+}
+
+export function buildConversationArchiveQueryConversationContextResult(
+  input: ConversationArchiveQueryConversationContextInput,
+  messages: ConversationArchiveQueryConversationMessageRow[],
+  attachmentView: ConversationArchiveQueryConversationAttachmentItem[]
+): ConversationArchiveQueryConversationContextResult {
+  const translatedMessages = messages
+    .filter((item) => `${item.translatedTextLatest ?? ''}`.trim())
+    .slice(0, input.translatedMessageLimit ?? input.messageLimit);
+
+  return {
+    input,
+    messages,
+    translatedMessages,
+    sourceView: messages
+      .filter((item) => `${item.sourceText ?? ''}`.trim())
+      .map((item) => ({
+        messageId: item.messageId,
+        clientMessageId: item.clientMessageId ?? null,
+        direction: item.direction ?? null,
+        senderRole: item.senderRole ?? null,
+        text: `${item.sourceText ?? ''}`.trim(),
+        lang: item.sourceLangDetected ?? null,
+        targetLang: null,
+        sentAt: item.sentAt ?? null,
+        updatedAt: item.updatedAt ?? null
+      })),
+    translatedView: translatedMessages.map((item) => ({
+      messageId: item.messageId,
+      clientMessageId: item.clientMessageId ?? null,
+      direction: item.direction ?? null,
+      senderRole: item.senderRole ?? null,
+      text: `${item.translatedTextLatest ?? ''}`.trim(),
+      lang: item.sourceLangDetected ?? null,
+      targetLang: item.translatedTargetLangLatest ?? null,
+      sentAt: item.sentAt ?? null,
+      updatedAt: item.updatedAt ?? null
+    })),
+    attachmentView
   };
 }

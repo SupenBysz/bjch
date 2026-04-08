@@ -21,6 +21,8 @@ import {
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
 import type {
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
@@ -5085,6 +5087,16 @@ ipcMain.handle(
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1> => {
     return conversationArchiveRuntime.openConversation(args);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:conversation-archive-query-context',
+  async (
+    _event,
+    args: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1> => {
+    return conversationArchiveRuntime.queryConversationContext(args);
   }
 );
 

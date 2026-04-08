@@ -1,6 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  ConversationArchiveQueryConversationAttachmentItemV1,
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
+  ConversationArchiveQueryConversationMessageRowV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
@@ -8,6 +12,11 @@ import type {
 } from '@kt3/contracts';
 import { conversationArchiveMigrations } from './conversation-archive-migrations';
 import {
+  buildConversationArchiveQueryConversationContextResult,
+  type ConversationArchiveQueryConversationAttachmentItem,
+  type ConversationArchiveQueryConversationContextInput,
+  type ConversationArchiveQueryConversationContextResult,
+  type ConversationArchiveQueryConversationMessageRow,
   buildConversationArchiveOpenConversationResult,
   type ConversationArchiveOpenConversationHistoricalTranslationRow,
   type ConversationArchiveOpenConversationRecentMessageRow
@@ -95,6 +104,9 @@ export interface ConversationArchiveRuntime {
     mode: string;
   }): Promise<ConversationTranslationArchiveRecordV1 | null>;
   openConversation(input: ConversationArchiveOpenConversationQueryInputV1): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryConversationContext(
+    input: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1>;
 }
 
 type ConversationArchiveWriteConnection = Pick<DatabaseSync, 'prepare' | 'exec'>;
@@ -583,6 +595,158 @@ function readHistoricalTranslations(
   }));
 }
 
+function readConversationContextMessages(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryConversationContextInput
+): ConversationArchiveQueryConversationMessageRow[] {
+  const rows = db.prepare(`
+    SELECT
+      m.message_id,
+      m.client_message_id,
+      m.direction,
+      m.sender_role,
+      m.source_text,
+      m.translated_text_latest,
+      m.translated_target_lang_latest,
+      m.source_lang_detected,
+      m.message_state,
+      m.sent_at,
+      m.updated_at,
+      COALESCE(a.asset_count, 0) AS attachment_count
+    FROM conversation_message AS m
+    LEFT JOIN (
+      SELECT
+        conversation_id,
+        message_id,
+        COUNT(*) AS asset_count
+      FROM conversation_message_asset
+      GROUP BY conversation_id, message_id
+    ) AS a
+      ON a.conversation_id = m.conversation_id
+     AND a.message_id = m.message_id
+    WHERE m.user_id = ?
+      AND m.platform = ?
+      AND m.instance_id = ?
+      AND m.account_id = ?
+      AND m.conversation_id = ?
+    ORDER BY COALESCE(m.sent_at, m.updated_at) DESC, m.message_id DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.messageLimit
+  ) as Array<{
+    message_id: string;
+    client_message_id?: string | null;
+    direction?: 'incoming' | 'outgoing' | null;
+    sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
+    source_text?: string | null;
+    translated_text_latest?: string | null;
+    translated_target_lang_latest?: string | null;
+    source_lang_detected?: string | null;
+    message_state: string;
+    sent_at?: string | null;
+    updated_at?: string | null;
+    attachment_count?: number | null;
+  }>;
+
+  return rows.map((row) => ({
+    messageId: row.message_id,
+    clientMessageId: row.client_message_id ?? null,
+    direction: row.direction ?? null,
+    senderRole: row.sender_role ?? null,
+    sourceText: row.source_text ?? null,
+    translatedTextLatest: row.translated_text_latest ?? null,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    sourceLangDetected: row.source_lang_detected ?? null,
+    messageState: row.message_state,
+    sentAt: row.sent_at ?? null,
+    updatedAt: row.updated_at ?? null,
+    attachmentCount: Number(row.attachment_count ?? 0)
+  }));
+}
+
+function readConversationContextAttachments(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryConversationContextInput
+): ConversationArchiveQueryConversationAttachmentItem[] {
+  const rows = db.prepare(`
+    SELECT
+      asset_local_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    ORDER BY created_at DESC, asset_local_id DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.attachmentLimit ?? input.messageLimit
+  ) as Array<{
+    asset_local_id: string;
+    conversation_id: string;
+    message_id?: string | null;
+    kind: string;
+    mime_type?: string | null;
+    file_name?: string | null;
+    size_bytes?: number | null;
+    sha256?: string | null;
+    source_url?: string | null;
+    local_staging_path?: string | null;
+    asset_service_asset_id?: string | null;
+    object_key?: string | null;
+    download_url_snapshot?: string | null;
+    upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    created_at: string;
+    uploaded_at?: string | null;
+  }>;
+
+  return rows.map((row) => ({
+    assetLocalId: row.asset_local_id,
+    conversationId: row.conversation_id,
+    messageId: row.message_id ?? null,
+    kind: row.kind,
+    mimeType: row.mime_type ?? null,
+    fileName: row.file_name ?? null,
+    sizeBytes: row.size_bytes ?? null,
+    sha256: row.sha256 ?? null,
+    sourceUrl: row.source_url ?? null,
+    localStagingPath: row.local_staging_path ?? null,
+    assetServiceAssetId: row.asset_service_asset_id ?? null,
+    objectKey: row.object_key ?? null,
+    downloadUrlSnapshot: row.download_url_snapshot ?? null,
+    uploadStatus: row.upload_status,
+    createdAt: row.created_at,
+    uploadedAt: row.uploaded_at ?? null
+  }));
+}
+
 function readReusableTranslation(
   db: DatabaseSync,
   userId: string,
@@ -863,6 +1027,21 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         openedAt: new Date().toISOString()
       };
       return result;
+    },
+    async queryConversationContext(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const messages = readConversationContextMessages(database, activeUserId, input);
+      const attachmentView = readConversationContextAttachments(database, activeUserId, input);
+      return buildConversationArchiveQueryConversationContextResult(input, messages, attachmentView);
     }
   };
 }

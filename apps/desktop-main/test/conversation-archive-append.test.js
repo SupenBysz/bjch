@@ -101,6 +101,22 @@ test('conversation archive runtime appends events, materializes current messages
     assert.equal(openConversation.items[0].reusableTranslation.translatedText, '你好，世界');
     assert.equal(openConversation.gapFillRequests.length, 0);
 
+    const contextResult = await runtime.queryConversationContext({
+      platform: 'telegram',
+      accountId: 'instance-telegram-1',
+      conversationId: 'conversation-1',
+      messageLimit: 20,
+      translatedMessageLimit: 20,
+      attachmentLimit: 20
+    });
+    assert.equal(contextResult.messages.length, 1);
+    assert.equal(contextResult.messages[0].sourceText, 'Hello world');
+    assert.equal(contextResult.messages[0].translatedTextLatest, '你好，世界');
+    assert.equal(contextResult.translatedMessages.length, 1);
+    assert.equal(contextResult.sourceView[0].text, 'Hello world');
+    assert.equal(contextResult.translatedView[0].text, '你好，世界');
+    assert.equal(contextResult.attachmentView.length, 0);
+
     const afterOpenSnapshot = runtime.snapshot();
     assert.equal(afterOpenSnapshot.lastOpenConversation?.conversationId, 'conversation-1');
     assert.equal(afterOpenSnapshot.lastOpenConversation?.targetLang, 'zh-CN');
@@ -249,6 +265,113 @@ test('conversation archive runtime finds reusable translations by reuse key and 
       mode: 'translate'
     });
     assert.equal(staleTranslation, null);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive runtime queries attachment metadata view alongside conversation context', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-incoming-asset-1',
+      conversationId: 'conversation-assets',
+      platform: 'telegram',
+      accountId: 'instance-telegram-assets',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-assets-1',
+      seq: 30,
+      occurredAt: '2026-04-08T10:00:00.000Z',
+      payload: {
+        text: 'Asset carrying message',
+        html: '<p>Asset carrying message</p>',
+        senderId: 'peer-assets',
+        conversationTitle: 'Conversation Assets'
+      }
+    });
+
+    const db = openDb(databasePath);
+    try {
+      db.prepare(`
+        INSERT INTO conversation_asset (
+          asset_local_id,
+          user_id,
+          platform,
+          instance_id,
+          account_id,
+          conversation_id,
+          message_id,
+          kind,
+          mime_type,
+          file_name,
+          size_bytes,
+          sha256,
+          source_url,
+          local_staging_path,
+          asset_service_asset_id,
+          object_key,
+          download_url_snapshot,
+          upload_status,
+          created_at,
+          uploaded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'asset-local-1',
+        userId,
+        'telegram',
+        'instance-telegram-assets',
+        'instance-telegram-assets',
+        'conversation-assets',
+        'message-assets-1',
+        'image',
+        'image/png',
+        'asset.png',
+        1234,
+        'sha256-asset',
+        'https://example.invalid/asset.png',
+        '/tmp/asset.png',
+        'asset-service-1',
+        'objects/asset.png',
+        'https://download.invalid/asset.png',
+        'uploaded',
+        '2026-04-08T10:00:05.000Z',
+        '2026-04-08T10:00:06.000Z'
+      );
+      db.prepare(`
+        INSERT INTO conversation_message_asset (
+          conversation_id,
+          message_id,
+          asset_local_id,
+          sort_order
+        ) VALUES (?, ?, ?, ?)
+      `).run('conversation-assets', 'message-assets-1', 'asset-local-1', 1);
+    } finally {
+      db.close();
+    }
+
+    const contextResult = await runtime.queryConversationContext({
+      platform: 'telegram',
+      accountId: 'instance-telegram-assets',
+      conversationId: 'conversation-assets',
+      messageLimit: 10,
+      translatedMessageLimit: 10,
+      attachmentLimit: 10
+    });
+
+    assert.equal(contextResult.messages.length, 1);
+    assert.equal(contextResult.messages[0].attachmentCount, 1);
+    assert.equal(contextResult.attachmentView.length, 1);
+    assert.equal(contextResult.attachmentView[0].assetLocalId, 'asset-local-1');
+    assert.equal(contextResult.attachmentView[0].uploadStatus, 'uploaded');
+    assert.equal(contextResult.attachmentView[0].objectKey, 'objects/asset.png');
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
