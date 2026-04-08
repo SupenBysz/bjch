@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { ConversationAssetRecord, ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
 import { buildConversationAssetStagingPlan } from './conversation-asset-staging';
+import { resolveConversationAssetLocalCaptureSourceKind } from './conversation-asset-local-capture';
 
 export type ConversationAssetProcessingAction =
   | 'capture_locally'
@@ -26,6 +27,8 @@ export interface ConversationAssetProcessingRecordView {
   plannedLocalStagingRelativePath?: string | null;
   localStagingPath?: string | null;
   localStagingExists?: boolean;
+  captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+  captureCapable?: boolean;
 }
 
 export interface ConversationAssetProcessingSnapshot {
@@ -53,6 +56,7 @@ function buildConversationAssetProcessingRecordView(
     options.stagingRootPath && !record.uploadState.localStagingPath
       ? buildConversationAssetStagingPlan(options.stagingRootPath, record)
       : null;
+  const captureSourceKind = resolveConversationAssetLocalCaptureSourceKind(record);
 
   const shared = {
     assetLocalId: record.assetLocalId,
@@ -66,6 +70,8 @@ function buildConversationAssetProcessingRecordView(
       record.uploadState.localStagingPath
         ? existsSync(record.uploadState.localStagingPath)
         : false,
+    captureSourceKind,
+    captureCapable: captureSourceKind !== 'none',
     plannedLocalStagingPath: stagingPlan?.absoluteFilePath ?? null,
     plannedLocalStagingRelativePath: stagingPlan
       ? path.join(stagingPlan.relativeDirectoryPath, stagingPlan.fileName)

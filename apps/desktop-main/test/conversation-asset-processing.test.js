@@ -68,6 +68,14 @@ test('conversation asset processing snapshot ranks actionable items and counts a
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.plannedLocalStagingPath,
     '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
   );
+  assert.equal(
+    snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.captureSourceKind,
+    'none'
+  );
+  assert.equal(
+    snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.captureCapable,
+    false
+  );
 });
 
 test('conversation asset processing snapshot keeps staging_local in capture_locally until local file exists', async () => {
@@ -123,4 +131,23 @@ test('conversation asset processing snapshot advances staging_local to request_u
   assert.equal(snapshot.nextItem?.assetLocalId, 'asset-staging-ready');
   assert.equal(snapshot.nextItem?.action, 'request_upload_authorization');
   assert.equal(snapshot.nextItem?.localStagingExists, true);
+});
+
+test('conversation asset processing snapshot reports unsupported local capture sources explicitly', async () => {
+  const runtime = createConversationAssetRuntime();
+
+  await runtime.hydrate([
+    {
+      ...createRecord('asset-remote-only', 'pending_capture'),
+      sourceUrl: 'https://example.invalid/file.pdf'
+    }
+  ]);
+
+  const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
+    stagingRootPath: '/tmp/kt3-archive-staging'
+  });
+
+  assert.equal(snapshot.nextItem?.assetLocalId, 'asset-remote-only');
+  assert.equal(snapshot.nextItem?.captureSourceKind, 'none');
+  assert.equal(snapshot.nextItem?.captureCapable, false);
 });

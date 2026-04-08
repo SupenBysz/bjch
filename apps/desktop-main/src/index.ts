@@ -386,6 +386,18 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
 });
 runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
 
+let lastConversationAssetProcessingReconcile: {
+  at: string;
+  retriedCount: number;
+  retriedAssetLocalIds: string[];
+  preparedCount: number;
+  preparedAssetLocalIds: string[];
+  capturedCount: number;
+  capturedAssetLocalIds: string[];
+  advancedCount: number;
+  advancedAssetLocalIds: string[];
+} | null = null;
+
 async function syncConversationAssetRuntimeFromArchiveQueue() {
   const authSnapshot = authRuntime.snapshot();
 
@@ -416,7 +428,7 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
   const archiveSnapshot = conversationArchiveRuntime.snapshot();
 
   if (archiveSnapshot.status !== 'ready' || !archiveSnapshot.assetStagingPath) {
-    return {
+    const result = {
       retriedCount: 0,
       retriedAssetLocalIds: [],
       preparedCount: 0,
@@ -426,6 +438,11 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
       advancedCount: 0,
       advancedAssetLocalIds: []
     };
+    lastConversationAssetProcessingReconcile = {
+      at: new Date().toISOString(),
+      ...result
+    };
+    return result;
   }
 
   const retried = await retryConversationAssetLocalProcessingFailures({
@@ -446,11 +463,16 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
     persistRecord: persistConversationAssetRuntimeRecord
   });
 
-  return {
+  const result = {
     ...retried,
     ...prepared,
     ...advanced
   };
+  lastConversationAssetProcessingReconcile = {
+    at: new Date().toISOString(),
+    ...result
+  };
+  return result;
 }
 
 async function persistConversationAssetRuntimeRecord(record: ReturnType<typeof conversationAssetRuntime.get>) {
@@ -5213,9 +5235,12 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () =
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
   await reconcileConversationAssetLocalProcessingFromRuntime();
-  return buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
-    stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
-  });
+  return {
+    ...buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
+      stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+    }),
+    lastReconcile: lastConversationAssetProcessingReconcile
+  };
 });
 
 ipcMain.handle(

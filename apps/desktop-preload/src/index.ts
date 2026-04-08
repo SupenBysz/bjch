@@ -171,6 +171,8 @@ export interface DesktopConversationAssetProcessingSnapshot {
     plannedLocalStagingRelativePath?: string | null;
     localStagingPath?: string | null;
     localStagingExists?: boolean;
+    captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+    captureCapable?: boolean;
   } | null;
   items: Array<{
     assetLocalId: string;
@@ -187,7 +189,20 @@ export interface DesktopConversationAssetProcessingSnapshot {
     plannedLocalStagingRelativePath?: string | null;
     localStagingPath?: string | null;
     localStagingExists?: boolean;
+    captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+    captureCapable?: boolean;
   }>;
+  lastReconcile?: {
+    at: string;
+    retriedCount: number;
+    retriedAssetLocalIds: string[];
+    preparedCount: number;
+    preparedAssetLocalIds: string[];
+    capturedCount: number;
+    capturedAssetLocalIds: string[];
+    advancedCount: number;
+    advancedAssetLocalIds: string[];
+  } | null;
 }
 
 export interface DesktopConversationAssetUploadTransition {
