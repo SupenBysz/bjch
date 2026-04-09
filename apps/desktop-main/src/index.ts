@@ -852,6 +852,22 @@ const privateModeModule = createPrivateModeModuleSkeleton({
 let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
+let lastConversationArchiveHydrationState:
+  | {
+      platform: string;
+      accountId: string;
+      conversationId: string;
+      targetLang: string;
+      mode: string;
+      recentMessageCount: number;
+      itemCount: number;
+      archivedTranslationCount: number;
+      messageLatestTranslationCount: number;
+      gapFillRequestCount: number;
+      hydratedAt: string;
+      lastError?: string | null;
+    }
+  | null = null;
 
 function resolveConversationArchiveTranslationMode(platform: string): TranslationRequestV1['mode'] {
   return platform === 'whatsapp' ? 'translate_with_context' : 'translate';
@@ -2246,6 +2262,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     const conversationId = currentConversation?.conversationId?.trim();
     if (!conversationId) {
       lastConversationArchiveHydrationFingerprint = null;
+      lastConversationArchiveHydrationState = null;
       return;
     }
 
@@ -2281,6 +2298,20 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         conversationId,
         error: error instanceof Error ? error.message : String(error)
       });
+      lastConversationArchiveHydrationState = {
+        platform: binding.platform,
+        accountId: binding.accountId,
+        conversationId,
+        targetLang,
+        mode,
+        recentMessageCount: 0,
+        itemCount: 0,
+        archivedTranslationCount: 0,
+        messageLatestTranslationCount: 0,
+        gapFillRequestCount: 0,
+        hydratedAt: new Date().toISOString(),
+        lastError: error instanceof Error ? error.message : String(error)
+      };
       return;
     }
 
@@ -2305,6 +2336,22 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       result: archiveResult,
       conversationTitle: currentConversation?.title
     });
+    lastConversationArchiveHydrationState = {
+      platform: binding.platform,
+      accountId: binding.accountId,
+      conversationId,
+      targetLang,
+      mode,
+      recentMessageCount: archiveResult.recentMessages.length,
+      itemCount: archiveResult.items.length,
+      archivedTranslationCount: archiveResult.items.filter((item) => Boolean(item.reusableTranslation)).length,
+      messageLatestTranslationCount: archiveResult.items.filter(
+        (item) => item.translationResolution === 'message_latest'
+      ).length,
+      gapFillRequestCount: requests.length,
+      hydratedAt: new Date().toISOString(),
+      lastError: null
+    };
     for (const request of requests) {
       if (conversationArchiveGapFillInFlight.has(request.requestId)) {
         continue;
@@ -5292,7 +5339,14 @@ ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<D
 });
 
 ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
-  return conversationArchiveRuntime.snapshot();
+  return {
+    ...conversationArchiveRuntime.snapshot(),
+    translationReuse: {
+      reusableTranslationCacheSize: conversationArchiveReusableTranslationCache.size,
+      gapFillInFlightCount: conversationArchiveGapFillInFlight.size,
+      lastHydration: lastConversationArchiveHydrationState
+    }
+  };
 });
 
 ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () => {
@@ -6023,6 +6077,7 @@ ipcMain.handle(
       conversationArchiveReusableTranslationCache,
       conversationArchiveGapFillInFlight
     );
+    lastConversationArchiveHydrationState = null;
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       persistedPlatformIdentityFingerprints.clear();
       await localPersistenceRuntime.restore({
@@ -6046,6 +6101,7 @@ ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
     conversationArchiveReusableTranslationCache,
     conversationArchiveGapFillInFlight
   );
+  lastConversationArchiveHydrationState = null;
   persistedPlatformIdentityFingerprints.clear();
   await disposeWorkspaceBrowserViews();
   await closeAllRuntimeWindows();
@@ -6140,6 +6196,7 @@ app.whenReady().then(async () => {
     conversationArchiveReusableTranslationCache,
     conversationArchiveGapFillInFlight
   );
+  lastConversationArchiveHydrationState = null;
   persistedPlatformIdentityFingerprints.clear();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await localPersistenceRuntime.restore({

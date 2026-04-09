@@ -112,6 +112,26 @@ export interface DesktopConversationArchiveSnapshot {
     gapFillRequestCount: number;
     openedAt: string;
   } | null;
+  translationReuse: {
+    reusableTranslationCacheSize: number;
+    gapFillInFlightCount: number;
+    lastHydration:
+      | {
+          platform: string;
+          accountId: string;
+          conversationId: string;
+          targetLang: string;
+          mode: string;
+          recentMessageCount: number;
+          itemCount: number;
+          archivedTranslationCount: number;
+          messageLatestTranslationCount: number;
+          gapFillRequestCount: number;
+          hydratedAt: string;
+          lastError?: string | null;
+        }
+      | null;
+  };
 }
 
 export interface DesktopConversationAssetRuntimeSnapshot {
