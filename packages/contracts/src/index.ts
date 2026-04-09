@@ -9,6 +9,7 @@ export * from './plugin-runtime';
 export * from './contact-profile';
 export * from './asset';
 export * from './conversation-event';
+export * from './conversation-archive';
 export * from './checkpoint';
 export * from './translation';
 export * from './send-gate';

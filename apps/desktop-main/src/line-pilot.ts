@@ -158,10 +158,11 @@ export function createLinePilotAdapter() {
   };
 }
 
-function createPilotTranslationRequest(): TranslationRequestV1 {
+function createPilotTranslationRequest(): TranslationRequestV1 & { messageId?: string } {
   return {
     requestId: 'line-pilot-bootstrap-translation',
     conversationId: 'line-pilot-conversation',
+    messageId: 'line-pilot-message-1',
     mode: 'translate',
     targetLang: 'zh-CN',
     text: 'LINE pilot bootstrap handshake',

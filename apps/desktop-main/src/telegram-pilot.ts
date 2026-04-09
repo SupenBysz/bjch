@@ -286,10 +286,11 @@ function createPilotDraftEvent(): ConversationEventV1 {
   };
 }
 
-function createPilotTranslationRequest(): TranslationRequestV1 {
+function createPilotTranslationRequest(): TranslationRequestV1 & { messageId?: string } {
   return {
     requestId: 'telegram-pilot-bootstrap-translation',
     conversationId: 'telegram-pilot-conversation',
+    messageId: 'telegram-pilot-message-1',
     mode: 'translate',
     targetLang: 'zh-CN',
     text: 'Telegram pilot bootstrap translation',

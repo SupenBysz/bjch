@@ -1,0 +1,1881 @@
+import { mkdir } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import type {
+  ConversationArchiveQueryAssetUploadQueueInputV1,
+  ConversationArchiveQueryAssetUploadQueueResultV1,
+  ConversationArchiveQueryConversationAttachmentItemV1,
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
+  ConversationArchiveQueryConversationMessageRowV1,
+  ConversationArchiveOpenConversationQueryInputV1,
+  ConversationArchiveOpenConversationResultV1,
+  ConversationTranslationArchiveRecordV1,
+  ConversationEventV1
+} from '@kt3/contracts';
+import { conversationArchiveMigrations } from './conversation-archive-migrations';
+import {
+  buildConversationArchiveQueryConversationContextResult,
+  type ConversationArchiveThreadSummary,
+  type ConversationArchiveQueryConversationAttachmentItem,
+  type ConversationArchiveQueryConversationAttachmentInput,
+  type ConversationArchiveQueryConversationContextInput,
+  type ConversationArchiveQueryConversationContextResult,
+  type ConversationArchiveQueryConversationMessageRow,
+  buildConversationArchiveOpenConversationResult,
+  type ConversationArchiveOpenConversationHistoricalTranslationRow,
+  type ConversationArchiveOpenConversationRecentMessageRow
+} from './conversation-archive-query';
+import { applyConversationArchiveWriteModel } from './conversation-archive-write-model';
+import {
+  buildConversationAssetStagingPath,
+  buildConversationArchiveDatabasePath,
+  buildConversationArchiveRelativePath,
+  CONVERSATION_ARCHIVE_STORAGE_VERSION,
+  resolveConversationArchiveStorageRootPath
+} from './conversation-archive-schema';
+import {
+  buildConversationTranslationSourceTextHash,
+  createConversationTranslationArchiveRecordFromCompletedEvent
+} from './conversation-translation-archive';
+
+export interface ConversationArchiveRuntimeSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  backend: 'sqlite';
+  storageVersion: number;
+  schemaVersion: number;
+  userDataPath: string;
+  storageRootPath: string;
+  relativePath: string;
+  databasePath: string | null;
+  assetStagingPath: string | null;
+  userId?: string | null;
+  lastError?: string | null;
+  counts: {
+    threadCount: number;
+    messageEventCount: number;
+    currentMessageCount: number;
+    translationCount: number;
+    assetCount: number;
+    messageAssetCount: number;
+    analysisSnapshotCount: number;
+  };
+  assetUploadSummary: {
+    pendingCaptureCount: number;
+    pendingUploadCount: number;
+    uploadedCount: number;
+    failedCount: number;
+  };
+  lastAppend?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    eventType: string;
+    messageId?: string | null;
+    clientMessageId?: string | null;
+    occurredAt: string;
+    appendedAt: string;
+  } | null;
+  lastOpenConversation?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang: string;
+    mode: string;
+    recentMessageCount: number;
+    historicalTranslationCount: number;
+    attachmentCount: number;
+    reusableTranslationCount: number;
+    gapFillRequestCount: number;
+    openedAt: string;
+  } | null;
+}
+
+export interface ConversationArchiveAppendResult {
+  accepted: boolean;
+  reason?: string;
+}
+
+export interface ConversationArchiveRuntimeOptions {
+  userDataPath: string;
+}
+
+export interface ConversationArchiveRuntime {
+  snapshot(): ConversationArchiveRuntimeSnapshot;
+  init(): Promise<ConversationArchiveRuntimeSnapshot>;
+  open(userId: string): Promise<ConversationArchiveRuntimeSnapshot>;
+  ensureReady(userId?: string): Promise<ConversationArchiveRuntimeSnapshot>;
+  append(event: ConversationEventV1): Promise<ConversationArchiveAppendResult>;
+  updateAssetUploadRecord(input: {
+    assetLocalId: string;
+    uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    localStagingPath?: string | null;
+    assetServiceAssetId?: string | null;
+    objectKey?: string | null;
+    downloadUrlSnapshot?: string | null;
+    uploadedAt?: string | null;
+  }): Promise<ConversationArchiveQueryConversationAttachmentItemV1 | null>;
+  findReusableTranslation(input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    messageId: string;
+    sourceText: string;
+    targetLang: string;
+    mode: string;
+  }): Promise<ConversationTranslationArchiveRecordV1 | null>;
+  openConversation(input: ConversationArchiveOpenConversationQueryInputV1): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryAssetUploadQueue(
+    input: ConversationArchiveQueryAssetUploadQueueInputV1
+  ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1>;
+  queryConversationAttachments(
+    input: ConversationArchiveQueryConversationAttachmentInput
+  ): Promise<ConversationArchiveQueryConversationAttachmentItemV1[]>;
+  queryConversationContext(
+    input: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1>;
+}
+
+type ConversationArchiveWriteConnection = Pick<DatabaseSync, 'prepare' | 'exec'>;
+
+interface ConversationArchiveTableCounts {
+  threadCount: number;
+  messageEventCount: number;
+  currentMessageCount: number;
+  translationCount: number;
+  assetCount: number;
+  messageAssetCount: number;
+  analysisSnapshotCount: number;
+}
+
+interface ConversationMessageAssetMetadataRecord {
+  assetLocalId?: string;
+  kind?: string;
+  mimeType?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  sourceUrl?: string;
+  localStagingPath?: string;
+  sortOrder?: number;
+}
+
+const EMPTY_ARCHIVE_COUNTS: ConversationArchiveTableCounts = {
+  threadCount: 0,
+  messageEventCount: 0,
+  currentMessageCount: 0,
+  translationCount: 0,
+  assetCount: 0,
+  messageAssetCount: 0,
+  analysisSnapshotCount: 0
+};
+
+const EMPTY_ASSET_UPLOAD_SUMMARY: ConversationArchiveRuntimeSnapshot['assetUploadSummary'] = {
+  pendingCaptureCount: 0,
+  pendingUploadCount: 0,
+  uploadedCount: 0,
+  failedCount: 0
+};
+
+function normalizeUserId(userId: string) {
+  const normalized = `${userId}`.trim();
+  if (!normalized) {
+    throw new Error('conversation_archive_user_required');
+  }
+
+  return normalized;
+}
+
+function readSchemaVersion(db: DatabaseSync) {
+  try {
+    const row = db.prepare(`
+      SELECT schema_version
+      FROM storage_meta
+      WHERE id = 1
+    `).get() as { schema_version?: number } | undefined;
+    return row?.schema_version ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readArchiveTableCounts(db: DatabaseSync): ConversationArchiveTableCounts {
+  const row = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM conversation_thread) AS thread_count,
+      (SELECT COUNT(*) FROM conversation_message_event) AS message_event_count,
+      (SELECT COUNT(*) FROM conversation_message) AS current_message_count,
+      (SELECT COUNT(*) FROM conversation_translation) AS translation_count,
+      (SELECT COUNT(*) FROM conversation_asset) AS asset_count,
+      (SELECT COUNT(*) FROM conversation_message_asset) AS message_asset_count,
+      (SELECT COUNT(*) FROM conversation_analysis_snapshot) AS analysis_snapshot_count
+  `).get() as
+    | {
+        thread_count?: number;
+        message_event_count?: number;
+        current_message_count?: number;
+        translation_count?: number;
+        asset_count?: number;
+        message_asset_count?: number;
+        analysis_snapshot_count?: number;
+      }
+    | undefined;
+
+  return {
+    threadCount: Number(row?.thread_count ?? 0),
+    messageEventCount: Number(row?.message_event_count ?? 0),
+    currentMessageCount: Number(row?.current_message_count ?? 0),
+    translationCount: Number(row?.translation_count ?? 0),
+    assetCount: Number(row?.asset_count ?? 0),
+    messageAssetCount: Number(row?.message_asset_count ?? 0),
+    analysisSnapshotCount: Number(row?.analysis_snapshot_count ?? 0)
+  };
+}
+
+function readArchiveAssetUploadSummary(
+  db: DatabaseSync,
+  userId: string
+): ConversationArchiveRuntimeSnapshot['assetUploadSummary'] {
+  const row = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN upload_status = 'pending_capture' THEN 1 ELSE 0 END), 0) AS pending_capture_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'pending_upload' THEN 1 ELSE 0 END), 0) AS pending_upload_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'uploaded' THEN 1 ELSE 0 END), 0) AS uploaded_count,
+      COALESCE(SUM(CASE WHEN upload_status = 'failed' THEN 1 ELSE 0 END), 0) AS failed_count
+    FROM conversation_asset
+    WHERE user_id = ?
+  `).get(userId) as
+    | {
+        pending_capture_count?: number;
+        pending_upload_count?: number;
+        uploaded_count?: number;
+        failed_count?: number;
+      }
+    | undefined;
+
+  return {
+    pendingCaptureCount: Number(row?.pending_capture_count ?? 0),
+    pendingUploadCount: Number(row?.pending_upload_count ?? 0),
+    uploadedCount: Number(row?.uploaded_count ?? 0),
+    failedCount: Number(row?.failed_count ?? 0)
+  };
+}
+
+function applyMigrations(db: DatabaseSync) {
+  const currentVersion = readSchemaVersion(db);
+  const pendingMigrations = conversationArchiveMigrations
+    .filter((migration) => migration.version > currentVersion)
+    .sort((left, right) => left.version - right.version);
+
+  if (pendingMigrations.length === 0) {
+    return currentVersion;
+  }
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const migration of pendingMigrations) {
+      for (const statement of migration.statements) {
+        db.exec(statement);
+      }
+    }
+
+    const nextVersion = pendingMigrations[pendingMigrations.length - 1].version;
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO storage_meta (id, schema_version, created_at, updated_at)
+      VALUES (1, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        schema_version = excluded.schema_version,
+        updated_at = excluded.updated_at
+    `).run(nextVersion, now, now);
+    db.exec(`PRAGMA user_version = ${nextVersion}`);
+    db.exec('COMMIT');
+    return nextVersion;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback errors and rethrow the migration failure.
+    }
+    throw error;
+  }
+}
+
+function withImmediateTransaction<T>(db: ConversationArchiveWriteConnection, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback errors and preserve the original failure.
+    }
+    throw error;
+  }
+}
+
+function readConversationTitle(event: ConversationEventV1): string | null {
+  const title = `${event.payload.conversationTitle ?? event.payload.title ?? ''}`.trim();
+  return title || null;
+}
+
+function readPeerId(event: ConversationEventV1): string | null {
+  const peerId = `${event.payload.peerId ?? event.payload.senderId ?? ''}`.trim();
+  return peerId || null;
+}
+
+function upsertConversationThread(db: ConversationArchiveWriteConnection, userId: string, event: ConversationEventV1) {
+  const messageId = `${event.messageId ?? event.clientMessageId ?? ''}`.trim() || null;
+  db.prepare(`
+    INSERT INTO conversation_thread (
+      user_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      peer_id,
+      conversation_title,
+      contact_profile_contact_id,
+      customer_language_profile,
+      first_observed_at,
+      last_observed_at,
+      last_message_id
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+    ON CONFLICT(user_id, platform, instance_id, account_id, conversation_id) DO UPDATE SET
+      peer_id = COALESCE(excluded.peer_id, conversation_thread.peer_id),
+      conversation_title = COALESCE(excluded.conversation_title, conversation_thread.conversation_title),
+      last_observed_at = excluded.last_observed_at,
+      last_message_id = COALESCE(excluded.last_message_id, conversation_thread.last_message_id)
+  `).run(
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    readPeerId(event),
+    readConversationTitle(event),
+    event.occurredAt,
+    event.occurredAt,
+    messageId
+  );
+}
+
+function insertAppendOnlyEvent(db: ConversationArchiveWriteConnection, userId: string, event: ConversationEventV1) {
+  const result = applyConversationArchiveWriteModel(event);
+  db.prepare(`
+    INSERT OR IGNORE INTO conversation_message_event (
+      event_id,
+      user_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      client_message_id,
+      event_type,
+      direction,
+      seq,
+      occurred_at,
+      observed_at,
+      payload_json
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    result.appendOnlyEventRecord.eventId,
+    userId,
+    result.appendOnlyEventRecord.platform,
+    result.appendOnlyEventRecord.accountId,
+    result.appendOnlyEventRecord.accountId,
+    result.appendOnlyEventRecord.conversationId,
+    result.appendOnlyEventRecord.messageId ?? null,
+    result.appendOnlyEventRecord.clientMessageId ?? null,
+    result.appendOnlyEventRecord.eventType,
+    result.appendOnlyEventRecord.direction ?? null,
+    result.appendOnlyEventRecord.seq,
+    result.appendOnlyEventRecord.occurredAt,
+    result.appendOnlyEventRecord.observedAt,
+    result.appendOnlyEventRecord.payloadJson
+  );
+  return result;
+}
+
+interface ConversationArchiveNormalizedAssetRecord {
+  assetLocalId: string;
+  messageId: string;
+  kind: string;
+  mimeType: string | null;
+  fileName: string | null;
+  sizeBytes: number | null;
+  sha256: string | null;
+  sourceUrl: string | null;
+  localStagingPath: string | null;
+  sortOrder: number;
+  uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+  createdAt: string;
+}
+
+function normalizeConversationAssetMetadata(
+  event: ConversationEventV1
+): ConversationArchiveNormalizedAssetRecord[] {
+  const rawAttachments = Array.isArray(event.payload.attachments)
+    ? (event.payload.attachments as ConversationMessageAssetMetadataRecord[])
+    : [];
+  const messageId = `${event.messageId ?? event.clientMessageId ?? ''}`.trim();
+  if (!messageId || rawAttachments.length === 0) {
+    return [];
+  }
+
+  return rawAttachments
+    .map((asset, index) => {
+      const kind = `${asset?.kind ?? 'unknown'}`.trim() || 'unknown';
+      const assetLocalId =
+        `${asset?.assetLocalId ?? ''}`.trim() || `${event.eventId}:asset:${messageId}:${index}`;
+      const sizeBytes =
+        typeof asset?.sizeBytes === 'number' && Number.isFinite(asset.sizeBytes)
+          ? Math.max(0, Math.trunc(asset.sizeBytes))
+          : null;
+      const sortOrder =
+        typeof asset?.sortOrder === 'number' && Number.isFinite(asset.sortOrder)
+          ? Math.max(0, Math.trunc(asset.sortOrder))
+          : index;
+      return {
+        assetLocalId,
+        messageId,
+        kind,
+        mimeType: `${asset?.mimeType ?? ''}`.trim() || null,
+        fileName: `${asset?.fileName ?? ''}`.trim() || null,
+        sizeBytes,
+        sha256: `${asset?.sha256 ?? ''}`.trim() || null,
+        sourceUrl: `${asset?.sourceUrl ?? ''}`.trim() || null,
+        localStagingPath: `${asset?.localStagingPath ?? ''}`.trim() || null,
+        sortOrder,
+        uploadStatus:
+          (`${asset?.localStagingPath ?? ''}`.trim() || `${asset?.sourceUrl ?? ''}`.trim())
+            ? ('pending_upload' as const)
+            : ('pending_capture' as const),
+        createdAt: event.occurredAt
+      };
+    })
+    .filter((asset) => Boolean(asset.assetLocalId && asset.messageId));
+}
+
+function upsertConversationAssets(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1
+) {
+  const assets = normalizeConversationAssetMetadata(event);
+  if (assets.length === 0) {
+    return;
+  }
+
+  for (const asset of assets) {
+    db.prepare(`
+      INSERT INTO conversation_asset (
+        asset_local_id,
+        user_id,
+        platform,
+        instance_id,
+        account_id,
+        conversation_id,
+        message_id,
+        kind,
+        mime_type,
+        file_name,
+        size_bytes,
+        sha256,
+        source_url,
+        local_staging_path,
+        asset_service_asset_id,
+        object_key,
+        download_url_snapshot,
+        upload_status,
+        created_at,
+        uploaded_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL)
+      ON CONFLICT(asset_local_id) DO UPDATE SET
+        message_id = excluded.message_id,
+        kind = excluded.kind,
+        mime_type = excluded.mime_type,
+        file_name = excluded.file_name,
+        size_bytes = excluded.size_bytes,
+        sha256 = excluded.sha256,
+        source_url = excluded.source_url,
+        local_staging_path = excluded.local_staging_path,
+        upload_status = excluded.upload_status
+    `).run(
+      asset.assetLocalId,
+      userId,
+      event.platform,
+      event.accountId,
+      event.accountId,
+      event.conversationId,
+      asset.messageId,
+      asset.kind,
+      asset.mimeType,
+      asset.fileName,
+      asset.sizeBytes,
+      asset.sha256,
+      asset.sourceUrl,
+      asset.localStagingPath,
+      asset.uploadStatus,
+      asset.createdAt
+    );
+
+    db.prepare(`
+      INSERT OR REPLACE INTO conversation_message_asset (
+        conversation_id,
+        message_id,
+        asset_local_id,
+        sort_order
+      ) VALUES (?, ?, ?, ?)
+    `).run(
+      event.conversationId,
+      asset.messageId,
+      asset.assetLocalId,
+      asset.sortOrder
+    );
+  }
+}
+
+function upsertCurrentMessage(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1,
+  message: NonNullable<ReturnType<typeof applyConversationArchiveWriteModel>['materializedMessage']>
+) {
+  db.prepare(`
+    INSERT INTO conversation_message (
+      user_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      client_message_id,
+      direction,
+      sender_id,
+      sender_role,
+      source_text,
+      source_html,
+      source_lang_detected,
+      message_state,
+      sent_at,
+      updated_at,
+      translated_text_latest,
+      translated_target_lang_latest
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, platform, instance_id, account_id, conversation_id, message_id) DO UPDATE SET
+      client_message_id = excluded.client_message_id,
+      direction = excluded.direction,
+      sender_id = excluded.sender_id,
+      sender_role = excluded.sender_role,
+      source_text = excluded.source_text,
+      source_html = excluded.source_html,
+      source_lang_detected = excluded.source_lang_detected,
+      message_state = excluded.message_state,
+      sent_at = COALESCE(excluded.sent_at, conversation_message.sent_at),
+      updated_at = excluded.updated_at,
+      translated_text_latest = excluded.translated_text_latest,
+      translated_target_lang_latest = excluded.translated_target_lang_latest
+  `).run(
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    message.messageId,
+    message.clientMessageId ?? null,
+    message.direction,
+    message.senderId ?? null,
+    message.senderRole,
+    message.sourceText ?? null,
+    message.sourceHtml ?? null,
+    message.sourceLangDetected ?? null,
+    message.messageState,
+    message.sentAt ?? null,
+    message.updatedAt,
+    message.translatedTextLatest ?? null,
+    message.translatedTargetLangLatest ?? null
+  );
+}
+
+function appendTranslationArchive(db: ConversationArchiveWriteConnection, userId: string, event: ConversationEventV1) {
+  const record = createConversationTranslationArchiveRecordFromCompletedEvent(event);
+  if (!record) {
+    return;
+  }
+
+  db.prepare(`
+    INSERT OR REPLACE INTO conversation_translation (
+      translation_id,
+      request_id,
+      user_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      source_text,
+      source_text_hash,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    record.translationId ?? event.eventId,
+    record.requestId ?? null,
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    record.messageId ?? null,
+    record.sourceText ?? null,
+    record.reuseKey.sourceTextHash,
+    record.sourceLang ?? null,
+    record.targetLang ?? null,
+    record.translatedText,
+    record.provider,
+    record.mode ?? null,
+    record.contextDigest ?? null,
+    record.createdAt
+  );
+
+  db.prepare(`
+    UPDATE conversation_message
+    SET translated_text_latest = ?,
+        translated_target_lang_latest = ?
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND (message_id = ? OR client_message_id = ?)
+  `).run(
+    record.translatedText,
+    record.targetLang ?? null,
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    record.messageId ?? null,
+    record.messageId ?? null
+  );
+}
+
+function readRecentMessages(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveOpenConversationQueryInputV1
+): ConversationArchiveOpenConversationRecentMessageRow[] {
+  const rows = db.prepare(`
+    SELECT
+      conversation_message.message_id AS message_id,
+      conversation_message.client_message_id AS client_message_id,
+      conversation_message.direction AS direction,
+      conversation_message.sender_role AS sender_role,
+      conversation_message.source_text AS source_text,
+      conversation_message.translated_text_latest AS translated_text_latest,
+      conversation_message.translated_target_lang_latest AS translated_target_lang_latest,
+      conversation_message.source_lang_detected AS source_lang_detected,
+      conversation_message.message_state AS message_state,
+      conversation_message.sent_at AS sent_at,
+      conversation_message.updated_at AS updated_at,
+      COALESCE(a.asset_count, 0) AS attachment_count
+    FROM conversation_message
+    LEFT JOIN (
+      SELECT
+        conversation_id,
+        message_id,
+        COUNT(*) AS asset_count
+      FROM conversation_message_asset
+      GROUP BY conversation_id, message_id
+    ) AS a
+      ON a.conversation_id = conversation_message.conversation_id
+     AND a.message_id = conversation_message.message_id
+    WHERE conversation_message.user_id = ?
+      AND conversation_message.platform = ?
+      AND conversation_message.instance_id = ?
+      AND conversation_message.account_id = ?
+      AND conversation_message.conversation_id = ?
+      AND conversation_message.source_text IS NOT NULL
+      AND conversation_message.source_text != ''
+    ORDER BY COALESCE(conversation_message.sent_at, conversation_message.updated_at) DESC, conversation_message.message_id DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.recentMessageLimit
+  ) as Array<{
+    message_id: string;
+    client_message_id?: string | null;
+    direction?: 'incoming' | 'outgoing' | null;
+    sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
+    source_text: string;
+    translated_text_latest?: string | null;
+    translated_target_lang_latest?: string | null;
+    source_lang_detected?: string | null;
+    message_state: string;
+    sent_at?: string | null;
+    updated_at?: string | null;
+    attachment_count?: number | null;
+  }>;
+
+  return rows.map((row) => ({
+    messageId: row.message_id,
+    clientMessageId: row.client_message_id ?? null,
+    direction: row.direction ?? null,
+    senderRole: row.sender_role ?? null,
+    sourceText: row.source_text,
+    sourceTextHash: buildConversationTranslationSourceTextHash(row.source_text),
+    translatedTextLatest: row.translated_text_latest ?? null,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    sourceLangDetected: row.source_lang_detected ?? null,
+    messageState: row.message_state,
+    attachmentCount: Number(row.attachment_count ?? 0),
+    sentAt: row.sent_at ?? null,
+    updatedAt: row.updated_at ?? null
+  }));
+}
+
+function readHistoricalTranslations(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveOpenConversationQueryInputV1
+): ConversationArchiveOpenConversationHistoricalTranslationRow[] {
+  const limit = input.historicalTranslationLimit ?? input.recentMessageLimit;
+  const rows = db.prepare(`
+    SELECT
+      translation_id,
+      request_id,
+      message_id,
+      source_text,
+      source_text_hash,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    FROM conversation_translation
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND target_lang = ?
+      AND mode = ?
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.targetLang,
+    input.mode,
+    limit
+  ) as Array<{
+    translation_id?: string | null;
+    request_id?: string | null;
+    message_id: string;
+    source_text: string;
+    source_text_hash: string;
+    source_lang?: string | null;
+    target_lang: string;
+    translated_text: string;
+    provider?: string | null;
+    mode: string;
+    context_digest?: string | null;
+    created_at: string;
+  }>;
+
+  return rows.map((row) => ({
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: row.message_id,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: row.message_id,
+      sourceTextHash: row.source_text_hash,
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  }));
+}
+
+function readConversationContextHistoricalTranslations(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang?: string;
+    mode?: string;
+    limit: number;
+  }
+): ConversationArchiveOpenConversationHistoricalTranslationRow[] {
+  const targetLang = `${input.targetLang ?? ''}`.trim();
+  const mode = `${input.mode ?? ''}`.trim();
+  if (!targetLang || !mode) {
+    return [];
+  }
+
+  const rows = db.prepare(`
+    SELECT
+      translation_id,
+      request_id,
+      message_id,
+      source_text,
+      source_text_hash,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    FROM conversation_translation
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND target_lang = ?
+      AND mode = ?
+    ORDER BY created_at DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    targetLang,
+    mode,
+    Math.max(1, Number(input.limit) || 1)
+  ) as Array<{
+    translation_id?: string | null;
+    request_id?: string | null;
+    message_id: string;
+    source_text: string;
+    source_text_hash: string;
+    source_lang?: string | null;
+    target_lang: string;
+    translated_text: string;
+    provider?: string | null;
+    mode: string;
+    context_digest?: string | null;
+    created_at: string;
+  }>;
+
+  return rows.map((row) => ({
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: row.message_id,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: row.message_id,
+      sourceTextHash: row.source_text_hash,
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  }));
+}
+
+function readConversationThreadSummary(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+  }
+): ConversationArchiveThreadSummary | null {
+  const row = db.prepare(`
+    SELECT
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      peer_id,
+      conversation_title,
+      contact_profile_contact_id,
+      customer_language_profile,
+      first_observed_at,
+      last_observed_at,
+      last_message_id
+    FROM conversation_thread
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    LIMIT 1
+  `).get(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId
+  ) as
+    | {
+        platform: string;
+        instance_id: string;
+        account_id: string;
+        conversation_id: string;
+        peer_id?: string | null;
+        conversation_title?: string | null;
+        contact_profile_contact_id?: string | null;
+        customer_language_profile?: string | null;
+        first_observed_at: string;
+        last_observed_at: string;
+        last_message_id?: string | null;
+      }
+    | undefined;
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
+    conversationId: row.conversation_id,
+    peerId: row.peer_id ?? null,
+    conversationTitle: row.conversation_title ?? null,
+    contactProfileContactId: row.contact_profile_contact_id ?? null,
+    customerLanguageProfile: row.customer_language_profile ?? null,
+    firstObservedAt: row.first_observed_at,
+    lastObservedAt: row.last_observed_at,
+    lastMessageId: row.last_message_id ?? null
+  };
+}
+
+function readConversationContextMessages(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryConversationContextInput
+): ConversationArchiveQueryConversationMessageRow[] {
+  const rows = db.prepare(`
+    SELECT
+      m.message_id,
+      m.client_message_id,
+      m.direction,
+      m.sender_role,
+      m.source_text,
+      m.translated_text_latest,
+      m.translated_target_lang_latest,
+      m.source_lang_detected,
+      m.message_state,
+      m.sent_at,
+      m.updated_at,
+      COALESCE(a.asset_count, 0) AS attachment_count
+    FROM conversation_message AS m
+    LEFT JOIN (
+      SELECT
+        conversation_id,
+        message_id,
+        COUNT(*) AS asset_count
+      FROM conversation_message_asset
+      GROUP BY conversation_id, message_id
+    ) AS a
+      ON a.conversation_id = m.conversation_id
+     AND a.message_id = m.message_id
+    WHERE m.user_id = ?
+      AND m.platform = ?
+      AND m.instance_id = ?
+      AND m.account_id = ?
+      AND m.conversation_id = ?
+    ORDER BY COALESCE(m.sent_at, m.updated_at) DESC, m.message_id DESC
+    LIMIT ?
+  `).all(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.messageLimit
+  ) as Array<{
+    message_id: string;
+    client_message_id?: string | null;
+    direction?: 'incoming' | 'outgoing' | null;
+    sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
+    source_text?: string | null;
+    translated_text_latest?: string | null;
+    translated_target_lang_latest?: string | null;
+    source_lang_detected?: string | null;
+    message_state: string;
+    sent_at?: string | null;
+    updated_at?: string | null;
+    attachment_count?: number | null;
+  }>;
+
+  return rows.map((row) => ({
+    messageId: row.message_id,
+    clientMessageId: row.client_message_id ?? null,
+    direction: row.direction ?? null,
+    senderRole: row.sender_role ?? null,
+    sourceText: row.source_text ?? null,
+    translatedTextLatest: row.translated_text_latest ?? null,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    sourceLangDetected: row.source_lang_detected ?? null,
+    messageState: row.message_state,
+    sentAt: row.sent_at ?? null,
+    updatedAt: row.updated_at ?? null,
+    attachmentCount: Number(row.attachment_count ?? 0)
+  }));
+}
+
+function readConversationContextAttachments(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryConversationAttachmentInput
+): ConversationArchiveQueryConversationAttachmentItem[] {
+  const normalizedLimit =
+    input.attachmentLimit === undefined
+      ? null
+      : Math.max(1, Math.trunc(input.attachmentLimit || 0));
+  const statement = normalizedLimit === null
+    ? db.prepare(`
+    SELECT
+      asset_local_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    ORDER BY created_at DESC, asset_local_id DESC
+  `)
+    : db.prepare(`
+    SELECT
+      asset_local_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    ORDER BY created_at DESC, asset_local_id DESC
+    LIMIT ?
+  `);
+  const rows = (normalizedLimit === null
+    ? statement.all(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId
+      )
+    : statement.all(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId,
+        normalizedLimit
+      )) as Array<{
+    asset_local_id: string;
+    platform: string;
+    instance_id: string;
+    account_id: string;
+    conversation_id: string;
+    message_id?: string | null;
+    kind: string;
+    mime_type?: string | null;
+    file_name?: string | null;
+    size_bytes?: number | null;
+    sha256?: string | null;
+    source_url?: string | null;
+    local_staging_path?: string | null;
+    asset_service_asset_id?: string | null;
+    object_key?: string | null;
+    download_url_snapshot?: string | null;
+    upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    created_at: string;
+    uploaded_at?: string | null;
+  }>;
+
+  return rows.map((row) => ({
+    assetLocalId: row.asset_local_id,
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
+    conversationId: row.conversation_id,
+    messageId: row.message_id ?? null,
+    kind: row.kind,
+    mimeType: row.mime_type ?? null,
+    fileName: row.file_name ?? null,
+    sizeBytes: row.size_bytes ?? null,
+    sha256: row.sha256 ?? null,
+    sourceUrl: row.source_url ?? null,
+    localStagingPath: row.local_staging_path ?? null,
+    assetServiceAssetId: row.asset_service_asset_id ?? null,
+    objectKey: row.object_key ?? null,
+    downloadUrlSnapshot: row.download_url_snapshot ?? null,
+    uploadStatus: row.upload_status,
+    createdAt: row.created_at,
+    uploadedAt: row.uploaded_at ?? null
+  }));
+}
+
+function readConversationAssetUploadQueue(
+  db: DatabaseSync,
+  userId: string,
+  input: ConversationArchiveQueryAssetUploadQueueInputV1
+): ConversationArchiveQueryAssetUploadQueueResultV1 {
+  const normalizedLimit = Math.max(1, Math.min(200, Math.trunc(input.limit || 50)));
+  const requestedStatuses = Array.isArray(input.statuses)
+    ? input.statuses.filter((status): status is NonNullable<typeof status> => Boolean(status))
+    : [];
+  const statuses: ConversationArchiveQueryAssetUploadQueueResultV1['input']['statuses'] =
+    requestedStatuses.length > 0
+      ? [...new Set(requestedStatuses)]
+      : ['pending_capture', 'pending_upload', 'failed'];
+  const placeholders = statuses.map(() => '?').join(', ');
+  const rows = db.prepare(`
+    SELECT
+      asset_local_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND upload_status IN (${placeholders})
+    ORDER BY created_at DESC, asset_local_id DESC
+    LIMIT ?
+  `).all(userId, ...statuses, normalizedLimit) as Array<{
+    asset_local_id: string;
+    platform: string;
+    instance_id: string;
+    account_id: string;
+    conversation_id: string;
+    message_id?: string | null;
+    kind: string;
+    mime_type?: string | null;
+    file_name?: string | null;
+    size_bytes?: number | null;
+    sha256?: string | null;
+    source_url?: string | null;
+    local_staging_path?: string | null;
+    asset_service_asset_id?: string | null;
+    object_key?: string | null;
+    download_url_snapshot?: string | null;
+    upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    created_at: string;
+    uploaded_at?: string | null;
+  }>;
+
+  return {
+    input: {
+      limit: normalizedLimit,
+      statuses
+    },
+    items: rows.map((row) => ({
+      assetLocalId: row.asset_local_id,
+      platform: row.platform,
+      instanceId: row.instance_id,
+      accountId: row.account_id,
+      conversationId: row.conversation_id,
+      messageId: row.message_id ?? null,
+      kind: row.kind,
+      mimeType: row.mime_type ?? null,
+      fileName: row.file_name ?? null,
+      sizeBytes: row.size_bytes ?? null,
+      sha256: row.sha256 ?? null,
+      sourceUrl: row.source_url ?? null,
+      localStagingPath: row.local_staging_path ?? null,
+      assetServiceAssetId: row.asset_service_asset_id ?? null,
+      objectKey: row.object_key ?? null,
+      downloadUrlSnapshot: row.download_url_snapshot ?? null,
+      uploadStatus: row.upload_status,
+      createdAt: row.created_at,
+      uploadedAt: row.uploaded_at ?? null
+    }))
+  };
+}
+
+function updateConversationAssetUploadRecord(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  input: {
+    assetLocalId: string;
+    uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    localStagingPath?: string | null;
+    assetServiceAssetId?: string | null;
+    objectKey?: string | null;
+    downloadUrlSnapshot?: string | null;
+    uploadedAt?: string | null;
+  }
+) {
+  const assetLocalId = `${input.assetLocalId ?? ''}`.trim();
+  if (!assetLocalId) {
+    return 0;
+  }
+
+  return db.prepare(`
+    UPDATE conversation_asset
+    SET upload_status = ?,
+        local_staging_path = COALESCE(?, local_staging_path),
+        asset_service_asset_id = COALESCE(?, asset_service_asset_id),
+        object_key = COALESCE(?, object_key),
+        download_url_snapshot = COALESCE(?, download_url_snapshot),
+        uploaded_at = CASE
+          WHEN ? IS NOT NULL THEN ?
+          WHEN ? = 'uploaded' AND uploaded_at IS NULL THEN CURRENT_TIMESTAMP
+          ELSE uploaded_at
+        END
+    WHERE user_id = ?
+      AND asset_local_id = ?
+  `).run(
+    input.uploadStatus,
+    input.localStagingPath ?? null,
+    input.assetServiceAssetId ?? null,
+    input.objectKey ?? null,
+    input.downloadUrlSnapshot ?? null,
+    input.uploadedAt ?? null,
+    input.uploadedAt ?? null,
+    input.uploadStatus,
+    userId,
+    assetLocalId
+  ).changes;
+}
+
+function readConversationAssetByLocalId(
+  db: DatabaseSync,
+  userId: string,
+  assetLocalId: string
+): ConversationArchiveQueryConversationAttachmentItemV1 | null {
+  const row = db.prepare(`
+    SELECT
+      asset_local_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND asset_local_id = ?
+    LIMIT 1
+  `).get(userId, assetLocalId) as
+    | {
+        asset_local_id: string;
+        platform: string;
+        instance_id: string;
+        account_id: string;
+        conversation_id: string;
+        message_id?: string | null;
+        kind: string;
+        mime_type?: string | null;
+        file_name?: string | null;
+        size_bytes?: number | null;
+        sha256?: string | null;
+        source_url?: string | null;
+        local_staging_path?: string | null;
+        asset_service_asset_id?: string | null;
+        object_key?: string | null;
+        download_url_snapshot?: string | null;
+        upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+        created_at: string;
+        uploaded_at?: string | null;
+      }
+    | undefined;
+
+  if (!row) {
+    return null;
+  }
+
+  return {
+    assetLocalId: row.asset_local_id,
+    platform: row.platform,
+    instanceId: row.instance_id,
+    accountId: row.account_id,
+    conversationId: row.conversation_id,
+    messageId: row.message_id ?? null,
+    kind: row.kind,
+    mimeType: row.mime_type ?? null,
+    fileName: row.file_name ?? null,
+    sizeBytes: row.size_bytes ?? null,
+    sha256: row.sha256 ?? null,
+    sourceUrl: row.source_url ?? null,
+    localStagingPath: row.local_staging_path ?? null,
+    assetServiceAssetId: row.asset_service_asset_id ?? null,
+    objectKey: row.object_key ?? null,
+    downloadUrlSnapshot: row.download_url_snapshot ?? null,
+    uploadStatus: row.upload_status,
+    createdAt: row.created_at,
+    uploadedAt: row.uploaded_at ?? null
+  };
+}
+
+function readReusableTranslation(
+  db: DatabaseSync,
+  userId: string,
+  input: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    messageId: string;
+    sourceText: string;
+    targetLang: string;
+    mode: string;
+  }
+): ConversationTranslationArchiveRecordV1 | null {
+  const row = db.prepare(`
+    SELECT
+      translation_id,
+      request_id,
+      source_text,
+      source_lang,
+      target_lang,
+      translated_text,
+      provider,
+      mode,
+      context_digest,
+      created_at
+    FROM conversation_translation
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+      AND source_text_hash = ?
+      AND target_lang = ?
+      AND mode = ?
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).get(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    input.messageId,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ) as
+    | {
+        translation_id?: string | null;
+        request_id?: string | null;
+        source_text: string;
+        source_lang?: string | null;
+        target_lang: string;
+        translated_text: string;
+        provider?: string | null;
+        mode: string;
+        context_digest?: string | null;
+        created_at: string;
+      }
+    | undefined;
+
+  if (!row) {
+    const latestMessageRow = db.prepare(`
+      SELECT
+        source_text,
+        source_lang_detected,
+        translated_text_latest,
+        translated_target_lang_latest,
+        sent_at,
+        updated_at
+      FROM conversation_message
+      WHERE user_id = ?
+        AND platform = ?
+        AND instance_id = ?
+        AND account_id = ?
+        AND conversation_id = ?
+        AND message_id = ?
+      LIMIT 1
+    `).get(
+      userId,
+      input.platform,
+      input.accountId,
+      input.accountId,
+      input.conversationId,
+      input.messageId
+    ) as
+      | {
+          source_text?: string | null;
+          source_lang_detected?: string | null;
+          translated_text_latest?: string | null;
+          translated_target_lang_latest?: string | null;
+          sent_at?: string | null;
+          updated_at?: string | null;
+        }
+      | undefined;
+
+    const latestSourceText = `${latestMessageRow?.source_text ?? ''}`.trim();
+    const latestTranslatedText = `${latestMessageRow?.translated_text_latest ?? ''}`.trim();
+    const latestTargetLang = `${latestMessageRow?.translated_target_lang_latest ?? ''}`.trim();
+
+    if (
+      latestSourceText &&
+      latestTranslatedText &&
+      latestTargetLang === input.targetLang &&
+      buildConversationTranslationSourceTextHash(latestSourceText) ===
+        buildConversationTranslationSourceTextHash(input.sourceText)
+    ) {
+      return {
+        translationId: null,
+        requestId: null,
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        sourceText: latestSourceText,
+        sourceLang: `${latestMessageRow?.source_lang_detected ?? ''}`.trim() || null,
+        targetLang: latestTargetLang,
+        translatedText: latestTranslatedText,
+        provider: 'message_latest',
+        mode: input.mode,
+        contextDigest: null,
+        createdAt:
+          `${latestMessageRow?.updated_at ?? latestMessageRow?.sent_at ?? ''}`.trim() || new Date().toISOString(),
+        reuseKey: {
+          platform: input.platform,
+          accountId: input.accountId,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          sourceTextHash: buildConversationTranslationSourceTextHash(input.sourceText),
+          targetLang: latestTargetLang,
+          mode: input.mode
+        }
+      };
+    }
+
+    return null;
+  }
+
+  return {
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: input.messageId,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      sourceTextHash: buildConversationTranslationSourceTextHash(input.sourceText),
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  };
+}
+
+export function createConversationArchiveRuntime(options: ConversationArchiveRuntimeOptions): ConversationArchiveRuntime {
+  const userDataPath = `${options.userDataPath}`.trim();
+  if (!userDataPath) {
+    throw new Error('conversation_archive_user_data_path_required');
+  }
+
+  const storageRootPath = resolveConversationArchiveStorageRootPath(userDataPath);
+  let currentUserId: string | null = null;
+  let database: DatabaseSync | null = null;
+  let databasePath: string | null = null;
+  let assetStagingPath: string | null = null;
+  let schemaVersion = 0;
+  let status: ConversationArchiveRuntimeSnapshot['status'] = 'idle';
+  let lastError: string | null = null;
+  let counts: ConversationArchiveTableCounts = { ...EMPTY_ARCHIVE_COUNTS };
+  let assetUploadSummary: ConversationArchiveRuntimeSnapshot['assetUploadSummary'] = {
+    ...EMPTY_ASSET_UPLOAD_SUMMARY
+  };
+  let lastAppend: ConversationArchiveRuntimeSnapshot['lastAppend'] = null;
+  let lastOpenConversation: ConversationArchiveRuntimeSnapshot['lastOpenConversation'] = null;
+
+  function buildSnapshot(): ConversationArchiveRuntimeSnapshot {
+    const relativePath = currentUserId ? buildConversationArchiveRelativePath(currentUserId) : buildConversationArchiveRelativePath('<userId>');
+    return {
+      status,
+      backend: 'sqlite',
+      storageVersion: CONVERSATION_ARCHIVE_STORAGE_VERSION,
+      schemaVersion,
+      userDataPath,
+      storageRootPath,
+      relativePath,
+      databasePath,
+      assetStagingPath,
+      userId: currentUserId,
+      lastError,
+      counts: { ...counts },
+      assetUploadSummary: { ...assetUploadSummary },
+      lastAppend: lastAppend ? { ...lastAppend } : null,
+      lastOpenConversation: lastOpenConversation ? { ...lastOpenConversation } : null
+    };
+  }
+
+  async function ensureStorageRoot() {
+    await mkdir(storageRootPath, { recursive: true });
+  }
+
+  function closeDatabase() {
+    if (!database) {
+      return;
+    }
+
+    database.close();
+    database = null;
+    counts = { ...EMPTY_ARCHIVE_COUNTS };
+    assetUploadSummary = { ...EMPTY_ASSET_UPLOAD_SUMMARY };
+  }
+
+  function openDatabaseForUser(userId: string) {
+    const nextDatabasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+    if (database && databasePath === nextDatabasePath) {
+      return database;
+    }
+
+    closeDatabase();
+    databasePath = nextDatabasePath;
+    assetStagingPath = buildConversationAssetStagingPath(userDataPath, userId);
+    database = new DatabaseSync(nextDatabasePath);
+    database.exec('PRAGMA journal_mode = WAL;');
+    database.exec('PRAGMA foreign_keys = ON;');
+    schemaVersion = applyMigrations(database);
+    counts = readArchiveTableCounts(database);
+    assetUploadSummary = readArchiveAssetUploadSummary(database, userId);
+    status = 'ready';
+    lastError = null;
+    return database;
+  }
+
+  async function prepareReadyDatabase(userId?: string) {
+    try {
+      await ensureStorageRoot();
+      const resolvedUserId = normalizeUserId(userId ?? currentUserId ?? '');
+      currentUserId = resolvedUserId;
+      await mkdir(buildConversationAssetStagingPath(userDataPath, resolvedUserId), { recursive: true });
+      openDatabaseForUser(resolvedUserId);
+      return buildSnapshot();
+    } catch (error) {
+      closeDatabase();
+      status = 'failed';
+      lastError = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  }
+
+  return {
+    snapshot() {
+      return buildSnapshot();
+    },
+    async init() {
+      try {
+        await ensureStorageRoot();
+        return buildSnapshot();
+      } catch (error) {
+        closeDatabase();
+        status = 'failed';
+        lastError = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+    },
+    async open(userId: string) {
+      currentUserId = normalizeUserId(userId);
+      return prepareReadyDatabase(currentUserId);
+    },
+    async ensureReady(userId?: string) {
+      if (userId || currentUserId) {
+        return prepareReadyDatabase(userId);
+      }
+
+      throw new Error('conversation_archive_user_required');
+    },
+    async append(_event) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        return { accepted: false, reason: 'conversation_archive_user_required' };
+      }
+
+      const snapshot = await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        return { accepted: false, reason: snapshot.lastError ?? 'conversation_archive_database_unavailable' };
+      }
+      const readyDatabase = database;
+
+      withImmediateTransaction(readyDatabase, () => {
+        upsertConversationThread(readyDatabase, activeUserId, _event);
+        const result = insertAppendOnlyEvent(readyDatabase, activeUserId, _event);
+        if (result.materializedMessage) {
+          upsertCurrentMessage(readyDatabase, activeUserId, _event, result.materializedMessage);
+        }
+        appendTranslationArchive(readyDatabase, activeUserId, _event);
+        upsertConversationAssets(readyDatabase, activeUserId, _event);
+      });
+      counts = readArchiveTableCounts(readyDatabase);
+      assetUploadSummary = readArchiveAssetUploadSummary(readyDatabase, activeUserId);
+      lastAppend = {
+        platform: _event.platform,
+        accountId: _event.accountId,
+        conversationId: _event.conversationId,
+        eventType: _event.eventType,
+        messageId: _event.messageId ?? null,
+        clientMessageId: _event.clientMessageId ?? null,
+        occurredAt: _event.occurredAt,
+        appendedAt: new Date().toISOString()
+      };
+
+      return { accepted: true };
+    },
+    async updateAssetUploadRecord(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const assetLocalId = `${input.assetLocalId ?? ''}`.trim();
+      if (!assetLocalId) {
+        return null;
+      }
+
+      const updated = updateConversationAssetUploadRecord(database, activeUserId, {
+        ...input,
+        assetLocalId
+      });
+      if (updated === 0) {
+        return null;
+      }
+
+      assetUploadSummary = readArchiveAssetUploadSummary(database, activeUserId);
+      return readConversationAssetByLocalId(database, activeUserId, assetLocalId);
+    },
+    async findReusableTranslation(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readReusableTranslation(database, activeUserId, input);
+    },
+    async openConversation(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const thread = readConversationThreadSummary(database, activeUserId, input);
+      const recentMessages = readRecentMessages(database, activeUserId, input);
+      const attachmentView = readConversationContextAttachments(database, activeUserId, {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId
+      });
+      const historicalTranslations = readHistoricalTranslations(database, activeUserId, input);
+      const result = buildConversationArchiveOpenConversationResult(
+        input,
+        thread,
+        recentMessages,
+        historicalTranslations,
+        attachmentView.length
+      );
+      lastOpenConversation = {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        targetLang: input.targetLang,
+        mode: input.mode,
+        recentMessageCount: result.recentMessages.length,
+        historicalTranslationCount: result.historicalTranslations.length,
+        attachmentCount: result.summary.attachmentCount,
+        reusableTranslationCount: result.items.filter((item) => item.reusableTranslation !== null).length,
+        gapFillRequestCount: result.gapFillRequests.length,
+        openedAt: new Date().toISOString()
+      };
+      return result;
+    },
+    async queryAssetUploadQueue(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readConversationAssetUploadQueue(database, activeUserId, input);
+    },
+    async queryConversationAttachments(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readConversationContextAttachments(database, activeUserId, input);
+    },
+    async queryConversationContext(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const thread = readConversationThreadSummary(database, activeUserId, input);
+      const messages = readConversationContextMessages(database, activeUserId, input);
+      const attachmentView = readConversationContextAttachments(database, activeUserId, input);
+      const historicalTranslations = readConversationContextHistoricalTranslations(database, activeUserId, {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        targetLang: input.targetLang,
+        mode: input.mode,
+        limit: input.translatedMessageLimit ?? input.messageLimit
+      });
+      return buildConversationArchiveQueryConversationContextResult(
+        input,
+        thread,
+        messages,
+        attachmentView,
+        historicalTranslations
+      );
+    }
+  };
+}

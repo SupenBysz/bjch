@@ -5,6 +5,8 @@ export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'reply_
 export interface TranslationRequestV1 {
   requestId: string;
   conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
   provider?: TranslationProviderIdV1;
   mode: TranslationModeV1;
   sourceLang?: string;

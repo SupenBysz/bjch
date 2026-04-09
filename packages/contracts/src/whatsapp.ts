@@ -1,3 +1,5 @@
+import type { ConversationMessageAssetMetadataV1 } from './asset';
+
 export type WhatsAppAuthStateV1 = 'logged_out' | 'qr_required' | 'logged_in' | 'locked';
 
 export interface WhatsAppAccountSnapshotV1 {
@@ -24,6 +26,7 @@ export interface WhatsAppMessageSnapshotV1 {
   direction: 'incoming' | 'outgoing';
   text?: string;
   html?: string;
+  attachments?: ConversationMessageAssetMetadataV1[];
   sentAt: string;
   editedAt?: string;
   deleted?: boolean;

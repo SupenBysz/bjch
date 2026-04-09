@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ConversationArchiveQueryAssetUploadQueueInputV1,
+  ConversationArchiveQueryAssetUploadQueueResultV1,
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
+  ConversationArchiveOpenConversationQueryInputV1,
+  ConversationArchiveOpenConversationResultV1,
   ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
@@ -57,6 +63,375 @@ export interface DesktopContactProfileFocusRequest {
   conversation: TelegramConversationSnapshotV1;
 }
 
+export interface DesktopConversationArchiveSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  backend: 'sqlite';
+  storageVersion: number;
+  schemaVersion: number;
+  userDataPath: string;
+  storageRootPath: string;
+  relativePath: string;
+  databasePath: string | null;
+  assetStagingPath: string | null;
+  userId?: string | null;
+  lastError?: string | null;
+  counts: {
+    threadCount: number;
+    messageEventCount: number;
+    currentMessageCount: number;
+    translationCount: number;
+    assetCount: number;
+    messageAssetCount: number;
+    analysisSnapshotCount: number;
+  };
+  assetUploadSummary: {
+    pendingCaptureCount: number;
+    pendingUploadCount: number;
+    uploadedCount: number;
+    failedCount: number;
+  };
+  lastAppend?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    eventType: string;
+    messageId?: string | null;
+    clientMessageId?: string | null;
+    occurredAt: string;
+    appendedAt: string;
+  } | null;
+  lastOpenConversation?: {
+    platform: string;
+    accountId: string;
+    conversationId: string;
+    targetLang: string;
+    mode: string;
+    recentMessageCount: number;
+    historicalTranslationCount: number;
+    reusableTranslationCount: number;
+    gapFillRequestCount: number;
+    openedAt: string;
+  } | null;
+  translationReuse: {
+    reusableTranslationCacheSize: number;
+    gapFillInFlightCount: number;
+    lastHydration:
+      | {
+          platform: string;
+          accountId: string;
+          conversationId: string;
+          targetLang: string;
+          mode: string;
+          recentMessageCount: number;
+          itemCount: number;
+          archivedTranslationCount: number;
+          messageLatestTranslationCount: number;
+          gapFillRequestCount: number;
+          hydratedAt: string;
+          lastError?: string | null;
+        }
+      | null;
+  };
+}
+
+export interface DesktopConversationAssetRuntimeSnapshot {
+  status: 'idle' | 'ready' | 'failed';
+  pendingCount: number;
+  retryableFailureCount: number;
+  permanentFailureCount: number;
+  lastError?: string | null;
+  records: Array<{
+    assetLocalId: string;
+    conversationId?: string | null;
+    messageId?: string | null;
+    kind: string | null;
+    mimeType: string | null;
+    fileName: string | null;
+    sizeBytes: number | null;
+    sha256: string | null;
+    sourceUrl: string | null;
+    uploadState: {
+      assetLocalId: string;
+      status: string;
+      retryCount: number;
+      localStagingPath: string | null;
+      uploadAuthorizationId: string | null;
+      uploadAuthorizationExpiresAt: string | null;
+      uploadAuthorizationConsumedAt: string | null;
+      objectKey: string | null;
+      assetServiceAssetId: string | null;
+      previousStatus: string | null;
+      lastTransitionAt: string | null;
+      lastError: string | null;
+    };
+  }>;
+}
+
+export interface DesktopConversationAssetProcessingSnapshot {
+  status: 'idle' | 'ready' | 'blocked';
+  actionableCounts: {
+    captureLocallyCount: number;
+    requestUploadAuthorizationCount: number;
+    uploadObjectStorageCount: number;
+    registerAssetServiceCount: number;
+    retryCount: number;
+  };
+  nextItem: {
+    assetLocalId: string;
+    platform?: string | null;
+    instanceId?: string | null;
+    accountId?: string | null;
+    conversationId?: string | null;
+    messageId?: string | null;
+    action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    reason: string;
+    retryCount: number;
+    status: string;
+    plannedLocalStagingPath?: string | null;
+    plannedLocalStagingRelativePath?: string | null;
+    localStagingPath?: string | null;
+    localStagingExists?: boolean;
+    captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+    captureCapable?: boolean;
+  } | null;
+  items: Array<{
+    assetLocalId: string;
+    platform?: string | null;
+    instanceId?: string | null;
+    accountId?: string | null;
+    conversationId?: string | null;
+    messageId?: string | null;
+    action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    reason: string;
+    retryCount: number;
+    status: string;
+    plannedLocalStagingPath?: string | null;
+    plannedLocalStagingRelativePath?: string | null;
+    localStagingPath?: string | null;
+    localStagingExists?: boolean;
+    captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+    captureCapable?: boolean;
+  }>;
+  uploadPreparation?: {
+    input: {
+      limit: number;
+    };
+    summary: {
+      itemCount: number;
+      readyCount: number;
+      missingLocalFileCount: number;
+      missingIdentityCount: number;
+    };
+    items: Array<{
+      assetLocalId: string;
+      platform: string;
+      instanceId: string;
+      accountId: string;
+      conversationId: string;
+      messageId?: string | null;
+      kind: string;
+      mimeType?: string | null;
+      fileName?: string | null;
+      sizeBytes?: number | null;
+      sha256?: string | null;
+      sourceUrl?: string | null;
+      localStagingPath?: string | null;
+      assetServiceAssetId?: string | null;
+      objectKey?: string | null;
+      downloadUrlSnapshot?: string | null;
+      uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+      processingStatus?: string | null;
+      processingAction?: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none' | null;
+      processingReason?: string | null;
+      localStagingExists?: boolean;
+      captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+      captureCapable?: boolean | null;
+      localFileSizeBytes?: number | null;
+      readyForAuthorization: boolean;
+      authorizationBlockingReason?: string | null;
+      authorizationMaterial: {
+        assetLocalId: string;
+        platform: string;
+        instanceId: string;
+        accountId: string;
+        conversationId: string;
+        messageId?: string | null;
+        kind: string;
+        mimeType?: string | null;
+        fileName?: string | null;
+        sizeBytes?: number | null;
+        sha256?: string | null;
+        localStagingPath: string;
+        localFileSizeBytes: number;
+      } | null;
+      createdAt: string;
+      uploadedAt?: string | null;
+    }>;
+  };
+  objectUploadPreparation?: {
+    input: {
+      limit: number;
+    };
+    summary: {
+      itemCount: number;
+      readyCount: number;
+      missingAuthorizationCount: number;
+      missingLocalFileCount: number;
+      inProgressCount: number;
+    };
+    items: Array<{
+      assetLocalId: string;
+      platform: string;
+      instanceId: string;
+      accountId: string;
+      conversationId: string;
+      messageId?: string | null;
+      kind: string;
+      mimeType?: string | null;
+      fileName?: string | null;
+      sizeBytes?: number | null;
+      sha256?: string | null;
+      sourceUrl?: string | null;
+      localStagingPath?: string | null;
+      assetServiceAssetId?: string | null;
+      objectKey?: string | null;
+      downloadUrlSnapshot?: string | null;
+      uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+      processingStatus?: string | null;
+      processingAction?: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none' | null;
+      processingReason?: string | null;
+      localStagingExists?: boolean;
+      captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+      captureCapable?: boolean | null;
+      uploadAuthorizationId?: string | null;
+      uploadAuthorizationExpiresAt?: string | null;
+      uploadAuthorizationConsumedAt?: string | null;
+      objectUploadReady: boolean;
+      objectUploadBlockingReason?: string | null;
+      objectUploadMaterial: {
+        assetLocalId: string;
+        platform: string;
+        instanceId: string;
+        accountId: string;
+        conversationId: string;
+        messageId?: string | null;
+        kind: string;
+        mimeType?: string | null;
+        fileName?: string | null;
+        sizeBytes?: number | null;
+        sha256?: string | null;
+        localStagingPath: string;
+        uploadAuthorizationId: string;
+        uploadAuthorizationExpiresAt?: string | null;
+      } | null;
+      createdAt: string;
+      uploadedAt?: string | null;
+    }>;
+  };
+  registrationPreparation?: {
+    input: {
+      limit: number;
+    };
+    summary: {
+      itemCount: number;
+      readyCount: number;
+      missingObjectKeyCount: number;
+      missingIdentityCount: number;
+    };
+    items: Array<{
+      assetLocalId: string;
+      platform: string;
+      instanceId: string;
+      accountId: string;
+      conversationId: string;
+      messageId?: string | null;
+      kind: string;
+      mimeType?: string | null;
+      fileName?: string | null;
+      sizeBytes?: number | null;
+      sha256?: string | null;
+      sourceUrl?: string | null;
+      localStagingPath?: string | null;
+      assetServiceAssetId?: string | null;
+      objectKey?: string | null;
+      downloadUrlSnapshot?: string | null;
+      uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+      processingStatus?: string | null;
+      processingAction?: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none' | null;
+      processingReason?: string | null;
+      localStagingExists?: boolean;
+      captureSourceKind?: 'none' | 'file' | 'data_url' | null;
+      captureCapable?: boolean | null;
+      registrationReady: boolean;
+      registrationBlockingReason?: string | null;
+      registrationMaterial: {
+        assetLocalId: string;
+        platform: string;
+        instanceId: string;
+        accountId: string;
+        conversationId: string;
+        messageId?: string | null;
+        kind: string;
+        mimeType?: string | null;
+        fileName?: string | null;
+        sizeBytes?: number | null;
+        sha256?: string | null;
+        localStagingPath?: string | null;
+        objectKey: string;
+      } | null;
+      createdAt: string;
+      uploadedAt?: string | null;
+    }>;
+  };
+  executionPlan?: {
+    status: 'idle' | 'ready' | 'blocked';
+    totalActionableCount: number;
+    nextAction: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    stages: Array<{
+      action: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+      pendingCount: number;
+      readyCount: number;
+      blockedCount: number;
+    }>;
+  };
+  lastReconcile?: {
+    at: string;
+    invalidatedCount: number;
+    invalidatedAssetLocalIds: string[];
+    expiredCount: number;
+    expiredAssetLocalIds: string[];
+    retriedCount: number;
+    retriedAssetLocalIds: string[];
+    preparedCount: number;
+    preparedAssetLocalIds: string[];
+    capturedCount: number;
+    capturedAssetLocalIds: string[];
+    advancedCount: number;
+    advancedAssetLocalIds: string[];
+  } | null;
+}
+
+export interface DesktopConversationAssetUploadTransition {
+  type:
+    | 'start-local-staging'
+    | 'complete-local-staging'
+    | 'issue-upload-authorization'
+    | 'begin-object-storage-upload'
+    | 'complete-object-storage-upload'
+    | 'begin-asset-service-registration'
+    | 'complete-asset-service-registration'
+    | 'mark-retryable-failure'
+    | 'mark-permanent-failure'
+    | 'retry';
+  at?: string;
+  error?: string;
+  localStagingPath?: string;
+  authorizationId?: string;
+  authorizationExpiresAt?: string;
+  objectKey?: string;
+  assetServiceAssetId?: string;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -65,6 +440,25 @@ export interface DesktopBridgeApi {
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
+  getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
+  getConversationAssetProcessingSnapshot(): Promise<DesktopConversationAssetProcessingSnapshot>;
+  runConversationAssetProcessingReconcile(): Promise<DesktopConversationAssetProcessingSnapshot>;
+  transitionConversationAssetRuntime(
+    args: {
+      assetLocalId: string;
+      transition: DesktopConversationAssetUploadTransition;
+    }
+  ): Promise<DesktopConversationAssetRuntimeSnapshot['records'][number] | null>;
+  openConversationArchiveConversation(
+    args: ConversationArchiveOpenConversationQueryInputV1
+  ): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryConversationArchiveAssetUploadQueue(
+    args: ConversationArchiveQueryAssetUploadQueueInputV1
+  ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1>;
+  queryConversationArchiveContext(
+    args: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -282,6 +676,30 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getLocalPersistenceSnapshot() {
     return ipcRenderer.invoke('kt3-desktop:get-local-persistence-snapshot');
+  },
+  async getConversationArchiveSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-archive-snapshot');
+  },
+  async getConversationAssetRuntimeSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-runtime-snapshot');
+  },
+  async getConversationAssetProcessingSnapshot() {
+    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-processing-snapshot');
+  },
+  async runConversationAssetProcessingReconcile() {
+    return ipcRenderer.invoke('kt3-desktop:run-conversation-asset-processing-reconcile');
+  },
+  async transitionConversationAssetRuntime(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-asset-runtime-transition', args);
+  },
+  async openConversationArchiveConversation(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
+  },
+  async queryConversationArchiveAssetUploadQueue(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-asset-upload-queue', args);
+  },
+  async queryConversationArchiveContext(args) {
+    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-context', args);
   },
   async setSecondaryNavMode(mode) {
     return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
