@@ -113,6 +113,7 @@ test('conversation archive runtime appends events, materializes current messages
       recentMessageCount: 1,
       incomingMessageCount: 1,
       outgoingMessageCount: 0,
+      attachmentCount: 0,
       reusableTranslationCount: 1,
       latestTranslationCount: 0,
       missingTranslationCount: 0,
@@ -162,6 +163,7 @@ test('conversation archive runtime appends events, materializes current messages
     assert.equal(afterOpenSnapshot.lastOpenConversation?.mode, 'translate');
     assert.equal(afterOpenSnapshot.lastOpenConversation?.recentMessageCount, 1);
     assert.equal(afterOpenSnapshot.lastOpenConversation?.historicalTranslationCount, 1);
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.attachmentCount, 0);
     assert.equal(afterOpenSnapshot.lastOpenConversation?.reusableTranslationCount, 1);
     assert.equal(afterOpenSnapshot.lastOpenConversation?.gapFillRequestCount, 0);
 
@@ -427,6 +429,27 @@ test('conversation archive runtime queries attachment metadata view alongside co
     assert.equal(contextResult.attachmentView[0].platform, 'telegram');
     assert.equal(contextResult.attachmentView[0].uploadStatus, 'uploaded');
     assert.equal(contextResult.attachmentView[0].sourceUrl, 'https://example.invalid/asset.png');
+
+    const openConversation = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-assets',
+      conversationId: 'conversation-assets',
+      recentMessageLimit: 10,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(openConversation.summary.attachmentCount, 1);
+
+    const attachmentView = await runtime.queryConversationAttachments({
+      platform: 'telegram',
+      accountId: 'instance-telegram-assets',
+      conversationId: 'conversation-assets'
+    });
+    assert.equal(attachmentView.length, 1);
+    assert.equal(attachmentView[0].assetLocalId, 'asset-local-1');
+
+    const afterOpenSnapshot = runtime.snapshot();
+    assert.equal(afterOpenSnapshot.lastOpenConversation?.attachmentCount, 1);
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

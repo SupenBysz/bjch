@@ -17,6 +17,7 @@ import {
   buildConversationArchiveQueryConversationContextResult,
   type ConversationArchiveThreadSummary,
   type ConversationArchiveQueryConversationAttachmentItem,
+  type ConversationArchiveQueryConversationAttachmentInput,
   type ConversationArchiveQueryConversationContextInput,
   type ConversationArchiveQueryConversationContextResult,
   type ConversationArchiveQueryConversationMessageRow,
@@ -82,6 +83,7 @@ export interface ConversationArchiveRuntimeSnapshot {
     mode: string;
     recentMessageCount: number;
     historicalTranslationCount: number;
+    attachmentCount: number;
     reusableTranslationCount: number;
     gapFillRequestCount: number;
     openedAt: string;
@@ -125,6 +127,9 @@ export interface ConversationArchiveRuntime {
   queryAssetUploadQueue(
     input: ConversationArchiveQueryAssetUploadQueueInputV1
   ): Promise<ConversationArchiveQueryAssetUploadQueueResultV1>;
+  queryConversationAttachments(
+    input: ConversationArchiveQueryConversationAttachmentInput
+  ): Promise<ConversationArchiveQueryConversationAttachmentItemV1[]>;
   queryConversationContext(
     input: ConversationArchiveQueryConversationContextInputV1
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
@@ -1070,9 +1075,43 @@ function readConversationContextMessages(
 function readConversationContextAttachments(
   db: DatabaseSync,
   userId: string,
-  input: ConversationArchiveQueryConversationContextInput
+  input: ConversationArchiveQueryConversationAttachmentInput
 ): ConversationArchiveQueryConversationAttachmentItem[] {
-  const rows = db.prepare(`
+  const normalizedLimit =
+    input.attachmentLimit === undefined
+      ? null
+      : Math.max(1, Math.trunc(input.attachmentLimit || 0));
+  const statement = normalizedLimit === null
+    ? db.prepare(`
+    SELECT
+      asset_local_id,
+      platform,
+      instance_id,
+      account_id,
+      conversation_id,
+      message_id,
+      kind,
+      mime_type,
+      file_name,
+      size_bytes,
+      sha256,
+      source_url,
+      local_staging_path,
+      asset_service_asset_id,
+      object_key,
+      download_url_snapshot,
+      upload_status,
+      created_at,
+      uploaded_at
+    FROM conversation_asset
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+    ORDER BY created_at DESC, asset_local_id DESC
+  `)
+    : db.prepare(`
     SELECT
       asset_local_id,
       platform,
@@ -1101,14 +1140,23 @@ function readConversationContextAttachments(
       AND conversation_id = ?
     ORDER BY created_at DESC, asset_local_id DESC
     LIMIT ?
-  `).all(
-    userId,
-    input.platform,
-    input.accountId,
-    input.accountId,
-    input.conversationId,
-    input.attachmentLimit ?? input.messageLimit
-  ) as Array<{
+  `);
+  const rows = (normalizedLimit === null
+    ? statement.all(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId
+      )
+    : statement.all(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId,
+        normalizedLimit
+      )) as Array<{
     asset_local_id: string;
     platform: string;
     instance_id: string;
@@ -1672,8 +1720,19 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
 
       const thread = readConversationThreadSummary(database, activeUserId, input);
       const recentMessages = readRecentMessages(database, activeUserId, input);
+      const attachmentView = readConversationContextAttachments(database, activeUserId, {
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId
+      });
       const historicalTranslations = readHistoricalTranslations(database, activeUserId, input);
-      const result = buildConversationArchiveOpenConversationResult(input, thread, recentMessages, historicalTranslations);
+      const result = buildConversationArchiveOpenConversationResult(
+        input,
+        thread,
+        recentMessages,
+        historicalTranslations,
+        attachmentView.length
+      );
       lastOpenConversation = {
         platform: input.platform,
         accountId: input.accountId,
@@ -1682,6 +1741,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
         mode: input.mode,
         recentMessageCount: result.recentMessages.length,
         historicalTranslationCount: result.historicalTranslations.length,
+        attachmentCount: result.summary.attachmentCount,
         reusableTranslationCount: result.items.filter((item) => item.reusableTranslation !== null).length,
         gapFillRequestCount: result.gapFillRequests.length,
         openedAt: new Date().toISOString()
@@ -1700,6 +1760,19 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       }
 
       return readConversationAssetUploadQueue(database, activeUserId, input);
+    },
+    async queryConversationAttachments(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return readConversationContextAttachments(database, activeUserId, input);
     },
     async queryConversationContext(input) {
       const activeUserId = currentUserId;

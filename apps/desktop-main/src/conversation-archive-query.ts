@@ -99,6 +99,25 @@ export interface ConversationArchiveOpenConversationResult {
     recentMessageCount: number;
     incomingMessageCount: number;
     outgoingMessageCount: number;
+    attachmentCount: number;
+    attachmentProcessingSummary?: {
+      totalCount: number;
+      pendingCaptureCount: number;
+      stagingLocalCount: number;
+      pendingUploadAuthorizationCount: number;
+      uploadAuthorizedCount: number;
+      uploadingObjectStorageCount: number;
+      awaitingAssetServiceRegistrationCount: number;
+      registeringAssetServiceCount: number;
+      uploadedCount: number;
+      retryableFailureCount: number;
+      permanentFailureCount: number;
+      captureLocallyCount: number;
+      requestUploadAuthorizationCount: number;
+      uploadObjectStorageCount: number;
+      registerAssetServiceCount: number;
+      retryCount: number;
+    };
     reusableTranslationCount: number;
     latestTranslationCount: number;
     missingTranslationCount: number;
@@ -173,6 +192,13 @@ export interface ConversationArchiveQueryConversationAttachmentItem {
   uploadedAt?: string | null;
 }
 
+export interface ConversationArchiveQueryConversationAttachmentInput {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  attachmentLimit?: number;
+}
+
 export interface ConversationArchiveQueryConversationContextResult {
   input: ConversationArchiveQueryConversationContextInput;
   thread: ConversationArchiveThreadSummary | null;
@@ -242,7 +268,8 @@ export function buildConversationArchiveOpenConversationResult(
   input: ConversationArchiveOpenConversationQueryInput,
   thread: ConversationArchiveThreadSummary | null,
   recentMessages: ConversationArchiveOpenConversationRecentMessageRow[],
-  historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[]
+  historicalTranslations: ConversationArchiveOpenConversationHistoricalTranslationRow[],
+  attachmentCount = 0
 ): ConversationArchiveOpenConversationResult {
   const queries = buildConversationArchiveOpenConversationQueries(input);
   const items = recentMessages.map((message) => {
@@ -289,6 +316,7 @@ export function buildConversationArchiveOpenConversationResult(
       recentMessageCount: recentMessages.length,
       incomingMessageCount: items.filter((item) => item.message.direction === 'incoming').length,
       outgoingMessageCount: items.filter((item) => item.message.direction === 'outgoing').length,
+      attachmentCount,
       reusableTranslationCount: items.filter((item) => item.translationResolution === 'reused').length,
       latestTranslationCount: items.filter((item) => item.translationResolution === 'message_latest').length,
       missingTranslationCount: items.filter((item) => item.translationResolution === 'missing').length,

@@ -72,6 +72,7 @@ export interface ConversationArchiveLastOpenConversationV1 {
   mode: string;
   recentMessageCount: number;
   historicalTranslationCount: number;
+  attachmentCount: number;
   reusableTranslationCount: number;
   gapFillRequestCount: number;
   openedAt: string;
@@ -134,6 +135,8 @@ export interface ConversationArchiveOpenConversationSummaryV1 {
   recentMessageCount: number;
   incomingMessageCount: number;
   outgoingMessageCount: number;
+  attachmentCount: number;
+  attachmentProcessingSummary?: ConversationArchiveAttachmentProcessingSummaryV1;
   reusableTranslationCount: number;
   latestTranslationCount: number;
   missingTranslationCount: number;

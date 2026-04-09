@@ -5397,7 +5397,27 @@ ipcMain.handle(
     _event,
     args: ConversationArchiveOpenConversationQueryInputV1
   ): Promise<ConversationArchiveOpenConversationResultV1> => {
-    return conversationArchiveRuntime.openConversation(args);
+    await reconcileConversationAssetLocalProcessingFromRuntime();
+    const result = await conversationArchiveRuntime.openConversation(args);
+    const attachmentView = enrichConversationArchiveAttachmentViewWithProcessing(
+      await conversationArchiveRuntime.queryConversationAttachments({
+        platform: args.platform,
+        accountId: args.accountId,
+        conversationId: args.conversationId
+      }),
+      {
+        runtimeSnapshot: conversationAssetRuntime.snapshot(),
+        stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+      }
+    );
+    const summary: ConversationArchiveOpenConversationResultV1['summary'] = {
+      ...result.summary,
+      attachmentProcessingSummary: buildConversationArchiveAttachmentProcessingSummary(attachmentView)
+    };
+    return {
+      ...result,
+      summary
+    };
   }
 );
 
