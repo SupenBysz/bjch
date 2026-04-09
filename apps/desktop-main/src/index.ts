@@ -28,6 +28,8 @@ import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
+  ConversationTranslationPreviewContextRequestV1,
+  ConversationTranslationPreviewContextV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -54,9 +56,12 @@ import type {
   RuntimeConversationListDecorationsRequestV1,
   RuntimeConversationListDecorationsResultV1,
   RuntimeInjectionSignalV1,
+  RuntimeBridgeTargetMetaV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   SendGateDecisionV1,
+  LocalTranslationPreviewRequestV1,
+  LocalTranslationPreviewResultV1,
   TranslationRequestV1,
   PluginExecutionContextV1,
   PluginAuthStateV1,
@@ -84,6 +89,10 @@ import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
+import {
+  requestLocalTranslationPreview,
+  resolveConversationTranslationPreviewContext
+} from './conversation-translation-preview';
 import {
   createConversationAssetRecordFromArchiveItem,
   createConversationAssetRuntime
@@ -5168,6 +5177,53 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
 
   await controller.handleSignal(signal);
 });
+
+ipcMain.handle(
+  'kt3-desktop:runtime-request-translation-preview-context',
+  async (
+    _event,
+    request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+  ): Promise<ConversationTranslationPreviewContextV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      return {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId ?? null,
+        peerId: request.peerId ?? null,
+        title: request.title ?? null,
+        matchedContactId: null,
+        sourceLang: 'zh-Hans-CN',
+        targetLang: null,
+        targetLangLabel: null,
+        enabled: false,
+        disabledReason: 'runtime_controller_not_found'
+      };
+    }
+
+    return resolveConversationTranslationPreviewContext({
+      platform: request.platform,
+      accountId: buildContactProfileScopedAccountId(request.platform, request.accountId),
+      request,
+      contactProfileRuntime
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-request-translation-preview',
+  async (
+    _event,
+    request: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1
+  ): Promise<LocalTranslationPreviewResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      throw new Error('runtime controller not found');
+    }
+
+    return requestLocalTranslationPreview(request);
+  }
+);
 
 ipcMain.handle(
   'kt3-desktop:runtime-request-conversation-list-decorations',

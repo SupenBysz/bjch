@@ -2,6 +2,48 @@ export type TranslationProviderIdV1 = 'google-local' | 'p2p-assist' | 'ai-contex
 
 export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'reply_suggest';
 
+export type LocalTranslationPreviewModeV1 = 'forward' | 'backward';
+
+export interface ConversationTranslationPreviewContextRequestV1 {
+  conversationId?: string;
+  peerId?: string;
+  title?: string;
+}
+
+export interface ConversationTranslationPreviewContextV1 {
+  platform: string;
+  accountId: string;
+  conversationId?: string | null;
+  peerId?: string | null;
+  title?: string | null;
+  matchedContactId?: string | null;
+  sourceLang: string;
+  targetLang?: string | null;
+  targetLangLabel?: string | null;
+  enabled: boolean;
+  disabledReason?: string | null;
+}
+
+export interface LocalTranslationPreviewRequestV1 {
+  platform: string;
+  accountId: string;
+  conversationId?: string;
+  sourceText: string;
+  sourceLang: string;
+  targetLang: string;
+  mode: LocalTranslationPreviewModeV1;
+}
+
+export interface LocalTranslationPreviewResultV1 {
+  sourceText: string;
+  sourceLangDetected?: string;
+  targetLang: string;
+  translatedText: string;
+  provider: 'mock-local-preview';
+  mode: LocalTranslationPreviewModeV1;
+  elapsedMs: number;
+}
+
 export interface TranslationRequestV1 {
   requestId: string;
   conversationId: string;

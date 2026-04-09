@@ -119,6 +119,17 @@ KT3Runtime.define({
     const conversationListDecorationRenderCache = new Map();
     let conversationEditButtonScheduled = false;
     let conversationEditButtonLastFingerprint = '';
+    let translationPreviewScheduled = false;
+    let translationPreviewBoundInput = null;
+    let translationPreviewBoundInputHandler = null;
+    let translationPreviewBoundCompositionStartHandler = null;
+    let translationPreviewBoundCompositionEndHandler = null;
+    let translationPreviewDebounceTimer = 0;
+    let translationPreviewMode = 'forward';
+    let translationPreviewContextFingerprint = '';
+    let translationPreviewContext = null;
+    let translationPreviewInFlightToken = 0;
+    let translationPreviewComposing = false;
     const conversationListRowNodeIds = new WeakMap();
     let conversationListRowNodeSeq = 1;
     let telegramWebpackRequire;
@@ -3539,6 +3550,329 @@ KT3Runtime.define({
       };
     }
 
+    function getTranslationPreviewInputText(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) {
+        return typeof node.value === 'string' ? node.value : '';
+      }
+      return node.innerText || node.textContent || '';
+    }
+
+    function findTranslationPreviewMount(inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return null;
+      }
+      const mount = inputNode.closest(
+        '[class*="new-message"], [class*="message-input-wrapper"], [class*="input-message"], [class*="composer"], footer, form'
+      );
+      if (mount instanceof HTMLElement) {
+        return mount;
+      }
+      return inputNode.parentElement instanceof HTMLElement ? inputNode.parentElement : null;
+    }
+
+    function clearTranslationPreviewDebounce() {
+      if (translationPreviewDebounceTimer) {
+        window.clearTimeout(translationPreviewDebounceTimer);
+        translationPreviewDebounceTimer = 0;
+      }
+    }
+
+    function unbindTranslationPreviewInput() {
+      if (!(translationPreviewBoundInput instanceof HTMLElement)) {
+        return;
+      }
+      if (translationPreviewBoundInputHandler) {
+        translationPreviewBoundInput.removeEventListener('input', translationPreviewBoundInputHandler, true);
+      }
+      if (translationPreviewBoundCompositionStartHandler) {
+        translationPreviewBoundInput.removeEventListener('compositionstart', translationPreviewBoundCompositionStartHandler, true);
+      }
+      if (translationPreviewBoundCompositionEndHandler) {
+        translationPreviewBoundInput.removeEventListener('compositionend', translationPreviewBoundCompositionEndHandler, true);
+      }
+      translationPreviewBoundInput = null;
+      translationPreviewBoundInputHandler = null;
+      translationPreviewBoundCompositionStartHandler = null;
+      translationPreviewBoundCompositionEndHandler = null;
+    }
+
+    function clearTranslationPreviewShell() {
+      clearTranslationPreviewDebounce();
+      unbindTranslationPreviewInput();
+      translationPreviewContextFingerprint = '';
+      translationPreviewContext = null;
+      translationPreviewComposing = false;
+      document.querySelectorAll('.kt3-telegram-translation-preview[data-kt3-owned="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.remove();
+        }
+      });
+    }
+
+    function ensureTranslationPreviewShell(mount) {
+      if (!(mount instanceof HTMLElement)) {
+        return null;
+      }
+      let shell = mount.querySelector('.kt3-telegram-translation-preview[data-kt3-owned="true"]');
+      if (!(shell instanceof HTMLElement)) {
+        shell = document.createElement('div');
+        shell.className = 'kt3-telegram-translation-preview';
+        shell.dataset.kt3Owned = 'true';
+        shell.innerHTML = [
+          '<div class="kt3-telegram-translation-preview-toolbar">',
+          '<button type="button" class="kt3-telegram-translation-preview-tab is-active" data-kt3-preview-mode="forward">翻译</button>',
+          '<button type="button" class="kt3-telegram-translation-preview-tab" data-kt3-preview-mode="backward">回译</button>',
+          '</div>',
+          '<div class="kt3-telegram-translation-preview-content">',
+          '<div class="kt3-telegram-translation-preview-text">输入内容后显示译文预览</div>',
+          '</div>',
+          '</div>'
+        ].join('');
+        const tabs = shell.querySelectorAll('.kt3-telegram-translation-preview-tab');
+        tabs.forEach((tab) => {
+          if (!(tab instanceof HTMLButtonElement)) {
+            return;
+          }
+          tab.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            translationPreviewMode = tab.dataset.kt3PreviewMode === 'backward' ? 'backward' : 'forward';
+            syncTranslationPreviewTabState(shell);
+            scheduleTranslationPreviewRender(0);
+          });
+        });
+        mount.insertBefore(shell, mount.firstChild);
+      }
+      syncTranslationPreviewTabState(shell);
+      return shell;
+    }
+
+    function syncTranslationPreviewTabState(shell) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      shell.querySelectorAll('.kt3-telegram-translation-preview-tab').forEach((tab) => {
+        if (!(tab instanceof HTMLElement)) {
+          return;
+        }
+        const isActive = (tab.dataset.kt3PreviewMode || 'forward') === translationPreviewMode;
+        tab.classList.toggle('is-active', isActive);
+      });
+    }
+
+    function setTranslationPreviewMessage(shell, text, options) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      const textNode = shell.querySelector('.kt3-telegram-translation-preview-text');
+      if (!(textNode instanceof HTMLElement)) {
+        return;
+      }
+      textNode.textContent = typeof text === 'string' ? text : '';
+      shell.dataset.kt3State = options && options.state ? options.state : 'idle';
+      if (options && options.meta) {
+        shell.dataset.kt3Meta = options.meta;
+      } else {
+        delete shell.dataset.kt3Meta;
+      }
+    }
+
+    function buildTranslationPreviewConversationRequest() {
+      const runtimeSessionSnapshot = buildRuntimeSessionSnapshot();
+      const activeConversationCandidate = runtimeSessionSnapshot
+        ? undefined
+        : findActiveConversationCandidate();
+      const snapshot = runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate);
+      if (!snapshot) {
+        return null;
+      }
+      return {
+        conversationId: snapshot.conversationId || undefined,
+        peerId: snapshot.peerId || undefined,
+        title: snapshot.title || undefined
+      };
+    }
+
+    async function resolveTranslationPreviewContext(shell) {
+      if (!(shell instanceof HTMLElement) || !bridge || typeof bridge.requestTranslationPreviewContext !== 'function') {
+        return null;
+      }
+      const request = buildTranslationPreviewConversationRequest();
+      const fingerprint = JSON.stringify(request || {});
+      if (fingerprint === translationPreviewContextFingerprint && translationPreviewContext) {
+        return translationPreviewContext;
+      }
+      translationPreviewContextFingerprint = fingerprint;
+      translationPreviewContext = null;
+      if (!request) {
+        return null;
+      }
+      try {
+        const context = await bridge.requestTranslationPreviewContext(request);
+        translationPreviewContext = context;
+        return context;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    async function renderTranslationPreview(shell, inputNode) {
+      if (!(shell instanceof HTMLElement) || !(inputNode instanceof HTMLElement)) {
+        return;
+      }
+      const context = await resolveTranslationPreviewContext(shell);
+      if (!context || !context.enabled || !context.targetLang) {
+        setTranslationPreviewMessage(
+          shell,
+          context && context.disabledReason === 'missing_customer_language'
+            ? '未配置客户语言'
+            : '翻译预览不可用',
+          {
+            state: 'disabled',
+            meta: ''
+          }
+        );
+        return;
+      }
+
+      const sourceText = getTranslationPreviewInputText(inputNode).trim();
+      if (!sourceText) {
+        setTranslationPreviewMessage(
+          shell,
+          '输入内容后显示' + (translationPreviewMode === 'backward' ? '回译' : '译文') + '预览',
+          {
+            state: 'idle',
+            meta: translationPreviewMode === 'backward'
+              ? '回译到简体中文'
+              : '目标语言：' + (context.targetLangLabel || context.targetLang)
+          }
+        );
+        return;
+      }
+
+      const requestToken = ++translationPreviewInFlightToken;
+      setTranslationPreviewMessage(shell, '翻译中…', {
+        state: 'loading',
+        meta: translationPreviewMode === 'backward'
+          ? '回译到简体中文'
+          : '目标语言：' + (context.targetLangLabel || context.targetLang)
+      });
+
+      try {
+        const forward = await bridge.requestLocalTranslationPreview({
+          conversationId: context.conversationId || undefined,
+          sourceText,
+          sourceLang: context.sourceLang,
+          targetLang: context.targetLang,
+          mode: 'forward'
+        });
+        if (requestToken !== translationPreviewInFlightToken) {
+          return;
+        }
+
+        if (translationPreviewMode === 'forward') {
+          setTranslationPreviewMessage(shell, forward.translatedText, {
+            state: 'ready',
+            meta: '目标语言：' + (context.targetLangLabel || context.targetLang)
+          });
+          return;
+        }
+
+        const backward = await bridge.requestLocalTranslationPreview({
+          conversationId: context.conversationId || undefined,
+          sourceText: forward.translatedText,
+          sourceLang: context.sourceLang,
+          targetLang: context.targetLang,
+          mode: 'backward'
+        });
+        if (requestToken !== translationPreviewInFlightToken) {
+          return;
+        }
+        setTranslationPreviewMessage(shell, backward.translatedText, {
+          state: 'ready',
+          meta: '回译到简体中文'
+        });
+      } catch (_error) {
+        if (requestToken !== translationPreviewInFlightToken) {
+          return;
+        }
+        setTranslationPreviewMessage(shell, '翻译预览失败', {
+          state: 'error',
+          meta: ''
+        });
+      }
+    }
+
+    function scheduleTranslationPreviewRender(delay) {
+      clearTranslationPreviewDebounce();
+      translationPreviewDebounceTimer = window.setTimeout(() => {
+        translationPreviewDebounceTimer = 0;
+        const inputCandidate = findInputCandidate();
+        if (!inputCandidate || !(inputCandidate.node instanceof HTMLElement)) {
+          clearTranslationPreviewShell();
+          return;
+        }
+        const mount = findTranslationPreviewMount(inputCandidate.node);
+        const shell = ensureTranslationPreviewShell(mount);
+        if (!(shell instanceof HTMLElement)) {
+          return;
+        }
+        void renderTranslationPreview(shell, inputCandidate.node);
+      }, typeof delay === 'number' ? delay : 180);
+    }
+
+    function bindTranslationPreviewInput(inputNode) {
+      if (!(inputNode instanceof HTMLElement) || translationPreviewBoundInput === inputNode) {
+        return;
+      }
+      unbindTranslationPreviewInput();
+      translationPreviewBoundInput = inputNode;
+      translationPreviewBoundInputHandler = () => {
+        if (translationPreviewComposing) {
+          return;
+        }
+        scheduleTranslationPreviewRender(180);
+      };
+      translationPreviewBoundCompositionStartHandler = () => {
+        translationPreviewComposing = true;
+      };
+      translationPreviewBoundCompositionEndHandler = () => {
+        translationPreviewComposing = false;
+        scheduleTranslationPreviewRender(80);
+      };
+      inputNode.addEventListener('input', translationPreviewBoundInputHandler, true);
+      inputNode.addEventListener('compositionstart', translationPreviewBoundCompositionStartHandler, true);
+      inputNode.addEventListener('compositionend', translationPreviewBoundCompositionEndHandler, true);
+    }
+
+    function refreshTranslationPreviewShell() {
+      translationPreviewScheduled = false;
+      const inputCandidate = findInputCandidate();
+      if (!inputCandidate || !(inputCandidate.node instanceof HTMLElement)) {
+        clearTranslationPreviewShell();
+        return;
+      }
+      const mount = findTranslationPreviewMount(inputCandidate.node);
+      const shell = ensureTranslationPreviewShell(mount);
+      if (!(shell instanceof HTMLElement)) {
+        clearTranslationPreviewShell();
+        return;
+      }
+      bindTranslationPreviewInput(inputCandidate.node);
+      void renderTranslationPreview(shell, inputCandidate.node);
+    }
+
+    function scheduleTranslationPreviewUpdate() {
+      if (translationPreviewScheduled) {
+        return;
+      }
+      translationPreviewScheduled = true;
+      window.setTimeout(refreshTranslationPreviewShell, 80);
+    }
+
     function runLiveDomProbe() {
       domProbeScheduled = false;
       probeTelegramRuntimeState();
@@ -3552,6 +3886,7 @@ KT3Runtime.define({
       emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
       scheduleConversationListDecorationUpdate();
       scheduleConversationEditButtonUpdate();
+      scheduleTranslationPreviewUpdate();
     }
 
     function scheduleLiveDomProbe() {
@@ -4128,6 +4463,90 @@ const telegramAdapterStyles = String.raw`
   outline: none;
   background: rgba(148, 163, 184, 0.22);
   color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
+}
+
+.kt3-telegram-translation-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(28, 28, 28, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  color: rgba(255, 255, 255, 0.95);
+  pointer-events: auto;
+}
+
+.kt3-telegram-translation-preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kt3-telegram-translation-preview-tab {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  padding: 6px 18px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.kt3-telegram-translation-preview-tab:hover,
+.kt3-telegram-translation-preview-tab:focus-visible {
+  outline: none;
+  border-color: rgba(122, 92, 255, 0.85);
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.kt3-telegram-translation-preview-tab.is-active {
+  border-color: rgba(122, 92, 255, 0.94);
+  background: rgba(122, 92, 255, 0.18);
+  color: rgba(255, 255, 255, 0.98);
+}
+
+.kt3-telegram-translation-preview-content {
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.kt3-telegram-translation-preview-text {
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.96);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kt3-telegram-translation-preview::after {
+  content: attr(data-kt3-meta);
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.kt3-telegram-translation-preview[data-kt3-state="disabled"] .kt3-telegram-translation-preview-text,
+.kt3-telegram-translation-preview[data-kt3-state="idle"] .kt3-telegram-translation-preview-text {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.kt3-telegram-translation-preview[data-kt3-state="loading"] .kt3-telegram-translation-preview-text {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.kt3-telegram-translation-preview[data-kt3-state="error"] .kt3-telegram-translation-preview-text {
+  color: rgba(255, 156, 156, 0.94);
 }
 
 .kt3-telegram-inline-tag-row {
