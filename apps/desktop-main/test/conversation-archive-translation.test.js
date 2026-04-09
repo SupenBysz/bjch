@@ -354,6 +354,44 @@ test('buildConversationArchiveOpenConversationResult falls back to latest messag
   assert.equal(result.gapFillRequests.length, 0);
 });
 
+test('buildConversationArchiveOpenConversationResult does not request gap fill for deleted incoming messages', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    recentMessageLimit: 20,
+    historicalTranslationLimit: 10,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  };
+
+  const result = buildConversationArchiveOpenConversationResult(
+    input,
+    buildThread({
+      conversationId: 'conversation-1',
+      lastMessageId: 'msg-deleted'
+    }),
+    [
+      buildMessage({
+        messageId: 'msg-deleted',
+        sourceText: 'Deleted message',
+        sourceTextHash: buildConversationTranslationSourceTextHash('Deleted message'),
+        messageState: 'deleted',
+        translatedTextLatest: null,
+        translatedTargetLangLatest: null
+      })
+    ],
+    []
+  );
+
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].translationResolution, 'missing');
+  assert.equal(result.items[0].needsGapFill, false);
+  assert.equal(result.summary.missingTranslationCount, 1);
+  assert.equal(result.summary.gapFillRequestCount, 0);
+  assert.equal(result.gapFillRequests.length, 0);
+});
+
 test('buildConversationArchiveQueryConversationContextResult reuses historical translations when target context is provided', () => {
   const input = {
     platform: 'telegram',

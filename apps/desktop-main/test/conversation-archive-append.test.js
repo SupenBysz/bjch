@@ -387,6 +387,210 @@ test('conversation archive runtime reuses latest message translation when transl
   }
 });
 
+test('conversation archive runtime invalidates stale incoming translations after edits and reuses the replacement translation', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-incoming-edit-1',
+      conversationId: 'conversation-edit-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-edit-1',
+      seq: 30,
+      occurredAt: '2026-04-08T11:00:00.000Z',
+      payload: {
+        text: 'Original text',
+        html: '<p>Original text</p>',
+        senderId: 'peer-edit-1',
+        sourceLangDetected: 'en-US',
+        conversationTitle: 'Conversation Edit One'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-request-edit-1:completed',
+      conversationId: 'conversation-edit-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      eventType: 'translation.completed',
+      messageId: 'message-edit-1',
+      seq: 31,
+      occurredAt: '2026-04-08T11:00:01.000Z',
+      payload: {
+        requestId: 'translation-request-edit-1',
+        text: 'Original text',
+        targetLang: 'zh-CN',
+        translatedText: '原始译文',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    });
+
+    const beforeEdit = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      conversationId: 'conversation-edit-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(beforeEdit.summary.reusableTranslationCount, 1);
+    assert.equal(beforeEdit.summary.gapFillRequestCount, 0);
+    assert.equal(beforeEdit.items[0].resolvedTranslatedText, '原始译文');
+
+    await runtime.append({
+      eventId: 'event-message-edit-1',
+      conversationId: 'conversation-edit-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      eventType: 'message.edited',
+      direction: 'incoming',
+      messageId: 'message-edit-1',
+      seq: 32,
+      occurredAt: '2026-04-08T11:01:00.000Z',
+      payload: {
+        text: 'Updated text',
+        html: '<p>Updated text</p>',
+        editedAt: '2026-04-08T11:01:00.000Z'
+      }
+    });
+
+    const afterEdit = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      conversationId: 'conversation-edit-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(afterEdit.summary.reusableTranslationCount, 0);
+    assert.equal(afterEdit.summary.latestTranslationCount, 0);
+    assert.equal(afterEdit.summary.missingTranslationCount, 1);
+    assert.equal(afterEdit.summary.gapFillRequestCount, 1);
+    assert.equal(afterEdit.items[0].translationResolution, 'missing');
+    assert.equal(afterEdit.items[0].resolvedTranslatedText, null);
+    assert.equal(afterEdit.items[0].needsGapFill, true);
+    assert.equal(afterEdit.gapFillRequests[0].sourceText, 'Updated text');
+
+    await runtime.append({
+      eventId: 'translation-request-edit-2:completed',
+      conversationId: 'conversation-edit-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      eventType: 'translation.completed',
+      messageId: 'message-edit-1',
+      seq: 33,
+      occurredAt: '2026-04-08T11:01:01.000Z',
+      payload: {
+        requestId: 'translation-request-edit-2',
+        text: 'Updated text',
+        targetLang: 'zh-CN',
+        translatedText: '更新译文',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    });
+
+    const afterReplacementTranslation = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-edit-1',
+      conversationId: 'conversation-edit-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(afterReplacementTranslation.summary.reusableTranslationCount, 1);
+    assert.equal(afterReplacementTranslation.summary.gapFillRequestCount, 0);
+    assert.equal(afterReplacementTranslation.items[0].translationResolution, 'reused');
+    assert.equal(afterReplacementTranslation.items[0].resolvedTranslatedText, '更新译文');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive runtime excludes deleted incoming messages from open-conversation gap fill', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-incoming-delete-1',
+      conversationId: 'conversation-delete-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-delete-1',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-delete-1',
+      seq: 40,
+      occurredAt: '2026-04-08T12:00:00.000Z',
+      payload: {
+        text: 'Delete me later',
+        html: '<p>Delete me later</p>',
+        senderId: 'peer-delete-1',
+        sourceLangDetected: 'en-US',
+        conversationTitle: 'Conversation Delete One'
+      }
+    });
+
+    const beforeDelete = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-delete-1',
+      conversationId: 'conversation-delete-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(beforeDelete.summary.gapFillRequestCount, 1);
+    assert.equal(beforeDelete.items[0].needsGapFill, true);
+
+    await runtime.append({
+      eventId: 'event-message-delete-1',
+      conversationId: 'conversation-delete-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-delete-1',
+      eventType: 'message.deleted',
+      direction: 'incoming',
+      messageId: 'message-delete-1',
+      seq: 41,
+      occurredAt: '2026-04-08T12:01:00.000Z',
+      payload: {
+        deletedAt: '2026-04-08T12:01:00.000Z'
+      }
+    });
+
+    const afterDelete = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-delete-1',
+      conversationId: 'conversation-delete-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(afterDelete.summary.recentMessageCount, 0);
+    assert.equal(afterDelete.summary.missingTranslationCount, 0);
+    assert.equal(afterDelete.summary.gapFillRequestCount, 0);
+    assert.equal(afterDelete.recentMessages.length, 0);
+    assert.equal(afterDelete.items.length, 0);
+    assert.equal(afterDelete.gapFillRequests.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime queries attachment metadata view alongside conversation context', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

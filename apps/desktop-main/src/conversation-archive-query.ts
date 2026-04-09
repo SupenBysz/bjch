@@ -310,6 +310,7 @@ export function buildConversationArchiveOpenConversationResult(
       resolvedTranslatedText,
       needsGapFill:
         message.direction === 'incoming' &&
+        message.messageState !== 'deleted' &&
         reusableTranslation === null &&
         !latestTranslationUsable
     };
