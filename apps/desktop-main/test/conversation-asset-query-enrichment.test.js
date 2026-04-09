@@ -126,6 +126,8 @@ test('buildConversationArchiveAttachmentProcessingSummary summarizes enriched at
   ]);
 
   assert.equal(summary.totalCount, 6);
+  assert.equal(summary.totalActionableCount, 5);
+  assert.equal(summary.nextAction, 'retry');
   assert.equal(summary.pendingCaptureCount, 1);
   assert.equal(summary.pendingUploadAuthorizationCount, 1);
   assert.equal(summary.uploadingObjectStorageCount, 1);

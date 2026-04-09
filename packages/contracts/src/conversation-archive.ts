@@ -263,6 +263,8 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
 
 export interface ConversationArchiveAttachmentProcessingSummaryV1 {
   totalCount: number;
+  totalActionableCount: number;
+  nextAction: ConversationAssetProcessingActionV1;
   pendingCaptureCount: number;
   stagingLocalCount: number;
   pendingUploadAuthorizationCount: number;

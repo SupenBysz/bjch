@@ -102,6 +102,8 @@ export interface ConversationArchiveOpenConversationResult {
     attachmentCount: number;
     attachmentProcessingSummary?: {
       totalCount: number;
+      totalActionableCount: number;
+      nextAction: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
       pendingCaptureCount: number;
       stagingLocalCount: number;
       pendingUploadAuthorizationCount: number;
@@ -212,6 +214,8 @@ export interface ConversationArchiveQueryConversationContextResult {
     attachmentCount: number;
     attachmentProcessingSummary?: {
       totalCount: number;
+      totalActionableCount: number;
+      nextAction: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
       pendingCaptureCount: number;
       stagingLocalCount: number;
       pendingUploadAuthorizationCount: number;

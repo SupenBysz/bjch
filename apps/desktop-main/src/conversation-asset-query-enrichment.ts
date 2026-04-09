@@ -89,7 +89,26 @@ export function enrichConversationArchiveAttachmentViewWithProcessing(
 export function buildConversationArchiveAttachmentProcessingSummary(
   attachmentView: ConversationArchiveQueryConversationAttachmentItemV1[]
 ) {
-  return attachmentView.reduce(
+  const summary = attachmentView.reduce<{
+    totalCount: number;
+    totalActionableCount: number;
+    nextAction: 'capture_locally' | 'request_upload_authorization' | 'upload_object_storage' | 'register_asset_service' | 'retry' | 'none';
+    pendingCaptureCount: number;
+    stagingLocalCount: number;
+    pendingUploadAuthorizationCount: number;
+    uploadAuthorizedCount: number;
+    uploadingObjectStorageCount: number;
+    awaitingAssetServiceRegistrationCount: number;
+    registeringAssetServiceCount: number;
+    uploadedCount: number;
+    retryableFailureCount: number;
+    permanentFailureCount: number;
+    captureLocallyCount: number;
+    requestUploadAuthorizationCount: number;
+    uploadObjectStorageCount: number;
+    registerAssetServiceCount: number;
+    retryCount: number;
+  }>(
     (summary, item) => {
       summary.totalCount += 1;
 
@@ -152,6 +171,8 @@ export function buildConversationArchiveAttachmentProcessingSummary(
     },
     {
       totalCount: 0,
+      totalActionableCount: 0,
+      nextAction: 'none' as const,
       pendingCaptureCount: 0,
       stagingLocalCount: 0,
       pendingUploadAuthorizationCount: 0,
@@ -169,4 +190,26 @@ export function buildConversationArchiveAttachmentProcessingSummary(
       retryCount: 0
     }
   );
+
+  summary.totalActionableCount =
+    summary.captureLocallyCount +
+    summary.requestUploadAuthorizationCount +
+    summary.uploadObjectStorageCount +
+    summary.registerAssetServiceCount +
+    summary.retryCount;
+
+  summary.nextAction =
+    summary.retryCount > 0
+      ? 'retry'
+      : summary.captureLocallyCount > 0
+        ? 'capture_locally'
+        : summary.requestUploadAuthorizationCount > 0
+          ? 'request_upload_authorization'
+          : summary.uploadObjectStorageCount > 0
+            ? 'upload_object_storage'
+            : summary.registerAssetServiceCount > 0
+              ? 'register_asset_service'
+              : 'none';
+
+  return summary;
 }
