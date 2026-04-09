@@ -18,6 +18,14 @@ export interface ArchiveReusableTranslationMessageScope {
   messageId: string;
 }
 
+export interface ArchiveHydrationScope {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  targetLang: string;
+  mode: string;
+}
+
 function buildArchiveReusableTranslationMessagePrefix(input: ArchiveReusableTranslationMessageScope) {
   return [input.platform, input.accountId, input.conversationId, input.messageId].join('::');
 }
@@ -37,6 +45,10 @@ export function buildArchiveReusableTranslationCacheKey(input: ArchiveReusableTr
     reuseKey.targetLang,
     reuseKey.mode
   ].join('::');
+}
+
+export function buildConversationArchiveHydrationStateKey(input: ArchiveHydrationScope) {
+  return [input.platform, input.accountId, input.conversationId, input.targetLang, input.mode].join('|');
 }
 
 export function clearConversationArchiveReusableTranslationCacheForMessage(

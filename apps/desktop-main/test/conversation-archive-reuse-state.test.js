@@ -5,10 +5,38 @@ const test = require('node:test');
 
 const {
   buildArchiveReusableTranslationCacheKey,
+  buildConversationArchiveHydrationStateKey,
   clearConversationArchiveReusableTranslationCacheForMessage,
   clearConversationArchiveGapFillInFlightForMessage,
   resetConversationArchiveTranslationReuseState
 } = require('../dist/conversation-archive-reuse-state.js');
+
+test('buildConversationArchiveHydrationStateKey is deterministic for the same conversation scope', () => {
+  const first = buildConversationArchiveHydrationStateKey({
+    platform: 'telegram',
+    accountId: 'account-1',
+    conversationId: 'conversation-1',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+  const second = buildConversationArchiveHydrationStateKey({
+    platform: 'telegram',
+    accountId: 'account-1',
+    conversationId: 'conversation-1',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+  const different = buildConversationArchiveHydrationStateKey({
+    platform: 'telegram',
+    accountId: 'account-1',
+    conversationId: 'conversation-2',
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+
+  assert.equal(first, second);
+  assert.notEqual(first, different);
+});
 
 test('clearConversationArchiveReusableTranslationCacheForMessage removes only matching message entries', () => {
   const cache = new Map();

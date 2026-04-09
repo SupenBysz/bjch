@@ -108,6 +108,7 @@ import {
 import { buildConversationTranslationReuseKey } from './conversation-translation-archive';
 import {
   buildArchiveReusableTranslationCacheKey,
+  buildConversationArchiveHydrationStateKey,
   clearConversationArchiveGapFillInFlightForMessage,
   clearConversationArchiveReusableTranslationCacheForMessage,
   resetConversationArchiveTranslationReuseState
@@ -852,6 +853,7 @@ const privateModeModule = createPrivateModeModuleSkeleton({
 let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
+const conversationArchiveHydrationInFlight = new Map<string, Promise<void>>();
 let lastConversationArchiveHydrationState:
   | {
       platform: string;
@@ -875,16 +877,6 @@ function resolveConversationArchiveTranslationMode(platform: string): Translatio
 
 function resolveConversationArchiveTargetLang() {
   return 'zh-CN';
-}
-
-function buildConversationArchiveHydrationFingerprint(
-  platform: string,
-  accountId: string,
-  conversationId: string,
-  targetLang: string,
-  mode: TranslationRequestV1['mode']
-) {
-  return [platform, accountId, conversationId, targetLang, mode].join('|');
 }
 
 let privateSyncSnapshot: {
@@ -1931,6 +1923,17 @@ async function processConversationEvent(event: ConversationEventV1) {
 
 async function requestTranslationWithPipeline(request: TranslationArchiveAwareRequest, binding: PilotHostBinding) {
   const sourceText = `${request.text ?? ''}`.trim();
+  const hydrationKey = buildConversationArchiveHydrationStateKey({
+    platform: binding.platform,
+    accountId: binding.accountId,
+    conversationId: request.conversationId,
+    targetLang: request.targetLang,
+    mode: request.mode
+  });
+  const hydrationInFlight = conversationArchiveHydrationInFlight.get(hydrationKey);
+  if (hydrationInFlight) {
+    await hydrationInFlight.catch(() => undefined);
+  }
   if (request.messageId && sourceText) {
     const reusableTranslationCacheKey = buildArchiveReusableTranslationCacheKey({
       platform: binding.platform,
@@ -2268,13 +2271,13 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
 
     const targetLang = resolveConversationArchiveTargetLang();
     const mode = resolveConversationArchiveTranslationMode(binding.platform);
-    const hydrationFingerprint = buildConversationArchiveHydrationFingerprint(
-      binding.platform,
-      binding.accountId,
+    const hydrationFingerprint = buildConversationArchiveHydrationStateKey({
+      platform: binding.platform,
+      accountId: binding.accountId,
       conversationId,
       targetLang,
       mode
-    );
+    });
     if (lastConversationArchiveHydrationFingerprint === hydrationFingerprint) {
       return;
     }
@@ -2513,7 +2516,25 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
               : undefined
         });
         if (sessionSignalType === 'session_snapshot') {
-          void hydrateConversationArchiveHistory(currentConversation);
+          const conversationId = currentConversation?.conversationId?.trim();
+          if (conversationId) {
+            const hydrationKey = buildConversationArchiveHydrationStateKey({
+              platform: binding.platform,
+              accountId: binding.accountId,
+              conversationId,
+              targetLang: resolveConversationArchiveTargetLang(),
+              mode: resolveConversationArchiveTranslationMode(binding.platform)
+            });
+            const hydrationPromise = hydrateConversationArchiveHistory(currentConversation).finally(() => {
+              if (conversationArchiveHydrationInFlight.get(hydrationKey) === hydrationPromise) {
+                conversationArchiveHydrationInFlight.delete(hydrationKey);
+              }
+            });
+            conversationArchiveHydrationInFlight.set(hydrationKey, hydrationPromise);
+            void hydrationPromise;
+          } else {
+            void hydrateConversationArchiveHistory(currentConversation);
+          }
         }
         await persistObservedPlatformAuthState(binding, effectiveAuthState);
         await log('debug', 'session state updated', { ...input });
@@ -6077,6 +6098,7 @@ ipcMain.handle(
       conversationArchiveReusableTranslationCache,
       conversationArchiveGapFillInFlight
     );
+    conversationArchiveHydrationInFlight.clear();
     lastConversationArchiveHydrationState = null;
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       persistedPlatformIdentityFingerprints.clear();
@@ -6101,6 +6123,7 @@ ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
     conversationArchiveReusableTranslationCache,
     conversationArchiveGapFillInFlight
   );
+  conversationArchiveHydrationInFlight.clear();
   lastConversationArchiveHydrationState = null;
   persistedPlatformIdentityFingerprints.clear();
   await disposeWorkspaceBrowserViews();
@@ -6196,6 +6219,7 @@ app.whenReady().then(async () => {
     conversationArchiveReusableTranslationCache,
     conversationArchiveGapFillInFlight
   );
+  conversationArchiveHydrationInFlight.clear();
   lastConversationArchiveHydrationState = null;
   persistedPlatformIdentityFingerprints.clear();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
