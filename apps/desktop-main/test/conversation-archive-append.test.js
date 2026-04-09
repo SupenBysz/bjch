@@ -311,6 +311,82 @@ test('conversation archive runtime finds reusable translations by reuse key and 
   }
 });
 
+test('conversation archive runtime reuses latest message translation when translation archive rows are absent', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-incoming-latest-1',
+      conversationId: 'conversation-latest-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-latest-1',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-latest-1',
+      seq: 10,
+      occurredAt: '2026-04-08T10:00:00.000Z',
+      payload: {
+        text: 'Reuse latest translation',
+        html: '<p>Reuse latest translation</p>',
+        senderId: 'peer-latest-1',
+        sourceLangDetected: 'en-US',
+        conversationTitle: 'Conversation Latest One'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-request-latest-1:completed',
+      conversationId: 'conversation-latest-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-latest-1',
+      eventType: 'translation.completed',
+      messageId: 'message-latest-1',
+      seq: 11,
+      occurredAt: '2026-04-08T10:00:01.000Z',
+      payload: {
+        requestId: 'translation-request-latest-1',
+        text: 'Reuse latest translation',
+        targetLang: 'zh-CN',
+        translatedText: '复用最新译文',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    });
+
+    const db = openDb(databasePath);
+    try {
+      db.prepare(`
+        DELETE FROM conversation_translation
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).run(userId, 'conversation-latest-1', 'message-latest-1');
+    } finally {
+      db.close();
+    }
+
+    const reusableTranslation = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-latest-1',
+      conversationId: 'conversation-latest-1',
+      messageId: 'message-latest-1',
+      sourceText: 'Reuse latest translation',
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(reusableTranslation?.translatedText, '复用最新译文');
+    assert.equal(reusableTranslation?.provider, 'message_latest');
+    assert.equal(reusableTranslation?.sourceLang, 'en-US');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime queries attachment metadata view alongside conversation context', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

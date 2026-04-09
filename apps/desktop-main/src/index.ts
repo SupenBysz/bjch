@@ -180,6 +180,43 @@ function buildArchiveReusableTranslationCacheKey(input: {
   ].join('::');
 }
 
+function createArchiveReusableTranslationFromOpenConversationItem(
+  item: ConversationArchiveOpenConversationResultV1['items'][number],
+  targetLang: string,
+  mode: string
+): ConversationTranslationArchiveRecordV1 | null {
+  if (item.reusableTranslation) {
+    return item.reusableTranslation;
+  }
+  if (item.translationResolution !== 'message_latest') {
+    return null;
+  }
+
+  const sourceText = `${item.message.sourceText ?? ''}`.trim();
+  const translatedText = `${item.resolvedTranslatedText ?? ''}`.trim();
+  if (!sourceText || !translatedText) {
+    return null;
+  }
+
+  return {
+    translationId: null,
+    requestId: null,
+    platform: item.reuseKey.platform,
+    accountId: item.reuseKey.accountId,
+    conversationId: item.reuseKey.conversationId,
+    messageId: item.reuseKey.messageId,
+    sourceText,
+    sourceLang: item.message.sourceLangDetected ?? null,
+    targetLang,
+    translatedText,
+    provider: 'message_latest',
+    mode,
+    contextDigest: null,
+    createdAt: `${item.message.updatedAt ?? item.message.sentAt ?? ''}`.trim() || new Date().toISOString(),
+    reuseKey: item.reuseKey
+  };
+}
+
 app.setName(APP_DISPLAY_NAME);
 
 function configureGeolocationPermissions() {
@@ -2249,7 +2286,8 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     }
 
     for (const item of archiveResult.items) {
-      if (!item.reusableTranslation) {
+      const reusableTranslation = createArchiveReusableTranslationFromOpenConversationItem(item, targetLang, mode);
+      if (!reusableTranslation) {
         continue;
       }
       const cacheKey = buildArchiveReusableTranslationCacheKey({
@@ -2261,7 +2299,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         targetLang,
         mode
       });
-      conversationArchiveReusableTranslationCache.set(cacheKey, item.reusableTranslation);
+      conversationArchiveReusableTranslationCache.set(cacheKey, reusableTranslation);
     }
 
     const requests = buildConversationArchiveGapFillTranslationRequests({

@@ -1482,6 +1482,79 @@ function readReusableTranslation(
     | undefined;
 
   if (!row) {
+    const latestMessageRow = db.prepare(`
+      SELECT
+        source_text,
+        source_lang_detected,
+        translated_text_latest,
+        translated_target_lang_latest,
+        sent_at,
+        updated_at
+      FROM conversation_message
+      WHERE user_id = ?
+        AND platform = ?
+        AND instance_id = ?
+        AND account_id = ?
+        AND conversation_id = ?
+        AND message_id = ?
+      LIMIT 1
+    `).get(
+      userId,
+      input.platform,
+      input.accountId,
+      input.accountId,
+      input.conversationId,
+      input.messageId
+    ) as
+      | {
+          source_text?: string | null;
+          source_lang_detected?: string | null;
+          translated_text_latest?: string | null;
+          translated_target_lang_latest?: string | null;
+          sent_at?: string | null;
+          updated_at?: string | null;
+        }
+      | undefined;
+
+    const latestSourceText = `${latestMessageRow?.source_text ?? ''}`.trim();
+    const latestTranslatedText = `${latestMessageRow?.translated_text_latest ?? ''}`.trim();
+    const latestTargetLang = `${latestMessageRow?.translated_target_lang_latest ?? ''}`.trim();
+
+    if (
+      latestSourceText &&
+      latestTranslatedText &&
+      latestTargetLang === input.targetLang &&
+      buildConversationTranslationSourceTextHash(latestSourceText) ===
+        buildConversationTranslationSourceTextHash(input.sourceText)
+    ) {
+      return {
+        translationId: null,
+        requestId: null,
+        platform: input.platform,
+        accountId: input.accountId,
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        sourceText: latestSourceText,
+        sourceLang: `${latestMessageRow?.source_lang_detected ?? ''}`.trim() || null,
+        targetLang: latestTargetLang,
+        translatedText: latestTranslatedText,
+        provider: 'message_latest',
+        mode: input.mode,
+        contextDigest: null,
+        createdAt:
+          `${latestMessageRow?.updated_at ?? latestMessageRow?.sent_at ?? ''}`.trim() || new Date().toISOString(),
+        reuseKey: {
+          platform: input.platform,
+          accountId: input.accountId,
+          conversationId: input.conversationId,
+          messageId: input.messageId,
+          sourceTextHash: buildConversationTranslationSourceTextHash(input.sourceText),
+          targetLang: latestTargetLang,
+          mode: input.mode
+        }
+      };
+    }
+
     return null;
   }
 
