@@ -191,6 +191,7 @@ export interface ConversationArchiveOpenConversationResultV1 {
   historicalTranslations: ConversationTranslationArchiveRecordV1[];
   items: ConversationArchiveOpenConversationItemV1[];
   gapFillRequests: ConversationArchiveGapFillTranslationRequestV1[];
+  attachmentProcessingControl?: ConversationArchiveAttachmentProcessingControlV1;
 }
 
 export interface ConversationArchiveQueryConversationContextInputV1 {
@@ -284,6 +285,141 @@ export interface ConversationArchiveAttachmentProcessingSummaryV1 {
   retryCount: number;
 }
 
+export interface ConversationArchiveAttachmentExecutionPlanStageV1 {
+  action: ConversationAssetProcessingActionV1;
+  pendingCount: number;
+  readyCount: number;
+  blockedCount: number;
+}
+
+export interface ConversationArchiveAttachmentExecutionPlanV1 {
+  status: 'idle' | 'ready' | 'blocked';
+  totalActionableCount: number;
+  nextAction: ConversationAssetProcessingActionV1;
+  stages: ConversationArchiveAttachmentExecutionPlanStageV1[];
+}
+
+export interface ConversationArchiveAttachmentUploadPreparationMaterialV1 {
+  assetLocalId: string;
+  platform: string;
+  instanceId: string;
+  accountId: string;
+  conversationId: string;
+  messageId?: string | null;
+  kind: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  localStagingPath: string;
+  localFileSizeBytes: number;
+}
+
+export interface ConversationArchiveAttachmentUploadPreparationItemV1
+  extends ConversationArchiveQueryConversationAttachmentItemV1 {
+  localFileSizeBytes?: number | null;
+  readyForAuthorization: boolean;
+  authorizationBlockingReason: string | null;
+  authorizationMaterial: ConversationArchiveAttachmentUploadPreparationMaterialV1 | null;
+}
+
+export interface ConversationArchiveAttachmentUploadPreparationResultV1 {
+  input: {
+    limit: number;
+  };
+  summary: {
+    itemCount: number;
+    readyCount: number;
+    missingLocalFileCount: number;
+    missingIdentityCount: number;
+  };
+  items: ConversationArchiveAttachmentUploadPreparationItemV1[];
+}
+
+export interface ConversationArchiveAttachmentObjectUploadPreparationMaterialV1 {
+  assetLocalId: string;
+  platform: string;
+  instanceId: string;
+  accountId: string;
+  conversationId: string;
+  messageId?: string | null;
+  kind: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  localStagingPath: string;
+  uploadAuthorizationId: string;
+  uploadAuthorizationExpiresAt?: string | null;
+}
+
+export interface ConversationArchiveAttachmentObjectUploadPreparationItemV1
+  extends ConversationArchiveQueryConversationAttachmentItemV1 {
+  uploadAuthorizationId?: string | null;
+  uploadAuthorizationExpiresAt?: string | null;
+  uploadAuthorizationConsumedAt?: string | null;
+  objectUploadReady: boolean;
+  objectUploadBlockingReason: string | null;
+  objectUploadMaterial: ConversationArchiveAttachmentObjectUploadPreparationMaterialV1 | null;
+}
+
+export interface ConversationArchiveAttachmentObjectUploadPreparationResultV1 {
+  input: {
+    limit: number;
+  };
+  summary: {
+    itemCount: number;
+    readyCount: number;
+    missingAuthorizationCount: number;
+    missingLocalFileCount: number;
+    inProgressCount: number;
+  };
+  items: ConversationArchiveAttachmentObjectUploadPreparationItemV1[];
+}
+
+export interface ConversationArchiveAttachmentRegistrationPreparationMaterialV1 {
+  assetLocalId: string;
+  platform: string;
+  instanceId: string;
+  accountId: string;
+  conversationId: string;
+  messageId?: string | null;
+  kind: string;
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
+  sha256?: string | null;
+  localStagingPath?: string | null;
+  objectKey: string;
+}
+
+export interface ConversationArchiveAttachmentRegistrationPreparationItemV1
+  extends ConversationArchiveQueryConversationAttachmentItemV1 {
+  registrationReady: boolean;
+  registrationBlockingReason: string | null;
+  registrationMaterial: ConversationArchiveAttachmentRegistrationPreparationMaterialV1 | null;
+}
+
+export interface ConversationArchiveAttachmentRegistrationPreparationResultV1 {
+  input: {
+    limit: number;
+  };
+  summary: {
+    itemCount: number;
+    readyCount: number;
+    missingObjectKeyCount: number;
+    missingIdentityCount: number;
+  };
+  items: ConversationArchiveAttachmentRegistrationPreparationItemV1[];
+}
+
+export interface ConversationArchiveAttachmentProcessingControlV1 {
+  executionPlan: ConversationArchiveAttachmentExecutionPlanV1;
+  uploadPreparation: ConversationArchiveAttachmentUploadPreparationResultV1;
+  objectUploadPreparation: ConversationArchiveAttachmentObjectUploadPreparationResultV1;
+  registrationPreparation: ConversationArchiveAttachmentRegistrationPreparationResultV1;
+}
+
 export interface ConversationArchiveQueryConversationContextResultV1 {
   input: ConversationArchiveQueryConversationContextInputV1;
   thread: ConversationArchiveThreadSummaryV1 | null;
@@ -305,6 +441,7 @@ export interface ConversationArchiveQueryConversationContextResultV1 {
   sourceView: ConversationArchiveQueryConversationTextViewItemV1[];
   translatedView: ConversationArchiveQueryConversationTextViewItemV1[];
   attachmentView: ConversationArchiveQueryConversationAttachmentItemV1[];
+  attachmentProcessingControl?: ConversationArchiveAttachmentProcessingControlV1;
 }
 
 export interface ConversationArchiveQueryAssetUploadQueueInputV1 {

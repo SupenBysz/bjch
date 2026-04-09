@@ -97,9 +97,9 @@ import {
   retryConversationAssetLocalProcessingFailures
 } from './conversation-asset-processing-driver';
 import { enrichConversationArchiveAttachmentViewWithProcessing } from './conversation-asset-query-enrichment';
-import { buildConversationArchiveAttachmentProcessingSummary } from './conversation-asset-query-enrichment';
 import { buildConversationAssetObjectUploadPreparationResult } from './conversation-asset-object-upload-preparation';
 import { buildConversationAssetExecutionPlan } from './conversation-asset-execution-plan';
+import { buildConversationArchiveAttachmentControlSurface } from './conversation-asset-query-control';
 import { buildConversationAssetRegistrationPreparationResult } from './conversation-asset-registration-preparation';
 import { buildConversationAssetUploadPreparationResult } from './conversation-asset-upload-preparation';
 import {
@@ -5410,13 +5410,19 @@ ipcMain.handle(
         stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
       }
     );
+    const attachmentControlSurface = buildConversationArchiveAttachmentControlSurface({
+      attachmentView,
+      runtimeSnapshot: conversationAssetRuntime.snapshot(),
+      stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+    });
     const summary: ConversationArchiveOpenConversationResultV1['summary'] = {
       ...result.summary,
-      attachmentProcessingSummary: buildConversationArchiveAttachmentProcessingSummary(attachmentView)
+      attachmentProcessingSummary: attachmentControlSurface.summary
     };
     return {
       ...result,
-      summary
+      summary,
+      attachmentProcessingControl: attachmentControlSurface.control
     };
   }
 );
@@ -5443,13 +5449,19 @@ ipcMain.handle(
       runtimeSnapshot: conversationAssetRuntime.snapshot(),
       stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
     });
+    const attachmentControlSurface = buildConversationArchiveAttachmentControlSurface({
+      attachmentView,
+      runtimeSnapshot: conversationAssetRuntime.snapshot(),
+      stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
+    });
     return {
       ...result,
       summary: {
         ...result.summary,
-        attachmentProcessingSummary: buildConversationArchiveAttachmentProcessingSummary(attachmentView)
+        attachmentProcessingSummary: attachmentControlSurface.summary
       },
-      attachmentView
+      attachmentView,
+      attachmentProcessingControl: attachmentControlSurface.control
     };
   }
 );
