@@ -97,6 +97,28 @@ test('enrichConversationArchiveAttachmentViewWithProcessing falls back to upload
   assert.equal(item.processingReason, 'upload_completed');
 });
 
+test('enrichConversationArchiveAttachmentViewWithProcessing exposes planned local staging paths', async () => {
+  const runtime = createConversationAssetRuntime();
+  await runtime.hydrate([
+    createRuntimeRecord('asset-planned', 'pending_capture', {
+      sourceUrl: 'file:///tmp/source/asset-planned.png'
+    })
+  ]);
+
+  const [item] = enrichConversationArchiveAttachmentViewWithProcessing(
+    [createAttachmentViewItem('asset-planned', 'pending_capture')],
+    {
+      runtimeSnapshot: runtime.snapshot(),
+      stagingRootPath: '/tmp/archive'
+    }
+  );
+
+  assert.equal(item.processingStatus, 'pending_capture');
+  assert.equal(item.processingAction, 'capture_locally');
+  assert.equal(item.plannedLocalStagingPath, '/tmp/archive/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-planned.png');
+  assert.equal(item.plannedLocalStagingRelativePath, 'telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-planned.png');
+});
+
 test('buildConversationArchiveAttachmentProcessingSummary summarizes enriched attachment processing coverage', () => {
   const summary = buildConversationArchiveAttachmentProcessingSummary([
     createAttachmentViewItem('asset-capture', 'pending_capture', {

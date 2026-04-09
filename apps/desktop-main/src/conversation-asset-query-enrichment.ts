@@ -79,6 +79,8 @@ export function enrichConversationArchiveAttachmentViewWithProcessing(
       processingAction:
         processing.action as ConversationArchiveQueryConversationAttachmentItemV1['processingAction'],
       processingReason: processing.reason,
+      plannedLocalStagingPath: processing.plannedLocalStagingPath ?? null,
+      plannedLocalStagingRelativePath: processing.plannedLocalStagingRelativePath ?? null,
       localStagingExists: processing.localStagingExists ?? false,
       captureSourceKind: processing.captureSourceKind ?? null,
       captureCapable: processing.captureCapable ?? null

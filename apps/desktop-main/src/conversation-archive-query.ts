@@ -186,6 +186,8 @@ export interface ConversationArchiveQueryConversationAttachmentItem {
   sha256?: string | null;
   sourceUrl?: string | null;
   localStagingPath?: string | null;
+  plannedLocalStagingPath?: string | null;
+  plannedLocalStagingRelativePath?: string | null;
   assetServiceAssetId?: string | null;
   objectKey?: string | null;
   downloadUrlSnapshot?: string | null;
