@@ -106,6 +106,12 @@ import {
   buildConversationArchiveAssetUploadRecordPatch
 } from './conversation-asset-runtime-sync';
 import { buildConversationTranslationReuseKey } from './conversation-translation-archive';
+import {
+  buildArchiveReusableTranslationCacheKey,
+  clearConversationArchiveGapFillInFlightForMessage,
+  clearConversationArchiveReusableTranslationCacheForMessage,
+  resetConversationArchiveTranslationReuseState
+} from './conversation-archive-reuse-state';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
 import {
   getLocalPilotPluginById,
@@ -157,27 +163,6 @@ function coerceTranslationProviderId(provider?: string | null): 'google-local' |
     return provider;
   }
   return 'ai-context';
-}
-
-function buildArchiveReusableTranslationCacheKey(input: {
-  platform: string;
-  accountId: string;
-  conversationId: string;
-  messageId: string;
-  sourceText: string;
-  targetLang: string;
-  mode: string;
-}) {
-  const reuseKey = buildConversationTranslationReuseKey(input);
-  return [
-    reuseKey.platform,
-    reuseKey.accountId,
-    reuseKey.conversationId,
-    reuseKey.messageId,
-    reuseKey.sourceTextHash,
-    reuseKey.targetLang,
-    reuseKey.mode
-  ].join('::');
 }
 
 function createArchiveReusableTranslationFromOpenConversationItem(
@@ -1890,6 +1875,20 @@ async function syncPrivateServiceContext(force = false) {
 }
 
 async function processConversationEvent(event: ConversationEventV1) {
+  if ((event.eventType === 'message.edited' || event.eventType === 'message.deleted') && event.messageId) {
+    clearConversationArchiveReusableTranslationCacheForMessage(conversationArchiveReusableTranslationCache, {
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      messageId: event.messageId
+    });
+    clearConversationArchiveGapFillInFlightForMessage(conversationArchiveGapFillInFlight, {
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      messageId: event.messageId
+    });
+  }
   await conversationPipeline.append(event);
   try {
     await conversationArchiveRuntime.append(event);
@@ -6020,6 +6019,10 @@ ipcMain.handle(
     }
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
+    resetConversationArchiveTranslationReuseState(
+      conversationArchiveReusableTranslationCache,
+      conversationArchiveGapFillInFlight
+    );
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       persistedPlatformIdentityFingerprints.clear();
       await localPersistenceRuntime.restore({
@@ -6039,6 +6042,10 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
+  resetConversationArchiveTranslationReuseState(
+    conversationArchiveReusableTranslationCache,
+    conversationArchiveGapFillInFlight
+  );
   persistedPlatformIdentityFingerprints.clear();
   await disposeWorkspaceBrowserViews();
   await closeAllRuntimeWindows();
@@ -6129,6 +6136,10 @@ app.whenReady().then(async () => {
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
   await conversationArchiveRuntime.init();
   const restoredAuth = await authRuntime.restore();
+  resetConversationArchiveTranslationReuseState(
+    conversationArchiveReusableTranslationCache,
+    conversationArchiveGapFillInFlight
+  );
   persistedPlatformIdentityFingerprints.clear();
   runtimeContext.identity.deviceId = restoredAuth.deviceId;
   await localPersistenceRuntime.restore({
