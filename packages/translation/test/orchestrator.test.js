@@ -156,3 +156,34 @@ test('keeps mode-specific providers while preserving remote fallback contract', 
   assert.equal(result.usage.provider, 'ai-context');
   assert.deepEqual(calls, ['ai-context']);
 });
+
+test('surfaces a clear failure when both selected local and remote runtime fail', async () => {
+  const orchestrator = createTranslationOrchestratorSkeleton({
+    providers: {
+      'google-local': createProvider('google-local', async () => {
+        throw new Error('google_failed');
+      }),
+      'remote-runtime': createProvider('remote-runtime', async () => {
+        throw new Error('remote_runtime_unavailable:missing_kt_native_gateway_route');
+      })
+    },
+    policy: {
+      selectedPrimaryProvider: 'google-local',
+      remoteFallbackProvider: 'remote-runtime',
+      remoteFallbackEnabled: true,
+      defaultProvider: 'google-local',
+      fallbackChain: ['remote-runtime']
+    }
+  });
+
+  await assert.rejects(
+    orchestrator.translate({
+      requestId: 'req-4',
+      conversationId: 'conversation-4',
+      mode: 'translate',
+      targetLang: 'en-US',
+      text: '测试远端失败'
+    }),
+    /remote_runtime_unavailable:missing_kt_native_gateway_route/
+  );
+});

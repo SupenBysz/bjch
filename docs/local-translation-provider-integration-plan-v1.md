@@ -118,6 +118,17 @@ Implement `google-local` as a desktop-side provider that drives Google Translate
 
 Add a real remote provider inside `kt3-desktop` that calls the already existing translation runtime/service path.
 
+### Current verified gap
+
+As of `2026-04-11`, this stage is not yet activatable from `kt3-desktop` because:
+
+1. the verified upstream runtime contract exists at `POST /v1/translations`
+2. the verified upstream runtime host is `tr-api.ktcloud.cc`
+3. `kt3-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
+4. `bus3.ktapi.org` currently has no verified runtime translation gateway route for that contract
+
+Therefore `kt3-desktop` must not keep a fake-success remote fallback. Until a KT-native gateway route exists, `remote-runtime` should remain in an explicit unavailable state.
+
 ### Constraints
 
 1. do not modify the remote service repository
@@ -125,6 +136,7 @@ Add a real remote provider inside `kt3-desktop` that calls the already existing 
 3. use the existing service as-is, through a typed desktop-side client or a minimal client wrapper
 4. remote fallback is the only automatic downgrade path
 5. KT backend access must stay on `bus3.ktapi.org`
+6. if `bus3.ktapi.org` still lacks a verified runtime translation route, `remote-runtime` must fail explicitly instead of returning mock success
 
 ## Provider policy model
 

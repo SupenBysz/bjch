@@ -99,6 +99,7 @@ import {
 } from './conversation-translation-preview';
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
+import { createRemoteRuntimeTranslationProvider } from './remote-runtime-translation-provider';
 import {
   createConversationAssetRecordFromArchiveItem,
   createConversationAssetRuntime
@@ -760,32 +761,7 @@ const googleLocalTranslationProvider: TranslationProvider = {
   }
 };
 
-const remoteRuntimeTranslationProvider: TranslationProvider = {
-  id: 'remote-runtime',
-  capabilities: {
-    modes: ['translate'],
-    supportsContext: false,
-    supportsReplySuggestions: false
-  },
-  async translate(request) {
-    return {
-      requestId: request.requestId,
-      translatedText: `[remote-runtime] ${request.text}`,
-      detectedSourceLang: request.sourceLang ?? 'auto',
-      confidence: 0.4,
-      contextUsed: false,
-      usage: {
-        sourceCharCount: request.text.length,
-        resultCharCount: request.text.length + 16,
-        billableCharCount: request.text.length,
-        provider: 'remote-runtime',
-        mode: request.mode,
-        latencyMs: 5,
-        success: true
-      }
-    };
-  }
-};
+const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider();
 
 const aiContextTranslationProvider: TranslationProvider = {
   id: 'ai-context',
