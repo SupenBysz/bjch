@@ -6,6 +6,10 @@ import type {
   ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
+  ConversationTranslationPreviewLanguageSelectionRequestV1,
+  ConversationTranslationPreviewLanguageSelectionResultV1,
+  ConversationTranslationPreviewContextRequestV1,
+  ConversationTranslationPreviewContextV1,
   ContactConversationListLookupV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
@@ -26,6 +30,8 @@ import type {
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   TelegramConversationSnapshotV1,
+  LocalTranslationPreviewRequestV1,
+  LocalTranslationPreviewResultV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -622,6 +628,15 @@ export interface RuntimeBridgeApi {
   target: RuntimeBridgeTargetMetaV1 | null;
   setTarget(target: RuntimeBridgeTargetMetaV1): RuntimeBridgeTargetMetaV1;
   emit(type: RuntimeInjectionSignalTypeV1, payload: Record<string, unknown>): Promise<void>;
+  requestTranslationPreviewContext(
+    args: ConversationTranslationPreviewContextRequestV1
+  ): Promise<ConversationTranslationPreviewContextV1>;
+  selectTranslationPreviewLanguage(
+    args: ConversationTranslationPreviewLanguageSelectionRequestV1
+  ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1>;
+  requestLocalTranslationPreview(
+    args: Omit<LocalTranslationPreviewRequestV1, 'platform' | 'accountId'>
+  ): Promise<LocalTranslationPreviewResultV1>;
   requestConversationListDecorations(args: {
     rows: ContactConversationListLookupV1[];
   }): Promise<RuntimeConversationListDecorationsResultV1>;
@@ -875,6 +890,36 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       occurredAt: new Date().toISOString(),
       type,
       payload
+    });
+  },
+  async requestTranslationPreviewContext(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-request-translation-preview-context', {
+      ...runtimeTarget,
+      ...args
+    });
+  },
+  async selectTranslationPreviewLanguage(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-select-translation-preview-language', {
+      ...runtimeTarget,
+      ...args
+    });
+  },
+  async requestLocalTranslationPreview(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-request-translation-preview', {
+      ...runtimeTarget,
+      ...args
     });
   },
   async requestConversationListDecorations(args) {

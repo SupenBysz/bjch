@@ -380,6 +380,16 @@ function buildTelegramArtifactInjectionScript(
   const preparedArtifacts = ${preparedArtifactsJson};
   const runtimeSource = ${runtimeSourceJson};
   const stylesSource = ${stylesSourceJson};
+  window.__kt3TelegramArtifactWrapperInstalled = true;
+  window.__kt3TelegramArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
+  if (typeof window.__kt3ForceTranslationPreviewProbe !== 'function') {
+    window.__kt3ForceTranslationPreviewProbe = () => ({
+      wrapperInstalled: !!window.__kt3TelegramArtifactWrapperInstalled,
+      artifactInstalled: !!window.__kt3TelegramArtifactRuntimeInstalled,
+      preparedAt: window.__kt3TelegramArtifactPreparedAt || null,
+      status: 'wrapper_only'
+    });
+  }
 
   if (!runtimeSource) {
     fallback();
@@ -439,6 +449,9 @@ ${selection.preparedArtifacts?.runtime ?? ''}
     context,
     bridgeApi: {
       emit: (type, payload) => bridge.emit(type, payload),
+      requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args),
+      selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args),
+      requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
