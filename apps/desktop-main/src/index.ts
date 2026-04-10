@@ -97,6 +97,7 @@ import {
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext
 } from './conversation-translation-preview';
+import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import {
   createConversationAssetRecordFromArchiveItem,
   createConversationAssetRuntime
@@ -687,6 +688,33 @@ async function measureLoginDiagnostics() {
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
+const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt3-google-local-translation';
+
+const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurfaceManager({
+  createWindow: () => {
+    const window = new BrowserWindow({
+      show: false,
+      frame: false,
+      transparent: false,
+      skipTaskbar: true,
+      focusable: false,
+      width: 1280,
+      height: 900,
+      autoHideMenuBar: true,
+      backgroundColor: '#ffffff',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        webviewTag: false,
+        partition: GOOGLE_LOCAL_TRANSLATION_PARTITION
+      }
+    });
+
+    window.webContents.setAudioMuted(true);
+    return window;
+  }
+});
 
 const googleLocalTranslationProvider: TranslationProvider = {
   id: 'google-local',
@@ -4741,6 +4769,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
       primaryWindow = null;
     }
     void disposeWorkspaceBrowserViews();
+    void googleLocalTranslationSurfaceManager.destroy().catch(() => undefined);
   });
 
   mainWindow.on('maximize', () => {
@@ -4786,6 +4815,12 @@ async function exitApplication() {
 
   try {
     await closeAllRuntimeWindows();
+  } catch {
+    // best effort
+  }
+
+  try {
+    await googleLocalTranslationSurfaceManager.destroy();
   } catch {
     // best effort
   }

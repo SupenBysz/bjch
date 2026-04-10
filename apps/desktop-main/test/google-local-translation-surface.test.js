@@ -1,0 +1,117 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+  buildGoogleTranslateRuntimeUrl,
+  createGoogleLocalTranslationSurfaceManager,
+  normalizeGoogleTranslateLanguageCode
+} = require('../dist/google-local-translation-surface.js');
+
+function createFakeWindow(options = {}) {
+  let destroyed = false;
+  let currentUrl = '';
+  let closedListener = null;
+  const loadDelayMs = options.loadDelayMs ?? 0;
+
+  return {
+    async loadURL(url) {
+      await new Promise((resolve) => setTimeout(resolve, loadDelayMs));
+      currentUrl = url;
+    },
+    destroy() {
+      destroyed = true;
+      if (closedListener) {
+        closedListener();
+      }
+    },
+    isDestroyed() {
+      return destroyed;
+    },
+    once(event, listener) {
+      if (event === 'closed') {
+        closedListener = listener;
+      }
+      return this;
+    },
+    webContents: {
+      getURL() {
+        return currentUrl;
+      },
+      isDestroyed() {
+        return destroyed;
+      }
+    }
+  };
+}
+
+test('normalizeGoogleTranslateLanguageCode keeps Google-compatible language codes', () => {
+  assert.equal(normalizeGoogleTranslateLanguageCode('zh-Hans-CN'), 'zh-CN');
+  assert.equal(normalizeGoogleTranslateLanguageCode('en-US'), 'en');
+  assert.equal(normalizeGoogleTranslateLanguageCode('hi-IN'), 'hi-IN');
+  assert.equal(normalizeGoogleTranslateLanguageCode('auto'), 'auto');
+  assert.equal(normalizeGoogleTranslateLanguageCode(''), null);
+});
+
+test('buildGoogleTranslateRuntimeUrl only encodes language pair and translate op', () => {
+  const url = new URL(
+    buildGoogleTranslateRuntimeUrl({
+      sourceLanguage: 'zh-Hans-CN',
+      targetLanguage: 'en-US'
+    })
+  );
+
+  assert.equal(url.origin, 'https://translate.google.com');
+  assert.equal(url.searchParams.get('op'), 'translate');
+  assert.equal(url.searchParams.get('sl'), 'zh-CN');
+  assert.equal(url.searchParams.get('tl'), 'en');
+});
+
+test('surface manager reuses ready hidden surface for the same language pair', async () => {
+  let createdWindowCount = 0;
+  const manager = createGoogleLocalTranslationSurfaceManager({
+    createWindow: () => {
+      createdWindowCount += 1;
+      return createFakeWindow();
+    }
+  });
+
+  const pair = {
+    sourceLanguage: 'zh-Hans-CN',
+    targetLanguage: 'en-US'
+  };
+
+  const first = await manager.ensureReady(pair);
+  const second = await manager.ensureReady(pair);
+
+  assert.equal(createdWindowCount, 1);
+  assert.equal(first.window, second.window);
+  assert.equal(manager.snapshot().state, 'ready');
+  assert.equal(manager.snapshot().loadCount, 1);
+});
+
+test('surface manager marks execution timeout as failed', async () => {
+  const manager = createGoogleLocalTranslationSurfaceManager({
+    createWindow: () => createFakeWindow(),
+    executionTimeoutMs: 5
+  });
+
+  await assert.rejects(
+    manager.execute({
+      requestId: 'req-timeout',
+      pair: {
+        sourceLanguage: 'zh-Hans-CN',
+        targetLanguage: 'en-US'
+      },
+      executor: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return 'never';
+      }
+    }),
+    /google_local_surface_execution_timeout/
+  );
+
+  assert.equal(manager.snapshot().state, 'failed');
+  assert.equal(manager.snapshot().activeRequestId, undefined);
+});
