@@ -98,6 +98,6 @@ test('requestLocalTranslationPreview returns deterministic forward and backward 
   });
 
   assert.equal(forward.provider, 'mock-local-preview');
-  assert.equal(forward.translatedText, '[英语（美国）] 测试下翻译效果');
-  assert.equal(backward.translatedText, '[回译:简体中文] [英语（美国）] 测试下翻译效果');
+  assert.equal(forward.translatedText, '测试下翻译效果');
+  assert.equal(backward.translatedText, '测试下翻译效果');
 });

@@ -44,6 +44,16 @@ export interface LocalTranslationPreviewResultV1 {
   elapsedMs: number;
 }
 
+export interface ConversationTranslationPreviewLanguageSelectionRequestV1
+  extends ConversationTranslationPreviewContextRequestV1 {
+  locale?: 'zh-CN' | 'en-US';
+}
+
+export interface ConversationTranslationPreviewLanguageSelectionResultV1 {
+  changed: boolean;
+  context: ConversationTranslationPreviewContextV1;
+}
+
 export interface TranslationRequestV1 {
   requestId: string;
   conversationId: string;

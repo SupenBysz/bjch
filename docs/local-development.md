@@ -88,11 +88,11 @@ npm run start:desktop-shell
 - 当前可以体验普通业务用户登录壳、`kt3` 会话换票结果、新宿主壳、runtime summary、hidden fixture 注入状态。
 - 当前还不能进行真实 Telegram / WhatsApp / LINE 平台登录和业务操作。
 - `desktop-main` 会优先从 `~/.kt3-desktop/.env.local` 读取环境配置；若没有，再回退到仓库根目录或 `.app` 外层目录的 `.env.local` / `.env`。
-- 若要把桌面端直接指到专用 KT3 联调机 `10.127.78.51`，可在仓库根目录放：
+- 客户端侧 `contact-profile / asset-service` 统一走 `bus3.ktapi.org` 网关入口。可在仓库根目录放：
 
 ```bash
-KT3_CONTACT_PROFILE_SERVICE_URL=http://10.127.78.51:8096
-KT3_ASSET_SERVICE_URL=http://10.127.78.51:8097
+KT3_CONTACT_PROFILE_SERVICE_URL=https://bus3.ktapi.org
+KT3_ASSET_SERVICE_URL=https://bus3.ktapi.org
 ```
 
 也可以放到用户级配置目录：
@@ -100,8 +100,8 @@ KT3_ASSET_SERVICE_URL=http://10.127.78.51:8097
 ```bash
 mkdir -p ~/.kt3-desktop
 cat > ~/.kt3-desktop/.env.local <<'EOF'
-KT3_CONTACT_PROFILE_SERVICE_URL=http://10.127.78.51:8096
-KT3_ASSET_SERVICE_URL=http://10.127.78.51:8097
+KT3_CONTACT_PROFILE_SERVICE_URL=https://bus3.ktapi.org
+KT3_ASSET_SERVICE_URL=https://bus3.ktapi.org
 EOF
 ```
 

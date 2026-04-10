@@ -28,6 +28,8 @@ import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
+  ConversationTranslationPreviewLanguageSelectionRequestV1,
+  ConversationTranslationPreviewLanguageSelectionResultV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
   CreateContactProfileRequestV1,
@@ -90,7 +92,9 @@ import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
 import {
+  normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
+  resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext
 } from './conversation-translation-preview';
 import {
@@ -357,11 +361,11 @@ const pluginControlClient = createPluginControlClient({
 });
 
 const assetClient = createAssetClient({
-  baseUrl: process.env.KT3_ASSET_SERVICE_URL ?? 'http://127.0.0.1:8097'
+  baseUrl: process.env.KT3_ASSET_SERVICE_URL ?? 'https://bus3.ktapi.org'
 });
 
 const contactProfileClient = createContactProfileClient({
-  baseUrl: process.env.KT3_CONTACT_PROFILE_SERVICE_URL ?? 'http://127.0.0.1:8096'
+  baseUrl: process.env.KT3_CONTACT_PROFILE_SERVICE_URL ?? 'https://bus3.ktapi.org'
 });
 
 const privateServiceClient = createPrivateServiceClient({
@@ -1510,6 +1514,9 @@ async function refreshTelegramConversationDecorations(instanceId?: string | null
       try {
         await handle.view.webContents.executeJavaScript(
           String.raw`(() => {
+            if (typeof window.__kt3ResetConversationListDecorationCache === 'function') {
+              window.__kt3ResetConversationListDecorationCache();
+            }
             if (typeof window.__kt3ForceConversationListDecorationRefresh === 'function') {
               window.__kt3ForceConversationListDecorationRefresh();
             }
@@ -3333,12 +3340,13 @@ function buildEffectivePilotLoadPlans() {
   const plans = resolvedPluginChains
     .map(({ plugin, targetPlatform, source }) => {
       const effectivePlugin = withEffectiveTransportTap(plugin);
+      const localPreparedArtifacts = getLocalPilotPreparedArtifacts(plugin.pluginId);
       const preparedArtifacts =
         source === 'registry'
-          ? pluginResolutionRuntime.getPreparedResolvedPluginArtifacts(plugin)
+          ? localPreparedArtifacts ?? pluginResolutionRuntime.getPreparedResolvedPluginArtifacts(plugin)
           : source === 'debug-override'
             ? pluginResolutionRuntime.getPreparedDebugOverrideArtifacts()
-            : getLocalPilotPreparedArtifacts(plugin.pluginId);
+            : localPreparedArtifacts;
       if (
         (targetPlatform === 'telegram' || targetPlatform === 'whatsapp') &&
         effectivePlugin.manifest.kind === 'platform-adapter' &&
@@ -3382,6 +3390,22 @@ function buildEffectivePilotLoadPlans() {
   const fallbackPlans = getLocalPilotPlatformAdapterDefinitions().map((definition) =>
     createPilotLoadPlan(definition.pluginPlatform, pilotHostApisByPlatform[definition.pluginPlatform])
   );
+  const fallbackRuntimePageSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
+  fallbackPlans.forEach((plan) => {
+    if (
+      (plan.targetPlatform === 'telegram' || plan.targetPlatform === 'whatsapp') &&
+      plan.plugin.manifest.kind === 'platform-adapter' &&
+      plan.plugin.manifest.executionTarget === 'page-runtime'
+    ) {
+      fallbackRuntimePageSelections.set(plan.targetPlatform, {
+        plugin: plan.plugin,
+        source: plan.source,
+        preparedArtifacts: plan.preparedArtifacts,
+        context: plan.executionContext
+      });
+    }
+  });
+  runtimePagePluginSelections = fallbackRuntimePageSelections;
   pluginExecutionSnapshot = {
     status: 'ready',
     builtAt: new Date().toISOString(),
@@ -4875,7 +4899,10 @@ async function openLanguagePickerWindow(
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   },
-  parentWindow?: BrowserWindow | null
+  parentWindow?: BrowserWindow | null,
+  options?: {
+    presentation?: 'modal' | 'window';
+  }
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
   if (!resolvedParent || resolvedParent.isDestroyed()) {
@@ -4887,17 +4914,21 @@ async function openLanguagePickerWindow(
   }
 
   const isUiLanguagePicker = args.field === 'ui';
+  const presentation = options?.presentation === 'window' ? 'window' : 'modal';
 
   return new Promise<string | null>((resolve) => {
     const modalWindow = new BrowserWindow({
       parent: resolvedParent,
-      modal: true,
+      modal: presentation === 'modal',
       show: false,
       frame: false,
       transparent: true,
       roundedCorners: false,
       hasShadow: false,
       resizable: true,
+      skipTaskbar: presentation === 'window',
+      alwaysOnTop: presentation === 'window',
+      focusable: true,
       width: isUiLanguagePicker ? 760 : 980,
       height: isUiLanguagePicker ? 460 : 640,
       minWidth: isUiLanguagePicker ? 680 : 820,
@@ -4934,6 +4965,17 @@ async function openLanguagePickerWindow(
     });
 
     modalWindow.once('ready-to-show', () => {
+      if (presentation === 'window') {
+        const parentBounds = resolvedParent.getBounds();
+        const childBounds = modalWindow.getBounds();
+        const x = Math.round(parentBounds.x + (parentBounds.width - childBounds.width) / 2);
+        const y = Math.round(parentBounds.y + (parentBounds.height - childBounds.height) / 2);
+        modalWindow.setBounds({
+          ...childBounds,
+          x: Math.max(parentBounds.x, x),
+          y: Math.max(parentBounds.y, y)
+        });
+      }
       modalWindow.show();
       modalWindow.focus();
     });
@@ -5178,6 +5220,140 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
   await controller.handleSignal(signal);
 });
 
+async function selectConversationTranslationPreviewLanguage(input: {
+  request: ConversationTranslationPreviewLanguageSelectionRequestV1 & RuntimeBridgeTargetMetaV1;
+  ownerWindow?: BrowserWindow | null;
+}): Promise<ConversationTranslationPreviewLanguageSelectionResultV1> {
+  const currentContext = await resolveConversationTranslationPreviewContext({
+    platform: input.request.platform,
+    accountId: buildContactProfileScopedAccountId(input.request.platform, input.request.accountId),
+    request: input.request,
+    contactProfileRuntime
+  });
+
+  if (!currentContext.matchedContactId) {
+    return {
+      changed: false,
+      context: {
+        ...currentContext,
+        enabled: Boolean(currentContext.targetLang),
+        disabledReason: currentContext.targetLang ? null : currentContext.disabledReason ?? 'contact_not_matched'
+      }
+    };
+  }
+
+  const selectedValue = await openLanguagePickerWindow(
+    {
+      locale: input.request.locale === 'en-US' ? 'en-US' : 'zh-CN',
+      field: 'customer',
+      selectedValue: currentContext.targetLang ?? undefined
+    },
+    input.ownerWindow ?? primaryWindow,
+    {
+      presentation: 'window'
+    }
+  );
+
+  if (selectedValue === null) {
+    return {
+      changed: false,
+      context: currentContext
+    };
+  }
+
+  const nextTargetLang = normalizePreviewLanguageCode(selectedValue) ?? selectedValue.trim();
+  const currentTargetLang = normalizePreviewLanguageCode(currentContext.targetLang) ?? '';
+  if (nextTargetLang === currentTargetLang) {
+    return {
+      changed: false,
+      context: {
+        ...currentContext,
+        targetLang: nextTargetLang,
+        targetLangLabel: resolvePreviewLanguageLabel(nextTargetLang),
+        enabled: Boolean(nextTargetLang),
+        disabledReason: nextTargetLang ? null : 'missing_customer_language'
+      }
+    };
+  }
+
+  const scopedAccountId = buildContactProfileScopedAccountId(input.request.platform, input.request.accountId);
+  const detail = await contactProfileRuntime.getContactProfile(scopedAccountId, currentContext.matchedContactId);
+  const nextProfileCore: Record<string, unknown> = {
+    ...(detail.profileCore ?? {}),
+    language: nextTargetLang
+  };
+  const nextRemarkName = String(
+    nextProfileCore.remarkName ?? detail.contact.remarkName ?? detail.contact.displayName ?? ''
+  ).trim();
+
+  const updated = await contactProfileRuntime.updateContactProfile(scopedAccountId, currentContext.matchedContactId, {
+    remarkName: nextRemarkName,
+    tags: detail.contact.tags ?? [],
+    profileCore: nextProfileCore,
+    profileExtensions: detail.profileExtensions ?? {}
+  });
+
+  const updatedTargetLang =
+    normalizePreviewLanguageCode(
+      typeof updated.profile.profileCore?.language === 'string'
+        ? updated.profile.profileCore.language
+        : nextTargetLang
+    ) ?? nextTargetLang;
+  const updatedTargetLangLabel = resolvePreviewLanguageLabel(updatedTargetLang);
+
+  console.info('[translation-preview-language] contact language updated', {
+    platform: input.request.platform,
+    instanceId: input.request.accountId,
+    scopedAccountId,
+    contactId: currentContext.matchedContactId,
+    targetLang: updatedTargetLang
+  });
+
+  await refreshTelegramConversationDecorations(input.request.accountId);
+  setTimeout(() => {
+    void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
+      console.warn('[translation-preview-language] delayed decoration refresh failed', {
+        instanceId: input.request.accountId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  }, 240);
+
+  const refreshedContext = await resolveConversationTranslationPreviewContext({
+    platform: input.request.platform,
+    accountId: scopedAccountId,
+    request: input.request,
+    contactProfileRuntime
+  }).catch(() => null);
+
+  if (refreshedContext) {
+    return {
+      changed: true,
+      context: {
+        ...currentContext,
+        ...refreshedContext,
+        matchedContactId: refreshedContext.matchedContactId ?? updated.profile.contact.id,
+        targetLang: updatedTargetLang,
+        targetLangLabel: updatedTargetLangLabel,
+        enabled: Boolean(updatedTargetLang),
+        disabledReason: updatedTargetLang ? null : 'missing_customer_language'
+      }
+    };
+  }
+
+  return {
+    changed: true,
+    context: {
+      ...currentContext,
+      matchedContactId: updated.profile.contact.id,
+      targetLang: updatedTargetLang,
+      targetLangLabel: updatedTargetLangLabel,
+      enabled: Boolean(updatedTargetLang),
+      disabledReason: updatedTargetLang ? null : 'missing_customer_language'
+    }
+  };
+}
+
 ipcMain.handle(
   'kt3-desktop:runtime-request-translation-preview-context',
   async (
@@ -5206,6 +5382,24 @@ ipcMain.handle(
       accountId: buildContactProfileScopedAccountId(request.platform, request.accountId),
       request,
       contactProfileRuntime
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-select-translation-preview-language',
+  async (
+    _event,
+    request: ConversationTranslationPreviewLanguageSelectionRequestV1 & RuntimeBridgeTargetMetaV1
+  ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      throw new Error('runtime controller not found');
+    }
+
+    return selectConversationTranslationPreviewLanguage({
+      request,
+      ownerWindow: primaryWindow
     });
   }
 );

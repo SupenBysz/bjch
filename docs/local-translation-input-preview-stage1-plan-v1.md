@@ -218,6 +218,19 @@ The mock implementation must be stable and predictable, not clever.
 3. `apps/desktop-preload/src/index.ts`
 4. `apps/desktop-main/src/index.ts`
 5. `apps/desktop-main/src/local-plugin-artifacts.ts`
+
+## Validated Stable Baseline
+
+This stage now has a validated baseline on Telegram under the current `bus3.ktapi.org` environment:
+
+1. left conversation-list extra-info tags render normally
+2. top conversation header tags render normally
+3. `编辑` opens the right-side contact profile form and loads data normally
+4. composer preview shell renders above the native input box
+5. `译文 / 回译 / 语言` controls render and remain interactive
+6. customer language can be read from the current matched contact context
+
+This validated baseline is the reference point for follow-up stage1 refinement. Do not regress the tag-rendering chain while adjusting composer preview layout or behavior.
 6. `apps/desktop-main/src/telegram-runtime-injection.ts`
 
 ## Acceptance

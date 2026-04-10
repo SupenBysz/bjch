@@ -6,6 +6,8 @@ import type {
   ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
+  ConversationTranslationPreviewLanguageSelectionRequestV1,
+  ConversationTranslationPreviewLanguageSelectionResultV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
   ContactConversationListLookupV1,
@@ -629,6 +631,9 @@ export interface RuntimeBridgeApi {
   requestTranslationPreviewContext(
     args: ConversationTranslationPreviewContextRequestV1
   ): Promise<ConversationTranslationPreviewContextV1>;
+  selectTranslationPreviewLanguage(
+    args: ConversationTranslationPreviewLanguageSelectionRequestV1
+  ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1>;
   requestLocalTranslationPreview(
     args: Omit<LocalTranslationPreviewRequestV1, 'platform' | 'accountId'>
   ): Promise<LocalTranslationPreviewResultV1>;
@@ -893,6 +898,16 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     }
 
     return ipcRenderer.invoke('kt3-desktop:runtime-request-translation-preview-context', {
+      ...runtimeTarget,
+      ...args
+    });
+  },
+  async selectTranslationPreviewLanguage(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-select-translation-preview-language', {
       ...runtimeTarget,
       ...args
     });

@@ -111,10 +111,7 @@ export async function requestLocalTranslationPreview(
     };
   }
 
-  const translatedText =
-    input.mode === 'backward'
-      ? `[回译:${resolvePreviewLanguageLabel(input.sourceLang) ?? input.sourceLang}] ${sourceText}`
-      : `[${resolvePreviewLanguageLabel(targetLang) ?? targetLang}] ${sourceText}`;
+  const translatedText = sourceText;
 
   return {
     sourceText,
