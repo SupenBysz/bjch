@@ -191,7 +191,10 @@ Behavior:
    - preview context exposes `selectedProviderLabel`
    - preview context exposes `availableLocalProviders`
    - toolbar shows the current provider as a read-only pill
-6. provider switching UI is intentionally not active yet because only one real local provider is currently available.
+6. provider switching UI is now implemented:
+   - clicking the provider pill opens a local-provider menu when more than one local provider is available
+   - selecting a provider uses the desktop-side provider-selection IPC seam
+   - when only one real local provider is available, the pill remains disabled
 
 ### P1. Freeze contracts and policy
 
