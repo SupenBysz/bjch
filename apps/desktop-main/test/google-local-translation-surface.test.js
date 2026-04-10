@@ -41,6 +41,9 @@ function createFakeWindow(options = {}) {
       },
       isDestroyed() {
         return destroyed;
+      },
+      async executeJavaScript() {
+        return null;
       }
     }
   };

@@ -13,6 +13,7 @@ export interface GoogleLocalTranslationSurfaceWindowLike {
   webContents: {
     getURL(): string;
     isDestroyed(): boolean;
+    executeJavaScript<T = unknown>(code: string, userGesture?: boolean): Promise<T>;
   };
 }
 

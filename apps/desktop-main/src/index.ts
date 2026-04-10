@@ -97,6 +97,7 @@ import {
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext
 } from './conversation-translation-preview';
+import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import {
   createConversationAssetRecordFromArchiveItem,
@@ -716,6 +717,10 @@ const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurface
   }
 });
 
+const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
+  surfaceManager: googleLocalTranslationSurfaceManager
+});
+
 const googleLocalTranslationProvider: TranslationProvider = {
   id: 'google-local',
   capabilities: {
@@ -724,19 +729,27 @@ const googleLocalTranslationProvider: TranslationProvider = {
     supportsReplySuggestions: false
   },
   async translate(request) {
+    const startedAt = Date.now();
+    const execution = await googleLocalTranslationDriver.translate({
+      requestId: request.requestId,
+      text: request.text,
+      sourceLanguage: request.sourceLang ?? 'auto',
+      targetLanguage: request.targetLang
+    });
+
     return {
       requestId: request.requestId,
-      translatedText: `[google-local] ${request.text}`,
-      detectedSourceLang: request.sourceLang ?? 'auto',
-      confidence: 0.5,
+      translatedText: execution.translatedText,
+      detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
+      confidence: 0.9,
       contextUsed: false,
       usage: {
         sourceCharCount: request.text.length,
-        resultCharCount: request.text.length + 15,
-        billableCharCount: request.text.length,
+        resultCharCount: execution.translatedText.length,
+        billableCharCount: 0,
         provider: 'google-local',
         mode: request.mode,
-        latencyMs: 1,
+        latencyMs: Math.max(1, Date.now() - startedAt),
         success: true
       }
     };
