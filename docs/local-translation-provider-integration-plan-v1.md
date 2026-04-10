@@ -122,12 +122,32 @@ Add a real remote provider inside `kt3-desktop` that calls the already existing 
 
 As of `2026-04-11`, this stage is not yet activatable from `kt3-desktop` because:
 
-1. the verified upstream runtime contract exists at `POST /v1/translations`
-2. the verified upstream runtime host is `tr-api.ktcloud.cc`
-3. `kt3-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
-4. `bus3.ktapi.org` currently has no verified runtime translation gateway route for that contract
+1. the verified KT-side remote translation candidate is `kt-translate-gateway`
+2. that gateway's client path is `POST /api/v1/translate`
+3. its request contract is:
+   - `request_id`
+   - `text`
+   - `source_lang`
+   - `target_lang`
+   - `tenant`
+   - `strategy`
+4. its response contract is:
+   - `request_id`
+   - `translated_text`
+   - `provider`
+   - `detected_lang`
+   - `latency_ms`
+   - `fallback_used`
+   - `cache_hit`
+5. the gateway enforces app-auth headers:
+   - `X-App-Id`
+   - `X-Timestamp`
+   - `X-Nonce`
+   - `X-Signature`
+6. `kt3-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
+7. `POST https://bus3.ktapi.org/api/v1/translate` currently returns `404 page not found`
 
-Therefore `kt3-desktop` must not keep a fake-success remote fallback. Until a KT-native gateway route exists, `remote-runtime` should remain in an explicit unavailable state.
+Therefore `kt3-desktop` must not keep a fake-success remote fallback. Until `bus3.ktapi.org` exposes a verified KT-native route for `POST /api/v1/translate`, `remote-runtime` should remain in an explicit unavailable state.
 
 ### Constraints
 
