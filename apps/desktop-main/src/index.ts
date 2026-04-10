@@ -192,6 +192,10 @@ function coerceTranslationProviderId(
   return 'ai-context';
 }
 
+function coerceSelectedLocalTranslationProviderId(provider?: string | null): 'google-local' | 'gogopad-local' {
+  return provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+}
+
 function createArchiveReusableTranslationFromOpenConversationItem(
   item: ConversationArchiveOpenConversationResultV1['items'][number],
   targetLang: string,
@@ -5477,7 +5481,11 @@ ipcMain.handle(
       throw new Error('runtime controller not found');
     }
 
-    return requestLocalTranslationPreview(request);
+    const runtimeSnapshot = translationOrchestrator.snapshot();
+    return requestLocalTranslationPreview(request, {
+      executeTranslation: (translationRequest) => translationOrchestrator.translate(translationRequest),
+      selectedProvider: coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider)
+    });
   }
 );
 

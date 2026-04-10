@@ -56,7 +56,7 @@ export interface LocalTranslationPreviewResultV1 {
   sourceLangDetected?: string;
   targetLang: string;
   translatedText: string;
-  provider: 'mock-local-preview';
+  provider: TranslationProviderIdV1 | 'mock-local-preview';
   mode: LocalTranslationPreviewModeV1;
   elapsedMs: number;
 }

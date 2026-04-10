@@ -2,7 +2,9 @@ import type {
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
   LocalTranslationPreviewRequestV1,
-  LocalTranslationPreviewResultV1
+  LocalTranslationPreviewResultV1,
+  TranslationRequestV1,
+  TranslationResultV1
 } from '@kt3/contracts';
 import type { ContactProfileRuntime } from './contact-profile-runtime';
 
@@ -93,16 +95,23 @@ export async function resolveConversationTranslationPreviewContext(input: {
 }
 
 export async function requestLocalTranslationPreview(
-  input: LocalTranslationPreviewRequestV1
+  input: LocalTranslationPreviewRequestV1,
+  options?: {
+    executeTranslation?: (request: TranslationRequestV1) => Promise<TranslationResultV1>;
+    selectedProvider?: 'google-local' | 'gogopad-local';
+  }
 ): Promise<LocalTranslationPreviewResultV1> {
   const startedAt = Date.now();
   const sourceText = `${input.sourceText ?? ''}`.trim();
   const targetLang = normalizePreviewLanguageCode(input.targetLang) ?? `${input.targetLang ?? ''}`.trim();
+  const normalizedSourceLang = normalizePreviewLanguageCode(input.sourceLang);
+  const fallbackSourceLang = `${input.sourceLang ?? ''}`.trim();
+  const sourceLang = normalizedSourceLang || fallbackSourceLang || 'zh-Hans-CN';
 
   if (!sourceText) {
     return {
       sourceText: '',
-      sourceLangDetected: input.sourceLang,
+      sourceLangDetected: sourceLang,
       targetLang,
       translatedText: '',
       provider: 'mock-local-preview',
@@ -111,11 +120,36 @@ export async function requestLocalTranslationPreview(
     };
   }
 
+  if (options?.executeTranslation) {
+    const requestId = `preview:${input.platform}:${input.accountId}:${input.conversationId ?? 'standalone'}:${input.mode}:${Date.now()}`;
+    const actualSourceLang = input.mode === 'backward' ? targetLang : sourceLang;
+    const actualTargetLang = input.mode === 'backward' ? sourceLang : targetLang;
+    const result = await options.executeTranslation({
+      requestId,
+      conversationId: input.conversationId ?? '__preview__',
+      provider: options.selectedProvider,
+      mode: 'translate',
+      sourceLang: actualSourceLang,
+      targetLang: actualTargetLang,
+      text: sourceText
+    });
+
+    return {
+      sourceText,
+      sourceLangDetected: result.detectedSourceLang ?? actualSourceLang,
+      targetLang,
+      translatedText: `${result.translatedText ?? ''}`.trim(),
+      provider: result.usage.provider,
+      mode: input.mode,
+      elapsedMs: Math.max(1, Date.now() - startedAt)
+    };
+  }
+
   const translatedText = sourceText;
 
   return {
     sourceText,
-    sourceLangDetected: input.sourceLang,
+    sourceLangDetected: sourceLang,
     targetLang,
     translatedText,
     provider: 'mock-local-preview',

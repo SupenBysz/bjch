@@ -101,3 +101,82 @@ test('requestLocalTranslationPreview returns deterministic forward and backward 
   assert.equal(forward.translatedText, '测试下翻译效果');
   assert.equal(backward.translatedText, '测试下翻译效果');
 });
+
+test('requestLocalTranslationPreview can route through the selected real provider and reverse the pair for backward mode', async () => {
+  const calls = [];
+  const forward = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '你好',
+      sourceLang: 'zh-Hans-CN',
+      targetLang: 'en-US',
+      mode: 'forward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: 'Hello',
+          detectedSourceLang: request.sourceLang,
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 5,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  const backward = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: 'Hello',
+      sourceLang: 'zh-Hans-CN',
+      targetLang: 'en-US',
+      mode: 'backward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: '你好',
+          detectedSourceLang: request.sourceLang,
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 2,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].provider, 'google-local');
+  assert.equal(calls[0].sourceLang, 'zh-hans-cn');
+  assert.equal(calls[0].targetLang, 'en-us');
+  assert.equal(calls[1].sourceLang, 'en-us');
+  assert.equal(calls[1].targetLang, 'zh-hans-cn');
+  assert.equal(forward.provider, 'google-local');
+  assert.equal(forward.translatedText, 'Hello');
+  assert.equal(backward.provider, 'google-local');
+  assert.equal(backward.translatedText, '你好');
+});
