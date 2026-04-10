@@ -161,7 +161,16 @@ export function buildGoogleLocalTranslationExecutorScript(input: {
       const getSourceTextarea = () => queryAll('textarea[aria-label="原文"]').find(isVisible) || null;
       const getTargetTextarea = () =>
         queryAll('textarea[lang]').find(
-          (element) => isVisible(element) && element.getAttribute('lang') === payload.targetLanguage
+          (element) =>
+            element.getAttribute('lang') === payload.targetLanguage &&
+            typeof element.value === 'string' &&
+            element.value.trim()
+        ) ||
+        queryAll('textarea[lang]').find(
+          (element) => element.getAttribute('lang') === payload.targetLanguage
+        ) ||
+        queryAll('textarea[lang]').find(
+          (element) => typeof element.value === 'string' && element.value.trim()
         ) ||
         queryAll('textarea[lang]').find(isVisible) ||
         null;

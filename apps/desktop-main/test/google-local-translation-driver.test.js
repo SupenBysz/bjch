@@ -29,6 +29,17 @@ test('buildGoogleLocalTranslationExecutorScript embeds normalized payload', () =
   assert.match(script, /你好，世界/);
 });
 
+test('buildGoogleLocalTranslationExecutorScript reads translated textarea values even when the target field is hidden', () => {
+  const script = buildGoogleLocalTranslationExecutorScript({
+    sourceLanguage: 'zh-Hans-CN',
+    targetLanguage: 'en-US',
+    text: '我很想你'
+  });
+
+  assert.match(script, /textarea\[lang\]/);
+  assert.match(script, /typeof element\.value === 'string' && element\.value\.trim\(\)/);
+});
+
 test('google local translation driver routes execution through the hidden surface manager', async () => {
   const calls = [];
   const driver = createGoogleLocalTranslationDriver({
