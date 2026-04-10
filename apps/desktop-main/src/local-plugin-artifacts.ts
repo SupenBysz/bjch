@@ -3963,6 +3963,7 @@ KT3Runtime.define({
           '<div class="kt3-telegram-translation-preview-toolbar">',
           '<button type="button" class="kt3-telegram-translation-preview-tab is-active" data-kt3-preview-mode="forward">译文</button>',
           '<button type="button" class="kt3-telegram-translation-preview-tab" data-kt3-preview-mode="backward">回译</button>',
+          '<button type="button" class="kt3-telegram-translation-preview-pill is-disabled" data-kt3-preview-role="provider" tabindex="-1">Google</button>',
           '<button type="button" class="kt3-telegram-translation-preview-pill is-disabled" data-kt3-preview-role="language" tabindex="-1">未配置语言</button>',
           '</div>',
           '<div class="kt3-telegram-translation-preview-content">',
@@ -4068,6 +4069,26 @@ KT3Runtime.define({
       pill.textContent = context.targetLangLabel || context.targetLang;
       pill.title = '目标语言：' + (context.targetLangLabel || context.targetLang) + '，点击修改';
       pill.classList.remove('is-disabled');
+    }
+
+    function syncTranslationPreviewProviderPill(shell, context) {
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      const pill = shell.querySelector('.kt3-telegram-translation-preview-pill[data-kt3-preview-role="provider"]');
+      if (!(pill instanceof HTMLElement)) {
+        return;
+      }
+      const providerLabel =
+        context && typeof context.selectedProviderLabel === 'string' && context.selectedProviderLabel.trim()
+          ? context.selectedProviderLabel
+          : 'Google';
+      const availableProviders = Array.isArray(context && context.availableLocalProviders)
+        ? context.availableLocalProviders
+        : [];
+      pill.textContent = providerLabel;
+      pill.title = '当前本地翻译通道：' + providerLabel;
+      pill.classList.toggle('is-disabled', availableProviders.length <= 1);
     }
 
     function setTranslationPreviewMessage(shell, text, options) {
@@ -4209,6 +4230,7 @@ KT3Runtime.define({
         !currentContext ||
         !currentContext.matchedContactId
       ) {
+        syncTranslationPreviewProviderPill(shell, currentContext);
         syncTranslationPreviewLanguagePill(shell, currentContext);
         return;
       }
@@ -4223,14 +4245,17 @@ KT3Runtime.define({
         if (result && result.context) {
           translationPreviewContext = result.context;
           translationPreviewContextFingerprint = JSON.stringify(request);
+          syncTranslationPreviewProviderPill(shell, result.context);
           syncTranslationPreviewLanguagePill(shell, result.context);
           scheduleTranslationPreviewRender(0);
         }
       } catch (_error) {
+        syncTranslationPreviewProviderPill(shell, translationPreviewContext);
         syncTranslationPreviewLanguagePill(shell, translationPreviewContext);
       } finally {
         translationPreviewLanguageSelectionPending = false;
         delete shell.dataset.kt3LanguageSelectionPending;
+        syncTranslationPreviewProviderPill(shell, translationPreviewContext);
         syncTranslationPreviewLanguagePill(shell, translationPreviewContext);
       }
     }
@@ -4240,10 +4265,12 @@ KT3Runtime.define({
         return;
       }
       const context = await resolveTranslationPreviewContext(shell);
+      syncTranslationPreviewProviderPill(shell, context);
       syncTranslationPreviewLanguagePill(shell, context);
       const contextFingerprint = JSON.stringify({
         conversationId: context && typeof context.conversationId === 'string' ? context.conversationId : '',
         targetLang: context && typeof context.targetLang === 'string' ? context.targetLang : '',
+        selectedProvider: context && typeof context.selectedProvider === 'string' ? context.selectedProvider : '',
         disabledReason: context && typeof context.disabledReason === 'string' ? context.disabledReason : '',
         enabled: !!(context && context.enabled),
         mode: translationPreviewMode

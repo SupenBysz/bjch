@@ -37,8 +37,17 @@ export interface ConversationTranslationPreviewContextV1 {
   sourceLang: string;
   targetLang?: string | null;
   targetLangLabel?: string | null;
+  selectedProvider: TranslationLocalProviderIdV1;
+  selectedProviderLabel: string;
+  availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];
   enabled: boolean;
   disabledReason?: string | null;
+}
+
+export interface ConversationTranslationPreviewProviderOptionV1 {
+  id: TranslationLocalProviderIdV1;
+  label: string;
+  enabled: boolean;
 }
 
 export interface LocalTranslationPreviewRequestV1 {
@@ -67,6 +76,16 @@ export interface ConversationTranslationPreviewLanguageSelectionRequestV1
 }
 
 export interface ConversationTranslationPreviewLanguageSelectionResultV1 {
+  changed: boolean;
+  context: ConversationTranslationPreviewContextV1;
+}
+
+export interface ConversationTranslationPreviewProviderSelectionRequestV1
+  extends ConversationTranslationPreviewContextRequestV1 {
+  provider: TranslationLocalProviderIdV1;
+}
+
+export interface ConversationTranslationPreviewProviderSelectionResultV1 {
   changed: boolean;
   context: ConversationTranslationPreviewContextV1;
 }

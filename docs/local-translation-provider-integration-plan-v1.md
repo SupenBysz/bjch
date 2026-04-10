@@ -175,6 +175,24 @@ Behavior:
 
 ## Implementation phases
 
+## Current execution status
+
+1. `P1` is complete.
+2. `P2` is complete enough for the current baseline:
+   - hidden Google execution surface manager
+   - Google UI driver
+   - real `google-local` provider path in `desktop-main`
+3. `P3` is still blocked by `bus3.ktapi.org` missing `POST /api/v1/translate`; `remote-runtime` remains explicit unavailable.
+4. `P5` baseline is complete:
+   - Telegram composer preview now runs through `translationOrchestrator`
+   - forward/backward preview stays on the validated shell
+5. `P6` groundwork is now in place:
+   - preview context exposes `selectedProvider`
+   - preview context exposes `selectedProviderLabel`
+   - preview context exposes `availableLocalProviders`
+   - toolbar shows the current provider as a read-only pill
+6. provider switching UI is intentionally not active yet because only one real local provider is currently available.
+
 ### P1. Freeze contracts and policy
 
 1. freeze translation channel selection model

@@ -1,4 +1,5 @@
 import type {
+  ConversationTranslationPreviewProviderOptionV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
   LocalTranslationPreviewRequestV1,
@@ -39,6 +40,11 @@ const LANGUAGE_LABELS: Record<string, string> = {
   fa: '波斯语'
 };
 
+const PROVIDER_LABELS: Record<'google-local' | 'gogopad-local', string> = {
+  'google-local': 'Google',
+  'gogopad-local': 'GoGoPad'
+};
+
 export function normalizePreviewLanguageCode(value?: string | null): string | null {
   const normalized = `${value ?? ''}`.trim().replace(/_/g, '-').toLowerCase();
   if (!normalized) {
@@ -58,11 +64,40 @@ export function resolvePreviewLanguageLabel(value?: string | null): string | nul
   return LANGUAGE_LABELS[normalized] ?? LANGUAGE_LABELS[normalized.split('-')[0] ?? ''] ?? normalized;
 }
 
+export function buildConversationTranslationPreviewProviderOptions(input?: {
+  selectedProvider?: 'google-local' | 'gogopad-local';
+  availableProviders?: string[];
+}): ConversationTranslationPreviewProviderOptionV1[] {
+  const selectedProvider = input?.selectedProvider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+  const availableProviders = new Set(
+    Array.isArray(input?.availableProviders)
+      ? input.availableProviders.filter(
+          (provider): provider is 'google-local' | 'gogopad-local' =>
+            provider === 'google-local' || provider === 'gogopad-local'
+        )
+      : ['google-local']
+  );
+
+  if (!availableProviders.has(selectedProvider)) {
+    availableProviders.add(selectedProvider);
+  }
+
+  return (['google-local', 'gogopad-local'] as const)
+    .filter((provider) => availableProviders.has(provider))
+    .map((provider) => ({
+      id: provider,
+      label: PROVIDER_LABELS[provider],
+      enabled: true
+    }));
+}
+
 export async function resolveConversationTranslationPreviewContext(input: {
   platform: string;
   accountId: string;
   request: ConversationTranslationPreviewContextRequestV1;
   contactProfileRuntime: ContactProfileRuntime;
+  selectedProvider?: 'google-local' | 'gogopad-local';
+  availableProviders?: string[];
 }): Promise<ConversationTranslationPreviewContextV1> {
   const sourceLang = PREVIEW_SOURCE_LANG;
   const resolved = await input.contactProfileRuntime.resolveObservedConversation({
@@ -78,6 +113,11 @@ export async function resolveConversationTranslationPreviewContext(input: {
       : null;
   const targetLang = normalizePreviewLanguageCode(targetLangRaw);
   const targetLangLabel = resolvePreviewLanguageLabel(targetLang);
+  const selectedProvider = input.selectedProvider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+  const availableLocalProviders = buildConversationTranslationPreviewProviderOptions({
+    selectedProvider,
+    availableProviders: input.availableProviders
+  });
 
   return {
     platform: input.platform,
@@ -89,6 +129,9 @@ export async function resolveConversationTranslationPreviewContext(input: {
     sourceLang,
     targetLang,
     targetLangLabel,
+    selectedProvider,
+    selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
+    availableLocalProviders,
     enabled: Boolean(targetLang),
     disabledReason: targetLang ? null : 'missing_customer_language'
   };

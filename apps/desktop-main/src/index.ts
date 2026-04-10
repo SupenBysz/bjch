@@ -28,10 +28,12 @@ import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
-  ConversationTranslationPreviewLanguageSelectionRequestV1,
-  ConversationTranslationPreviewLanguageSelectionResultV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
+  ConversationTranslationPreviewLanguageSelectionRequestV1,
+  ConversationTranslationPreviewLanguageSelectionResultV1,
+  ConversationTranslationPreviewProviderSelectionRequestV1,
+  ConversationTranslationPreviewProviderSelectionResultV1,
   CreateContactProfileRequestV1,
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
@@ -78,7 +80,11 @@ import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
 import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
-import { createTranslationOrchestratorSkeleton, type TranslationProvider } from '@kt3/translation';
+import {
+  createTranslationOrchestratorSkeleton,
+  type TranslationPolicy,
+  type TranslationProvider
+} from '@kt3/translation';
 import { createAuthRuntime } from './auth-runtime';
 import { createAvatarCacheRuntime } from './avatar-cache-runtime';
 import {
@@ -794,24 +800,42 @@ const aiContextTranslationProvider: TranslationProvider = {
   }
 };
 
+const translationExecutionPolicy: TranslationPolicy = {
+  selectedPrimaryProvider: 'google-local',
+  remoteFallbackProvider: 'remote-runtime',
+  remoteFallbackEnabled: true,
+  defaultProvider: 'google-local',
+  fallbackChain: ['remote-runtime'],
+  modeProviders: {
+    translate_with_context: 'ai-context',
+    reply_suggest: 'ai-context'
+  }
+};
+
 const translationOrchestrator = createTranslationOrchestratorSkeleton({
   providers: {
     'google-local': googleLocalTranslationProvider,
     'remote-runtime': remoteRuntimeTranslationProvider,
     'ai-context': aiContextTranslationProvider
   },
-  policy: {
-    selectedPrimaryProvider: 'google-local',
-    remoteFallbackProvider: 'remote-runtime',
-    remoteFallbackEnabled: true,
-    defaultProvider: 'google-local',
-    fallbackChain: ['remote-runtime'],
-    modeProviders: {
-      translate_with_context: 'ai-context',
-      reply_suggest: 'ai-context'
-    }
-  }
+  policy: translationExecutionPolicy
 });
+
+function getAvailableLocalTranslationProviderIds(): ('google-local' | 'gogopad-local')[] {
+  return translationOrchestrator
+    .snapshot()
+    .availableProviders.filter(
+      (provider): provider is 'google-local' | 'gogopad-local' =>
+        provider === 'google-local' || provider === 'gogopad-local'
+    );
+}
+
+function setSelectedLocalTranslationProvider(provider: 'google-local' | 'gogopad-local') {
+  const availableProviders = getAvailableLocalTranslationProviderIds();
+  translationExecutionPolicy.selectedPrimaryProvider = availableProviders.includes(provider)
+    ? provider
+    : 'google-local';
+}
 
 const proxyPolicy: ProxyAssignmentPolicy = {
   mode: 'platform_sticky',
@@ -5469,6 +5493,12 @@ ipcMain.handle(
   ): Promise<ConversationTranslationPreviewContextV1> => {
     const controller = resolveRuntimeInjectionController(request);
     if (!controller || request.platform !== 'telegram') {
+      const selectedProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
+      const availableLocalProviders = getAvailableLocalTranslationProviderIds().map((provider) => ({
+        id: provider,
+        label: provider === 'gogopad-local' ? 'GoGoPad' : 'Google',
+        enabled: true
+      }));
       return {
         platform: request.platform,
         accountId: request.accountId,
@@ -5479,6 +5509,9 @@ ipcMain.handle(
         sourceLang: 'zh-Hans-CN',
         targetLang: null,
         targetLangLabel: null,
+        selectedProvider,
+        selectedProviderLabel: selectedProvider === 'gogopad-local' ? 'GoGoPad' : 'Google',
+        availableLocalProviders,
         enabled: false,
         disabledReason: 'runtime_controller_not_found'
       };
@@ -5488,7 +5521,9 @@ ipcMain.handle(
       platform: request.platform,
       accountId: buildContactProfileScopedAccountId(request.platform, request.accountId),
       request,
-      contactProfileRuntime
+      contactProfileRuntime,
+      selectedProvider: coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider),
+      availableProviders: getAvailableLocalTranslationProviderIds()
     });
   }
 );
@@ -5508,6 +5543,39 @@ ipcMain.handle(
       request,
       ownerWindow: primaryWindow
     });
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-select-translation-preview-provider',
+  async (
+    _event,
+    request: ConversationTranslationPreviewProviderSelectionRequestV1 & RuntimeBridgeTargetMetaV1
+  ): Promise<ConversationTranslationPreviewProviderSelectionResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      throw new Error('runtime controller not found');
+    }
+
+    const currentProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
+    const nextProvider = request.provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+    const availableProviders = getAvailableLocalTranslationProviderIds();
+    const changed = availableProviders.includes(nextProvider) && currentProvider !== nextProvider;
+    if (changed) {
+      setSelectedLocalTranslationProvider(nextProvider);
+    }
+
+    return {
+      changed,
+      context: await resolveConversationTranslationPreviewContext({
+        platform: request.platform,
+        accountId: buildContactProfileScopedAccountId(request.platform, request.accountId),
+        request,
+        contactProfileRuntime,
+        selectedProvider: coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider),
+        availableProviders: getAvailableLocalTranslationProviderIds()
+      })
+    };
   }
 );
 

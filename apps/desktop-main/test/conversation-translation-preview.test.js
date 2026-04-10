@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+  buildConversationTranslationPreviewProviderOptions,
   normalizePreviewLanguageCode,
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext,
@@ -20,6 +21,18 @@ test('resolvePreviewLanguageLabel prefers localized labels with regional fallbac
   assert.equal(resolvePreviewLanguageLabel('en-US'), '英语（美国）');
   assert.equal(resolvePreviewLanguageLabel('en-CA'), '英语');
   assert.equal(resolvePreviewLanguageLabel('xx-YY'), 'xx-yy');
+});
+
+test('buildConversationTranslationPreviewProviderOptions preserves selected provider in available set', () => {
+  const options = buildConversationTranslationPreviewProviderOptions({
+    selectedProvider: 'gogopad-local',
+    availableProviders: ['google-local']
+  });
+
+  assert.deepEqual(options, [
+    { id: 'google-local', label: 'Google', enabled: true },
+    { id: 'gogopad-local', label: 'GoGoPad', enabled: true }
+  ]);
 });
 
 test('resolveConversationTranslationPreviewContext enables preview when customer language exists', async () => {
@@ -42,7 +55,9 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
           }
         };
       }
-    }
+    },
+    selectedProvider: 'gogopad-local',
+    availableProviders: ['google-local']
   });
 
   assert.equal(context.enabled, true);
@@ -50,6 +65,12 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
   assert.equal(context.targetLang, 'en-us');
   assert.equal(context.targetLangLabel, '英语（美国）');
   assert.equal(context.matchedContactId, 'contact-1');
+  assert.equal(context.selectedProvider, 'gogopad-local');
+  assert.equal(context.selectedProviderLabel, 'GoGoPad');
+  assert.deepEqual(context.availableLocalProviders, [
+    { id: 'google-local', label: 'Google', enabled: true },
+    { id: 'gogopad-local', label: 'GoGoPad', enabled: true }
+  ]);
 });
 
 test('resolveConversationTranslationPreviewContext disables preview when customer language is missing', async () => {
@@ -69,12 +90,19 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
           }
         };
       }
-    }
+    },
+    selectedProvider: 'google-local',
+    availableProviders: ['google-local']
   });
 
   assert.equal(context.enabled, false);
   assert.equal(context.targetLang, null);
   assert.equal(context.disabledReason, 'missing_customer_language');
+  assert.equal(context.selectedProvider, 'google-local');
+  assert.equal(context.selectedProviderLabel, 'Google');
+  assert.deepEqual(context.availableLocalProviders, [
+    { id: 'google-local', label: 'Google', enabled: true }
+  ]);
 });
 
 test('requestLocalTranslationPreview returns deterministic forward and backward mock results', async () => {
