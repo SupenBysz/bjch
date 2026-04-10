@@ -128,7 +128,7 @@
   - 已在 `desktop-main` 注册
 - `translation` 扩展：
   - 多 provider orchestrator
-  - `google-local / p2p-assist / ai-context` provider 位点
+  - `google-local / remote-runtime / ai-context` provider 位点
   - 按 mode 选择 provider
   - metering totals 与 runtime snapshot
   - Telegram/WhatsApp pilot 分别命中 `reply_suggest / translate_with_context`

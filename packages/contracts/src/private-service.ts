@@ -11,6 +11,9 @@ export interface PrivateSendGatePolicyV1 {
 
 export interface PrivateTranslationPolicyV1 {
   defaultProvider?: TranslationProviderIdV1;
+  selectedPrimaryProvider?: TranslationProviderIdV1;
+  remoteFallbackProvider?: TranslationProviderIdV1;
+  remoteFallbackEnabled?: boolean;
   modeProviders?: Partial<Record<TranslationModeV1, TranslationProviderIdV1>>;
 }
 

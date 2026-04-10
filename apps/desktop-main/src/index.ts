@@ -172,8 +172,19 @@ type TranslationArchiveAwareRequest = TranslationRequestV1 & {
   clientMessageId?: string;
 };
 
-function coerceTranslationProviderId(provider?: string | null): 'google-local' | 'p2p-assist' | 'ai-context' {
-  if (provider === 'google-local' || provider === 'p2p-assist' || provider === 'ai-context') {
+function coerceTranslationProviderId(
+  provider?: string | null
+): 'google-local' | 'gogopad-local' | 'remote-runtime' | 'ai-context' {
+  if (provider === 'p2p-assist') {
+    return 'remote-runtime';
+  }
+
+  if (
+    provider === 'google-local' ||
+    provider === 'gogopad-local' ||
+    provider === 'remote-runtime' ||
+    provider === 'ai-context'
+  ) {
     return provider;
   }
   return 'ai-context';
@@ -704,8 +715,8 @@ const googleLocalTranslationProvider: TranslationProvider = {
   }
 };
 
-const peerAssistTranslationProvider: TranslationProvider = {
-  id: 'p2p-assist',
+const remoteRuntimeTranslationProvider: TranslationProvider = {
+  id: 'remote-runtime',
   capabilities: {
     modes: ['translate'],
     supportsContext: false,
@@ -714,15 +725,15 @@ const peerAssistTranslationProvider: TranslationProvider = {
   async translate(request) {
     return {
       requestId: request.requestId,
-      translatedText: `[p2p-assist] ${request.text}`,
+      translatedText: `[remote-runtime] ${request.text}`,
       detectedSourceLang: request.sourceLang ?? 'auto',
       confidence: 0.4,
       contextUsed: false,
       usage: {
         sourceCharCount: request.text.length,
-        resultCharCount: request.text.length + 13,
+        resultCharCount: request.text.length + 16,
         billableCharCount: request.text.length,
-        provider: 'p2p-assist',
+        provider: 'remote-runtime',
         mode: request.mode,
         latencyMs: 5,
         success: true
@@ -765,12 +776,15 @@ const aiContextTranslationProvider: TranslationProvider = {
 const translationOrchestrator = createTranslationOrchestratorSkeleton({
   providers: {
     'google-local': googleLocalTranslationProvider,
-    'p2p-assist': peerAssistTranslationProvider,
+    'remote-runtime': remoteRuntimeTranslationProvider,
     'ai-context': aiContextTranslationProvider
   },
   policy: {
+    selectedPrimaryProvider: 'google-local',
+    remoteFallbackProvider: 'remote-runtime',
+    remoteFallbackEnabled: true,
     defaultProvider: 'google-local',
-    fallbackChain: ['p2p-assist'],
+    fallbackChain: ['remote-runtime'],
     modeProviders: {
       translate_with_context: 'ai-context',
       reply_suggest: 'ai-context'

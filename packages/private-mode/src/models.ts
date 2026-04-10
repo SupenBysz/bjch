@@ -56,5 +56,8 @@ export interface PrivateServiceContextStateV1 {
   privateEnabled: boolean;
   updatedAt: string;
   translationDefaultProvider?: TranslationProviderIdV1;
+  translationSelectedPrimaryProvider?: TranslationProviderIdV1;
+  translationRemoteFallbackProvider?: TranslationProviderIdV1;
+  translationRemoteFallbackEnabled?: boolean;
   translationModeProviders?: Partial<Record<TranslationModeV1, TranslationProviderIdV1>>;
 }

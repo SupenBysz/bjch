@@ -13,9 +13,9 @@
   - mode-based provider chain
   - usage metering 边界
   - runtime snapshot
-  - `google-local / p2p-assist / ai-context` provider 位点
+  - `google-local / remote-runtime / ai-context` provider 位点
 - 未落地：
   - 真实 Google Web 逆向调用
-  - brokered P2P assist 协调
+  - 真实 remote runtime provider 接入
   - AI 上下文 provider 的真实服务接入
   - cache / retry / failure policy

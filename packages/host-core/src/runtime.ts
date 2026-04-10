@@ -54,6 +54,9 @@ export interface HostServiceEndpoint {
 }
 
 export interface HostTranslationSnapshot {
+  selectedPrimaryProvider: TranslationProviderId;
+  remoteFallbackProvider?: TranslationProviderId;
+  remoteFallbackEnabled: boolean;
   defaultProvider: TranslationProviderId;
   fallbackChain: TranslationProviderId[];
   modeProviders: Partial<Record<TranslationModeV1, TranslationProviderId>>;

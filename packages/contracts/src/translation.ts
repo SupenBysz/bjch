@@ -1,6 +1,23 @@
-export type TranslationProviderIdV1 = 'google-local' | 'p2p-assist' | 'ai-context';
+export type TranslationLocalProviderIdV1 = 'google-local' | 'gogopad-local';
+
+export type TranslationRemoteProviderIdV1 = 'remote-runtime';
+
+export type LegacyTranslationProviderIdV1 = 'p2p-assist';
+
+export type TranslationProviderIdV1 =
+  | TranslationLocalProviderIdV1
+  | TranslationRemoteProviderIdV1
+  | LegacyTranslationProviderIdV1
+  | 'ai-context';
 
 export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'reply_suggest';
+
+export interface TranslationExecutionPolicyV1 {
+  selectedPrimaryProvider: TranslationLocalProviderIdV1;
+  remoteFallbackProvider: TranslationRemoteProviderIdV1 | LegacyTranslationProviderIdV1;
+  remoteFallbackEnabled: boolean;
+  modeProviders?: Partial<Record<TranslationModeV1, TranslationProviderIdV1>>;
+}
 
 export type LocalTranslationPreviewModeV1 = 'forward' | 'backward';
 
