@@ -1021,6 +1021,158 @@ KT3Runtime.define({
       }
     }
 
+    function patchConversationDecorationLanguageChip(decoration, nextLanguageText) {
+      if (!decoration || !Array.isArray(decoration.chips)) {
+        return decoration;
+      }
+      const normalizedText = normalizeWhitespace(typeof nextLanguageText === 'string' ? nextLanguageText : '');
+      if (!normalizedText) {
+        return decoration;
+      }
+
+      let changed = false;
+      let foundLanguageChip = false;
+      const nextChips = [];
+
+      for (const chip of decoration.chips) {
+        if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+          continue;
+        }
+        const normalizedLabel = normalizeWhitespace(typeof chip.label === 'string' ? chip.label : '');
+        if (normalizedLabel === '语种' || normalizedLabel === '语言') {
+          if (!foundLanguageChip) {
+            nextChips.push({
+              ...chip,
+              text: normalizedText,
+              label: '语种',
+              color: typeof chip.color === 'string' && chip.color.trim() ? chip.color.trim() : '#2563eb'
+            });
+            if (normalizeWhitespace(chip.text) !== normalizedText || normalizedLabel !== '语种') {
+              changed = true;
+            }
+            foundLanguageChip = true;
+          } else {
+            changed = true;
+          }
+          continue;
+        }
+        nextChips.push(chip);
+      }
+
+      if (!foundLanguageChip) {
+        nextChips.unshift({
+          text: normalizedText,
+          color: '#2563eb',
+          label: '语种'
+        });
+        changed = true;
+      }
+
+      if (!changed) {
+        return decoration;
+      }
+
+      return {
+        ...decoration,
+        chips: nextChips
+      };
+    }
+
+    function patchConversationDecorationLanguage(payload) {
+      if (!payload || typeof payload !== 'object') {
+        return false;
+      }
+      const matchedContactId = normalizeWhitespace(payload.matchedContactId);
+      const conversationId = normalizeWhitespace(payload.conversationId);
+      const nextLanguageText = normalizeWhitespace(payload.languageText);
+      if (!nextLanguageText || (!matchedContactId && !conversationId)) {
+        return false;
+      }
+
+      let changed = false;
+      for (const [cacheKey, decoration] of conversationListDecorationRenderCache.entries()) {
+        if (!decoration) {
+          continue;
+        }
+        const decorationMatchedContactId = normalizeWhitespace(decoration.matchedContactId);
+        const decorationConversationId = normalizeWhitespace(decoration.conversationId);
+        if (
+          matchedContactId
+            ? decorationMatchedContactId !== matchedContactId
+            : decorationConversationId !== conversationId
+        ) {
+          continue;
+        }
+        const nextDecoration = patchConversationDecorationLanguageChip(decoration, nextLanguageText);
+        if (nextDecoration !== decoration) {
+          conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+          changed = true;
+        }
+      }
+
+      if (!changed) {
+        return patchRenderedConversationDecorationLanguage(payload);
+      }
+
+      renderVisibleConversationDecorationsFromCache();
+      const renderedChanged = patchRenderedConversationDecorationLanguage(payload);
+      return changed || renderedChanged;
+    }
+
+    function patchRenderedConversationDecorationLanguage(payload) {
+      if (!payload || typeof payload !== 'object') {
+        return false;
+      }
+      const matchedContactId = normalizeWhitespace(payload.matchedContactId);
+      const conversationId = normalizeWhitespace(payload.conversationId);
+      const nextLanguageText = normalizeWhitespace(payload.languageText);
+      if (!nextLanguageText || (!matchedContactId && !conversationId)) {
+        return false;
+      }
+
+      let changed = false;
+      const strips = Array.from(document.querySelectorAll(
+        '.kt3-telegram-conversation-tags[data-kt3-owned="true"], .kt3-telegram-header-tags[data-kt3-owned="true"]'
+      )).filter((node) => node instanceof HTMLElement);
+
+      for (const strip of strips) {
+        if (!(strip instanceof HTMLElement)) {
+          continue;
+        }
+        const stripMatchedContactId = normalizeWhitespace(strip.dataset.kt3MatchedContactId);
+        const stripConversationId = normalizeWhitespace(strip.dataset.kt3ConversationId);
+        if (
+          matchedContactId
+            ? stripMatchedContactId !== matchedContactId
+            : stripConversationId !== conversationId
+        ) {
+          continue;
+        }
+        const decoration = parseConversationDecorationSignature(strip.dataset.kt3DecorationSignature || '');
+        if (!decoration) {
+          continue;
+        }
+        const nextDecoration = patchConversationDecorationLanguageChip(decoration, nextLanguageText);
+        if (nextDecoration === decoration) {
+          continue;
+        }
+        if (strip.classList.contains('kt3-telegram-header-tags')) {
+          renderConversationHeaderTagStrip(nextDecoration);
+          changed = true;
+          continue;
+        }
+        const row = normalizeConversationRowNode(strip);
+        const host = findConversationTagStripHost(row);
+        if (!(host instanceof HTMLElement)) {
+          continue;
+        }
+        renderOwnedTagStrip(host, 'kt3-telegram-conversation-tags', nextDecoration);
+        changed = true;
+      }
+
+      return changed;
+    }
+
     function applyConversationDecorationsFromCache(rows, activeConversation) {
       const rowDecorationMap = new Map();
       for (const row of rows) {
@@ -2296,6 +2448,14 @@ KT3Runtime.define({
       clearConversationRowLayoutAdjustments();
       clearConversationHeaderTagStrip();
       scheduleConversationListDecorationUpdate(true);
+    };
+
+    window.__kt3PatchConversationDecorationLanguage = (payload) => {
+      try {
+        return patchConversationDecorationLanguage(payload);
+      } catch (_error) {
+        return false;
+      }
     };
 
     function createTextSample(input) {

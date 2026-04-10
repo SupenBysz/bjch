@@ -1592,6 +1592,66 @@ async function refreshTelegramConversationDecorations(instanceId?: string | null
   );
 }
 
+async function patchTelegramConversationLanguageDecoration(
+  instanceId: string | null | undefined,
+  payload: {
+    conversationId?: string | null;
+    matchedContactId?: string | null;
+    languageText?: string | null;
+  }
+) {
+  const normalizedInstanceId = typeof instanceId === 'string' && instanceId.trim() ? instanceId.trim() : null;
+  const conversationId =
+    typeof payload.conversationId === 'string' && payload.conversationId.trim() ? payload.conversationId.trim() : '';
+  const matchedContactId =
+    typeof payload.matchedContactId === 'string' && payload.matchedContactId.trim()
+      ? payload.matchedContactId.trim()
+      : '';
+  const languageText =
+    typeof payload.languageText === 'string' && payload.languageText.trim() ? payload.languageText.trim() : '';
+  if (!languageText || (!conversationId && !matchedContactId)) {
+    return;
+  }
+
+  const handles = Array.from(workspaceBrowserViewHandles.values()).filter((handle) => {
+    if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    if (normalizedInstanceId && handle.binding.instanceId !== normalizedInstanceId) {
+      return false;
+    }
+    const currentUrl = handle.view.webContents.getURL();
+    return Boolean(currentUrl && currentUrl !== 'about:blank');
+  });
+
+  const serializedPayload = JSON.stringify({
+    conversationId,
+    matchedContactId,
+    languageText
+  });
+
+  await Promise.all(
+    handles.map(async (handle) => {
+      try {
+        await handle.view.webContents.executeJavaScript(
+          `(() => {
+            const payload = ${serializedPayload};
+            if (typeof window.__kt3PatchConversationDecorationLanguage === 'function') {
+              window.__kt3PatchConversationDecorationLanguage(payload);
+            }
+          })()`,
+          true
+        );
+      } catch (error) {
+        console.warn('[workspace-browser] patch telegram conversation language decoration failed', {
+          instanceId: handle.binding.instanceId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  );
+}
+
 function scheduleWorkspaceTelegramIdentityProbe(
   handle: WorkspaceBrowserViewHandle,
   delays = [180, 720, 1800, 3600]
@@ -5375,6 +5435,11 @@ async function selectConversationTranslationPreviewLanguage(input: {
     targetLang: updatedTargetLang
   });
 
+  await patchTelegramConversationLanguageDecoration(input.request.accountId, {
+    conversationId: input.request.conversationId ?? currentContext.conversationId ?? null,
+    matchedContactId: currentContext.matchedContactId,
+    languageText: updatedTargetLangLabel || updatedTargetLang
+  });
   await refreshTelegramConversationDecorations(input.request.accountId);
   setTimeout(() => {
     void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
