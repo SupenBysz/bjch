@@ -231,7 +231,6 @@ This stage now has a validated baseline on Telegram under the current `bus3.ktap
 6. customer language can be read from the current matched contact context
 
 This validated baseline is the reference point for follow-up stage1 refinement. Do not regress the tag-rendering chain while adjusting composer preview layout or behavior.
-6. `apps/desktop-main/src/telegram-runtime-injection.ts`
 
 ## Acceptance
 
@@ -249,3 +248,18 @@ This validated baseline is the reference point for follow-up stage1 refinement. 
 3. do not connect real translation APIs or SDKs
 4. do not widen this work into archive or analysis changes
 5. do not start WhatsApp implementation before Telegram stage1 is stable
+
+## Next phase handoff
+
+Stage1 remains frozen as the validated mock-preview baseline.
+
+The next approved phase is tracked separately here:
+
+- `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-local-translation-input-preview-stage1/docs/local-translation-provider-integration-plan-v1.md`
+
+That next phase is constrained to:
+
+1. keep orchestration inside `kt3-desktop`
+2. let the operator choose one current local translation channel
+3. allow automatic fallback only to the remote runtime provider
+4. keep old `kt-desktop` out of scope

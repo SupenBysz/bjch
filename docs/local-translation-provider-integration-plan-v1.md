@@ -1,0 +1,215 @@
+# Local Translation Provider Integration Plan V1
+
+## Goal
+
+On top of the validated Telegram composer preview baseline, move `kt3-desktop` from mock preview output to a real translation execution chain that stays entirely inside `kt3-desktop` orchestration.
+
+This stage does **not** change other repositories. It only changes `kt3-desktop`.
+
+## Research conclusions already frozen
+
+1. `@kt3/translate-node-sdk` does not provide a local translation implementation.
+2. `@kt3/translate-node-sdk` does not provide local-first scheduling or fallback policy.
+3. `kt3-desktop` already owns the correct orchestration seam through `translationOrchestrator`.
+4. The old `kt-desktop` repository is not a source of truth for this work.
+5. Real local translation must be implemented as a desktop-side provider.
+6. Automatic fallback is allowed only from the selected local channel to the remote runtime path.
+
+## Scope
+
+### In scope
+
+1. keep the existing `translationOrchestrator` as the single execution coordinator
+2. replace mock `google-local` with a real desktop-side local Google translation provider
+3. add a real remote fallback provider that calls the existing translation service/runtime endpoint through the KT-native client path
+4. keep Telegram composer preview consuming the same orchestrated translation path
+5. keep customer target language sourced from contact profile `language`
+6. allow the operator to choose the current translation channel
+7. when the selected local channel fails, fall back only to the remote provider
+
+### Out of scope
+
+1. changing any non-`kt3-desktop` repository
+2. inventing a new translation service
+3. adding automatic fallback across multiple local providers
+4. persisting preview output
+5. changing outgoing send payload in the current preview track
+6. WhatsApp implementation
+7. archive/persistence changes
+8. analytics / sentiment / persona work
+9. reviving old `kt-desktop` implementation assumptions
+
+## Core execution model
+
+### Selected provider model
+
+The operator chooses one current translation channel.
+
+Examples:
+
+- `google-local`
+- `gogopad-local` (future)
+- other local providers (future)
+
+The operator is **not** exposed to the full fallback chain.
+
+### Fallback model
+
+Execution order for a request:
+
+1. execute the currently selected local provider
+2. if it succeeds, return the result
+3. if it fails, fall back directly to the remote runtime provider
+4. if remote runtime also fails, surface a translation failure to the UI
+
+There is no automatic local-provider-to-local-provider fallback.
+
+## Architecture decision
+
+### Translation orchestration stays in `kt3-desktop`
+
+Keep the current layered model:
+
+1. translation UI / preview shell
+2. `desktop-main` translation request seam
+3. `translationOrchestrator`
+4. provider implementations
+
+### Provider split
+
+Planned providers:
+
+1. `google-local`
+   - real local Google UI driven provider
+2. `remote-runtime`
+   - remote translation runtime provider
+3. `gogopad-local`
+   - future local provider slot, operator-selectable, not an automatic fallback step
+4. `ai-context`
+   - keep current context/reply slot separate from the basic preview track
+
+## Google local provider plan
+
+### Direction
+
+Implement `google-local` as a desktop-side provider that drives Google Translate UI in a hidden execution surface.
+
+### Expected flow
+
+1. create or reuse a hidden Google Translate execution surface inside Electron
+2. set source language
+3. set target language
+4. fill source text
+5. observe translated output
+6. read translated text back into the provider result
+7. return a standard `TranslationResultV1`
+
+### Constraints
+
+1. no old `kt-desktop` code reuse as source of truth
+2. no direct browser-side business logic outside the current translation module boundary
+3. execution surface lifecycle must be owned by `desktop-main`
+4. provider must respect timeout and fail fast when Google UI is unstable or blocked
+5. provider must expose failure clearly so the orchestrator can decide whether to fall back to `remote-runtime`
+
+## Remote fallback provider plan
+
+### Direction
+
+Add a real remote provider inside `kt3-desktop` that calls the already existing translation runtime/service path.
+
+### Constraints
+
+1. do not modify the remote service repository
+2. do not redesign server contracts inside this stage
+3. use the existing service as-is, through a typed desktop-side client or a minimal client wrapper
+4. remote fallback is the only automatic downgrade path
+5. KT backend access must stay on `bus3.ktapi.org`
+
+## Provider policy model
+
+Recommended policy shape:
+
+- `selectedPrimaryProvider`
+- `remoteFallbackProvider`
+- `remoteFallbackEnabled`
+
+Behavior:
+
+1. selected provider is chosen by operator
+2. remote fallback remains fixed and internal
+3. operator does not manually configure fallback order
+4. operator may switch the current local channel manually after a failure
+
+## Implementation phases
+
+### P1. Freeze contracts and policy
+
+1. freeze translation channel selection model
+2. freeze provider identifiers for the new execution chain
+3. freeze remote fallback semantics
+4. freeze stage boundaries in skill/docs
+
+### P2. Real `google-local` provider design
+
+1. replace the current mock `google-local` provider with a real desktop-side Google UI driven provider
+2. freeze hidden execution-surface lifecycle
+3. freeze timeout / failure contract
+4. do not touch UI send-chain behavior yet
+
+### P3. Real remote fallback provider
+
+1. replace the current mock remote fallback provider with a real service-backed provider
+2. keep it behind the existing orchestrator
+3. keep remote fallback semantics fixed
+4. do not expose remote/provider chain editing to the operator
+
+### P4. Orchestrator policy update
+
+1. keep the selected provider model as the only user-controlled translation channel choice
+2. remove any expectation of local-provider-to-local-provider automatic fallback
+3. keep remote fallback as the only automatic downgrade path
+
+### P5. Composer preview integration
+
+1. switch Telegram composer preview from mock preview service to orchestrated provider execution
+2. preserve current stable preview shell and language picker behavior
+3. keep preview non-persistent and non-send-rewriting in this phase
+
+### P6. Channel switching
+
+1. expose selected translation channel in the desktop-side preview context
+2. allow operator switching without exposing fallback-chain editing
+3. after switching, use the newly selected local provider immediately
+
+## Suggested code cut-in
+
+1. `packages/contracts/src/translation.ts`
+2. `packages/translation/src/providers.ts`
+3. `packages/translation/src/orchestrator.ts`
+4. `apps/desktop-main/src/index.ts`
+5. `apps/desktop-main/src/conversation-translation-preview.ts`
+6. `apps/desktop-main/src/local-plugin-artifacts.ts`
+7. `apps/desktop-preload/src/index.ts`
+
+## Hard guards
+
+1. do not modify non-`kt3-desktop` repositories
+2. do not bring old `kt-desktop` implementation back as execution truth
+3. do not persist preview output in this stage
+4. do not replace outgoing send payload in this stage
+5. do not add automatic fallback across multiple local providers
+6. do not widen into WhatsApp before Telegram is stable
+7. keep KT backend access on `bus3.ktapi.org`
+8. do not let SDK/client research override the desktop-owned orchestration model
+
+## Acceptance target for this planning stage
+
+This planning stage is complete when:
+
+1. current stage1 stable baseline remains the reference point
+2. the next execution stage is frozen as:
+   - selected local provider
+   - only remote automatic fallback
+   - real local Google UI provider
+3. the plan is linked from the active skill snapshot so future work does not drift
