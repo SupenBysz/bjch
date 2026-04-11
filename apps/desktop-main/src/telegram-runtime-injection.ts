@@ -37,6 +37,16 @@ interface TelegramObservedMessage extends TelegramMessageSnapshotV1 {
   confidence?: number;
   sourceSignals?: string[];
   observedAt?: string;
+  sourceText?: string;
+  translatedText?: string;
+  deliveredText?: string;
+  sourceLangDetected?: string;
+  detectedSourceLang?: string;
+  targetLang?: string;
+  deliveredLang?: string;
+  translationId?: string;
+  translationStatus?: string;
+  deliveryStatus?: string;
 }
 
 export interface TelegramRuntimeInjectionController {
@@ -209,6 +219,13 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
     await bridge.emit(type, payload);
   }
 
+  function writeDatasetString(node, key, value) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text) {
+      node.dataset[key] = text;
+    }
+  }
+
   async function observeMessageNode(node) {
     const messageId = node.dataset.messageId;
     if (!messageId || observed.has(messageId)) {
@@ -225,7 +242,16 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
       text: (node.textContent || '').trim(),
       html: node.innerHTML,
       sentAt: node.dataset.sentAt || now(),
-      conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation'
+      conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation',
+      sourceText: node.dataset.kt3SourceText || undefined,
+      translatedText: node.dataset.kt3TranslatedText || undefined,
+      deliveredText: node.dataset.kt3DeliveredText || undefined,
+      detectedSourceLang: node.dataset.kt3DetectedSourceLang || undefined,
+      targetLang: node.dataset.kt3TargetLang || undefined,
+      deliveredLang: node.dataset.kt3DeliveredLang || undefined,
+      translationId: node.dataset.kt3TranslationId || undefined,
+      translationStatus: node.dataset.kt3TranslationStatus || undefined,
+      deliveryStatus: node.dataset.kt3DeliveryStatus || undefined
     };
 
     await emit('message_observed', payload);
@@ -237,13 +263,22 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
     });
   }
 
-  function appendOutgoingMessage(text, clientMessageId) {
+  function appendOutgoingMessage(text, clientMessageId, metadata) {
     const node = document.createElement('div');
     node.dataset.messageId = 'telegram-runtime-outgoing-' + Date.now();
     node.dataset.clientMessageId = clientMessageId;
     node.dataset.direction = 'outgoing';
     node.dataset.senderId = bridge.target.accountId;
     node.dataset.sentAt = now();
+    writeDatasetString(node, 'kt3SourceText', metadata && metadata.sourceText);
+    writeDatasetString(node, 'kt3TranslatedText', metadata && metadata.translatedText);
+    writeDatasetString(node, 'kt3DeliveredText', metadata && metadata.deliveredText);
+    writeDatasetString(node, 'kt3DetectedSourceLang', metadata && metadata.detectedSourceLang);
+    writeDatasetString(node, 'kt3TargetLang', metadata && metadata.targetLang);
+    writeDatasetString(node, 'kt3DeliveredLang', metadata && metadata.deliveredLang);
+    writeDatasetString(node, 'kt3TranslationId', metadata && metadata.translationId);
+    writeDatasetString(node, 'kt3TranslationStatus', metadata && metadata.translationStatus);
+    writeDatasetString(node, 'kt3DeliveryStatus', metadata && metadata.deliveryStatus);
     node.textContent = text;
     messages.appendChild(node);
   }
@@ -255,24 +290,54 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
     }
 
     const clientMessageId = 'telegram-runtime-client-' + Date.now();
-    const decision = await bridge.requestSendGate({
-      conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
-      text,
-      clientMessageId
-    });
+    if (typeof bridge.prepareOutgoing !== 'function') {
+      status.textContent = 'Send blocked: outgoing prepare unavailable';
+      await bridge.log('warn', 'telegram outgoing prepare unavailable for outgoing draft');
+      return;
+    }
 
-    if (!decision.allowed) {
-      status.textContent = 'Send blocked: ' + (decision.reasonCode || decision.message || 'blocked');
-      await bridge.log('warn', 'telegram send gate blocked outgoing draft', {
-        reasonCode: decision.reasonCode,
-        message: decision.message
+    let prepareResult;
+    try {
+      prepareResult = await bridge.prepareOutgoing({
+        conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
+        sourceText: text,
+        sourceMode: 'auto',
+        clientMessageId
+      });
+    } catch (error) {
+      status.textContent = 'Send blocked: outgoing prepare failed';
+      await bridge.log('error', 'telegram outgoing prepare failed; draft blocked', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return;
+    }
+    const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
+
+    if (!prepareResult || !prepareResult.allowed || !sendText) {
+      status.textContent = 'Send blocked: ' + (
+        (prepareResult && (prepareResult.reasonCode || prepareResult.message)) || 'blocked'
+      );
+      await bridge.log('warn', 'telegram outgoing prepare blocked outgoing draft', {
+        reasonCode: prepareResult && prepareResult.reasonCode,
+        message: prepareResult && prepareResult.message,
+        translationId: prepareResult && prepareResult.translationId
       });
       return;
     }
 
-    appendOutgoingMessage(text, clientMessageId);
+    appendOutgoingMessage(sendText, clientMessageId, {
+      sourceText: prepareResult.sourceText || text,
+      translatedText: prepareResult.translatedText || sendText,
+      deliveredText: sendText,
+      detectedSourceLang: prepareResult.detectedSourceLang,
+      targetLang: prepareResult.targetLang,
+      deliveredLang: prepareResult.targetLang,
+      translationId: prepareResult.translationId,
+      translationStatus: 'completed',
+      deliveryStatus: 'sent'
+    });
     composer.value = '';
-    status.textContent = 'Last send gate mode: ' + decision.mode;
+    status.textContent = 'Last outgoing prepare mode: ' + prepareResult.mode;
   }
 
   const observer = new MutationObserver((records) => {
@@ -602,7 +667,18 @@ export function createTelegramRuntimeInjectionController(
         attachments: message.attachments,
         senderId: message.senderId,
         sentAt: message.sentAt,
-        conversationTitle: message.conversationTitle ?? lastConversation.title
+        conversationTitle: message.conversationTitle ?? lastConversation.title,
+        sourceText: message.sourceText,
+        translatedText: message.translatedText,
+        deliveredText: message.deliveredText,
+        sourceLangDetected: message.sourceLangDetected ?? message.detectedSourceLang,
+        detectedSourceLang: message.detectedSourceLang ?? message.sourceLangDetected,
+        targetLang: message.targetLang,
+        translatedTargetLang: message.targetLang,
+        deliveredLang: message.deliveredLang ?? message.targetLang,
+        translationId: message.translationId,
+        translationStatus: message.translationStatus,
+        deliveryStatus: message.deliveryStatus
       }
     };
 

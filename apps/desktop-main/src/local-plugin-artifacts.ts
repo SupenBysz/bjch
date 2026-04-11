@@ -135,13 +135,57 @@ KT3Runtime.define({
     let translationPreviewComposing = false;
     let translationPreviewLastRenderFingerprint = '';
     let translationPreviewLastRenderState = '';
+    let outgoingSendBoundInput = null;
+    let outgoingSendBoundInputKeydownHandler = null;
+    let outgoingSendBoundButton = null;
+    let outgoingSendBoundButtonClickHandler = null;
+    let outgoingSendPreparing = false;
+    let outgoingSendReplayInProgress = false;
+    let outgoingSendReplayResetTimer = 0;
+    const outgoingSendPendingEchoes = Array.isArray(window.__kt3TelegramOutgoingSendPendingEchoes)
+      ? window.__kt3TelegramOutgoingSendPendingEchoes
+      : [];
+    window.__kt3TelegramOutgoingSendPendingEchoes = outgoingSendPendingEchoes;
+    const outgoingSendDiagnostics =
+      window.__kt3TelegramOutgoingSendDiagnostics &&
+      typeof window.__kt3TelegramOutgoingSendDiagnostics === 'object'
+        ? window.__kt3TelegramOutgoingSendDiagnostics
+        : {};
+    window.__kt3TelegramOutgoingSendDiagnostics = outgoingSendDiagnostics;
+    if (!outgoingSendDiagnostics.status) {
+      outgoingSendDiagnostics.status = 'early';
+    }
+    if (typeof outgoingSendDiagnostics.bindCount !== 'number') {
+      outgoingSendDiagnostics.bindCount = 0;
+    }
+    if (typeof outgoingSendDiagnostics.prepareCount !== 'number') {
+      outgoingSendDiagnostics.prepareCount = 0;
+    }
+    if (typeof outgoingSendDiagnostics.blockedCount !== 'number') {
+      outgoingSendDiagnostics.blockedCount = 0;
+    }
+    if (typeof outgoingSendDiagnostics.failedCount !== 'number') {
+      outgoingSendDiagnostics.failedCount = 0;
+    }
+    if (typeof outgoingSendDiagnostics.replayCount !== 'number') {
+      outgoingSendDiagnostics.replayCount = 0;
+    }
+    if (typeof outgoingSendDiagnostics.echoMatchedCount !== 'number') {
+      outgoingSendDiagnostics.echoMatchedCount = 0;
+    }
     window.__kt3TranslationPreviewDebug = window.__kt3TranslationPreviewDebug || {};
     window.__kt3ForceTranslationPreviewProbe = () => ({
       mountSelector: window.__kt3TranslationPreviewDebug.lastMountSelector || null,
       inputSelector: window.__kt3TranslationPreviewDebug.lastInputSelector || null,
       shellPresent: !!window.__kt3TranslationPreviewDebug.lastShellPresent,
-      status: window.__kt3TranslationPreviewDebug.lastRefreshStatus || 'early'
+      status: window.__kt3TranslationPreviewDebug.lastRefreshStatus || 'early',
+      outgoingSend: snapshotOutgoingSendDiagnostics()
     });
+    window.__kt3ForceOutgoingSendProbe = () => {
+      refreshTranslationPreviewShell();
+      scheduleLiveMessageObservation();
+      return publishOutgoingSendDiagnostics('force_probe');
+    };
     const conversationListRowNodeIds = new WeakMap();
     let conversationListRowNodeSeq = 1;
     let telegramWebpackRequire;
@@ -160,6 +204,102 @@ KT3Runtime.define({
       liveMessageObservationState.fingerprints = new Set();
     }
     window.__kt3TelegramLiveMessageObservationState = liveMessageObservationState;
+
+    function countPendingOutgoingSentEchoes() {
+      prunePendingOutgoingSentEchoes(Date.now());
+      let count = 0;
+      for (const pending of outgoingSendPendingEchoes) {
+        if (pending && !pending.consumed) {
+          count += 1;
+        }
+      }
+      return count;
+    }
+
+    function describeOutgoingSendElement(node) {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      return {
+        selector: buildNodeSelector(node) || node.id || node.className || node.tagName.toLowerCase(),
+        tagName: node.tagName.toLowerCase(),
+        visible: isElementVisible(node),
+        textLength: getTranslationPreviewInputText(node).trim().length
+      };
+    }
+
+    function snapshotOutgoingSendDiagnostics() {
+      const pendingEchoCount = countPendingOutgoingSentEchoes();
+      outgoingSendDiagnostics.pendingEchoCount = pendingEchoCount;
+      return {
+        status: outgoingSendDiagnostics.status || 'unknown',
+        bindCount: outgoingSendDiagnostics.bindCount || 0,
+        prepareCount: outgoingSendDiagnostics.prepareCount || 0,
+        blockedCount: outgoingSendDiagnostics.blockedCount || 0,
+        failedCount: outgoingSendDiagnostics.failedCount || 0,
+        replayCount: outgoingSendDiagnostics.replayCount || 0,
+        echoMatchedCount: outgoingSendDiagnostics.echoMatchedCount || 0,
+        pendingEchoCount,
+        preparing: !!outgoingSendPreparing,
+        replayInProgress: !!outgoingSendReplayInProgress,
+        input: describeOutgoingSendElement(outgoingSendBoundInput),
+        sendButton: describeOutgoingSendElement(outgoingSendBoundButton),
+        lastUpdatedAt: outgoingSendDiagnostics.lastUpdatedAt,
+        lastReason: outgoingSendDiagnostics.lastReason,
+        lastPrepareAt: outgoingSendDiagnostics.lastPrepareAt,
+        lastPrepareAllowed: outgoingSendDiagnostics.lastPrepareAllowed,
+        lastPrepareMode: outgoingSendDiagnostics.lastPrepareMode,
+        lastPrepareReasonCode: outgoingSendDiagnostics.lastPrepareReasonCode,
+        lastPrepareMessage: truncateString(outgoingSendDiagnostics.lastPrepareMessage, 160),
+        lastClientMessageId: outgoingSendDiagnostics.lastClientMessageId,
+        lastConversationId: outgoingSendDiagnostics.lastConversationId,
+        lastSourceMode: outgoingSendDiagnostics.lastSourceMode,
+        lastRequestedSourceLang: outgoingSendDiagnostics.lastRequestedSourceLang,
+        lastTargetLang: outgoingSendDiagnostics.lastTargetLang,
+        lastProvider: outgoingSendDiagnostics.lastProvider,
+        lastTranslationId: outgoingSendDiagnostics.lastTranslationId,
+        lastTrigger: outgoingSendDiagnostics.lastTrigger,
+        lastSourceTextCharCount: outgoingSendDiagnostics.lastSourceTextCharCount,
+        lastSendTextCharCount: outgoingSendDiagnostics.lastSendTextCharCount,
+        lastNativeReplayAt: outgoingSendDiagnostics.lastNativeReplayAt,
+        lastNativeReplaySuccess: outgoingSendDiagnostics.lastNativeReplaySuccess,
+        lastPendingEchoAt: outgoingSendDiagnostics.lastPendingEchoAt,
+        lastPendingEchoClientMessageId: outgoingSendDiagnostics.lastPendingEchoClientMessageId,
+        lastEchoMatchedAt: outgoingSendDiagnostics.lastEchoMatchedAt,
+        lastEchoClientMessageId: outgoingSendDiagnostics.lastEchoClientMessageId,
+        lastEchoMessageId: outgoingSendDiagnostics.lastEchoMessageId,
+        lastEchoConversationId: outgoingSendDiagnostics.lastEchoConversationId,
+        lastEchoTextCharCount: outgoingSendDiagnostics.lastEchoTextCharCount,
+        lastErrorMessage: truncateString(outgoingSendDiagnostics.lastErrorMessage, 160),
+        liveMessageObservation: {
+          baselineInitialized: !!liveMessageObservationState.baselineInitialized,
+          baselineCount: liveMessageObservationState.baselineCount || 0,
+          emittedCount: liveMessageObservationState.emittedCount || 0,
+          fingerprintCount:
+            liveMessageObservationState.fingerprints instanceof Set
+              ? liveMessageObservationState.fingerprints.size
+              : 0
+        }
+      };
+    }
+
+    function publishOutgoingSendDiagnostics(reason) {
+      outgoingSendDiagnostics.lastReason = reason || outgoingSendDiagnostics.lastReason || 'update';
+      outgoingSendDiagnostics.lastUpdatedAt = new Date().toISOString();
+      const snapshot = snapshotOutgoingSendDiagnostics();
+      window.__kt3TelegramOutgoingSendDebug = snapshot;
+      return snapshot;
+    }
+
+    function updateOutgoingSendDiagnostics(status, extra) {
+      if (status) {
+        outgoingSendDiagnostics.status = status;
+      }
+      if (extra && typeof extra === 'object') {
+        Object.assign(outgoingSendDiagnostics, extra);
+      }
+      return publishOutgoingSendDiagnostics(status || 'update');
+    }
 
     function truncateString(value, maxBytes) {
       if (typeof value !== 'string') {
@@ -3647,19 +3787,80 @@ KT3Runtime.define({
       return !!container;
     }
 
+    function isTelegramComposerCloneNode(node) {
+      if (!(node instanceof Element)) {
+        return false;
+      }
+      return !!node.closest('.clone, .input-scroller.clone');
+    }
+
+    function isTelegramComposerPlaceholderNode(node) {
+      if (!(node instanceof Element)) {
+        return false;
+      }
+      return !!node.closest('.placeholder-text');
+    }
+
+    function findTelegramEditableComposerNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+
+      function isWritableComposerNode(candidate) {
+        if (
+          !(candidate instanceof HTMLElement) ||
+          isTelegramComposerCloneNode(candidate) ||
+          isTelegramComposerPlaceholderNode(candidate)
+        ) {
+          return false;
+        }
+        return candidate instanceof HTMLTextAreaElement ||
+          candidate instanceof HTMLInputElement ||
+          !!candidate.getAttribute('contenteditable');
+      }
+
+      if (isWritableComposerNode(node)) {
+        return node;
+      }
+
+      const selectors = [
+        '#editable-message-text',
+        '#message-input-text #editable-message-text',
+        '#message-input-text [contenteditable="true"]',
+        '#message-input-text [contenteditable="plaintext-only"]',
+        '[contenteditable="true"]',
+        '[contenteditable="plaintext-only"]',
+        '#message-input-text textarea',
+        'textarea',
+        '#message-input-text input',
+        'input'
+      ];
+      for (const selector of selectors) {
+        const candidates = Array.from(node.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (isWritableComposerNode(candidate)) {
+            return candidate;
+          }
+        }
+      }
+      return null;
+    }
+
     function findTelegramComposerInputCandidate() {
       const selectors = [
-        '.message-input-wrapper #message-input-text',
-        '.message-input-wrapper #message-input-text .input-scroller-content > div',
-        '.message-input-wrapper #message-input-text .input-scroller-content',
-        '.message-input-wrapper #message-input-text .custom-scroll.input-scroller',
-        '.message-input-wrapper #message-input-text > div',
+        '.message-input-wrapper #editable-message-text',
+        '.message-input-wrapper #message-input-text #editable-message-text',
         '.message-input-wrapper #message-input-text [contenteditable="true"]',
         '.message-input-wrapper #message-input-text [contenteditable="plaintext-only"]',
         '.message-input-wrapper #message-input-text textarea',
         '.message-input-wrapper [contenteditable="true"]',
         '.message-input-wrapper [contenteditable="plaintext-only"]',
-        '.message-input-wrapper textarea'
+        '.message-input-wrapper textarea',
+        '.message-input-wrapper #message-input-text',
+        '.message-input-wrapper #message-input-text .input-scroller-content > div',
+        '.message-input-wrapper #message-input-text .input-scroller-content',
+        '.message-input-wrapper #message-input-text .custom-scroll.input-scroller',
+        '.message-input-wrapper #message-input-text > div'
       ];
       for (const selector of selectors) {
         const candidates = Array.from(document.querySelectorAll(selector));
@@ -3667,16 +3868,26 @@ KT3Runtime.define({
           if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate) || isSearchLikeNode(candidate)) {
             continue;
           }
+          const inputNode = findTelegramEditableComposerNode(candidate) || candidate;
+          if (
+            !(inputNode instanceof HTMLElement) ||
+            !isElementVisible(inputNode) ||
+            isSearchLikeNode(inputNode) ||
+            isTelegramComposerCloneNode(inputNode) ||
+            isTelegramComposerPlaceholderNode(inputNode)
+          ) {
+            continue;
+          }
           const disabled =
-            candidate.hasAttribute('disabled') ||
-            candidate.getAttribute('aria-disabled') === 'true' ||
-            candidate.getAttribute('readonly') === 'true';
+            inputNode.hasAttribute('disabled') ||
+            inputNode.getAttribute('aria-disabled') === 'true' ||
+            inputNode.getAttribute('readonly') === 'true';
           if (disabled) {
             continue;
           }
           return {
-            node: candidate,
-            selector: buildNodeSelector(candidate),
+            node: inputNode,
+            selector: buildNodeSelector(inputNode),
             confidence: 0.98,
             sourceSignals: ['selector:telegram-composer', 'visible:true', 'interactive:true', 'search:false']
           };
@@ -3791,25 +4002,669 @@ KT3Runtime.define({
       };
     }
 
-    function getTranslationPreviewInputText(node) {
+    function readTelegramComposerNodeText(node) {
       if (!(node instanceof HTMLElement)) {
         return '';
-      }
-      if (node.id === 'message-input-text') {
-        const contentNode = node.querySelector(
-          '.input-scroller-content > div, .input-scroller-content, [contenteditable="true"], [contenteditable="plaintext-only"], textarea'
-        );
-        if (contentNode instanceof HTMLTextAreaElement || contentNode instanceof HTMLInputElement) {
-          return typeof contentNode.value === 'string' ? contentNode.value : '';
-        }
-        if (contentNode instanceof HTMLElement) {
-          return contentNode.innerText || contentNode.textContent || '';
-        }
       }
       if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) {
         return typeof node.value === 'string' ? node.value : '';
       }
       return node.innerText || node.textContent || '';
+    }
+
+    function readTelegramComposerContainerText(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const clone = node.cloneNode(true);
+      if (!(clone instanceof HTMLElement)) {
+        return node.innerText || node.textContent || '';
+      }
+      clone.querySelectorAll('.placeholder-text, .clone, .input-scroller.clone').forEach((child) => {
+        if (child instanceof Element) {
+          child.remove();
+        }
+      });
+      return clone.innerText || clone.textContent || '';
+    }
+
+    function getTranslationPreviewInputText(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const writable = findTelegramEditableComposerNode(node);
+      if (writable instanceof HTMLElement) {
+        return readTelegramComposerNodeText(writable);
+      }
+      if (node instanceof HTMLTextAreaElement || node instanceof HTMLInputElement) {
+        return typeof node.value === 'string' ? node.value : '';
+      }
+      if (node.id === 'message-input-text' || node.querySelector('#message-input-text')) {
+        return readTelegramComposerContainerText(node);
+      }
+      return node.innerText || node.textContent || '';
+    }
+
+    function findOutgoingWritableInputNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return null;
+      }
+      const writable = findTelegramEditableComposerNode(node);
+      if (writable instanceof HTMLElement) {
+        return writable;
+      }
+      const candidate = node.querySelector(
+        'textarea, input, [contenteditable="true"], [contenteditable="plaintext-only"]'
+      );
+      if (
+        candidate instanceof HTMLElement &&
+        !isTelegramComposerCloneNode(candidate) &&
+        !isTelegramComposerPlaceholderNode(candidate)
+      ) {
+        return candidate;
+      }
+      return null;
+    }
+
+    function dispatchComposerInputEvents(node) {
+      if (!(node instanceof HTMLElement)) {
+        return;
+      }
+      try {
+        const inputEvent = typeof InputEvent === 'function'
+          ? new InputEvent('input', {
+              bubbles: true,
+              cancelable: true,
+              inputType: 'insertText'
+            })
+          : new Event('input', { bubbles: true, cancelable: true });
+        node.dispatchEvent(inputEvent);
+      } catch (_error) {
+        node.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+      }
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function setTelegramComposerInputText(inputNode, text) {
+      const writable = findOutgoingWritableInputNode(inputNode);
+      if (!(writable instanceof HTMLElement)) {
+        return false;
+      }
+
+      const normalizedText = String(text || '');
+      writable.focus();
+      if (writable instanceof HTMLTextAreaElement || writable instanceof HTMLInputElement) {
+        writable.value = normalizedText;
+        dispatchComposerInputEvents(writable);
+        return true;
+      }
+
+      let inserted = false;
+      try {
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(writable);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        inserted = document.execCommand('insertText', false, normalizedText);
+      } catch (_error) {
+        inserted = false;
+      }
+
+      if (!inserted) {
+        writable.textContent = normalizedText;
+      }
+      dispatchComposerInputEvents(writable);
+      scheduleTranslationPreviewRender(0);
+      return true;
+    }
+
+    function findOutgoingComposerContainer(inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return null;
+      }
+      const container = inputNode.closest(
+        '.new-message-wrapper, [class*="new-message"], .input-message-container, [class*="input-message-container"], form, footer'
+      ) || inputNode.closest(
+        '.message-input-wrapper, [class*="message-input-wrapper"], [class*="composer"], [class*="input"]'
+      );
+      return container instanceof HTMLElement ? container : inputNode.parentElement;
+    }
+
+    function isLikelyTelegramSendButton(node, inputNode) {
+      if (!(node instanceof HTMLElement) || isKt3InjectedNode(node) || !isElementVisible(node)) {
+        return false;
+      }
+      const disabled =
+        node.hasAttribute('disabled') ||
+        node.getAttribute('aria-disabled') === 'true' ||
+        node.getAttribute('disabled') === 'true';
+      if (disabled) {
+        return false;
+      }
+      const container = findOutgoingComposerContainer(inputNode);
+      if (container instanceof HTMLElement && !container.contains(node)) {
+        const rect = node.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const nearContainer =
+          Math.abs(rect.top - containerRect.top) < 160 &&
+          Math.abs(rect.left - containerRect.right) < 240;
+        if (!nearContainer) {
+          return false;
+        }
+      }
+      const source = [
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        node.getAttribute('data-testid') || '',
+        node.getAttribute('id') || '',
+        typeof node.className === 'string' ? node.className : '',
+        normalizeWhitespace(node.textContent || '')
+      ].join(' ').toLowerCase();
+      if (/search|attach|attachment|emoji|voice|record|microphone|mic|schedule|cancel|close|back|edit/.test(source)) {
+        return false;
+      }
+      return /\bsend\b|发送|send-message|btn-send|paper-?plane|submit/.test(source) ||
+        (node instanceof HTMLButtonElement && node.type === 'submit');
+    }
+
+    function findOutgoingSendButton(inputNode) {
+      const containers = [];
+      const container = findOutgoingComposerContainer(inputNode);
+      if (container instanceof HTMLElement) {
+        containers.push(container);
+        if (container.parentElement instanceof HTMLElement) {
+          containers.push(container.parentElement);
+        }
+      }
+      containers.push(document);
+
+      const selectors = [
+        'button[aria-label*="Send" i]',
+        '[role="button"][aria-label*="Send" i]',
+        'button[title*="Send" i]',
+        '[role="button"][title*="Send" i]',
+        'button[aria-label*="发送"]',
+        '[role="button"][aria-label*="发送"]',
+        'button[title*="发送"]',
+        '[role="button"][title*="发送"]',
+        '.btn-send',
+        '[class*="btn-send"]',
+        '[class*="send" i]',
+        'button[type="submit"]'
+      ];
+
+      for (const scope of containers) {
+        for (const selector of selectors) {
+          let candidates = [];
+          try {
+            candidates = Array.from(scope.querySelectorAll(selector));
+          } catch (_error) {
+            candidates = [];
+          }
+          for (const candidate of candidates) {
+            if (isLikelyTelegramSendButton(candidate, inputNode)) {
+              return candidate;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    async function resolveOutgoingPrepareContext(inputNode) {
+      const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
+      const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
+      if (shell instanceof HTMLElement) {
+        return await resolveTranslationPreviewContext(shell);
+      }
+      return translationPreviewContext;
+    }
+
+    function buildOutgoingPrepareRequest(input) {
+      const context = input.context;
+      const sourceMode = translationPreviewSourceMode === 'specified' ? 'specified' : 'auto';
+      const conversationRequest = buildTranslationPreviewConversationRequest();
+      const fallbackSession =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      return {
+        conversationId:
+          (conversationRequest && conversationRequest.conversationId) ||
+          resolveLiveMessageConversationKey(fallbackSession),
+        clientMessageId: input.clientMessageId,
+        sourceText: input.sourceText,
+        sourceMode,
+        requestedSourceLang: context
+          ? resolveTranslationPreviewRequestSourceLang(context)
+          : sourceMode === 'auto'
+            ? 'auto'
+            : 'zh-Hans-CN',
+        targetLang: context && typeof context.targetLang === 'string'
+          ? context.targetLang
+          : undefined,
+        provider: context && typeof context.selectedProvider === 'string'
+          ? context.selectedProvider
+          : undefined
+      };
+    }
+
+    function normalizeOutgoingEchoMatchText(value) {
+      return normalizeWhitespace(String(value || '')).toLowerCase();
+    }
+
+    function prunePendingOutgoingSentEchoes(nowMs) {
+      const currentMs = typeof nowMs === 'number' ? nowMs : Date.now();
+      for (let index = outgoingSendPendingEchoes.length - 1; index >= 0; index -= 1) {
+        const pending = outgoingSendPendingEchoes[index];
+        if (!pending || pending.consumed || pending.expiresAt <= currentMs) {
+          outgoingSendPendingEchoes.splice(index, 1);
+        }
+      }
+    }
+
+    function rememberPendingOutgoingSentEcho(input) {
+      const prepareRequest = input && input.prepareRequest;
+      const prepareResult = input && input.prepareResult;
+      const deliveredText = String(input && input.sendText ? input.sendText : '').trim();
+      if (!prepareRequest || !prepareResult || !prepareRequest.conversationId || !prepareRequest.clientMessageId || !deliveredText) {
+        return;
+      }
+
+      const nowMs = Date.now();
+      prunePendingOutgoingSentEchoes(nowMs);
+      outgoingSendPendingEchoes.push({
+        conversationId: prepareRequest.conversationId,
+        clientMessageId: prepareRequest.clientMessageId,
+        sourceText: prepareResult.sourceText || prepareRequest.sourceText,
+        translatedText: prepareResult.translatedText || deliveredText,
+        deliveredText,
+        detectedSourceLang: prepareResult.detectedSourceLang,
+        targetLang: prepareResult.targetLang || prepareRequest.targetLang,
+        deliveredLang: prepareResult.targetLang || prepareRequest.targetLang,
+        provider: prepareResult.provider || prepareRequest.provider,
+        translationId: prepareResult.translationId,
+        translationStatus: 'completed',
+        deliveryStatus: 'sent',
+        createdAt: nowMs,
+        expiresAt: nowMs + 15000,
+        consumed: false,
+        matchText: normalizeOutgoingEchoMatchText(deliveredText)
+      });
+      while (outgoingSendPendingEchoes.length > 20) {
+        outgoingSendPendingEchoes.shift();
+      }
+      updateOutgoingSendDiagnostics('pending_echo_wait', {
+        lastPendingEchoAt: new Date(nowMs).toISOString(),
+        lastPendingEchoClientMessageId: prepareRequest.clientMessageId,
+        lastConversationId: prepareRequest.conversationId,
+        lastTranslationId: prepareResult.translationId,
+        pendingEchoCount: countPendingOutgoingSentEchoes()
+      });
+    }
+
+    function resolvePendingOutgoingSentEcho(payload) {
+      if (!payload || payload.direction !== 'outgoing') {
+        return null;
+      }
+      const messageText = normalizeOutgoingEchoMatchText(payload.text);
+      if (!payload.conversationId || !messageText) {
+        return null;
+      }
+
+      prunePendingOutgoingSentEchoes(Date.now());
+      for (const pending of outgoingSendPendingEchoes) {
+        if (
+          pending &&
+          !pending.consumed &&
+          pending.conversationId === payload.conversationId &&
+          pending.matchText === messageText
+        ) {
+          pending.consumed = true;
+          updateOutgoingSendDiagnostics('echo_matched', {
+            echoMatchedCount: (outgoingSendDiagnostics.echoMatchedCount || 0) + 1,
+            lastEchoMatchedAt: new Date().toISOString(),
+            lastEchoClientMessageId: pending.clientMessageId,
+            lastEchoMessageId: payload.messageId,
+            lastEchoConversationId: payload.conversationId,
+            lastEchoTextCharCount: String(payload.text || '').length,
+            lastTranslationId: pending.translationId,
+            pendingEchoCount: countPendingOutgoingSentEchoes()
+          });
+          return pending;
+        }
+      }
+      return null;
+    }
+
+    function setOutgoingSendStatus(inputNode, message, state) {
+      const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
+      const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
+      if (shell instanceof HTMLElement) {
+        setTranslationPreviewMessage(shell, message, {
+          state: state || 'idle',
+          meta: ''
+        });
+      }
+    }
+
+    function resetOutgoingReplayFlagSoon() {
+      if (outgoingSendReplayResetTimer) {
+        window.clearTimeout(outgoingSendReplayResetTimer);
+      }
+      outgoingSendReplayResetTimer = window.setTimeout(() => {
+        outgoingSendReplayInProgress = false;
+        outgoingSendReplayResetTimer = 0;
+      }, 600);
+    }
+
+    function triggerNativeOutgoingSend(inputNode, sendButton, trigger) {
+      outgoingSendReplayInProgress = true;
+      const resolvedButton =
+        sendButton instanceof HTMLElement && document.contains(sendButton)
+          ? sendButton
+          : findOutgoingSendButton(inputNode);
+      if (resolvedButton instanceof HTMLElement) {
+        resolvedButton.click();
+        resetOutgoingReplayFlagSoon();
+        return true;
+      }
+
+      if (inputNode instanceof HTMLElement && trigger === 'keyboard') {
+        inputNode.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true
+        }));
+        inputNode.dispatchEvent(new KeyboardEvent('keyup', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true
+        }));
+        resetOutgoingReplayFlagSoon();
+        return true;
+      }
+
+      resetOutgoingReplayFlagSoon();
+      return false;
+    }
+
+    async function prepareAndReplayOutgoingSend(input) {
+      if (outgoingSendPreparing) {
+        return;
+      }
+      if (!bridge || typeof bridge.prepareOutgoing !== 'function') {
+        updateOutgoingSendDiagnostics('prepare_unavailable', {
+          failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+          lastErrorMessage: 'bridge.prepareOutgoing unavailable',
+          lastTrigger: input && input.trigger
+        });
+        if (bridge && typeof bridge.log === 'function') {
+          await bridge.log('warn', 'telegram live outgoing prepare unavailable; native send blocked');
+        }
+        setOutgoingSendStatus(input.inputNode, '发送前翻译不可用，已阻止发送', 'error');
+        return;
+      }
+
+      const sourceText = getTranslationPreviewInputText(input.inputNode).trim();
+      if (!sourceText) {
+        return;
+      }
+
+      outgoingSendPreparing = true;
+      const clientMessageId = 'telegram-live-client-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      updateOutgoingSendDiagnostics('preparing', {
+        prepareCount: (outgoingSendDiagnostics.prepareCount || 0) + 1,
+        lastPrepareAt: new Date().toISOString(),
+        lastClientMessageId: clientMessageId,
+        lastTrigger: input.trigger,
+        lastSourceTextCharCount: sourceText.length,
+        lastSendTextCharCount: undefined,
+        lastPrepareAllowed: undefined,
+        lastPrepareMode: undefined,
+        lastPrepareReasonCode: undefined,
+        lastPrepareMessage: undefined,
+        lastTranslationId: undefined,
+        lastNativeReplaySuccess: undefined,
+        lastErrorMessage: undefined
+      });
+      setOutgoingSendStatus(input.inputNode, '发送前翻译中…', 'loading');
+
+      try {
+        const context = await resolveOutgoingPrepareContext(input.inputNode);
+        const prepareRequest = buildOutgoingPrepareRequest({
+          context,
+          clientMessageId,
+          sourceText
+        });
+        updateOutgoingSendDiagnostics('prepare_request_ready', {
+          lastConversationId: prepareRequest.conversationId,
+          lastSourceMode: prepareRequest.sourceMode,
+          lastRequestedSourceLang: prepareRequest.requestedSourceLang,
+          lastTargetLang: prepareRequest.targetLang,
+          lastProvider: prepareRequest.provider
+        });
+        const prepareResult = await bridge.prepareOutgoing(prepareRequest);
+        const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
+        if (!prepareResult || !prepareResult.allowed || !sendText) {
+          updateOutgoingSendDiagnostics('blocked', {
+            blockedCount: (outgoingSendDiagnostics.blockedCount || 0) + 1,
+            lastPrepareAllowed: !!(prepareResult && prepareResult.allowed),
+            lastPrepareMode: prepareResult && prepareResult.mode,
+            lastPrepareReasonCode: prepareResult && prepareResult.reasonCode,
+            lastPrepareMessage: prepareResult && prepareResult.message,
+            lastTranslationId: prepareResult && prepareResult.translationId,
+            lastSendTextCharCount: sendText.length,
+            lastErrorMessage: 'outgoing prepare returned blocked or empty sendText'
+          });
+          await bridge.log('warn', 'telegram live outgoing prepare blocked native send', {
+            reasonCode: prepareResult && prepareResult.reasonCode,
+            message: prepareResult && prepareResult.message,
+            translationId: prepareResult && prepareResult.translationId
+          });
+          setOutgoingSendStatus(
+            input.inputNode,
+            '发送前翻译失败，已阻止发送',
+            'error'
+          );
+          return;
+        }
+
+        const written = setTelegramComposerInputText(input.inputNode, sendText);
+        if (!written) {
+          updateOutgoingSendDiagnostics('write_failed', {
+            failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+            lastPrepareAllowed: true,
+            lastPrepareMode: prepareResult.mode,
+            lastTranslationId: prepareResult.translationId,
+            lastSendTextCharCount: sendText.length,
+            lastErrorMessage: 'translated text write failed'
+          });
+          await bridge.log('error', 'telegram live outgoing translated text write failed; native send blocked', {
+            clientMessageId,
+            translationId: prepareResult.translationId
+          });
+          setOutgoingSendStatus(input.inputNode, '写入译文失败，已阻止发送', 'error');
+          return;
+        }
+
+        updateOutgoingSendDiagnostics('prepared', {
+          lastPrepareAllowed: true,
+          lastPrepareMode: prepareResult.mode,
+          lastTranslationId: prepareResult.translationId,
+          lastTargetLang: prepareResult.targetLang || prepareRequest.targetLang,
+          lastProvider: prepareResult.provider || prepareRequest.provider,
+          lastSendTextCharCount: sendText.length,
+          lastErrorMessage: undefined
+        });
+        rememberPendingOutgoingSentEcho({
+          prepareRequest,
+          prepareResult,
+          sendText
+        });
+        setOutgoingSendStatus(input.inputNode, '正在发送译文', 'ready');
+        const sent = triggerNativeOutgoingSend(input.inputNode, input.sendButton, input.trigger);
+        updateOutgoingSendDiagnostics(sent ? 'native_replayed' : 'native_replay_unavailable', {
+          replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
+          lastNativeReplayAt: new Date().toISOString(),
+          lastNativeReplaySuccess: sent,
+          lastErrorMessage: sent ? undefined : 'native send replay unavailable'
+        });
+        if (!sent) {
+          await bridge.log('warn', 'telegram live outgoing native send replay unavailable', {
+            clientMessageId,
+            translationId: prepareResult.translationId
+          });
+          setOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready');
+        }
+      } catch (error) {
+        updateOutgoingSendDiagnostics('prepare_failed', {
+          failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
+          lastErrorMessage: error instanceof Error ? error.message : String(error)
+        });
+        await bridge.log('error', 'telegram live outgoing prepare failed; native send blocked', {
+          error: error instanceof Error ? error.message : String(error)
+        });
+        setOutgoingSendStatus(input.inputNode, '发送前翻译失败，已阻止发送', 'error');
+      } finally {
+        outgoingSendPreparing = false;
+      }
+    }
+
+    function stopNativeOutgoingSendEvent(event) {
+      if (!event) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === 'function') {
+        event.stopImmediatePropagation();
+      }
+    }
+
+    function interceptNativeOutgoingSendEvent(event, inputNode, sendButton, trigger) {
+      if (outgoingSendReplayInProgress) {
+        return false;
+      }
+      if (!(inputNode instanceof HTMLElement) || !isElementVisible(inputNode)) {
+        return false;
+      }
+      const sourceText = getTranslationPreviewInputText(inputNode).trim();
+      if (!sourceText) {
+        return false;
+      }
+      stopNativeOutgoingSendEvent(event);
+      void prepareAndReplayOutgoingSend({
+        inputNode,
+        sendButton,
+        trigger
+      });
+      return true;
+    }
+
+    function handleOutgoingSendWindowClick(event) {
+      const targetNode = event && event.target instanceof Element ? event.target : null;
+      if (!(targetNode instanceof Element)) {
+        return;
+      }
+      const candidate = targetNode.closest(
+        'button, [role="button"], [aria-label*="Send"], [title*="Send"], [aria-label*="发送"], [title*="发送"], [class*="send"]'
+      );
+      const inputNode =
+        outgoingSendBoundInput instanceof HTMLElement
+          ? outgoingSendBoundInput
+          : findInputCandidate()?.node;
+      if (!(candidate instanceof HTMLElement) || !isLikelyTelegramSendButton(candidate, inputNode)) {
+        return;
+      }
+      interceptNativeOutgoingSendEvent(event, inputNode, candidate, 'click');
+    }
+
+    function unbindOutgoingSendInterception() {
+      if (outgoingSendBoundInput instanceof HTMLElement && outgoingSendBoundInputKeydownHandler) {
+        outgoingSendBoundInput.removeEventListener('keydown', outgoingSendBoundInputKeydownHandler, true);
+      }
+      if (outgoingSendBoundButton instanceof HTMLElement && outgoingSendBoundButtonClickHandler) {
+        outgoingSendBoundButton.removeEventListener('click', outgoingSendBoundButtonClickHandler, true);
+      }
+      outgoingSendBoundInput = null;
+      outgoingSendBoundInputKeydownHandler = null;
+      outgoingSendBoundButton = null;
+      outgoingSendBoundButtonClickHandler = null;
+      updateOutgoingSendDiagnostics('unbound', {
+        lastInputSelector: null,
+        lastSendButtonSelector: null
+      });
+    }
+
+    function bindOutgoingSendInterception(inputNode) {
+      if (!(inputNode instanceof HTMLElement) || isSearchLikeNode(inputNode)) {
+        unbindOutgoingSendInterception();
+        return;
+      }
+
+      const sendButton = findOutgoingSendButton(inputNode);
+      if (outgoingSendBoundInput !== inputNode) {
+        if (outgoingSendBoundInput instanceof HTMLElement && outgoingSendBoundInputKeydownHandler) {
+          outgoingSendBoundInput.removeEventListener('keydown', outgoingSendBoundInputKeydownHandler, true);
+        }
+        outgoingSendBoundInput = inputNode;
+        outgoingSendBoundInputKeydownHandler = (event) => {
+          if (
+            event.key !== 'Enter' ||
+            event.shiftKey ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            translationPreviewComposing
+          ) {
+            return;
+          }
+          interceptNativeOutgoingSendEvent(event, inputNode, findOutgoingSendButton(inputNode), 'keyboard');
+        };
+        inputNode.addEventListener('keydown', outgoingSendBoundInputKeydownHandler, true);
+      }
+
+      if (outgoingSendBoundButton !== sendButton) {
+        if (outgoingSendBoundButton instanceof HTMLElement && outgoingSendBoundButtonClickHandler) {
+          outgoingSendBoundButton.removeEventListener('click', outgoingSendBoundButtonClickHandler, true);
+        }
+        outgoingSendBoundButton = sendButton;
+        outgoingSendBoundButtonClickHandler = sendButton instanceof HTMLElement
+          ? (event) => {
+              interceptNativeOutgoingSendEvent(event, inputNode, sendButton, 'click');
+            }
+          : null;
+        if (sendButton instanceof HTMLElement && outgoingSendBoundButtonClickHandler) {
+          sendButton.addEventListener('click', outgoingSendBoundButtonClickHandler, true);
+        }
+      }
+
+      const inputDescription = describeOutgoingSendElement(inputNode);
+      const sendButtonDescription = describeOutgoingSendElement(sendButton);
+      const bindFingerprint = [
+        inputDescription && inputDescription.selector,
+        sendButtonDescription && sendButtonDescription.selector
+      ].join('|');
+      if (outgoingSendDiagnostics.bindFingerprint !== bindFingerprint) {
+        updateOutgoingSendDiagnostics('bound', {
+          bindCount: (outgoingSendDiagnostics.bindCount || 0) + 1,
+          bindFingerprint,
+          lastInputSelector: inputDescription && inputDescription.selector,
+          lastSendButtonSelector: sendButtonDescription && sendButtonDescription.selector
+        });
+      } else {
+        outgoingSendDiagnostics.pendingEchoCount = countPendingOutgoingSentEchoes();
+        window.__kt3TelegramOutgoingSendDebug = snapshotOutgoingSendDiagnostics();
+      }
+
+      if (!window.__kt3TelegramOutgoingSendGlobalHandlerInstalled) {
+        window.__kt3TelegramOutgoingSendGlobalHandlerInstalled = true;
+        window.addEventListener('click', handleOutgoingSendWindowClick, true);
+      }
     }
 
     function findRenderableTextStartRect(node) {
@@ -3877,23 +4732,37 @@ KT3Runtime.define({
       if (!(mount instanceof HTMLElement)) {
         return null;
       }
+      const writable = findTelegramEditableComposerNode(mount);
+      if (writable instanceof HTMLElement && isElementVisible(writable)) {
+        return writable;
+      }
       const selectors = [
-        '#message-input-text .input-scroller-content > div',
+        '#editable-message-text',
+        '#message-input-text #editable-message-text',
         '#message-input-text [contenteditable="true"]',
         '#message-input-text [contenteditable="plaintext-only"]',
         '#message-input-text textarea',
+        '[contenteditable="true"]',
+        '[contenteditable="plaintext-only"]',
+        'textarea',
+        '#message-input-text .input-scroller-content > div',
         '#message-input-text .input-scroller-content',
         '#message-input-text .custom-scroll.input-scroller',
         '#message-input-text > div',
-        '#message-input-text',
-        '[contenteditable="true"]',
-        '[contenteditable="plaintext-only"]',
-        'textarea'
+        '#message-input-text'
       ];
       for (const selector of selectors) {
         const candidate = mount.querySelector(selector);
-        if (candidate instanceof HTMLElement && isElementVisible(candidate)) {
-          return candidate;
+        const normalized = candidate instanceof HTMLElement
+          ? (findTelegramEditableComposerNode(candidate) || candidate)
+          : null;
+        if (
+          normalized instanceof HTMLElement &&
+          isElementVisible(normalized) &&
+          !isTelegramComposerCloneNode(normalized) &&
+          !isTelegramComposerPlaceholderNode(normalized)
+        ) {
+          return normalized;
         }
       }
       return null;
@@ -4748,6 +5617,7 @@ KT3Runtime.define({
       }
       window.__kt3TranslationPreviewDebug.lastRefreshStatus = 'ready';
       bindTranslationPreviewInput(inputNode);
+      bindOutgoingSendInterception(inputNode);
       void renderTranslationPreview(shell, inputNode);
     }
 
@@ -4765,7 +5635,8 @@ KT3Runtime.define({
         mountSelector: window.__kt3TranslationPreviewDebug.lastMountSelector || null,
         inputSelector: window.__kt3TranslationPreviewDebug.lastInputSelector || null,
         shellPresent: !!window.__kt3TranslationPreviewDebug.lastShellPresent,
-        status: window.__kt3TranslationPreviewDebug.lastRefreshStatus || 'unknown'
+        status: window.__kt3TranslationPreviewDebug.lastRefreshStatus || 'unknown',
+        outgoingSend: snapshotOutgoingSendDiagnostics()
       };
     };
 
@@ -5063,7 +5934,7 @@ KT3Runtime.define({
         sessionSnapshot && sessionSnapshot.title
           ? sessionSnapshot.title
           : normalizeWhitespace(document.title || 'Telegram Conversation');
-      return {
+      const payload = {
         conversationId,
         messageId,
         direction,
@@ -5080,6 +5951,24 @@ KT3Runtime.define({
             ? sessionSnapshot.peerId
             : undefined
       };
+
+      const pendingEcho = resolvePendingOutgoingSentEcho(payload);
+      if (pendingEcho) {
+        payload.clientMessageId = pendingEcho.clientMessageId;
+        payload.sourceText = pendingEcho.sourceText;
+        payload.translatedText = pendingEcho.translatedText;
+        payload.deliveredText = pendingEcho.deliveredText || text;
+        payload.detectedSourceLang = pendingEcho.detectedSourceLang;
+        payload.targetLang = pendingEcho.targetLang;
+        payload.deliveredLang = pendingEcho.deliveredLang || pendingEcho.targetLang;
+        payload.translationId = pendingEcho.translationId;
+        payload.translationStatus = pendingEcho.translationStatus;
+        payload.deliveryStatus = pendingEcho.deliveryStatus;
+        payload.sourceSignals = sourceSignals.concat(['outgoing-prepare:pending-echo-match']);
+        payload.confidence = Math.max(payload.confidence || 0, 0.82);
+      }
+
+      return payload;
     }
 
     function runLiveMessageObservation() {
@@ -5112,11 +6001,16 @@ KT3Runtime.define({
           payload.direction,
           hashString(payload.text || '')
         ].join(':');
+        const isPendingOutgoingEcho =
+          payload.direction === 'outgoing' &&
+          !!payload.clientMessageId &&
+          Array.isArray(payload.sourceSignals) &&
+          payload.sourceSignals.includes('outgoing-prepare:pending-echo-match');
         if (liveMessageObservationState.fingerprints.has(fingerprint)) {
           continue;
         }
         liveMessageObservationState.fingerprints.add(fingerprint);
-        if (shouldSeedBaseline) {
+        if (shouldSeedBaseline && !isPendingOutgoingEcho) {
           liveMessageObservationState.baselineCount += 1;
           continue;
         }
@@ -5153,7 +6047,9 @@ KT3Runtime.define({
         ? undefined
         : findActiveConversationCandidate();
       emitSessionSnapshotIfChanged(runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate));
-      emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
+      const inputCandidate = findInputCandidate();
+      emitInputReadyIfChanged(buildInputReadyPayload(inputCandidate));
+      bindOutgoingSendInterception(inputCandidate && inputCandidate.node);
       scheduleLiveMessageObservation();
       scheduleConversationListDecorationUpdate();
       scheduleConversationEditButtonUpdate();
@@ -5497,6 +6393,13 @@ KT3Runtime.define({
       await bridge.emit(type, payload);
     }
 
+    function writeDatasetString(node, key, value) {
+      const text = typeof value === 'string' ? value.trim() : '';
+      if (text) {
+        node.dataset[key] = text;
+      }
+    }
+
     async function observeMessageNode(node) {
       const messageId = node.dataset.messageId;
       if (!messageId || observed.has(messageId)) {
@@ -5513,7 +6416,16 @@ KT3Runtime.define({
         text: (node.textContent || '').trim(),
         html: node.innerHTML,
         sentAt: node.dataset.sentAt || now(),
-        conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation'
+        conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation',
+        sourceText: node.dataset.kt3SourceText || undefined,
+        translatedText: node.dataset.kt3TranslatedText || undefined,
+        deliveredText: node.dataset.kt3DeliveredText || undefined,
+        detectedSourceLang: node.dataset.kt3DetectedSourceLang || undefined,
+        targetLang: node.dataset.kt3TargetLang || undefined,
+        deliveredLang: node.dataset.kt3DeliveredLang || undefined,
+        translationId: node.dataset.kt3TranslationId || undefined,
+        translationStatus: node.dataset.kt3TranslationStatus || undefined,
+        deliveryStatus: node.dataset.kt3DeliveryStatus || undefined
       };
 
       await emit('message_observed', payload);
@@ -5525,13 +6437,22 @@ KT3Runtime.define({
       });
     }
 
-    function appendOutgoingMessage(text, clientMessageId) {
+    function appendOutgoingMessage(text, clientMessageId, metadata) {
       const node = document.createElement('div');
       node.dataset.messageId = 'telegram-runtime-outgoing-' + Date.now();
       node.dataset.clientMessageId = clientMessageId;
       node.dataset.direction = 'outgoing';
       node.dataset.senderId = target.accountId;
       node.dataset.sentAt = now();
+      writeDatasetString(node, 'kt3SourceText', metadata && metadata.sourceText);
+      writeDatasetString(node, 'kt3TranslatedText', metadata && metadata.translatedText);
+      writeDatasetString(node, 'kt3DeliveredText', metadata && metadata.deliveredText);
+      writeDatasetString(node, 'kt3DetectedSourceLang', metadata && metadata.detectedSourceLang);
+      writeDatasetString(node, 'kt3TargetLang', metadata && metadata.targetLang);
+      writeDatasetString(node, 'kt3DeliveredLang', metadata && metadata.deliveredLang);
+      writeDatasetString(node, 'kt3TranslationId', metadata && metadata.translationId);
+      writeDatasetString(node, 'kt3TranslationStatus', metadata && metadata.translationStatus);
+      writeDatasetString(node, 'kt3DeliveryStatus', metadata && metadata.deliveryStatus);
       node.textContent = text;
       messages.appendChild(node);
     }
@@ -5543,29 +6464,80 @@ KT3Runtime.define({
       }
 
       const clientMessageId = 'telegram-runtime-client-' + Date.now();
-      const decision = await bridge.requestSendGate({
-        conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
-        text,
-        clientMessageId
-      });
-
-      if (!decision.allowed) {
+      if (typeof bridge.prepareOutgoing !== 'function') {
         if (status) {
-          status.textContent = 'Send blocked: ' + (decision.reasonCode || decision.message || 'blocked');
+          status.textContent = 'Send blocked: outgoing prepare unavailable';
         }
-        await bridge.log('warn', 'telegram artifact runtime send gate blocked outgoing draft', {
-          reasonCode: decision.reasonCode,
-          message: decision.message,
+        await bridge.log('warn', 'telegram artifact runtime outgoing prepare unavailable for outgoing draft', {
           plugin: args.plugin.pluginId,
           source: args.source
         });
         return;
       }
 
-      appendOutgoingMessage(text, clientMessageId);
+      const previewContext = translationPreviewContext;
+      const sourceMode = translationPreviewSourceMode === 'specified' ? 'specified' : 'auto';
+      const requestedSourceLang = previewContext ? resolveTranslationPreviewRequestSourceLang(previewContext) : (
+        sourceMode === 'auto' ? 'auto' : undefined
+      );
+      let prepareResult;
+      try {
+        prepareResult = await bridge.prepareOutgoing({
+          conversationId: conversation.dataset.conversationId || 'telegram-fixture-conversation',
+          sourceText: text,
+          sourceMode,
+          requestedSourceLang,
+          targetLang: previewContext && typeof previewContext.targetLang === 'string'
+            ? previewContext.targetLang
+            : undefined,
+          provider: previewContext && typeof previewContext.selectedProvider === 'string'
+            ? previewContext.selectedProvider
+            : undefined,
+          clientMessageId
+        });
+      } catch (error) {
+        if (status) {
+          status.textContent = 'Send blocked: outgoing prepare failed';
+        }
+        await bridge.log('error', 'telegram artifact runtime outgoing prepare failed; draft blocked', {
+          error: error instanceof Error ? error.message : String(error),
+          plugin: args.plugin.pluginId,
+          source: args.source
+        });
+        return;
+      }
+      const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
+
+      if (!prepareResult || !prepareResult.allowed || !sendText) {
+        if (status) {
+          status.textContent = 'Send blocked: ' + (
+            (prepareResult && (prepareResult.reasonCode || prepareResult.message)) || 'blocked'
+          );
+        }
+        await bridge.log('warn', 'telegram artifact runtime outgoing prepare blocked outgoing draft', {
+          reasonCode: prepareResult && prepareResult.reasonCode,
+          message: prepareResult && prepareResult.message,
+          translationId: prepareResult && prepareResult.translationId,
+          plugin: args.plugin.pluginId,
+          source: args.source
+        });
+        return;
+      }
+
+      appendOutgoingMessage(sendText, clientMessageId, {
+        sourceText: prepareResult.sourceText || text,
+        translatedText: prepareResult.translatedText || sendText,
+        deliveredText: sendText,
+        detectedSourceLang: prepareResult.detectedSourceLang,
+        targetLang: prepareResult.targetLang,
+        deliveredLang: prepareResult.targetLang,
+        translationId: prepareResult.translationId,
+        translationStatus: 'completed',
+        deliveryStatus: 'sent'
+      });
       composer.value = '';
       if (status) {
-        status.textContent = 'Last send gate mode: ' + decision.mode;
+        status.textContent = 'Last outgoing prepare mode: ' + prepareResult.mode;
       }
     }
 

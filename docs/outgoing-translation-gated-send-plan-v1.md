@@ -30,8 +30,86 @@ Branch context: `feat/message-local-persistence-loop`
    - schema v2 adds `delivery_status_latest`
    - current-message materialization preserves original source text while tracking actual delivered text
    - open-conversation and context-query results expose the new fields
+5. `P4` Telegram adapter send intercept is wired:
+   - fallback fixture and local artifact fixture call `outgoing.prepare`
+   - live Telegram runtime intercepts Enter and send-button sends before native platform send
+   - successful preparation writes host-approved `sendText` into the composer and replays native send
+   - blocked/failed preparation leaves the original input in place and does not trigger native send
+6. `P5` final sent echo reconciliation is wired:
+   - live runtime keeps a short-lived pending echo record after successful preparation
+   - outgoing DOM sent echo matching the delivered text receives `clientMessageId`
+   - echo payload preserves original source text, translated text, delivered text, target/detected language, translation id, translation status, and delivery status
+   - archive promotion can merge draft/preflight rows with the platform `messageId`
+7. `P6` diagnostics are wired for the live Telegram path:
+   - `window.__kt3ForceOutgoingSendProbe()` refreshes binding/observation and returns the current send-chain diagnostic snapshot
+   - `window.__kt3TelegramOutgoingSendDebug` records bind, prepare, block, write, native replay, pending echo, and echo-match state
+   - translation preview probe output now includes the outgoing send diagnostic snapshot
+   - automated tests assert the diagnostic probe and the key send-chain status updates
+   - real Telegram blocked-path validation confirms translation failure prevents native send and appends draft/requested/failed archive events
+   - Telegram composer extraction now prefers `#editable-message-text` and filters placeholder/clone nodes before preview, preparation, and archive source text use
 
-Next implementation step: `P4 Telegram Adapter Send Intercept`.
+Next implementation step: validate the successful translated-send echo path after a usable translation provider route is available.
+
+## P6 Diagnostics And Verification
+
+The live Telegram adapter now exposes page-local diagnostics only. This does not add new plugin authority or renderer-owned archive truth.
+
+Diagnostic entry points:
+
+1. `window.__kt3ForceOutgoingSendProbe()`
+   - refreshes the preview shell and outgoing send binding
+   - schedules live message observation
+   - returns the latest diagnostic snapshot
+2. `window.__kt3TelegramOutgoingSendDebug`
+   - stores the latest snapshot for repeat inspection
+3. `window.__kt3ForceTranslationPreviewProbe()`
+   - still returns preview placement state
+   - now includes `outgoingSend`
+
+Snapshot fields cover:
+
+1. bind state: detected input, detected send button, bind count
+2. preparation state: `clientMessageId`, source mode, source language request, target language, provider
+3. block/failure state: reason code, message, failed stage, blocked count
+4. send state: actual `sendText` length, native replay success/failure, replay count
+5. reconciliation state: pending echo count, matched echo `clientMessageId`, platform `messageId`
+6. observation state: baseline status, emitted count, fingerprint count
+
+Manual verification checklist:
+
+1. Open a real Telegram conversation in `kt3-desktop`.
+2. Open page DevTools for that WebContents.
+3. Run `window.__kt3ForceOutgoingSendProbe()` and confirm:
+   - `status` is `bound`
+   - `input` is non-null
+   - `sendButton` is non-null when Telegram exposes a visible send button
+4. Type an original source message and send by Enter or the send button.
+5. Confirm the native send does not occur before `outgoing.prepare` returns.
+6. For a successful translation, confirm:
+   - `status` becomes `native_replayed` or then `echo_matched`
+   - `lastPrepareAllowed` is `true`
+   - `lastSendTextCharCount` is the translated text length
+   - the platform-visible sent bubble contains the translated text
+   - the final echo snapshot has `lastEchoClientMessageId` and `lastEchoMessageId`
+7. For a forced translation failure or missing target language, confirm:
+   - `status` becomes `blocked` or `prepare_failed`
+   - native Telegram send does not happen
+   - the original input remains available for operator correction
+8. Open the archived conversation and confirm:
+   - original input is preserved as source text
+   - translated/delivered text is the actual platform-sent text
+   - translation and delivery statuses reflect completed/sent or failed/blocked
+
+`2026-04-11` real Telegram validation result:
+
+1. Environment: authenticated Telegram Web session in `kt3-desktop`, Saved Messages conversation.
+2. Probe: `window.__kt3ForceOutgoingSendProbe()` reached `status: "bound"` with `bridge.prepareOutgoing` available after rebuilding `desktop-preload`.
+3. Failure-path send attempt: translation provider failed with `remote_runtime_unavailable:missing_kt_native_gateway_route`.
+4. Result: native Telegram send was blocked; composer retained the operator input; diagnostics recorded `blockedCount: 1`, `lastPrepareAllowed: false`, `lastPrepareMode: "strict"`, and `lastPrepareReasonCode: "translation_failed"`.
+5. Archive result: SQLite contains `message.outgoing.draft`, `translation.requested`, and `message.outgoing.failed`; no `message.outgoing.sent` was written for the blocked attempt.
+6. Defect found and fixed: Telegram Web's `#message-input-text` wrapper can include `span.placeholder-text` and `.custom-scroll.input-scroller.clone`, so reading the wrapper polluted `sourceText` with placeholder/clone text. The runtime now prefers `#editable-message-text`, filters placeholder/clone nodes, and uses the same clean writable node for preview, preparation, and translated-text replay.
+7. Post-fix retest: Saved Messages bound to `#editable-message-text`; diagnostics reported source length equal to the test text length while the wrapper still contained placeholder/clone text; SQLite `message.outgoing.draft` and `message.outgoing.failed` preserved clean `sourceText` only.
+8. Remaining manual validation: repeat with a working provider route to verify translated `sendText` is replayed, the platform sent bubble contains the translated text, and pending echo promotion writes final `message.outgoing.sent`.
 
 ## Background
 
@@ -341,7 +419,7 @@ Status: completed.
 
 ### P4 Telegram Adapter Send Intercept
 
-Status: planned.
+Status: completed.
 
 1. Replace direct `requestSendGate` usage in Telegram page runtime with outgoing preparation.
 2. Keep original text in the composer if preparation is blocked.
@@ -351,7 +429,7 @@ Status: planned.
 
 ### P5 Sent Echo Confirmation
 
-Status: planned.
+Status: completed.
 
 1. Reuse the current Telegram live message observer for outgoing sent echo.
 2. Ensure observed outgoing sent events include `clientMessageId` if available.
@@ -365,20 +443,31 @@ Status: planned.
 
 ### P6 Diagnostics And Verification
 
-Status: planned.
+Status: diagnostics wired; real Telegram blocked-path validation completed; translated-success path pending a working provider route.
 
-1. Extend runtime diagnostics with outgoing preparation counts:
-   - prepared
-   - blocked by translation
-   - blocked by send gate
-   - sent echo matched
-   - sent echo unmatched
-2. Extend the existing archive readback debug panel only if needed for validation.
-3. Run:
+1. Runtime diagnostics now include:
+   - composer/send-button binding
+   - preparation request facts
+   - blocked/failed preparation
+   - translated composer write
+   - native replay result
+   - pending echo count
+   - sent echo match ids
+2. Page-local validation entry points:
+   - `window.__kt3ForceOutgoingSendProbe()`
+   - `window.__kt3TelegramOutgoingSendDebug`
+   - `window.__kt3ForceTranslationPreviewProbe().outgoingSend`
+3. Automated validation run:
    - `npm test -w @kt3/desktop-main`
-   - `npm run type-check -w @kt3/desktop-renderer`
-   - `npm run verify:desktop-shell`
-4. Manually validate with a safe Telegram test conversation before broadening.
+4. Real-client validation completed for translation failure:
+   - native send is blocked
+   - original input remains in the composer
+   - archive records draft/requested/failed without sent
+   - `sourceText` extraction filters Telegram placeholder and clone DOM
+   - post-fix Saved Messages retest recorded clean `sourceText` for draft/failed rows even though the Telegram wrapper still exposed placeholder/clone text
+5. Still pending:
+   - manually validate successful translated send and echo promotion after provider routing is available
+   - run broader renderer/shell checks only if the next change touches renderer UI or shell packaging
 
 ## Acceptance Criteria
 
@@ -408,5 +497,5 @@ When resuming this slice:
 2. Re-read `docs/plugin-capability-api-v1.md`, `docs/plugin-resolve-debug-override-v1.md`, and `docs/plugin-transport-tap-v1.md`.
 3. Inspect current branch `feat/message-local-persistence-loop`.
 4. Preserve the existing archive authority in `desktop-main`.
-5. Implement `outgoing.prepare` before touching Telegram native send replay.
+5. Continue with real Telegram successful-send validation through `window.__kt3ForceOutgoingSendProbe()` after provider routing is available.
 6. Keep old `kt-desktop` scripts as reference behavior only.
