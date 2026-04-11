@@ -35,6 +35,7 @@ export interface ConversationTranslationPreviewContextV1 {
   title?: string | null;
   matchedContactId?: string | null;
   sourceLang: string;
+  sourceLangLabel?: string | null;
   targetLang?: string | null;
   targetLangLabel?: string | null;
   selectedProvider: TranslationLocalProviderIdV1;

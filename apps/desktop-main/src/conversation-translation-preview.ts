@@ -12,6 +12,7 @@ import type { ContactProfileRuntime } from './contact-profile-runtime';
 const PREVIEW_SOURCE_LANG = 'zh-Hans-CN';
 
 const LANGUAGE_LABELS: Record<string, string> = {
+  auto: '自动检测',
   zh: '中文',
   'zh-cn': '简体中文',
   'zh-hans-cn': '简体中文',
@@ -100,6 +101,7 @@ export async function resolveConversationTranslationPreviewContext(input: {
   availableProviders?: string[];
 }): Promise<ConversationTranslationPreviewContextV1> {
   const sourceLang = PREVIEW_SOURCE_LANG;
+  const sourceLangLabel = resolvePreviewLanguageLabel(sourceLang);
   const resolved = await input.contactProfileRuntime.resolveObservedConversation({
     accountId: input.accountId,
     conversationId: input.request.conversationId,
@@ -127,6 +129,7 @@ export async function resolveConversationTranslationPreviewContext(input: {
     title: input.request.title ?? null,
     matchedContactId: resolved.matched?.id ?? null,
     sourceLang,
+    sourceLangLabel,
     targetLang,
     targetLangLabel,
     selectedProvider,
@@ -150,6 +153,7 @@ export async function requestLocalTranslationPreview(
   const normalizedSourceLang = normalizePreviewLanguageCode(input.sourceLang);
   const fallbackSourceLang = `${input.sourceLang ?? ''}`.trim();
   const sourceLang = normalizedSourceLang || fallbackSourceLang || 'zh-Hans-CN';
+  const backwardTargetLang = sourceLang === 'auto' ? PREVIEW_SOURCE_LANG : sourceLang;
 
   if (!sourceText) {
     return {
@@ -166,7 +170,7 @@ export async function requestLocalTranslationPreview(
   if (options?.executeTranslation) {
     const requestId = `preview:${input.platform}:${input.accountId}:${input.conversationId ?? 'standalone'}:${input.mode}:${Date.now()}`;
     const actualSourceLang = input.mode === 'backward' ? targetLang : sourceLang;
-    const actualTargetLang = input.mode === 'backward' ? sourceLang : targetLang;
+    const actualTargetLang = input.mode === 'backward' ? backwardTargetLang : targetLang;
     const result = await options.executeTranslation({
       requestId,
       conversationId: input.conversationId ?? '__preview__',

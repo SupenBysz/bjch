@@ -18,6 +18,7 @@ test('normalizePreviewLanguageCode normalizes regional variants', () => {
 });
 
 test('resolvePreviewLanguageLabel prefers localized labels with regional fallback', () => {
+  assert.equal(resolvePreviewLanguageLabel('auto'), '自动检测');
   assert.equal(resolvePreviewLanguageLabel('en-US'), '英语（美国）');
   assert.equal(resolvePreviewLanguageLabel('en-CA'), '英语');
   assert.equal(resolvePreviewLanguageLabel('xx-YY'), 'xx-yy');
@@ -62,6 +63,7 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
 
   assert.equal(context.enabled, true);
   assert.equal(context.sourceLang, 'zh-Hans-CN');
+  assert.equal(context.sourceLangLabel, '简体中文');
   assert.equal(context.targetLang, 'en-us');
   assert.equal(context.targetLangLabel, '英语（美国）');
   assert.equal(context.matchedContactId, 'contact-1');
@@ -96,6 +98,8 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
   });
 
   assert.equal(context.enabled, false);
+  assert.equal(context.sourceLang, 'zh-Hans-CN');
+  assert.equal(context.sourceLangLabel, '简体中文');
   assert.equal(context.targetLang, null);
   assert.equal(context.disabledReason, 'missing_customer_language');
   assert.equal(context.selectedProvider, 'google-local');
@@ -128,6 +132,86 @@ test('requestLocalTranslationPreview returns deterministic forward and backward 
   assert.equal(forward.provider, 'mock-local-preview');
   assert.equal(forward.translatedText, '测试下翻译效果');
   assert.equal(backward.translatedText, '测试下翻译效果');
+});
+
+test('requestLocalTranslationPreview passes auto source language through the real provider path', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '这个原文让 Google 自动判断',
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: 'Let Google detect this source text',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 35,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].sourceLang, 'auto');
+  assert.equal(calls[0].targetLang, 'en-us');
+  assert.equal(result.sourceLangDetected, 'zh-CN');
+  assert.equal(result.translatedText, 'Let Google detect this source text');
+});
+
+test('requestLocalTranslationPreview does not use auto as the backward target language', async () => {
+  const calls = [];
+  await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: 'Let Google detect this source text',
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'backward'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: '这个原文让 Google 自动判断',
+          detectedSourceLang: request.sourceLang,
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 15,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].sourceLang, 'en-us');
+  assert.equal(calls[0].targetLang, 'zh-Hans-CN');
 });
 
 test('requestLocalTranslationPreview can route through the selected real provider and reverse the pair for backward mode', async () => {

@@ -195,6 +195,12 @@ Behavior:
    - clicking the provider pill opens a local-provider menu when more than one local provider is available
    - selecting a provider uses the desktop-side provider-selection IPC seam
    - when only one real local provider is available, the pill remains disabled
+7. source-language mode switching is now implemented:
+   - the Telegram composer toolbar exposes a two-option source-language control: `自动检测` or the fixed operator source language
+   - `自动检测` sends the current input text through the selected provider with source language `auto`
+   - specified source language keeps the existing fixed operator source language path
+   - backward preview uses the forward result's detected source language when available, and never targets `auto`
+   - customer target language selection stays on the existing contact `language` save path
 
 ### P1. Freeze contracts and policy
 
@@ -234,6 +240,15 @@ Behavior:
 1. expose selected translation channel in the desktop-side preview context
 2. allow operator switching without exposing fallback-chain editing
 3. after switching, use the newly selected local provider immediately
+
+### P7. Input source-language auto-detection
+
+1. keep customer target language sourced from contact profile `language`
+2. expose the fixed operator source-language label in `ConversationTranslationPreviewContextV1`
+3. render `自动检测 / 指定源语言` as a mutually exclusive composer control
+4. when `自动检测` is active, call the selected provider with source language `auto`
+5. when specified source language is active, keep using the fixed operator source language
+6. for backward preview, prefer the detected source language returned by the forward translation and fall back to the fixed operator source language
 
 ## Suggested code cut-in
 
