@@ -40,6 +40,12 @@ export interface TranslationMeteringTotals {
   billableCharCount: number;
 }
 
+export interface TranslationProviderAttemptFailure {
+  provider: TranslationProviderId;
+  attempt: number;
+  reason: string;
+}
+
 export interface TranslationRuntimeSnapshot {
   selectedPrimaryProvider: TranslationProviderId;
   remoteFallbackProvider?: TranslationProviderId;
@@ -54,5 +60,7 @@ export interface TranslationRuntimeSnapshot {
   lastReplySuggestionCount?: number;
   lastMode?: TranslationModeV1;
   lastContextUsed?: boolean;
+  lastFailureReason?: string;
+  lastAttemptFailures?: TranslationProviderAttemptFailure[];
   meteringTotals: TranslationMeteringTotals;
 }

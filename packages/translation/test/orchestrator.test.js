@@ -108,6 +108,13 @@ test('falls back only to remote runtime when selected local provider fails', asy
 
   assert.equal(result.usage.provider, 'remote-runtime');
   assert.deepEqual(calls, ['google-local', 'remote-runtime']);
+  assert.deepEqual(orchestrator.snapshot().lastAttemptFailures, [
+    {
+      provider: 'google-local',
+      attempt: 1,
+      reason: 'google_failed'
+    }
+  ]);
 });
 
 test('keeps mode-specific providers while preserving remote fallback contract', async () => {
@@ -184,6 +191,24 @@ test('surfaces a clear failure when both selected local and remote runtime fail'
       targetLang: 'en-US',
       text: '测试远端失败'
     }),
-    /remote_runtime_unavailable:missing_kt_native_gateway_route/
+    (error) => {
+      assert.match(error.message, /remote_runtime_unavailable:missing_kt_native_gateway_route/);
+      assert.match(error.message, /attempts=google-local#1:google_failed/);
+      assert.match(error.message, /remote-runtime#2:remote_runtime_unavailable/);
+      return true;
+    }
   );
+  assert.equal(orchestrator.snapshot().lastFailureReason, 'remote_runtime_unavailable:missing_kt_native_gateway_route');
+  assert.deepEqual(orchestrator.snapshot().lastAttemptFailures, [
+    {
+      provider: 'google-local',
+      attempt: 1,
+      reason: 'google_failed'
+    },
+    {
+      provider: 'remote-runtime',
+      attempt: 2,
+      reason: 'remote_runtime_unavailable:missing_kt_native_gateway_route'
+    }
+  ]);
 });

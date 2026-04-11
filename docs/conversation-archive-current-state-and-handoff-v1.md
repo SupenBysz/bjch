@@ -335,7 +335,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 3. 旧 `kt-desktop` 的 `_utils.translateAndSendMsg / sendAfterTrans / inputTranslate` 只作为行为参考，不作为 KT3 运行时兼容目标。
 4. 不引入旧版 `sendToHost/sendToHostSync` 的宽权限插件模型。
 
-推荐下一步：
+当前完成状态：
 
 1. 宿主 `outgoing.prepare` 契约和桥接已补齐。
 2. `desktop-main` 的出站准备流水线已实现：
@@ -349,7 +349,22 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
    - `delivered_lang`
    - `translation_status_latest`
    - `delivery_status_latest`
-4. 下一步改 Telegram send intercept，让它从直接 `sendGate.evaluate` 切到 `outgoing.prepare`。
+4. Telegram send intercept 已从直接 `sendGate.evaluate` 切到 `outgoing.prepare`。
+5. `google-local` 当前默认使用 `translate.googleapis.com/translate_a/single?client=dict-chrome-ex`，隐藏 Google Translate 浏览器面保留为非默认修正通道。
+6. Saved Messages 已完成真实 Telegram 验证：
+   - 翻译失败会阻断 native send
+   - 翻译成功后 native replay 发送的是译文，不是原文
+   - sent echo 已匹配并通过 `clientMessageId` 提升到真实 Telegram `messageId`
+   - SQLite current-message 能读回原文、译文/送达文本、翻译状态和送达状态
+
+推荐下一步：
+
+1. 在未明确允许外部聊天实测前，不向客户/群聊扩大真实发送验证。
+2. 继续做后台正确性收尾：
+   - 强化 `queryConversationArchiveContext(...)` 对出站译文发送记录的读回覆盖
+   - 确认 `sourceView` 保持操作员原文，`translatedView` 表达译文/送达文本
+   - 保持 `messages[]` 暴露 `deliveredText / deliveredLang / translationStatusLatest / deliveryStatusLatest`
+3. 外部聊天验证需要用户明确授权后再做。
 
 ## 8. 下一阶段如何回到主线
 

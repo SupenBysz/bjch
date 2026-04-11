@@ -47,8 +47,11 @@ Branch context: `feat/message-local-persistence-loop`
    - automated tests assert the diagnostic probe and the key send-chain status updates
    - real Telegram blocked-path validation confirms translation failure prevents native send and appends draft/requested/failed archive events
    - Telegram composer extraction now prefers `#editable-message-text` and filters placeholder/clone nodes before preview, preparation, and archive source text use
+   - `google-local` now defaults to `translate.googleapis.com/translate_a/single` with `client=dict-chrome-ex`
+   - Saved Messages direct `prepareOutgoing` validation now returns `allowed: true` with translated English `sendText`
+   - Saved Messages native replay validation now confirms one prepare, one native replay, translated text on platform, sent echo match, and SQLite promotion to real Telegram `messageId`
 
-Next implementation step: validate the successful translated-send echo path after a usable translation provider route is available.
+Next implementation step: clean up verification-only diagnostics if desired, then broaden the same successful translated-send path beyond Saved Messages.
 
 ## P6 Diagnostics And Verification
 
@@ -109,7 +112,15 @@ Manual verification checklist:
 5. Archive result: SQLite contains `message.outgoing.draft`, `translation.requested`, and `message.outgoing.failed`; no `message.outgoing.sent` was written for the blocked attempt.
 6. Defect found and fixed: Telegram Web's `#message-input-text` wrapper can include `span.placeholder-text` and `.custom-scroll.input-scroller.clone`, so reading the wrapper polluted `sourceText` with placeholder/clone text. The runtime now prefers `#editable-message-text`, filters placeholder/clone nodes, and uses the same clean writable node for preview, preparation, and translated-text replay.
 7. Post-fix retest: Saved Messages bound to `#editable-message-text`; diagnostics reported source length equal to the test text length while the wrapper still contained placeholder/clone text; SQLite `message.outgoing.draft` and `message.outgoing.failed` preserved clean `sourceText` only.
-8. Remaining manual validation: repeat with a working provider route to verify translated `sendText` is replayed, the platform sent bubble contains the translated text, and pending echo promotion writes final `message.outgoing.sent`.
+8. Provider route update: `google-local` was switched from hidden Google Translate UI execution to `translate.googleapis.com/translate_a/single?client=dict-chrome-ex`.
+9. Direct prepare retest: Saved Messages `bridge.prepareOutgoing(...)` returned `allowed: true`, `detectedSourceLang: "zh-CN"`, provider `google-local`, and `sendText` equal to the translated English text.
+10. Successful native replay validation: Saved Messages sent the translated English text, not the original Chinese input; diagnostics recorded `prepareCount: 1`, `replayCount: 1`, `echoMatchedCount: 1`, and `lastEchoMessageId: "162249"`.
+11. Archive validation: SQLite contains the final `message.outgoing.sent` row with `message_id = "162249"` and `client_message_id = "telegram-live-client-1775937307177-f5lwbj"`; the current-message row preserves Chinese `source_text`, English `delivered_text`, `translation_status_latest = "completed"`, and `delivery_status_latest = "sent"`.
+12. Defects found and fixed during successful-send validation:
+   - replay guard is shared on `window.__kt3TelegramOutgoingSendReplayGuard` so repeated runtime injection closures do not re-intercept the native replay click
+   - pending echo match window is extended to `45s` and can run a direct pending-echo scan
+   - Telegram `with-meta` text containers are no longer removed by an over-broad `[class*="meta"]` cleanup selector
+   - temporary Telegram outgoing ids such as `.000001` / `-000001` are deferred so final sent facts prefer the stable platform `messageId`
 
 ## Background
 
@@ -443,7 +454,7 @@ Status: completed.
 
 ### P6 Diagnostics And Verification
 
-Status: diagnostics wired; real Telegram blocked-path validation completed; translated-success path pending a working provider route.
+Status: diagnostics wired; real Telegram blocked-path validation completed; direct successful `prepareOutgoing` validation completed with the Google Web API provider; Saved Messages native replay and echo promotion are validated end to end.
 
 1. Runtime diagnostics now include:
    - composer/send-button binding
@@ -465,8 +476,23 @@ Status: diagnostics wired; real Telegram blocked-path validation completed; tran
    - archive records draft/requested/failed without sent
    - `sourceText` extraction filters Telegram placeholder and clone DOM
    - post-fix Saved Messages retest recorded clean `sourceText` for draft/failed rows even though the Telegram wrapper still exposed placeholder/clone text
-5. Still pending:
-   - manually validate successful translated send and echo promotion after provider routing is available
+5. Real-client direct preparation validation completed for successful translation:
+   - `google-local` calls `translate.googleapis.com/translate_a/single` with `client=dict-chrome-ex`
+   - Saved Messages `prepareOutgoing` returned `allowed: true`
+   - `sendText` was the translated English text, not the original Chinese input
+6. Native replay validation completed:
+   - Saved Messages native send replay sent the translated English text to the platform, not the original Chinese text
+   - the final validation recorded `prepareCount: 1`, `replayCount: 1`, `echoMatchedCount: 1`, `pendingEchoCount: 0`
+   - the final validation promoted `clientMessageId` to the real Telegram `messageId` `162249`
+7. Observer hardening completed:
+   - sent echo matching strips trailing Telegram UI time text before comparing delivered text
+   - Telegram numeric message DOM ids are accepted when attached to message-like nodes
+   - `.Message.message-list-item` and id-bearing message nodes are included in live observation candidates
+   - message-like attribute and text mutations now reschedule live observation
+   - Telegram text extraction avoids deleting `with-meta` text containers
+   - temporary outgoing ids are deferred until the stable Telegram message id appears
+8. Still pending:
+   - broaden validation beyond Saved Messages when external-chat testing is explicitly allowed
    - run broader renderer/shell checks only if the next change touches renderer UI or shell packaging
 
 ## Acceptance Criteria
@@ -497,5 +523,5 @@ When resuming this slice:
 2. Re-read `docs/plugin-capability-api-v1.md`, `docs/plugin-resolve-debug-override-v1.md`, and `docs/plugin-transport-tap-v1.md`.
 3. Inspect current branch `feat/message-local-persistence-loop`.
 4. Preserve the existing archive authority in `desktop-main`.
-5. Continue with real Telegram successful-send validation through `window.__kt3ForceOutgoingSendProbe()` after provider routing is available.
+5. Continue with real Telegram successful-send native replay and echo-promotion validation through `window.__kt3ForceOutgoingSendProbe()`.
 6. Keep old `kt-desktop` scripts as reference behavior only.

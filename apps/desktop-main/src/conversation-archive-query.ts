@@ -435,7 +435,7 @@ export function buildConversationArchiveQueryConversationContextResult(
     direction: item.direction ?? null,
     senderRole: item.senderRole ?? null,
     text: `${item.resolvedTranslatedText ?? ''}`.trim(),
-    lang: item.sourceLangDetected ?? null,
+    lang: item.deliveredLang ?? item.translatedTargetLangLatest ?? input.targetLang ?? null,
     targetLang: input.targetLang ?? item.translatedTargetLangLatest ?? null,
     sentAt: item.sentAt ?? null,
     updatedAt: item.updatedAt ?? null

@@ -137,6 +137,7 @@ export function createGoogleLocalTranslationSurfaceManager(
 
   let currentWindow: GoogleLocalTranslationSurfaceWindowLike | null = null;
   let currentUrl: string | null = null;
+  let executionTail: Promise<unknown> = Promise.resolve();
   let snapshot: GoogleLocalTranslationSurfaceSnapshot = {
     state: 'idle',
     configuredLoadTimeoutMs: loadTimeoutMs,
@@ -224,35 +225,41 @@ export function createGoogleLocalTranslationSurfaceManager(
   return {
     ensureReady,
     async execute({ requestId, pair, executor }) {
-      const context = await ensureReady(pair);
-      snapshot = {
-        ...snapshot,
-        state: 'busy',
-        activeRequestId: requestId
-      };
+      const run = executionTail
+        .catch(() => undefined)
+        .then(async () => {
+          const context = await ensureReady(pair);
+          snapshot = {
+            ...snapshot,
+            state: 'busy',
+            activeRequestId: requestId
+          };
 
-      try {
-        const result = await withTimeout(
-          executor(context),
-          executionTimeoutMs,
-          'google_local_surface_execution_timeout'
-        );
-        snapshot = {
-          ...snapshot,
-          state: 'ready',
-          activeRequestId: undefined,
-          lastError: undefined
-        };
-        return result;
-      } catch (error) {
-        snapshot = {
-          ...snapshot,
-          state: 'failed',
-          activeRequestId: undefined,
-          lastError: error instanceof Error ? error.message : String(error)
-        };
-        throw error;
-      }
+          try {
+            const result = await withTimeout(
+              executor(context),
+              executionTimeoutMs,
+              'google_local_surface_execution_timeout'
+            );
+            snapshot = {
+              ...snapshot,
+              state: 'ready',
+              activeRequestId: undefined,
+              lastError: undefined
+            };
+            return result;
+          } catch (error) {
+            snapshot = {
+              ...snapshot,
+              state: 'failed',
+              activeRequestId: undefined,
+              lastError: error instanceof Error ? error.message : String(error)
+            };
+            throw error;
+          }
+        });
+      executionTail = run.catch(() => undefined);
+      return run;
     },
     snapshot() {
       return snapshot;

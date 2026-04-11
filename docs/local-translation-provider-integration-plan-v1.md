@@ -14,6 +14,8 @@ This stage does **not** change other repositories. It only changes `kt3-desktop`
 4. The old `kt-desktop` repository is not a source of truth for this work.
 5. Real local translation must be implemented as a desktop-side provider.
 6. Automatic fallback is allowed only from the selected local channel to the remote runtime path.
+7. `2026-04-11` follow-up research found the old desktop/admin Google helper and `kt-translate-gateway` `googlefree` provider both use Google Web API style translation, especially `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex`.
+8. The current default `google-local` execution path should use the Google Web API client, not the hidden browser UI. The hidden browser surface is retained for a later correction/review track.
 
 ## Scope
 
@@ -80,7 +82,7 @@ Keep the current layered model:
 Planned providers:
 
 1. `google-local`
-   - real local Google UI driven provider
+   - real local Google Web API provider using `translate.googleapis.com` and `client=dict-chrome-ex`
 2. `remote-runtime`
    - remote translation runtime provider
 3. `gogopad-local`
@@ -92,24 +94,30 @@ Planned providers:
 
 ### Direction
 
-Implement `google-local` as a desktop-side provider that drives Google Translate UI in a hidden execution surface.
+Implement `google-local` as a desktop-side provider that calls the Google Web API endpoint directly from `desktop-main`.
+
+The active endpoint is:
+
+```text
+GET https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl={sourceLang}&tl={targetLang}&dt=t&q={text}
+```
+
+The old hidden Google Translate UI driver remains in the codebase, but it is not the default execution path.
 
 ### Expected flow
 
-1. create or reuse a hidden Google Translate execution surface inside Electron
-2. set source language
-3. set target language
-4. fill source text
-5. observe translated output
-6. read translated text back into the provider result
-7. return a standard `TranslationResultV1`
+1. normalize `sourceLang` and `targetLang`
+2. call `translate.googleapis.com/translate_a/single` with `client=dict-chrome-ex`
+3. parse Google array payloads such as `[[["Hello","你好",...]],null,"zh-CN"]`
+4. preserve tolerant object-payload parsing for older `client=gtx&dj=1` style compatibility
+5. return a standard `TranslationResultV1`
 
 ### Constraints
 
 1. no old `kt-desktop` code reuse as source of truth
 2. no direct browser-side business logic outside the current translation module boundary
-3. execution surface lifecycle must be owned by `desktop-main`
-4. provider must respect timeout and fail fast when Google UI is unstable or blocked
+3. direct Web API calls must be owned by `desktop-main`, not renderer or plugin scripts
+4. provider must respect timeout and fail fast when the endpoint is unavailable or blocked
 5. provider must expose failure clearly so the orchestrator can decide whether to fall back to `remote-runtime`
 
 ## Remote fallback provider plan
@@ -178,7 +186,10 @@ Behavior:
 ## Current execution status
 
 1. `P1` is complete.
-2. `P2` is complete enough for the current baseline:
+2. `P2` is complete for the current baseline:
+   - Google Web API client for `translate.googleapis.com` + `client=dict-chrome-ex`
+   - `google-local` driver defaults to the Web API client
+   - browser surface fallback is disabled by default
    - hidden Google execution surface manager
    - Google UI driver
    - real `google-local` provider path in `desktop-main`
@@ -211,10 +222,11 @@ Behavior:
 
 ### P2. Real `google-local` provider design
 
-1. replace the current mock `google-local` provider with a real desktop-side Google UI driven provider
-2. freeze hidden execution-surface lifecycle
-3. freeze timeout / failure contract
-4. do not touch UI send-chain behavior yet
+1. replace the current mock `google-local` provider with a real desktop-side Google Web API provider
+2. freeze `translate.googleapis.com` + `client=dict-chrome-ex` as the default local API path
+3. keep the hidden execution-surface lifecycle as a retained non-default path
+4. freeze timeout / failure contract
+5. do not touch UI send-chain behavior yet
 
 ### P3. Real remote fallback provider
 

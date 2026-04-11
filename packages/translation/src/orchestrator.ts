@@ -87,7 +87,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
     request: TranslationRequestV1,
     result: TranslationResultV1,
     providerId: TranslationProviderId,
-    success: boolean
+    success: boolean,
+    attemptFailures: TranslationRuntimeSnapshot['lastAttemptFailures'] = []
   ) {
     snapshot = {
       ...snapshot,
@@ -102,6 +103,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
       lastReplySuggestionCount: result.replySuggestions?.length ?? 0,
       lastMode: request.mode,
       lastContextUsed: result.contextUsed,
+      lastFailureReason: success ? undefined : snapshot.lastFailureReason,
+      lastAttemptFailures: attemptFailures,
       meteringTotals: {
         requestCount: snapshot.meteringTotals.requestCount + 1,
         successCount: snapshot.meteringTotals.successCount + (success ? 1 : 0),
@@ -115,21 +118,33 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
     async translate(request) {
       const providerChain = buildProviderChain(request);
       let lastError: string | undefined;
+      const attemptFailures: TranslationRuntimeSnapshot['lastAttemptFailures'] = [];
 
       for (const [index, providerId] of providerChain.entries()) {
+        const attempt = index + 1;
         const provider = options.providers[providerId];
         if (!provider) {
           lastError = `translation provider not configured: ${providerId}`;
+          attemptFailures.push({
+            provider: providerId,
+            attempt,
+            reason: lastError
+          });
           continue;
         }
 
         if (!providerSupportsMode(provider, request.mode)) {
           lastError = `translation provider does not support mode: ${providerId}:${request.mode}`;
+          attemptFailures.push({
+            provider: providerId,
+            attempt,
+            reason: lastError
+          });
           await options.onMetering?.({
             requestId: request.requestId,
             provider: providerId,
             mode: request.mode,
-            attempt: index + 1,
+            attempt,
             sourceCharCount: request.text.length,
             resultCharCount: 0,
             billableCharCount: 0,
@@ -150,7 +165,7 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
             requestId: request.requestId,
             provider: providerId,
             mode: request.mode,
-            attempt: index + 1,
+            attempt,
             sourceCharCount: result.usage.sourceCharCount,
             resultCharCount: result.usage.resultCharCount,
             billableCharCount: result.usage.billableCharCount,
@@ -160,18 +175,28 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
           });
 
           if (success) {
-            updateSnapshotFromResult(request, result, providerId, true);
+            updateSnapshotFromResult(request, result, providerId, true, attemptFailures);
             return result;
           }
 
           lastError = `translation provider returned unsuccessful result: ${providerId}`;
+          attemptFailures.push({
+            provider: providerId,
+            attempt,
+            reason: lastError
+          });
         } catch (error) {
           lastError = error instanceof Error ? error.message : `${providerId} translate failed`;
+          attemptFailures.push({
+            provider: providerId,
+            attempt,
+            reason: lastError
+          });
           await options.onMetering?.({
             requestId: request.requestId,
             provider: providerId,
             mode: request.mode,
-            attempt: index + 1,
+            attempt,
             sourceCharCount: request.text.length,
             resultCharCount: 0,
             billableCharCount: 0,
@@ -192,6 +217,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
         fallbackChain: resolveRemoteFallbackChain(),
         lastRequestId: request.requestId,
         lastMode: request.mode,
+        lastFailureReason: lastError,
+        lastAttemptFailures: attemptFailures,
         meteringTotals: {
           requestCount: snapshot.meteringTotals.requestCount + 1,
           successCount: snapshot.meteringTotals.successCount,
@@ -200,7 +227,11 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
         }
       };
 
-      throw new Error(lastError ?? 'no translation providers available');
+      const attemptSummary = attemptFailures
+        .map((failure) => `${failure.provider}#${failure.attempt}:${failure.reason}`)
+        .join(' | ');
+      const message = lastError ?? 'no translation providers available';
+      throw new Error(attemptSummary ? `${message}; attempts=${attemptSummary}` : message);
     },
     snapshot() {
       return snapshot;

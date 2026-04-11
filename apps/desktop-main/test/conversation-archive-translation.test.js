@@ -460,5 +460,73 @@ test('buildConversationArchiveQueryConversationContextResult reuses historical t
     missingTranslationCount: 0
   });
   assert.equal(result.translatedView[0].text, '你好，世界');
+  assert.equal(result.translatedView[0].lang, 'zh-CN');
+  assert.equal(result.translatedView[0].targetLang, 'zh-CN');
   assert.equal(result.translatedView[1].text, '已有最新译文');
+  assert.equal(result.translatedView[1].lang, 'zh-CN');
+  assert.equal(result.translatedView[1].targetLang, 'zh-CN');
+});
+
+test('buildConversationArchiveQueryConversationContextResult exposes outgoing translated send readback state', () => {
+  const input = {
+    platform: 'telegram',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageLimit: 20,
+    translatedMessageLimit: 20,
+    attachmentLimit: 20,
+    targetLang: 'en',
+    mode: 'translate'
+  };
+
+  const result = buildConversationArchiveQueryConversationContextResult(
+    input,
+    buildThread(),
+    [
+      buildMessage({
+        messageId: 'telegram-message-1',
+        clientMessageId: 'client-message-1',
+        direction: 'outgoing',
+        senderRole: 'self',
+        sourceText: '你好，这是归档读回验证',
+        sourceTextHash: buildConversationTranslationSourceTextHash('你好，这是归档读回验证'),
+        translatedTextLatest: 'Hello, this is an archive readback verification',
+        translatedTargetLangLatest: 'en',
+        deliveredText: 'Hello, this is an archive readback verification',
+        deliveredLang: 'en',
+        translationStatusLatest: 'completed',
+        deliveryStatusLatest: 'sent',
+        sourceLangDetected: 'zh-CN',
+        messageState: 'sent'
+      })
+    ],
+    []
+  );
+
+  assert.deepEqual(result.summary, {
+    messageCount: 1,
+    incomingMessageCount: 0,
+    outgoingMessageCount: 1,
+    translatedMessageCount: 1,
+    sourceViewCount: 1,
+    translatedViewCount: 1,
+    attachmentCount: 0,
+    reusedTranslationCount: 0,
+    latestTranslationCount: 1,
+    missingTranslationCount: 0
+  });
+
+  assert.equal(result.messages[0].sourceText, '你好，这是归档读回验证');
+  assert.equal(result.messages[0].translatedTextLatest, 'Hello, this is an archive readback verification');
+  assert.equal(result.messages[0].deliveredText, 'Hello, this is an archive readback verification');
+  assert.equal(result.messages[0].deliveredLang, 'en');
+  assert.equal(result.messages[0].translationStatusLatest, 'completed');
+  assert.equal(result.messages[0].deliveryStatusLatest, 'sent');
+  assert.equal(result.messages[0].translationResolution, 'message_latest');
+  assert.equal(result.messages[0].resolvedTranslatedText, 'Hello, this is an archive readback verification');
+  assert.equal(result.sourceView[0].text, '你好，这是归档读回验证');
+  assert.equal(result.sourceView[0].lang, 'zh-CN');
+  assert.equal(result.translatedView[0].text, 'Hello, this is an archive readback verification');
+  assert.equal(result.translatedView[0].lang, 'en');
+  assert.equal(result.translatedView[0].targetLang, 'en');
 });

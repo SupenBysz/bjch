@@ -1,4 +1,5 @@
 import { normalizeGoogleTranslateLanguageCode, type GoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
+import type { GoogleLocalTranslationWebApiClient } from './google-local-translation-api';
 
 export interface GoogleLocalTranslationDriverInput {
   requestId: string;
@@ -13,6 +14,8 @@ export interface GoogleLocalTranslationDriverResult {
   detectedSourceLang?: string | null;
   targetLanguage: string;
   pageUrl: string;
+  endpoint?: string;
+  source: 'web-api' | 'browser-surface';
 }
 
 export interface GoogleLocalTranslationDriver {
@@ -20,7 +23,9 @@ export interface GoogleLocalTranslationDriver {
 }
 
 export interface GoogleLocalTranslationDriverOptions {
-  surfaceManager: GoogleLocalTranslationSurfaceManager;
+  surfaceManager?: GoogleLocalTranslationSurfaceManager;
+  webApiClient?: GoogleLocalTranslationWebApiClient;
+  browserSurfaceFallbackEnabled?: boolean;
 }
 
 interface GoogleLocalTranslationPageResult {
@@ -213,39 +218,78 @@ export function buildGoogleLocalTranslationExecutorScript(input: {
 export function createGoogleLocalTranslationDriver(
   options: GoogleLocalTranslationDriverOptions
 ): GoogleLocalTranslationDriver {
+  async function translateViaBrowserSurface(input: GoogleLocalTranslationDriverInput) {
+    if (!options.surfaceManager) {
+      throw new Error('google_local_browser_surface_unavailable');
+    }
+
+    const pair = {
+      sourceLanguage: input.sourceLanguage ?? 'auto',
+      targetLanguage: input.targetLanguage
+    };
+
+    const result = await options.surfaceManager.execute<GoogleLocalTranslationPageResult>({
+      requestId: input.requestId,
+      pair,
+      executor: async (context) =>
+        context.webContents.executeJavaScript<GoogleLocalTranslationPageResult>(
+          buildGoogleLocalTranslationExecutorScript({
+            sourceLanguage: pair.sourceLanguage,
+            targetLanguage: pair.targetLanguage,
+            text: input.text
+          }),
+          true
+        )
+    });
+
+    const translatedText = `${result.translatedText ?? ''}`.trim();
+    if (!translatedText) {
+      throw new Error('google_local_translation_empty_result');
+    }
+
+    return {
+      requestId: input.requestId,
+      translatedText,
+      detectedSourceLang: result.detectedSourceLang ?? resolveGoogleTranslateUiLanguageCode(pair.sourceLanguage),
+      targetLanguage: result.targetLanguage ?? resolveGoogleTranslateUiLanguageCode(pair.targetLanguage) ?? pair.targetLanguage,
+      pageUrl: result.pageUrl ?? '',
+      source: 'browser-surface' as const
+    };
+  }
+
   return {
     async translate(input) {
-      const pair = {
-        sourceLanguage: input.sourceLanguage ?? 'auto',
-        targetLanguage: input.targetLanguage
-      };
-
-      const result = await options.surfaceManager.execute<GoogleLocalTranslationPageResult>({
-        requestId: input.requestId,
-        pair,
-        executor: async (context) =>
-          context.webContents.executeJavaScript<GoogleLocalTranslationPageResult>(
-            buildGoogleLocalTranslationExecutorScript({
-              sourceLanguage: pair.sourceLanguage,
-              targetLanguage: pair.targetLanguage,
-              text: input.text
-            }),
-            true
-          )
-      });
-
-      const translatedText = `${result.translatedText ?? ''}`.trim();
-      if (!translatedText) {
-        throw new Error('google_local_translation_empty_result');
+      if (options.webApiClient) {
+        try {
+          const result = await options.webApiClient.translate(input);
+          const translatedText = `${result.translatedText ?? ''}`.trim();
+          if (!translatedText) {
+            throw new Error('google_local_translation_empty_result');
+          }
+          return {
+            requestId: input.requestId,
+            translatedText,
+            detectedSourceLang: result.detectedSourceLang ?? resolveGoogleTranslateUiLanguageCode(input.sourceLanguage),
+            targetLanguage: result.targetLanguage,
+            pageUrl: '',
+            endpoint: result.endpoint,
+            source: 'web-api' as const
+          };
+        } catch (error) {
+          if (!options.browserSurfaceFallbackEnabled) {
+            throw error;
+          }
+          try {
+            return await translateViaBrowserSurface(input);
+          } catch (fallbackError) {
+            const primaryMessage = error instanceof Error ? error.message : String(error);
+            const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+            throw new Error(`google_local_web_api_failed:${primaryMessage};browser_surface_failed:${fallbackMessage}`);
+          }
+        }
       }
 
-      return {
-        requestId: input.requestId,
-        translatedText,
-        detectedSourceLang: result.detectedSourceLang ?? resolveGoogleTranslateUiLanguageCode(pair.sourceLanguage),
-        targetLanguage: result.targetLanguage ?? resolveGoogleTranslateUiLanguageCode(pair.targetLanguage) ?? pair.targetLanguage,
-        pageUrl: result.pageUrl ?? ''
-      };
+      return translateViaBrowserSurface(input);
     }
   };
 }

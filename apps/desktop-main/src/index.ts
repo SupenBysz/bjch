@@ -105,6 +105,7 @@ import {
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext
 } from './conversation-translation-preview';
+import { createGoogleLocalTranslationWebApiClient } from './google-local-translation-api';
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
@@ -731,8 +732,12 @@ const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurface
   }
 });
 
+const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiClient();
+
 const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
-  surfaceManager: googleLocalTranslationSurfaceManager
+  webApiClient: googleLocalTranslationWebApiClient,
+  surfaceManager: googleLocalTranslationSurfaceManager,
+  browserSurfaceFallbackEnabled: process.env.KT3_GOOGLE_LOCAL_BROWSER_FALLBACK === '1'
 });
 
 const googleLocalTranslationProvider: TranslationProvider = {

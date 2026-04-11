@@ -67,6 +67,12 @@ export interface HostTranslationSnapshot {
   lastReplySuggestionCount?: number;
   lastMode?: TranslationModeV1;
   lastContextUsed?: boolean;
+  lastFailureReason?: string;
+  lastAttemptFailures?: {
+    provider: TranslationProviderId;
+    attempt: number;
+    reason: string;
+  }[];
   meteringTotals: TranslationMeteringTotals;
 }
 

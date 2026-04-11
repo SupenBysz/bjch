@@ -94,6 +94,43 @@ test('surface manager reuses ready hidden surface for the same language pair', a
   assert.equal(manager.snapshot().loadCount, 1);
 });
 
+test('surface manager serializes concurrent executions on the shared hidden window', async () => {
+  let activeExecutions = 0;
+  let maxActiveExecutions = 0;
+  const events = [];
+  const manager = createGoogleLocalTranslationSurfaceManager({
+    createWindow: () => createFakeWindow({ loadDelayMs: 1 })
+  });
+
+  const buildExecution = (requestId, targetLanguage) =>
+    manager.execute({
+      requestId,
+      pair: {
+        sourceLanguage: 'auto',
+        targetLanguage
+      },
+      executor: async () => {
+        activeExecutions += 1;
+        maxActiveExecutions = Math.max(maxActiveExecutions, activeExecutions);
+        events.push(`start:${requestId}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        events.push(`end:${requestId}`);
+        activeExecutions -= 1;
+        return requestId;
+      }
+    });
+
+  const results = await Promise.all([
+    buildExecution('req-one', 'en-US'),
+    buildExecution('req-two', 'zh-Hans-CN')
+  ]);
+
+  assert.deepEqual(results, ['req-one', 'req-two']);
+  assert.equal(maxActiveExecutions, 1);
+  assert.deepEqual(events, ['start:req-one', 'end:req-one', 'start:req-two', 'end:req-two']);
+  assert.equal(manager.snapshot().state, 'ready');
+});
+
 test('surface manager marks execution timeout as failed', async () => {
   const manager = createGoogleLocalTranslationSurfaceManager({
     createWindow: () => createFakeWindow(),

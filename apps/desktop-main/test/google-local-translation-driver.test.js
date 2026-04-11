@@ -85,7 +85,75 @@ test('google local translation driver routes execution through the hidden surfac
   assert.equal(result.translatedText, 'Hello World');
   assert.equal(result.detectedSourceLang, 'zh-CN');
   assert.equal(result.targetLanguage, 'en');
+  assert.equal(result.source, 'browser-surface');
   assert.match(calls[1].code, /textarea\[aria-label="原文"\]/);
+});
+
+test('google local translation driver uses web api client before browser surface', async () => {
+  const driver = createGoogleLocalTranslationDriver({
+    webApiClient: {
+      async translate(input) {
+        return {
+          requestId: input.requestId,
+          translatedText: 'Hello from API',
+          detectedSourceLang: 'zh-CN',
+          targetLanguage: 'en',
+          endpoint: 'https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex',
+          latencyMs: 8,
+          responseKind: 'array'
+        };
+      }
+    },
+    surfaceManager: {
+      async ensureReady() {
+        throw new Error('should_not_call_surface');
+      },
+      async execute() {
+        throw new Error('should_not_call_surface');
+      }
+    }
+  });
+
+  const result = await driver.translate({
+    requestId: 'req-api-first',
+    text: '你好',
+    sourceLanguage: 'auto',
+    targetLanguage: 'en'
+  });
+
+  assert.equal(result.translatedText, 'Hello from API');
+  assert.equal(result.detectedSourceLang, 'zh-CN');
+  assert.equal(result.targetLanguage, 'en');
+  assert.equal(result.endpoint, 'https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex');
+  assert.equal(result.source, 'web-api');
+});
+
+test('google local translation driver keeps browser fallback disabled by default', async () => {
+  const driver = createGoogleLocalTranslationDriver({
+    webApiClient: {
+      async translate() {
+        throw new Error('google_local_web_api_timeout');
+      }
+    },
+    surfaceManager: {
+      async ensureReady() {
+        throw new Error('should_not_call_surface');
+      },
+      async execute() {
+        throw new Error('should_not_call_surface');
+      }
+    }
+  });
+
+  await assert.rejects(
+    driver.translate({
+      requestId: 'req-api-fails',
+      text: '你好',
+      sourceLanguage: 'auto',
+      targetLanguage: 'en'
+    }),
+    /google_local_web_api_timeout/
+  );
 });
 
 test('google local translation driver rejects empty translation results', async () => {
