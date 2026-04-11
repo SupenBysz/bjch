@@ -451,6 +451,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       emit: (type, payload) => bridge.emit(type, payload),
       requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args),
       selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args),
+      selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args),
       requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       requestSendGate: (args) => bridge.requestSendGate(args),

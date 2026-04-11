@@ -511,11 +511,11 @@ test('resolveConversationListDecorations flattens enabled KT3 tag values even wh
         conversationId: 'peer:6338038143',
         matchedContactId: CONTACT.id,
         chips: [
-          { text: '已询价', color: '#dc2626' },
-          { text: 'Qualified', color: '#16a34a' },
-          { text: 'Agent', color: '#2563eb' },
-          { text: 'SaaS', color: '#9333ea' },
-          { text: '明早回访', color: '#db2777' }
+          { text: '已询价', color: '#dc2626', label: 'Intent Note' },
+          { text: 'Qualified', color: '#16a34a', label: 'Lead Stage' },
+          { text: 'Agent', color: '#2563eb', label: 'Interest Topics' },
+          { text: 'SaaS', color: '#9333ea', label: 'Interest Topics' },
+          { text: '明早回访', color: '#db2777', label: 'Next Step' }
         ]
       }
     ]
@@ -587,7 +587,7 @@ test('resolveConversationListDecorations prefers service-provided conversationLi
       {
         conversationId: 'peer:6338038143',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '第127天', color: '#2563eb' }]
+        chips: [{ text: '第127天', color: '#2563eb', label: 'Begin Time' }]
       }
     ]
   });
@@ -658,9 +658,9 @@ test('resolveConversationListDecorations includes language and days from profile
           conversationId: 'peer:6338038143',
           matchedContactId: CONTACT.id,
           chips: [
-            { text: '英语', color: '#2563eb' },
-            { text: '第2天', color: '#7c3aed' },
-            { text: '22222', color: '#f97316' }
+            { text: '英语', color: '#2563eb', label: '语种' },
+            { text: '第2天', color: '#7c3aed', label: '开始时间' },
+            { text: '22222', color: '#f97316', label: 'Budget Range' }
           ]
         }
       ]
@@ -721,8 +721,8 @@ test('resolveConversationListDecorations normalizes regional language codes to l
           conversationId: 'peer:6338038143',
           matchedContactId: CONTACT.id,
           chips: [
-            { text: '英语（美国）', color: '#2563eb' },
-            { text: '第2天', color: '#7c3aed' }
+            { text: '英语（美国）', color: '#2563eb', label: '语种' },
+            { text: '第2天', color: '#7c3aed', label: '开始时间' }
           ]
         }
       ]
@@ -835,9 +835,9 @@ test('resolveConversationListDecorations uses persisted field schema colors for 
           conversationId: 'peer:6338038143',
           matchedContactId: CONTACT.id,
           chips: [
-            { text: '英语', color: '#123456' },
-            { text: '第2天', color: '#654321' },
-            { text: '22222', color: '#abcdef' }
+            { text: '英语', color: '#123456', label: '语种' },
+            { text: '第2天', color: '#654321', label: '开始时间' },
+            { text: '22222', color: '#abcdef', label: '预算区间' }
           ]
         }
       ]
@@ -892,8 +892,8 @@ test('resolveConversationListDecorations keeps language and days when schema ite
           conversationId: 'peer:6338038143',
           matchedContactId: CONTACT.id,
           chips: [
-            { text: '英语', color: '#2563eb' },
-            { text: '第2天', color: '#7c3aed' }
+            { text: '英语', color: '#2563eb', label: '语种' },
+            { text: '第2天', color: '#7c3aed', label: '开始时间' }
           ]
         }
       ]
@@ -1025,23 +1025,23 @@ test('resolveConversationListDecorations projects mapped KT3 profile fields in l
           conversationId: 'peer:6338038143',
           matchedContactId: CONTACT.id,
           chips: [
-            { text: '英语', color: '#2563eb' },
-            { text: '111', color: '#22c55e' },
-            { text: '22', color: '#84cc16' },
-            { text: '33', color: '#f97316' },
-            { text: '44', color: '#64748b' },
-            { text: '55', color: '#334155' },
-            { text: '66', color: '#0ea5e9' },
-            { text: '77', color: '#1d4ed8' },
-            { text: '第79天', color: '#7c3aed' },
-            { text: '已婚', color: '#ec4899' },
-            { text: '已买:2', color: '#d97706' },
-            { text: '1', color: '#8b5cf6' },
-            { text: '122', color: '#475569' },
-            { text: '2131', color: '#0f172a' },
-            { text: '22222', color: '#f97316' },
-            { text: '6666', color: '#64748b' },
-            { text: '明早回访', color: '#db2777' }
+            { text: '英语', color: '#2563eb', label: '语种' },
+            { text: '111', color: '#22c55e', label: '姓名' },
+            { text: '22', color: '#84cc16', label: '年龄' },
+            { text: '33', color: '#f97316', label: '收入' },
+            { text: '44', color: '#64748b', label: '职业' },
+            { text: '55', color: '#334155', label: '爱好' },
+            { text: '66', color: '#0ea5e9', label: 'Source Channel' },
+            { text: '77', color: '#1d4ed8', label: '国籍' },
+            { text: '第79天', color: '#7c3aed', label: '开始时间' },
+            { text: '已婚', color: '#ec4899', label: '婚姻状态' },
+            { text: '已买:2', color: '#d97706', label: '购买状态' },
+            { text: '1', color: '#8b5cf6', label: 'Intent Note' },
+            { text: '122', color: '#475569', label: '交易账号' },
+            { text: '2131', color: '#0f172a', label: '虚拟平台' },
+            { text: '22222', color: '#f97316', label: 'Budget Range' },
+            { text: '6666', color: '#64748b', label: '其他备注' },
+            { text: '明早回访', color: '#db2777', label: 'Next Step' }
           ]
         }
       ]
@@ -1221,7 +1221,7 @@ test('resolveConversationListDecorations falls back to remote list matching when
       {
         conversationId: '-1003490819984',
         matchedContactId: 'ct_remote_match',
-        chips: [{ text: '第127天', color: '#dc2626' }]
+        chips: [{ text: '第127天', color: '#dc2626', label: 'Begin Time' }]
       }
     ]
   });
@@ -1323,7 +1323,7 @@ test('resolveConversationListDecorations normalizes Telegram user route ids befo
       {
         conversationId: '#/im?p=u6338038143',
         matchedContactId: 'ct_user_route',
-        chips: [{ text: '已加客服', color: '#7c3aed' }]
+        chips: [{ text: '已加客服', color: '#7c3aed', label: 'Intent Note' }]
       }
     ]
   });
@@ -1422,7 +1422,7 @@ test('resolveConversationListDecorations matches Telegram channel routes through
       {
         conversationId: '#/im?p=c3490819984_778899',
         matchedContactId: 'ct_channel_route',
-        chips: [{ text: '第127天', color: '#dc2626' }]
+        chips: [{ text: '第127天', color: '#dc2626', label: 'Begin Time' }]
       }
     ]
   });
@@ -1680,12 +1680,12 @@ test('resolveConversationListDecorations shares in-flight list and tag-value loo
       {
         conversationId: 'peer:row-1',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '已询价', color: '#7c3aed' }]
+        chips: [{ text: '已询价', color: '#7c3aed', label: 'Intent Note' }]
       },
       {
         conversationId: 'peer:row-2',
         matchedContactId: CONTACT.id,
-        chips: [{ text: '已询价', color: '#7c3aed' }]
+        chips: [{ text: '已询价', color: '#7c3aed', label: 'Intent Note' }]
       }
     ]
   });

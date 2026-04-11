@@ -7,8 +7,11 @@ import type {
 } from './providers';
 
 export interface TranslationPolicy {
-  defaultProvider: TranslationProviderId;
-  fallbackChain: TranslationProviderId[];
+  selectedPrimaryProvider?: TranslationProviderId;
+  remoteFallbackProvider?: TranslationProviderId;
+  remoteFallbackEnabled?: boolean;
+  defaultProvider?: TranslationProviderId;
+  fallbackChain?: TranslationProviderId[];
   modeProviders?: Partial<Record<TranslationModeV1, TranslationProviderId>>;
 }
 
@@ -24,9 +27,28 @@ export interface TranslationOrchestratorOptions {
 }
 
 export function createTranslationOrchestratorSkeleton(options: TranslationOrchestratorOptions): TranslationOrchestrator {
+  function resolveSelectedPrimaryProvider() {
+    return options.policy.selectedPrimaryProvider ?? options.policy.defaultProvider ?? 'google-local';
+  }
+
+  function resolveRemoteFallbackChain() {
+    if (options.policy.remoteFallbackEnabled === false) {
+      return [];
+    }
+
+    if (options.policy.remoteFallbackProvider) {
+      return [options.policy.remoteFallbackProvider];
+    }
+
+    return options.policy.fallbackChain ?? [];
+  }
+
   let snapshot: TranslationRuntimeSnapshot = {
-    defaultProvider: options.policy.defaultProvider,
-    fallbackChain: options.policy.fallbackChain,
+    selectedPrimaryProvider: resolveSelectedPrimaryProvider(),
+    remoteFallbackProvider: resolveRemoteFallbackChain()[0],
+    remoteFallbackEnabled: options.policy.remoteFallbackEnabled !== false,
+    defaultProvider: resolveSelectedPrimaryProvider(),
+    fallbackChain: resolveRemoteFallbackChain(),
     modeProviders: options.policy.modeProviders ?? {},
     availableProviders: Object.keys(options.providers) as TranslationProviderId[],
     meteringTotals: {
@@ -49,8 +71,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
 
     add(request.provider);
     add(options.policy.modeProviders?.[request.mode]);
-    add(options.policy.defaultProvider);
-    for (const providerId of options.policy.fallbackChain) {
+    add(resolveSelectedPrimaryProvider());
+    for (const providerId of resolveRemoteFallbackChain()) {
       add(providerId);
     }
 
@@ -69,6 +91,11 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
   ) {
     snapshot = {
       ...snapshot,
+      selectedPrimaryProvider: resolveSelectedPrimaryProvider(),
+      remoteFallbackProvider: resolveRemoteFallbackChain()[0],
+      remoteFallbackEnabled: options.policy.remoteFallbackEnabled !== false,
+      defaultProvider: resolveSelectedPrimaryProvider(),
+      fallbackChain: resolveRemoteFallbackChain(),
       lastRequestId: request.requestId,
       lastResolvedProvider: providerId,
       lastTranslatedText: result.translatedText,
@@ -158,6 +185,11 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
 
       snapshot = {
         ...snapshot,
+        selectedPrimaryProvider: resolveSelectedPrimaryProvider(),
+        remoteFallbackProvider: resolveRemoteFallbackChain()[0],
+        remoteFallbackEnabled: options.policy.remoteFallbackEnabled !== false,
+        defaultProvider: resolveSelectedPrimaryProvider(),
+        fallbackChain: resolveRemoteFallbackChain(),
         lastRequestId: request.requestId,
         lastMode: request.mode,
         meteringTotals: {

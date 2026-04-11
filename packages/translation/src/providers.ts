@@ -41,6 +41,9 @@ export interface TranslationMeteringTotals {
 }
 
 export interface TranslationRuntimeSnapshot {
+  selectedPrimaryProvider: TranslationProviderId;
+  remoteFallbackProvider?: TranslationProviderId;
+  remoteFallbackEnabled: boolean;
   defaultProvider: TranslationProviderId;
   fallbackChain: TranslationProviderId[];
   modeProviders: Partial<Record<TranslationModeV1, TranslationProviderId>>;

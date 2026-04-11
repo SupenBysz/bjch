@@ -297,7 +297,7 @@
     - 已在 `desktop-main` 注册为业务模块
   - `translation` 扩展：
     - 显式多 provider orchestrator
-    - `google-local / p2p-assist / ai-context` provider 位点
+    - `google-local / remote-runtime / ai-context` provider 位点
     - mode-based provider chain
     - translation metering totals
     - runtime translation snapshot

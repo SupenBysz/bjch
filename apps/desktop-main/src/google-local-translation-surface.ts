@@ -1,0 +1,275 @@
+export type GoogleLocalTranslationSurfaceState = 'idle' | 'loading' | 'ready' | 'busy' | 'failed';
+
+export interface GoogleLocalTranslationSurfaceLanguagePair {
+  sourceLanguage?: string | null;
+  targetLanguage: string;
+}
+
+export interface GoogleLocalTranslationSurfaceWindowLike {
+  loadURL(url: string): Promise<unknown>;
+  destroy(): void;
+  isDestroyed(): boolean;
+  once(event: 'closed', listener: () => void): this;
+  webContents: {
+    getURL(): string;
+    isDestroyed(): boolean;
+    executeJavaScript<T = unknown>(code: string, userGesture?: boolean): Promise<T>;
+  };
+}
+
+export interface GoogleLocalTranslationSurfaceExecutionContext {
+  window: GoogleLocalTranslationSurfaceWindowLike;
+  webContents: GoogleLocalTranslationSurfaceWindowLike['webContents'];
+  url: string;
+}
+
+export interface GoogleLocalTranslationSurfaceSnapshot {
+  state: GoogleLocalTranslationSurfaceState;
+  configuredLoadTimeoutMs: number;
+  configuredExecutionTimeoutMs: number;
+  createdWindowCount: number;
+  loadCount: number;
+  lastLoadedUrl?: string;
+  lastReadyAt?: string;
+  lastError?: string;
+  activeRequestId?: string;
+}
+
+export interface GoogleLocalTranslationSurfaceManager {
+  ensureReady(pair: GoogleLocalTranslationSurfaceLanguagePair): Promise<GoogleLocalTranslationSurfaceExecutionContext>;
+  execute<T>(args: {
+    requestId: string;
+    pair: GoogleLocalTranslationSurfaceLanguagePair;
+    executor: (context: GoogleLocalTranslationSurfaceExecutionContext) => Promise<T>;
+  }): Promise<T>;
+  snapshot(): GoogleLocalTranslationSurfaceSnapshot;
+  destroy(): Promise<void>;
+}
+
+export interface GoogleLocalTranslationSurfaceManagerOptions {
+  createWindow: () => GoogleLocalTranslationSurfaceWindowLike;
+  now?: () => number;
+  loadTimeoutMs?: number;
+  executionTimeoutMs?: number;
+}
+
+const GOOGLE_TRANSLATE_BASE_URL = 'https://translate.google.com/';
+const DEFAULT_LOAD_TIMEOUT_MS = 12_000;
+const DEFAULT_EXECUTION_TIMEOUT_MS = 8_000;
+
+function createTimeoutError(code: string) {
+  const error = new Error(code);
+  error.name = 'TimeoutError';
+  return error;
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutCode: string) {
+  if (timeoutMs <= 0) {
+    return promise;
+  }
+
+  let timer: NodeJS.Timeout | null = null;
+  const timeoutPromise = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(createTimeoutError(timeoutCode));
+    }, timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  });
+}
+
+export function normalizeGoogleTranslateLanguageCode(input?: string | null) {
+  const normalized = `${input ?? ''}`
+    .trim()
+    .replace(/_/g, '-')
+    .toLowerCase();
+
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized === 'auto') {
+    return 'auto';
+  }
+
+  if (normalized === 'zh-hans' || normalized === 'zh-hans-cn' || normalized === 'zh-cn') {
+    return 'zh-CN';
+  }
+
+  if (normalized === 'zh-hant' || normalized === 'zh-hant-tw' || normalized === 'zh-tw') {
+    return 'zh-TW';
+  }
+
+  if (normalized === 'en-us' || normalized === 'en-gb' || normalized === 'en-ca' || normalized === 'en-au') {
+    return 'en';
+  }
+
+  const [language, region] = normalized.split('-');
+  if (!language) {
+    return null;
+  }
+
+  if (!region) {
+    return language;
+  }
+
+  return `${language}-${region.toUpperCase()}`;
+}
+
+export function buildGoogleTranslateRuntimeUrl(pair: GoogleLocalTranslationSurfaceLanguagePair) {
+  const url = new URL(GOOGLE_TRANSLATE_BASE_URL);
+  url.searchParams.set('op', 'translate');
+  url.searchParams.set('sl', normalizeGoogleTranslateLanguageCode(pair.sourceLanguage) ?? 'auto');
+  url.searchParams.set('tl', normalizeGoogleTranslateLanguageCode(pair.targetLanguage) ?? 'en');
+  return url.toString();
+}
+
+export function createGoogleLocalTranslationSurfaceManager(
+  options: GoogleLocalTranslationSurfaceManagerOptions
+): GoogleLocalTranslationSurfaceManager {
+  const now = options.now ?? (() => Date.now());
+  const loadTimeoutMs = options.loadTimeoutMs ?? DEFAULT_LOAD_TIMEOUT_MS;
+  const executionTimeoutMs = options.executionTimeoutMs ?? DEFAULT_EXECUTION_TIMEOUT_MS;
+
+  let currentWindow: GoogleLocalTranslationSurfaceWindowLike | null = null;
+  let currentUrl: string | null = null;
+  let snapshot: GoogleLocalTranslationSurfaceSnapshot = {
+    state: 'idle',
+    configuredLoadTimeoutMs: loadTimeoutMs,
+    configuredExecutionTimeoutMs: executionTimeoutMs,
+    createdWindowCount: 0,
+    loadCount: 0
+  };
+
+  function clearWindowHandleIfClosed(window: GoogleLocalTranslationSurfaceWindowLike) {
+    window.once('closed', () => {
+      if (currentWindow === window) {
+        currentWindow = null;
+        currentUrl = null;
+      }
+      snapshot = {
+        ...snapshot,
+        state: snapshot.state === 'busy' ? 'failed' : 'idle'
+      };
+    });
+  }
+
+  function ensureWindow() {
+    if (currentWindow && !currentWindow.isDestroyed()) {
+      return currentWindow;
+    }
+
+    const window = options.createWindow();
+    currentWindow = window;
+    currentUrl = null;
+    snapshot = {
+      ...snapshot,
+      state: 'idle',
+      createdWindowCount: snapshot.createdWindowCount + 1,
+      lastError: undefined
+    };
+    clearWindowHandleIfClosed(window);
+    return window;
+  }
+
+  async function ensureReady(pair: GoogleLocalTranslationSurfaceLanguagePair) {
+    const window = ensureWindow();
+    const nextUrl = buildGoogleTranslateRuntimeUrl(pair);
+    const loadedUrl = !window.webContents.isDestroyed() ? window.webContents.getURL() : '';
+
+    if (snapshot.state === 'ready' && currentUrl === nextUrl && loadedUrl === nextUrl) {
+      return {
+        window,
+        webContents: window.webContents,
+        url: nextUrl
+      };
+    }
+
+    snapshot = {
+      ...snapshot,
+      state: 'loading',
+      lastError: undefined
+    };
+
+    try {
+      await withTimeout(window.loadURL(nextUrl), loadTimeoutMs, 'google_local_surface_load_timeout');
+      currentUrl = nextUrl;
+      snapshot = {
+        ...snapshot,
+        state: 'ready',
+        loadCount: snapshot.loadCount + 1,
+        lastLoadedUrl: nextUrl,
+        lastReadyAt: new Date(now()).toISOString(),
+        lastError: undefined
+      };
+      return {
+        window,
+        webContents: window.webContents,
+        url: nextUrl
+      };
+    } catch (error) {
+      snapshot = {
+        ...snapshot,
+        state: 'failed',
+        lastError: error instanceof Error ? error.message : String(error)
+      };
+      throw error;
+    }
+  }
+
+  return {
+    ensureReady,
+    async execute({ requestId, pair, executor }) {
+      const context = await ensureReady(pair);
+      snapshot = {
+        ...snapshot,
+        state: 'busy',
+        activeRequestId: requestId
+      };
+
+      try {
+        const result = await withTimeout(
+          executor(context),
+          executionTimeoutMs,
+          'google_local_surface_execution_timeout'
+        );
+        snapshot = {
+          ...snapshot,
+          state: 'ready',
+          activeRequestId: undefined,
+          lastError: undefined
+        };
+        return result;
+      } catch (error) {
+        snapshot = {
+          ...snapshot,
+          state: 'failed',
+          activeRequestId: undefined,
+          lastError: error instanceof Error ? error.message : String(error)
+        };
+        throw error;
+      }
+    },
+    snapshot() {
+      return snapshot;
+    },
+    async destroy() {
+      const window = currentWindow;
+      currentWindow = null;
+      currentUrl = null;
+      if (window && !window.isDestroyed()) {
+        window.destroy();
+      }
+      snapshot = {
+        ...snapshot,
+        state: 'idle',
+        activeRequestId: undefined,
+        lastError: undefined
+      };
+    }
+  };
+}

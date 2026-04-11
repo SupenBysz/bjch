@@ -4591,9 +4591,10 @@ export function App() {
       entries: section.entries.filter((entry) => entry.value)
     }))
     .filter((section) => section.entries.length > 0);
+  const contactProfileObservedConversationForDisplay = contactProfileObservedConversation ?? undefined;
   const contactPanelIdentityName =
-    resolveObservedConversationDisplayName(contactProfileDetail?.contact, contactProfileObservedConversation) ||
-    resolveObservedConversationDisplayName(contactProfileMatchedContact, contactProfileObservedConversation) ||
+    resolveObservedConversationDisplayName(contactProfileDetail?.contact, contactProfileObservedConversationForDisplay) ||
+    resolveObservedConversationDisplayName(contactProfileMatchedContact, contactProfileObservedConversationForDisplay) ||
     selectedInstanceIdentityName ||
     selectedRuntimePlatformLabel;
   const contactPanelIdentityUid =
