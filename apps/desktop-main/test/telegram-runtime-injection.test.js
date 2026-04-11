@@ -354,6 +354,15 @@ test('local telegram artifact fixture send path uses host outgoing preparation',
   assert.doesNotMatch(fixtureSnippet, /appendOutgoingMessage\(text, clientMessageId\)/);
 });
 
+test('local telegram runtime reserves footer notch space for preview toolbar', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /\.middle-column-footer \{/);
+  assert.match(source, /margin-top: 28px !important;/);
+  assert.match(source, /\.middle-column-footer\.with-notch \{/);
+  assert.match(source, /padding-top: 28px !important;/);
+});
+
 test('local telegram live runtime gates native sends and replays translated text', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {');

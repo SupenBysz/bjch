@@ -7102,6 +7102,14 @@ const telegramAdapterStyles = String.raw`
   color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }
 
+.middle-column-footer {
+  margin-top: 28px !important;
+}
+
+.middle-column-footer.with-notch {
+  padding-top: 28px !important;
+}
+
 .kt3-telegram-translation-preview-shell {
   position: relative !important;
   overflow: visible !important;
