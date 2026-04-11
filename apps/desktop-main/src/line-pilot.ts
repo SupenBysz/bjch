@@ -41,6 +41,7 @@ const linePilotManifest: PluginManifestV1 = {
     'session.updateState',
     'identity.upsert',
     'conversation.emit',
+    'outgoing.prepare',
     'sendGate.evaluate',
     'translation.request',
     'debug.log',

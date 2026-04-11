@@ -1,5 +1,6 @@
 import type { ConversationEventV1 } from './conversation-event';
 import type { PluginCapabilityNameV1, RuntimeModeV1 } from './plugin-manifest';
+import type { RuntimeOutgoingPrepareRequestV1, RuntimeOutgoingPrepareResultV1 } from './runtime-bridge';
 import type { SendGateDecisionV1 } from './send-gate';
 import type { TranslationRequestV1, TranslationResultV1 } from './translation';
 
@@ -103,6 +104,9 @@ export interface PluginHostApiV1 {
   conversation: {
     emit(event: ConversationEventV1): Promise<void>;
   };
+  outgoing: {
+    prepare(input: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
+  };
   sendGate: {
     evaluate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
   };
@@ -123,6 +127,7 @@ export interface PluginHostApiV1 {
   };
   emitLifecycle(event: PluginLifecycleEventV1): Promise<void>;
   emitConversationEvent(event: ConversationEventV1): Promise<void>;
+  prepareOutgoing(request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
   requestTranslation(request: TranslationRequestV1): Promise<TranslationResultV1>;
   requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
   log(level: DebugLevelV1, message: string, extra?: Record<string, unknown>): Promise<void>;

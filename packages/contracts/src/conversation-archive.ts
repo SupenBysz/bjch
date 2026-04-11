@@ -110,6 +110,10 @@ export interface ConversationArchiveOpenConversationRecentMessageRowV1 {
   sourceTextHash: string;
   translatedTextLatest?: string | null;
   translatedTargetLangLatest?: string | null;
+  deliveredText?: string | null;
+  deliveredLang?: string | null;
+  translationStatusLatest?: string | null;
+  deliveryStatusLatest?: string | null;
   sourceLangDetected?: string | null;
   messageState: string;
   attachmentCount: number;
@@ -213,6 +217,10 @@ export interface ConversationArchiveQueryConversationMessageRowV1 {
   sourceText?: string | null;
   translatedTextLatest?: string | null;
   translatedTargetLangLatest?: string | null;
+  deliveredText?: string | null;
+  deliveredLang?: string | null;
+  translationStatusLatest?: string | null;
+  deliveryStatusLatest?: string | null;
   sourceLangDetected?: string | null;
   messageState: string;
   sentAt?: string | null;

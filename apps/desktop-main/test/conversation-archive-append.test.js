@@ -236,6 +236,296 @@ test('conversation archive runtime appends events, materializes current messages
   }
 });
 
+test('conversation archive runtime promotes outgoing current message identity from client id to platform message id', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-outgoing-draft-promote-1',
+      conversationId: 'conversation-promote-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-promote',
+      eventType: 'message.outgoing.draft',
+      direction: 'outgoing',
+      clientMessageId: 'client-promote-1',
+      seq: 20,
+      occurredAt: '2026-04-08T09:00:00.000Z',
+      payload: {
+        text: 'hello from draft',
+        translationStatus: 'pending',
+        conversationTitle: 'Promotion Conversation'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-promote-1:completed',
+      conversationId: 'conversation-promote-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-promote',
+      eventType: 'translation.completed',
+      messageId: 'client-promote-1',
+      seq: 21,
+      occurredAt: '2026-04-08T09:00:01.000Z',
+      payload: {
+        requestId: 'translation-promote-1',
+        text: 'hello from draft',
+        targetLang: 'zh-CN',
+        translatedText: '来自草稿的问候',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en-US'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'event-outgoing-sent-promote-1',
+      conversationId: 'conversation-promote-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-promote',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'telegram-message-promote-1',
+      clientMessageId: 'client-promote-1',
+      seq: 22,
+      occurredAt: '2026-04-08T09:00:03.000Z',
+      payload: {
+        text: 'hello from draft',
+        senderId: 'instance-telegram-promote',
+        sentAt: '2026-04-08T09:00:03.000Z',
+        conversationTitle: 'Promotion Conversation'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'event-outgoing-sent-promote-duplicate',
+      conversationId: 'conversation-promote-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-promote',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'telegram-message-promote-1',
+      clientMessageId: 'client-promote-1',
+      seq: 23,
+      occurredAt: '2026-04-08T09:00:04.000Z',
+      payload: {
+        text: 'hello from draft',
+        senderId: 'instance-telegram-promote',
+        sentAt: '2026-04-08T09:00:04.000Z',
+        conversationTitle: 'Promotion Conversation'
+      }
+    });
+
+    const snapshot = runtime.snapshot();
+    assert.equal(snapshot.counts.messageEventCount, 4);
+    assert.equal(snapshot.counts.currentMessageCount, 1);
+    assert.equal(snapshot.counts.translationCount, 1);
+
+    const db = openDb(databasePath);
+    try {
+      const currentRows = db.prepare(`
+        SELECT
+          message_id,
+          client_message_id,
+          message_state,
+          translated_text_latest,
+          translated_target_lang_latest
+        FROM conversation_message
+        WHERE user_id = ?
+          AND conversation_id = ?
+          AND client_message_id = ?
+      `).all(userId, 'conversation-promote-1', 'client-promote-1');
+      assert.equal(currentRows.length, 1);
+      assert.deepEqual({ ...currentRows[0] }, {
+        message_id: 'telegram-message-promote-1',
+        client_message_id: 'client-promote-1',
+        message_state: 'sent',
+        translated_text_latest: '来自草稿的问候',
+        translated_target_lang_latest: 'zh-CN'
+      });
+
+      const translationRow = db.prepare(`
+        SELECT message_id, translated_text
+        FROM conversation_translation
+        WHERE user_id = ? AND conversation_id = ?
+      `).get(userId, 'conversation-promote-1');
+      assert.deepEqual({ ...translationRow }, {
+        message_id: 'telegram-message-promote-1',
+        translated_text: '来自草稿的问候'
+      });
+    } finally {
+      db.close();
+    }
+
+    const openConversation = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-promote',
+      conversationId: 'conversation-promote-1',
+      recentMessageLimit: 20,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(openConversation.recentMessages.length, 1);
+    assert.equal(openConversation.recentMessages[0].messageId, 'telegram-message-promote-1');
+    assert.equal(openConversation.recentMessages[0].clientMessageId, 'client-promote-1');
+    assert.equal(openConversation.summary.outgoingMessageCount, 1);
+    assert.equal(openConversation.gapFillRequests.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive runtime materializes delivered text and outgoing status fields', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-outgoing-status-draft-1',
+      conversationId: 'conversation-status-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-status',
+      eventType: 'message.outgoing.draft',
+      direction: 'outgoing',
+      clientMessageId: 'client-status-1',
+      seq: 30,
+      occurredAt: '2026-04-08T10:00:00.000Z',
+      payload: {
+        text: 'hello from desktop',
+        sourceMode: 'auto',
+        targetLang: 'zh-CN',
+        provider: 'google-local',
+        translationStatus: 'pending',
+        deliveryStatus: 'draft',
+        conversationTitle: 'Status Conversation'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-status-1:completed',
+      conversationId: 'conversation-status-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-status',
+      eventType: 'translation.completed',
+      messageId: 'client-status-1',
+      clientMessageId: 'client-status-1',
+      seq: 31,
+      occurredAt: '2026-04-08T10:00:01.000Z',
+      payload: {
+        requestId: 'translation-status-1',
+        text: 'hello from desktop',
+        targetLang: 'zh-CN',
+        translatedText: '来自桌面的问候',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'event-outgoing-status-preflight-1',
+      conversationId: 'conversation-status-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-status',
+      eventType: 'message.outgoing.preflight',
+      direction: 'outgoing',
+      clientMessageId: 'client-status-1',
+      seq: 32,
+      occurredAt: '2026-04-08T10:00:02.000Z',
+      payload: {
+        text: 'hello from desktop',
+        translatedText: '来自桌面的问候',
+        deliveredText: '来自桌面的问候',
+        targetLang: 'zh-CN',
+        translationStatus: 'completed',
+        deliveryStatus: 'preflight'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'event-outgoing-status-sent-1',
+      conversationId: 'conversation-status-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-status',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'telegram-message-status-1',
+      clientMessageId: 'client-status-1',
+      seq: 33,
+      occurredAt: '2026-04-08T10:00:03.000Z',
+      payload: {
+        text: '来自桌面的问候',
+        senderId: 'instance-telegram-status',
+        sentAt: '2026-04-08T10:00:03.000Z'
+      }
+    });
+
+    const db = openDb(databasePath);
+    try {
+      const row = db.prepare(`
+        SELECT
+          message_id,
+          client_message_id,
+          source_text,
+          translated_text_latest,
+          translated_target_lang_latest,
+          delivered_text,
+          delivered_lang,
+          translation_status_latest,
+          delivery_status_latest,
+          message_state
+        FROM conversation_message
+        WHERE user_id = ?
+          AND conversation_id = ?
+          AND client_message_id = ?
+      `).get(userId, 'conversation-status-1', 'client-status-1');
+
+      assert.deepEqual({ ...row }, {
+        message_id: 'telegram-message-status-1',
+        client_message_id: 'client-status-1',
+        source_text: 'hello from desktop',
+        translated_text_latest: '来自桌面的问候',
+        translated_target_lang_latest: 'zh-CN',
+        delivered_text: '来自桌面的问候',
+        delivered_lang: 'zh-CN',
+        translation_status_latest: 'completed',
+        delivery_status_latest: 'sent',
+        message_state: 'sent'
+      });
+    } finally {
+      db.close();
+    }
+
+    const opened = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-status',
+      conversationId: 'conversation-status-1',
+      recentMessageLimit: 10,
+      historicalTranslationLimit: 10,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+
+    assert.equal(opened.recentMessages[0].sourceText, 'hello from desktop');
+    assert.equal(opened.recentMessages[0].deliveredText, '来自桌面的问候');
+    assert.equal(opened.recentMessages[0].deliveredLang, 'zh-CN');
+    assert.equal(opened.recentMessages[0].translationStatusLatest, 'completed');
+    assert.equal(opened.recentMessages[0].deliveryStatusLatest, 'sent');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime finds reusable translations by reuse key and ignores stale source text', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

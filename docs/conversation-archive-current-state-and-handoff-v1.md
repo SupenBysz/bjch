@@ -1,6 +1,6 @@
 # 会话归档当前状态与主线回接说明 V1
 
-更新时间：`2026-04-09`
+更新时间：`2026-04-11`
 
 ## 1. 这条线当前完成到了哪里
 
@@ -311,13 +311,53 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 
 而不是重新扫 DOM。
 
-## 7. 下一阶段如何回到主线
+## 7. 出站翻译门禁发送增补
+
+`2026-04-11` 已新增出站发送链路要求：
+
+1. 发送前必须先完成翻译。
+2. 翻译失败、译文为空、客户目标语言缺失时，禁止触发平台原生发送。
+3. 翻译成功后，实际发给平台的内容必须是译文，不是操作员输入的原文。
+4. 本地归档必须区分：
+   - 操作员原文
+   - 翻译结果
+   - 平台实际发送文本
+   - 被翻译或门禁阻断的失败尝试
+
+该需求的当前 SSOT：
+
+- `docs/outgoing-translation-gated-send-plan-v1.md`
+
+实现边界：
+
+1. 平台插件只负责读写 composer、拦截 native send、调用宿主准备发送、替换为译文后触发 native send、观察 sent echo。
+2. `desktop-main` 负责翻译、send gate、归档事件、失败/阻断事实、`clientMessageId -> messageId` 提升。
+3. 旧 `kt-desktop` 的 `_utils.translateAndSendMsg / sendAfterTrans / inputTranslate` 只作为行为参考，不作为 KT3 运行时兼容目标。
+4. 不引入旧版 `sendToHost/sendToHostSync` 的宽权限插件模型。
+
+推荐下一步：
+
+1. 宿主 `outgoing.prepare` 契约和桥接已补齐。
+2. `desktop-main` 的出站准备流水线已实现：
+   - append `message.outgoing.draft`
+   - 执行翻译
+   - 翻译成功后再走 send gate
+   - 返回译文作为 `sendText`
+   - 失败时返回阻断并归档失败事实
+3. 归档 current-message 字段已补齐：
+   - `delivered_text`
+   - `delivered_lang`
+   - `translation_status_latest`
+   - `delivery_status_latest`
+4. 下一步改 Telegram send intercept，让它从直接 `sendGate.evaluate` 切到 `outgoing.prepare`。
+
+## 8. 下一阶段如何回到主线
 
 你已经明确下一步要回主线，去对接“从视角平台收集对话记录和对话历史，再在合适时机进行落库”。
 
 按当前状态，回主线时建议这样展开：
 
-### 7.1 先做平台侧接入，不先做 UI 展示
+### 8.1 先做平台侧接入，不先做 UI 展示
 
 目标：
 
@@ -325,7 +365,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 2. 保证 `ConversationEventV1` 产出完整
 3. 保证 append 行为稳定
 
-### 7.2 再做会话打开时的 archive 消费
+### 8.2 再做会话打开时的 archive 消费
 
 目标：
 
@@ -333,7 +373,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 2. 已有译文直接复用
 3. 缺口才补翻
 
-### 7.3 最后再决定 UI 层怎么消费
+### 8.3 最后再决定 UI 层怎么消费
 
 这一层当前还没开始，回主线时要重新确认：
 
@@ -342,7 +382,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 
 建议先做后台正确性验证，再做 UI 接入。
 
-## 8. 当前阶段的完成判断
+## 9. 当前阶段的完成判断
 
 如果按当前已经重新收口后的目标判断，这条后端基础线已经基本完成：
 

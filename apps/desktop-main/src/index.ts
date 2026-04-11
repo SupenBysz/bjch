@@ -61,6 +61,8 @@ import type {
   RuntimeConversationListDecorationsResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
+  RuntimeOutgoingPrepareRequestV1,
+  RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   SendGateDecisionV1,
@@ -105,6 +107,7 @@ import {
 } from './conversation-translation-preview';
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
+import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
 import { createRemoteRuntimeTranslationProvider } from './remote-runtime-translation-provider';
 import {
   createConversationAssetRecordFromArchiveItem,
@@ -2395,6 +2398,7 @@ async function persistObservedPlatformAuthState(
 function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   const storage = new Map<string, unknown>();
   let lastConversationArchiveHydrationFingerprint: string | null = null;
+  let outgoingPrepareSeq = Date.now();
 
   async function hydrateConversationArchiveHistory(currentConversation: TelegramConversationSnapshotV1 | undefined) {
     const conversationId = currentConversation?.conversationId?.trim();
@@ -2531,6 +2535,61 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       return privateDecision;
     }
     return conversationPipeline.decideOutgoing(event);
+  }
+
+  async function resolveOutgoingPrepareTargetLang(request: RuntimeOutgoingPrepareRequestV1) {
+    const explicitTargetLang =
+      normalizePreviewLanguageCode(request.targetLang) ?? `${request.targetLang ?? ''}`.trim();
+    if (explicitTargetLang && explicitTargetLang !== 'auto') {
+      return explicitTargetLang;
+    }
+
+    const context = await resolveConversationTranslationPreviewContextForRuntime(request).catch((error) => {
+      console.warn('[kt3-desktop] outgoing-prepare-target-context-failed', {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+
+    const contextTargetLang =
+      normalizePreviewLanguageCode(context?.targetLang) ?? `${context?.targetLang ?? ''}`.trim();
+    return contextTargetLang && contextTargetLang !== 'auto' ? contextTargetLang : undefined;
+  }
+
+  async function prepareOutgoing(
+    request: RuntimeOutgoingPrepareRequestV1
+  ): Promise<RuntimeOutgoingPrepareResultV1> {
+    const selectedProvider =
+      request.provider ?? coerceSelectedLocalTranslationProviderId(
+        translationOrchestrator.snapshot().selectedPrimaryProvider
+      );
+    const targetLang = await resolveOutgoingPrepareTargetLang(request);
+
+    return prepareOutgoingMessageWithTranslation({
+      request: {
+        ...request,
+        targetLang,
+        provider: selectedProvider
+      },
+      provider: selectedProvider,
+      appendEvent: processConversationEvent,
+      async translate(translationRequest) {
+        try {
+          return await translationOrchestrator.translate(translationRequest);
+        } finally {
+          translationSnapshot = translationOrchestrator.snapshot();
+        }
+      },
+      decideSendGate: requestSendGate,
+      now: () => new Date().toISOString(),
+      nextSeq: () => {
+        outgoingPrepareSeq += 1;
+        return outgoingPrepareSeq;
+      }
+    });
   }
 
   return {
@@ -2716,6 +2775,11 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         return emitConversationEvent(event);
       }
     },
+    outgoing: {
+      async prepare(input) {
+        return prepareOutgoing(input);
+      }
+    },
     sendGate: {
       async evaluate(event) {
         return requestSendGate(event);
@@ -2761,6 +2825,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
     },
     emitConversationEvent,
+    prepareOutgoing,
     requestTranslation,
     requestSendGate,
     log
@@ -5695,6 +5760,33 @@ ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: 
 
   return controller.handleSendGateRequest(request);
 });
+
+ipcMain.handle(
+  'kt3-desktop:runtime-prepare-outgoing',
+  async (_event, request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale outgoing prepare request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        allowed: false,
+        mode: 'strict',
+        clientMessageId: request.clientMessageId,
+        sourceText: request.sourceText,
+        requestedSourceLang: request.requestedSourceLang,
+        targetLang: request.targetLang,
+        provider: request.provider,
+        reasonCode: 'runtime_controller_not_found',
+        message: 'runtime controller not found'
+      };
+    }
+
+    return controller.handleOutgoingPrepareRequest(request);
+  }
+);
 
 ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
   const controller = resolveRuntimeInjectionController(signal);

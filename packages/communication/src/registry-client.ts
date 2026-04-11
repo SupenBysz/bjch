@@ -129,6 +129,7 @@ const KNOWN_CAPABILITIES = new Set<PluginCapabilityNameV1>([
   'session.updateState',
   'identity.upsert',
   'conversation.emit',
+  'outgoing.prepare',
   'sendGate.evaluate',
   'translation.request',
   'contacts.query',

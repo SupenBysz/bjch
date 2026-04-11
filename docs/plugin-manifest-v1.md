@@ -95,7 +95,9 @@ plugin-bundle/
     "session.updateState",
     "identity.upsert",
     "conversation.emit",
+    "outgoing.prepare",
     "sendGate.evaluate",
+    "translation.request",
     "debug.log"
   ],
   "permissions": {

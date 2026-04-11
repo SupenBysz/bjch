@@ -47,6 +47,8 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
+  RuntimeOutgoingPrepareRequestV1,
+  RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateResultV1
 } from '@kt3/contracts';
 
@@ -651,6 +653,14 @@ export interface RuntimeBridgeApi {
     clientMessageId?: string;
     replyToMessageId?: string;
   }): Promise<RuntimeSendGateResultV1>;
+  prepareOutgoing(
+    args: Omit<
+      RuntimeOutgoingPrepareRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeOutgoingPrepareResultV1>;
   log(level: RuntimeBridgeLogSignalV1['level'], message: string, extra?: Record<string, unknown>): Promise<void>;
 }
 
@@ -957,6 +967,17 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       ...args
+    });
+  },
+  async prepareOutgoing(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-prepare-outgoing', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
     });
   },
   async log(level, message, extra) {

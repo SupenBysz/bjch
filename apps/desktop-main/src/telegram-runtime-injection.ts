@@ -8,6 +8,8 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeInjectionStageIdV1,
+  RuntimeOutgoingPrepareRequestV1,
+  RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   TelegramConversationSnapshotV1,
@@ -32,6 +34,9 @@ export interface TelegramPageRuntimeSelection {
 
 interface TelegramObservedMessage extends TelegramMessageSnapshotV1 {
   conversationTitle?: string;
+  confidence?: number;
+  sourceSignals?: string[];
+  observedAt?: string;
 }
 
 export interface TelegramRuntimeInjectionController {
@@ -42,6 +47,7 @@ export interface TelegramRuntimeInjectionController {
   handleSignal(signal: RuntimeInjectionSignalV1): Promise<void>;
   handleLog(signal: RuntimeBridgeLogSignalV1): Promise<void>;
   handleSendGateRequest(request: RuntimeSendGateRequestV1): Promise<RuntimeSendGateResultV1>;
+  handleOutgoingPrepareRequest(request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
   snapshot(): PlatformRuntimeInjectionSnapshotV1;
 }
 
@@ -455,6 +461,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
+      prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },
     target: bridge.target,
@@ -490,6 +497,19 @@ export function createTelegramRuntimeInjectionController(
     lastUrl: undefined as string | undefined,
     lastOccurredAt: undefined as string | undefined
   };
+  const messageObservationSummary = {
+    total: 0,
+    incomingCount: 0,
+    outgoingCount: 0,
+    duplicateCount: 0,
+    lastConversationId: undefined as string | undefined,
+    lastMessageId: undefined as string | undefined,
+    lastDirection: undefined as 'incoming' | 'outgoing' | undefined,
+    lastTextCharCount: undefined as number | undefined,
+    lastObservedAt: undefined as string | undefined,
+    lastSourceSignals: undefined as string[] | undefined,
+    lastConfidence: undefined as number | undefined
+  };
 
   function markStage(stageId: RuntimeInjectionStageIdV1) {
     const stage = snapshot.stages.find((item) => item.stageId === stageId);
@@ -513,14 +533,57 @@ export function createTelegramRuntimeInjectionController(
     snapshot.status = 'planned';
   }
 
+  function readMessageSourceSignals(message: TelegramObservedMessage) {
+    return Array.isArray(message.sourceSignals)
+      ? message.sourceSignals.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      : undefined;
+  }
+
+  async function publishMessageObservationSummary(force = false) {
+    if (!force && messageObservationSummary.total > 0 && messageObservationSummary.total % 10 !== 0) {
+      return;
+    }
+
+    const pluginId = options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter';
+    const pluginVersion = options.pageRuntimeSelection?.plugin.version;
+    await options.hostApi.debug.state({
+      pluginId,
+      platform: 'telegram',
+      version: pluginVersion,
+      viewId: options.viewId,
+      sessionId: options.accountId,
+      extra: {
+        messageObservation: {
+          ...messageObservationSummary
+        }
+      }
+    });
+  }
+
   async function emitObservedMessage(message: TelegramObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
     if (seenMessages.has(seenKey)) {
+      messageObservationSummary.duplicateCount += 1;
+      await publishMessageObservationSummary(true);
       return;
     }
 
     seenMessages.add(seenKey);
     markStage('message_observer');
+    messageObservationSummary.total += 1;
+    if (message.direction === 'outgoing') {
+      messageObservationSummary.outgoingCount += 1;
+    } else {
+      messageObservationSummary.incomingCount += 1;
+    }
+    messageObservationSummary.lastConversationId = message.conversationId;
+    messageObservationSummary.lastMessageId = message.messageId;
+    messageObservationSummary.lastDirection = message.direction;
+    messageObservationSummary.lastTextCharCount = message.text?.length ?? 0;
+    messageObservationSummary.lastObservedAt = message.observedAt ?? new Date().toISOString();
+    messageObservationSummary.lastSourceSignals = readMessageSourceSignals(message);
+    messageObservationSummary.lastConfidence =
+      typeof message.confidence === 'number' && Number.isFinite(message.confidence) ? message.confidence : undefined;
 
     const event: ConversationEventV1 = {
       eventId: `telegram-runtime:${message.messageId}`,
@@ -544,6 +607,7 @@ export function createTelegramRuntimeInjectionController(
     };
 
     await options.hostApi.emitConversationEvent(event);
+    await publishMessageObservationSummary(true);
 
     if (message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
@@ -807,6 +871,26 @@ export function createTelegramRuntimeInjectionController(
           translationStatus: 'pending'
         }
       });
+    },
+    async handleOutgoingPrepareRequest(request) {
+      if (request.platform !== 'telegram' || request.viewId !== options.viewId || request.accountId !== options.accountId) {
+        return {
+          allowed: false,
+          mode: 'strict',
+          clientMessageId: request.clientMessageId,
+          sourceText: request.sourceText,
+          requestedSourceLang: request.requestedSourceLang,
+          targetLang: request.targetLang,
+          provider: request.provider,
+          reasonCode: 'runtime_target_mismatch',
+          message: 'runtime target mismatch'
+        };
+      }
+
+      markStage('send_gate');
+      refreshOverallStatus();
+
+      return options.hostApi.prepareOutgoing(request);
     },
     snapshot() {
       return cloneSnapshot(snapshot);

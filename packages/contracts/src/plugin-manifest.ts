@@ -15,6 +15,7 @@ export type PluginCapabilityNameV1 =
   | 'session.updateState'
   | 'identity.upsert'
   | 'conversation.emit'
+  | 'outgoing.prepare'
   | 'sendGate.evaluate'
   | 'translation.request'
   | 'contacts.query'

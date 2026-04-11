@@ -23,6 +23,10 @@ export interface ConversationMaterializedMessageV1 {
   updatedAt: string;
   translatedTextLatest?: string;
   translatedTargetLangLatest?: string;
+  deliveredText?: string;
+  deliveredLang?: string;
+  translationStatusLatest?: string;
+  deliveryStatusLatest?: string;
   isEdited: boolean;
   isDeleted: boolean;
 }
@@ -44,6 +48,46 @@ function readString(source: Record<string, unknown>, keys: readonly string[]): s
 
 function readBoolean(source: Record<string, unknown>, key: string): boolean {
   return source[key] === true;
+}
+
+function normalizeEventTimestamp(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return undefined;
+  }
+
+  if (/^\d{10}$/.test(trimmed)) {
+    const parsedSeconds = Number(trimmed);
+    if (Number.isFinite(parsedSeconds)) {
+      return new Date(parsedSeconds * 1000).toISOString();
+    }
+  }
+
+  if (/^\d{13}$/.test(trimmed)) {
+    const parsedMillis = Number(trimmed);
+    if (Number.isFinite(parsedMillis)) {
+      return new Date(parsedMillis).toISOString();
+    }
+  }
+
+  const hasDateSignal =
+    /\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(trimmed) ||
+    /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(trimmed) ||
+    /\b(?:gmt|utc)\b/i.test(trimmed);
+  if (!hasDateSignal) {
+    return undefined;
+  }
+
+  const parsed = Date.parse(trimmed);
+  if (!Number.isNaN(parsed)) {
+    return new Date(parsed).toISOString();
+  }
+
+  return undefined;
 }
 
 function resolveDirection(
@@ -135,9 +179,14 @@ function resolveClientMessageId(
 }
 
 function resolveSourceText(
+  event: ConversationEventV1,
   payload: Record<string, unknown>,
   previousMessage?: ConversationMaterializedMessageV1 | null
 ): string | undefined {
+  if (event.eventType === 'message.outgoing.sent' && previousMessage?.direction === 'outgoing') {
+    return readString(payload, ['sourceText', 'originalText']) ?? previousMessage.sourceText;
+  }
+
   return readString(payload, ['text', 'sourceText', 'body', 'content', 'messageText']) ?? previousMessage?.sourceText;
 }
 
@@ -175,12 +224,79 @@ function resolveTranslatedTargetLangLatest(
   );
 }
 
+function resolveDeliveredText(
+  event: ConversationEventV1,
+  payload: Record<string, unknown>,
+  previousMessage?: ConversationMaterializedMessageV1 | null
+): string | undefined {
+  const explicitDeliveredText = readString(payload, [
+    'deliveredText',
+    'delivered_text',
+    'sendText',
+    'platformSendText'
+  ]);
+  if (explicitDeliveredText) {
+    return explicitDeliveredText;
+  }
+
+  if (event.eventType === 'message.outgoing.sent') {
+    return readString(payload, ['text', 'body', 'content', 'messageText']) ?? previousMessage?.deliveredText;
+  }
+
+  return previousMessage?.deliveredText;
+}
+
+function resolveDeliveredLang(
+  payload: Record<string, unknown>,
+  deliveredText?: string,
+  previousMessage?: ConversationMaterializedMessageV1 | null
+): string | undefined {
+  return (
+    readString(payload, ['deliveredLang', 'delivered_lang']) ??
+    (deliveredText
+      ? readString(payload, ['targetLang', 'translatedTargetLang', 'translatedTargetLangLatest']) ??
+        previousMessage?.deliveredLang
+      : previousMessage?.deliveredLang)
+  );
+}
+
+function resolveTranslationStatusLatest(
+  payload: Record<string, unknown>,
+  previousMessage?: ConversationMaterializedMessageV1 | null
+): string | undefined {
+  return readString(payload, ['translationStatus', 'translation_status_latest']) ?? previousMessage?.translationStatusLatest;
+}
+
+function resolveDeliveryStatusLatest(
+  event: ConversationEventV1,
+  payload: Record<string, unknown>,
+  previousMessage?: ConversationMaterializedMessageV1 | null
+): string | undefined {
+  const explicitStatus = readString(payload, ['deliveryStatus', 'delivery_status_latest']);
+  if (explicitStatus) {
+    return explicitStatus;
+  }
+
+  switch (event.eventType) {
+    case 'message.outgoing.draft':
+      return 'draft';
+    case 'message.outgoing.preflight':
+      return 'preflight';
+    case 'message.outgoing.sent':
+      return 'sent';
+    case 'message.outgoing.failed':
+      return 'failed';
+    default:
+      return previousMessage?.deliveryStatusLatest;
+  }
+}
+
 function resolveSentAt(
   event: ConversationEventV1,
   payload: Record<string, unknown>,
   previousMessage?: ConversationMaterializedMessageV1 | null
 ): string | undefined {
-  const explicitSentAt = readString(payload, ['sentAt']);
+  const explicitSentAt = normalizeEventTimestamp(readString(payload, ['sentAt']));
   if (explicitSentAt) {
     return explicitSentAt;
   }
@@ -193,7 +309,7 @@ function resolveSentAt(
 }
 
 function resolveUpdatedAt(event: ConversationEventV1, payload: Record<string, unknown>): string {
-  return readString(payload, ['updatedAt', 'editedAt', 'deletedAt', 'sentAt']) ?? event.occurredAt;
+  return normalizeEventTimestamp(readString(payload, ['updatedAt', 'editedAt', 'deletedAt', 'sentAt'])) ?? event.occurredAt;
 }
 
 export function materializeConversationMessage(
@@ -213,11 +329,15 @@ export function materializeConversationMessage(
 
   const messageId = resolveMessageId(event, payload, previousMessage);
   const clientMessageId = resolveClientMessageId(event, payload, previousMessage);
-  const sourceText = resolveSourceText(payload, previousMessage);
+  const sourceText = resolveSourceText(event, payload, previousMessage);
   const sourceHtml = resolveSourceHtml(payload, previousMessage);
   const sourceLangDetected = resolveSourceLangDetected(payload, previousMessage);
   const translatedTextLatest = resolveTranslatedTextLatest(payload, previousMessage);
   const translatedTargetLangLatest = resolveTranslatedTargetLangLatest(payload, previousMessage);
+  const deliveredText = resolveDeliveredText(event, payload, previousMessage);
+  const deliveredLang = resolveDeliveredLang(payload, deliveredText, previousMessage);
+  const translationStatusLatest = resolveTranslationStatusLatest(payload, previousMessage);
+  const deliveryStatusLatest = resolveDeliveryStatusLatest(event, payload, previousMessage);
   const updatedAt = resolveUpdatedAt(event, payload);
   const sentAt = resolveSentAt(event, payload, previousMessage);
   const senderId = readString(payload, ['senderId', 'fromId', 'peerId']) ?? previousMessage?.senderId;
@@ -248,6 +368,10 @@ export function materializeConversationMessage(
     updatedAt,
     translatedTextLatest: sourceChanged ? resolveTranslatedTextLatest(payload, null) : translatedTextLatest,
     translatedTargetLangLatest: sourceChanged ? resolveTranslatedTargetLangLatest(payload, null) : translatedTargetLangLatest,
+    deliveredText: sourceChanged ? resolveDeliveredText(event, payload, null) : deliveredText,
+    deliveredLang: sourceChanged ? resolveDeliveredLang(payload, deliveredText, null) : deliveredLang,
+    translationStatusLatest: sourceChanged ? resolveTranslationStatusLatest(payload, null) : translationStatusLatest,
+    deliveryStatusLatest: sourceChanged ? resolveDeliveryStatusLatest(event, payload, null) : deliveryStatusLatest,
     isEdited,
     isDeleted
   };

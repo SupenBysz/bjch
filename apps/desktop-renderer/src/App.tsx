@@ -80,6 +80,11 @@ import type {
   ContactTagOptionV1,
   ContactTagSchemaV1,
   ContactTagValuesResponseV1,
+  ConversationArchiveOpenConversationQueryInputV1,
+  ConversationArchiveOpenConversationResultV1,
+  ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationContextResultV1,
+  ConversationArchiveRuntimeSnapshotV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
@@ -157,6 +162,13 @@ type DesktopBridgeApi = {
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
+  openConversationArchiveConversation(
+    args: ConversationArchiveOpenConversationQueryInputV1
+  ): Promise<ConversationArchiveOpenConversationResultV1>;
+  queryConversationArchiveContext(
+    args: ConversationArchiveQueryConversationContextInputV1
+  ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
@@ -312,6 +324,17 @@ type DesktopWindowApi = {
 };
 
 type RuntimeSummary = Awaited<ReturnType<DesktopBridgeApi['getRuntimeSummary']>>;
+type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 & {
+  schemaVersion?: number;
+  userDataPath?: string;
+  storageRootPath?: string;
+  databasePath?: string | null;
+  assetStagingPath?: string | null;
+  translationReuse?: {
+    reusableTranslationCacheSize?: number;
+    gapFillInFlightCount?: number;
+  };
+};
 type LoginProxyConfig = {
   enabled: boolean;
   protocol: 'http' | 'https' | 'socks5';
@@ -2487,6 +2510,105 @@ function buildObservedConversationSignature(conversation: TelegramConversationSn
   ].join('|');
 }
 
+interface RuntimeMessageObservationSummary {
+  total: number;
+  incomingCount: number;
+  outgoingCount: number;
+  duplicateCount: number;
+  lastConversationId?: string;
+  lastMessageId?: string;
+  lastDirection?: 'incoming' | 'outgoing';
+  lastTextCharCount?: number;
+  lastObservedAt?: string;
+  lastSourceSignals?: string[];
+  lastConfidence?: number;
+}
+
+function readRuntimeMessageObservationNumber(source: Record<string, unknown>, key: string) {
+  const value = source[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function readRuntimeMessageObservationString(source: Record<string, unknown>, key: string) {
+  const value = source[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function normalizeRuntimeMessageObservation(input: unknown): RuntimeMessageObservationSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const source = input as Record<string, unknown>;
+  const total = readRuntimeMessageObservationNumber(source, 'total') ?? 0;
+  const incomingCount = readRuntimeMessageObservationNumber(source, 'incomingCount') ?? 0;
+  const outgoingCount = readRuntimeMessageObservationNumber(source, 'outgoingCount') ?? 0;
+  const duplicateCount = readRuntimeMessageObservationNumber(source, 'duplicateCount') ?? 0;
+  const lastDirection = readRuntimeMessageObservationString(source, 'lastDirection');
+  const lastSourceSignals = Array.isArray(source.lastSourceSignals)
+    ? source.lastSourceSignals.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    : undefined;
+
+  return {
+    total,
+    incomingCount,
+    outgoingCount,
+    duplicateCount,
+    lastConversationId: readRuntimeMessageObservationString(source, 'lastConversationId'),
+    lastMessageId: readRuntimeMessageObservationString(source, 'lastMessageId'),
+    lastDirection: lastDirection === 'incoming' || lastDirection === 'outgoing' ? lastDirection : undefined,
+    lastTextCharCount: readRuntimeMessageObservationNumber(source, 'lastTextCharCount'),
+    lastObservedAt: readRuntimeMessageObservationString(source, 'lastObservedAt'),
+    lastSourceSignals,
+    lastConfidence: readRuntimeMessageObservationNumber(source, 'lastConfidence')
+  };
+}
+
+interface ConversationArchiveDebugReadbackRequest {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+}
+
+type ConversationArchiveDebugReadbackState =
+  | {
+      status: 'idle';
+      key: null;
+    }
+  | {
+      status: 'loading';
+      key: string;
+      requestedAt: string;
+    }
+  | {
+      status: 'ready';
+      key: string;
+      checkedAt: string;
+      snapshot: DesktopConversationArchiveSnapshot;
+      openResult: ConversationArchiveOpenConversationResultV1;
+      contextResult: ConversationArchiveQueryConversationContextResultV1;
+    }
+  | {
+      status: 'failed';
+      key: string;
+      checkedAt: string;
+      error: string;
+    };
+
+function buildConversationArchiveReadbackKey(input: {
+  platform?: string | null;
+  accountId?: string | null;
+  conversationId?: string | null;
+}) {
+  const platform = input.platform?.trim();
+  const accountId = input.accountId?.trim();
+  const conversationId = input.conversationId?.trim();
+  if (!platform || !accountId || !conversationId) {
+    return null;
+  }
+  return `${platform}:${accountId}:${conversationId}`;
+}
+
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
 const CONTACT_PROFILE_CANDIDATE_OVERSCAN = 2;
 const CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT = 6;
@@ -2513,6 +2635,8 @@ export function App() {
   const [pluginActionState, setPluginActionState] = useState<'idle' | 'refreshing' | 'resolving' | 'creating' | 'attaching' | 'clearing'>('idle');
   const [pluginActionError, setPluginActionError] = useState<string | null>(null);
   const [pluginActionResult, setPluginActionResult] = useState<string | null>(null);
+  const [conversationArchiveReadback, setConversationArchiveReadback] =
+    useState<ConversationArchiveDebugReadbackState>({ status: 'idle', key: null });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -2896,6 +3020,70 @@ export function App() {
 
     if (nextLocale === 'zh-CN' || nextLocale === 'en-US') {
       setLocale(nextLocale);
+    }
+  }
+
+  async function inspectConversationArchiveReadback(request: ConversationArchiveDebugReadbackRequest) {
+    if (!bridge) {
+      return;
+    }
+
+    const platform = request.platform.trim();
+    const accountId = request.accountId.trim();
+    const conversationId = request.conversationId.trim();
+    const key = buildConversationArchiveReadbackKey({ platform, accountId, conversationId });
+    if (!key) {
+      return;
+    }
+
+    const targetLang = locale === 'zh-CN' ? 'zh-CN' : 'en-US';
+    const mode = 'translate';
+    const requestedAt = new Date().toISOString();
+    setConversationArchiveReadback({
+      status: 'loading',
+      key,
+      requestedAt
+    });
+
+    try {
+      const [snapshot, openResult, contextResult] = await Promise.all([
+        bridge.getConversationArchiveSnapshot(),
+        bridge.openConversationArchiveConversation({
+          platform,
+          accountId,
+          conversationId,
+          recentMessageLimit: 30,
+          historicalTranslationLimit: 50,
+          targetLang,
+          mode
+        }),
+        bridge.queryConversationArchiveContext({
+          platform,
+          accountId,
+          conversationId,
+          messageLimit: 30,
+          translatedMessageLimit: 30,
+          attachmentLimit: 20,
+          targetLang,
+          mode
+        })
+      ]);
+
+      setConversationArchiveReadback({
+        status: 'ready',
+        key,
+        checkedAt: new Date().toISOString(),
+        snapshot,
+        openResult,
+        contextResult
+      });
+    } catch (readbackError) {
+      setConversationArchiveReadback({
+        status: 'failed',
+        key,
+        checkedAt: new Date().toISOString(),
+        error: readbackError instanceof Error ? readbackError.message : String(readbackError)
+      });
     }
   }
 
@@ -10304,6 +10492,134 @@ export function App() {
                                                   : ''}
                                               </Text>
                                             ) : null}
+                                            {(() => {
+                                              const messageObservation = normalizeRuntimeMessageObservation(
+                                                platformState.runtimeState?.extra?.messageObservation
+                                              );
+                                              if (!messageObservation) {
+                                                return null;
+                                              }
+
+                                              return (
+                                                <>
+                                                  <Text size="xs" c="dimmed">
+                                                    {locale === 'zh-CN' ? '消息观测：' : 'Messages: '}
+                                                    {locale === 'zh-CN'
+                                                      ? `总数 ${messageObservation.total} · 收到 ${messageObservation.incomingCount} · 发出 ${messageObservation.outgoingCount} · 重复 ${messageObservation.duplicateCount}`
+                                                      : `Total ${messageObservation.total} · Incoming ${messageObservation.incomingCount} · Outgoing ${messageObservation.outgoingCount} · Duplicates ${messageObservation.duplicateCount}`}
+                                                  </Text>
+                                                  {messageObservation.lastMessageId ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '最近消息：' : 'Last message: '}
+                                                      {messageObservation.lastDirection
+                                                        ? `${messageObservation.lastDirection} · `
+                                                        : ''}
+                                                      {messageObservation.lastMessageId}
+                                                      {typeof messageObservation.lastTextCharCount === 'number'
+                                                        ? ` · ${messageObservation.lastTextCharCount} chars`
+                                                        : ''}
+                                                      {typeof messageObservation.lastConfidence === 'number'
+                                                        ? ` · ${messageObservation.lastConfidence.toFixed(2)}`
+                                                        : ''}
+                                                      {messageObservation.lastObservedAt
+                                                        ? ` · ${messageObservation.lastObservedAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {messageObservation.lastConversationId ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '消息会话：' : 'Message conversation: '}
+                                                      {messageObservation.lastConversationId}
+                                                    </Text>
+                                                  ) : null}
+                                                  {messageObservation.lastSourceSignals?.length ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '消息信号：' : 'Message signals: '}
+                                                      {formatObservedSignals(messageObservation.lastSourceSignals)}
+                                                    </Text>
+                                                  ) : null}
+                                                </>
+                                              );
+                                            })()}
+                                            {(() => {
+                                              const messageObservation = normalizeRuntimeMessageObservation(
+                                                platformState.runtimeState?.extra?.messageObservation
+                                              );
+                                              const conversationId =
+                                                messageObservation?.lastConversationId ??
+                                                platformState.currentConversation?.conversationId ??
+                                                '';
+                                              const accountId = platformState.accountId ?? '';
+                                              const readbackKey = buildConversationArchiveReadbackKey({
+                                                platform: platformState.targetPlatform,
+                                                accountId,
+                                                conversationId
+                                              });
+                                              const readbackState =
+                                                readbackKey && conversationArchiveReadback.key === readbackKey
+                                                  ? conversationArchiveReadback
+                                                  : null;
+                                              const canReadback = Boolean(bridge && readbackKey);
+                                              const isReadbackLoading = readbackState?.status === 'loading';
+
+                                              return (
+                                                <Stack gap={4} mt={6}>
+                                                  <Group gap={8}>
+                                                    <Button
+                                                      size="xs"
+                                                      variant="light"
+                                                      loading={isReadbackLoading}
+                                                      disabled={!canReadback}
+                                                      onClick={() => {
+                                                        if (!readbackKey || !conversationId || !accountId) {
+                                                          return;
+                                                        }
+                                                        void inspectConversationArchiveReadback({
+                                                          platform: platformState.targetPlatform,
+                                                          accountId,
+                                                          conversationId
+                                                        });
+                                                      }}
+                                                    >
+                                                      {locale === 'zh-CN' ? '检查本地归档' : 'Check Local Archive'}
+                                                    </Button>
+                                                    {!readbackKey ? (
+                                                      <Text size="xs" c="dimmed">
+                                                        {locale === 'zh-CN'
+                                                          ? '等待会话观测。'
+                                                          : 'Waiting for conversation observation.'}
+                                                      </Text>
+                                                    ) : null}
+                                                  </Group>
+                                                  {readbackState?.status === 'ready' ? (
+                                                    <>
+                                                      <Text size="xs" c="dimmed">
+                                                        {locale === 'zh-CN' ? '本地归档：' : 'Archive: '}
+                                                        {locale === 'zh-CN'
+                                                          ? `最近 ${readbackState.openResult.summary.recentMessageCount} · 收到 ${readbackState.openResult.summary.incomingMessageCount} · 发出 ${readbackState.openResult.summary.outgoingMessageCount} · 上下文 ${readbackState.contextResult.summary.messageCount}`
+                                                          : `Recent ${readbackState.openResult.summary.recentMessageCount} · Incoming ${readbackState.openResult.summary.incomingMessageCount} · Outgoing ${readbackState.openResult.summary.outgoingMessageCount} · Context ${readbackState.contextResult.summary.messageCount}`}
+                                                      </Text>
+                                                      <Text size="xs" c="dimmed">
+                                                        {locale === 'zh-CN' ? '落库计数：' : 'Persisted counts: '}
+                                                        {locale === 'zh-CN'
+                                                          ? `事件 ${readbackState.snapshot.counts.messageEventCount} · 当前 ${readbackState.snapshot.counts.currentMessageCount} · 翻译 ${readbackState.snapshot.counts.translationCount}`
+                                                          : `Events ${readbackState.snapshot.counts.messageEventCount} · Current ${readbackState.snapshot.counts.currentMessageCount} · Translations ${readbackState.snapshot.counts.translationCount}`}
+                                                      </Text>
+                                                      <Text size="xs" c="dimmed">
+                                                        {locale === 'zh-CN' ? '检查时间：' : 'Checked: '}
+                                                        {readbackState.checkedAt}
+                                                      </Text>
+                                                    </>
+                                                  ) : null}
+                                                  {readbackState?.status === 'failed' ? (
+                                                    <Text size="xs" c="red">
+                                                      {locale === 'zh-CN' ? '归档检查失败：' : 'Archive check failed: '}
+                                                      {readbackState.error}
+                                                    </Text>
+                                                  ) : null}
+                                                </Stack>
+                                              );
+                                            })()}
                                           </Box>
                                           <Badge
                                             color={platformState.isReady ? 'green' : 'gray'}

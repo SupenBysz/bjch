@@ -43,6 +43,9 @@ function readSqliteNames(databasePath) {
     return {
       tables: tables.map((row) => row.name),
       indexes: indexes.map((row) => row.name),
+      conversationMessageColumns: db.prepare(`
+        PRAGMA table_info(conversation_message)
+      `).all().map((row) => row.name),
       schemaVersion: db.prepare(`
         SELECT schema_version
         FROM storage_meta
@@ -74,6 +77,23 @@ test('conversation archive schema helpers build storage and user paths', async (
     );
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive v2 migration adds delivered text and status fields', () => {
+  const migration = conversationArchiveMigrations.find((entry) => entry.version === 2);
+
+  assert.ok(migration);
+  assert.equal(migration.description, 'conversation message delivered text and status fields');
+
+  const migrationSql = migration.statements.join('\n');
+  for (const columnName of [
+    'delivered_text',
+    'delivered_lang',
+    'translation_status_latest',
+    'delivery_status_latest'
+  ]) {
+    assert.match(migrationSql, new RegExp(`ADD COLUMN ${columnName} TEXT`));
   }
 });
 
@@ -150,7 +170,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.databasePath, databasePath);
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
-    assert.equal(afterOpen.schemaVersion, 1);
+    assert.equal(afterOpen.schemaVersion, 2);
     assert.deepEqual(afterOpen.counts, {
       threadCount: 0,
       messageEventCount: 0,
@@ -179,9 +199,17 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
         'storage_meta'
       ]
     );
-    assert.equal(sqliteState.schemaVersion, 1);
+    assert.equal(sqliteState.schemaVersion, 2);
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_message_conversation'));
+    for (const columnName of [
+      'delivered_text',
+      'delivered_lang',
+      'translation_status_latest',
+      'delivery_status_latest'
+    ]) {
+      assert.ok(sqliteState.conversationMessageColumns.includes(columnName));
+    }
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

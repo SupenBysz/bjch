@@ -1,5 +1,6 @@
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
-import type { SendGateDecisionV1 } from './send-gate';
+import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
+import type { TranslationLocalProviderIdV1, TranslationProviderIdV1 } from './translation';
 import type {
   ContactConversationListDecorationsResponseV1,
   ContactConversationListLookupV1
@@ -168,6 +169,36 @@ export interface RuntimeSendGateRequestV1 extends RuntimeBridgeTargetMetaV1 {
 }
 
 export type RuntimeSendGateResultV1 = SendGateDecisionV1;
+
+export type RuntimeOutgoingPrepareSourceModeV1 = 'auto' | 'specified';
+
+export interface RuntimeOutgoingPrepareRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversationId: string;
+  clientMessageId: string;
+  sourceText: string;
+  sourceMode: RuntimeOutgoingPrepareSourceModeV1;
+  requestedSourceLang?: string;
+  targetLang?: string;
+  provider?: TranslationLocalProviderIdV1;
+  replyToMessageId?: string;
+}
+
+export interface RuntimeOutgoingPrepareResultV1 {
+  allowed: boolean;
+  mode: SendGateModeV1;
+  clientMessageId: string;
+  sourceText: string;
+  sendText?: string;
+  translatedText?: string;
+  requestedSourceLang?: string;
+  detectedSourceLang?: string;
+  targetLang?: string;
+  provider?: TranslationProviderIdV1;
+  translationId?: string;
+  reasonCode?: string;
+  message?: string;
+}
 
 export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;

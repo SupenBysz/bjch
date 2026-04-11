@@ -1,0 +1,213 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+  prepareOutgoingMessageWithTranslation
+} = require('../dist/outgoing-translation-gated-send.js');
+
+function createRequest(overrides = {}) {
+  return {
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'account-1',
+    occurredAt: '2026-04-11T09:00:00.000Z',
+    conversationId: 'conversation-1',
+    clientMessageId: 'client-1',
+    sourceText: '你好',
+    sourceMode: 'auto',
+    targetLang: 'en',
+    provider: 'google-local',
+    ...overrides
+  };
+}
+
+function createHarness(overrides = {}) {
+  const events = [];
+  const gateEvents = [];
+  let seq = 100;
+  let timeIndex = 0;
+  const times = [
+    '2026-04-11T09:00:00.000Z',
+    '2026-04-11T09:00:01.000Z',
+    '2026-04-11T09:00:02.000Z',
+    '2026-04-11T09:00:03.000Z',
+    '2026-04-11T09:00:04.000Z',
+    '2026-04-11T09:00:05.000Z'
+  ];
+
+  return {
+    events,
+    gateEvents,
+    options: {
+      provider: 'google-local',
+      async appendEvent(event) {
+        events.push(event);
+      },
+      async translate(request) {
+        return {
+          requestId: request.requestId,
+          translatedText: 'hello',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 5,
+            billableCharCount: 0,
+            provider: 'google-local',
+            mode: request.mode,
+            latencyMs: 1,
+            success: true
+          }
+        };
+      },
+      async decideSendGate(event) {
+        gateEvents.push(event);
+        return {
+          allowed: true,
+          mode: 'assist'
+        };
+      },
+      now() {
+        return times[timeIndex++] ?? '2026-04-11T09:00:06.000Z';
+      },
+      nextSeq() {
+        seq += 1;
+        return seq;
+      },
+      ...overrides
+    }
+  };
+}
+
+test('prepareOutgoingMessageWithTranslation archives draft, translation, preflight and returns sendText', async () => {
+  const harness = createHarness();
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest(),
+    ...harness.options
+  });
+
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    [
+      'message.outgoing.draft',
+      'translation.requested',
+      'translation.completed',
+      'message.outgoing.preflight'
+    ]
+  );
+  assert.equal(harness.events[0].payload.text, '你好');
+  assert.equal(harness.events[1].messageId, 'client-1');
+  assert.equal(harness.events[1].payload.sourceLang, 'auto');
+  assert.equal(harness.events[2].payload.translatedText, 'hello');
+  assert.equal(harness.events[3].payload.sendText, 'hello');
+  assert.equal(harness.events[3].payload.deliveryStatus, 'preflight');
+  assert.deepEqual(harness.events[3].payload.sendGateDecision, {
+    allowed: true,
+    mode: 'assist'
+  });
+
+  assert.equal(harness.gateEvents.length, 1);
+  assert.equal(harness.gateEvents[0].eventType, 'message.outgoing.preflight');
+  assert.equal(harness.gateEvents[0].payload.translationStatus, 'completed');
+
+  assert.deepEqual(result, {
+    allowed: true,
+    mode: 'assist',
+    clientMessageId: 'client-1',
+    sourceText: '你好',
+    translatedText: 'hello',
+    sendText: 'hello',
+    requestedSourceLang: undefined,
+    detectedSourceLang: 'zh-CN',
+    targetLang: 'en',
+    provider: 'google-local',
+    translationId: 'outgoing-prepare:telegram:account-1:conversation-1:client-1:translation:completed'
+  });
+});
+
+test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when target language is missing', async () => {
+  const harness = createHarness({
+    async translate() {
+      throw new Error('translate should not run');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({ targetLang: undefined }),
+    ...harness.options
+  });
+
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'message.outgoing.failed']
+  );
+  assert.equal(harness.events[1].payload.failureStage, 'validation');
+  assert.equal(harness.events[1].payload.reasonCode, 'missing_customer_language');
+  assert.equal(result.allowed, false);
+  assert.equal(result.reasonCode, 'missing_customer_language');
+  assert.equal(harness.gateEvents.length, 0);
+});
+
+test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when translation fails', async () => {
+  const harness = createHarness({
+    async translate() {
+      throw new Error('provider unavailable');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest(),
+    ...harness.options
+  });
+
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'translation.requested', 'message.outgoing.failed']
+  );
+  assert.equal(harness.events[2].payload.failureStage, 'translation');
+  assert.equal(harness.events[2].payload.reasonCode, 'translation_failed');
+  assert.equal(result.allowed, false);
+  assert.equal(result.reasonCode, 'translation_failed');
+  assert.equal(result.message, 'provider unavailable');
+  assert.equal(harness.gateEvents.length, 0);
+});
+
+test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when send gate blocks', async () => {
+  const harness = createHarness({
+    async decideSendGate(event) {
+      harness.gateEvents.push(event);
+      return {
+        allowed: false,
+        mode: 'strict',
+        reasonCode: 'high_risk_blocked',
+        message: 'blocked by policy'
+      };
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest(),
+    ...harness.options
+  });
+
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    [
+      'message.outgoing.draft',
+      'translation.requested',
+      'translation.completed',
+      'message.outgoing.failed'
+    ]
+  );
+  assert.equal(harness.events[3].payload.failureStage, 'send_gate');
+  assert.equal(harness.events[3].payload.reasonCode, 'high_risk_blocked');
+  assert.equal(harness.events[3].payload.translatedText, 'hello');
+  assert.equal(result.allowed, false);
+  assert.equal(result.mode, 'strict');
+  assert.equal(result.reasonCode, 'high_risk_blocked');
+  assert.equal(result.translatedText, 'hello');
+  assert.equal(harness.gateEvents.length, 1);
+});

@@ -26,6 +26,12 @@ import {
   type ConversationArchiveOpenConversationRecentMessageRow
 } from './conversation-archive-query';
 import { applyConversationArchiveWriteModel } from './conversation-archive-write-model';
+import type {
+  ConversationMaterializedMessageV1,
+  ConversationMessageDirectionV1,
+  ConversationMessageSenderRoleV1,
+  ConversationMessageStateV1
+} from './conversation-message-materializer';
 import {
   buildConversationAssetStagingPath,
   buildConversationArchiveDatabasePath,
@@ -363,8 +369,336 @@ function upsertConversationThread(db: ConversationArchiveWriteConnection, userId
   );
 }
 
-function insertAppendOnlyEvent(db: ConversationArchiveWriteConnection, userId: string, event: ConversationEventV1) {
-  const result = applyConversationArchiveWriteModel(event);
+interface ConversationArchiveCurrentMessageRow {
+  conversation_id: string;
+  platform: string;
+  account_id: string;
+  message_id: string;
+  client_message_id?: string | null;
+  direction: string;
+  sender_id?: string | null;
+  sender_role?: string | null;
+  source_text?: string | null;
+  source_html?: string | null;
+  source_lang_detected?: string | null;
+  message_state: string;
+  sent_at?: string | null;
+  updated_at: string;
+  translated_text_latest?: string | null;
+  translated_target_lang_latest?: string | null;
+  delivered_text?: string | null;
+  delivered_lang?: string | null;
+  translation_status_latest?: string | null;
+  delivery_status_latest?: string | null;
+}
+
+function readPayloadString(source: Record<string, unknown>, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+
+  return null;
+}
+
+function readEventMessageLookupId(event: ConversationEventV1): string | null {
+  return readPayloadString(event.payload, ['messageId', 'message_id']) ?? (`${event.messageId ?? ''}`.trim() || null);
+}
+
+function readEventClientMessageLookupId(event: ConversationEventV1): string | null {
+  return (
+    readPayloadString(event.payload, ['clientMessageId', 'client_message_id']) ??
+    (`${event.clientMessageId ?? ''}`.trim() || null)
+  );
+}
+
+function coerceMessageDirection(value: string): ConversationMessageDirectionV1 {
+  return value === 'outgoing' ? 'outgoing' : 'incoming';
+}
+
+function coerceSenderRole(value: string | null | undefined): ConversationMessageSenderRoleV1 {
+  if (value === 'self' || value === 'peer' || value === 'system' || value === 'unknown') {
+    return value;
+  }
+
+  return 'unknown';
+}
+
+function coerceMessageState(value: string): ConversationMessageStateV1 {
+  if (
+    value === 'draft' ||
+    value === 'preflight' ||
+    value === 'sent' ||
+    value === 'received' ||
+    value === 'edited' ||
+    value === 'deleted' ||
+    value === 'failed'
+  ) {
+    return value;
+  }
+
+  return 'received';
+}
+
+function mapCurrentMessageRow(row: ConversationArchiveCurrentMessageRow): ConversationMaterializedMessageV1 {
+  const messageState = coerceMessageState(row.message_state);
+  return {
+    conversationId: row.conversation_id,
+    platform: row.platform,
+    accountId: row.account_id,
+    messageId: row.message_id,
+    clientMessageId: row.client_message_id ?? undefined,
+    direction: coerceMessageDirection(row.direction),
+    senderId: row.sender_id ?? undefined,
+    senderRole: coerceSenderRole(row.sender_role),
+    sourceText: row.source_text ?? undefined,
+    sourceHtml: row.source_html ?? undefined,
+    sourceLangDetected: row.source_lang_detected ?? undefined,
+    messageState,
+    sentAt: row.sent_at ?? undefined,
+    updatedAt: row.updated_at,
+    translatedTextLatest: row.translated_text_latest ?? undefined,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? undefined,
+    deliveredText: row.delivered_text ?? undefined,
+    deliveredLang: row.delivered_lang ?? undefined,
+    translationStatusLatest: row.translation_status_latest ?? undefined,
+    deliveryStatusLatest: row.delivery_status_latest ?? undefined,
+    isEdited: messageState === 'edited',
+    isDeleted: messageState === 'deleted'
+  };
+}
+
+function readCurrentMessageByMessageId(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1,
+  messageId: string
+): ConversationMaterializedMessageV1 | null {
+  const row = db.prepare(`
+    SELECT
+      conversation_id,
+      platform,
+      account_id,
+      message_id,
+      client_message_id,
+      direction,
+      sender_id,
+      sender_role,
+      source_text,
+      source_html,
+      source_lang_detected,
+      message_state,
+      sent_at,
+      updated_at,
+      translated_text_latest,
+      translated_target_lang_latest,
+      delivered_text,
+      delivered_lang,
+      translation_status_latest,
+      delivery_status_latest
+    FROM conversation_message
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+    LIMIT 1
+  `).get(
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    messageId
+  ) as ConversationArchiveCurrentMessageRow | undefined;
+
+  return row ? mapCurrentMessageRow(row) : null;
+}
+
+function readCurrentMessageByClientMessageId(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1,
+  clientMessageId: string
+): ConversationMaterializedMessageV1 | null {
+  const row = db.prepare(`
+    SELECT
+      conversation_id,
+      platform,
+      account_id,
+      message_id,
+      client_message_id,
+      direction,
+      sender_id,
+      sender_role,
+      source_text,
+      source_html,
+      source_lang_detected,
+      message_state,
+      sent_at,
+      updated_at,
+      translated_text_latest,
+      translated_target_lang_latest,
+      delivered_text,
+      delivered_lang,
+      translation_status_latest,
+      delivery_status_latest
+    FROM conversation_message
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND client_message_id = ?
+    ORDER BY
+      CASE message_state
+        WHEN 'draft' THEN 0
+        WHEN 'preflight' THEN 1
+        ELSE 2
+      END ASC,
+      updated_at DESC
+    LIMIT 1
+  `).get(
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    clientMessageId
+  ) as ConversationArchiveCurrentMessageRow | undefined;
+
+  return row ? mapCurrentMessageRow(row) : null;
+}
+
+function readPreviousCurrentMessage(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1
+): ConversationMaterializedMessageV1 | null {
+  const messageId = readEventMessageLookupId(event);
+  if (messageId) {
+    const message = readCurrentMessageByMessageId(db, userId, event, messageId);
+    if (message) {
+      return message;
+    }
+  }
+
+  const clientMessageId = readEventClientMessageLookupId(event);
+  if (!clientMessageId) {
+    return null;
+  }
+
+  return readCurrentMessageByClientMessageId(db, userId, event, clientMessageId);
+}
+
+function promoteCurrentMessageIdentity(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1,
+  previousMessage: ConversationMaterializedMessageV1 | null,
+  nextMessage: ConversationMaterializedMessageV1
+) {
+  if (
+    event.eventType !== 'message.outgoing.sent' ||
+    !previousMessage?.clientMessageId ||
+    !nextMessage.clientMessageId ||
+    previousMessage.clientMessageId !== nextMessage.clientMessageId ||
+    previousMessage.messageId === nextMessage.messageId
+  ) {
+    return;
+  }
+
+  db.prepare(`
+    UPDATE conversation_translation
+    SET message_id = ?
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+  `).run(
+    nextMessage.messageId,
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    previousMessage.messageId
+  );
+
+  db.prepare(`
+    UPDATE conversation_asset
+    SET message_id = ?
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+  `).run(
+    nextMessage.messageId,
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    previousMessage.messageId
+  );
+
+  db.prepare(`
+    INSERT OR REPLACE INTO conversation_message_asset (
+      conversation_id,
+      message_id,
+      asset_local_id,
+      sort_order
+    )
+    SELECT
+      conversation_id,
+      ?,
+      asset_local_id,
+      sort_order
+    FROM conversation_message_asset
+    WHERE conversation_id = ?
+      AND message_id = ?
+  `).run(nextMessage.messageId, event.conversationId, previousMessage.messageId);
+
+  db.prepare(`
+    DELETE FROM conversation_message_asset
+    WHERE conversation_id = ?
+      AND message_id = ?
+  `).run(event.conversationId, previousMessage.messageId);
+
+  db.prepare(`
+    DELETE FROM conversation_message
+    WHERE user_id = ?
+      AND platform = ?
+      AND instance_id = ?
+      AND account_id = ?
+      AND conversation_id = ?
+      AND message_id = ?
+      AND client_message_id = ?
+  `).run(
+    userId,
+    event.platform,
+    event.accountId,
+    event.accountId,
+    event.conversationId,
+    previousMessage.messageId,
+    previousMessage.clientMessageId
+  );
+}
+
+function insertAppendOnlyEvent(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  event: ConversationEventV1,
+  previousMessage?: ConversationMaterializedMessageV1 | null
+) {
+  const result = applyConversationArchiveWriteModel(event, previousMessage);
   db.prepare(`
     INSERT OR IGNORE INTO conversation_message_event (
       event_id,
@@ -567,9 +901,13 @@ function upsertCurrentMessage(
       sent_at,
       updated_at,
       translated_text_latest,
-      translated_target_lang_latest
+      translated_target_lang_latest,
+      delivered_text,
+      delivered_lang,
+      translation_status_latest,
+      delivery_status_latest
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id, platform, instance_id, account_id, conversation_id, message_id) DO UPDATE SET
       client_message_id = excluded.client_message_id,
       direction = excluded.direction,
@@ -582,7 +920,11 @@ function upsertCurrentMessage(
       sent_at = COALESCE(excluded.sent_at, conversation_message.sent_at),
       updated_at = excluded.updated_at,
       translated_text_latest = excluded.translated_text_latest,
-      translated_target_lang_latest = excluded.translated_target_lang_latest
+      translated_target_lang_latest = excluded.translated_target_lang_latest,
+      delivered_text = excluded.delivered_text,
+      delivered_lang = excluded.delivered_lang,
+      translation_status_latest = excluded.translation_status_latest,
+      delivery_status_latest = excluded.delivery_status_latest
   `).run(
     userId,
     event.platform,
@@ -601,7 +943,11 @@ function upsertCurrentMessage(
     message.sentAt ?? null,
     message.updatedAt,
     message.translatedTextLatest ?? null,
-    message.translatedTargetLangLatest ?? null
+    message.translatedTargetLangLatest ?? null,
+    message.deliveredText ?? null,
+    message.deliveredLang ?? null,
+    message.translationStatusLatest ?? null,
+    message.deliveryStatusLatest ?? null
   );
 }
 
@@ -655,7 +1001,8 @@ function appendTranslationArchive(db: ConversationArchiveWriteConnection, userId
   db.prepare(`
     UPDATE conversation_message
     SET translated_text_latest = ?,
-        translated_target_lang_latest = ?
+        translated_target_lang_latest = ?,
+        translation_status_latest = ?
     WHERE user_id = ?
       AND platform = ?
       AND instance_id = ?
@@ -665,6 +1012,7 @@ function appendTranslationArchive(db: ConversationArchiveWriteConnection, userId
   `).run(
     record.translatedText,
     record.targetLang ?? null,
+    'completed',
     userId,
     event.platform,
     event.accountId,
@@ -689,6 +1037,10 @@ function readRecentMessages(
       conversation_message.source_text AS source_text,
       conversation_message.translated_text_latest AS translated_text_latest,
       conversation_message.translated_target_lang_latest AS translated_target_lang_latest,
+      conversation_message.delivered_text AS delivered_text,
+      conversation_message.delivered_lang AS delivered_lang,
+      conversation_message.translation_status_latest AS translation_status_latest,
+      conversation_message.delivery_status_latest AS delivery_status_latest,
       conversation_message.source_lang_detected AS source_lang_detected,
       conversation_message.message_state AS message_state,
       conversation_message.sent_at AS sent_at,
@@ -712,6 +1064,7 @@ function readRecentMessages(
       AND conversation_message.conversation_id = ?
       AND conversation_message.source_text IS NOT NULL
       AND conversation_message.source_text != ''
+      AND conversation_message.message_state != 'deleted'
     ORDER BY COALESCE(conversation_message.sent_at, conversation_message.updated_at) DESC, conversation_message.message_id DESC
     LIMIT ?
   `).all(
@@ -729,6 +1082,10 @@ function readRecentMessages(
     source_text: string;
     translated_text_latest?: string | null;
     translated_target_lang_latest?: string | null;
+    delivered_text?: string | null;
+    delivered_lang?: string | null;
+    translation_status_latest?: string | null;
+    delivery_status_latest?: string | null;
     source_lang_detected?: string | null;
     message_state: string;
     sent_at?: string | null;
@@ -745,6 +1102,10 @@ function readRecentMessages(
     sourceTextHash: buildConversationTranslationSourceTextHash(row.source_text),
     translatedTextLatest: row.translated_text_latest ?? null,
     translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    deliveredText: row.delivered_text ?? null,
+    deliveredLang: row.delivered_lang ?? null,
+    translationStatusLatest: row.translation_status_latest ?? null,
+    deliveryStatusLatest: row.delivery_status_latest ?? null,
     sourceLangDetected: row.source_lang_detected ?? null,
     messageState: row.message_state,
     attachmentCount: Number(row.attachment_count ?? 0),
@@ -1011,6 +1372,10 @@ function readConversationContextMessages(
       m.source_text,
       m.translated_text_latest,
       m.translated_target_lang_latest,
+      m.delivered_text,
+      m.delivered_lang,
+      m.translation_status_latest,
+      m.delivery_status_latest,
       m.source_lang_detected,
       m.message_state,
       m.sent_at,
@@ -1032,6 +1397,7 @@ function readConversationContextMessages(
       AND m.instance_id = ?
       AND m.account_id = ?
       AND m.conversation_id = ?
+      AND m.message_state != 'deleted'
     ORDER BY COALESCE(m.sent_at, m.updated_at) DESC, m.message_id DESC
     LIMIT ?
   `).all(
@@ -1049,6 +1415,10 @@ function readConversationContextMessages(
     source_text?: string | null;
     translated_text_latest?: string | null;
     translated_target_lang_latest?: string | null;
+    delivered_text?: string | null;
+    delivered_lang?: string | null;
+    translation_status_latest?: string | null;
+    delivery_status_latest?: string | null;
     source_lang_detected?: string | null;
     message_state: string;
     sent_at?: string | null;
@@ -1064,6 +1434,10 @@ function readConversationContextMessages(
     sourceText: row.source_text ?? null,
     translatedTextLatest: row.translated_text_latest ?? null,
     translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    deliveredText: row.delivered_text ?? null,
+    deliveredLang: row.delivered_lang ?? null,
+    translationStatusLatest: row.translation_status_latest ?? null,
+    deliveryStatusLatest: row.delivery_status_latest ?? null,
     sourceLangDetected: row.source_lang_detected ?? null,
     messageState: row.message_state,
     sentAt: row.sent_at ?? null,
@@ -1718,8 +2092,10 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
 
       withImmediateTransaction(readyDatabase, () => {
         upsertConversationThread(readyDatabase, activeUserId, _event);
-        const result = insertAppendOnlyEvent(readyDatabase, activeUserId, _event);
+        const previousMessage = readPreviousCurrentMessage(readyDatabase, activeUserId, _event);
+        const result = insertAppendOnlyEvent(readyDatabase, activeUserId, _event, previousMessage);
         if (result.materializedMessage) {
+          promoteCurrentMessageIdentity(readyDatabase, activeUserId, _event, previousMessage, result.materializedMessage);
           upsertCurrentMessage(readyDatabase, activeUserId, _event, result.materializedMessage);
         }
         appendTranslationArchive(readyDatabase, activeUserId, _event);

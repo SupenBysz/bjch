@@ -5,6 +5,8 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeInjectionStageIdV1,
+  RuntimeOutgoingPrepareRequestV1,
+  RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   TranslationRequestV1,
@@ -30,6 +32,7 @@ export interface WhatsAppRuntimeInjectionController {
   handleSignal(signal: RuntimeInjectionSignalV1): Promise<void>;
   handleLog(signal: RuntimeBridgeLogSignalV1): Promise<void>;
   handleSendGateRequest(request: RuntimeSendGateRequestV1): Promise<RuntimeSendGateResultV1>;
+  handleOutgoingPrepareRequest(request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
   snapshot(): PlatformRuntimeInjectionSnapshotV1;
 }
 
@@ -505,6 +508,26 @@ export function createWhatsAppRuntimeInjectionController(
           translationStatus: 'pending'
         }
       });
+    },
+    async handleOutgoingPrepareRequest(request) {
+      if (request.platform !== 'whatsapp' || request.viewId !== options.viewId || request.accountId !== options.accountId) {
+        return {
+          allowed: false,
+          mode: 'strict',
+          clientMessageId: request.clientMessageId,
+          sourceText: request.sourceText,
+          requestedSourceLang: request.requestedSourceLang,
+          targetLang: request.targetLang,
+          provider: request.provider,
+          reasonCode: 'runtime_target_mismatch',
+          message: 'runtime target mismatch'
+        };
+      }
+
+      markStage('send_gate');
+      refreshOverallStatus();
+
+      return options.hostApi.prepareOutgoing(request);
     },
     snapshot() {
       return cloneSnapshot(snapshot);

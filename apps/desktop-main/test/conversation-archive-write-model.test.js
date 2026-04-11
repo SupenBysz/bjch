@@ -109,6 +109,10 @@ test('materializeConversationMessage maps incoming events to received current st
     updatedAt: '2026-04-08T08:00:00.000Z',
     translatedTextLatest: undefined,
     translatedTargetLangLatest: undefined,
+    deliveredText: undefined,
+    deliveredLang: undefined,
+    translationStatusLatest: undefined,
+    deliveryStatusLatest: undefined,
     isEdited: false,
     isDeleted: false
   });
@@ -120,6 +124,8 @@ test('materializeConversationMessage promotes outgoing draft to sent while prese
   assert.equal(draft.messageState, 'draft');
   assert.equal(draft.messageId, 'client-1');
   assert.equal(draft.clientMessageId, 'client-1');
+  assert.equal(draft.translationStatusLatest, 'pending');
+  assert.equal(draft.deliveryStatusLatest, 'draft');
 
   const sent = materializeConversationMessage(createOutgoingSentEvent(), draft);
   assert.deepEqual(sent, {
@@ -139,9 +145,83 @@ test('materializeConversationMessage promotes outgoing draft to sent while prese
     updatedAt: '2026-04-08T08:01:05.000Z',
     translatedTextLatest: undefined,
     translatedTargetLangLatest: undefined,
+    deliveredText: 'hello from desktop',
+    deliveredLang: undefined,
+    translationStatusLatest: 'pending',
+    deliveryStatusLatest: 'sent',
     isEdited: false,
     isDeleted: false
   });
+});
+
+test('materializeConversationMessage keeps original source and tracks delivered translated text', () => {
+  const draft = materializeConversationMessage(createOutgoingDraftEvent());
+  const preflight = materializeConversationMessage(
+    createOutgoingDraftEvent({
+      eventId: 'event-preflight-1',
+      eventType: 'message.outgoing.preflight',
+      seq: 12,
+      occurredAt: '2026-04-08T08:01:03.000Z',
+      payload: {
+        text: 'hello from desktop',
+        translatedText: '来自桌面的问候',
+        deliveredText: '来自桌面的问候',
+        targetLang: 'zh-CN',
+        translationStatus: 'completed',
+        deliveryStatus: 'preflight'
+      }
+    }),
+    draft
+  );
+  const sent = materializeConversationMessage(
+    createOutgoingSentEvent({
+      payload: {
+        text: '来自桌面的问候',
+        senderId: 'account-1',
+        sentAt: '2026-04-08T08:01:05.000Z'
+      }
+    }),
+    preflight
+  );
+
+  assert.equal(sent?.sourceText, 'hello from desktop');
+  assert.equal(sent?.translatedTextLatest, '来自桌面的问候');
+  assert.equal(sent?.translatedTargetLangLatest, 'zh-CN');
+  assert.equal(sent?.deliveredText, '来自桌面的问候');
+  assert.equal(sent?.deliveredLang, 'zh-CN');
+  assert.equal(sent?.translationStatusLatest, 'completed');
+  assert.equal(sent?.deliveryStatusLatest, 'sent');
+});
+
+test('materializeConversationMessage rejects invalid observed message timestamps', () => {
+  const message = materializeConversationMessage(
+    createIncomingEvent({
+      occurredAt: '2026-04-08T08:09:00.000Z',
+      payload: {
+        text: 'message with bad timestamp',
+        sentAt: 'https://127.0.0.53:53/',
+        updatedAt: '123'
+      }
+    })
+  );
+
+  assert.equal(message?.sentAt, '2026-04-08T08:09:00.000Z');
+  assert.equal(message?.updatedAt, '2026-04-08T08:09:00.000Z');
+});
+
+test('materializeConversationMessage normalizes unix timestamp payloads', () => {
+  const message = materializeConversationMessage(
+    createIncomingEvent({
+      payload: {
+        text: 'message with unix timestamp',
+        sentAt: '1775635200',
+        updatedAt: '1775635200000'
+      }
+    })
+  );
+
+  assert.equal(message?.sentAt, '2026-04-08T08:00:00.000Z');
+  assert.equal(message?.updatedAt, '2026-04-08T08:00:00.000Z');
 });
 
 test('materializeConversationMessage clears stale translation on edit and marks deleted messages', () => {
@@ -180,6 +260,10 @@ test('materializeConversationMessage clears stale translation on edit and marks 
     updatedAt: '2026-04-08T08:02:00.000Z',
     translatedTextLatest: undefined,
     translatedTargetLangLatest: undefined,
+    deliveredText: undefined,
+    deliveredLang: undefined,
+    translationStatusLatest: undefined,
+    deliveryStatusLatest: undefined,
     isEdited: true,
     isDeleted: false
   });
@@ -215,6 +299,10 @@ test('materializeConversationMessage clears stale translation on edit and marks 
     updatedAt: '2026-04-08T08:03:00.000Z',
     translatedTextLatest: undefined,
     translatedTargetLangLatest: undefined,
+    deliveredText: undefined,
+    deliveredLang: undefined,
+    translationStatusLatest: undefined,
+    deliveryStatusLatest: undefined,
     isEdited: false,
     isDeleted: true
   });

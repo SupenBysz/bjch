@@ -147,6 +147,19 @@ KT3Runtime.define({
     let telegramWebpackRequire;
     let telegramRuntimeApi;
     let telegramRuntimeApiLastScanAt = 0;
+    const liveMessageObservationState = window.__kt3TelegramLiveMessageObservationState || {
+      scheduled: false,
+      conversationKey: '',
+      baselineUntil: 0,
+      baselineInitialized: false,
+      baselineCount: 0,
+      emittedCount: 0,
+      fingerprints: new Set()
+    };
+    if (!(liveMessageObservationState.fingerprints instanceof Set)) {
+      liveMessageObservationState.fingerprints = new Set();
+    }
+    window.__kt3TelegramLiveMessageObservationState = liveMessageObservationState;
 
     function truncateString(value, maxBytes) {
       if (typeof value !== 'string') {
@@ -4756,6 +4769,380 @@ KT3Runtime.define({
       };
     };
 
+    function readDatasetValue(node, keys) {
+      if (!(node instanceof HTMLElement) || !node.dataset) {
+        return undefined;
+      }
+      for (const key of keys) {
+        const value = node.dataset[key];
+        if (typeof value === 'string' && value.trim()) {
+          return value.trim();
+        }
+      }
+      return undefined;
+    }
+
+    function findClosestDatasetValue(node, keys) {
+      let current = node instanceof HTMLElement ? node : null;
+      while (current instanceof HTMLElement) {
+        const value = readDatasetValue(current, keys);
+        if (value) {
+          return value;
+        }
+        current = current.parentElement;
+      }
+      return undefined;
+    }
+
+    function readNativeMessageId(node) {
+      const datasetValue = findClosestDatasetValue(node, [
+        'messageId',
+        'messageid',
+        'mid',
+        'msgId',
+        'msgid',
+        'id'
+      ]);
+      if (datasetValue) {
+        return datasetValue;
+      }
+
+      let current = node instanceof HTMLElement ? node : null;
+      while (current instanceof HTMLElement) {
+        const id = current.getAttribute('id') || '';
+        const match = id.match(/(?:message|msg|mid)[-_:]?([A-Za-z0-9:_-]{3,})/i);
+        if (match) {
+          return match[1];
+        }
+        current = current.parentElement;
+      }
+
+      return undefined;
+    }
+
+    function normalizeObservedMessageTimestamp(value) {
+      if (typeof value !== 'string') {
+        return undefined;
+      }
+      const trimmed = value.trim();
+      if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+        return undefined;
+      }
+      if (/^\d{10}$/.test(trimmed)) {
+        const parsedSeconds = Number(trimmed);
+        if (Number.isFinite(parsedSeconds)) {
+          return new Date(parsedSeconds * 1000).toISOString();
+        }
+      }
+      if (/^\d{13}$/.test(trimmed)) {
+        const parsedMillis = Number(trimmed);
+        if (Number.isFinite(parsedMillis)) {
+          return new Date(parsedMillis).toISOString();
+        }
+      }
+      const hasDateSignal =
+        /\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(trimmed) ||
+        /\d{1,2}:\d{2}/.test(trimmed) ||
+        /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(trimmed) ||
+        /\b(?:gmt|utc)\b/i.test(trimmed);
+      if (!hasDateSignal) {
+        return undefined;
+      }
+      const parsed = Date.parse(trimmed);
+      if (!Number.isNaN(parsed)) {
+        return new Date(parsed).toISOString();
+      }
+      return undefined;
+    }
+
+    function readMessageSentAt(node) {
+      if (!(node instanceof HTMLElement)) {
+        return undefined;
+      }
+      const datasetValue = findClosestDatasetValue(node, ['sentAt', 'date', 'timestamp', 'time']);
+      const normalizedDatasetValue = normalizeObservedMessageTimestamp(datasetValue);
+      if (normalizedDatasetValue) {
+        return normalizedDatasetValue;
+      }
+      const timeNode = node.querySelector('time[datetime], [datetime]');
+      if (timeNode instanceof HTMLElement) {
+        const normalizedDatetime = normalizeObservedMessageTimestamp(timeNode.getAttribute('datetime') || '');
+        if (normalizedDatetime) {
+          return normalizedDatetime;
+        }
+      }
+      const titleNode = node.querySelector('[title]');
+      if (titleNode instanceof HTMLElement) {
+        const normalizedTitle = normalizeObservedMessageTimestamp(titleNode.getAttribute('title') || '');
+        if (normalizedTitle) {
+          return normalizedTitle;
+        }
+      }
+      return undefined;
+    }
+
+    function readLiveMessageText(node) {
+      if (!(node instanceof HTMLElement)) {
+        return '';
+      }
+      const clone = node.cloneNode(true);
+      if (!(clone instanceof HTMLElement)) {
+        return normalizeWhitespace(node.textContent || '');
+      }
+      clone.querySelectorAll([
+        'time',
+        '[datetime]',
+        'button',
+        'svg',
+        '[role="button"]',
+        '[aria-label*="view" i]',
+        '[aria-label*="edited" i]',
+        '[aria-label*="reaction" i]',
+        '[class*="time" i]',
+        '[class*="meta" i]',
+        '[class*="reaction" i]',
+        '[class*="reply" i]',
+        '[class*="forward" i]',
+        '[class*="MessageMeta" i]',
+        '[class*="quick-reaction" i]'
+      ].join(',')).forEach((child) => {
+        if (child instanceof Element) {
+          child.remove();
+        }
+      });
+      return normalizeWhitespace(clone.textContent || '');
+    }
+
+    function looksLikeMessageControlText(text) {
+      if (!text) {
+        return true;
+      }
+      const normalized = text.toLowerCase();
+      if (normalized.length > 5000) {
+        return true;
+      }
+      return /^(send|reply|forward|edit|delete|copy|select|more|搜索|发送|回复|转发|编辑|删除)$/.test(normalized);
+    }
+
+    function isLikelyLiveMessageNode(node) {
+      if (!(node instanceof HTMLElement) || isKt3InjectedNode(node) || !isElementVisible(node)) {
+        return false;
+      }
+      if (
+        node.closest(
+          '.kt3-telegram-translation-preview-shell, [data-kt3-conversation-decoration], [data-kt3-edit-conversation-button]'
+        )
+      ) {
+        return false;
+      }
+      if (
+        node.matches('input, textarea, button, select, option, [contenteditable="true"], [contenteditable="plaintext-only"]')
+      ) {
+        return false;
+      }
+      const classSource = [
+        node.className || '',
+        node.getAttribute('role') || '',
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('data-testid') || '',
+        node.getAttribute('id') || ''
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!/message|bubble|msg|history/.test(classSource) && !readNativeMessageId(node)) {
+        return false;
+      }
+      if (/composer|input|search|menu|header|footer|chatlist|sidebar|button|badge|reaction/.test(classSource)) {
+        return false;
+      }
+      const text = readLiveMessageText(node);
+      if (looksLikeMessageControlText(text)) {
+        return false;
+      }
+      const rect = node.getBoundingClientRect();
+      return rect.width >= 24 && rect.height >= 10;
+    }
+
+    function collectLiveMessageCandidateNodes() {
+      const selectors = [
+        '[data-message-id]',
+        '[data-mid]',
+        '[data-msg-id]',
+        '[id*="message"]',
+        '.Message',
+        '.message',
+        '.message-content',
+        '.bubble',
+        '[class*="message"][class*="own"]',
+        '[class*="message"][class*="incoming"]',
+        '[class*="message"][class*="outgoing"]'
+      ];
+      const candidates = [];
+      const seen = new Set();
+      for (const selector of selectors) {
+        for (const candidate of Array.from(document.querySelectorAll(selector))) {
+          if (!(candidate instanceof HTMLElement) || seen.has(candidate)) {
+            continue;
+          }
+          seen.add(candidate);
+          if (isLikelyLiveMessageNode(candidate)) {
+            candidates.push(candidate);
+          }
+        }
+      }
+      return candidates.slice(-80);
+    }
+
+    function resolveLiveMessageConversationKey(sessionSnapshot) {
+      if (sessionSnapshot && sessionSnapshot.conversationId) {
+        return sessionSnapshot.conversationId;
+      }
+      return 'telegram-live:' + hashString(window.location.href || document.title || 'unknown');
+    }
+
+    function resetLiveMessageObservationBaseline(conversationKey) {
+      liveMessageObservationState.conversationKey = conversationKey;
+      liveMessageObservationState.baselineUntil = Date.now() + 1800;
+      liveMessageObservationState.baselineInitialized = false;
+      liveMessageObservationState.baselineCount = 0;
+      liveMessageObservationState.emittedCount = 0;
+      liveMessageObservationState.fingerprints.clear();
+    }
+
+    function inferLiveMessageDirection(node) {
+      if (!(node instanceof HTMLElement)) {
+        return 'incoming';
+      }
+      const datasetDirection = findClosestDatasetValue(node, ['direction']);
+      if (datasetDirection === 'outgoing' || datasetDirection === 'incoming') {
+        return datasetDirection;
+      }
+      const source = [
+        node.className || '',
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('data-testid') || ''
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (/\bown\b|\bout\b|outgoing|sent|self|is-out|is-own|message-out/.test(source)) {
+        return 'outgoing';
+      }
+      if (/incoming|message-in|\bin\b|peer/.test(source)) {
+        return 'incoming';
+      }
+      const rect = node.getBoundingClientRect();
+      if (rect.left > window.innerWidth * 0.42 && rect.right > window.innerWidth * 0.68) {
+        return 'outgoing';
+      }
+      return 'incoming';
+    }
+
+    function buildLiveMessagePayload(node, sessionSnapshot) {
+      const text = readLiveMessageText(node);
+      if (looksLikeMessageControlText(text)) {
+        return undefined;
+      }
+      const conversationId = resolveLiveMessageConversationKey(sessionSnapshot);
+      const nativeMessageId = readNativeMessageId(node);
+      const observedSentAt = readMessageSentAt(node);
+      const sentAt = observedSentAt || new Date().toISOString();
+      const direction = inferLiveMessageDirection(node);
+      const sourceSignals = [
+        'dom:message-candidate',
+        nativeMessageId ? 'message-id:native' : 'message-id:fallback-hash',
+        observedSentAt ? 'sent-at:observed' : 'sent-at:observed-now',
+        'direction:' + direction
+      ];
+      const messageId = nativeMessageId || 'telegram-dom-' + hashString([
+        conversationId,
+        direction,
+        observedSentAt || '',
+        text
+      ].join('|'));
+      const conversationTitle =
+        sessionSnapshot && sessionSnapshot.title
+          ? sessionSnapshot.title
+          : normalizeWhitespace(document.title || 'Telegram Conversation');
+      return {
+        conversationId,
+        messageId,
+        direction,
+        text,
+        html: node.innerHTML,
+        sentAt,
+        conversationTitle,
+        confidence: nativeMessageId ? 0.72 : 0.58,
+        sourceSignals,
+        observedAt: new Date().toISOString(),
+        senderId: direction === 'outgoing'
+          ? target.accountId
+          : sessionSnapshot && sessionSnapshot.peerId
+            ? sessionSnapshot.peerId
+            : undefined
+      };
+    }
+
+    function runLiveMessageObservation() {
+      liveMessageObservationState.scheduled = false;
+      const sessionSnapshot =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      const conversationKey = resolveLiveMessageConversationKey(sessionSnapshot);
+      if (liveMessageObservationState.conversationKey !== conversationKey) {
+        resetLiveMessageObservationBaseline(conversationKey);
+      }
+
+      const candidates = collectLiveMessageCandidateNodes();
+      const nowMs = Date.now();
+      const shouldSeedLateInitialBatch =
+        !liveMessageObservationState.baselineInitialized &&
+        liveMessageObservationState.baselineCount === 0 &&
+        nowMs >= liveMessageObservationState.baselineUntil &&
+        candidates.length > 4;
+      const shouldSeedBaseline =
+        !liveMessageObservationState.baselineInitialized &&
+        (nowMs < liveMessageObservationState.baselineUntil || shouldSeedLateInitialBatch);
+      for (const node of candidates) {
+        const payload = buildLiveMessagePayload(node, sessionSnapshot);
+        if (!payload) {
+          continue;
+        }
+        const fingerprint = [
+          payload.conversationId,
+          payload.messageId,
+          payload.direction,
+          hashString(payload.text || '')
+        ].join(':');
+        if (liveMessageObservationState.fingerprints.has(fingerprint)) {
+          continue;
+        }
+        liveMessageObservationState.fingerprints.add(fingerprint);
+        if (shouldSeedBaseline) {
+          liveMessageObservationState.baselineCount += 1;
+          continue;
+        }
+        if (liveMessageObservationState.fingerprints.size > 1000) {
+          liveMessageObservationState.fingerprints.clear();
+          liveMessageObservationState.fingerprints.add(fingerprint);
+        }
+        liveMessageObservationState.emittedCount += 1;
+        void emitRuntimeSignal('message_observed', payload);
+      }
+      if (
+        !liveMessageObservationState.baselineInitialized &&
+        (nowMs >= liveMessageObservationState.baselineUntil || shouldSeedLateInitialBatch)
+      ) {
+        liveMessageObservationState.baselineInitialized = true;
+      }
+    }
+
+    function scheduleLiveMessageObservation() {
+      if (liveMessageObservationState.scheduled) {
+        return;
+      }
+      liveMessageObservationState.scheduled = true;
+      window.setTimeout(runLiveMessageObservation, 120);
+    }
+
     function runLiveDomProbe() {
       domProbeScheduled = false;
       probeTelegramRuntimeState();
@@ -4767,6 +5154,7 @@ KT3Runtime.define({
         : findActiveConversationCandidate();
       emitSessionSnapshotIfChanged(runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate));
       emitInputReadyIfChanged(buildInputReadyPayload(findInputCandidate()));
+      scheduleLiveMessageObservation();
       scheduleConversationListDecorationUpdate();
       scheduleConversationEditButtonUpdate();
     }
@@ -5077,14 +5465,20 @@ KT3Runtime.define({
         window.addEventListener('resize', scheduleConversationListDecorationUpdate, true);
         window.addEventListener('scroll', scheduleConversationEditButtonUpdate, true);
         window.addEventListener('resize', scheduleConversationEditButtonUpdate, true);
+        window.addEventListener('scroll', scheduleLiveMessageObservation, true);
+        window.addEventListener('resize', scheduleLiveMessageObservation, true);
 
         scheduleLiveDomProbe();
+        scheduleLiveMessageObservation();
         scheduleConversationListDecorationUpdate();
         scheduleConversationEditButtonUpdate();
         window.setTimeout(scheduleLiveDomProbe, 160);
         window.setTimeout(scheduleLiveDomProbe, 480);
         window.setTimeout(scheduleLiveDomProbe, 960);
         window.setTimeout(scheduleLiveDomProbe, 1800);
+        window.setTimeout(scheduleLiveMessageObservation, 220);
+        window.setTimeout(scheduleLiveMessageObservation, 720);
+        window.setTimeout(scheduleLiveMessageObservation, 1440);
         window.setTimeout(scheduleConversationListDecorationUpdate, 220);
         window.setTimeout(scheduleConversationListDecorationUpdate, 680);
         window.setTimeout(scheduleConversationListDecorationUpdate, 1320);

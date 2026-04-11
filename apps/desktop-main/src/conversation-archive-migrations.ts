@@ -190,5 +190,27 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ON conversation_analysis_snapshot (scope_type, scope_id, analysis_type, version, computed_at DESC)
       `
     ]
+  },
+  {
+    version: 2,
+    description: 'conversation message delivered text and status fields',
+    statements: [
+      `
+      ALTER TABLE conversation_message
+      ADD COLUMN delivered_text TEXT
+      `,
+      `
+      ALTER TABLE conversation_message
+      ADD COLUMN delivered_lang TEXT
+      `,
+      `
+      ALTER TABLE conversation_message
+      ADD COLUMN translation_status_latest TEXT
+      `,
+      `
+      ALTER TABLE conversation_message
+      ADD COLUMN delivery_status_latest TEXT
+      `
+    ]
   }
 ];

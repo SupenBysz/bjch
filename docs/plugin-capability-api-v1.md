@@ -52,11 +52,18 @@ v1 先冻结最小集合，避免再次长出新版 `PublicKT`。
     - `message.outgoing.sent`
     - `message.deleted` 后置
 
+### Outgoing
+
+- `outgoing.prepare`
+  - 请求宿主准备出站消息
+  - 宿主负责翻译、门禁判定和返回实际允许发送的文本
+  - 插件只能在返回 `allowed: true` 且 `sendText` 非空后触发平台原生发送
+
 ### Send Gate
 
 - `sendGate.evaluate`
-  - 在真正发送前请求宿主判定
-  - 插件不得自行决定策略
+  - 对已准备好的出站消息执行策略判定
+  - 不承担翻译和发送文本改写事务
 
 ### Translation
 
@@ -111,6 +118,7 @@ session.getActive
 session.updateState
 identity.upsert
 conversation.emit
+outgoing.prepare
 sendGate.evaluate
 translation.request
 contacts.query
@@ -134,6 +142,9 @@ interface PluginHostApiV1 {
   };
   conversation: {
     emit(event: ConversationEventV1): Promise<void>;
+  };
+  outgoing: {
+    prepare(input: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
   };
   sendGate: {
     evaluate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
