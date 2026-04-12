@@ -350,7 +350,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
    - `translation_status_latest`
    - `delivery_status_latest`
 4. Telegram send intercept 已从直接 `sendGate.evaluate` 切到 `outgoing.prepare`。
-5. `google-local` 当前默认使用 `translate.googleapis.com/translate_a/single?client=dict-chrome-ex`，隐藏 Google Translate 浏览器面保留为非默认修正通道。
+5. `google-local` 当前默认使用 `translate.googleapis.com/translate_a/single?client=dict-chrome-ex`，该 Web API 路径不做客户端并发限制；消息区可见译文 IPC 等待本轮队列完成后返回 `ready/skipped/failed`，Telegram runtime 只在 `ready/failed` 后创建可见译文块，`skipped` 不显示；Telegram 正文提取只读 `.content-inner .text-content`，不翻译昵称/标题/按钮/消息外壳；隐藏 Google Translate 浏览器面保留为非默认修正通道并由 surface manager 串行执行。
 6. Saved Messages 已完成真实 Telegram 验证：
    - 翻译失败会阻断 native send
    - 翻译成功后 native replay 发送的是译文，不是原文

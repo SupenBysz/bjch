@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -61,6 +61,8 @@ import type {
   RuntimeConversationListDecorationsResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
+  RuntimeMessageDisplayTranslationResolveRequestV1,
+  RuntimeMessageDisplayTranslationResolveResultV1,
   RuntimeOutgoingPrepareRequestV1,
   RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateRequestV1,
@@ -109,6 +111,7 @@ import { createGoogleLocalTranslationWebApiClient } from './google-local-transla
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
+import { createMessageDisplayTranslationResolver } from './message-display-translation-resolver';
 import { createRemoteRuntimeTranslationProvider } from './remote-runtime-translation-provider';
 import {
   createConversationAssetRecordFromArchiveItem,
@@ -183,6 +186,7 @@ interface DesktopWindowState {
 type TranslationArchiveAwareRequest = TranslationRequestV1 & {
   messageId?: string;
   clientMessageId?: string;
+  translationPurpose?: ConversationTranslationArchiveRecordV1['translationPurpose'];
 };
 
 function coerceTranslationProviderId(
@@ -238,6 +242,7 @@ function createArchiveReusableTranslationFromOpenConversationItem(
     translatedText,
     provider: 'message_latest',
     mode,
+    translationPurpose: 'gap_fill',
     contextDigest: null,
     createdAt: `${item.message.updatedAt ?? item.message.sentAt ?? ''}`.trim() || new Date().toISOString(),
     reuseKey: item.reuseKey
@@ -705,6 +710,14 @@ async function measureLoginDiagnostics() {
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt3-google-local-translation';
+const googleLocalTranslationFetch = ((
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1]
+) =>
+  net.fetch(
+    input as Parameters<typeof net.fetch>[0],
+    init as Parameters<typeof net.fetch>[1]
+  ) as unknown as ReturnType<typeof fetch>) as typeof fetch;
 
 const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurfaceManager({
   createWindow: () => {
@@ -732,7 +745,10 @@ const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurface
   }
 });
 
-const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiClient();
+const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiClient({
+  fetchImpl: googleLocalTranslationFetch,
+  timeoutMs: 12_000
+});
 
 const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
   webApiClient: googleLocalTranslationWebApiClient,
@@ -934,6 +950,24 @@ let translationSnapshot = translationOrchestrator.snapshot();
 const conversationArchiveGapFillInFlight = new Set<string>();
 const conversationArchiveReusableTranslationCache = new Map<string, ConversationTranslationArchiveRecordV1>();
 const conversationArchiveHydrationInFlight = new Map<string, Promise<void>>();
+const messageDisplayTranslationResolver = createMessageDisplayTranslationResolver({
+  archiveRuntime: conversationArchiveRuntime,
+  appendEvent: processConversationEvent,
+  provider: 'google-local',
+  getProvider: () => coerceSelectedLocalTranslationProviderId(
+    translationOrchestrator.snapshot().selectedPrimaryProvider
+  ),
+  defaultTargetLang: resolveConversationArchiveTargetLang(),
+  defaultMode: 'translate',
+  maxConcurrency: 0,
+  async translate(request) {
+    try {
+      return await translationOrchestrator.translate(request);
+    } finally {
+      translationSnapshot = translationOrchestrator.snapshot();
+    }
+  }
+});
 let lastConversationArchiveHydrationState:
   | {
       platform: string;
@@ -2085,7 +2119,8 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       messageId: request.messageId,
       sourceText,
       targetLang: request.targetLang,
-      mode: request.mode
+      mode: request.mode,
+      translationPurpose: request.translationPurpose
     });
     const cachedReusableTranslation = conversationArchiveReusableTranslationCache.get(reusableTranslationCacheKey);
     const reusableTranslation =
@@ -2097,7 +2132,8 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
         messageId: request.messageId,
         sourceText,
         targetLang: request.targetLang,
-        mode: request.mode
+        mode: request.mode,
+        translationPurpose: request.translationPurpose
       }).catch((error) => {
         console.warn('[kt3-desktop] conversation-archive-translation-reuse-query-failed', {
           platform: binding.platform,
@@ -2147,6 +2183,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       sourceLang: request.sourceLang,
       targetLang: request.targetLang,
       text: request.text,
+      translationPurpose: request.translationPurpose ?? 'gap_fill',
       contextMessages: request.contextMessages ?? []
     }
   });
@@ -2162,7 +2199,8 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       messageId: request.messageId,
       sourceText,
       targetLang: request.targetLang,
-      mode: request.mode
+      mode: request.mode,
+      translationPurpose: request.translationPurpose
     });
     conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, {
       translationId: `${request.requestId}:completed`,
@@ -2177,6 +2215,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       translatedText: result.translatedText.trim(),
       provider: result.usage.provider,
       mode: request.mode,
+      translationPurpose: request.translationPurpose ?? 'gap_fill',
       contextDigest: request.contextMessages?.join('\n') ?? null,
       createdAt: new Date().toISOString(),
       reuseKey: buildConversationTranslationReuseKey({
@@ -2210,6 +2249,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       translatedText: result.translatedText,
       provider: result.usage.provider,
       mode: result.usage.mode,
+      translationPurpose: request.translationPurpose ?? 'gap_fill',
       billableCharCount: result.usage.billableCharCount,
       contextDigest: request.contextMessages?.join('\n') ?? null
     }
@@ -5790,6 +5830,74 @@ ipcMain.handle(
     }
 
     return controller.handleOutgoingPrepareRequest(request);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-resolve-message-display-translations',
+  async (
+    _event,
+    request: RuntimeMessageDisplayTranslationResolveRequestV1
+  ): Promise<RuntimeMessageDisplayTranslationResolveResultV1> => {
+    const requestedTargetLang =
+      normalizePreviewLanguageCode(request.targetLang) ?? `${request.targetLang ?? ''}`.trim();
+    const targetLang = requestedTargetLang || resolveConversationArchiveTargetLang();
+    const mode = request.mode ?? resolveConversationArchiveTranslationMode(request.platform);
+    const items = Array.isArray(request.items) ? request.items : [];
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || request.platform !== 'telegram') {
+      console.warn('[runtime-bridge] stale message display translation request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        itemCount: items.length
+      });
+      const skippedItems = items.map((item) => ({
+        messageId: `${item.messageId ?? ''}`.trim() || undefined,
+        clientMessageId: `${item.clientMessageId ?? ''}`.trim() || undefined,
+        status: 'skipped' as const,
+        targetLang,
+        reasonCode: 'runtime_controller_not_found'
+      }));
+      return {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        targetLang,
+        mode,
+        resolvedAt: new Date().toISOString(),
+        items: skippedItems,
+        summary: {
+          totalCount: skippedItems.length,
+          readyCount: 0,
+          pendingCount: 0,
+          skippedCount: skippedItems.length,
+          failedCount: 0,
+          cachedCount: 0,
+          queuedCount: 0
+        }
+      };
+    }
+
+    const hydrationKey = buildConversationArchiveHydrationStateKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      targetLang,
+      mode
+    });
+    const hydrationInFlight = conversationArchiveHydrationInFlight.get(hydrationKey);
+    if (hydrationInFlight) {
+      await hydrationInFlight.catch(() => undefined);
+    }
+
+    return messageDisplayTranslationResolver.resolve({
+      ...request,
+      targetLang,
+      mode,
+      items
+    }, { awaitQueued: true });
   }
 );
 

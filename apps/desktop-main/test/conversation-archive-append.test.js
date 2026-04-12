@@ -526,6 +526,131 @@ test('conversation archive runtime materializes delivered text and outgoing stat
   }
 });
 
+test('conversation archive runtime stores message display translations without updating send translation state', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-display-source-1',
+      conversationId: 'conversation-display-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-display',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-display-1',
+      seq: 40,
+      occurredAt: '2026-04-08T11:00:00.000Z',
+      payload: {
+        text: 'test test test',
+        senderId: 'peer-display'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-display-1:completed',
+      conversationId: 'conversation-display-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-display',
+      eventType: 'translation.completed',
+      messageId: 'message-display-1',
+      seq: 41,
+      occurredAt: '2026-04-08T11:00:01.000Z',
+      payload: {
+        requestId: 'translation-display-1',
+        text: 'test test test',
+        targetLang: 'zh-CN',
+        translatedText: '测试测试测试',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en',
+        translationPurpose: 'message_display'
+      }
+    });
+
+    const db = openDb(databasePath);
+    try {
+      const translationRow = db.prepare(`
+        SELECT purpose, translated_text
+        FROM conversation_translation
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-display-1', 'message-display-1');
+      assert.deepEqual({ ...translationRow }, {
+        purpose: 'message_display',
+        translated_text: '测试测试测试'
+      });
+
+      const messageRow = db.prepare(`
+        SELECT
+          source_text,
+          translated_text_latest,
+          translated_target_lang_latest,
+          delivered_text,
+          delivered_lang,
+          translation_status_latest,
+          delivery_status_latest
+        FROM conversation_message
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-display-1', 'message-display-1');
+      assert.deepEqual({ ...messageRow }, {
+        source_text: 'test test test',
+        translated_text_latest: null,
+        translated_target_lang_latest: null,
+        delivered_text: null,
+        delivered_lang: null,
+        translation_status_latest: null,
+        delivery_status_latest: null
+      });
+    } finally {
+      db.close();
+    }
+
+    const defaultReusable = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-display',
+      conversationId: 'conversation-display-1',
+      messageId: 'message-display-1',
+      sourceText: 'test test test',
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(defaultReusable, null);
+
+    const displayReusable = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-display',
+      conversationId: 'conversation-display-1',
+      messageId: 'message-display-1',
+      sourceText: 'test test test',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      translationPurpose: 'message_display'
+    });
+    assert.equal(displayReusable?.translationPurpose, 'message_display');
+    assert.equal(displayReusable?.translatedText, '测试测试测试');
+
+    const opened = await runtime.openConversation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-display',
+      conversationId: 'conversation-display-1',
+      recentMessageLimit: 10,
+      historicalTranslationLimit: 10,
+      targetLang: 'zh-CN',
+      mode: 'translate'
+    });
+    assert.equal(opened.summary.reusableTranslationCount, 0);
+    assert.equal(opened.summary.missingTranslationCount, 1);
+    assert.equal(opened.gapFillRequests.length, 1);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime finds reusable translations by reuse key and ignores stale source text', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

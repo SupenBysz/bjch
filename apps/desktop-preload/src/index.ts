@@ -47,6 +47,8 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeInjectionSignalTypeV1,
+  RuntimeMessageDisplayTranslationResolveRequestV1,
+  RuntimeMessageDisplayTranslationResolveResultV1,
   RuntimeOutgoingPrepareRequestV1,
   RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateResultV1
@@ -661,6 +663,14 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeOutgoingPrepareResultV1>;
+  resolveMessageDisplayTranslations(
+    args: Omit<
+      RuntimeMessageDisplayTranslationResolveRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeMessageDisplayTranslationResolveResultV1>;
   log(level: RuntimeBridgeLogSignalV1['level'], message: string, extra?: Record<string, unknown>): Promise<void>;
 }
 
@@ -975,6 +985,17 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     }
 
     return ipcRenderer.invoke('kt3-desktop:runtime-prepare-outgoing', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async resolveMessageDisplayTranslations(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-resolve-message-display-translations', {
       ...runtimeTarget,
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()

@@ -212,5 +212,19 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ADD COLUMN delivery_status_latest TEXT
       `
     ]
+  },
+  {
+    version: 3,
+    description: 'conversation translation purpose separation',
+    statements: [
+      `
+      ALTER TABLE conversation_translation
+      ADD COLUMN purpose TEXT NOT NULL DEFAULT 'gap_fill'
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_translation_purpose_lookup
+      ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, purpose, message_id, source_text_hash, target_lang, mode)
+      `
+    ]
   }
 ];

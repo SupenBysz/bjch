@@ -343,6 +343,7 @@ export async function prepareOutgoingMessageWithTranslation(
       translatedText,
       provider: resolvedProvider,
       mode: translationResult.usage.mode,
+      translationPurpose: 'outgoing_prepare',
       billableCharCount: translationResult.usage.billableCharCount,
       contextDigest: translationRequest.contextMessages?.join('\n') ?? null
     }
