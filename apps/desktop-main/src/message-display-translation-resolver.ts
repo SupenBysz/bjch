@@ -1,0 +1,531 @@
+import type {
+  ConversationArchiveQueryConversationMessageRowV1,
+  ConversationEventV1,
+  RuntimeMessageDisplayTranslationRequestItemV1,
+  RuntimeMessageDisplayTranslationResolveRequestV1,
+  RuntimeMessageDisplayTranslationResolveResultV1,
+  RuntimeMessageDisplayTranslationResultItemV1,
+  TranslationLocalProviderIdV1,
+  TranslationModeV1,
+  TranslationRequestV1,
+  TranslationResultV1
+} from '@kt3/contracts';
+import type { ConversationArchiveRuntime } from './conversation-archive-runtime';
+import { buildConversationTranslationSourceTextHash } from './conversation-translation-archive';
+
+export interface MessageDisplayTranslationResolverOptions {
+  archiveRuntime: Pick<ConversationArchiveRuntime, 'findCurrentMessage' | 'findReusableTranslation'>;
+  appendEvent(event: ConversationEventV1): Promise<void>;
+  translate(request: TranslationRequestV1): Promise<TranslationResultV1>;
+  provider: TranslationLocalProviderIdV1;
+  getProvider?: () => TranslationLocalProviderIdV1;
+  defaultTargetLang?: string;
+  defaultMode?: TranslationModeV1;
+  maxConcurrency?: number;
+  now?: () => string;
+  nextSeq?: () => number;
+  logger?: Pick<Console, 'warn'>;
+}
+
+export interface MessageDisplayTranslationResolver {
+  resolve(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    options?: { awaitQueued?: boolean }
+  ): Promise<RuntimeMessageDisplayTranslationResolveResultV1>;
+  waitForIdle(): Promise<void>;
+}
+
+interface SourceResolution {
+  messageId: string;
+  clientMessageId?: string;
+  sourceText: string;
+  sourceLang?: string;
+  directDisplayText?: string;
+  directProvider?: string;
+  reasonCode?: string;
+}
+
+interface QueuedTranslationInput {
+  request: RuntimeMessageDisplayTranslationResolveRequestV1;
+  item: RuntimeMessageDisplayTranslationRequestItemV1;
+  source: SourceResolution;
+  targetLang: string;
+  mode: TranslationModeV1;
+  provider: TranslationLocalProviderIdV1;
+}
+
+function normalizeText(input: unknown) {
+  return `${input ?? ''}`.trim();
+}
+
+function normalizeMode(input?: string | null): TranslationModeV1 {
+  return input === 'translate_with_context' || input === 'reply_suggest' ? input : 'translate';
+}
+
+function normalizeDirection(
+  item: RuntimeMessageDisplayTranslationRequestItemV1,
+  archivedMessage: ConversationArchiveQueryConversationMessageRowV1 | null
+) {
+  if (item.direction === 'incoming' || item.direction === 'outgoing') {
+    return item.direction;
+  }
+  return archivedMessage?.direction === 'outgoing' ? 'outgoing' : 'incoming';
+}
+
+function buildResultSummary(items: RuntimeMessageDisplayTranslationResultItemV1[]) {
+  return {
+    totalCount: items.length,
+    readyCount: items.filter((item) => item.status === 'ready').length,
+    pendingCount: items.filter((item) => item.status === 'pending').length,
+    skippedCount: items.filter((item) => item.status === 'skipped').length,
+    failedCount: items.filter((item) => item.status === 'failed').length,
+    cachedCount: items.filter((item) => item.reasonCode === 'cached_message_display').length,
+    queuedCount: items.filter(
+      (item) => item.reasonCode === 'translation_queued' || item.reasonCode === 'translation_in_flight'
+    ).length
+  };
+}
+
+function buildInFlightKey(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  clientMessageId?: string;
+  sourceText: string;
+  targetLang: string;
+  mode: TranslationModeV1;
+}) {
+  const messageIdentity = normalizeText(input.clientMessageId)
+    ? `client:${normalizeText(input.clientMessageId)}`
+    : `message:${input.messageId}`;
+  return [
+    'message_display',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    messageIdentity,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ].join('::');
+}
+
+function buildTranslationRequestId(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+  sourceText: string;
+  targetLang: string;
+  mode: TranslationModeV1;
+}) {
+  return [
+    'message-display',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    input.messageId,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ].join(':');
+}
+
+function resolveDisplaySource(input: {
+  item: RuntimeMessageDisplayTranslationRequestItemV1;
+  archivedMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
+}): SourceResolution | null {
+  const archivedMessage = input.archivedMessage;
+  const item = input.item;
+  const messageId = normalizeText(archivedMessage?.messageId || item.messageId);
+  const clientMessageId = normalizeText(archivedMessage?.clientMessageId || item.clientMessageId) || undefined;
+  const observedText = normalizeText(item.observedText);
+  const archivedSourceText = normalizeText(archivedMessage?.sourceText);
+  const archivedDeliveredText = normalizeText(archivedMessage?.deliveredText);
+  const direction = normalizeDirection(item, archivedMessage);
+  const sourceLang = normalizeText(archivedMessage?.sourceLangDetected || item.sourceLang) || undefined;
+
+  if (!messageId) {
+    return null;
+  }
+
+  if (direction === 'outgoing') {
+    if (archivedSourceText) {
+      return {
+        messageId,
+        clientMessageId,
+        sourceText: archivedSourceText,
+        sourceLang,
+        directDisplayText: archivedSourceText,
+        directProvider: 'archive-source',
+        reasonCode: 'archived_outgoing_source'
+      };
+    }
+    if (archivedDeliveredText) {
+      return {
+        messageId,
+        clientMessageId,
+        sourceText: archivedDeliveredText,
+        sourceLang,
+        reasonCode: 'archived_outgoing_delivered'
+      };
+    }
+    if (observedText) {
+      return {
+        messageId,
+        clientMessageId,
+        sourceText: observedText,
+        sourceLang,
+        reasonCode: 'observed_outgoing_text'
+      };
+    }
+    return null;
+  }
+
+  if (archivedSourceText) {
+    return {
+      messageId,
+      clientMessageId,
+      sourceText: archivedSourceText,
+      sourceLang,
+      reasonCode: 'archived_incoming_source'
+    };
+  }
+  if (observedText) {
+    return {
+      messageId,
+      clientMessageId,
+      sourceText: observedText,
+      sourceLang,
+      reasonCode: 'observed_incoming_text'
+    };
+  }
+  return null;
+}
+
+export function createMessageDisplayTranslationResolver(
+  options: MessageDisplayTranslationResolverOptions
+): MessageDisplayTranslationResolver {
+  const now = options.now ?? (() => new Date().toISOString());
+  const nextSeq = options.nextSeq ?? (() => Date.now());
+  const maxConcurrency = Math.max(1, Math.floor(options.maxConcurrency ?? 3));
+  const defaultTargetLang = normalizeText(options.defaultTargetLang) || 'zh-CN';
+  const defaultMode = normalizeMode(options.defaultMode);
+  const logger = options.logger ?? console;
+  const inFlight = new Map<string, Promise<RuntimeMessageDisplayTranslationResultItemV1>>();
+  const queue: Array<() => void> = [];
+  let activeCount = 0;
+
+  function resolveProvider() {
+    return options.getProvider?.() ?? options.provider;
+  }
+
+  function runQueued<T>(task: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const run = () => {
+        activeCount += 1;
+        task()
+          .then(resolve, reject)
+          .finally(() => {
+            activeCount -= 1;
+            const next = queue.shift();
+            if (next) {
+              next();
+            }
+          });
+      };
+
+      if (activeCount < maxConcurrency) {
+        run();
+        return;
+      }
+      queue.push(run);
+    });
+  }
+
+  async function appendTranslationEvent(input: QueuedTranslationInput, result: TranslationResultV1) {
+    const translatedText = normalizeText(result.translatedText);
+    const translationRequestId = buildTranslationRequestId({
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      conversationId: input.request.conversationId,
+      messageId: input.source.messageId,
+      sourceText: input.source.sourceText,
+      targetLang: input.targetLang,
+      mode: input.mode
+    });
+    const translationId = `${translationRequestId}:completed`;
+
+    await options.appendEvent({
+      eventId: translationId,
+      conversationId: input.request.conversationId,
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      eventType: 'translation.completed',
+      messageId: input.source.messageId,
+      clientMessageId: input.source.clientMessageId,
+      seq: nextSeq(),
+      occurredAt: now(),
+      payload: {
+        requestId: translationRequestId,
+        text: input.source.sourceText,
+        sourceLang: input.source.sourceLang,
+        targetLang: input.targetLang,
+        detectedSourceLang: result.detectedSourceLang,
+        translatedText,
+        provider: result.usage.provider,
+        mode: result.usage.mode,
+        translationPurpose: 'message_display',
+        billableCharCount: result.usage.billableCharCount,
+        contextDigest: `message-display:${input.request.platform}`
+      }
+    });
+
+    return translationId;
+  }
+
+  async function translateAndPersist(input: QueuedTranslationInput): Promise<RuntimeMessageDisplayTranslationResultItemV1> {
+    const translationRequestId = buildTranslationRequestId({
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      conversationId: input.request.conversationId,
+      messageId: input.source.messageId,
+      sourceText: input.source.sourceText,
+      targetLang: input.targetLang,
+      mode: input.mode
+    });
+
+    try {
+      const result = await options.translate({
+        requestId: translationRequestId,
+        conversationId: input.request.conversationId,
+        messageId: input.source.messageId,
+        clientMessageId: input.source.clientMessageId,
+        provider: input.provider,
+        mode: input.mode,
+        sourceLang: input.source.sourceLang,
+        targetLang: input.targetLang,
+        text: input.source.sourceText,
+        contextMessages: [`platform:${input.request.platform}`, 'purpose:message_display']
+      });
+      const translatedText = normalizeText(result.translatedText);
+      if (!translatedText) {
+        return {
+          messageId: input.source.messageId,
+          clientMessageId: input.source.clientMessageId,
+          status: 'failed',
+          sourceText: input.source.sourceText,
+          targetLang: input.targetLang,
+          provider: result.usage.provider,
+          reasonCode: 'empty_translated_text'
+        };
+      }
+
+      const translationId = await appendTranslationEvent(input, result);
+      return {
+        messageId: input.source.messageId,
+        clientMessageId: input.source.clientMessageId,
+        status: 'ready',
+        sourceText: input.source.sourceText,
+        displayText: translatedText,
+        targetLang: input.targetLang,
+        provider: result.usage.provider,
+        translationId,
+        reasonCode: 'translated_message_display'
+      };
+    } catch (error) {
+      logger.warn('[message-display-translation] translation failed', {
+        platform: input.request.platform,
+        accountId: input.request.accountId,
+        conversationId: input.request.conversationId,
+        messageId: input.source.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return {
+        messageId: input.source.messageId,
+        clientMessageId: input.source.clientMessageId,
+        status: 'failed',
+        sourceText: input.source.sourceText,
+        targetLang: input.targetLang,
+        provider: input.provider,
+        reasonCode: 'translation_failed'
+      };
+    }
+  }
+
+  async function resolveItem(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    item: RuntimeMessageDisplayTranslationRequestItemV1,
+    targetLang: string,
+    mode: TranslationModeV1,
+    awaitQueued: boolean
+  ): Promise<RuntimeMessageDisplayTranslationResultItemV1> {
+    const itemMessageId = normalizeText(item.messageId);
+    const itemClientMessageId = normalizeText(item.clientMessageId);
+    if (!itemMessageId && !itemClientMessageId) {
+      return {
+        messageId: itemMessageId || undefined,
+        clientMessageId: itemClientMessageId || undefined,
+        status: 'skipped',
+        targetLang,
+        reasonCode: 'missing_message_identity'
+      };
+    }
+
+    const archivedMessage = await options.archiveRuntime.findCurrentMessage({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: itemMessageId || undefined,
+      clientMessageId: itemClientMessageId || undefined
+    }).catch((error) => {
+      logger.warn('[message-display-translation] archive message lookup failed', {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        messageId: itemMessageId || undefined,
+        clientMessageId: itemClientMessageId || undefined,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+
+    const source = resolveDisplaySource({ item, archivedMessage });
+    if (!source) {
+      return {
+        messageId: itemMessageId || archivedMessage?.messageId,
+        clientMessageId: itemClientMessageId || archivedMessage?.clientMessageId || undefined,
+        status: 'skipped',
+        targetLang,
+        reasonCode: archivedMessage ? 'missing_source_text' : 'message_not_archived'
+      };
+    }
+
+    if (source.directDisplayText) {
+      return {
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'ready',
+        sourceText: source.sourceText,
+        displayText: source.directDisplayText,
+        targetLang,
+        provider: source.directProvider,
+        reasonCode: source.reasonCode
+      };
+    }
+
+    const cached = await options.archiveRuntime.findReusableTranslation({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: source.messageId,
+      sourceText: source.sourceText,
+      targetLang,
+      mode,
+      translationPurpose: 'message_display'
+    }).catch((error) => {
+      logger.warn('[message-display-translation] display translation lookup failed', {
+        platform: request.platform,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        messageId: source.messageId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+
+    if (cached) {
+      return {
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'ready',
+        sourceText: source.sourceText,
+        displayText: cached.translatedText,
+        targetLang,
+        provider: cached.provider,
+        translationId: cached.translationId ?? undefined,
+        reasonCode: 'cached_message_display'
+      };
+    }
+
+    const inFlightKey = buildInFlightKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: source.messageId,
+      clientMessageId: source.clientMessageId,
+      sourceText: source.sourceText,
+      targetLang,
+      mode
+    });
+    const existing = inFlight.get(inFlightKey);
+    if (existing) {
+      if (awaitQueued) {
+        return existing;
+      }
+      return {
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'pending',
+        sourceText: source.sourceText,
+        targetLang,
+        reasonCode: 'translation_in_flight'
+      };
+    }
+
+    const queued = runQueued(() => translateAndPersist({
+      request,
+      item,
+      source,
+      targetLang,
+      mode,
+      provider: resolveProvider()
+    })).finally(() => {
+      inFlight.delete(inFlightKey);
+    });
+    inFlight.set(inFlightKey, queued);
+
+    if (awaitQueued) {
+      return queued;
+    }
+    return {
+      messageId: source.messageId,
+      clientMessageId: source.clientMessageId,
+      status: 'pending',
+      sourceText: source.sourceText,
+      targetLang,
+      provider: resolveProvider(),
+      reasonCode: 'translation_queued'
+    };
+  }
+
+  return {
+    async resolve(request, resolveOptions) {
+      const targetLang = normalizeText(request.targetLang) || defaultTargetLang;
+      const mode = normalizeMode(request.mode ?? defaultMode);
+      const items = Array.isArray(request.items) ? request.items : [];
+      const awaitQueued = Boolean(resolveOptions?.awaitQueued);
+      const resolvedItems = await Promise.all(
+        items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued))
+      );
+
+      return {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        targetLang,
+        mode,
+        resolvedAt: now(),
+        items: resolvedItems,
+        summary: buildResultSummary(resolvedItems)
+      };
+    },
+    async waitForIdle() {
+      while (inFlight.size > 0) {
+        await Promise.allSettled([...inFlight.values()]);
+      }
+    }
+  };
+}

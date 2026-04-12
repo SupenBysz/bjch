@@ -9,6 +9,7 @@ export interface ArchiveReusableTranslationCacheKeyInput {
   sourceText: string;
   targetLang: string;
   mode: string;
+  translationPurpose?: ConversationTranslationArchiveRecordV1['translationPurpose'];
 }
 
 export interface ArchiveReusableTranslationMessageScope {
@@ -36,6 +37,7 @@ function buildConversationArchiveGapFillMessagePrefix(input: ArchiveReusableTran
 
 export function buildArchiveReusableTranslationCacheKey(input: ArchiveReusableTranslationCacheKeyInput) {
   const reuseKey = buildConversationTranslationReuseKey(input);
+  const purposeKey = input.translationPurpose ?? 'non_display';
   return [
     reuseKey.platform,
     reuseKey.accountId,
@@ -43,7 +45,8 @@ export function buildArchiveReusableTranslationCacheKey(input: ArchiveReusableTr
     reuseKey.messageId,
     reuseKey.sourceTextHash,
     reuseKey.targetLang,
-    reuseKey.mode
+    reuseKey.mode,
+    purposeKey
   ].join('::');
 }
 

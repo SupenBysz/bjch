@@ -36,6 +36,8 @@ export interface ConversationTranslationReuseKeyV1 {
   mode: string;
 }
 
+export type ConversationTranslationPurposeV1 = 'gap_fill' | 'outgoing_prepare' | 'message_display';
+
 export interface ConversationArchiveTableCountsV1 {
   threadCount: number;
   messageEventCount: number;
@@ -150,6 +152,7 @@ export interface ConversationArchiveOpenConversationSummaryV1 {
 export interface ConversationTranslationArchiveRecordV1 {
   translationId?: string | null;
   requestId?: string | null;
+  translationPurpose?: ConversationTranslationPurposeV1;
   platform?: string;
   accountId?: string;
   conversationId?: string;

@@ -363,6 +363,57 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.match(source, /padding-top: 28px !important;/);
 });
 
+test('telegram artifact wrapper exposes message display translation resolver to page runtime', () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi,
+    pageRuntimeSelection: {
+      plugin: {
+        pluginId: 'telegram-adapter',
+        version: '0.1.0',
+        platform: 'telegram',
+        kind: 'platform-adapter',
+        manifest: {
+          pluginId: 'telegram-adapter',
+          version: '0.1.0',
+          kind: 'platform-adapter',
+          platform: 'telegram',
+          apiVersion: '1.0',
+          displayName: 'Telegram',
+          executionTarget: 'page-runtime',
+          runtime: {
+            main: 'runtime.js'
+          },
+          capabilities: [],
+          permissions: []
+        },
+        activationPolicy: {
+          autoStart: true
+        }
+      },
+      source: 'local-fallback',
+      context: {
+        pluginId: 'telegram-adapter',
+        platform: 'telegram',
+        runtimeMode: 'official',
+        deviceId: 'device-1',
+        viewId: 'view-1'
+      },
+      preparedArtifacts: {
+        preparedAt: '2026-04-12T00:00:00.000Z',
+        runtime: 'KT3Runtime.define({ bootstrap() {} });',
+        runtimeBytes: 35
+      }
+    }
+  });
+
+  const script = controller.buildInjectionScript();
+
+  assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
+});
+
 test('local telegram live runtime gates native sends and replays translated text', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {');
@@ -412,6 +463,138 @@ test('local telegram live composer extraction ignores placeholder and clone node
   assert.match(writableSnippet, /!isTelegramComposerCloneNode\(candidate\)/);
   assert.match(previewInputSnippet, /const writable = findTelegramEditableComposerNode\(mount\)/);
   assert.doesNotMatch(writableSnippet, /\.input-scroller-content > div/);
+});
+
+test('local telegram runtime overlays message display translations without re-observing injected nodes', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const collectStart = source.indexOf('function collectMessageDisplayTranslationCandidates() {');
+  const bubbleContentStart = source.indexOf('function findTelegramBubbleContentForMessage(node) {');
+  const nativeMessageStart = source.indexOf('function findTelegramNativeMessageNode(node, bubbleContent) {');
+  const bubbleTailStart = source.indexOf('function findTelegramBubbleTailForMessage(node, bubbleContent) {');
+  const bubbleActiveStart = source.indexOf('function setMessageDisplayBubbleActive(slot, active) {');
+  const aiButtonStart = source.indexOf('function ensureMessageDisplayAiButton(slot) {');
+  const ensureStart = source.indexOf('function ensureMessageDisplayTranslationSlot(node) {');
+  const renderStart = source.indexOf('function renderMessageDisplayTranslationSlot(slot, state, text, metadata) {');
+  const applyStart = source.indexOf('function applyMessageDisplayTranslationResults(records, result) {');
+  const shouldRequestStart = source.indexOf('function shouldRequestMessageDisplayTranslation(slot, fingerprint, nowMs) {');
+  const removeIgnoredStart = source.indexOf('function removeLiveMessageIgnoredNodes(root) {');
+  const readTextStart = source.indexOf('function readLiveMessageText(node) {');
+  const readHtmlStart = source.indexOf('function readLiveMessageHtml(node) {');
+  const payloadStart = source.indexOf('function buildLiveMessagePayload(node, sessionSnapshot');
+  const emitPayloadStart = source.indexOf('function emitLiveMessageObservationPayload(payload, options) {');
+  const pendingEchoStart = source.indexOf('function resolvePendingOutgoingSentEcho(payload, options) {');
+  const afterObservationStart = source.indexOf('function scheduleMessageDisplayTranslationAfterObservation(payload) {');
+  const fixtureObserveStart = source.indexOf('async function observeMessageNode(node) {');
+  const mutationStart = source.indexOf('const liveObserver = new MutationObserver((records) => {');
+  assert.notEqual(collectStart, -1);
+  assert.notEqual(bubbleContentStart, -1);
+  assert.notEqual(nativeMessageStart, -1);
+  assert.notEqual(bubbleTailStart, -1);
+  assert.notEqual(bubbleActiveStart, -1);
+  assert.notEqual(aiButtonStart, -1);
+  assert.notEqual(ensureStart, -1);
+  assert.notEqual(renderStart, -1);
+  assert.notEqual(applyStart, -1);
+  assert.notEqual(shouldRequestStart, -1);
+  assert.notEqual(removeIgnoredStart, -1);
+  assert.notEqual(readTextStart, -1);
+  assert.notEqual(readHtmlStart, -1);
+  assert.notEqual(payloadStart, -1);
+  assert.notEqual(emitPayloadStart, -1);
+  assert.notEqual(pendingEchoStart, -1);
+  assert.notEqual(afterObservationStart, -1);
+  assert.notEqual(fixtureObserveStart, -1);
+  assert.notEqual(mutationStart, -1);
+
+  const collectSnippet = source.slice(collectStart, collectStart + 3600);
+  const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 900);
+  const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
+  const bubbleTailSnippet = source.slice(bubbleTailStart, bubbleTailStart + 700);
+  const bubbleActiveSnippet = source.slice(bubbleActiveStart, bubbleActiveStart + 1200);
+  const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
+  const ensureSnippet = source.slice(ensureStart, ensureStart + 2200);
+  const renderSnippet = source.slice(renderStart, renderStart + 1300);
+  const applySnippet = source.slice(applyStart, applyStart + 3200);
+  const shouldRequestSnippet = source.slice(shouldRequestStart, shouldRequestStart + 1100);
+  const removeIgnoredSnippet = source.slice(removeIgnoredStart, removeIgnoredStart + 1200);
+  const readTextSnippet = source.slice(readTextStart, readTextStart + 1900);
+  const readHtmlSnippet = source.slice(readHtmlStart, readHtmlStart + 700);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 2200);
+  const emitPayloadSnippet = source.slice(emitPayloadStart, emitPayloadStart + 1300);
+  const pendingEchoSnippet = source.slice(pendingEchoStart, pendingEchoStart + 2400);
+  const afterObservationSnippet = source.slice(afterObservationStart, afterObservationStart + 1100);
+  const fixtureObserveSnippet = source.slice(fixtureObserveStart, fixtureObserveStart + 1900);
+  const mutationSnippet = source.slice(mutationStart, mutationStart + 3200);
+
+  assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
+  assert.match(source, /window\.__kt3ForceMessageDisplayTranslationProbe/);
+  assert.match(collectSnippet, /collectLiveMessageCandidateNodes\(\)/);
+  assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
+  assert.match(collectSnippet, /peekPendingEchoResolution: true/);
+  assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
+  assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
+  assert.match(collectSnippet, /direction: payload\.direction/);
+  assert.match(bubbleContentSnippet, /node\.closest\('\.bubble-content'\)/);
+  assert.match(bubbleContentSnippet, /node\.querySelector\(':scope \.bubble-content'\)/);
+  assert.match(bubbleContentSnippet, /wrapper\.querySelector\(':scope > \.bubble-content'\)/);
+  assert.doesNotMatch(bubbleContentSnippet, /document\.querySelector\('\.bubble-content'\)/);
+  assert.match(nativeMessageSnippet, /node\.closest\('\.bubble-content'\) === scope/);
+  assert.match(nativeMessageSnippet, /child\.classList\.contains\('message'\)/);
+  assert.match(nativeMessageSnippet, /!isKt3MessageDisplaySlot\(child\)/);
+  assert.match(bubbleTailSnippet, /child instanceof SVGElement/);
+  assert.match(bubbleTailSnippet, /child\.classList\.contains\('bubble-tail'\)/);
+  assert.doesNotMatch(bubbleTailSnippet, /document\.querySelector\('\.bubble-tail'\)/);
+  assert.match(bubbleActiveSnippet, /bubbleContent\.dataset\.kt3MessageDisplayActive = 'true'/);
+  assert.match(bubbleActiveSnippet, /tail\.style\.fill = 'rgb\(0, 204, 94\)'/);
+  assert.match(aiButtonSnippet, /className = 'gptBtn'/);
+  assert.match(aiButtonSnippet, /kt3MessageDisplayAi/);
+  assert.match(aiButtonSnippet, />AI</);
+  assert.match(ensureSnippet, /slot\.dataset\.kt3Owned = 'true'/);
+  assert.match(ensureSnippet, /slot\.dataset\.kt3MessageDisplayTranslation = 'true'/);
+  assert.match(ensureSnippet, /findTelegramBubbleContentForMessage\(node\)/);
+  assert.match(ensureSnippet, /findTelegramNativeMessageNode\(node, bubbleContent\)/);
+  assert.match(ensureSnippet, /findTelegramBubbleTailForMessage\(node, bubbleContent\)/);
+  assert.match(ensureSnippet, /bubbleContent\.dataset\.kt3MessageDisplayBubble = 'true'/);
+  assert.match(ensureSnippet, /nativeMessage\.dataset\.kt3MessageDisplayNative = 'true'/);
+  assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, tail\)/);
+  assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, nativeMessage\.nextSibling\)/);
+  assert.match(ensureSnippet, /candidate\.remove\(\)/);
+  assert.doesNotMatch(ensureSnippet, /createElementNS/);
+  assert.doesNotMatch(ensureSnippet, /createElement\('svg'\)/);
+  assert.match(renderSnippet, /ensureMessageDisplayTextNode\(slot\)/);
+  assert.match(renderSnippet, /textNode\.textContent = typeof text === 'string' \? text : ''/);
+  assert.match(renderSnippet, /setMessageDisplayBubbleActive\(slot, state !== 'skipped'\)/);
+  assert.doesNotMatch(renderSnippet, /slot\.textContent =/);
+  assert.match(applySnippet, /item\.status === 'ready'/);
+  assert.match(applySnippet, /item\.status === 'failed'/);
+  assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400\)/);
+  assert.match(shouldRequestSnippet, /currentState === 'ready'/);
+  assert.match(shouldRequestSnippet, /currentState === 'skipped'/);
+  assert.match(removeIgnoredSnippet, /\[data-kt3-message-display-translation\]/);
+  assert.match(removeIgnoredSnippet, /\.kt3-telegram-message-display-translation/);
+  assert.match(readTextSnippet, /removeLiveMessageIgnoredNodes\(clone\)/);
+  assert.match(readHtmlSnippet, /removeLiveMessageIgnoredNodes\(clone\)/);
+  assert.match(readHtmlSnippet, /return clone\.innerHTML \|\| ''/);
+  assert.match(payloadSnippet, /html: readLiveMessageHtml\(node\)/);
+  assert.match(payloadSnippet, /consume: !\(options && options\.peekPendingEchoResolution\)/);
+  assert.match(emitPayloadSnippet, /emitRuntimeSignal\('message_observed', payload\)\.then/);
+  assert.match(emitPayloadSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
+  assert.match(pendingEchoSnippet, /consume === false/);
+  assert.match(pendingEchoSnippet, /if \(consume\) \{/);
+  assert.match(afterObservationSnippet, /realtimeTriggerCount/);
+  assert.match(afterObservationSnippet, /isPendingOutgoingEchoPayload\(payload\) \? 0 : 80/);
+  assert.match(fixtureObserveSnippet, /html: typeof readLiveMessageHtml === 'function'/);
+  assert.match(fixtureObserveSnippet, /readLiveMessageHtml\(node\)/);
+  assert.match(fixtureObserveSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
+  assert.match(mutationSnippet, /isKt3InjectedNode\(record\.target\)/);
+  assert.match(mutationSnippet, /scheduleMessageDisplayTranslationOverlay\(180\)/);
+  assert.match(source, /\.kt3-telegram-message-display-translation/);
+  assert.match(source, /data-kt3-message-display-translation/);
+  assert.match(source, /data-kt3-message-display-active/);
+  assert.match(source, /\.gptBtn\[data-kt3-message-display-ai="true"\]/);
+  assert.match(source, /\.bubble-tail/);
+  assert.match(source, /rgb\(0, 204, 94\)/);
+  assert.match(source, /word-break: break-word/);
 });
 
 test('local telegram live observer links sent echo to outgoing preparation metadata', () => {

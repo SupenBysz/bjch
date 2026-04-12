@@ -1,6 +1,6 @@
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
-import type { TranslationLocalProviderIdV1, TranslationProviderIdV1 } from './translation';
+import type { TranslationLocalProviderIdV1, TranslationModeV1, TranslationProviderIdV1 } from './translation';
 import type {
   ContactConversationListDecorationsResponseV1,
   ContactConversationListLookupV1
@@ -198,6 +198,59 @@ export interface RuntimeOutgoingPrepareResultV1 {
   translationId?: string;
   reasonCode?: string;
   message?: string;
+}
+
+export type RuntimeMessageDisplayTranslationDirectionV1 = 'incoming' | 'outgoing';
+
+export type RuntimeMessageDisplayTranslationStatusV1 = 'ready' | 'pending' | 'skipped' | 'failed';
+
+export interface RuntimeMessageDisplayTranslationRequestItemV1 {
+  messageId?: string;
+  clientMessageId?: string;
+  direction?: RuntimeMessageDisplayTranslationDirectionV1;
+  observedText?: string;
+  sourceLang?: string;
+  sentAt?: string;
+}
+
+export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversationId: string;
+  targetLang?: string;
+  mode?: TranslationModeV1;
+  items: RuntimeMessageDisplayTranslationRequestItemV1[];
+}
+
+export interface RuntimeMessageDisplayTranslationResultItemV1 {
+  messageId?: string;
+  clientMessageId?: string;
+  status: RuntimeMessageDisplayTranslationStatusV1;
+  sourceText?: string;
+  displayText?: string;
+  targetLang?: string;
+  provider?: string;
+  translationId?: string;
+  reasonCode?: string;
+}
+
+export interface RuntimeMessageDisplayTranslationResolveResultV1 {
+  platform: string;
+  viewId: string;
+  accountId: string;
+  conversationId: string;
+  targetLang: string;
+  mode: TranslationModeV1;
+  resolvedAt: string;
+  items: RuntimeMessageDisplayTranslationResultItemV1[];
+  summary: {
+    totalCount: number;
+    readyCount: number;
+    pendingCount: number;
+    skippedCount: number;
+    failedCount: number;
+    cachedCount: number;
+    queuedCount: number;
+  };
 }
 
 export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {

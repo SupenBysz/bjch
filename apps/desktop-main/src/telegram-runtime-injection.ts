@@ -527,6 +527,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
+      resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },
     target: bridge.target,

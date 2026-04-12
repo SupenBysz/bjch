@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
-import type { ConversationEventV1, ConversationTranslationReuseKeyV1 } from '@kt3/contracts';
+import type {
+  ConversationEventV1,
+  ConversationTranslationPurposeV1,
+  ConversationTranslationReuseKeyV1
+} from '@kt3/contracts';
 
 export interface ConversationTranslationReuseKey extends ConversationTranslationReuseKeyV1 {}
+export type ConversationTranslationPurpose = ConversationTranslationPurposeV1;
+
+export const DEFAULT_CONVERSATION_TRANSLATION_PURPOSE: ConversationTranslationPurpose = 'gap_fill';
 
 export interface ConversationTranslationReuseKeyInput {
   platform: string;
@@ -16,6 +23,7 @@ export interface ConversationTranslationReuseKeyInput {
 export interface ConversationTranslationArchiveRecord {
   translationId?: string | null;
   requestId?: string | null;
+  translationPurpose?: ConversationTranslationPurpose;
   platform?: string;
   accountId?: string;
   conversationId?: string;
@@ -29,6 +37,14 @@ export interface ConversationTranslationArchiveRecord {
   translatedText: string;
   provider: string;
   createdAt: string;
+}
+
+export function normalizeConversationTranslationPurpose(input?: unknown): ConversationTranslationPurpose {
+  const normalized = `${input ?? ''}`.trim();
+  if (normalized === 'outgoing_prepare' || normalized === 'message_display' || normalized === 'gap_fill') {
+    return normalized;
+  }
+  return DEFAULT_CONVERSATION_TRANSLATION_PURPOSE;
 }
 
 export function createConversationTranslationArchiveRecordFromCompletedEvent(
@@ -53,6 +69,9 @@ export function createConversationTranslationArchiveRecordFromCompletedEvent(
   return {
     translationId: event.eventId,
     requestId: `${event.payload.requestId ?? ''}`.trim() || null,
+    translationPurpose: normalizeConversationTranslationPurpose(
+      event.payload.translationPurpose ?? event.payload.purpose ?? event.payload.translation_purpose
+    ),
     platform: event.platform,
     accountId: event.accountId,
     conversationId: event.conversationId,

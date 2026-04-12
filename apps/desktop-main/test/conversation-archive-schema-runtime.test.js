@@ -46,6 +46,9 @@ function readSqliteNames(databasePath) {
       conversationMessageColumns: db.prepare(`
         PRAGMA table_info(conversation_message)
       `).all().map((row) => row.name),
+      conversationTranslationColumns: db.prepare(`
+        PRAGMA table_info(conversation_translation)
+      `).all().map((row) => row.name),
       schemaVersion: db.prepare(`
         SELECT schema_version
         FROM storage_meta
@@ -95,6 +98,18 @@ test('conversation archive v2 migration adds delivered text and status fields', 
   ]) {
     assert.match(migrationSql, new RegExp(`ADD COLUMN ${columnName} TEXT`));
   }
+});
+
+test('conversation archive v3 migration adds translation purpose separation', () => {
+  const migration = conversationArchiveMigrations.find((entry) => entry.version === 3);
+
+  assert.ok(migration);
+  assert.equal(migration.description, 'conversation translation purpose separation');
+
+  const migrationSql = migration.statements.join('\n');
+  assert.match(migrationSql, /ADD COLUMN purpose TEXT NOT NULL DEFAULT 'gap_fill'/);
+  assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_translation_purpose_lookup/);
+  assert.match(migrationSql, /purpose, message_id, source_text_hash, target_lang, mode/);
 });
 
 test('conversation archive v1 migration freezes the seven tables and expected indexes', () => {
@@ -170,7 +185,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.databasePath, databasePath);
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
-    assert.equal(afterOpen.schemaVersion, 2);
+    assert.equal(afterOpen.schemaVersion, 3);
     assert.deepEqual(afterOpen.counts, {
       threadCount: 0,
       messageEventCount: 0,
@@ -199,8 +214,9 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
         'storage_meta'
       ]
     );
-    assert.equal(sqliteState.schemaVersion, 2);
+    assert.equal(sqliteState.schemaVersion, 3);
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_lookup'));
+    assert.ok(sqliteState.indexes.includes('idx_conversation_translation_purpose_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_message_conversation'));
     for (const columnName of [
       'delivered_text',
@@ -210,6 +226,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     ]) {
       assert.ok(sqliteState.conversationMessageColumns.includes(columnName));
     }
+    assert.ok(sqliteState.conversationTranslationColumns.includes('purpose'));
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

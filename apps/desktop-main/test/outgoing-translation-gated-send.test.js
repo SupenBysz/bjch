@@ -102,6 +102,7 @@ test('prepareOutgoingMessageWithTranslation archives draft, translation, preflig
   assert.equal(harness.events[1].messageId, 'client-1');
   assert.equal(harness.events[1].payload.sourceLang, 'auto');
   assert.equal(harness.events[2].payload.translatedText, 'hello');
+  assert.equal(harness.events[2].payload.translationPurpose, 'outgoing_prepare');
   assert.equal(harness.events[3].payload.sendText, 'hello');
   assert.equal(harness.events[3].payload.deliveryStatus, 'preflight');
   assert.deepEqual(harness.events[3].payload.sendGateDecision, {
