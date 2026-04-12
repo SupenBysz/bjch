@@ -21,7 +21,7 @@ export interface MessageDisplayTranslationResolverOptions {
   getProvider?: () => TranslationLocalProviderIdV1;
   defaultTargetLang?: string;
   defaultMode?: TranslationModeV1;
-  maxConcurrency?: number;
+  maxConcurrency?: number | null;
   now?: () => string;
   nextSeq?: () => number;
   logger?: Pick<Console, 'warn'>;
@@ -39,6 +39,7 @@ interface SourceResolution {
   messageId: string;
   clientMessageId?: string;
   sourceText: string;
+  visibleText?: string;
   sourceLang?: string;
   directDisplayText?: string;
   directProvider?: string;
@@ -58,8 +59,69 @@ function normalizeText(input: unknown) {
   return `${input ?? ''}`.trim();
 }
 
+function normalizeComparableText(input: unknown) {
+  return normalizeText(input)
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase();
+}
+
+function normalizeLanguageFamily(input?: string | null) {
+  const value = normalizeText(input).toLocaleLowerCase().replace(/_/g, '-');
+  if (!value || value === 'auto' || value === 'und' || value === 'unknown') {
+    return '';
+  }
+  if (value === 'zh' || value.startsWith('zh-') || value.startsWith('cmn')) {
+    return 'zh';
+  }
+  return value.split('-')[0] || '';
+}
+
+function isDisplayTextEquivalent(left: unknown, right: unknown) {
+  const normalizedLeft = normalizeComparableText(left);
+  const normalizedRight = normalizeComparableText(right);
+  return !!normalizedLeft && normalizedLeft === normalizedRight;
+}
+
+function isLikelyChineseText(input: unknown) {
+  const text = normalizeText(input);
+  if (!text) {
+    return false;
+  }
+  return /\p{Script=Han}/u.test(text);
+}
+
+function shouldSkipDisplayTranslationForTarget(input: {
+  sourceText: string;
+  targetLang: string;
+  sourceLang?: string;
+}) {
+  const targetFamily = normalizeLanguageFamily(input.targetLang);
+  const sourceFamily = normalizeLanguageFamily(input.sourceLang);
+  if (sourceFamily && sourceFamily === targetFamily) {
+    return true;
+  }
+  if (targetFamily === 'zh' && !sourceFamily && isLikelyChineseText(input.sourceText)) {
+    return true;
+  }
+  return false;
+}
+
 function normalizeMode(input?: string | null): TranslationModeV1 {
   return input === 'translate_with_context' || input === 'reply_suggest' ? input : 'translate';
+}
+
+function normalizeMaxConcurrency(input?: number | null) {
+  if (input == null) {
+    return 3;
+  }
+  if (input === Number.POSITIVE_INFINITY || input <= 0) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (!Number.isFinite(input)) {
+    return 3;
+  }
+  return Math.max(1, Math.floor(input));
 }
 
 function normalizeDirection(
@@ -156,6 +218,7 @@ function resolveDisplaySource(input: {
         messageId,
         clientMessageId,
         sourceText: archivedSourceText,
+        visibleText: observedText,
         sourceLang,
         directDisplayText: archivedSourceText,
         directProvider: 'archive-source',
@@ -167,6 +230,7 @@ function resolveDisplaySource(input: {
         messageId,
         clientMessageId,
         sourceText: archivedDeliveredText,
+        visibleText: observedText,
         sourceLang,
         reasonCode: 'archived_outgoing_delivered'
       };
@@ -176,6 +240,7 @@ function resolveDisplaySource(input: {
         messageId,
         clientMessageId,
         sourceText: observedText,
+        visibleText: observedText,
         sourceLang,
         reasonCode: 'observed_outgoing_text'
       };
@@ -188,6 +253,7 @@ function resolveDisplaySource(input: {
       messageId,
       clientMessageId,
       sourceText: archivedSourceText,
+      visibleText: observedText,
       sourceLang,
       reasonCode: 'archived_incoming_source'
     };
@@ -197,6 +263,7 @@ function resolveDisplaySource(input: {
       messageId,
       clientMessageId,
       sourceText: observedText,
+      visibleText: observedText,
       sourceLang,
       reasonCode: 'observed_incoming_text'
     };
@@ -209,7 +276,7 @@ export function createMessageDisplayTranslationResolver(
 ): MessageDisplayTranslationResolver {
   const now = options.now ?? (() => new Date().toISOString());
   const nextSeq = options.nextSeq ?? (() => Date.now());
-  const maxConcurrency = Math.max(1, Math.floor(options.maxConcurrency ?? 3));
+  const maxConcurrency = normalizeMaxConcurrency(options.maxConcurrency);
   const defaultTargetLang = normalizeText(options.defaultTargetLang) || 'zh-CN';
   const defaultMode = normalizeMode(options.defaultMode);
   const logger = options.logger ?? console;
@@ -321,6 +388,17 @@ export function createMessageDisplayTranslationResolver(
           reasonCode: 'empty_translated_text'
         };
       }
+      if (isDisplayTextEquivalent(translatedText, input.source.sourceText)) {
+        return {
+          messageId: input.source.messageId,
+          clientMessageId: input.source.clientMessageId,
+          status: 'skipped',
+          sourceText: input.source.sourceText,
+          targetLang: input.targetLang,
+          provider: result.usage.provider,
+          reasonCode: 'same_language_or_same_text'
+        };
+      }
 
       const translationId = await appendTranslationEvent(input, result);
       return {
@@ -403,6 +481,17 @@ export function createMessageDisplayTranslationResolver(
     }
 
     if (source.directDisplayText) {
+      if (isDisplayTextEquivalent(source.directDisplayText, source.visibleText)) {
+        return {
+          messageId: source.messageId,
+          clientMessageId: source.clientMessageId,
+          status: 'skipped',
+          sourceText: source.sourceText,
+          targetLang,
+          provider: source.directProvider,
+          reasonCode: 'same_language_or_same_text'
+        };
+      }
       return {
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,
@@ -412,6 +501,21 @@ export function createMessageDisplayTranslationResolver(
         targetLang,
         provider: source.directProvider,
         reasonCode: source.reasonCode
+      };
+    }
+
+    if (shouldSkipDisplayTranslationForTarget({
+      sourceText: source.sourceText,
+      targetLang,
+      sourceLang: source.sourceLang
+    })) {
+      return {
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId,
+        status: 'skipped',
+        sourceText: source.sourceText,
+        targetLang,
+        reasonCode: 'same_language_or_same_text'
       };
     }
 
@@ -436,6 +540,18 @@ export function createMessageDisplayTranslationResolver(
     });
 
     if (cached) {
+      if (isDisplayTextEquivalent(cached.translatedText, source.sourceText)) {
+        return {
+          messageId: source.messageId,
+          clientMessageId: source.clientMessageId,
+          status: 'skipped',
+          sourceText: source.sourceText,
+          targetLang,
+          provider: cached.provider,
+          translationId: cached.translationId ?? undefined,
+          reasonCode: 'same_language_or_same_text'
+        };
+      }
       return {
         messageId: source.messageId,
         clientMessageId: source.clientMessageId,

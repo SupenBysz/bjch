@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -710,6 +710,14 @@ async function measureLoginDiagnostics() {
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt3-google-local-translation';
+const googleLocalTranslationFetch = ((
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1]
+) =>
+  net.fetch(
+    input as Parameters<typeof net.fetch>[0],
+    init as Parameters<typeof net.fetch>[1]
+  ) as unknown as ReturnType<typeof fetch>) as typeof fetch;
 
 const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurfaceManager({
   createWindow: () => {
@@ -737,7 +745,10 @@ const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurface
   }
 });
 
-const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiClient();
+const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiClient({
+  fetchImpl: googleLocalTranslationFetch,
+  timeoutMs: 12_000
+});
 
 const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
   webApiClient: googleLocalTranslationWebApiClient,
@@ -948,7 +959,7 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
   ),
   defaultTargetLang: resolveConversationArchiveTargetLang(),
   defaultMode: 'translate',
-  maxConcurrency: 3,
+  maxConcurrency: 0,
   async translate(request) {
     try {
       return await translationOrchestrator.translate(request);
@@ -5869,12 +5880,24 @@ ipcMain.handle(
       };
     }
 
+    const hydrationKey = buildConversationArchiveHydrationStateKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      targetLang,
+      mode
+    });
+    const hydrationInFlight = conversationArchiveHydrationInFlight.get(hydrationKey);
+    if (hydrationInFlight) {
+      await hydrationInFlight.catch(() => undefined);
+    }
+
     return messageDisplayTranslationResolver.resolve({
       ...request,
       targetLang,
       mode,
       items
-    });
+    }, { awaitQueued: true });
   }
 );
 

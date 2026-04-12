@@ -196,7 +196,7 @@ KT3Runtime.define({
       return publishOutgoingSendDiagnostics('force_probe');
     };
     window.__kt3ForceMessageDisplayTranslationProbe = () => {
-      scheduleMessageDisplayTranslationOverlay(0);
+      scheduleMessageDisplayTranslationOverlay(0, 'force_probe');
       return window.__kt3TelegramMessageDisplayTranslationState || null;
     };
     const conversationListRowNodeIds = new WeakMap();
@@ -219,21 +219,45 @@ KT3Runtime.define({
     window.__kt3TelegramLiveMessageObservationState = liveMessageObservationState;
     const messageDisplayTranslationState = window.__kt3TelegramMessageDisplayTranslationState || {
       scheduled: false,
+      conversationKey: '',
       requestCount: 0,
       readyCount: 0,
       pendingCount: 0,
       failedCount: 0,
       skippedCount: 0,
+      cachedCount: 0,
+      queuedCount: 0,
       realtimeTriggerCount: 0,
+      conversationOpenReuseTriggerCount: 0,
       lastCandidateCount: 0,
       lastRequestedAt: undefined,
       lastResolvedAt: undefined,
+      lastTriggerReason: undefined,
+      lastConversationOpenReuseAt: undefined,
+      lastConversationOpenReuseKey: undefined,
+      lastConversationOpenReuseCandidateCount: 0,
       lastRealtimeTriggerAt: undefined,
       lastRealtimeTriggerMessageId: undefined,
       lastRealtimeTriggerClientMessageId: undefined,
       lastRealtimeTriggerDirection: undefined,
+      nextTriggerReason: undefined,
       lastError: undefined
     };
+    if (typeof messageDisplayTranslationState.conversationKey !== 'string') {
+      messageDisplayTranslationState.conversationKey = '';
+    }
+    if (typeof messageDisplayTranslationState.cachedCount !== 'number') {
+      messageDisplayTranslationState.cachedCount = 0;
+    }
+    if (typeof messageDisplayTranslationState.queuedCount !== 'number') {
+      messageDisplayTranslationState.queuedCount = 0;
+    }
+    if (typeof messageDisplayTranslationState.conversationOpenReuseTriggerCount !== 'number') {
+      messageDisplayTranslationState.conversationOpenReuseTriggerCount = 0;
+    }
+    if (typeof messageDisplayTranslationState.lastConversationOpenReuseCandidateCount !== 'number') {
+      messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
+    }
     window.__kt3TelegramMessageDisplayTranslationState = messageDisplayTranslationState;
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
@@ -5973,28 +5997,71 @@ KT3Runtime.define({
       });
     }
 
+    function collectLiveMessageTextContentNodes(node) {
+      if (!(node instanceof HTMLElement)) {
+        return [];
+      }
+      const nodes = [];
+      const seen = new Set();
+      const push = (candidate) => {
+        if (
+          candidate instanceof HTMLElement &&
+          !seen.has(candidate) &&
+          !isKt3InjectedNode(candidate) &&
+          candidate.closest('.content-inner')
+        ) {
+          seen.add(candidate);
+          nodes.push(candidate);
+        }
+      };
+      if (node.matches('.content-inner .text-content')) {
+        push(node);
+      }
+      Array.from(node.querySelectorAll('.content-inner .text-content')).forEach(push);
+      return nodes;
+    }
+
+    function readLiveMessageTextContentValue(textContentNode) {
+      if (!(textContentNode instanceof HTMLElement)) {
+        return '';
+      }
+      const clone = textContentNode.cloneNode(true);
+      if (!(clone instanceof HTMLElement)) {
+        return stripTrailingTelegramMessageMetaText(textContentNode.textContent || '');
+      }
+      removeLiveMessageIgnoredNodes(clone);
+      return stripTrailingTelegramMessageMetaText(clone.textContent || '');
+    }
+
     function readLiveMessageText(node) {
       if (!(node instanceof HTMLElement)) {
         return '';
       }
-      const clone = node.cloneNode(true);
-      if (!(clone instanceof HTMLElement)) {
-        return normalizeWhitespace(node.textContent || '');
-      }
-      removeLiveMessageIgnoredNodes(clone);
-      return stripTrailingTelegramMessageMetaText(clone.textContent || '');
+      const textContentNodes = collectLiveMessageTextContentNodes(node);
+      return normalizeWhitespace(
+        textContentNodes
+          .map((textContentNode) => readLiveMessageTextContentValue(textContentNode))
+          .filter(Boolean)
+          .join('\n')
+      );
     }
 
     function readLiveMessageHtml(node) {
       if (!(node instanceof HTMLElement)) {
         return '';
       }
-      const clone = node.cloneNode(true);
-      if (!(clone instanceof HTMLElement)) {
-        return node.innerHTML || '';
-      }
-      removeLiveMessageIgnoredNodes(clone);
-      return clone.innerHTML || '';
+      const textContentNodes = collectLiveMessageTextContentNodes(node);
+      return textContentNodes
+        .map((textContentNode) => {
+          const clone = textContentNode.cloneNode(true);
+          if (!(clone instanceof HTMLElement)) {
+            return textContentNode.innerHTML || '';
+          }
+          removeLiveMessageIgnoredNodes(clone);
+          return clone.innerHTML || '';
+        })
+        .filter(Boolean)
+        .join('\n');
     }
 
     function looksLikeMessageControlText(text) {
@@ -6178,6 +6245,24 @@ KT3Runtime.define({
       return 'telegram-live:' + hashString(window.location.href || document.title || 'unknown');
     }
 
+    function markMessageDisplayConversationOpenReuse(sessionSnapshot, options) {
+      const conversationKey = resolveLiveMessageConversationKey(sessionSnapshot);
+      if (!conversationKey || messageDisplayTranslationState.conversationKey === conversationKey) {
+        return conversationKey;
+      }
+      messageDisplayTranslationState.conversationKey = conversationKey;
+      messageDisplayTranslationState.conversationOpenReuseTriggerCount =
+        (messageDisplayTranslationState.conversationOpenReuseTriggerCount || 0) + 1;
+      messageDisplayTranslationState.lastConversationOpenReuseAt = new Date().toISOString();
+      messageDisplayTranslationState.lastConversationOpenReuseKey = conversationKey;
+      messageDisplayTranslationState.lastTriggerReason = 'conversation_open_reuse';
+      messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
+      if (!(options && options.skipSchedule)) {
+        scheduleMessageDisplayTranslationOverlay(120, 'conversation_open_reuse');
+      }
+      return conversationKey;
+    }
+
     function resetLiveMessageObservationBaseline(conversationKey) {
       liveMessageObservationState.conversationKey = conversationKey;
       liveMessageObservationState.baselineUntil = Date.now() + 1800;
@@ -6344,6 +6429,7 @@ KT3Runtime.define({
       const conversationKey = resolveLiveMessageConversationKey(sessionSnapshot);
       if (liveMessageObservationState.conversationKey !== conversationKey) {
         resetLiveMessageObservationBaseline(conversationKey);
+        markMessageDisplayConversationOpenReuse(sessionSnapshot);
       }
 
       const candidates = collectPendingOutgoingEchoCandidateNodes();
@@ -6399,6 +6485,7 @@ KT3Runtime.define({
       const conversationKey = resolveLiveMessageConversationKey(sessionSnapshot);
       if (liveMessageObservationState.conversationKey !== conversationKey) {
         resetLiveMessageObservationBaseline(conversationKey);
+        markMessageDisplayConversationOpenReuse(sessionSnapshot);
       }
 
       const candidates = collectLiveMessageCandidateNodes();
@@ -6494,9 +6581,17 @@ KT3Runtime.define({
       if (closestBubbleContent instanceof HTMLElement) {
         return closestBubbleContent;
       }
+      const closestMessageContentWrapper = node.closest('.message-content-wrapper');
+      if (closestMessageContentWrapper instanceof HTMLElement) {
+        return closestMessageContentWrapper;
+      }
       const nestedBubbleContent = node.querySelector(':scope .bubble-content');
       if (nestedBubbleContent instanceof HTMLElement) {
         return nestedBubbleContent;
+      }
+      const nestedMessageContentWrapper = node.querySelector(':scope .message-content-wrapper');
+      if (nestedMessageContentWrapper instanceof HTMLElement) {
+        return nestedMessageContentWrapper;
       }
       const wrapper = node.closest('.bubble-content-wrapper');
       const wrapperBubbleContent = wrapper && wrapper.querySelector(':scope > .bubble-content');
@@ -6519,15 +6614,15 @@ KT3Runtime.define({
       }
       if (
         node instanceof HTMLElement &&
-        node.classList.contains('message') &&
+        (node.classList.contains('message') || node.classList.contains('message-content')) &&
         !isKt3MessageDisplaySlot(node) &&
-        node.closest('.bubble-content') === scope
+        (node.closest('.bubble-content') === scope || node.closest('.message-content-wrapper') === scope)
       ) {
         return node;
       }
       const directMessages = Array.from(scope.children).filter((child) => (
         child instanceof HTMLElement &&
-        child.classList.contains('message') &&
+        (child.classList.contains('message') || child.classList.contains('message-content')) &&
         !isKt3MessageDisplaySlot(child)
       ));
       const containingMessage = directMessages.find((child) => child.contains(node) || node.contains(child));
@@ -6551,7 +6646,10 @@ KT3Runtime.define({
         return;
       }
       const bubbleContent = slot.parentElement instanceof HTMLElement &&
-        slot.parentElement.classList.contains('bubble-content')
+        (
+          slot.parentElement.classList.contains('bubble-content') ||
+          slot.parentElement.classList.contains('message-content-wrapper')
+        )
         ? slot.parentElement
         : null;
       if (!(bubbleContent instanceof HTMLElement)) {
@@ -6559,20 +6657,60 @@ KT3Runtime.define({
       }
       const tail = findTelegramBubbleTailForMessage(slot, bubbleContent);
       if (active) {
-        bubbleContent.dataset.kt3MessageDisplayActive = 'true';
+        setElementDatasetValue(bubbleContent, 'kt3MessageDisplayActive', 'true');
+        if (slot.dataset.kt3Direction === 'incoming' || slot.dataset.kt3Direction === 'outgoing') {
+          setElementDatasetValue(bubbleContent, 'kt3MessageDisplayDirection', slot.dataset.kt3Direction);
+        }
         if (tail instanceof SVGElement) {
           if (tail.dataset.kt3OriginalFill === undefined) {
             tail.dataset.kt3OriginalFill = tail.style.fill || tail.getAttribute('fill') || '';
           }
-          tail.style.fill = 'rgb(0, 204, 94)';
+          if (tail.style.fill !== 'rgb(0, 204, 94)') {
+            tail.style.fill = 'rgb(0, 204, 94)';
+          }
         }
         return;
       }
 
-      delete bubbleContent.dataset.kt3MessageDisplayActive;
+      deleteElementDatasetValue(bubbleContent, 'kt3MessageDisplayActive');
+      deleteElementDatasetValue(bubbleContent, 'kt3MessageDisplayDirection');
       if (tail instanceof SVGElement && tail.dataset.kt3OriginalFill !== undefined) {
-        tail.style.fill = tail.dataset.kt3OriginalFill;
+        if (tail.style.fill !== tail.dataset.kt3OriginalFill) {
+          tail.style.fill = tail.dataset.kt3OriginalFill;
+        }
       }
+    }
+
+    function setElementDatasetValue(element, key, value) {
+      if (!(element instanceof HTMLElement) || !key) {
+        return false;
+      }
+      const nextValue = String(value);
+      if (element.dataset[key] === nextValue) {
+        return false;
+      }
+      element.dataset[key] = nextValue;
+      return true;
+    }
+
+    function deleteElementDatasetValue(element, key) {
+      if (!(element instanceof HTMLElement) || !key || element.dataset[key] === undefined) {
+        return false;
+      }
+      delete element.dataset[key];
+      return true;
+    }
+
+    function setElementTextContent(element, value) {
+      if (!(element instanceof HTMLElement)) {
+        return false;
+      }
+      const nextValue = typeof value === 'string' ? value : '';
+      if (element.textContent === nextValue) {
+        return false;
+      }
+      element.textContent = nextValue;
+      return true;
     }
 
     function ensureMessageDisplayAiButton(slot) {
@@ -6606,6 +6744,30 @@ KT3Runtime.define({
       return textNode;
     }
 
+    function syncMessageDisplaySlotWidth(slot, nativeMessage) {
+      if (!(slot instanceof HTMLElement) || !(nativeMessage instanceof HTMLElement)) {
+        return;
+      }
+      const rect = nativeMessage.getBoundingClientRect();
+      const computedWidth = Number.parseFloat(window.getComputedStyle(nativeMessage).width || '');
+      const width = rect.width >= 24 ? rect.width : computedWidth;
+      if (Number.isFinite(width) && width >= 24) {
+        const nextWidth = Math.ceil(width) + 'px';
+        if (slot.style.getPropertyValue('--kt3-message-display-width') !== nextWidth) {
+          slot.style.setProperty('--kt3-message-display-width', nextWidth);
+        }
+      }
+    }
+
+    function syncMessageDisplaySlotWidthFromCurrentBubble(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return;
+      }
+      const bubbleContent = findTelegramBubbleContentForMessage(slot);
+      const nativeMessage = findTelegramNativeMessageNode(slot, bubbleContent);
+      syncMessageDisplaySlotWidth(slot, nativeMessage);
+    }
+
     function ensureMessageDisplayTranslationSlot(node) {
       if (!(node instanceof HTMLElement)) {
         return null;
@@ -6621,22 +6783,29 @@ KT3Runtime.define({
         slot.dataset.kt3MessageDisplayTranslation = 'true';
         slot.setAttribute('aria-live', 'polite');
       }
-      slot.dataset.kt3Owned = 'true';
-      slot.dataset.kt3MessageDisplayTranslation = 'true';
+      setElementDatasetValue(slot, 'kt3Owned', 'true');
+      setElementDatasetValue(slot, 'kt3MessageDisplayTranslation', 'true');
       slot.classList.add('message', 'kt3-telegram-message-display-translation', 'kt3-message-display');
       ensureMessageDisplayTextNode(slot);
 
       const scope = bubbleContent instanceof HTMLElement ? bubbleContent : node;
-      Array.from(scope.querySelectorAll('.kt3-telegram-message-display-translation[data-kt3-message-display-translation="true"]')).forEach((candidate) => {
-        if (candidate instanceof HTMLElement && candidate !== slot) {
-          candidate.remove();
-        }
+      const cleanupScopes = [scope, node.closest('.Message.message-list-item'), node]
+        .filter((candidate, index, list) => (
+          candidate instanceof HTMLElement &&
+          list.indexOf(candidate) === index
+        ));
+      cleanupScopes.forEach((cleanupScope) => {
+        Array.from(cleanupScope.querySelectorAll('.kt3-telegram-message-display-translation[data-kt3-message-display-translation="true"]')).forEach((candidate) => {
+          if (candidate instanceof HTMLElement && candidate !== slot) {
+            candidate.remove();
+          }
+        });
       });
 
       if (bubbleContent instanceof HTMLElement) {
-        bubbleContent.dataset.kt3MessageDisplayBubble = 'true';
+        setElementDatasetValue(bubbleContent, 'kt3MessageDisplayBubble', 'true');
         if (nativeMessage instanceof HTMLElement) {
-          nativeMessage.dataset.kt3MessageDisplayNative = 'true';
+          setElementDatasetValue(nativeMessage, 'kt3MessageDisplayNative', 'true');
         }
         if (tail instanceof SVGElement) {
           bubbleContent.insertBefore(slot, tail);
@@ -6645,6 +6814,8 @@ KT3Runtime.define({
         } else if (slot.parentElement !== bubbleContent) {
           bubbleContent.appendChild(slot);
         }
+        syncMessageDisplaySlotWidth(slot, nativeMessage);
+        window.requestAnimationFrame(() => syncMessageDisplaySlotWidth(slot, nativeMessage));
       } else if (slot.parentElement !== node) {
         node.appendChild(slot);
       }
@@ -6655,35 +6826,40 @@ KT3Runtime.define({
       if (!(slot instanceof HTMLElement)) {
         return;
       }
-      slot.dataset.kt3State = state || 'pending';
+      setElementDatasetValue(slot, 'kt3State', state || 'pending');
+      if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+        setElementDatasetValue(slot, 'kt3Direction', metadata.direction);
+      }
       const textNode = ensureMessageDisplayTextNode(slot);
       if (textNode instanceof HTMLElement) {
-        textNode.textContent = typeof text === 'string' ? text : '';
+        setElementTextContent(textNode, text);
       }
       setMessageDisplayBubbleActive(slot, state !== 'skipped');
+      syncMessageDisplaySlotWidthFromCurrentBubble(slot);
+      window.requestAnimationFrame(() => syncMessageDisplaySlotWidthFromCurrentBubble(slot));
       if (metadata && typeof metadata.fingerprint === 'string') {
-        slot.dataset.kt3DisplayFingerprint = metadata.fingerprint;
+        setElementDatasetValue(slot, 'kt3DisplayFingerprint', metadata.fingerprint);
       }
       if (metadata && typeof metadata.requestedAt === 'number') {
-        slot.dataset.kt3RequestedAt = String(metadata.requestedAt);
+        setElementDatasetValue(slot, 'kt3RequestedAt', String(metadata.requestedAt));
       }
       if (metadata && typeof metadata.reasonCode === 'string') {
-        slot.dataset.kt3ReasonCode = metadata.reasonCode;
+        setElementDatasetValue(slot, 'kt3ReasonCode', metadata.reasonCode);
       } else {
-        delete slot.dataset.kt3ReasonCode;
+        deleteElementDatasetValue(slot, 'kt3ReasonCode');
       }
       if (metadata && typeof metadata.translationId === 'string' && metadata.translationId) {
-        slot.dataset.kt3TranslationId = metadata.translationId;
+        setElementDatasetValue(slot, 'kt3TranslationId', metadata.translationId);
       } else if (state !== 'ready') {
-        delete slot.dataset.kt3TranslationId;
+        deleteElementDatasetValue(slot, 'kt3TranslationId');
       }
       if (metadata && typeof metadata.provider === 'string' && metadata.provider) {
-        slot.dataset.kt3Provider = metadata.provider;
+        setElementDatasetValue(slot, 'kt3Provider', metadata.provider);
       } else if (state !== 'ready') {
-        delete slot.dataset.kt3Provider;
+        deleteElementDatasetValue(slot, 'kt3Provider');
       }
       if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
-        slot.dataset.kt3TargetLang = metadata.targetLang;
+        setElementDatasetValue(slot, 'kt3TargetLang', metadata.targetLang);
       }
     }
 
@@ -6731,6 +6907,34 @@ KT3Runtime.define({
       ].join('|');
     }
 
+    function normalizeMessageDisplayLanguageFamily(value) {
+      const normalized = normalizeWhitespace(value || '').toLowerCase().replace(/_/g, '-');
+      if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
+        return '';
+      }
+      if (normalized === 'zh' || normalized.startsWith('zh-') || normalized.startsWith('cmn')) {
+        return 'zh';
+      }
+      return normalized.split('-')[0] || '';
+    }
+
+    function isLikelyChineseMessageDisplayText(text) {
+      const normalized = normalizeWhitespace(text || '');
+      if (!normalized) {
+        return false;
+      }
+      return /\p{Script=Han}/u.test(normalized);
+    }
+
+    function shouldSkipMessageDisplayTranslationForText(text, targetLang, sourceLang) {
+      const targetFamily = normalizeMessageDisplayLanguageFamily(targetLang);
+      const sourceFamily = normalizeMessageDisplayLanguageFamily(sourceLang);
+      if (sourceFamily && sourceFamily === targetFamily) {
+        return true;
+      }
+      return targetFamily === 'zh' && !sourceFamily && isLikelyChineseMessageDisplayText(text);
+    }
+
     function addMessageDisplayTranslationRecordKey(map, messageId, clientMessageId, record) {
       const key = buildMessageDisplayTranslationResultKey(messageId, clientMessageId);
       if (key !== '|') {
@@ -6738,9 +6942,9 @@ KT3Runtime.define({
       }
     }
 
-    function collectMessageDisplayTranslationCandidates() {
-      const sessionSnapshot =
-        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+    function collectMessageDisplayTranslationCandidates(sessionSnapshot) {
+      const resolvedSessionSnapshot =
+        sessionSnapshot || buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
       const targetLang = 'zh-CN';
       const nowMs = Date.now();
       const records = [];
@@ -6749,7 +6953,7 @@ KT3Runtime.define({
         if (!(node instanceof HTMLElement) || !isMessageNodeNearViewport(node)) {
           continue;
         }
-        const payload = buildLiveMessagePayload(node, sessionSnapshot, {
+        const payload = buildLiveMessagePayload(node, resolvedSessionSnapshot, {
           peekPendingEchoResolution: true,
           allowUnconfirmedPendingEchoDirection: true
         });
@@ -6765,23 +6969,41 @@ KT3Runtime.define({
           continue;
         }
         seen.add(key);
-        const slot = ensureMessageDisplayTranslationSlot(node);
-        if (!(slot instanceof HTMLElement)) {
-          continue;
-        }
         const fingerprint = buildMessageDisplayTranslationFingerprint(payload, targetLang);
-        if (!shouldRequestMessageDisplayTranslation(slot, fingerprint, nowMs)) {
+        const existingSlot = findMessageDisplayTranslationSlot(node);
+        if (shouldSkipMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
+          if (
+            existingSlot instanceof HTMLElement &&
+            shouldRequestMessageDisplayTranslation(existingSlot, fingerprint, nowMs)
+          ) {
+            renderMessageDisplayTranslationSlot(existingSlot, 'skipped', '', {
+              fingerprint,
+              requestedAt: nowMs,
+              targetLang,
+              reasonCode: 'same_language_or_same_text',
+              direction: payload.direction
+            });
+          }
           continue;
         }
-        renderMessageDisplayTranslationSlot(slot, 'pending', '翻译中...', {
-          fingerprint,
-          requestedAt: nowMs,
-          targetLang,
-          reasonCode: 'requesting'
-        });
+        if (
+          existingSlot instanceof HTMLElement &&
+          !shouldRequestMessageDisplayTranslation(existingSlot, fingerprint, nowMs)
+        ) {
+          continue;
+        }
+        if (existingSlot instanceof HTMLElement && existingSlot.dataset.kt3DisplayFingerprint !== fingerprint) {
+          renderMessageDisplayTranslationSlot(existingSlot, 'skipped', '', {
+            fingerprint,
+            requestedAt: nowMs,
+            targetLang,
+            reasonCode: 'stale_fingerprint',
+            direction: payload.direction
+          });
+        }
         records.push({
           node,
-          slot,
+          slot: existingSlot instanceof HTMLElement ? existingSlot : null,
           payload,
           fingerprint,
           item: {
@@ -6794,6 +7016,21 @@ KT3Runtime.define({
         });
       }
       return records;
+    }
+
+    function resolveMessageDisplayTranslationRecordSlot(record) {
+      if (!record) {
+        return null;
+      }
+      if (record.slot instanceof HTMLElement) {
+        return record.slot;
+      }
+      const slot = ensureMessageDisplayTranslationSlot(record.node);
+      if (slot instanceof HTMLElement) {
+        record.slot = slot;
+        return slot;
+      }
+      return null;
     }
 
     function applyMessageDisplayTranslationResults(records, result) {
@@ -6814,47 +7051,65 @@ KT3Runtime.define({
           recordsByKey.get(buildMessageDisplayTranslationResultKey(item.messageId, item.clientMessageId)) ||
           recordsByKey.get(buildMessageDisplayTranslationResultKey(item.messageId, '')) ||
           recordsByKey.get(buildMessageDisplayTranslationResultKey('', item.clientMessageId));
-        if (!record || !(record.slot instanceof HTMLElement)) {
+        if (!record) {
           continue;
         }
         if (item.status === 'ready' && typeof item.displayText === 'string' && item.displayText.trim()) {
-          renderMessageDisplayTranslationSlot(record.slot, 'ready', item.displayText.trim(), {
+          const slot = resolveMessageDisplayTranslationRecordSlot(record);
+          if (!(slot instanceof HTMLElement)) {
+            continue;
+          }
+          renderMessageDisplayTranslationSlot(slot, 'ready', item.displayText.trim(), {
             fingerprint: record.fingerprint,
             reasonCode: item.reasonCode || 'ready',
             provider: item.provider,
             targetLang: item.targetLang,
-            translationId: item.translationId
+            translationId: item.translationId,
+            direction: record.payload && record.payload.direction
           });
           readyCount += 1;
           continue;
         }
         if (item.status === 'failed') {
-          renderMessageDisplayTranslationSlot(record.slot, 'failed', '翻译失败', {
+          const slot = resolveMessageDisplayTranslationRecordSlot(record);
+          if (!(slot instanceof HTMLElement)) {
+            continue;
+          }
+          renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: item.reasonCode || 'failed',
             provider: item.provider,
-            targetLang: item.targetLang
+            targetLang: item.targetLang,
+            direction: record.payload && record.payload.direction
           });
           failedCount += 1;
           continue;
         }
         if (item.status === 'skipped') {
-          renderMessageDisplayTranslationSlot(record.slot, 'skipped', '', {
-            fingerprint: record.fingerprint,
-            requestedAt: Date.now(),
-            reasonCode: item.reasonCode || 'skipped',
-            targetLang: item.targetLang
-          });
+          if (record.slot instanceof HTMLElement) {
+            renderMessageDisplayTranslationSlot(record.slot, 'skipped', '', {
+              fingerprint: record.fingerprint,
+              requestedAt: Date.now(),
+              reasonCode: item.reasonCode || 'skipped',
+              targetLang: item.targetLang,
+              direction: record.payload && record.payload.direction
+            });
+          }
           skippedCount += 1;
           continue;
         }
-        renderMessageDisplayTranslationSlot(record.slot, 'pending', '翻译中...', {
+        const slot = resolveMessageDisplayTranslationRecordSlot(record);
+        if (!(slot instanceof HTMLElement)) {
+          continue;
+        }
+        renderMessageDisplayTranslationSlot(slot, 'pending', '翻译中...', {
           fingerprint: record.fingerprint,
           requestedAt: Date.now(),
           reasonCode: item.reasonCode || 'pending',
           provider: item.provider,
-          targetLang: item.targetLang
+          targetLang: item.targetLang,
+          direction: record.payload && record.payload.direction
         });
         pendingCount += 1;
       }
@@ -6865,23 +7120,33 @@ KT3Runtime.define({
       messageDisplayTranslationState.skippedCount = skippedCount;
       messageDisplayTranslationState.lastResolvedAt = new Date().toISOString();
       if (pendingCount > 0) {
-        scheduleMessageDisplayTranslationOverlay(1400);
+        scheduleMessageDisplayTranslationOverlay(1400, 'pending_retry');
       }
     }
 
     async function refreshMessageDisplayTranslationOverlay() {
       messageDisplayTranslationState.scheduled = false;
+      const triggerReason = messageDisplayTranslationState.nextTriggerReason || 'scheduled';
+      messageDisplayTranslationState.nextTriggerReason = undefined;
+      messageDisplayTranslationState.lastTriggerReason = triggerReason;
       if (!bridge || typeof bridge.resolveMessageDisplayTranslations !== 'function') {
         messageDisplayTranslationState.lastError = 'bridge.resolveMessageDisplayTranslations unavailable';
         return;
       }
       if (messageDisplayTranslationInFlight) {
+        messageDisplayTranslationState.nextTriggerReason = triggerReason;
         messageDisplayTranslationRerunRequested = true;
         return;
       }
 
-      const records = collectMessageDisplayTranslationCandidates();
+      const sessionSnapshot =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      markMessageDisplayConversationOpenReuse(sessionSnapshot, { skipSchedule: true });
+      const records = collectMessageDisplayTranslationCandidates(sessionSnapshot);
       messageDisplayTranslationState.lastCandidateCount = records.length;
+      if (triggerReason === 'conversation_open_reuse') {
+        messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = records.length;
+      }
       if (!records.length) {
         return;
       }
@@ -6898,8 +7163,16 @@ KT3Runtime.define({
           mode: 'translate',
           items: records.map((record) => record.item)
         });
+        messageDisplayTranslationState.cachedCount = result && result.summary
+          ? result.summary.cachedCount || 0
+          : 0;
+        messageDisplayTranslationState.queuedCount = result && result.summary
+          ? result.summary.queuedCount || 0
+          : 0;
         applyMessageDisplayTranslationResults(records, result);
       } catch (error) {
+        messageDisplayTranslationState.cachedCount = 0;
+        messageDisplayTranslationState.queuedCount = 0;
         messageDisplayTranslationState.failedCount = records.length;
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
         for (const record of records) {
@@ -6907,19 +7180,33 @@ KT3Runtime.define({
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: 'request_failed',
-            targetLang: 'zh-CN'
+            targetLang: 'zh-CN',
+            direction: record.payload && record.payload.direction
           });
         }
       } finally {
         messageDisplayTranslationInFlight = false;
         if (messageDisplayTranslationRerunRequested) {
           messageDisplayTranslationRerunRequested = false;
-          scheduleMessageDisplayTranslationOverlay(240);
+          scheduleMessageDisplayTranslationOverlay(240, 'rerun');
         }
       }
     }
 
-    function scheduleMessageDisplayTranslationOverlay(delayMs) {
+    function rememberMessageDisplayTranslationTrigger(triggerReason) {
+      const reason = typeof triggerReason === 'string' && triggerReason.trim()
+        ? triggerReason.trim()
+        : 'scheduled';
+      if (
+        reason === 'conversation_open_reuse' ||
+        !messageDisplayTranslationState.nextTriggerReason
+      ) {
+        messageDisplayTranslationState.nextTriggerReason = reason;
+      }
+    }
+
+    function scheduleMessageDisplayTranslationOverlay(delayMs, triggerReason) {
+      rememberMessageDisplayTranslationTrigger(triggerReason);
       if (messageDisplayTranslationState.scheduled) {
         return;
       }
@@ -6940,7 +7227,10 @@ KT3Runtime.define({
       messageDisplayTranslationState.lastRealtimeTriggerMessageId = payload.messageId || undefined;
       messageDisplayTranslationState.lastRealtimeTriggerClientMessageId = payload.clientMessageId || undefined;
       messageDisplayTranslationState.lastRealtimeTriggerDirection = payload.direction || undefined;
-      scheduleMessageDisplayTranslationOverlay(isPendingOutgoingEchoPayload(payload) ? 0 : 80);
+      scheduleMessageDisplayTranslationOverlay(
+        isPendingOutgoingEchoPayload(payload) ? 0 : 80,
+        'realtime_observation'
+      );
     }
 
     function runLiveDomProbe() {
@@ -6952,14 +7242,16 @@ KT3Runtime.define({
       const activeConversationCandidate = runtimeSessionSnapshot
         ? undefined
         : findActiveConversationCandidate();
-      emitSessionSnapshotIfChanged(runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate));
+      const sessionSnapshot = runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate);
+      emitSessionSnapshotIfChanged(sessionSnapshot);
+      markMessageDisplayConversationOpenReuse(sessionSnapshot);
       const inputCandidate = findInputCandidate();
       emitInputReadyIfChanged(buildInputReadyPayload(inputCandidate));
       bindOutgoingSendInterception(inputCandidate && inputCandidate.node);
       scheduleLiveMessageObservation();
       scheduleConversationListDecorationUpdate();
       scheduleConversationEditButtonUpdate();
-      scheduleMessageDisplayTranslationOverlay(220);
+      scheduleMessageDisplayTranslationOverlay(220, 'probe');
     }
 
     function scheduleLiveDomProbe() {
@@ -7252,7 +7544,7 @@ KT3Runtime.define({
           }
           renderVisibleConversationDecorationsFromCache();
           scheduleLiveDomProbe();
-          scheduleMessageDisplayTranslationOverlay(180);
+          scheduleMessageDisplayTranslationOverlay(180, 'mutation');
         });
         if (document.body) {
           liveObserver.observe(document.body, {
@@ -7284,12 +7576,12 @@ KT3Runtime.define({
         window.addEventListener('resize', scheduleConversationEditButtonUpdate, true);
         window.addEventListener('scroll', scheduleLiveMessageObservation, true);
         window.addEventListener('resize', scheduleLiveMessageObservation, true);
-        window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180), true);
-        window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180), true);
+        window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180, 'viewport'), true);
+        window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180, 'viewport'), true);
 
         scheduleLiveDomProbe();
         scheduleLiveMessageObservation();
-        scheduleMessageDisplayTranslationOverlay(320);
+        scheduleMessageDisplayTranslationOverlay(320, 'startup_visible_reuse');
         scheduleConversationListDecorationUpdate();
         scheduleConversationEditButtonUpdate();
         window.setTimeout(scheduleLiveDomProbe, 160);
@@ -7299,9 +7591,9 @@ KT3Runtime.define({
         window.setTimeout(scheduleLiveMessageObservation, 220);
         window.setTimeout(scheduleLiveMessageObservation, 720);
         window.setTimeout(scheduleLiveMessageObservation, 1440);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0), 420);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0), 1100);
-        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0), 2400);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 420);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 1100);
+        window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'startup_visible_reuse'), 2400);
         window.setTimeout(scheduleConversationListDecorationUpdate, 220);
         window.setTimeout(scheduleConversationListDecorationUpdate, 680);
         window.setTimeout(scheduleConversationListDecorationUpdate, 1320);
@@ -7484,7 +7776,7 @@ KT3Runtime.define({
         }
       }
       scheduleLiveDomProbe();
-      scheduleMessageDisplayTranslationOverlay(180);
+      scheduleMessageDisplayTranslationOverlay(180, 'fixture_mutation');
     });
 
     observer.observe(messages, { childList: true });
@@ -7546,13 +7838,13 @@ KT3Runtime.define({
       }, true);
     }
     window.addEventListener('resize', scheduleLiveDomProbe, true);
-    window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180), true);
-    window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180), true);
+    window.addEventListener('scroll', () => scheduleMessageDisplayTranslationOverlay(180, 'fixture_viewport'), true);
+    window.addEventListener('resize', () => scheduleMessageDisplayTranslationOverlay(180, 'fixture_viewport'), true);
 
     scheduleLiveDomProbe();
-    scheduleMessageDisplayTranslationOverlay(320);
+    scheduleMessageDisplayTranslationOverlay(320, 'fixture_startup_visible_reuse');
     window.setTimeout(scheduleLiveDomProbe, 240);
-    window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0), 720);
+    window.setTimeout(() => scheduleMessageDisplayTranslationOverlay(0, 'fixture_startup_visible_reuse'), 720);
 
     await bridge.log('info', 'telegram artifact runtime bootstrapped', {
       plugin: args.plugin.pluginId,
@@ -7673,10 +7965,6 @@ const telegramAdapterStyles = String.raw`
 
 .middle-column-footer {
   margin-top: 28px !important;
-}
-
-.middle-column-footer.with-notch {
-  padding-top: 28px !important;
 }
 
 .kt3-telegram-translation-preview-shell {
@@ -7907,6 +8195,20 @@ const telegramAdapterStyles = String.raw`
   position: relative !important;
 }
 
+.bubble-content[data-kt3-message-display-active="true"],
+.message-content-wrapper[data-kt3-message-display-active="true"],
+[data-kt3-message-display-active="true"] {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+}
+
+.bubble-content[data-kt3-message-display-active="true"][data-kt3-message-display-direction="outgoing"],
+.message-content-wrapper[data-kt3-message-display-active="true"][data-kt3-message-display-direction="outgoing"],
+[data-kt3-message-display-active="true"][data-kt3-message-display-direction="outgoing"] {
+  align-items: flex-end !important;
+}
+
 [data-kt3-message-display-active="true"] > [data-kt3-message-display-native="true"] {
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
@@ -7916,8 +8218,8 @@ const telegramAdapterStyles = String.raw`
   position: relative !important;
   box-sizing: border-box !important;
   display: block !important;
-  width: 100% !important;
-  max-width: 100% !important;
+  width: var(--kt3-message-display-width, auto) !important;
+  max-width: var(--kt3-message-display-width, 100%) !important;
   min-height: 34px !important;
   margin: 0 !important;
   padding: 8px 48px 8px 12px !important;
@@ -7933,6 +8235,16 @@ const telegramAdapterStyles = String.raw`
   word-break: break-word !important;
   pointer-events: auto !important;
   user-select: text !important;
+}
+
+.kt3-telegram-message-display-translation.kt3-message-display[data-kt3-direction="incoming"] {
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+.kt3-telegram-message-display-translation.kt3-message-display[data-kt3-direction="outgoing"] {
+  margin-left: auto !important;
+  margin-right: 0 !important;
 }
 
 .kt3-telegram-message-display-translation [data-kt3-message-display-text="true"] {

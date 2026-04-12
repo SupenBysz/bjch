@@ -44,6 +44,9 @@ The conversation area should display a KT3-owned translation line for visible me
 4. Historical translations are reused from local SQLite whenever possible.
 5. Missing display translations are filled asynchronously through the desktop translation orchestrator.
 6. Translation display failure never blocks sending, receiving, or native platform interaction.
+7. If the visible message is already in the operator display language, KT3 must not show a duplicate translation layer.
+8. For the first `zh-CN` display target, mixed Chinese plus technical English terms is treated as already operator-readable and must not show a duplicate translation layer.
+9. Telegram visible-message extraction must translate only `.content-inner .text-content` body content; sender names, nicknames, titles, buttons, media controls, and message chrome must not enter translation source text.
 
 ## Hard Boundaries
 
@@ -150,6 +153,7 @@ Host responsibilities:
 4. Use `translationOrchestrator`.
 5. Persist completed `message_display` translations.
 6. Return cached and pending state to the runtime.
+7. Return `skipped` when the source language already matches the target display language or the translated text is equivalent to the source text.
 
 Runtime responsibilities:
 
@@ -159,6 +163,7 @@ Runtime responsibilities:
 4. Render ready/pending/failed state.
 5. Avoid duplicate DOM inserts.
 6. Never own archive truth.
+7. Pre-skip obvious same-language visible text and remove any stale KT3 display node for that message.
 
 ## DOM Overlay Rules
 
@@ -225,7 +230,7 @@ Status: completed on `2026-04-12`.
    - outgoing `deliveredText`
    - observed DOM text
 3. Add in-flight dedupe by conversation/message/source hash/target/purpose.
-4. Add concurrency limits.
+4. Add provider-aware concurrency behavior.
 5. Persist completed display translations.
 
 Implementation notes:
@@ -237,9 +242,15 @@ Implementation notes:
 4. Outgoing messages return archived operator `sourceText` directly when present.
 5. Outgoing messages without archived operator source translate archived `deliveredText`, then observed DOM text.
 6. Missing display translations are deduped by `message_display/platform/account/conversation/message/sourceHash/target/mode`.
-7. Missing display translations are queued with a bounded concurrency limit and persisted as `translationPurpose: "message_display"` on completion.
-8. Runtime callers receive `ready`, `pending`, `skipped`, or `failed` item states.
-9. The generic reusable-translation cache now includes translation purpose, and purpose-aware requests pass `translationPurpose` through to archive reuse lookup.
+7. Missing display translations use no resolver-level concurrency cap on the default `google-local` Web API path and are persisted as `translationPurpose: "message_display"` on completion.
+8. Hidden Google Translate browser-surface fallback remains a non-default correction path and keeps its own serialized execution guard.
+9. Source text already matching the target language returns `skipped` and does not call the translator.
+10. Provider results that are equivalent to the source text return `skipped` and are not persisted as display translations.
+11. The runtime IPC waits for queued visible-message display translations to finish, so the UI receives `ready`, `skipped`, or `failed` instead of repeatedly re-queueing stale `pending` slots.
+12. The Telegram runtime delays creating a visible KT3 translation block until the result is `ready` or `failed`; `skipped` results stay invisible so numbers, Chinese text, and same-text provider results do not flash `翻译中...` before disappearing.
+13. Telegram runtime reads translation source text only from `.content-inner .text-content`; it strips trailing Telegram meta from that body scope and ignores nicknames outside the content body.
+14. Runtime callers receive `ready`, `pending`, `skipped`, or `failed` item states.
+15. The generic reusable-translation cache now includes translation purpose, and purpose-aware requests pass `translationPurpose` through to archive reuse lookup.
 
 Validation notes:
 
@@ -372,14 +383,30 @@ Validation notes:
 
 ### P5 Conversation Open Reuse
 
-Status: next.
+Status: completed on `2026-04-12`.
 
 1. On conversation switch, hydrate only visible/recent messages.
 2. Prefer SQLite display translations.
 3. Asynchronously fill only missing visible translations.
 4. Do not trigger full historical backfill.
 
+Implementation notes:
+
+1. The Telegram runtime records conversation-open reuse as a distinct display trigger: `conversation_open_reuse`.
+2. Conversation changes are detected from the current runtime/session snapshot and do not emit message-observed archive events.
+3. Display refresh keeps the existing visible-message guard, so only near-viewport message candidates are resolved.
+4. The main-process display translation IPC waits for any matching conversation archive hydration promise before resolving display translations.
+5. The resolver still performs archive-first lookup for `message_display` rows before queueing missing visible translations.
+6. Runtime diagnostics now expose trigger reason, cached count, queued count, conversation-open reuse trigger count, and reuse candidate count.
+
+Validation notes:
+
+1. `npm run build -w @kt3/desktop-main`
+2. `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/message-display-translation-resolver.test.js`
+
 ### P6 Diagnostics And Tests
+
+Status: next.
 
 Diagnostics:
 
