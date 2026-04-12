@@ -37,6 +37,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   secondaryNavMode: 'fixed' | 'floating';
   secondaryNavWidth: number;
   platformAsideWidth: number;
+  zoomFactor: number;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

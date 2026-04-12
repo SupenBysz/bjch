@@ -2082,6 +2082,54 @@ select {
   line-height: 1;
 }
 
+.workspace-statusbar__zoom {
+  min-width: 0;
+  align-items: center;
+}
+
+.workspace-statusbar__zoom-button,
+.workspace-statusbar__zoom-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--fluent-border-subtle);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.74);
+  color: var(--fluent-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.workspace-statusbar__zoom-value {
+  min-width: 48px;
+  font-weight: 600;
+}
+
+.workspace-statusbar__zoom-button:hover,
+.workspace-statusbar__zoom-button:focus-visible,
+.workspace-statusbar__zoom-value:hover,
+.workspace-statusbar__zoom-value:focus-visible {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--fluent-text-default);
+  outline: none;
+}
+
+.workspace-statusbar__zoom-button:disabled,
+.workspace-statusbar__zoom-value:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 .plugin-debug-card {
   background: #fafcff;
 }

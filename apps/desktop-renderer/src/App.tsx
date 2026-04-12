@@ -175,6 +175,7 @@ type DesktopBridgeApi = {
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceSection(section: WorkspaceSection): Promise<DesktopLocalPersistenceSnapshotV1>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
@@ -365,6 +366,9 @@ const COLLAPSED_PLATFORM_ASIDE_WIDTH = 52;
 const DEFAULT_PLATFORM_ASIDE_WIDTH = 356;
 const MIN_PLATFORM_ASIDE_WIDTH = 280;
 const MAX_PLATFORM_ASIDE_WIDTH = 520;
+const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
+const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
+const MAX_WORKSPACE_ZOOM_FACTOR = 2;
 const HOME_WORKSPACE_DEFAULT_TAB_ID: HomeWorkspaceTabID = 'home-dashboard';
 const HOME_WORKSPACE_DEFAULT_TAB: HomeWorkspaceTab = {
   id: HOME_WORKSPACE_DEFAULT_TAB_ID,
@@ -1905,6 +1909,17 @@ function clampPlatformAsideWidth(value: number) {
   return Math.max(MIN_PLATFORM_ASIDE_WIDTH, Math.min(MAX_PLATFORM_ASIDE_WIDTH, Math.round(value)));
 }
 
+function clampWorkspaceZoomFactor(value: number) {
+  if (Number.isNaN(value)) {
+    return DEFAULT_WORKSPACE_ZOOM_FACTOR;
+  }
+
+  return Math.max(
+    MIN_WORKSPACE_ZOOM_FACTOR,
+    Math.min(MAX_WORKSPACE_ZOOM_FACTOR, Math.round(value * 100) / 100)
+  );
+}
+
 function resolveSignalToneColor(tone: NetworkSignalTone) {
   return tone === 'excellent'
     ? '#17835c'
@@ -2742,6 +2757,7 @@ export function App() {
   const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>('fixed');
   const [secondaryNavWidth, setSecondaryNavWidth] = useState<number>(DEFAULT_SECONDARY_NAV_WIDTH);
   const [platformAsideWidth, setPlatformAsideWidth] = useState<number>(DEFAULT_PLATFORM_ASIDE_WIDTH);
+  const [workspaceZoomFactor, setWorkspaceZoomFactor] = useState<number>(DEFAULT_WORKSPACE_ZOOM_FACTOR);
   const [floatingNav, setFloatingNav] = useState<FloatingSecondaryNavState | null>(null);
   const [platformHostBounds, setPlatformHostBounds] = useState<{ x: number; y: number; width: number; height: number }>({
     x: 0,
@@ -2931,6 +2947,7 @@ export function App() {
             const persistedNavMode = localPersistence.workspacePreference?.secondaryNavMode;
             const persistedNavWidth = localPersistence.workspacePreference?.secondaryNavWidth;
             const persistedPlatformAsideWidth = localPersistence.workspacePreference?.platformAsideWidth;
+            const persistedZoomFactor = localPersistence.workspacePreference?.zoomFactor;
             if (persistedNavMode === 'fixed' || persistedNavMode === 'floating') {
               setSecondaryNavMode(persistedNavMode);
             }
@@ -2939,6 +2956,9 @@ export function App() {
             }
             if (typeof persistedPlatformAsideWidth === 'number' && !isResizingPlatformAsideRef.current) {
               setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
+            }
+            if (typeof persistedZoomFactor === 'number') {
+              setWorkspaceZoomFactor(clampWorkspaceZoomFactor(persistedZoomFactor));
             }
             setRestoredLocalPersistence(localPersistence);
           });
@@ -2952,6 +2972,7 @@ export function App() {
           const persistedNavMode = runtimeSummary.localPersistence?.workspacePreference?.secondaryNavMode;
           const persistedNavWidth = runtimeSummary.localPersistence?.workspacePreference?.secondaryNavWidth;
           const persistedPlatformAsideWidth = runtimeSummary.localPersistence?.workspacePreference?.platformAsideWidth;
+          const persistedZoomFactor = runtimeSummary.localPersistence?.workspacePreference?.zoomFactor;
           if (persistedNavMode === 'fixed' || persistedNavMode === 'floating') {
             setSecondaryNavMode(persistedNavMode);
           }
@@ -2961,6 +2982,9 @@ export function App() {
           if (typeof persistedPlatformAsideWidth === 'number' && !isResizingPlatformAsideRef.current) {
             setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
           }
+          if (typeof persistedZoomFactor === 'number') {
+            setWorkspaceZoomFactor(clampWorkspaceZoomFactor(persistedZoomFactor));
+          }
           setRestoredLocalPersistence(runtimeSummary.localPersistence ?? null);
           setSummary(runtimeSummary);
           setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
@@ -2968,6 +2992,7 @@ export function App() {
           setRestoredLocalPersistence(null);
           setSummary(null);
           setPluginResolutionSnapshot(null);
+          setWorkspaceZoomFactor(DEFAULT_WORKSPACE_ZOOM_FACTOR);
         }
       } catch (loadError) {
         if (active) {
@@ -3002,6 +3027,18 @@ export function App() {
       setPlatformAsideWidth(clampPlatformAsideWidth(persistedPlatformAsideWidth));
     }
   }, [effectiveWorkspacePreference?.platformAsideWidth]);
+
+  useEffect(() => {
+    const persistedZoomFactor = effectiveWorkspacePreference?.zoomFactor;
+    if (typeof persistedZoomFactor === 'number') {
+      setWorkspaceZoomFactor(clampWorkspaceZoomFactor(persistedZoomFactor));
+      return;
+    }
+
+    if (!isAuthenticated) {
+      setWorkspaceZoomFactor(DEFAULT_WORKSPACE_ZOOM_FACTOR);
+    }
+  }, [effectiveWorkspacePreference?.zoomFactor, isAuthenticated]);
 
   useEffect(() => {
     window.localStorage.setItem('kt3-desktop-locale', locale);
@@ -3453,6 +3490,33 @@ export function App() {
     } catch {
       // keep local UI responsive even if persistence write fails
     }
+  }
+
+  async function persistWorkspaceZoomFactor(zoomFactor: number) {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setWorkspaceZoomFactor(clampWorkspaceZoomFactor(zoomFactor));
+      applyLocalPersistenceSnapshot(localPersistence);
+    } catch {
+      // keep local UI responsive even if persistence write fails
+    }
+  }
+
+  function handleWorkspaceZoomStep(step: number) {
+    setWorkspaceZoomFactor((current) => {
+      const nextZoomFactor = clampWorkspaceZoomFactor(current + step);
+      void persistWorkspaceZoomFactor(nextZoomFactor);
+      return nextZoomFactor;
+    });
+  }
+
+  function handleWorkspaceZoomReset() {
+    const nextZoomFactor = DEFAULT_WORKSPACE_ZOOM_FACTOR;
+    setWorkspaceZoomFactor(nextZoomFactor);
+    void persistWorkspaceZoomFactor(nextZoomFactor);
   }
 
   async function persistWorkspaceSection(section: WorkspaceSection) {
@@ -11581,7 +11645,7 @@ export function App() {
 
           <Box className="workspace-bottom-shell">
             <Box className="workspace-bottom-scroll">
-              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 1120 }}>
+              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 1220 }}>
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   <Tooltip label={networkTooltipLabel} withArrow openDelay={120}>
                     <Box className="workspace-statusbar__network" style={{ color: visibleLatencyColor }}>
@@ -11642,6 +11706,36 @@ export function App() {
                       {selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
                     </Text>
                   </Text>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Group gap={4} wrap="nowrap" className="workspace-statusbar__zoom">
+                    <UnstyledButton
+                      type="button"
+                      className="workspace-statusbar__zoom-button"
+                      aria-label={locale === 'zh-CN' ? '缩小工作区' : 'Zoom out workspace'}
+                      disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
+                      onClick={() => handleWorkspaceZoomStep(-0.1)}
+                    >
+                      -
+                    </UnstyledButton>
+                    <UnstyledButton
+                      type="button"
+                      className="workspace-statusbar__zoom-value"
+                      aria-label={locale === 'zh-CN' ? '重置工作区缩放' : 'Reset workspace zoom'}
+                      disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR}
+                      onClick={handleWorkspaceZoomReset}
+                    >
+                      {Math.round(workspaceZoomFactor * 100)}%
+                    </UnstyledButton>
+                    <UnstyledButton
+                      type="button"
+                      className="workspace-statusbar__zoom-button"
+                      aria-label={locale === 'zh-CN' ? '放大工作区' : 'Zoom in workspace'}
+                      disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
+                      onClick={() => handleWorkspaceZoomStep(0.1)}
+                    >
+                      +
+                    </UnstyledButton>
+                  </Group>
                 </Group>
               </Group>
             </Box>

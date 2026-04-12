@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -431,6 +431,49 @@ const contactProfileRuntime = createContactProfileRuntime({
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
 });
+
+const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
+const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
+const MAX_WORKSPACE_ZOOM_FACTOR = 2;
+
+function clampWorkspaceZoomFactor(value?: number | null) {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return DEFAULT_WORKSPACE_ZOOM_FACTOR;
+  }
+
+  return Math.max(
+    MIN_WORKSPACE_ZOOM_FACTOR,
+    Math.min(MAX_WORKSPACE_ZOOM_FACTOR, Math.round(value * 100) / 100)
+  );
+}
+
+function getCurrentWorkspaceZoomFactor() {
+  return clampWorkspaceZoomFactor(localPersistenceRuntime.snapshot().workspacePreference?.zoomFactor);
+}
+
+function applyZoomFactorToWebContents(target: WebContents | null | undefined, zoomFactor: number) {
+  if (!target || target.isDestroyed()) {
+    return;
+  }
+
+  const nextZoomFactor = clampWorkspaceZoomFactor(zoomFactor);
+  try {
+    target.setZoomFactor(nextZoomFactor);
+  } catch (error) {
+    console.warn('[workspace-zoom] failed to apply zoom factor', {
+      zoomFactor: nextZoomFactor,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+function applyWorkspaceZoomFactor(zoomFactor: number) {
+  const nextZoomFactor = clampWorkspaceZoomFactor(zoomFactor);
+  for (const handle of workspaceBrowserViewHandles.values()) {
+    applyZoomFactorToWebContents(handle.view?.webContents, nextZoomFactor);
+  }
+  return nextZoomFactor;
+}
 const conversationArchiveRuntime = createConversationArchiveRuntime({
   userDataPath: app.getPath('userData')
 });
@@ -4531,6 +4574,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   if (binding.userAgent) {
     view.webContents.setUserAgent(binding.userAgent);
   }
+  applyZoomFactorToWebContents(view.webContents, getCurrentWorkspaceZoomFactor());
 
   const handle: WorkspaceBrowserViewHandle = {
     binding,
@@ -4701,6 +4745,7 @@ async function syncWorkspaceBrowserView(args: {
     return;
   }
   primaryWindow.setTopBrowserView(nextHandle.view);
+  applyZoomFactorToWebContents(nextHandle.view.webContents, getCurrentWorkspaceZoomFactor());
   nextHandle.view.setBounds(bounds);
   nextHandle.lastActivatedAt = Date.now();
   maybeInjectWorkspacePageRuntime(nextHandle);
@@ -6314,6 +6359,14 @@ ipcMain.handle('kt3-desktop:set-platform-aside-width', async (_event, width: num
   return localPersistenceRuntime.setWorkspacePreference({
     userId: authRuntime.snapshot().userId,
     platformAsideWidth: width
+  });
+});
+
+ipcMain.handle('kt3-desktop:set-workspace-zoom-factor', async (_event, zoomFactor: number) => {
+  const nextZoomFactor = applyWorkspaceZoomFactor(zoomFactor);
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    zoomFactor: nextZoomFactor
   });
 });
 
