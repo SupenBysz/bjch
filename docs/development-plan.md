@@ -216,6 +216,7 @@
 - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
 - [Telegram Adapter Signal Source Analysis V1](telegram-adapter-signal-source-analysis-v1.md)
 - [WhatsApp Adapter Signal Source Analysis V1](whatsapp-adapter-signal-source-analysis-v1.md)
+- [WhatsApp Contact List Edit Entry Plan V1](whatsapp-contact-list-edit-entry-plan-v1.md)
 
 旧的 `P8 runtime injection` 文档继续保留，但只作为历史切片参考，不再作为 `post-P8` 正式协议来源
 

@@ -95,7 +95,6 @@ import type {
   DesktopPlatformInstanceV1,
   PatchContactTagValuesRequestV1,
   PluginAuthStateV1,
-  TelegramConversationSnapshotV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt3/contracts';
@@ -141,17 +140,29 @@ interface ContactProfileObservedConversationResolveResponse {
   matchSource: 'none' | 'cache' | 'live';
 }
 
+interface DesktopContactProfileObservedConversation {
+  conversationId: string;
+  peerId: string;
+  title: string;
+  kind: 'user' | 'group' | 'channel' | 'bot' | 'community' | 'broadcast';
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+  unreadCount?: number;
+  pinned?: boolean;
+}
+
 interface DesktopContactProfileFocusRequest {
-  platform: 'telegram';
+  platform: 'telegram' | 'whatsapp';
   instanceId: string;
   matchedContactId?: string | null;
   source: 'conversation-list-edit-button';
-  conversation: TelegramConversationSnapshotV1;
+  conversation: DesktopContactProfileObservedConversation;
 }
 
 interface PendingContactProfileContextSwitch {
   kind: 'focus';
-  targetConversation: TelegramConversationSnapshotV1 | null;
+  targetConversation: DesktopContactProfileObservedConversation | null;
   request: DesktopContactProfileFocusRequest;
 }
 
@@ -273,7 +284,10 @@ type DesktopBridgeApi = {
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
   upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
-  refreshContactProfileConversationDecorations(args?: { instanceId?: string | null }): Promise<void>;
+  refreshContactProfileConversationDecorations(args?: {
+    platform?: string | null;
+    instanceId?: string | null;
+  }): Promise<void>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
   getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
@@ -2243,7 +2257,7 @@ function buildContactProfileDraftCore(detail: ContactProfileDetailV1 | null) {
   return nextDraft;
 }
 
-function buildObservedConversationDraftCore(currentConversation: TelegramConversationSnapshotV1 | undefined) {
+function buildObservedConversationDraftCore(currentConversation: DesktopContactProfileObservedConversation | undefined) {
   if (!currentConversation) {
     return {} as Record<string, string>;
   }
@@ -2359,7 +2373,7 @@ function buildContactProfileDetailSignature(detail: ContactProfileDetailV1 | nul
 
 function isObservedConversationUidMatch(
   targetUid: string | null | undefined,
-  currentConversation: TelegramConversationSnapshotV1 | undefined
+  currentConversation: DesktopContactProfileObservedConversation | undefined
 ) {
   const normalizedTargetUid = targetUid?.trim() ?? '';
   if (!normalizedTargetUid || !currentConversation) {
@@ -2377,7 +2391,7 @@ function resolveObservedConversationDisplayName(
     | Pick<ContactProfileListItemV1, 'displayName' | 'remarkName' | 'targetUid'>
     | null
     | undefined,
-  currentConversation: TelegramConversationSnapshotV1 | undefined
+  currentConversation: DesktopContactProfileObservedConversation | undefined
 ) {
   const latestTitle = currentConversation?.title.trim() ?? '';
   if (latestTitle) {
@@ -2395,7 +2409,7 @@ function readProfileCoreString(profileCore: Record<string, unknown> | null | und
 
 function buildObservedConversationMergePayload(
   detail: ContactProfileDetailV1,
-  currentConversation: TelegramConversationSnapshotV1 | undefined
+  currentConversation: DesktopContactProfileObservedConversation | undefined
 ) {
   if (!isObservedConversationUidMatch(detail.contact.targetUid, currentConversation)) {
     return null;
@@ -2442,7 +2456,7 @@ function buildObservedConversationMergePayload(
 }
 
 function buildCreateContactProfilePayload(
-  currentConversation: TelegramConversationSnapshotV1 | undefined,
+  currentConversation: DesktopContactProfileObservedConversation | undefined,
   draftCore: Record<string, string>,
   draftTagsText: string
 ): CreateContactProfileRequestV1 | null {
@@ -2535,7 +2549,7 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
   return false;
 }
 
-function buildObservedConversationSignature(conversation: TelegramConversationSnapshotV1 | null | undefined) {
+function buildObservedConversationSignature(conversation: DesktopContactProfileObservedConversation | null | undefined) {
   if (!conversation) {
     return '';
   }
@@ -4655,10 +4669,10 @@ export function App() {
       : null;
   const contactProfileServiceGuardMessage = isEffectiveContactProfileServiceUnavailable
     ? locale === 'zh-CN'
-      ? `当前无法连接 kt3-contact-profile-service，右侧客户资料和 Telegram 列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
+      ? `当前无法连接 kt3-contact-profile-service，右侧客户资料和客户列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
           contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''
         }`
-      : `kt3-contact-profile-service is currently unreachable, so the customer profile panel and Telegram list decorations cannot fully load. Start the contact-profile service first.${
+      : `kt3-contact-profile-service is currently unreachable, so the customer profile panel and conversation-list decorations cannot fully load. Start the contact-profile service first.${
           contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''
         }`
     : null;
@@ -4954,8 +4968,7 @@ export function App() {
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const effectiveContactProfileFocusRequest =
     contactProfileFocusRequest &&
-    contactProfileFocusRequest.platform === 'telegram' &&
-    selectedPlatform === 'telegram' &&
+    selectedPlatform === contactProfileFocusRequest.platform &&
     selectedInstance?.instanceId === contactProfileFocusRequest.instanceId
       ? contactProfileFocusRequest
       : null;
@@ -6308,7 +6321,7 @@ export function App() {
     contactProfileObservedConversation
   ]);
 
-  const resetContactProfilePanelForContextSwitch = (conversation: TelegramConversationSnapshotV1 | null | undefined) => {
+  const resetContactProfilePanelForContextSwitch = (conversation: DesktopContactProfileObservedConversation | null | undefined) => {
     setContactProfileMatchedContact(null);
     setContactProfileDetail(null);
     setContactProfileCandidateItems([]);
@@ -6341,7 +6354,7 @@ export function App() {
     markManualWorkspaceSelection();
     workspaceBrowserRestoreKickKeyRef.current = null;
     setSelectedSection('platform');
-    setSelectedPlatform('telegram');
+    setSelectedPlatform(request.platform);
     setSelectedInstanceId(request.instanceId);
     setSelectedPlatformAsideTab('contactTags');
     setIsPlatformAsideExpanded(true);
@@ -6389,7 +6402,7 @@ export function App() {
     }
 
     return bridge.onContactProfileFocusRequest((request) => {
-      if (!request || request.platform !== 'telegram' || !request.instanceId) {
+      if (!request || (request.platform !== 'telegram' && request.platform !== 'whatsapp') || !request.instanceId) {
         return;
       }
 
@@ -6714,8 +6727,12 @@ export function App() {
             return;
           }
           setContactProfileFieldSchemas(result);
-          if (selectedPlatform === 'telegram' && selectedInstance?.instanceId) {
+          if (
+            (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') &&
+            selectedInstance?.instanceId
+          ) {
             void bridge.refreshContactProfileConversationDecorations({
+              platform: selectedPlatform,
               instanceId: selectedInstance.instanceId
             });
           }
@@ -6853,11 +6870,12 @@ export function App() {
         setContactProfileDraftTagValueColors(buildContactTagDraftColors(nextTagValues));
       }
       if (
-        selectedPlatform === 'telegram' &&
+        (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') &&
         selectedInstance?.instanceId &&
         (Boolean(result) || tagPatchRequest.changes.length > 0)
       ) {
         await bridge.refreshContactProfileConversationDecorations({
+          platform: selectedPlatform,
           instanceId: selectedInstance.instanceId
         });
       }

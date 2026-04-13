@@ -1864,10 +1864,17 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   });
 }
 
-async function refreshTelegramConversationDecorations(instanceId?: string | null) {
+async function refreshWorkspaceConversationDecorations(
+  platform?: string | null,
+  instanceId?: string | null
+) {
+  const normalizedPlatform = typeof platform === 'string' && platform.trim() ? platform.trim().toLowerCase() : null;
   const normalizedInstanceId = typeof instanceId === 'string' && instanceId.trim() ? instanceId.trim() : null;
   const handles = Array.from(workspaceBrowserViewHandles.values()).filter((handle) => {
-    if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+    if (handle.view.webContents.isDestroyed()) {
+      return false;
+    }
+    if (normalizedPlatform && handle.binding.platform !== normalizedPlatform) {
       return false;
     }
     if (normalizedInstanceId && handle.binding.instanceId !== normalizedInstanceId) {
@@ -1899,6 +1906,10 @@ async function refreshTelegramConversationDecorations(instanceId?: string | null
       }
     })
   );
+}
+
+async function refreshTelegramConversationDecorations(instanceId?: string | null) {
+  await refreshWorkspaceConversationDecorations('telegram', instanceId);
 }
 
 async function patchTelegramConversationLanguageDecoration(
@@ -4905,16 +4916,13 @@ async function maybeResetWorkspaceSessionForTakeover(view: BrowserView, binding:
     }
 
     workspaceBrowserResetAttempts.add(binding.instanceId);
-    console.warn('[workspace-browser] takeover prompt detected, resetting partition', {
+    console.warn('[workspace-browser] takeover prompt detected, attempting soft recovery', {
       instanceId: binding.instanceId,
       platform: binding.platform,
       partitionKey: binding.partitionKey
     });
 
-    const partitionSession = session.fromPartition(binding.partitionKey);
-    await partitionSession.clearStorageData();
-    await partitionSession.clearCache();
-    await view.webContents.loadURL(binding.sourceUrl);
+    view.webContents.reloadIgnoringCache();
     await applyWorkspaceAutofix(view, binding);
   } catch (error) {
     console.warn('[workspace-browser] takeover reset failed', {
@@ -5152,12 +5160,6 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     existingHandle.binding = binding;
     syncWorkspaceRuntimeController(existingHandle);
     existingHandle.lastActivatedAt = Date.now();
-    const actualUrl = existingHandle.view.webContents.getURL();
-    if (existingHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank') {
-      navigateWorkspaceBrowserView(existingHandle, binding);
-    } else {
-      maybeInjectWorkspacePageRuntime(existingHandle);
-    }
     return existingHandle;
   }
 
@@ -5236,6 +5238,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
   view.webContents.on('did-finish-load', () => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    view.webContents.focus();
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -5258,6 +5261,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
   view.webContents.on('did-stop-loading', () => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
+    view.webContents.focus();
     void applyWorkspaceAutofix(view, binding);
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
     maybeInjectWorkspacePageRuntime(handle);
@@ -5292,7 +5296,6 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
 
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
-  navigateWorkspaceBrowserView(handle, binding);
 
   return handle;
 }
@@ -5365,8 +5368,14 @@ async function syncWorkspaceBrowserView(args: {
   primaryWindow.setTopBrowserView(nextHandle.view);
   applyZoomFactorToWebContents(nextHandle.view.webContents, getCurrentWorkspaceZoomFactor());
   nextHandle.view.setBounds(bounds);
+  nextHandle.view.webContents.focus();
   nextHandle.lastActivatedAt = Date.now();
-  maybeInjectWorkspacePageRuntime(nextHandle);
+  const actualUrl = nextHandle.view.webContents.getURL();
+  if (nextHandle.currentUrl !== binding.sourceUrl || !actualUrl || actualUrl === 'about:blank') {
+    navigateWorkspaceBrowserView(nextHandle, binding);
+  } else {
+    maybeInjectWorkspacePageRuntime(nextHandle);
+  }
   scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
   scheduleWorkspaceTelegramConversationProbe(nextHandle);
@@ -6079,27 +6088,41 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
-  if (signal.platform === 'telegram' && signal.type === 'contact_profile_focus') {
+  if (signal.type === 'contact_profile_focus' && (signal.platform === 'telegram' || signal.platform === 'whatsapp')) {
+    const conversation =
+      signal.platform === 'telegram'
+        ? {
+            conversationId: signal.payload.conversationId,
+            peerId: signal.payload.peerId,
+            title: signal.payload.title,
+            kind: signal.payload.kind,
+            avatarUrl: signal.payload.avatarUrl,
+            avatarInitials: signal.payload.avatarInitials,
+            avatarColor: signal.payload.avatarColor,
+            unreadCount: signal.payload.unreadCount,
+            pinned: signal.payload.pinned
+          }
+        : {
+            conversationId: signal.payload.conversationId,
+            peerId: signal.payload.chatId,
+            title: signal.payload.title,
+            kind: signal.payload.kind,
+            avatarUrl: signal.payload.avatarUrl,
+            avatarInitials: signal.payload.avatarInitials,
+            avatarColor: signal.payload.avatarColor,
+            unreadCount: signal.payload.unreadCount,
+            pinned: undefined
+          };
     if (primaryWindow && !primaryWindow.isDestroyed()) {
       primaryWindow.webContents.send('kt3-desktop:contact-profile-focus-requested', {
-        platform: 'telegram',
+        platform: signal.platform,
         instanceId: signal.accountId,
         matchedContactId:
           typeof signal.payload.matchedContactId === 'string' ? signal.payload.matchedContactId : null,
         source: signal.payload.source === 'conversation-list-edit-button'
           ? 'conversation-list-edit-button'
           : 'conversation-list-edit-button',
-        conversation: {
-          conversationId: signal.payload.conversationId,
-          peerId: signal.payload.peerId,
-          title: signal.payload.title,
-          kind: signal.payload.kind,
-          avatarUrl: signal.payload.avatarUrl,
-          avatarInitials: signal.payload.avatarInitials,
-          avatarColor: signal.payload.avatarColor,
-          unreadCount: signal.payload.unreadCount,
-          pinned: signal.payload.pinned
-        }
+        conversation
       });
     }
     return;
@@ -6418,7 +6441,7 @@ ipcMain.handle(
     request: RuntimeConversationListDecorationsRequestV1
   ): Promise<RuntimeConversationListDecorationsResultV1> => {
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       console.warn('[runtime-bridge] stale conversation decoration request ignored', {
         platform: request.platform,
         viewId: request.viewId,
@@ -6643,10 +6666,11 @@ ipcMain.handle(
   async (
     _event,
     args?: {
+      platform?: string | null;
       instanceId?: string | null;
     }
   ): Promise<void> => {
-    await refreshTelegramConversationDecorations(args?.instanceId ?? null);
+    await refreshWorkspaceConversationDecorations(args?.platform ?? null, args?.instanceId ?? null);
   }
 );
 

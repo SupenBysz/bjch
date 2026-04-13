@@ -559,6 +559,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
     bridgeApi: {
       emit: (type, payload) => bridge.emit(type, payload),
       requestSendGate: (args) => bridge.requestSendGate(args),
+      requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },

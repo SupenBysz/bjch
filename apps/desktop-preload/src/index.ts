@@ -31,7 +31,6 @@ import type {
   PatchContactTagValuesRequestV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
-  TelegramConversationSnapshotV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
   UpdateContactProfileRequestV1,
@@ -67,12 +66,24 @@ interface ContactProfileCachedMatchResponse {
   cachedAt?: string;
 }
 
+export interface DesktopContactProfileObservedConversation {
+  conversationId: string;
+  peerId: string;
+  title: string;
+  kind: 'user' | 'group' | 'channel' | 'bot' | 'community' | 'broadcast';
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+  unreadCount?: number;
+  pinned?: boolean;
+}
+
 export interface DesktopContactProfileFocusRequest {
-  platform: 'telegram';
+  platform: 'telegram' | 'whatsapp';
   instanceId: string;
   matchedContactId?: string | null;
   source: 'conversation-list-edit-button';
-  conversation: TelegramConversationSnapshotV1;
+  conversation: DesktopContactProfileObservedConversation;
 }
 
 export interface DesktopConversationArchiveSnapshot {
@@ -610,7 +621,10 @@ export interface DesktopBridgeApi {
   }): Promise<UpdateContactProfileResponseV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
   upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
-  refreshContactProfileConversationDecorations(args?: { instanceId?: string | null }): Promise<void>;
+  refreshContactProfileConversationDecorations(args?: {
+    platform?: string | null;
+    instanceId?: string | null;
+  }): Promise<void>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
   getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;

@@ -204,6 +204,7 @@ KT3Runtime.define({
   assert.match(script, /__kt3WhatsAppArtifactWrapperInstalled/);
   assert.match(script, /whatsapp artifact runtime bootstrap failed/);
   assert.match(script, /__kt3WhatsAppArtifactRuntimeInstalled/);
+  assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
 });
 
@@ -244,6 +245,40 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.match(source, /emit\('outgoing_send_state', payload\)/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
+});
+
+test('local whatsapp runtime injects right-side contact edit buttons for supported list rows', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 32000);
+
+  assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
+  assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
+  assert.match(runtimeSnippet, /function clearStaleWhatsAppConversationEditButtons/);
+  assert.match(source, /void emit\('contact_profile_focus', \{/);
+  assert.match(source, /chatId,/);
+  assert.match(source, /source: 'conversation-list-edit-button'/);
+  assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);
+  assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
+  assert.match(source, /\.kt3-whatsapp-conversation-edit-button-host/);
+  assert.match(source, /\.kt3-whatsapp-conversation-edit-button \{/);
+});
+
+test('local whatsapp runtime requests conversation decorations and paints chips into the third line slot', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 42000);
+
+  assert.match(runtimeSnippet, /function refreshWhatsAppConversationDecorations/);
+  assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
+  assert.match(runtimeSnippet, /peerId: row\.chatId/);
+  assert.match(runtimeSnippet, /function renderWhatsAppConversationTagDecoration/);
+  assert.match(runtimeSnippet, /kt3-whatsapp-conversation-tag-strip/);
+  assert.match(source, /window\.__kt3ForceConversationListDecorationRefresh = \(\) => \{/);
+  assert.match(source, /\.kt3-whatsapp-conversation-tag-slot \{/);
+  assert.match(source, /\.kt3-whatsapp-conversation-tag-chip \{/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {

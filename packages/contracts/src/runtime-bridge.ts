@@ -158,6 +158,20 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'contact_profile_focus';
+      payload: WhatsAppConversationSnapshotV1 & {
+        avatarUrl?: string;
+        avatarInitials?: string;
+        avatarColor?: string;
+        matchedContactId?: string;
+        source?: 'conversation-list-edit-button';
+      };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'outgoing_send_state';
       payload: {
         status: string;
