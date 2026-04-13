@@ -9325,7 +9325,7 @@ KT3Runtime.define({
       if (!(button instanceof HTMLButtonElement)) {
         button = document.createElement('button');
         button.type = 'button';
-        button.className = 'kt3-whatsapp-conversation-edit-button';
+        button.className = 'kt3-whatsapp-conversation-edit-button kt3-telegram-conversation-edit-button';
         button.dataset.kt3Owned = 'true';
         button.dataset.kt3RowId = rowId;
         button.setAttribute('aria-label', '编辑客户资料');
@@ -9502,15 +9502,15 @@ KT3Runtime.define({
 
       for (const chip of chipsToRender) {
         const chipEl = document.createElement('span');
-        chipEl.className = 'kt3-whatsapp-conversation-tag-chip';
+        chipEl.className = 'kt3-whatsapp-conversation-tag-chip kt3-telegram-conversation-tag-chip';
         chipEl.textContent = chip.text.trim();
         if (typeof chip.label === 'string' && chip.label.trim()) {
           chipEl.title = chip.label.trim();
           chipEl.setAttribute('aria-label', chip.label.trim());
         }
         if (typeof chip.color === 'string' && chip.color.trim()) {
-          chipEl.style.color = chip.color.trim();
-          chipEl.style.borderColor = chip.color.trim();
+          chipEl.style.backgroundColor = chip.color.trim();
+          chipEl.style.color = '#ffffff';
         }
         strip.appendChild(chipEl);
       }
@@ -9521,7 +9521,9 @@ KT3Runtime.define({
           : Math.max(0, decoration.chips.length - chipsToRender.length);
       if (overflowCount > 0) {
         const overflowEl = document.createElement('span');
-        overflowEl.className = 'kt3-whatsapp-conversation-tag-chip kt3-whatsapp-conversation-tag-chip--overflow';
+        overflowEl.className =
+          'kt3-whatsapp-conversation-tag-chip kt3-whatsapp-conversation-tag-chip--overflow '
+          + 'kt3-telegram-conversation-tag-chip kt3-telegram-conversation-tag-chip--overflow';
         overflowEl.textContent = '+' + overflowCount;
         strip.appendChild(overflowEl);
       }
@@ -10569,38 +10571,42 @@ const whatsappAdapterStyles = String.raw`
   inset-block-start: 50%;
   transform: translateY(-50%);
   z-index: 3;
-  min-width: 34px;
-  height: 20px;
-  padding: 0 8px;
+  margin-left: 0;
+  min-width: 0;
+  height: auto;
+  padding: 0;
   border: none;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #065f46;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 20px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  box-shadow: none;
+  white-space: nowrap;
   cursor: pointer;
-  opacity: 1;
   pointer-events: auto;
-  transition: background 120ms ease, transform 120ms ease;
+  flex: 0 0 auto;
+  transition: color 120ms ease;
 }
 
 .kt3-whatsapp-conversation-edit-button:hover {
-  background: #ffffff;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .kt3-whatsapp-conversation-edit-button:focus-visible {
-  outline: 2px solid rgba(16, 185, 129, 0.4);
-  outline-offset: 1px;
+  outline: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.96);
 }
 
 .kt3-whatsapp-conversation-tag-slot {
   display: flex;
   align-items: center;
-  min-height: 20px;
+  min-height: 22px;
   min-width: 0;
-  padding-inline-end: 68px;
+  padding-inline-end: 56px;
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -10616,29 +10622,23 @@ const whatsappAdapterStyles = String.raw`
 }
 
 .kt3-whatsapp-conversation-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 96px;
+  max-width: 84px;
   min-width: 0;
-  height: 16px;
+  height: 18px;
   padding: 0 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.76);
-  font-size: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  box-sizing: border-box;
+  line-height: 18px;
+  box-shadow: none;
 }
 
 .kt3-whatsapp-conversation-tag-chip--overflow {
-  color: rgba(255, 255, 255, 0.58);
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.08);
+  max-width: none;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
 }
 `;
 
