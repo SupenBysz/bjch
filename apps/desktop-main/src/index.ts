@@ -326,6 +326,24 @@ interface WorkspaceBrowserViewHandle {
   runtimeInjectedUrl?: string | null;
 }
 
+interface DesktopWorkspaceRuntimeProbeResult {
+  status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+  platform: string;
+  instanceId: string;
+  url?: string | null;
+  runtime?: unknown;
+  outgoingSend?: unknown;
+  error?: string;
+}
+
+interface DesktopWorkspaceRuntimeReinjectResult {
+  status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+  platform: string;
+  instanceId: string;
+  url?: string | null;
+  error?: string;
+}
+
 interface LanguagePickerWindowHandle {
   window: BrowserWindow;
   resolve: (value: string | null) => void;
@@ -1053,6 +1071,7 @@ const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>(
 let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
 const workspaceBrowserResetAttempts = new Set<string>();
+const workspaceBrowserPlatformErrorRecoveryAttempts = new Set<string>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let latestWorkspaceBrowserStateRequestId = 0;
 let latestWorkspaceBrowserDesiredState:
@@ -1140,6 +1159,211 @@ function clearWorkspaceTelegramConversationProbe(instanceId: string) {
     clearTimeout(timer);
   }
   workspaceTelegramConversationProbeTimers.delete(instanceId);
+}
+
+async function forceWorkspaceRuntimeProbe(args: {
+  platform: string;
+  instanceId: string;
+}): Promise<DesktopWorkspaceRuntimeProbeResult> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return {
+      status: 'missing-handle',
+      platform,
+      instanceId
+    };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return {
+      status: 'missing-handle',
+      platform,
+      instanceId
+    };
+  }
+
+  const actualUrl = handle.view.webContents.getURL();
+  if (!actualUrl || actualUrl === 'about:blank') {
+    return {
+      status: 'unavailable',
+      platform,
+      instanceId,
+      url: actualUrl || null
+    };
+  }
+
+  if (platform !== 'whatsapp') {
+    return {
+      status: 'unsupported-platform',
+      platform,
+      instanceId,
+      url: actualUrl
+    };
+  }
+
+  try {
+    const result = await handle.view.webContents.executeJavaScript(
+      String.raw`(async () => {
+        const runtime =
+          typeof window.__kt3ForceWhatsAppRuntimeProbe === 'function'
+            ? await window.__kt3ForceWhatsAppRuntimeProbe()
+            : null;
+        const outgoingSend =
+          typeof window.__kt3ForceWhatsAppOutgoingSendProbe === 'function'
+            ? await window.__kt3ForceWhatsAppOutgoingSendProbe()
+            : null;
+        return {
+          runtime,
+          outgoingSend
+        };
+      })()`,
+      true
+    );
+    mergeObservedPlatformRuntimeValidationState(handle, {
+      lastManualProbeAt: new Date().toISOString(),
+      lastManualProbeStatus: 'ok',
+      lastManualProbeRuntimeInstalled: Boolean(
+        result && typeof result === 'object' && 'runtime' in (result as Record<string, unknown>) && (result as Record<string, unknown>).runtime
+      ),
+      lastManualProbeOutgoingSendInstalled: Boolean(
+        result &&
+          typeof result === 'object' &&
+          'outgoingSend' in (result as Record<string, unknown>) &&
+          (result as Record<string, unknown>).outgoingSend
+      ),
+      lastCheckedAt: new Date().toISOString(),
+      lastUrl: actualUrl
+    });
+
+    return {
+      status: 'ok',
+      platform,
+      instanceId,
+      url: actualUrl,
+      runtime:
+        result && typeof result === 'object' && 'runtime' in (result as Record<string, unknown>)
+          ? (result as Record<string, unknown>).runtime
+          : undefined,
+      outgoingSend:
+        result && typeof result === 'object' && 'outgoingSend' in (result as Record<string, unknown>)
+          ? (result as Record<string, unknown>).outgoingSend
+          : undefined
+    };
+  } catch (error) {
+    mergeObservedPlatformRuntimeValidationState(handle, {
+      status: 'probe_failed',
+      lastManualProbeAt: new Date().toISOString(),
+      lastManualProbeStatus: 'failed',
+      lastCheckedAt: new Date().toISOString(),
+      lastError: error instanceof Error ? error.message : String(error),
+      lastUrl: actualUrl
+    });
+    return {
+      status: 'failed',
+      platform,
+      instanceId,
+      url: actualUrl,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function forceWorkspaceRuntimeReinject(args: {
+  platform: string;
+  instanceId: string;
+}): Promise<DesktopWorkspaceRuntimeReinjectResult> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return {
+      status: 'missing-handle',
+      platform,
+      instanceId
+    };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return {
+      status: 'missing-handle',
+      platform,
+      instanceId
+    };
+  }
+
+  const actualUrl = handle.view.webContents.getURL();
+  if (!actualUrl || actualUrl === 'about:blank') {
+    return {
+      status: 'unavailable',
+      platform,
+      instanceId,
+      url: actualUrl || null
+    };
+  }
+
+  if (platform !== 'whatsapp') {
+    return {
+      status: 'unsupported-platform',
+      platform,
+      instanceId,
+      url: actualUrl
+    };
+  }
+
+  if (!handle.runtimeController) {
+    mergeObservedPlatformRuntimeValidationState(handle, {
+      lastManualReinjectAt: new Date().toISOString(),
+      lastManualReinjectStatus: 'unavailable',
+      lastError: 'runtime_controller_unavailable',
+      lastUrl: actualUrl
+    });
+    return {
+      status: 'unavailable',
+      platform,
+      instanceId,
+      url: actualUrl,
+      error: 'runtime_controller_unavailable'
+    };
+  }
+
+  try {
+    resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId, {
+      publishIdle: false
+    });
+    mergeObservedPlatformRuntimeValidationState(handle, {
+      status: 'scheduled',
+      retryCount: 0,
+      lastScheduledAt: new Date().toISOString(),
+      lastManualReinjectAt: new Date().toISOString(),
+      lastManualReinjectStatus: 'ok',
+      lastError: '',
+      lastUrl: actualUrl
+    });
+    maybeInjectWorkspacePageRuntimeWithOptions(handle, true);
+    return {
+      status: 'ok',
+      platform,
+      instanceId,
+      url: actualUrl
+    };
+  } catch (error) {
+    mergeObservedPlatformRuntimeValidationState(handle, {
+      status: 'injection_failed',
+      lastManualReinjectAt: new Date().toISOString(),
+      lastManualReinjectStatus: 'failed',
+      lastError: error instanceof Error ? error.message : String(error),
+      lastUrl: actualUrl
+    });
+    return {
+      status: 'failed',
+      platform,
+      instanceId,
+      url: actualUrl,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
 }
 
 async function probeTelegramWorkspaceIdentity(handle: WorkspaceBrowserViewHandle) {
@@ -1805,9 +2029,29 @@ function clearWorkspaceBrowserRuntimeValidationTimers(instanceId: string) {
   workspaceBrowserRuntimeValidationTimers.delete(instanceId);
 }
 
-function resetWorkspaceBrowserRuntimeValidation(instanceId: string) {
+function resetWorkspaceBrowserRuntimeValidation(
+  instanceId: string,
+  options: {
+    publishIdle?: boolean;
+  } = {}
+) {
   clearWorkspaceBrowserRuntimeValidationTimers(instanceId);
   workspaceBrowserRuntimeValidationRetryCounts.delete(instanceId);
+  if (options.publishIdle === false) {
+    return;
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle) {
+    return;
+  }
+
+  mergeObservedPlatformRuntimeValidationState(handle, {
+    status: 'idle',
+    retryCount: 0,
+    lastCheckedAt: new Date().toISOString(),
+    lastError: ''
+  });
 }
 
 function buildWorkspacePageRuntimeValidationScript(platform: string) {
@@ -1848,6 +2092,12 @@ function scheduleWorkspacePageRuntimeValidation(
   }
 
   clearWorkspaceBrowserRuntimeValidationTimers(handle.binding.instanceId);
+  mergeObservedPlatformRuntimeValidationState(handle, {
+    status: 'scheduled',
+    retryCount: workspaceBrowserRuntimeValidationRetryCounts.get(handle.binding.instanceId) ?? 0,
+    lastScheduledAt: new Date().toISOString(),
+    lastError: ''
+  });
 
   const timers = delays.map((delay) =>
     setTimeout(() => {
@@ -1869,14 +2119,32 @@ function scheduleWorkspacePageRuntimeValidation(
       void currentHandle.view.webContents
         .executeJavaScript(validationScript, true)
         .then((installed) => {
+          const checkedAt = new Date().toISOString();
           if (installed) {
-            resetWorkspaceBrowserRuntimeValidation(currentHandle.binding.instanceId);
+            resetWorkspaceBrowserRuntimeValidation(currentHandle.binding.instanceId, {
+              publishIdle: false
+            });
+            mergeObservedPlatformRuntimeValidationState(currentHandle, {
+              status: 'installed',
+              retryCount: 0,
+              lastCheckedAt: checkedAt,
+              lastInstalledAt: checkedAt,
+              lastUrl: actualUrl,
+              lastError: ''
+            });
             return;
           }
 
           const retryCount =
             workspaceBrowserRuntimeValidationRetryCounts.get(currentHandle.binding.instanceId) ?? 0;
           if (retryCount >= 2) {
+            mergeObservedPlatformRuntimeValidationState(currentHandle, {
+              status: 'exhausted',
+              retryCount,
+              lastCheckedAt: checkedAt,
+              lastError: 'validation_exhausted',
+              lastUrl: actualUrl
+            });
             console.warn('[workspace-runtime] validation exhausted', {
               instanceId: currentHandle.binding.instanceId,
               platform: currentHandle.binding.platform,
@@ -1892,6 +2160,14 @@ function scheduleWorkspacePageRuntimeValidation(
           );
           clearWorkspaceBrowserRuntimeValidationTimers(currentHandle.binding.instanceId);
           currentHandle.runtimeInjectedUrl = null;
+          mergeObservedPlatformRuntimeValidationState(currentHandle, {
+            status: 'retrying',
+            retryCount: retryCount + 1,
+            lastCheckedAt: checkedAt,
+            lastRetryAt: checkedAt,
+            lastUrl: actualUrl,
+            lastError: ''
+          });
           console.warn('[workspace-runtime] validation retry', {
             instanceId: currentHandle.binding.instanceId,
             platform: currentHandle.binding.platform,
@@ -1901,6 +2177,13 @@ function scheduleWorkspacePageRuntimeValidation(
           maybeInjectWorkspacePageRuntimeWithOptions(currentHandle, true);
         })
         .catch((error) => {
+          mergeObservedPlatformRuntimeValidationState(currentHandle, {
+            status: 'probe_failed',
+            retryCount: workspaceBrowserRuntimeValidationRetryCounts.get(currentHandle.binding.instanceId) ?? 0,
+            lastCheckedAt: new Date().toISOString(),
+            lastError: error instanceof Error ? error.message : String(error),
+            lastUrl: actualUrl
+          });
           console.warn('[workspace-runtime] validation probe failed', {
             instanceId: currentHandle.binding.instanceId,
             platform: currentHandle.binding.platform,
@@ -3078,6 +3361,163 @@ function mergeObservedPlatformState(
   pluginObservedPlatformStates.set(stateKey, next);
 }
 
+interface WorkspaceRuntimeValidationStateSummary {
+  status: string;
+  retryCount: number;
+  lastCheckedAt?: string;
+  lastScheduledAt?: string;
+  lastInstalledAt?: string;
+  lastRetryAt?: string;
+  lastError?: string;
+  lastUrl?: string;
+  lastManualProbeAt?: string;
+  lastManualProbeStatus?: string;
+  lastManualProbeRuntimeInstalled?: boolean;
+  lastManualProbeOutgoingSendInstalled?: boolean;
+  lastManualReinjectAt?: string;
+  lastManualReinjectStatus?: string;
+}
+
+function normalizeWorkspaceRuntimeValidationState(
+  input: unknown
+): WorkspaceRuntimeValidationStateSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const source = input as Record<string, unknown>;
+  const status = typeof source.status === 'string' ? source.status.trim() : '';
+  const retryCount =
+    typeof source.retryCount === 'number' && Number.isFinite(source.retryCount) ? source.retryCount : 0;
+
+  if (!status && retryCount <= 0) {
+    return null;
+  }
+
+  const readOptionalString = (key: string) => {
+    const value = source[key];
+    return typeof value === 'string' ? value : undefined;
+  };
+
+  const readOptionalBoolean = (key: string) => {
+    const value = source[key];
+    return typeof value === 'boolean' ? value : undefined;
+  };
+
+  return {
+    status: status || 'idle',
+    retryCount,
+    lastCheckedAt: readOptionalString('lastCheckedAt'),
+    lastScheduledAt: readOptionalString('lastScheduledAt'),
+    lastInstalledAt: readOptionalString('lastInstalledAt'),
+    lastRetryAt: readOptionalString('lastRetryAt'),
+    lastError: readOptionalString('lastError'),
+    lastUrl: readOptionalString('lastUrl'),
+    lastManualProbeAt: readOptionalString('lastManualProbeAt'),
+    lastManualProbeStatus: readOptionalString('lastManualProbeStatus'),
+    lastManualProbeRuntimeInstalled: readOptionalBoolean('lastManualProbeRuntimeInstalled'),
+    lastManualProbeOutgoingSendInstalled: readOptionalBoolean('lastManualProbeOutgoingSendInstalled'),
+    lastManualReinjectAt: readOptionalString('lastManualReinjectAt'),
+    lastManualReinjectStatus: readOptionalString('lastManualReinjectStatus')
+  };
+}
+
+function resolveObservedRuntimeValidationPluginId(
+  handle: WorkspaceBrowserViewHandle,
+  current?: HostPluginObservedPlatformSnapshot
+) {
+  const currentPluginId = current?.runtimeState?.pluginId?.trim();
+  if (currentPluginId) {
+    return currentPluginId;
+  }
+
+  if (handle.binding.platform === 'telegram' || handle.binding.platform === 'whatsapp') {
+    const runtimePluginId = runtimePagePluginSelections.get(handle.binding.platform)?.plugin.pluginId?.trim();
+    if (runtimePluginId) {
+      return runtimePluginId;
+    }
+  }
+
+  return getLocalPilotPluginByPlatform(handle.binding.platform)?.pluginId ?? `${handle.binding.platform}-pilot`;
+}
+
+function mergeObservedPlatformRuntimeValidationState(
+  handle: WorkspaceBrowserViewHandle,
+  patch: Partial<WorkspaceRuntimeValidationStateSummary>
+) {
+  const stateKey = buildObservedPlatformStateKey(handle.binding.platform, handle.binding.instanceId);
+  const current = pluginObservedPlatformStates.get(stateKey);
+  const currentExtra = current?.runtimeState?.extra as Record<string, unknown> | undefined;
+  const currentValidation = normalizeWorkspaceRuntimeValidationState(currentExtra?.runtimeValidation);
+  const actualUrl = handle.view.webContents.isDestroyed()
+    ? handle.currentUrl || handle.binding.sourceUrl || undefined
+    : handle.view.webContents.getURL() || handle.currentUrl || handle.binding.sourceUrl || undefined;
+
+  const nextRuntimeValidation: WorkspaceRuntimeValidationStateSummary = {
+    status:
+      typeof patch.status === 'string' && patch.status.trim()
+        ? patch.status.trim()
+        : currentValidation?.status ?? 'idle',
+    retryCount:
+      typeof patch.retryCount === 'number' && Number.isFinite(patch.retryCount)
+        ? patch.retryCount
+        : currentValidation?.retryCount ?? 0,
+    lastCheckedAt:
+      typeof patch.lastCheckedAt === 'string' ? patch.lastCheckedAt : currentValidation?.lastCheckedAt,
+    lastScheduledAt:
+      typeof patch.lastScheduledAt === 'string' ? patch.lastScheduledAt : currentValidation?.lastScheduledAt,
+    lastInstalledAt:
+      typeof patch.lastInstalledAt === 'string' ? patch.lastInstalledAt : currentValidation?.lastInstalledAt,
+    lastRetryAt:
+      typeof patch.lastRetryAt === 'string' ? patch.lastRetryAt : currentValidation?.lastRetryAt,
+    lastError: typeof patch.lastError === 'string' ? patch.lastError : currentValidation?.lastError,
+    lastUrl:
+      typeof patch.lastUrl === 'string'
+        ? patch.lastUrl
+        : currentValidation?.lastUrl ?? actualUrl,
+    lastManualProbeAt:
+      typeof patch.lastManualProbeAt === 'string'
+        ? patch.lastManualProbeAt
+        : currentValidation?.lastManualProbeAt,
+    lastManualProbeStatus:
+      typeof patch.lastManualProbeStatus === 'string'
+        ? patch.lastManualProbeStatus
+        : currentValidation?.lastManualProbeStatus,
+    lastManualProbeRuntimeInstalled:
+      typeof patch.lastManualProbeRuntimeInstalled === 'boolean'
+        ? patch.lastManualProbeRuntimeInstalled
+        : currentValidation?.lastManualProbeRuntimeInstalled,
+    lastManualProbeOutgoingSendInstalled:
+      typeof patch.lastManualProbeOutgoingSendInstalled === 'boolean'
+        ? patch.lastManualProbeOutgoingSendInstalled
+        : currentValidation?.lastManualProbeOutgoingSendInstalled,
+    lastManualReinjectAt:
+      typeof patch.lastManualReinjectAt === 'string'
+        ? patch.lastManualReinjectAt
+        : currentValidation?.lastManualReinjectAt,
+    lastManualReinjectStatus:
+      typeof patch.lastManualReinjectStatus === 'string'
+        ? patch.lastManualReinjectStatus
+        : currentValidation?.lastManualReinjectStatus
+  };
+
+  mergeObservedPlatformState(handle.binding.platform, {
+    accountId: handle.binding.instanceId,
+    runtimeState: {
+      ...(current?.runtimeState ?? {}),
+      pluginId: resolveObservedRuntimeValidationPluginId(handle, current),
+      platform: handle.binding.platform,
+      sessionId: current?.runtimeState?.sessionId ?? handle.binding.runtimeBinding?.sessionId,
+      viewId: current?.runtimeState?.viewId ?? handle.binding.runtimeBinding?.viewId,
+      currentUrl: actualUrl || current?.runtimeState?.currentUrl,
+      extra: {
+        ...(currentExtra ?? {}),
+        runtimeValidation: nextRuntimeValidation
+      }
+    }
+  });
+}
+
 function createPilotExecutionContext(pluginId: string, platform: string): PluginExecutionContextV1 {
   return {
     pluginId,
@@ -3843,6 +4283,70 @@ function createFixtureUrl(html: string): string {
   return `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`;
 }
 
+const MANAGED_BROWSER_USER_AGENT_FALLBACK_CHROME_MAJOR = 140;
+
+function resolveManagedBrowserChromeMajorVersion() {
+  const parsed = Number.parseInt(`${process.versions.chrome ?? ''}`.split('.')[0] ?? '', 10);
+  if (Number.isFinite(parsed) && parsed >= 100) {
+    return parsed;
+  }
+  return MANAGED_BROWSER_USER_AGENT_FALLBACK_CHROME_MAJOR;
+}
+
+function buildManagedBrowserUserAgentTemplates(chromeMajor = resolveManagedBrowserChromeMajorVersion()) {
+  const version = `${chromeMajor}.0.0.0`;
+  return {
+    windowsChrome: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
+    macChrome: `Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
+    windowsEdge: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36 Edg/${version}`
+  };
+}
+
+function normalizeManagedBrowserUserAgent(configuredUserAgent?: string | null) {
+  const trimmed = `${configuredUserAgent ?? ''}`.trim();
+  const templates = buildManagedBrowserUserAgentTemplates();
+  const currentChromeMajor = resolveManagedBrowserChromeMajorVersion();
+  const templateMatchers: Array<{ pattern: RegExp; nextValue: string }> = [
+    {
+      pattern:
+        /^Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/(\d+)\.0\.0\.0 Safari\/537\.36$/i,
+      nextValue: templates.windowsChrome
+    },
+    {
+      pattern:
+        /^Mozilla\/5\.0 \(Macintosh; Intel Mac OS X 14_4\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/(\d+)\.0\.0\.0 Safari\/537\.36$/i,
+      nextValue: templates.macChrome
+    },
+    {
+      pattern:
+        /^Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/(\d+)\.0\.0\.0 Safari\/537\.36 Edg\/(\d+)\.0\.0\.0$/i,
+      nextValue: templates.windowsEdge
+    }
+  ];
+
+  if (!trimmed) {
+    return process.platform === 'darwin' ? templates.macChrome : templates.windowsChrome;
+  }
+
+  if (/\sElectron\/\d+/i.test(trimmed)) {
+    return process.platform === 'darwin' ? templates.macChrome : templates.windowsChrome;
+  }
+
+  for (const matcher of templateMatchers) {
+    const matched = trimmed.match(matcher.pattern);
+    if (!matched) {
+      continue;
+    }
+    const majorVersion = Number.parseInt(matched[1] ?? '', 10);
+    if (Number.isFinite(majorVersion) && majorVersion !== currentChromeMajor) {
+      return matcher.nextValue;
+    }
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
 function isRuntimePlatform(platform: string): platform is RuntimePlatform {
   return platform === 'telegram' || platform === 'whatsapp';
 }
@@ -3875,7 +4379,7 @@ function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): Runtim
     viewId: `${instance.platform}-runtime-${instance.instanceId}`,
     partitionKey: instance.partitionKey,
     sourceUrl: resolvePlatformSourceUrl(instance.platform, instance.sourceUrl),
-    userAgent: instance.userAgent ?? null
+    userAgent: normalizeManagedBrowserUserAgent(instance.userAgent)
   };
 }
 
@@ -3895,7 +4399,7 @@ function createWorkspaceRuntimeBinding(instance: DesktopPlatformInstanceV1): Run
     viewId: `${instance.platform}-workspace-${instance.instanceId}`,
     partitionKey: instance.partitionKey,
     sourceUrl: resolvePlatformSourceUrl(instance.platform, instance.sourceUrl),
-    userAgent: instance.userAgent ?? null
+    userAgent: normalizeManagedBrowserUserAgent(instance.userAgent)
   };
 }
 
@@ -4130,7 +4634,7 @@ function createWorkspaceBrowserBinding(args: {
     instanceId: args.instance.instanceId,
     partitionKey: args.instance.partitionKey,
     sourceUrl: resolvePlatformSourceUrl(args.instance.platform, args.instance.sourceUrl),
-    userAgent: args.instance.userAgent ?? null,
+    userAgent: normalizeManagedBrowserUserAgent(args.instance.userAgent),
     runtimeBinding,
     runtimeSelectionSignature:
       runtimeBinding && isRuntimePlatform(runtimeBinding.platform)
@@ -4346,6 +4850,7 @@ function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
   detachWorkspaceBrowserView(handle);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
   workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
+  workspaceBrowserPlatformErrorRecoveryAttempts.delete(handle.binding.instanceId);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
   }
@@ -4418,6 +4923,87 @@ async function maybeResetWorkspaceSessionForTakeover(view: BrowserView, binding:
       error: error instanceof Error ? error.message : String(error)
     });
   }
+}
+
+function buildWorkspacePlatformErrorDetectScript(platform: string) {
+  if (platform !== 'whatsapp') {
+    return null;
+  }
+
+  return `
+    (() => {
+      const title = (document.title || '').trim();
+      const text = (document.body?.innerText || document.documentElement?.innerText || '').trim();
+      const hasError = /whatsapp error/i.test(title) || /^whatsapp error$/i.test(text);
+      return {
+        hasError,
+        title,
+        textPreview: text.slice(0, 240)
+      };
+    })();
+  `;
+}
+
+async function maybeRecoverWorkspacePlatformError(handle: WorkspaceBrowserViewHandle) {
+  const detectScript = buildWorkspacePlatformErrorDetectScript(handle.binding.platform);
+  if (!detectScript || workspaceBrowserPlatformErrorRecoveryAttempts.has(handle.binding.instanceId)) {
+    return;
+  }
+
+  try {
+    const result = (await handle.view.webContents.executeJavaScript(detectScript, true)) as
+      | { hasError?: boolean; title?: string; textPreview?: string }
+      | null;
+    if (!result?.hasError) {
+      return;
+    }
+
+    workspaceBrowserPlatformErrorRecoveryAttempts.add(handle.binding.instanceId);
+    console.warn('[workspace-browser] platform error detected, refreshing runtime cache', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      title: result.title ?? null,
+      textPreview: result.textPreview ?? null
+    });
+
+    await clearPlatformRuntimeCaches({
+      partitionKey: handle.binding.partitionKey,
+      platform: handle.binding.platform,
+      sourceUrl: handle.binding.sourceUrl,
+      instanceId: handle.binding.instanceId
+    });
+    await handle.view.webContents.loadURL(handle.binding.sourceUrl);
+    await applyWorkspaceAutofix(handle.view, handle.binding);
+  } catch (error) {
+    console.warn('[workspace-browser] platform error recovery failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+function scheduleWorkspacePlatformErrorRecoveryProbe(
+  handle: WorkspaceBrowserViewHandle,
+  delays = [300, 1200, 2800]
+) {
+  if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+
+  delays.forEach((delay) => {
+    setTimeout(() => {
+      const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+      if (
+        !currentHandle ||
+        currentHandle.view !== handle.view ||
+        currentHandle.view.webContents.isDestroyed()
+      ) {
+        return;
+      }
+      void maybeRecoverWorkspacePlatformError(currentHandle);
+    }, delay);
+  });
 }
 
 function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
@@ -4501,6 +5087,13 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
     .executeJavaScript(controller.buildInjectionScript(), true)
     .then(() => {
       handle.runtimeInjectedUrl = actualUrl;
+      mergeObservedPlatformRuntimeValidationState(handle, {
+        status: 'scheduled',
+        retryCount: workspaceBrowserRuntimeValidationRetryCounts.get(handle.binding.instanceId) ?? 0,
+        lastScheduledAt: new Date().toISOString(),
+        lastUrl: actualUrl,
+        lastError: ''
+      });
       scheduleWorkspacePageRuntimeValidation(handle);
       console.info('[workspace-runtime] injected', {
         instanceId: handle.binding.instanceId,
@@ -4513,6 +5106,13 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
       });
     })
     .catch((error) => {
+      mergeObservedPlatformRuntimeValidationState(handle, {
+        status: 'injection_failed',
+        retryCount: workspaceBrowserRuntimeValidationRetryCounts.get(handle.binding.instanceId) ?? 0,
+        lastCheckedAt: new Date().toISOString(),
+        lastError: error instanceof Error ? error.message : String(error),
+        lastUrl: actualUrl
+      });
       console.error('[workspace-runtime] injection failed', {
         instanceId: handle.binding.instanceId,
         platform: handle.binding.platform,
@@ -4546,6 +5146,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     existingHandle &&
     !existingHandle.view.webContents.isDestroyed() &&
     existingHandle.binding.partitionKey === binding.partitionKey &&
+    existingHandle.binding.userAgent === binding.userAgent &&
     Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
   ) {
     existingHandle.binding = binding;
@@ -4623,7 +5224,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       platform: binding.platform,
       errorCode,
       errorDescription,
-      validatedURL
+      validatedURL,
+      userAgent: binding.userAgent
     });
     if (errorCode !== -3) {
       scheduleWorkspaceBrowserHardResync(binding.instanceId);
@@ -4637,12 +5239,15 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
-      url: view.webContents.getURL()
+      url: view.webContents.getURL(),
+      userAgent: binding.userAgent
     });
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 160, 520]);
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
     scheduleWorkspaceTelegramConversationProbe(handle);
+    void maybeRecoverWorkspacePlatformError(handle);
+    scheduleWorkspacePlatformErrorRecoveryProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -4658,6 +5263,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
     scheduleWorkspaceTelegramConversationProbe(handle);
+    void maybeRecoverWorkspacePlatformError(handle);
+    scheduleWorkspacePlatformErrorRecoveryProbe(handle);
     setTimeout(() => {
       void maybeResetWorkspaceSessionForTakeover(view, binding);
     }, 1200);
@@ -6080,6 +6687,32 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
       : undefined
   };
 });
+
+ipcMain.handle(
+  'kt3-desktop:force-workspace-runtime-probe',
+  async (
+    _event,
+    args: {
+      platform: string;
+      instanceId: string;
+    }
+  ): Promise<DesktopWorkspaceRuntimeProbeResult> => {
+    return forceWorkspaceRuntimeProbe(args);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:force-workspace-runtime-reinject',
+  async (
+    _event,
+    args: {
+      platform: string;
+      instanceId: string;
+    }
+  ): Promise<DesktopWorkspaceRuntimeReinjectResult> => {
+    return forceWorkspaceRuntimeReinject(args);
+  }
+);
 
 ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();

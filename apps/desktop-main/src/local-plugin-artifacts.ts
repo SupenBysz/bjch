@@ -8570,6 +8570,8 @@ KT3Runtime.define({
     let lastInputFingerprint = '';
     let checkpointSeq = 1;
     let probeScheduled = false;
+    let outgoingSendStateEmitScheduled = false;
+    let outgoingSendStateEmitReason = 'bootstrap';
     let outgoingSendPreparing = false;
     let outgoingSendBoundInput = null;
     let outgoingSendBoundInputKeydownHandler = null;
@@ -8649,6 +8651,8 @@ KT3Runtime.define({
     }
 
     function snapshotOutgoingSendDiagnostics() {
+      const pendingEchoCount = countPendingOutgoingSentEchoes();
+      outgoingSendDiagnostics.pendingEchoCount = pendingEchoCount;
       return {
         status: outgoingSendDiagnostics.status || 'early',
         bindCount: outgoingSendDiagnostics.bindCount || 0,
@@ -8657,9 +8661,14 @@ KT3Runtime.define({
         failedCount: outgoingSendDiagnostics.failedCount || 0,
         replayCount: outgoingSendDiagnostics.replayCount || 0,
         echoMatchedCount: outgoingSendDiagnostics.echoMatchedCount || 0,
-        lastInputSelector: outgoingSendDiagnostics.lastInputSelector || null,
-        lastSendButtonSelector: outgoingSendDiagnostics.lastSendButtonSelector || null,
-        lastTrigger: outgoingSendDiagnostics.lastTrigger || null,
+        pendingEchoCount,
+        preparing: !!outgoingSendPreparing,
+        replayInProgress: !!outgoingSendReplayGuard.active,
+        input: describeOutgoingSendElement(outgoingSendBoundInput),
+        sendButton: describeOutgoingSendElement(outgoingSendBoundButton),
+        lastUpdatedAt: outgoingSendDiagnostics.lastUpdatedAt,
+        lastReason: outgoingSendDiagnostics.lastReason,
+        lastPrepareAt: outgoingSendDiagnostics.lastPrepareAt,
         lastPrepareAllowed:
           typeof outgoingSendDiagnostics.lastPrepareAllowed === 'boolean'
             ? outgoingSendDiagnostics.lastPrepareAllowed
@@ -8667,13 +8676,49 @@ KT3Runtime.define({
         lastPrepareMode: outgoingSendDiagnostics.lastPrepareMode,
         lastPrepareReasonCode: outgoingSendDiagnostics.lastPrepareReasonCode,
         lastPrepareMessage: outgoingSendDiagnostics.lastPrepareMessage,
+        lastClientMessageId: outgoingSendDiagnostics.lastClientMessageId,
+        lastConversationId: outgoingSendDiagnostics.lastConversationId,
+        lastSourceMode: outgoingSendDiagnostics.lastSourceMode,
+        lastRequestedSourceLang: outgoingSendDiagnostics.lastRequestedSourceLang,
+        lastTargetLang: outgoingSendDiagnostics.lastTargetLang,
+        lastProvider: outgoingSendDiagnostics.lastProvider,
         lastTranslationId: outgoingSendDiagnostics.lastTranslationId,
+        lastTrigger: outgoingSendDiagnostics.lastTrigger || null,
+        lastSourceTextCharCount: outgoingSendDiagnostics.lastSourceTextCharCount,
+        lastSendTextCharCount: outgoingSendDiagnostics.lastSendTextCharCount,
+        lastNativeReplayAt: outgoingSendDiagnostics.lastNativeReplayAt,
         lastNativeReplaySuccess:
           typeof outgoingSendDiagnostics.lastNativeReplaySuccess === 'boolean'
             ? outgoingSendDiagnostics.lastNativeReplaySuccess
             : undefined,
-        pendingEchoCount: countPendingOutgoingSentEchoes()
+        lastPendingEchoAt: outgoingSendDiagnostics.lastPendingEchoAt,
+        lastPendingEchoClientMessageId: outgoingSendDiagnostics.lastPendingEchoClientMessageId,
+        lastEchoMatchedAt: outgoingSendDiagnostics.lastEchoMatchedAt,
+        lastEchoClientMessageId: outgoingSendDiagnostics.lastEchoClientMessageId,
+        lastEchoMessageId: outgoingSendDiagnostics.lastEchoMessageId,
+        lastEchoConversationId: outgoingSendDiagnostics.lastEchoConversationId,
+        lastEchoTextCharCount: outgoingSendDiagnostics.lastEchoTextCharCount,
+        lastErrorMessage: outgoingSendDiagnostics.lastErrorMessage
       };
+    }
+
+    function scheduleOutgoingSendStateEmit(reason) {
+      outgoingSendStateEmitReason = reason || outgoingSendStateEmitReason || 'update';
+      if (outgoingSendStateEmitScheduled) {
+        return;
+      }
+      outgoingSendStateEmitScheduled = true;
+      window.setTimeout(() => {
+        outgoingSendStateEmitScheduled = false;
+        const payload = snapshotOutgoingSendDiagnostics();
+        payload.lastReason = outgoingSendStateEmitReason || payload.lastReason || 'update';
+        void emit('outgoing_send_state', payload).catch((error) => {
+          void bridge.log('warn', 'whatsapp outgoing send diagnostics emit failed', {
+            reason: outgoingSendStateEmitReason,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, 60);
     }
 
     function updateOutgoingSendDiagnostics(status, patch) {
@@ -8683,6 +8728,7 @@ KT3Runtime.define({
       }
       outgoingSendDiagnostics.pendingEchoCount = countPendingOutgoingSentEchoes();
       window.__kt3WhatsAppOutgoingSendDebug = snapshotOutgoingSendDiagnostics();
+      scheduleOutgoingSendStateEmit(status || 'update');
       return window.__kt3WhatsAppOutgoingSendDebug;
     }
 

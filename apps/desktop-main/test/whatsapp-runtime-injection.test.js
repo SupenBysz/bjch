@@ -242,6 +242,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
+  assert.match(source, /emit\('outgoing_send_state', payload\)/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
 });
 
@@ -348,6 +349,86 @@ test('whatsapp runtime injection publishes runtime signal diagnostics for auth s
     lastSignalType: 'input_ready',
     lastOccurredAt: '2026-04-14T09:02:00.000Z',
     pageRuntimeArtifact: true
+  });
+});
+
+test('whatsapp runtime injection publishes outgoing send diagnostics summary', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:03:00.000Z',
+    type: 'outgoing_send_state',
+    payload: {
+      status: 'native_replayed',
+      bindCount: 2,
+      prepareCount: 1,
+      blockedCount: 0,
+      failedCount: 0,
+      replayCount: 1,
+      echoMatchedCount: 1,
+      pendingEchoCount: 0,
+      preparing: false,
+      replayInProgress: false,
+      input: {
+        selector: 'div[contenteditable="true"]',
+        textLength: 12
+      },
+      sendButton: {
+        selector: 'button[aria-label="Send"]',
+        textLength: 0
+      },
+      lastUpdatedAt: '2026-04-14T09:03:00.000Z',
+      lastReason: 'native_replayed',
+      lastPrepareAllowed: true,
+      lastPrepareMode: 'strict',
+      lastTrigger: 'click',
+      lastTranslationId: 'wa-translation-1',
+      lastNativeReplaySuccess: true,
+      lastEchoMatchedAt: '2026-04-14T09:03:01.000Z',
+      lastEchoMessageId: 'wa-message-out-1'
+    }
+  });
+
+  const outgoingSendStates = recorder.debugStates
+    .map((state) => state.extra?.outgoingSend)
+    .filter(Boolean);
+  assert.equal(outgoingSendStates.length, 1);
+  assert.deepEqual(outgoingSendStates[0], {
+    status: 'native_replayed',
+    bindCount: 2,
+    prepareCount: 1,
+    blockedCount: 0,
+    failedCount: 0,
+    replayCount: 1,
+    echoMatchedCount: 1,
+    pendingEchoCount: 0,
+    preparing: false,
+    replayInProgress: false,
+    input: {
+      selector: 'div[contenteditable="true"]',
+      textLength: 12
+    },
+    sendButton: {
+      selector: 'button[aria-label="Send"]',
+      textLength: 0
+    },
+    lastUpdatedAt: '2026-04-14T09:03:00.000Z',
+    lastReason: 'native_replayed',
+    lastPrepareAllowed: true,
+    lastPrepareMode: 'strict',
+    lastTrigger: 'click',
+    lastTranslationId: 'wa-translation-1',
+    lastNativeReplaySuccess: true,
+    lastEchoMatchedAt: '2026-04-14T09:03:01.000Z',
+    lastEchoMessageId: 'wa-message-out-1'
   });
 });
 

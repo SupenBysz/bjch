@@ -111,11 +111,28 @@ export const PORT_SOURCE_URLS: Record<string, string> = {
   'group-create': ''
 };
 
-const SAMPLE_USER_AGENTS = [
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Edg/122.0.0.0 Safari/537.36'
-];
+const MANAGED_BROWSER_USER_AGENT_FALLBACK_CHROME_MAJOR = 140;
+
+function resolveManagedBrowserChromeMajorVersion() {
+  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  const matched = userAgent.match(/(?:Chrome|Chromium|Edg)\/(\d+)/i);
+  const parsed = Number.parseInt(matched?.[1] ?? '', 10);
+  if (Number.isFinite(parsed) && parsed >= 100) {
+    return parsed;
+  }
+  return MANAGED_BROWSER_USER_AGENT_FALLBACK_CHROME_MAJOR;
+}
+
+function buildManagedBrowserUserAgents(chromeMajor = resolveManagedBrowserChromeMajorVersion()) {
+  const version = `${chromeMajor}.0.0.0`;
+  return [
+    `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
+    `Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
+    `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36 Edg/${version}`
+  ];
+}
+
+const SAMPLE_USER_AGENTS = buildManagedBrowserUserAgents();
 
 export function resolveDefaultPortName(platformLabel: string, nextIndex: number) {
   return nextIndex <= 1 ? platformLabel : `${platformLabel} ${nextIndex}`;

@@ -64,7 +64,8 @@
 - 翻译失败阻断发送、翻译成功回放译文发送
 - 当前活动会话文本消息观察
 - outgoing sent echo 关联与 archive 元数据收口
-- runtime signal / message observation 诊断摘要
+- runtime signal / message observation / outgoing send 诊断摘要
+- renderer 工作台手动 `Force Probe` 入口
 
 当前仍未落地：
 
@@ -356,7 +357,9 @@
 
 - 已完成当前活动会话文本消息观察
 - 已接入统一事件流、checkpoint / dedupe / archive 收口
-- 已补 runtime diagnostics，便于 live page 继续排查 selector 漂移
+- 已补 runtime diagnostics，便于 live page 继续排查 selector 漂移、发送回放与 echo 匹配状态
+- 已补手动 `Force Probe / Reinject Runtime` 入口，便于真实账号环境即时触发 probe / 重注入，而不是等待定时轮询
+- 已补 `runtimeValidation` 摘要，当前可直接查看自动 validation 的重试、耗尽、安装成功与最近错误上下文
 
 ### Step 5
 

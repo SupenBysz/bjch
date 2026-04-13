@@ -288,6 +288,28 @@ type DesktopBridgeApi = {
     locale: Locale;
     targetTitle: string;
   }): Promise<'cancel' | 'discard' | 'save'>;
+  forceWorkspaceRuntimeProbe(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+    platform: string;
+    instanceId: string;
+    url?: string | null;
+    runtime?: unknown;
+    outgoingSend?: unknown;
+    error?: string;
+  }>;
+  forceWorkspaceRuntimeReinject(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+    platform: string;
+    instanceId: string;
+    url?: string | null;
+    error?: string;
+  }>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -2539,6 +2561,65 @@ interface RuntimeMessageObservationSummary {
   lastConfidence?: number;
 }
 
+interface RuntimeSignalSummary {
+  authState?: string;
+  conversationId?: string;
+  chatId?: string;
+  conversationTitle?: string;
+  inputSelector?: string;
+  inputKind?: string;
+  lastSignalType?: string;
+  lastOccurredAt?: string;
+  pageRuntimeArtifact?: boolean;
+}
+
+interface RuntimeOutgoingSendElementSummary {
+  selector?: string;
+  textLength?: number;
+}
+
+interface RuntimeOutgoingSendSummary {
+  status: string;
+  bindCount: number;
+  prepareCount: number;
+  blockedCount: number;
+  failedCount: number;
+  replayCount: number;
+  echoMatchedCount: number;
+  pendingEchoCount: number;
+  preparing?: boolean;
+  replayInProgress?: boolean;
+  input?: RuntimeOutgoingSendElementSummary | null;
+  sendButton?: RuntimeOutgoingSendElementSummary | null;
+  lastUpdatedAt?: string;
+  lastReason?: string;
+  lastPrepareAllowed?: boolean;
+  lastPrepareMode?: string;
+  lastPrepareReasonCode?: string;
+  lastTrigger?: string;
+  lastTranslationId?: string;
+  lastNativeReplaySuccess?: boolean;
+  lastEchoMatchedAt?: string;
+  lastEchoMessageId?: string;
+}
+
+interface RuntimeValidationSummary {
+  status: string;
+  retryCount: number;
+  lastCheckedAt?: string;
+  lastScheduledAt?: string;
+  lastInstalledAt?: string;
+  lastRetryAt?: string;
+  lastError?: string;
+  lastUrl?: string;
+  lastManualProbeAt?: string;
+  lastManualProbeStatus?: string;
+  lastManualProbeRuntimeInstalled?: boolean;
+  lastManualProbeOutgoingSendInstalled?: boolean;
+  lastManualReinjectAt?: string;
+  lastManualReinjectStatus?: string;
+}
+
 function readRuntimeMessageObservationNumber(source: Record<string, unknown>, key: string) {
   const value = source[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
@@ -2579,6 +2660,151 @@ function normalizeRuntimeMessageObservation(input: unknown): RuntimeMessageObser
   };
 }
 
+function readRuntimeSignalBoolean(source: Record<string, unknown>, key: string) {
+  const value = source[key];
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function normalizeRuntimeSignalSummary(input: unknown): RuntimeSignalSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const source = input as Record<string, unknown>;
+  const summary: RuntimeSignalSummary = {
+    authState: readRuntimeMessageObservationString(source, 'authState'),
+    conversationId: readRuntimeMessageObservationString(source, 'conversationId'),
+    chatId: readRuntimeMessageObservationString(source, 'chatId'),
+    conversationTitle: readRuntimeMessageObservationString(source, 'conversationTitle'),
+    inputSelector: readRuntimeMessageObservationString(source, 'inputSelector'),
+    inputKind: readRuntimeMessageObservationString(source, 'inputKind'),
+    lastSignalType: readRuntimeMessageObservationString(source, 'lastSignalType'),
+    lastOccurredAt: readRuntimeMessageObservationString(source, 'lastOccurredAt'),
+    pageRuntimeArtifact: readRuntimeSignalBoolean(source, 'pageRuntimeArtifact')
+  };
+
+  return Object.values(summary).some((value) => value !== undefined) ? summary : null;
+}
+
+function normalizeRuntimeOutgoingSendElementSummary(input: unknown): RuntimeOutgoingSendElementSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+  const source = input as Record<string, unknown>;
+  const summary: RuntimeOutgoingSendElementSummary = {
+    selector: readRuntimeMessageObservationString(source, 'selector'),
+    textLength: readRuntimeMessageObservationNumber(source, 'textLength')
+  };
+  return Object.values(summary).some((value) => value !== undefined) ? summary : null;
+}
+
+function normalizeRuntimeOutgoingSendSummary(input: unknown): RuntimeOutgoingSendSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const source = input as Record<string, unknown>;
+  const status = readRuntimeMessageObservationString(source, 'status');
+  if (!status) {
+    return null;
+  }
+
+  return {
+    status,
+    bindCount: readRuntimeMessageObservationNumber(source, 'bindCount') ?? 0,
+    prepareCount: readRuntimeMessageObservationNumber(source, 'prepareCount') ?? 0,
+    blockedCount: readRuntimeMessageObservationNumber(source, 'blockedCount') ?? 0,
+    failedCount: readRuntimeMessageObservationNumber(source, 'failedCount') ?? 0,
+    replayCount: readRuntimeMessageObservationNumber(source, 'replayCount') ?? 0,
+    echoMatchedCount: readRuntimeMessageObservationNumber(source, 'echoMatchedCount') ?? 0,
+    pendingEchoCount: readRuntimeMessageObservationNumber(source, 'pendingEchoCount') ?? 0,
+    preparing: readRuntimeSignalBoolean(source, 'preparing'),
+    replayInProgress: readRuntimeSignalBoolean(source, 'replayInProgress'),
+    input: normalizeRuntimeOutgoingSendElementSummary(source.input),
+    sendButton: normalizeRuntimeOutgoingSendElementSummary(source.sendButton),
+    lastUpdatedAt: readRuntimeMessageObservationString(source, 'lastUpdatedAt'),
+    lastReason: readRuntimeMessageObservationString(source, 'lastReason'),
+    lastPrepareAllowed:
+      typeof source.lastPrepareAllowed === 'boolean' ? source.lastPrepareAllowed : undefined,
+    lastPrepareMode: readRuntimeMessageObservationString(source, 'lastPrepareMode'),
+    lastPrepareReasonCode: readRuntimeMessageObservationString(source, 'lastPrepareReasonCode'),
+    lastTrigger: readRuntimeMessageObservationString(source, 'lastTrigger'),
+    lastTranslationId: readRuntimeMessageObservationString(source, 'lastTranslationId'),
+    lastNativeReplaySuccess:
+      typeof source.lastNativeReplaySuccess === 'boolean' ? source.lastNativeReplaySuccess : undefined,
+    lastEchoMatchedAt: readRuntimeMessageObservationString(source, 'lastEchoMatchedAt'),
+    lastEchoMessageId: readRuntimeMessageObservationString(source, 'lastEchoMessageId')
+  };
+}
+
+function normalizeRuntimeValidationSummary(input: unknown): RuntimeValidationSummary | null {
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const source = input as Record<string, unknown>;
+  const status = readRuntimeMessageObservationString(source, 'status');
+  const retryCount = readRuntimeMessageObservationNumber(source, 'retryCount') ?? 0;
+
+  if (!status && retryCount <= 0) {
+    return null;
+  }
+
+  return {
+    status: status ?? 'idle',
+    retryCount,
+    lastCheckedAt: readRuntimeMessageObservationString(source, 'lastCheckedAt'),
+    lastScheduledAt: readRuntimeMessageObservationString(source, 'lastScheduledAt'),
+    lastInstalledAt: readRuntimeMessageObservationString(source, 'lastInstalledAt'),
+    lastRetryAt: readRuntimeMessageObservationString(source, 'lastRetryAt'),
+    lastError: readRuntimeMessageObservationString(source, 'lastError'),
+    lastUrl: readRuntimeMessageObservationString(source, 'lastUrl'),
+    lastManualProbeAt: readRuntimeMessageObservationString(source, 'lastManualProbeAt'),
+    lastManualProbeStatus: readRuntimeMessageObservationString(source, 'lastManualProbeStatus'),
+    lastManualProbeRuntimeInstalled: readRuntimeSignalBoolean(source, 'lastManualProbeRuntimeInstalled'),
+    lastManualProbeOutgoingSendInstalled: readRuntimeSignalBoolean(
+      source,
+      'lastManualProbeOutgoingSendInstalled'
+    ),
+    lastManualReinjectAt: readRuntimeMessageObservationString(source, 'lastManualReinjectAt'),
+    lastManualReinjectStatus: readRuntimeMessageObservationString(source, 'lastManualReinjectStatus')
+  };
+}
+
+function resolveRuntimeValidationStatusLabel(status: string, locale: Locale) {
+  switch (status) {
+    case 'idle':
+      return locale === 'zh-CN' ? '空闲' : 'Idle';
+    case 'scheduled':
+      return locale === 'zh-CN' ? '已排队' : 'Scheduled';
+    case 'installed':
+      return locale === 'zh-CN' ? '已安装' : 'Installed';
+    case 'retrying':
+      return locale === 'zh-CN' ? '重试中' : 'Retrying';
+    case 'exhausted':
+      return locale === 'zh-CN' ? '重试耗尽' : 'Exhausted';
+    case 'probe_failed':
+      return locale === 'zh-CN' ? '探针失败' : 'Probe failed';
+    case 'injection_failed':
+      return locale === 'zh-CN' ? '注入失败' : 'Injection failed';
+    default:
+      return status;
+  }
+}
+
+function resolveRuntimeValidationActionLabel(status: string, locale: Locale) {
+  switch (status) {
+    case 'ok':
+      return locale === 'zh-CN' ? '成功' : 'OK';
+    case 'failed':
+      return locale === 'zh-CN' ? '失败' : 'Failed';
+    case 'unavailable':
+      return locale === 'zh-CN' ? '不可用' : 'Unavailable';
+    default:
+      return status;
+  }
+}
+
 interface ConversationArchiveDebugReadbackRequest {
   platform: string;
   accountId: string;
@@ -2610,6 +2836,52 @@ type ConversationArchiveDebugReadbackState =
       error: string;
     };
 
+type RuntimeProbeActionState =
+  | {
+      status: 'idle';
+      key: null;
+    }
+  | {
+      status: 'running';
+      key: string;
+      requestedAt: string;
+    }
+  | {
+      status: 'ready';
+      key: string;
+      checkedAt: string;
+      message: string;
+    }
+  | {
+      status: 'failed';
+      key: string;
+      checkedAt: string;
+      error: string;
+    };
+
+type RuntimeReinjectActionState =
+  | {
+      status: 'idle';
+      key: null;
+    }
+  | {
+      status: 'running';
+      key: string;
+      requestedAt: string;
+    }
+  | {
+      status: 'ready';
+      key: string;
+      checkedAt: string;
+      message: string;
+    }
+  | {
+      status: 'failed';
+      key: string;
+      checkedAt: string;
+      error: string;
+    };
+
 function buildConversationArchiveReadbackKey(input: {
   platform?: string | null;
   accountId?: string | null;
@@ -2622,6 +2894,18 @@ function buildConversationArchiveReadbackKey(input: {
     return null;
   }
   return `${platform}:${accountId}:${conversationId}`;
+}
+
+function buildRuntimeProbeKey(input: {
+  platform?: string | null;
+  instanceId?: string | null;
+}) {
+  const platform = input.platform?.trim();
+  const instanceId = input.instanceId?.trim();
+  if (!platform || !instanceId) {
+    return null;
+  }
+  return `${platform}:${instanceId}`;
 }
 
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
@@ -2652,6 +2936,14 @@ export function App() {
   const [pluginActionResult, setPluginActionResult] = useState<string | null>(null);
   const [conversationArchiveReadback, setConversationArchiveReadback] =
     useState<ConversationArchiveDebugReadbackState>({ status: 'idle', key: null });
+  const [runtimeProbeState, setRuntimeProbeState] = useState<RuntimeProbeActionState>({
+    status: 'idle',
+    key: null
+  });
+  const [runtimeReinjectState, setRuntimeReinjectState] = useState<RuntimeReinjectActionState>({
+    status: 'idle',
+    key: null
+  });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -3120,6 +3412,122 @@ export function App() {
         key,
         checkedAt: new Date().toISOString(),
         error: readbackError instanceof Error ? readbackError.message : String(readbackError)
+      });
+    }
+  }
+
+  async function forceWorkspaceRuntimeProbe(args: { platform: string; instanceId: string }) {
+    if (!bridge) {
+      return;
+    }
+
+    const key = buildRuntimeProbeKey(args);
+    if (!key) {
+      return;
+    }
+
+    setRuntimeProbeState({
+      status: 'running',
+      key,
+      requestedAt: new Date().toISOString()
+    });
+
+    try {
+      const result = await bridge.forceWorkspaceRuntimeProbe({
+        platform: args.platform,
+        instanceId: args.instanceId
+      });
+      const runtimeSummary = await bridge.getRuntimeSummary();
+      setSummary(runtimeSummary);
+
+      if (result.status === 'ok') {
+        const runtimeAvailable = result.runtime && typeof result.runtime === 'object';
+        const outgoingAvailable = result.outgoingSend && typeof result.outgoingSend === 'object';
+        setRuntimeProbeState({
+          status: 'ready',
+          key,
+          checkedAt: new Date().toISOString(),
+          message:
+            locale === 'zh-CN'
+              ? `探针完成 · runtime ${runtimeAvailable ? 'ok' : 'n/a'} · outgoing ${outgoingAvailable ? 'ok' : 'n/a'}`
+              : `Probe completed · runtime ${runtimeAvailable ? 'ok' : 'n/a'} · outgoing ${outgoingAvailable ? 'ok' : 'n/a'}`
+        });
+        return;
+      }
+
+      setRuntimeProbeState({
+        status: 'failed',
+        key,
+        checkedAt: new Date().toISOString(),
+        error:
+          result.error ||
+          (locale === 'zh-CN'
+            ? `探针未完成：${result.status}`
+            : `Probe did not complete: ${result.status}`)
+      });
+    } catch (probeError) {
+      setRuntimeProbeState({
+        status: 'failed',
+        key,
+        checkedAt: new Date().toISOString(),
+        error: probeError instanceof Error ? probeError.message : String(probeError)
+      });
+    }
+  }
+
+  async function forceWorkspaceRuntimeReinject(args: { platform: string; instanceId: string }) {
+    if (!bridge) {
+      return;
+    }
+
+    const key = buildRuntimeProbeKey(args);
+    if (!key) {
+      return;
+    }
+
+    setRuntimeReinjectState({
+      status: 'running',
+      key,
+      requestedAt: new Date().toISOString()
+    });
+
+    try {
+      const result = await bridge.forceWorkspaceRuntimeReinject({
+        platform: args.platform,
+        instanceId: args.instanceId
+      });
+      const runtimeSummary = await bridge.getRuntimeSummary();
+      setSummary(runtimeSummary);
+
+      if (result.status === 'ok') {
+        setRuntimeReinjectState({
+          status: 'ready',
+          key,
+          checkedAt: new Date().toISOString(),
+          message:
+            locale === 'zh-CN'
+              ? `已触发重新注入 · ${result.url || ''}`.trim()
+              : `Runtime reinjection triggered · ${result.url || ''}`.trim()
+        });
+        return;
+      }
+
+      setRuntimeReinjectState({
+        status: 'failed',
+        key,
+        checkedAt: new Date().toISOString(),
+        error:
+          result.error ||
+          (locale === 'zh-CN'
+            ? `重新注入未完成：${result.status}`
+            : `Runtime reinjection did not complete: ${result.status}`)
+      });
+    } catch (reinjectError) {
+      setRuntimeReinjectState({
+        status: 'failed',
+        key,
+        checkedAt: new Date().toISOString(),
+        error: reinjectError instanceof Error ? reinjectError.message : String(reinjectError)
       });
     }
   }
@@ -10557,6 +10965,230 @@ export function App() {
                                               </Text>
                                             ) : null}
                                             {(() => {
+                                              const runtimeValidation = normalizeRuntimeValidationSummary(
+                                                platformState.runtimeState?.extra?.runtimeValidation
+                                              );
+                                              if (!runtimeValidation) {
+                                                return null;
+                                              }
+
+                                              return (
+                                                <>
+                                                  <Text size="xs" c="dimmed">
+                                                    {locale === 'zh-CN' ? '运行时校验：' : 'Runtime validation: '}
+                                                    {resolveRuntimeValidationStatusLabel(
+                                                      runtimeValidation.status,
+                                                      locale
+                                                    )}
+                                                    {runtimeValidation.retryCount > 0
+                                                      ? ` · ${locale === 'zh-CN' ? '重试' : 'retry'} ${runtimeValidation.retryCount}`
+                                                      : ''}
+                                                    {runtimeValidation.lastCheckedAt
+                                                      ? ` · ${runtimeValidation.lastCheckedAt}`
+                                                      : ''}
+                                                  </Text>
+                                                  {runtimeValidation.lastScheduledAt ||
+                                                  runtimeValidation.lastInstalledAt ||
+                                                  runtimeValidation.lastRetryAt ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '校验时间：' : 'Validation timing: '}
+                                                      {runtimeValidation.lastScheduledAt
+                                                        ? `${locale === 'zh-CN' ? '排队' : 'scheduled'} ${runtimeValidation.lastScheduledAt}`
+                                                        : locale === 'zh-CN'
+                                                          ? '排队 -'
+                                                          : 'scheduled -'}
+                                                      {runtimeValidation.lastInstalledAt
+                                                        ? ` · ${locale === 'zh-CN' ? '安装' : 'installed'} ${runtimeValidation.lastInstalledAt}`
+                                                        : ''}
+                                                      {runtimeValidation.lastRetryAt
+                                                        ? ` · ${locale === 'zh-CN' ? '重试' : 'retry'} ${runtimeValidation.lastRetryAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeValidation.lastManualProbeAt ||
+                                                  runtimeValidation.lastManualReinjectAt ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '手动操作：' : 'Manual actions: '}
+                                                      {runtimeValidation.lastManualProbeAt
+                                                        ? `${locale === 'zh-CN' ? '探针' : 'probe'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualProbeStatus || 'ok', locale)} · ${runtimeValidation.lastManualProbeAt}`
+                                                        : locale === 'zh-CN'
+                                                          ? '探针 -'
+                                                          : 'probe -'}
+                                                      {typeof runtimeValidation.lastManualProbeRuntimeInstalled ===
+                                                      'boolean'
+                                                        ? ` · runtime ${runtimeValidation.lastManualProbeRuntimeInstalled ? 'yes' : 'no'}`
+                                                        : ''}
+                                                      {typeof runtimeValidation.lastManualProbeOutgoingSendInstalled ===
+                                                      'boolean'
+                                                        ? ` · outgoing ${runtimeValidation.lastManualProbeOutgoingSendInstalled ? 'yes' : 'no'}`
+                                                        : ''}
+                                                      {runtimeValidation.lastManualReinjectAt
+                                                        ? ` · ${locale === 'zh-CN' ? '重注入' : 'reinject'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualReinjectStatus || 'ok', locale)} · ${runtimeValidation.lastManualReinjectAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeValidation.lastError || runtimeValidation.lastUrl ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '校验上下文：' : 'Validation context: '}
+                                                      {runtimeValidation.lastError
+                                                        ? runtimeValidation.lastError
+                                                        : locale === 'zh-CN'
+                                                          ? '无错误'
+                                                          : 'no error'}
+                                                      {runtimeValidation.lastUrl
+                                                        ? ` · ${runtimeValidation.lastUrl}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                </>
+                                              );
+                                            })()}
+                                            {(() => {
+                                              const runtimeSignals = normalizeRuntimeSignalSummary(
+                                                platformState.runtimeState?.extra?.runtimeSignals
+                                              );
+                                              if (!runtimeSignals) {
+                                                return null;
+                                              }
+
+                                              return (
+                                                <>
+                                                  <Text size="xs" c="dimmed">
+                                                    {locale === 'zh-CN' ? '运行时信号：' : 'Runtime signals: '}
+                                                    {runtimeSignals.authState
+                                                      ? `${runtimeSignals.authState}`
+                                                      : locale === 'zh-CN'
+                                                        ? '未上报'
+                                                        : 'n/a'}
+                                                    {runtimeSignals.lastSignalType
+                                                      ? ` · ${runtimeSignals.lastSignalType}`
+                                                      : ''}
+                                                    {runtimeSignals.lastOccurredAt
+                                                      ? ` · ${runtimeSignals.lastOccurredAt}`
+                                                      : ''}
+                                                    {runtimeSignals.pageRuntimeArtifact
+                                                      ? locale === 'zh-CN'
+                                                        ? ' · artifact'
+                                                        : ' · artifact'
+                                                      : ''}
+                                                  </Text>
+                                                  {runtimeSignals.conversationTitle ||
+                                                  runtimeSignals.conversationId ||
+                                                  runtimeSignals.chatId ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '运行时会话：' : 'Runtime conversation: '}
+                                                      {runtimeSignals.conversationTitle ||
+                                                        runtimeSignals.conversationId ||
+                                                        runtimeSignals.chatId}
+                                                      {runtimeSignals.conversationId &&
+                                                      runtimeSignals.conversationId !==
+                                                        runtimeSignals.conversationTitle
+                                                        ? ` · ${runtimeSignals.conversationId}`
+                                                        : ''}
+                                                      {runtimeSignals.chatId ? ` · ${runtimeSignals.chatId}` : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeSignals.inputSelector || runtimeSignals.inputKind ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '运行时输入：' : 'Runtime input: '}
+                                                      {runtimeSignals.inputKind || (locale === 'zh-CN' ? '未知' : 'unknown')}
+                                                      {runtimeSignals.inputSelector
+                                                        ? ` · ${runtimeSignals.inputSelector}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                </>
+                                              );
+                                            })()}
+                                            {(() => {
+                                              const outgoingSend = normalizeRuntimeOutgoingSendSummary(
+                                                platformState.runtimeState?.extra?.outgoingSend
+                                              );
+                                              if (!outgoingSend) {
+                                                return null;
+                                              }
+
+                                              return (
+                                                <>
+                                                  <Text size="xs" c="dimmed">
+                                                    {locale === 'zh-CN' ? '发送诊断：' : 'Outgoing send: '}
+                                                    {outgoingSend.status}
+                                                    {outgoingSend.preparing ? ' · preparing' : ''}
+                                                    {outgoingSend.replayInProgress ? ' · replay' : ''}
+                                                    {outgoingSend.lastUpdatedAt
+                                                      ? ` · ${outgoingSend.lastUpdatedAt}`
+                                                      : ''}
+                                                  </Text>
+                                                  <Text size="xs" c="dimmed">
+                                                    {locale === 'zh-CN'
+                                                      ? `绑定 ${outgoingSend.bindCount} · 预处理 ${outgoingSend.prepareCount} · 阻断 ${outgoingSend.blockedCount} · 失败 ${outgoingSend.failedCount} · 回放 ${outgoingSend.replayCount} · echo ${outgoingSend.echoMatchedCount} · 待匹配 ${outgoingSend.pendingEchoCount}`
+                                                      : `Bind ${outgoingSend.bindCount} · Prepare ${outgoingSend.prepareCount} · Blocked ${outgoingSend.blockedCount} · Failed ${outgoingSend.failedCount} · Replay ${outgoingSend.replayCount} · Echo ${outgoingSend.echoMatchedCount} · Pending ${outgoingSend.pendingEchoCount}`}
+                                                  </Text>
+                                                  {outgoingSend.input || outgoingSend.sendButton ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '发送节点：' : 'Send nodes: '}
+                                                      {outgoingSend.input
+                                                        ? `input ${outgoingSend.input.selector || '-'}${typeof outgoingSend.input.textLength === 'number' ? ` · ${outgoingSend.input.textLength} chars` : ''}`
+                                                        : 'input -'}
+                                                      {outgoingSend.sendButton
+                                                        ? ` · button ${outgoingSend.sendButton.selector || '-'}${typeof outgoingSend.sendButton.textLength === 'number' ? ` · ${outgoingSend.sendButton.textLength} chars` : ''}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {outgoingSend.lastPrepareMode ||
+                                                  outgoingSend.lastPrepareReasonCode ||
+                                                  outgoingSend.lastTrigger ||
+                                                  outgoingSend.lastTranslationId ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '最近发送：' : 'Last send: '}
+                                                      {typeof outgoingSend.lastPrepareAllowed === 'boolean'
+                                                        ? outgoingSend.lastPrepareAllowed
+                                                          ? locale === 'zh-CN'
+                                                            ? '允许'
+                                                            : 'allowed'
+                                                          : locale === 'zh-CN'
+                                                            ? '阻断'
+                                                            : 'blocked'
+                                                        : locale === 'zh-CN'
+                                                          ? '未知'
+                                                          : 'unknown'}
+                                                      {outgoingSend.lastPrepareMode
+                                                        ? ` · ${outgoingSend.lastPrepareMode}`
+                                                        : ''}
+                                                      {outgoingSend.lastPrepareReasonCode
+                                                        ? ` · ${outgoingSend.lastPrepareReasonCode}`
+                                                        : ''}
+                                                      {outgoingSend.lastTrigger
+                                                        ? ` · ${outgoingSend.lastTrigger}`
+                                                        : ''}
+                                                      {outgoingSend.lastTranslationId
+                                                        ? ` · ${outgoingSend.lastTranslationId}`
+                                                        : ''}
+                                                      {typeof outgoingSend.lastNativeReplaySuccess === 'boolean'
+                                                        ? outgoingSend.lastNativeReplaySuccess
+                                                          ? ' · replay-ok'
+                                                          : ' · replay-failed'
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {outgoingSend.lastEchoMatchedAt ||
+                                                  outgoingSend.lastEchoMessageId ||
+                                                  outgoingSend.lastReason ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {locale === 'zh-CN' ? '发送结果：' : 'Send result: '}
+                                                      {outgoingSend.lastReason || (locale === 'zh-CN' ? '未知' : 'unknown')}
+                                                      {outgoingSend.lastEchoMessageId
+                                                        ? ` · ${outgoingSend.lastEchoMessageId}`
+                                                        : ''}
+                                                      {outgoingSend.lastEchoMatchedAt
+                                                        ? ` · ${outgoingSend.lastEchoMatchedAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                </>
+                                              );
+                                            })()}
+                                            {(() => {
                                               const messageObservation = normalizeRuntimeMessageObservation(
                                                 platformState.runtimeState?.extra?.messageObservation
                                               );
@@ -10625,10 +11257,69 @@ export function App() {
                                                   : null;
                                               const canReadback = Boolean(bridge && readbackKey);
                                               const isReadbackLoading = readbackState?.status === 'loading';
+                                              const runtimeProbeKey = buildRuntimeProbeKey({
+                                                platform: platformState.targetPlatform,
+                                                instanceId: platformState.accountId ?? ''
+                                              });
+                                              const runtimeProbeCurrentState =
+                                                runtimeProbeKey && runtimeProbeState.key === runtimeProbeKey
+                                                  ? runtimeProbeState
+                                                  : null;
+                                              const runtimeProbeLoading =
+                                                runtimeProbeCurrentState?.status === 'running';
+                                              const runtimeReinjectCurrentState =
+                                                runtimeProbeKey && runtimeReinjectState.key === runtimeProbeKey
+                                                  ? runtimeReinjectState
+                                                  : null;
+                                              const runtimeReinjectLoading =
+                                                runtimeReinjectCurrentState?.status === 'running';
+                                              const canForceRuntimeProbe = Boolean(
+                                                bridge &&
+                                                  platformState.targetPlatform === 'whatsapp' &&
+                                                  platformState.accountId
+                                              );
 
                                               return (
                                                 <Stack gap={4} mt={6}>
                                                   <Group gap={8}>
+                                                    {platformState.targetPlatform === 'whatsapp' ? (
+                                                      <>
+                                                        <Button
+                                                          size="xs"
+                                                          variant="light"
+                                                          loading={runtimeProbeLoading}
+                                                          disabled={!canForceRuntimeProbe}
+                                                          onClick={() => {
+                                                            if (!platformState.accountId) {
+                                                              return;
+                                                            }
+                                                            void forceWorkspaceRuntimeProbe({
+                                                              platform: platformState.targetPlatform,
+                                                              instanceId: platformState.accountId
+                                                            });
+                                                          }}
+                                                        >
+                                                          {locale === 'zh-CN' ? '强制探针' : 'Force Probe'}
+                                                        </Button>
+                                                        <Button
+                                                          size="xs"
+                                                          variant="light"
+                                                          loading={runtimeReinjectLoading}
+                                                          disabled={!canForceRuntimeProbe}
+                                                          onClick={() => {
+                                                            if (!platformState.accountId) {
+                                                              return;
+                                                            }
+                                                            void forceWorkspaceRuntimeReinject({
+                                                              platform: platformState.targetPlatform,
+                                                              instanceId: platformState.accountId
+                                                            });
+                                                          }}
+                                                        >
+                                                          {locale === 'zh-CN' ? '重新注入' : 'Reinject Runtime'}
+                                                        </Button>
+                                                      </>
+                                                    ) : null}
                                                     <Button
                                                       size="xs"
                                                       variant="light"
@@ -10655,6 +11346,32 @@ export function App() {
                                                       </Text>
                                                     ) : null}
                                                   </Group>
+                                                  {runtimeProbeCurrentState?.status === 'ready' ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {runtimeProbeCurrentState.message}
+                                                      {runtimeProbeCurrentState.checkedAt
+                                                        ? ` · ${runtimeProbeCurrentState.checkedAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeProbeCurrentState?.status === 'failed' ? (
+                                                    <Text size="xs" c="red">
+                                                      {runtimeProbeCurrentState.error}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeReinjectCurrentState?.status === 'ready' ? (
+                                                    <Text size="xs" c="dimmed">
+                                                      {runtimeReinjectCurrentState.message}
+                                                      {runtimeReinjectCurrentState.checkedAt
+                                                        ? ` · ${runtimeReinjectCurrentState.checkedAt}`
+                                                        : ''}
+                                                    </Text>
+                                                  ) : null}
+                                                  {runtimeReinjectCurrentState?.status === 'failed' ? (
+                                                    <Text size="xs" c="red">
+                                                      {runtimeReinjectCurrentState.error}
+                                                    </Text>
+                                                  ) : null}
                                                   {readbackState?.status === 'ready' ? (
                                                     <>
                                                       <Text size="xs" c="dimmed">

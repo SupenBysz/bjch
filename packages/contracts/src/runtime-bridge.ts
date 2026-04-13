@@ -158,6 +158,60 @@ export type RuntimeInjectionSignalV1 =
       viewId: string;
       accountId: string;
       occurredAt: string;
+      type: 'outgoing_send_state';
+      payload: {
+        status: string;
+        bindCount: number;
+        prepareCount: number;
+        blockedCount: number;
+        failedCount: number;
+        replayCount: number;
+        echoMatchedCount: number;
+        pendingEchoCount: number;
+        preparing?: boolean;
+        replayInProgress?: boolean;
+        input?: {
+          selector?: string | null;
+          textLength?: number | null;
+        } | null;
+        sendButton?: {
+          selector?: string | null;
+          textLength?: number | null;
+        } | null;
+        lastUpdatedAt?: string;
+        lastReason?: string;
+        lastPrepareAt?: string;
+        lastPrepareAllowed?: boolean;
+        lastPrepareMode?: string;
+        lastPrepareReasonCode?: string;
+        lastPrepareMessage?: string;
+        lastClientMessageId?: string;
+        lastConversationId?: string;
+        lastSourceMode?: string;
+        lastRequestedSourceLang?: string;
+        lastTargetLang?: string;
+        lastProvider?: string;
+        lastTranslationId?: string;
+        lastTrigger?: string;
+        lastSourceTextCharCount?: number;
+        lastSendTextCharCount?: number;
+        lastNativeReplayAt?: string;
+        lastNativeReplaySuccess?: boolean;
+        lastPendingEchoAt?: string;
+        lastPendingEchoClientMessageId?: string;
+        lastEchoMatchedAt?: string;
+        lastEchoClientMessageId?: string;
+        lastEchoMessageId?: string;
+        lastEchoConversationId?: string;
+        lastEchoTextCharCount?: number;
+        lastErrorMessage?: string;
+      };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
       type: 'checkpoint';
       payload: {
         conversationId: string;

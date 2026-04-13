@@ -171,7 +171,8 @@
     - 失败阻断发送
     - 成功写回译文并回放原生发送
   - 当前活动会话文本消息已进入统一事件流，并带出站翻译/投递元数据
-  - runtime diagnostics 已补 `runtimeSignals / messageObservation`
+  - runtime diagnostics 已补 `runtimeSignals / messageObservation / outgoingSend / runtimeValidation`
+  - renderer 工作台已补 `Force Probe / Reinject Runtime` 入口，可直接触发 WhatsApp 页面 runtime / outgoing send 探针，并查看自动 validation 重试状态
   - runtime bridge 路由不再只支持 Telegram，而是 Telegram / WhatsApp 共用
   - 这一步不迁移旧 `WhatsAppKT-Alpha` 脚本，只使用新注入框架和 fixture 页面验证宿主 seam
 - `P8-04` LINE descriptor vs implementation：

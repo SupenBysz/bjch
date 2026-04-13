@@ -45,12 +45,69 @@ interface WhatsAppObservedMessage extends WhatsAppMessageSnapshotV1 {
   deliveryStatus?: string;
 }
 
+interface WhatsAppOutgoingSendStateSummary {
+  status: string;
+  bindCount: number;
+  prepareCount: number;
+  blockedCount: number;
+  failedCount: number;
+  replayCount: number;
+  echoMatchedCount: number;
+  pendingEchoCount: number;
+  preparing?: boolean;
+  replayInProgress?: boolean;
+  input?: {
+    selector?: string | null;
+    textLength?: number | null;
+  } | null;
+  sendButton?: {
+    selector?: string | null;
+    textLength?: number | null;
+  } | null;
+  lastUpdatedAt?: string;
+  lastReason?: string;
+  lastPrepareAt?: string;
+  lastPrepareAllowed?: boolean;
+  lastPrepareMode?: string;
+  lastPrepareReasonCode?: string;
+  lastPrepareMessage?: string;
+  lastClientMessageId?: string;
+  lastConversationId?: string;
+  lastSourceMode?: string;
+  lastRequestedSourceLang?: string;
+  lastTargetLang?: string;
+  lastProvider?: string;
+  lastTranslationId?: string;
+  lastTrigger?: string;
+  lastSourceTextCharCount?: number;
+  lastSendTextCharCount?: number;
+  lastNativeReplayAt?: string;
+  lastNativeReplaySuccess?: boolean;
+  lastPendingEchoAt?: string;
+  lastPendingEchoClientMessageId?: string;
+  lastEchoMatchedAt?: string;
+  lastEchoClientMessageId?: string;
+  lastEchoMessageId?: string;
+  lastEchoConversationId?: string;
+  lastEchoTextCharCount?: number;
+  lastErrorMessage?: string;
+}
+
+interface WhatsAppOutgoingSendStateSignal {
+  platform: 'whatsapp';
+  viewId: string;
+  accountId: string;
+  occurredAt: string;
+  type: 'outgoing_send_state';
+  payload: WhatsAppOutgoingSendStateSummary;
+}
+
 export interface WhatsAppRuntimeInjectionController {
   platform: 'whatsapp';
   additionalArguments: string[];
   fixtureHtml: string;
   buildInjectionScript(): string;
-  handleSignal(signal: RuntimeInjectionSignalV1): Promise<void>;
+  handleSignal(signal: RuntimeInjectionSignalV1 | WhatsAppOutgoingSendStateSignal): Promise<void>;
   handleLog(signal: RuntimeBridgeLogSignalV1): Promise<void>;
   handleSendGateRequest(request: RuntimeSendGateRequestV1): Promise<RuntimeSendGateResultV1>;
   handleOutgoingPrepareRequest(request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
@@ -58,9 +115,25 @@ export interface WhatsAppRuntimeInjectionController {
 }
 
 function isWhatsAppSignal(
-  signal: RuntimeInjectionSignalV1
+  signal: RuntimeInjectionSignalV1 | WhatsAppOutgoingSendStateSignal
 ): signal is Extract<RuntimeInjectionSignalV1, { platform: 'whatsapp' }> {
   return signal.platform === 'whatsapp';
+}
+
+function isWhatsAppOutgoingSendStateSignal(signal: unknown): signal is WhatsAppOutgoingSendStateSignal {
+  if (!signal || typeof signal !== 'object') {
+    return false;
+  }
+  const candidate = signal as Record<string, unknown>;
+  return (
+    candidate.platform === 'whatsapp' &&
+    candidate.type === 'outgoing_send_state' &&
+    typeof candidate.viewId === 'string' &&
+    typeof candidate.accountId === 'string' &&
+    typeof candidate.occurredAt === 'string' &&
+    candidate.payload !== null &&
+    typeof candidate.payload === 'object'
+  );
 }
 
 function mapWhatsAppAuthState(input: unknown): PluginAuthStateV1 | undefined {
@@ -537,6 +610,16 @@ export function createWhatsAppRuntimeInjectionController(
     lastOccurredAt: undefined as string | undefined,
     pageRuntimeArtifact: !!options.pageRuntimeSelection?.preparedArtifacts?.runtime
   };
+  const outgoingSendSummary: WhatsAppOutgoingSendStateSummary = {
+    status: 'unknown',
+    bindCount: 0,
+    prepareCount: 0,
+    blockedCount: 0,
+    failedCount: 0,
+    replayCount: 0,
+    echoMatchedCount: 0,
+    pendingEchoCount: 0
+  };
 
   function getDebugIdentity() {
     return {
@@ -591,6 +674,17 @@ export function createWhatsAppRuntimeInjectionController(
       extra: {
         runtimeSignals: {
           ...runtimeSignalSummary
+        }
+      }
+    });
+  }
+
+  async function publishOutgoingSendSummary() {
+    await options.hostApi.debug.state({
+      ...getDebugIdentity(),
+      extra: {
+        outgoingSend: {
+          ...outgoingSendSummary
         }
       }
     });
@@ -690,6 +784,17 @@ export function createWhatsAppRuntimeInjectionController(
       return buildWhatsAppFallbackInjectionScript(bridgeTarget);
     },
     async handleSignal(signal) {
+      if (
+        isWhatsAppOutgoingSendStateSignal(signal) &&
+        signal.viewId === options.viewId &&
+        signal.accountId === options.accountId
+      ) {
+        Object.assign(outgoingSendSummary, signal.payload);
+        await publishOutgoingSendSummary();
+        refreshOverallStatus();
+        return;
+      }
+
       if (!isWhatsAppSignal(signal) || signal.viewId !== options.viewId || signal.accountId !== options.accountId) {
         return;
       }

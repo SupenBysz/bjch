@@ -444,6 +444,24 @@ export interface DesktopConversationAssetUploadTransition {
   assetServiceAssetId?: string;
 }
 
+export interface DesktopWorkspaceRuntimeProbeResult {
+  status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+  platform: string;
+  instanceId: string;
+  url?: string | null;
+  runtime?: unknown;
+  outgoingSend?: unknown;
+  error?: string;
+}
+
+export interface DesktopWorkspaceRuntimeReinjectResult {
+  status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
+  platform: string;
+  instanceId: string;
+  url?: string | null;
+  error?: string;
+}
+
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
@@ -607,6 +625,14 @@ export interface DesktopBridgeApi {
     locale: 'zh-CN' | 'en-US';
     targetTitle: string;
   }): Promise<'cancel' | 'discard' | 'save'>;
+  forceWorkspaceRuntimeProbe(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<DesktopWorkspaceRuntimeProbeResult>;
+  forceWorkspaceRuntimeReinject(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -879,6 +905,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async confirmContactProfileContextSwitch(args) {
     return ipcRenderer.invoke('kt3-desktop:contact-profile-confirm-context-switch', args);
+  },
+  async forceWorkspaceRuntimeProbe(args) {
+    return ipcRenderer.invoke('kt3-desktop:force-workspace-runtime-probe', args);
+  },
+  async forceWorkspaceRuntimeReinject(args) {
+    return ipcRenderer.invoke('kt3-desktop:force-workspace-runtime-reinject', args);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (
