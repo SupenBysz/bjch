@@ -1,7 +1,10 @@
 import type {
   ConversationEventV1,
   PlatformRuntimeInjectionSnapshotV1,
+  PluginExecutionContextV1,
+  PluginAuthStateV1,
   PluginHostApiV1,
+  ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
   RuntimeInjectionSignalV1,
   RuntimeInjectionStageIdV1,
@@ -13,15 +16,33 @@ import type {
   WhatsAppConversationSnapshotV1,
   WhatsAppMessageSnapshotV1
 } from '@kt3/contracts';
+import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt3/plugin-host';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
   viewId: string;
   hostApi: PluginHostApiV1;
+  pageRuntimeSelection?: WhatsAppPageRuntimeSelection;
+}
+
+export interface WhatsAppPageRuntimeSelection {
+  plugin: ResolvedPluginV1;
+  source: PluginLoadSource;
+  preparedArtifacts?: PluginPreparedArtifacts;
+  context: PluginExecutionContextV1;
 }
 
 interface WhatsAppObservedMessage extends WhatsAppMessageSnapshotV1 {
   conversationTitle?: string;
+  sourceText?: string;
+  translatedText?: string;
+  deliveredText?: string;
+  detectedSourceLang?: string;
+  targetLang?: string;
+  deliveredLang?: string;
+  translationId?: string;
+  translationStatus?: string;
+  deliveryStatus?: string;
 }
 
 export interface WhatsAppRuntimeInjectionController {
@@ -40,6 +61,19 @@ function isWhatsAppSignal(
   signal: RuntimeInjectionSignalV1
 ): signal is Extract<RuntimeInjectionSignalV1, { platform: 'whatsapp' }> {
   return signal.platform === 'whatsapp';
+}
+
+function mapWhatsAppAuthState(input: unknown): PluginAuthStateV1 | undefined {
+  if (input === 'logged_in') {
+    return 'logged_in';
+  }
+  if (input === 'logged_out' || input === 'qr_required') {
+    return 'logged_out';
+  }
+  if (input === 'locked') {
+    return 'expired';
+  }
+  return undefined;
 }
 
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
@@ -163,101 +197,13 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 </html>`;
 }
 
-export function createWhatsAppRuntimeInjectionController(
-  options: WhatsAppRuntimeInjectionControllerOptions
-): WhatsAppRuntimeInjectionController {
-  const snapshot = createBaseSnapshot();
-  let nextSeq = 200;
-  let lastConversation: WhatsAppConversationSnapshotV1 = {
-    conversationId: 'whatsapp-fixture-conversation',
-    chatId: 'whatsapp-fixture-chat',
-    title: 'WhatsApp Fixture Conversation',
-    kind: 'user'
-  };
-  const seenMessages = new Set<string>();
-
-  function markStage(stageId: RuntimeInjectionStageIdV1) {
-    const stage = snapshot.stages.find((item) => item.stageId === stageId);
-    if (!stage || stage.status === 'validated') {
-      return;
-    }
-    stage.status = 'validated';
-  }
-
-  function refreshOverallStatus() {
-    if (snapshot.stages.every((stage) => stage.status === 'validated')) {
-      snapshot.status = 'validated';
-      return;
-    }
-
-    if (snapshot.stages.some((stage) => stage.status === 'validated')) {
-      snapshot.status = 'wired';
-      return;
-    }
-
-    snapshot.status = 'planned';
-  }
-
-  async function emitObservedMessage(message: WhatsAppObservedMessage) {
-    const seenKey = `${message.conversationId}:${message.messageId}`;
-    if (seenMessages.has(seenKey)) {
-      return;
-    }
-
-    seenMessages.add(seenKey);
-    markStage('message_observer');
-
-    const event: ConversationEventV1 = {
-      eventId: `whatsapp-runtime:${message.messageId}`,
-      conversationId: message.conversationId,
-      platform: 'whatsapp',
-      accountId: options.accountId,
-      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
-      direction: message.direction,
-      messageId: message.messageId,
-      clientMessageId: message.clientMessageId,
-      seq: nextSeq++,
-      occurredAt: message.sentAt,
-      payload: {
-        text: message.text,
-        html: message.html,
-        attachments: message.attachments,
-        senderId: message.senderId,
-        sentAt: message.sentAt,
-        conversationTitle: message.conversationTitle ?? lastConversation.title
-      }
-    };
-
-    await options.hostApi.emitConversationEvent(event);
-
-    if (message.direction === 'incoming' && message.text?.trim()) {
-      const translationRequest = {
-        requestId: `whatsapp-runtime:translation:${message.messageId}`,
-        conversationId: message.conversationId,
-        messageId: message.messageId,
-        clientMessageId: message.clientMessageId,
-        mode: 'translate_with_context',
-        targetLang: 'zh-CN',
-        text: message.text,
-        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
-      } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      await options.hostApi.requestTranslation(translationRequest);
-    }
-
-    refreshOverallStatus();
-  }
-
-  return {
-    platform: 'whatsapp',
-    additionalArguments: [
-      '--kt3-runtime-platform=whatsapp',
-      `--kt3-runtime-view=${options.viewId}`,
-      `--kt3-runtime-account=${options.accountId}`
-    ],
-    fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
-    buildInjectionScript() {
-      return `(() => {
+function buildWhatsAppFixtureBootstrapBody(embeddedTargetJson = 'null') {
+  return String.raw`
   const bridge = window.kt3RuntimeBridge;
+  const embeddedTarget = ${embeddedTargetJson};
+  if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
+    bridge.setTarget(embeddedTarget);
+  }
   if (!bridge || !bridge.target) {
     return;
   }
@@ -327,24 +273,44 @@ export function createWhatsAppRuntimeInjectionController(
     }
 
     const clientMessageId = 'whatsapp-runtime-client-' + Date.now();
-    const decision = await bridge.requestSendGate({
-      conversationId: conversation.dataset.conversationId || 'whatsapp-fixture-conversation',
-      text,
-      clientMessageId
-    });
+    if (typeof bridge.prepareOutgoing !== 'function') {
+      status.textContent = 'Send blocked: outgoing prepare unavailable';
+      await bridge.log('warn', 'whatsapp outgoing prepare unavailable for outgoing draft');
+      return;
+    }
 
-    if (!decision.allowed) {
-      status.textContent = 'Send blocked: ' + (decision.reasonCode || decision.message || 'blocked');
-      await bridge.log('warn', 'whatsapp send gate blocked outgoing draft', {
-        reasonCode: decision.reasonCode,
-        message: decision.message
+    let prepareResult;
+    try {
+      prepareResult = await bridge.prepareOutgoing({
+        conversationId: conversation.dataset.conversationId || 'whatsapp-fixture-conversation',
+        sourceText: text,
+        sourceMode: 'auto',
+        clientMessageId
+      });
+    } catch (error) {
+      status.textContent = 'Send blocked: outgoing prepare failed';
+      await bridge.log('error', 'whatsapp outgoing prepare failed; draft blocked', {
+        error: error instanceof Error ? error.message : String(error)
       });
       return;
     }
 
-    appendOutgoingMessage(text, clientMessageId);
+    const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
+    if (!prepareResult || !prepareResult.allowed || !sendText) {
+      status.textContent = 'Send blocked: ' + (
+        (prepareResult && (prepareResult.reasonCode || prepareResult.message)) || 'blocked'
+      );
+      await bridge.log('warn', 'whatsapp outgoing prepare blocked outgoing draft', {
+        reasonCode: prepareResult && prepareResult.reasonCode,
+        message: prepareResult && prepareResult.message,
+        translationId: prepareResult && prepareResult.translationId
+      });
+      return;
+    }
+
+    appendOutgoingMessage(sendText, clientMessageId);
     composer.textContent = '';
-    status.textContent = 'Last send gate mode: ' + decision.mode;
+    status.textContent = 'Last outgoing prepare mode: ' + prepareResult.mode;
   }
 
   const observer = new MutationObserver((records) => {
@@ -410,8 +376,318 @@ export function createWhatsAppRuntimeInjectionController(
   void bridge.log('info', 'whatsapp runtime injection bootstrapped', {
     viewId: bridge.target.viewId,
     accountId: bridge.target.accountId
+  });`;
+}
+
+function buildWhatsAppFallbackInjectionScript(target: {
+  platform: 'whatsapp';
+  viewId: string;
+  accountId: string;
+}) {
+  return `(() => {${buildWhatsAppFixtureBootstrapBody(
+    JSON.stringify(target)
+  )}\n})();`;
+}
+
+function buildWhatsAppArtifactInjectionScript(
+  selection: WhatsAppPageRuntimeSelection,
+  target: {
+    platform: 'whatsapp';
+    viewId: string;
+    accountId: string;
+  }
+) {
+  const fallbackBody = buildWhatsAppFixtureBootstrapBody();
+  const pluginJson = JSON.stringify(selection.plugin);
+  const sourceJson = JSON.stringify(selection.source);
+  const contextJson = JSON.stringify(selection.context);
+  const preparedArtifactsJson = JSON.stringify(selection.preparedArtifacts ?? null);
+  const runtimeSourceJson = JSON.stringify(selection.preparedArtifacts?.runtime ?? '');
+  const stylesSourceJson = JSON.stringify(selection.preparedArtifacts?.styles ?? '');
+  const targetJson = JSON.stringify(target);
+
+  return `(() => {
+  const fallback = () => {${fallbackBody}
+  };
+  const bridge = window.kt3RuntimeBridge;
+  const embeddedTarget = ${targetJson};
+  if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
+    bridge.setTarget(embeddedTarget);
+  }
+  if (!bridge || !bridge.target) {
+    return;
+  }
+
+  const plugin = ${pluginJson};
+  const source = ${sourceJson};
+  const context = ${contextJson};
+  const preparedArtifacts = ${preparedArtifactsJson};
+  const runtimeSource = ${runtimeSourceJson};
+  const stylesSource = ${stylesSourceJson};
+  window.__kt3WhatsAppArtifactWrapperInstalled = true;
+  window.__kt3WhatsAppArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
+
+  if (!runtimeSource) {
+    fallback();
+    return;
+  }
+
+  if (stylesSource) {
+    const styleId = 'kt3-whatsapp-page-runtime-style';
+    if (!document.getElementById(styleId)) {
+      const styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = stylesSource;
+      document.head.appendChild(styleEl);
+    }
+  }
+
+  let definedRuntime;
+  const module = { exports: {} };
+  const exports = module.exports;
+  const KT3Runtime = {
+    define(runtime) {
+      definedRuntime = runtime;
+    }
+  };
+
+  try {
+${selection.preparedArtifacts?.runtime ?? ''}
+  } catch (error) {
+    void bridge.log('error', 'whatsapp artifact runtime evaluation failed', {
+      pluginId: plugin.pluginId,
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    fallback();
+    return;
+  }
+
+  const candidate = module.exports?.bootstrap
+    ? module.exports
+    : module.exports?.default?.bootstrap
+      ? module.exports.default
+      : definedRuntime;
+
+  if (!candidate || typeof candidate.bootstrap !== 'function') {
+    void bridge.log('warn', 'whatsapp artifact runtime invalid entry; fallback to fixture bootstrap', {
+      pluginId: plugin.pluginId,
+      source
+    });
+    fallback();
+    return;
+  }
+
+  Promise.resolve(candidate.bootstrap({
+    plugin,
+    source,
+    preparedArtifacts,
+    context,
+    bridgeApi: {
+      emit: (type, payload) => bridge.emit(type, payload),
+      requestSendGate: (args) => bridge.requestSendGate(args),
+      prepareOutgoing: (args) => bridge.prepareOutgoing(args),
+      log: (level, message, extra) => bridge.log(level, message, extra)
+    },
+    target: bridge.target,
+    document,
+    window
+  })).catch((error) => {
+    void bridge.log('error', 'whatsapp artifact runtime bootstrap failed; fallback to fixture bootstrap', {
+      pluginId: plugin.pluginId,
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    fallback();
   });
 })();`;
+}
+
+export function createWhatsAppRuntimeInjectionController(
+  options: WhatsAppRuntimeInjectionControllerOptions
+): WhatsAppRuntimeInjectionController {
+  const snapshot = createBaseSnapshot();
+  let nextSeq = 200;
+  let lastConversation: WhatsAppConversationSnapshotV1 = {
+    conversationId: 'whatsapp-fixture-conversation',
+    chatId: 'whatsapp-fixture-chat',
+    title: 'WhatsApp Fixture Conversation',
+    kind: 'user'
+  };
+  const seenMessages = new Set<string>();
+  const messageObservationSummary = {
+    total: 0,
+    incomingCount: 0,
+    outgoingCount: 0,
+    duplicateCount: 0,
+    lastConversationId: undefined as string | undefined,
+    lastMessageId: undefined as string | undefined,
+    lastDirection: undefined as 'incoming' | 'outgoing' | undefined,
+    lastTextCharCount: undefined as number | undefined,
+    lastObservedAt: undefined as string | undefined
+  };
+  const runtimeSignalSummary = {
+    authState: undefined as string | undefined,
+    conversationId: undefined as string | undefined,
+    chatId: undefined as string | undefined,
+    conversationTitle: undefined as string | undefined,
+    inputSelector: undefined as string | undefined,
+    inputKind: undefined as string | undefined,
+    lastSignalType: undefined as string | undefined,
+    lastOccurredAt: undefined as string | undefined,
+    pageRuntimeArtifact: !!options.pageRuntimeSelection?.preparedArtifacts?.runtime
+  };
+
+  function getDebugIdentity() {
+    return {
+      pluginId: options.pageRuntimeSelection?.plugin.pluginId ?? 'whatsapp-adapter',
+      version: options.pageRuntimeSelection?.plugin.version,
+      platform: 'whatsapp' as const,
+      viewId: options.viewId,
+      sessionId: options.accountId
+    };
+  }
+
+  function markStage(stageId: RuntimeInjectionStageIdV1) {
+    const stage = snapshot.stages.find((item) => item.stageId === stageId);
+    if (!stage || stage.status === 'validated') {
+      return;
+    }
+    stage.status = 'validated';
+  }
+
+  function refreshOverallStatus() {
+    if (snapshot.stages.every((stage) => stage.status === 'validated')) {
+      snapshot.status = 'validated';
+      return;
+    }
+
+    if (snapshot.stages.some((stage) => stage.status === 'validated')) {
+      snapshot.status = 'wired';
+      return;
+    }
+
+    snapshot.status = 'planned';
+  }
+
+  async function publishMessageObservationSummary(force = false) {
+    if (!force && messageObservationSummary.total > 0 && messageObservationSummary.total % 10 !== 0) {
+      return;
+    }
+
+    await options.hostApi.debug.state({
+      ...getDebugIdentity(),
+      extra: {
+        messageObservation: {
+          ...messageObservationSummary
+        }
+      }
+    });
+  }
+
+  async function publishRuntimeSignalSummary() {
+    await options.hostApi.debug.state({
+      ...getDebugIdentity(),
+      extra: {
+        runtimeSignals: {
+          ...runtimeSignalSummary
+        }
+      }
+    });
+  }
+
+  async function emitObservedMessage(message: WhatsAppObservedMessage) {
+    const seenKey = `${message.conversationId}:${message.messageId}`;
+    if (seenMessages.has(seenKey)) {
+      messageObservationSummary.duplicateCount += 1;
+      await publishMessageObservationSummary(true);
+      return;
+    }
+
+    seenMessages.add(seenKey);
+    markStage('message_observer');
+    messageObservationSummary.total += 1;
+    if (message.direction === 'outgoing') {
+      messageObservationSummary.outgoingCount += 1;
+    } else {
+      messageObservationSummary.incomingCount += 1;
+    }
+    messageObservationSummary.lastConversationId = message.conversationId;
+    messageObservationSummary.lastMessageId = message.messageId;
+    messageObservationSummary.lastDirection = message.direction;
+    messageObservationSummary.lastTextCharCount = message.text?.length ?? 0;
+    messageObservationSummary.lastObservedAt = new Date().toISOString();
+
+    const event: ConversationEventV1 = {
+      eventId: `whatsapp-runtime:${message.messageId}`,
+      conversationId: message.conversationId,
+      platform: 'whatsapp',
+      accountId: options.accountId,
+      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
+      direction: message.direction,
+      messageId: message.messageId,
+      clientMessageId: message.clientMessageId,
+      seq: nextSeq++,
+      occurredAt: message.sentAt,
+      payload: {
+        text: message.text,
+        html: message.html,
+        attachments: message.attachments,
+        senderId: message.senderId,
+        sentAt: message.sentAt,
+        conversationTitle: message.conversationTitle ?? lastConversation.title,
+        sourceText: message.sourceText,
+        translatedText: message.translatedText,
+        deliveredText: message.deliveredText,
+        sourceLangDetected: message.detectedSourceLang,
+        detectedSourceLang: message.detectedSourceLang,
+        targetLang: message.targetLang,
+        translatedTargetLang: message.targetLang,
+        deliveredLang: message.deliveredLang ?? message.targetLang,
+        translationId: message.translationId,
+        translationStatus: message.translationStatus,
+        deliveryStatus: message.deliveryStatus
+      }
+    };
+
+    await options.hostApi.emitConversationEvent(event);
+    await publishMessageObservationSummary(true);
+
+    if (message.direction === 'incoming' && message.text?.trim()) {
+      const translationRequest = {
+        requestId: `whatsapp-runtime:translation:${message.messageId}`,
+        conversationId: message.conversationId,
+        messageId: message.messageId,
+        clientMessageId: message.clientMessageId,
+        mode: 'translate_with_context',
+        targetLang: 'zh-CN',
+        text: message.text,
+        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
+      } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
+      await options.hostApi.requestTranslation(translationRequest);
+    }
+
+    refreshOverallStatus();
+  }
+
+  return {
+    platform: 'whatsapp',
+    additionalArguments: [
+      '--kt3-runtime-platform=whatsapp',
+      `--kt3-runtime-view=${options.viewId}`,
+      `--kt3-runtime-account=${options.accountId}`
+    ],
+    fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
+    buildInjectionScript() {
+      const bridgeTarget = {
+        platform: 'whatsapp' as const,
+        viewId: options.viewId,
+        accountId: options.accountId
+      };
+      if (options.pageRuntimeSelection?.preparedArtifacts?.runtime) {
+        return buildWhatsAppArtifactInjectionScript(options.pageRuntimeSelection, bridgeTarget);
+      }
+      return buildWhatsAppFallbackInjectionScript(bridgeTarget);
     },
     async handleSignal(signal) {
       if (!isWhatsAppSignal(signal) || signal.viewId !== options.viewId || signal.accountId !== options.accountId) {
@@ -419,16 +695,27 @@ export function createWhatsAppRuntimeInjectionController(
       }
 
       switch (signal.type) {
-        case 'auth_state':
+        case 'auth_state': {
           markStage('auth_detect');
+          const mappedAuthState = mapWhatsAppAuthState(signal.payload.authState);
+          runtimeSignalSummary.authState = signal.payload.authState;
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           await options.hostApi.session.updateState({
             accountId: options.accountId,
-            authState: signal.payload.authState === 'logged_in' ? 'logged_in' : 'unknown'
+            authState: mappedAuthState ?? 'unknown'
           });
+          await publishRuntimeSignalSummary();
           break;
+        }
         case 'session_snapshot':
           lastConversation = signal.payload;
           markStage('session_detect');
+          runtimeSignalSummary.conversationId = signal.payload.conversationId;
+          runtimeSignalSummary.chatId = signal.payload.chatId;
+          runtimeSignalSummary.conversationTitle = signal.payload.title;
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           await options.hostApi.session.updateState({
             accountId: options.accountId,
             conversationId: signal.payload.conversationId,
@@ -447,9 +734,14 @@ export function createWhatsAppRuntimeInjectionController(
                       : 'user'
             }
           });
+          await publishRuntimeSignalSummary();
           break;
         case 'input_ready':
           markStage('input_runtime');
+          runtimeSignalSummary.inputSelector = signal.payload.selector;
+          runtimeSignalSummary.inputKind = signal.payload.inputKind;
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           await options.hostApi.session.updateState({
             accountId: options.accountId,
             isReady: true,
@@ -459,6 +751,7 @@ export function createWhatsAppRuntimeInjectionController(
               inputKind: signal.payload.inputKind
             }
           });
+          await publishRuntimeSignalSummary();
           break;
         case 'message_observed':
           await emitObservedMessage(signal.payload);

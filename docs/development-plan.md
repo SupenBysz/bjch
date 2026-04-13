@@ -162,8 +162,16 @@
 - `P8-03` WhatsApp actual runtime injection：
   - WhatsApp 已复用同一套 `runtime-bridge` 协议
   - `desktop-main` 已装配 WhatsApp hidden fixture runtime window
+  - workspace 页面级 `page-runtime` 注入已落地
+  - prepared artifacts 已接入本地注册表与运行时包装注入
   - `auth_state / session_snapshot / input_ready / message_observed / checkpoint / requestSendGate`
     已全部接入
+  - 真实页面文本发送闭环已接通：
+    - 发送前 `prepareOutgoing`
+    - 失败阻断发送
+    - 成功写回译文并回放原生发送
+  - 当前活动会话文本消息已进入统一事件流，并带出站翻译/投递元数据
+  - runtime diagnostics 已补 `runtimeSignals / messageObservation`
   - runtime bridge 路由不再只支持 Telegram，而是 Telegram / WhatsApp 共用
   - 这一步不迁移旧 `WhatsAppKT-Alpha` 脚本，只使用新注入框架和 fixture 页面验证宿主 seam
 - `P8-04` LINE descriptor vs implementation：
@@ -173,8 +181,8 @@
 
 ## 当前缺口
 
-- 还没有 Telegram 真实平台页面接入
-- 还没有 WhatsApp 真实平台页面接入
+- Telegram 真实平台页面仍需继续做 DOM 债务收口和 live 环境稳定性验证
+- WhatsApp 真实平台页面已接入，但真实账号环境下的 selector 兼容、发送确认与消息观察稳定性仍需持续验证
 - 基于新插件脚本方案的 LINE/runtime 实现还未开始
 - post-`P8` 阶段还未定义
 - `kt3-entitlement-service` 还未接现有业务数据库的真实只读聚合
@@ -206,6 +214,7 @@
 - [Plugin Capability API V1](plugin-capability-api-v1.md)
 - [Plugin Resolve And Debug Override V1](plugin-resolve-debug-override-v1.md)
 - [Telegram Adapter Signal Source Analysis V1](telegram-adapter-signal-source-analysis-v1.md)
+- [WhatsApp Adapter Signal Source Analysis V1](whatsapp-adapter-signal-source-analysis-v1.md)
 
 旧的 `P8 runtime injection` 文档继续保留，但只作为历史切片参考，不再作为 `post-P8` 正式协议来源
 
@@ -224,6 +233,27 @@
 
 详细结论见：
 - [Telegram Adapter Signal Source Analysis V1](telegram-adapter-signal-source-analysis-v1.md)
+
+## WhatsApp 第一阶段信号来源边界
+
+当前已冻结：
+
+- 正式目标页面：
+  - `https://web.whatsapp.com`
+- `DOM`
+  - 登录态识别
+  - 当前账号身份提取
+  - 当前会话识别
+  - 输入区可用性识别
+  - 发送动作拦截
+  - 当前会话文本消息观察
+- `host seam`
+  - `prepareOutgoing`
+  - `sendGate`
+  - checkpoint / dedupe / archive 收口
+
+详细结论见：
+- [WhatsApp Adapter Signal Source Analysis V1](whatsapp-adapter-signal-source-analysis-v1.md)
 
 ## Post-P8 本地持久化基础
 

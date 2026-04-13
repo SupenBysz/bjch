@@ -1,0 +1,414 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+  createWhatsAppRuntimeInjectionController
+} = require('../dist/whatsapp-runtime-injection.js');
+const {
+  createWhatsAppPilotResolvedPlugin
+} = require('../dist/whatsapp-pilot.js');
+
+function createHostApiRecorder() {
+  const conversationEvents = [];
+  const translationRequests = [];
+  const debugStates = [];
+  const sessionUpdates = [];
+  const logs = [];
+  const preparedOutgoingRequests = [];
+
+  return {
+    conversationEvents,
+    translationRequests,
+    debugStates,
+    sessionUpdates,
+    logs,
+    preparedOutgoingRequests,
+    hostApi: {
+      session: {
+        async getActive() {
+          return {
+            platform: 'whatsapp',
+            accountId: 'whatsapp-account-1',
+            viewId: 'wa-view-1',
+            sessionId: 'whatsapp-account-1',
+            workspaceSessionId: 'workspace-1'
+          };
+        },
+        async updateState(input) {
+          sessionUpdates.push(input);
+        }
+      },
+      identity: {
+        async upsert() {}
+      },
+      conversation: {
+        async emit(event) {
+          conversationEvents.push(event);
+        }
+      },
+      outgoing: {
+        async prepare(input) {
+          preparedOutgoingRequests.push(input);
+          return {
+            allowed: false,
+            mode: 'strict',
+            clientMessageId: input.clientMessageId,
+            sourceText: input.sourceText,
+            targetLang: input.targetLang,
+            reasonCode: 'outgoing_prepare_not_implemented'
+          };
+        }
+      },
+      sendGate: {
+        async evaluate() {
+          return { allowed: true, mode: 'assist' };
+        }
+      },
+      translation: {
+        async request(input) {
+          translationRequests.push(input);
+          return {
+            requestId: input.requestId,
+            translatedText: '你好',
+            confidence: 1,
+            contextUsed: true,
+            usage: {
+              sourceCharCount: input.text.length,
+              resultCharCount: 2,
+              billableCharCount: 0,
+              provider: 'mock',
+              mode: input.mode,
+              latencyMs: 0,
+              success: true
+            }
+          };
+        }
+      },
+      contacts: {
+        async query() {
+          return { items: [] };
+        }
+      },
+      storage: {
+        async get() {
+          return null;
+        },
+        async set() {},
+        async remove() {}
+      },
+      debug: {
+        async log(level, message, extra) {
+          logs.push({ level, message, extra });
+        },
+        async state(input) {
+          debugStates.push(input);
+        }
+      },
+      async emitLifecycle() {},
+      async emitConversationEvent(event) {
+        conversationEvents.push(event);
+      },
+      async prepareOutgoing(input) {
+        preparedOutgoingRequests.push(input);
+        return {
+          allowed: false,
+          mode: 'strict',
+          clientMessageId: input.clientMessageId,
+          sourceText: input.sourceText,
+          targetLang: input.targetLang,
+          reasonCode: 'outgoing_prepare_not_implemented'
+        };
+      },
+      async requestTranslation(input) {
+        translationRequests.push(input);
+        return {
+          requestId: input.requestId,
+          translatedText: '你好',
+          confidence: 1,
+          contextUsed: true,
+          usage: {
+            sourceCharCount: input.text.length,
+            resultCharCount: 2,
+            billableCharCount: 0,
+            provider: 'mock',
+            mode: input.mode,
+            latencyMs: 0,
+            success: true
+          }
+        };
+      },
+      async requestSendGate() {
+        return { allowed: true, mode: 'assist' };
+      },
+      async log(level, message, extra) {
+        logs.push({ level, message, extra });
+      }
+    }
+  };
+}
+
+function createMessageObservedSignal(overrides = {}) {
+  return {
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:00:00.000Z',
+    type: 'message_observed',
+    payload: {
+      conversationId: 'whatsapp:chat-1',
+      messageId: 'wa-message-1',
+      direction: 'incoming',
+      text: 'hello from whatsapp',
+      html: '<span>hello from whatsapp</span>',
+      sentAt: '2026-04-14T09:00:00.000Z',
+      senderId: 'peer-1',
+      conversationTitle: 'WhatsApp Chat One',
+      ...overrides
+    }
+  };
+}
+
+test('whatsapp runtime injection uses page artifact script when prepared runtime is present', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi,
+    pageRuntimeSelection: {
+      plugin: createWhatsAppPilotResolvedPlugin(),
+      source: 'local-fallback',
+      context: {
+        runtimeMode: 'official'
+      },
+      preparedArtifacts: {
+        preparedAt: '2026-04-14T09:00:00.000Z',
+        runtime: `
+KT3Runtime.define({
+  async bootstrap(args) {
+    args.window.__kt3WhatsAppArtifactRuntimeInstalled = true;
+  }
+});
+        `,
+        runtimeBytes: 128,
+        styles: '.kt3-whatsapp-page-runtime{display:contents;}',
+        stylesBytes: 45
+      }
+    }
+  });
+
+  const script = controller.buildInjectionScript();
+  assert.match(script, /__kt3WhatsAppArtifactWrapperInstalled/);
+  assert.match(script, /whatsapp artifact runtime bootstrap failed/);
+  assert.match(script, /__kt3WhatsAppArtifactRuntimeInstalled/);
+  assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
+});
+
+test('whatsapp fallback fixture send path prepares outgoing translation before appending sent echo', () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  const script = controller.buildInjectionScript();
+
+  assert.match(script, /bridge\.prepareOutgoing\(\{/);
+  assert.match(script, /sourceText: text/);
+  assert.match(script, /sourceMode: 'auto'/);
+  assert.match(script, /appendOutgoingMessage\(sendText, clientMessageId\)/);
+  assert.doesNotMatch(script, /const decision = await bridge\.requestSendGate/);
+  assert.doesNotMatch(script, /appendOutgoingMessage\(text,\s*clientMessageId\);/);
+});
+
+test('local whatsapp live runtime gates native sends and replays translated text', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
+  assert.notEqual(liveStart, -1);
+  const liveSnippet = source.slice(liveStart, liveStart + 9000);
+
+  assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
+  assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
+  assert.match(liveSnippet, /setWhatsAppComposerInputText\(input\.inputNode, sendText\)/);
+  assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
+  assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger\)/);
+  assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
+  assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
+  assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
+  assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
+  assert.doesNotMatch(liveSnippet, /requestSendGate/);
+});
+
+test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal());
+  await controller.handleSignal(createMessageObservedSignal());
+
+  assert.equal(recorder.conversationEvents.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[0].eventType, 'message.incoming');
+  assert.equal(recorder.conversationEvents[0].messageId, 'wa-message-1');
+  assert.equal(recorder.translationRequests[0].mode, 'translate_with_context');
+
+  const messageObservationStates = recorder.debugStates
+    .map((state) => state.extra?.messageObservation)
+    .filter(Boolean);
+  assert.ok(messageObservationStates.length >= 2);
+  assert.deepEqual(messageObservationStates.at(-1), {
+    total: 1,
+    incomingCount: 1,
+    outgoingCount: 0,
+    duplicateCount: 1,
+    lastConversationId: 'whatsapp:chat-1',
+    lastMessageId: 'wa-message-1',
+    lastDirection: 'incoming',
+    lastTextCharCount: 'hello from whatsapp'.length,
+    lastObservedAt: messageObservationStates.at(-1).lastObservedAt
+  });
+});
+
+test('whatsapp runtime injection publishes runtime signal diagnostics for auth session and input', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi,
+    pageRuntimeSelection: {
+      plugin: createWhatsAppPilotResolvedPlugin(),
+      source: 'local-fallback',
+      context: {
+        runtimeMode: 'official'
+      },
+      preparedArtifacts: {
+        preparedAt: '2026-04-14T09:00:00.000Z',
+        runtime: 'KT3Runtime.define({ bootstrap() {} });',
+        runtimeBytes: 35
+      }
+    }
+  });
+
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:00:00.000Z',
+    type: 'auth_state',
+    payload: {
+      authState: 'logged_in'
+    }
+  });
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:01:00.000Z',
+    type: 'session_snapshot',
+    payload: {
+      conversationId: 'whatsapp:chat-1',
+      chatId: 'chat-1',
+      title: 'Chat One',
+      kind: 'user'
+    }
+  });
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:02:00.000Z',
+    type: 'input_ready',
+    payload: {
+      selector: '#main footer div[contenteditable="true"]',
+      inputKind: 'contenteditable'
+    }
+  });
+
+  const runtimeSignalStates = recorder.debugStates
+    .map((state) => state.extra?.runtimeSignals)
+    .filter(Boolean);
+  assert.equal(runtimeSignalStates.length, 3);
+  assert.deepEqual(runtimeSignalStates.at(-1), {
+    authState: 'logged_in',
+    conversationId: 'whatsapp:chat-1',
+    chatId: 'chat-1',
+    conversationTitle: 'Chat One',
+    inputSelector: '#main footer div[contenteditable="true"]',
+    inputKind: 'contenteditable',
+    lastSignalType: 'input_ready',
+    lastOccurredAt: '2026-04-14T09:02:00.000Z',
+    pageRuntimeArtifact: true
+  });
+});
+
+test('whatsapp runtime injection preserves outgoing translated delivery metadata for archive', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      messageId: 'wa-message-out-1',
+      clientMessageId: 'wa-client-1',
+      direction: 'outgoing',
+      text: 'hello',
+      sourceText: '你好',
+      translatedText: 'hello',
+      deliveredText: 'hello',
+      targetLang: 'en',
+      deliveredLang: 'en',
+      translationId: 'wa-translation-1',
+      translationStatus: 'completed',
+      deliveryStatus: 'sent',
+      senderId: 'whatsapp-account-1'
+    })
+  );
+
+  assert.equal(recorder.translationRequests.length, 0);
+  assert.equal(recorder.conversationEvents.length, 1);
+  assert.equal(recorder.conversationEvents[0].eventType, 'message.outgoing.sent');
+  assert.equal(recorder.conversationEvents[0].payload.sourceText, '你好');
+  assert.equal(recorder.conversationEvents[0].payload.translatedText, 'hello');
+  assert.equal(recorder.conversationEvents[0].payload.deliveredText, 'hello');
+  assert.equal(recorder.conversationEvents[0].payload.translationId, 'wa-translation-1');
+  assert.equal(recorder.conversationEvents[0].payload.translationStatus, 'completed');
+  assert.equal(recorder.conversationEvents[0].payload.deliveryStatus, 'sent');
+});
+
+test('whatsapp runtime injection maps qr_required to logged_out session state', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:00:00.000Z',
+    type: 'auth_state',
+    payload: {
+      authState: 'qr_required'
+    }
+  });
+
+  assert.deepEqual(recorder.sessionUpdates.at(-1), {
+    accountId: 'whatsapp-account-1',
+    authState: 'logged_out'
+  });
+});

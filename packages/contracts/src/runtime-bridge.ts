@@ -142,6 +142,15 @@ export type RuntimeInjectionSignalV1 =
       type: 'message_observed';
       payload: WhatsAppMessageSnapshotV1 & {
         conversationTitle?: string;
+        sourceText?: string;
+        translatedText?: string;
+        deliveredText?: string;
+        detectedSourceLang?: string;
+        targetLang?: string;
+        deliveredLang?: string;
+        translationId?: string;
+        translationStatus?: string;
+        deliveryStatus?: string;
       };
     }
   | {

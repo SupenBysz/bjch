@@ -1811,20 +1811,31 @@ function resetWorkspaceBrowserRuntimeValidation(instanceId: string) {
 }
 
 function buildWorkspacePageRuntimeValidationScript(platform: string) {
-  if (platform !== 'telegram') {
-    return null;
+  if (platform === 'telegram') {
+    return `
+      (() => {
+        return Boolean(
+          window.__kt3TelegramTransportTapInstalled ||
+          window.__kt3TelegramLiveDomProbeInstalled ||
+          window.__kt3TelegramPageRuntimeInstalled ||
+          window.__kt3TelegramArtifactRuntimeInstalled
+        );
+      })();
+    `;
   }
 
-  return `
-    (() => {
-      return Boolean(
-        window.__kt3TelegramTransportTapInstalled ||
-        window.__kt3TelegramLiveDomProbeInstalled ||
-        window.__kt3TelegramPageRuntimeInstalled ||
-        window.__kt3TelegramArtifactRuntimeInstalled
-      );
-    })();
-  `;
+  if (platform === 'whatsapp') {
+    return `
+      (() => {
+        return Boolean(
+          window.__kt3WhatsAppPageRuntimeInstalled ||
+          window.__kt3WhatsAppArtifactRuntimeInstalled
+        );
+      })();
+    `;
+  }
+
+  return null;
 }
 
 function scheduleWorkspacePageRuntimeValidation(
@@ -3873,7 +3884,7 @@ function createWorkspaceRuntimeBinding(instance: DesktopPlatformInstanceV1): Run
     return null;
   }
 
-  if (!(instance.platform === 'telegram' && runtimePagePluginSelections.has('telegram'))) {
+  if (!runtimePagePluginSelections.has(instance.platform)) {
     return null;
   }
 
@@ -3903,7 +3914,7 @@ function getRuntimePageSelectionSignature(platform: RuntimePlatform) {
 }
 
 function shouldUseWorkspacePageRuntime(platform: RuntimePlatform) {
-  return platform === 'telegram' && runtimePagePluginSelections.has(platform);
+  return runtimePagePluginSelections.has(platform);
 }
 
 function createRuntimeInjectionController(binding: RuntimeWindowBinding): RuntimeInjectionController {
@@ -3929,7 +3940,8 @@ function createRuntimeInjectionController(binding: RuntimeWindowBinding): Runtim
   return createWhatsAppRuntimeInjectionController({
     accountId: binding.accountId,
     viewId: binding.viewId,
-    hostApi
+    hostApi,
+    pageRuntimeSelection: runtimePagePluginSelections.get('whatsapp')
   });
 }
 
@@ -4495,10 +4507,9 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
         platform: handle.binding.platform,
         url: actualUrl,
         viewId: handle.binding.runtimeBinding?.viewId,
-        pluginId:
-          handle.binding.platform === 'telegram'
-            ? runtimePagePluginSelections.get('telegram')?.plugin.pluginId
-            : undefined
+        pluginId: isRuntimePlatform(handle.binding.platform)
+          ? runtimePagePluginSelections.get(handle.binding.platform)?.plugin.pluginId
+          : undefined
       });
     })
     .catch((error) => {

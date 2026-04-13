@@ -3,7 +3,8 @@ import type { PluginPreparedArtifacts, PluginRuntimeAdapter } from '@kt3/plugin-
 import { createCommonRuntimePilotAdapter, createCommonRuntimePilotResolvedPlugin } from './common-runtime-pilot';
 import {
   createCommonRuntimeCorePilotPreparedArtifacts,
-  createTelegramPilotPreparedArtifacts
+  createTelegramPilotPreparedArtifacts,
+  createWhatsAppPilotPreparedArtifacts
 } from './local-plugin-artifacts';
 import { createLinePilotAdapter, createLinePilotResolvedPlugin } from './line-pilot';
 import { createTelegramPilotAdapter, createTelegramPilotResolvedPlugin } from './telegram-pilot';
@@ -54,7 +55,8 @@ const localPilotPluginDefinitions: LocalPilotPluginDefinition[] = [
     kind: 'platform-adapter',
     pluginPlatform: 'whatsapp',
     createResolvedPlugin: createWhatsAppPilotResolvedPlugin,
-    createAdapter: createWhatsAppPilotAdapter
+    createAdapter: createWhatsAppPilotAdapter,
+    createPreparedArtifacts: createWhatsAppPilotPreparedArtifacts
   },
   {
     pluginId: 'line-adapter',
