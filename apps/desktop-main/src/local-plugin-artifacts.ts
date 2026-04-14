@@ -8841,7 +8841,7 @@ KT3Runtime.define({
           selectedConversation.querySelector('[data-icon="default-group"]'))
           ? 'group'
           : 'user';
-      const chatId = rawChatId || title;
+      const chatId = normalizeWhatsAppChatId(rawChatId || title) || title;
 
       return {
         conversationId: 'whatsapp:' + chatId,
@@ -9070,6 +9070,18 @@ KT3Runtime.define({
             ].join('|'))
             .join('###')
         : '';
+    }
+
+    function buildWhatsAppConversationRefreshFingerprint(rows, activeConversation) {
+      const rowsFingerprint = buildWhatsAppConversationDecorationFingerprint(rows);
+      const activeFingerprint = activeConversation
+        ? [
+            normalizeText(activeConversation.conversationId),
+            normalizeText(activeConversation.chatId),
+            normalizeText(activeConversation.title)
+          ].join('|')
+        : '';
+      return rowsFingerprint + '###' + activeFingerprint;
     }
 
     function buildWhatsAppConversationDecorationSignature(decoration) {
@@ -9574,18 +9586,144 @@ KT3Runtime.define({
       }
     }
 
-    function applyWhatsAppConversationDecorationsFromCache(rows) {
+    function findWhatsAppConversationHeaderTagStripHost() {
+      const selectors = [
+        '#main header',
+        '#main .header',
+        '.main header',
+        '.main .header'
+      ];
+      for (const selector of selectors) {
+        const node = document.querySelector(selector);
+        if (node instanceof HTMLElement && isElementVisible(node)) {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    function clearWhatsAppConversationHeaderTagStrip() {
+      document.querySelectorAll('.kt3-whatsapp-header-tags[data-kt3-owned="true"]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.remove();
+        }
+      });
+      document.querySelectorAll('.kt3-whatsapp-header-host').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt3-whatsapp-header-host');
+        }
+      });
+    }
+
+    function resolveWhatsAppConversationHeaderDecoration(activeConversation, rows) {
+      if (activeConversation) {
+        const cached = getCachedWhatsAppConversationDecoration(activeConversation);
+        if (cached && Array.isArray(cached.chips) && cached.chips.length > 0) {
+          return cached;
+        }
+      }
+      const selectedConversation = findSelectedConversationElement();
+      const activeRowNode = normalizeWhatsAppConversationRowNode(selectedConversation);
+      if (!(activeRowNode instanceof HTMLElement)) {
+        return null;
+      }
+      const activeRow = Array.isArray(rows) ? rows.find((row) => row && row.node === activeRowNode) : null;
+      if (!activeRow) {
+        return null;
+      }
+      const cached = getCachedWhatsAppConversationDecoration(activeRow);
+      return cached && Array.isArray(cached.chips) && cached.chips.length > 0 ? cached : null;
+    }
+
+    function renderWhatsAppConversationHeaderTagStrip(decoration) {
+      const host = findWhatsAppConversationHeaderTagStripHost();
+      if (!(host instanceof HTMLElement)) {
+        clearWhatsAppConversationHeaderTagStrip();
+        return;
+      }
+      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+        clearWhatsAppConversationHeaderTagStrip();
+        return;
+      }
+
+      host.classList.add('kt3-whatsapp-header-host');
+      let strip = host.querySelector('.kt3-whatsapp-header-tags[data-kt3-owned="true"]');
+      if (!(strip instanceof HTMLElement)) {
+        strip = document.createElement('div');
+        strip.className = 'kt3-whatsapp-header-tags';
+        strip.dataset.kt3Owned = 'true';
+        host.appendChild(strip);
+      } else if (strip.parentElement !== host) {
+        host.appendChild(strip);
+      }
+
+      strip.style.left = '0px';
+      strip.style.right = '0px';
+      const signature = buildWhatsAppConversationDecorationSignature(decoration);
+      if (strip.dataset.kt3DecorationSignature === signature) {
+        return;
+      }
+      strip.dataset.kt3DecorationSignature = signature;
+      strip.dataset.kt3ConversationId = normalizeText(decoration.conversationId);
+      if (typeof decoration.matchedContactId === 'string' && decoration.matchedContactId.trim()) {
+        strip.dataset.kt3MatchedContactId = decoration.matchedContactId.trim();
+      } else {
+        delete strip.dataset.kt3MatchedContactId;
+      }
+
+      const fragment = document.createDocumentFragment();
+      const chipsToRender = decoration.chips
+        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+        .slice(0, 4);
+
+      for (const chip of chipsToRender) {
+        const chipEl = document.createElement('span');
+        chipEl.className = 'kt3-whatsapp-conversation-tag-chip kt3-whatsapp-header-tag-chip kt3-telegram-conversation-tag-chip';
+        chipEl.textContent = chip.text.trim();
+        if (typeof chip.label === 'string' && chip.label.trim()) {
+          chipEl.title = chip.label.trim();
+          chipEl.setAttribute('aria-label', chip.label.trim());
+        }
+        if (typeof chip.color === 'string' && chip.color.trim()) {
+          chipEl.style.backgroundColor = chip.color.trim();
+          chipEl.style.color = '#ffffff';
+        }
+        fragment.appendChild(chipEl);
+      }
+
+      const overflowCount =
+        typeof decoration.overflowCount === 'number' && Number.isFinite(decoration.overflowCount)
+          ? decoration.overflowCount
+          : Math.max(0, decoration.chips.length - chipsToRender.length);
+      if (overflowCount > 0) {
+        const overflowEl = document.createElement('span');
+        overflowEl.className =
+          'kt3-whatsapp-conversation-tag-chip kt3-whatsapp-conversation-tag-chip--overflow '
+          + 'kt3-whatsapp-header-tag-chip kt3-telegram-conversation-tag-chip kt3-telegram-conversation-tag-chip--overflow';
+        overflowEl.textContent = '+' + overflowCount;
+        fragment.appendChild(overflowEl);
+      }
+
+      strip.replaceChildren(fragment);
+    }
+
+    function applyWhatsAppConversationDecorationsFromCache(rows, activeConversation) {
       for (const row of Array.isArray(rows) ? rows : []) {
         renderWhatsAppConversationTagDecoration(row && row.node, row, getCachedWhatsAppConversationDecoration(row));
       }
+      renderWhatsAppConversationHeaderTagStrip(
+        resolveWhatsAppConversationHeaderDecoration(activeConversation, rows)
+      );
     }
 
     function renderVisibleWhatsAppConversationDecorationsFromCache() {
       const rows = collectVisibleWhatsAppConversationRows(80);
-      if (!rows.length) {
+      const activeConversation = readConversationSnapshot();
+      if (!rows.length && !activeConversation) {
+        clearWhatsAppConversationHeaderTagStrip();
         return;
       }
-      applyWhatsAppConversationDecorationsFromCache(rows);
+      applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
     }
 
     async function refreshWhatsAppConversationDecorations() {
@@ -9599,18 +9737,30 @@ KT3Runtime.define({
       }
 
       const rows = collectVisibleWhatsAppConversationRows(80);
-      applyWhatsAppConversationDecorationsFromCache(rows);
-      if (!rows.length) {
-        conversationListDecorationLastFingerprint = '';
-        return;
-      }
-
+      const activeConversation = readConversationSnapshot();
+      applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
       const requestRows = rows.map((row) => ({
         conversationId: row.conversationId,
         peerId: row.chatId,
         title: row.title
       }));
-      const requestFingerprint = buildWhatsAppConversationDecorationFingerprint(rows);
+      if (
+        activeConversation &&
+        !requestRows.some((row) => row.conversationId === activeConversation.conversationId)
+      ) {
+        requestRows.push({
+          conversationId: activeConversation.conversationId,
+          peerId: activeConversation.chatId,
+          title: activeConversation.title
+        });
+      }
+
+      if (!requestRows.length) {
+        conversationListDecorationLastFingerprint = '';
+        clearWhatsAppConversationHeaderTagStrip();
+        return;
+      }
+      const requestFingerprint = buildWhatsAppConversationRefreshFingerprint(rows, activeConversation);
       const rowsNeedingPrefetch = requestRows.filter((row) => (
         conversationListDecorationForceRefresh ||
         !getCachedWhatsAppConversationDecoration({
@@ -9639,7 +9789,7 @@ KT3Runtime.define({
           rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
         });
         cacheWhatsAppConversationDecorations(response && response.decorations);
-        applyWhatsAppConversationDecorationsFromCache(rows);
+        applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
         conversationListDecorationLastFingerprint = requestFingerprint;
         conversationListDecorationForceRefresh = false;
       } catch (error) {
@@ -9675,6 +9825,7 @@ KT3Runtime.define({
       conversationListDecorationRenderCache.clear();
       conversationListDecorationLastFingerprint = '';
       conversationListDecorationForceRefresh = true;
+      clearWhatsAppConversationHeaderTagStrip();
       renderVisibleWhatsAppConversationDecorationsFromCache();
       scheduleWhatsAppConversationDecorationUpdate(true);
     }
@@ -10684,6 +10835,38 @@ const whatsappAdapterStyles = String.raw`
   max-width: none;
   background: rgba(255, 255, 255, 0.14) !important;
   color: rgba(255, 255, 255, 0.78) !important;
+}
+
+.kt3-whatsapp-header-host {
+  overflow: visible !important;
+}
+
+.kt3-whatsapp-header-tags {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -32px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: auto;
+  text-align: center;
+}
+
+.kt3-whatsapp-header-tag-chip {
+  flex: 0 0 auto;
+  max-width: 168px;
+  height: 20px;
+  font-size: 11px;
+  line-height: 20px;
 }
 `;
 

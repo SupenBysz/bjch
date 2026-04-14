@@ -271,7 +271,7 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 42000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 72000);
 
   assert.match(runtimeSnippet, /function refreshWhatsAppConversationDecorations/);
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
@@ -281,6 +281,23 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(source, /window\.__kt3ForceConversationListDecorationRefresh = \(\) => \{/);
   assert.match(source, /\.kt3-whatsapp-conversation-tag-slot \{/);
   assert.match(source, /\.kt3-whatsapp-conversation-tag-chip \{/);
+});
+
+test('local whatsapp runtime renders active conversation header tags as an absolute hanging strip', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 52000);
+
+  assert.match(runtimeSnippet, /function findWhatsAppConversationHeaderTagStripHost/);
+  assert.match(runtimeSnippet, /function renderWhatsAppConversationHeaderTagStrip/);
+  assert.match(runtimeSnippet, /strip\.style\.left = '0px';/);
+  assert.match(runtimeSnippet, /strip\.style\.right = '0px';/);
+  assert.match(runtimeSnippet, /resolveWhatsAppConversationHeaderDecoration\(activeConversation, rows\)/);
+  assert.match(source, /\.kt3-whatsapp-header-tags \{/);
+  assert.match(source, /left: 0;/);
+  assert.match(source, /right: 0;/);
+  assert.match(source, /bottom: -32px;/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {
