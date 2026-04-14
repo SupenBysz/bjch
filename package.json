@@ -1,8 +1,8 @@
 {
-  "name": "kt3-desktop",
+  "name": "kt4-desktop-client",
   "version": "3.6.0",
   "private": true,
-  "description": "Next-generation KT desktop host",
+  "description": "KT4 desktop client mainline migrated from the kt3-desktop baseline",
   "main": "apps/desktop-main/dist/index.js",
   "license": "UNLICENSED",
   "workspaces": [
@@ -25,7 +25,7 @@
     "type-check:apps": "npm run type-check -w @kt3/desktop-main && npm run type-check -w @kt3/desktop-preload && npm run type-check -w @kt3/desktop-renderer",
     "build:desktop-shell": "npm run build:packages && npm run build:apps",
     "start:desktop-shell": "npm run build:desktop-shell && electron apps/desktop-main/dist/index.js",
-    "package:mac:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT3 Desktop\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt3desktop --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
+    "package:mac:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT4 Desktop Client\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt4desktopclient --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",

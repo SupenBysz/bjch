@@ -1,6 +1,7 @@
 import type { Kt3EntitlementSnapshotV1 } from '@kt3/contracts';
 import type { EntitlementClient } from '@kt3/communication';
 import type { AuthRuntime } from './auth-runtime';
+import type { RuntimeIdentityRuntime } from './runtime-identity';
 
 export interface DesktopEntitlementRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';
@@ -18,6 +19,7 @@ export interface EntitlementRuntime {
 interface EntitlementRuntimeOptions {
   client: EntitlementClient;
   authRuntime: AuthRuntime;
+  identityRuntime: RuntimeIdentityRuntime;
 }
 
 export function createEntitlementRuntime(options: EntitlementRuntimeOptions): EntitlementRuntime {
@@ -32,8 +34,14 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
     async sync(correlationId) {
       const authSnapshot = options.authRuntime.snapshot();
       const accessToken = options.authRuntime.getAccessToken();
+      const identitySnapshot = options.identityRuntime.snapshot();
 
-      if (authSnapshot.status !== 'authenticated' || !accessToken) {
+      if (
+        authSnapshot.status !== 'authenticated' ||
+        !accessToken ||
+        identitySnapshot.status !== 'ready' ||
+        !identitySnapshot.identity
+      ) {
         state = {
           status: 'idle'
         };
@@ -41,7 +49,12 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
       }
 
       try {
-        const snapshot = await options.client.getSnapshot(accessToken, authSnapshot.deviceId, correlationId);
+        const snapshot = await options.client.getSnapshot(
+          accessToken,
+          authSnapshot.deviceId,
+          correlationId,
+          identitySnapshot.identity
+        );
         state = {
           status: 'ready',
           snapshot,

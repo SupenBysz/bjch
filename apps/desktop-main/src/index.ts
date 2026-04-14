@@ -16,7 +16,8 @@ import {
   createEntitlementClient,
   createPluginControlClient,
   createPrivateServiceClient,
-  createRegistryClient
+  createRegistryClient,
+  createRuntimeControlClient
 } from '@kt3/communication';
 import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt3/debug-agent';
@@ -146,6 +147,8 @@ import {
   resetConversationArchiveTranslationReuseState
 } from './conversation-archive-reuse-state';
 import { createLocalPersistenceRuntime } from './local-persistence-runtime';
+import { createRuntimeControlRuntime } from './runtime-control-runtime';
+import { createRuntimeIdentityRuntime } from './runtime-identity';
 import {
   getLocalPilotPluginById,
   getLocalPilotPluginByPlatform,
@@ -373,15 +376,33 @@ const runtimeContext: HostRuntimeContext = {
   },
   options: {
     mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-    runtimeMode: (process.env.KT3_RUNTIME_MODE as 'official' | 'private' | undefined) ?? 'official'
+    runtimeMode:
+      (process.env.KT4_RUNTIME_MODE as 'official' | 'private' | undefined) ??
+      (process.env.KT3_RUNTIME_MODE as 'official' | 'private' | undefined) ??
+      'official'
   }
 };
 
-const authBaseUrl = process.env.KT3_AUTH_BASE_URL ?? 'https://bus3.ktapi.org';
-const entitlementBaseUrl = process.env.KT3_ENTITLEMENT_SERVICE_URL ?? 'https://bus3.ktapi.org';
+const authBaseUrl =
+  process.env.KT4_AUTH_SERVICE_URL ??
+  process.env.KT4_AUTH_BASE_URL ??
+  process.env.KT3_AUTH_BASE_URL ??
+  'http://127.0.0.1:18081';
+const orgBaseUrl = process.env.KT4_ORG_SERVICE_URL ?? 'http://127.0.0.1:18082';
+const entitlementBaseUrl =
+  process.env.KT4_RESOURCE_SERVICE_URL ??
+  process.env.KT3_ENTITLEMENT_SERVICE_URL ??
+  'http://127.0.0.1:18084';
+const privateServiceBaseUrl =
+  process.env.KT4_PRIVATE_SERVICE_URL ??
+  process.env.KT3_PRIVATE_SERVICE_URL ??
+  'http://127.0.0.1:18089';
+const runtimeControlBaseUrl =
+  process.env.KT4_RUNTIME_CONTROL_SERVICE_URL ??
+  'http://127.0.0.1:18088';
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
-const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/api/auth/v1/healthz`;
+const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
 const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
@@ -402,12 +423,16 @@ const registryClient = createRegistryClient({
 const authClient = createAuthClient({
   authBaseUrl,
   clientMode: runtimeContext.options.runtimeMode,
-  clientTag: 'kt3-desktop',
-  clientBranch: 'kt3-desktop'
+  clientTag: 'kt4-desktop-client',
+  clientBranch: 'mainline',
+  contractMode: 'kt4',
+  clientType: 'desktop',
+  clientVersion: APP_VERSION
 });
 
 const entitlementClient = createEntitlementClient({
-  baseUrl: entitlementBaseUrl
+  baseUrl: entitlementBaseUrl,
+  contractMode: 'kt4'
 });
 
 const pluginControlClient = createPluginControlClient({
@@ -423,18 +448,31 @@ const contactProfileClient = createContactProfileClient({
 });
 
 const privateServiceClient = createPrivateServiceClient({
-  baseUrl: process.env.KT3_PRIVATE_SERVICE_URL ?? 'http://127.0.0.1:9513'
+  baseUrl: privateServiceBaseUrl,
+  contractMode: 'kt4'
+});
+
+const runtimeControlClient = createRuntimeControlClient({
+  baseUrl: runtimeControlBaseUrl
 });
 
 const authRuntime = createAuthRuntime({
   authBaseUrl,
   clientMode: runtimeContext.options.runtimeMode,
-  clientTag: 'kt3-desktop',
-  clientBranch: 'kt3-desktop'
+  clientTag: 'kt4-desktop-client',
+  clientBranch: 'mainline',
+  contractMode: 'kt4',
+  clientType: 'desktop',
+  clientVersion: APP_VERSION
+});
+const runtimeIdentityRuntime = createRuntimeIdentityRuntime({
+  baseUrl: orgBaseUrl,
+  authRuntime
 });
 const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
-  authRuntime
+  authRuntime,
+  identityRuntime: runtimeIdentityRuntime
 });
 const avatarCacheRuntime = createAvatarCacheRuntime({
   assetClient,
@@ -451,6 +489,15 @@ const contactProfileRuntime = createContactProfileRuntime({
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
+});
+const runtimeControlRuntime = createRuntimeControlRuntime({
+  client: runtimeControlClient,
+  authRuntime,
+  clientVersion: APP_VERSION,
+  platform: process.platform,
+  onForcedLogout: async (reason) => {
+    await handleForcedLogout(reason);
+  }
 });
 
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
@@ -525,7 +572,7 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
     return `ws:${authSnapshot.userId}:${workspacePreference.lastPlatform}:${lastInstanceSegment}`;
   }
 });
-runtimeContext.identity.deviceId = authRuntime.snapshot().deviceId;
+runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
 
 let lastConversationAssetProcessingReconcile: {
   at: string;
@@ -950,12 +997,14 @@ const privateModeModule = createPrivateModeModuleSkeleton({
   },
   async onMirrorIntentQueued(intent: PrivateMirrorIntentV1) {
     try {
+      const identity = await ensureRuntimeIdentityProjection(`mirror-${intent.intentId}-identity`);
       const result = await privateServiceClient.mirrorConversationEvents(
         {
-          deviceId: runtimeContext.identity.deviceId,
+          deviceId: runtimeIdentityRuntime.deviceId(),
           events: [intent.conversationEvent]
         },
-        `mirror-${intent.intentId}`
+        `mirror-${intent.intentId}`,
+        identity
       );
 
       privateSyncSnapshot = {
@@ -974,9 +1023,10 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     }
   },
   async onRiskIntentQueued(intent: PrivateRiskIntentV1) {
+    const identity = await ensureRuntimeIdentityProjection(`risk-${intent.intentId}-identity`);
     await privateServiceClient.dispatchRiskIntents(
       {
-        deviceId: runtimeContext.identity.deviceId,
+        deviceId: runtimeIdentityRuntime.deviceId(),
         intents: [
           {
             intentId: intent.intentId,
@@ -988,13 +1038,15 @@ const privateModeModule = createPrivateModeModuleSkeleton({
           }
         ]
       },
-      `risk-${intent.intentId}`
+      `risk-${intent.intentId}`,
+      identity
     );
   },
   async onNotificationIntentQueued(intent: PrivateNotificationIntentV1) {
+    const identity = await ensureRuntimeIdentityProjection(`notify-${intent.intentId}-identity`);
     await privateServiceClient.dispatchNotificationIntents(
       {
-        deviceId: runtimeContext.identity.deviceId,
+        deviceId: runtimeIdentityRuntime.deviceId(),
         intents: [
           {
             intentId: intent.intentId,
@@ -1005,7 +1057,8 @@ const privateModeModule = createPrivateModeModuleSkeleton({
           }
         ]
       },
-      `notify-${intent.intentId}`
+      `notify-${intent.intentId}`,
+      identity
     );
   }
 });
@@ -2399,16 +2452,104 @@ async function syncPrivateServiceContext(force = false) {
     return;
   }
 
-  lastPrivateServiceContextSyncAt = now;
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    await resetPrivateServiceContext();
+    return;
+  }
 
   try {
-    const sessionContext = await privateServiceClient.getSessionContext('private-session-context');
+    const identity = await ensureRuntimeIdentityProjection('private-session-context-identity');
+    const sessionContext = await privateServiceClient.getSessionContext('private-session-context', identity);
     await privateModeModule.applyServiceContext(sessionContext);
+    lastPrivateServiceContextSyncAt = now;
   } catch (error) {
     await privateModeModule.recordServiceContextError(
       error instanceof Error ? error.message : 'private_session_context_failed'
     );
   }
+}
+
+async function ensureRuntimeIdentityProjection(correlationId: string) {
+  const current = runtimeIdentityRuntime.snapshot();
+  if (current.status === 'ready' && current.identity) {
+    return current.identity;
+  }
+
+  const synced = await runtimeIdentityRuntime.sync(correlationId);
+  if (synced.status !== 'ready' || !synced.identity) {
+    throw new Error(synced.lastError ?? 'kt4_runtime_identity_not_ready');
+  }
+
+  return synced.identity;
+}
+
+async function resetPrivateServiceContext() {
+  lastPrivateServiceContextSyncAt = 0;
+  privateSyncSnapshot = {
+    status: 'idle',
+    lastBatchSize: 0
+  };
+  await privateModeModule.applyServiceContext({
+    tenantId: '',
+    tenantSlug: '',
+    runtimeMode: 'official',
+    privateEnabled: false
+  });
+}
+
+async function hydrateAuthenticatedDesktopState(
+  snapshot: DesktopAuthSnapshotV1,
+  phase: 'login' | 'restore'
+) {
+  resetConversationArchiveTranslationReuseState(
+    conversationArchiveReusableTranslationCache,
+    conversationArchiveGapFillInFlight
+  );
+  conversationArchiveHydrationInFlight.clear();
+  lastConversationArchiveHydrationState = null;
+  runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+  persistedPlatformIdentityFingerprints.clear();
+  await localPersistenceRuntime.restore({
+    userId: snapshot.userId
+  });
+
+  if (snapshot.userId) {
+    await conversationArchiveRuntime.open(snapshot.userId);
+    await syncConversationAssetRuntimeFromArchiveQueue();
+    scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
+  }
+
+  await runtimeIdentityRuntime.sync(`desktop-${phase}-identity`);
+  await entitlementRuntime.sync(`desktop-entitlement-${phase}`);
+  await syncPrivateServiceContext(true);
+  runtimeControlRuntime.start();
+  await runtimeControlRuntime.sync(`desktop-runtime-control-${phase}`);
+}
+
+async function clearSignedInDesktopState() {
+  resetConversationArchiveTranslationReuseState(
+    conversationArchiveReusableTranslationCache,
+    conversationArchiveGapFillInFlight
+  );
+  conversationArchiveHydrationInFlight.clear();
+  lastConversationArchiveHydrationState = null;
+  persistedPlatformIdentityFingerprints.clear();
+  runtimeControlRuntime.clear();
+  runtimeIdentityRuntime.clear();
+  await disposeWorkspaceBrowserViews();
+  await closeAllRuntimeWindows();
+  await localPersistenceRuntime.clear();
+  await resetPrivateServiceContext();
+  entitlementRuntime.clear();
+  conversationAssetRuntime.clear();
+  runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+}
+
+async function handleForcedLogout(reason: string) {
+  await authRuntime.forceLogout(reason);
+  await clearSignedInDesktopState();
+  applyPrimaryWindowSizingForAuthState(primaryWindow, false);
 }
 
 async function processConversationEvent(event: ConversationEventV1) {
@@ -4238,11 +4379,16 @@ const runtime = createHostRuntimeSkeleton(runtimeContext, {
   services: [
     authClient.info(),
     entitlementClient.info(),
+    {
+      serviceName: 'kt4-org-service',
+      baseUrl: orgBaseUrl
+    },
     registryClient.info(),
     pluginControlClient.info(),
     assetClient.info(),
     contactProfileClient.info(),
-    privateServiceClient.info()
+    privateServiceClient.info(),
+    runtimeControlClient.info()
   ],
   getAuthSnapshot: async () => authRuntime.snapshot(),
   getEntitlementSnapshot: async () => entitlementRuntime.snapshot(),
@@ -7939,24 +8085,21 @@ ipcMain.handle(
     }
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
-    resetConversationArchiveTranslationReuseState(
-      conversationArchiveReusableTranslationCache,
-      conversationArchiveGapFillInFlight
-    );
-    conversationArchiveHydrationInFlight.clear();
-    lastConversationArchiveHydrationState = null;
     if (snapshot.status === 'authenticated' && snapshot.userId) {
-      persistedPlatformIdentityFingerprints.clear();
-      await localPersistenceRuntime.restore({
-        userId: snapshot.userId
-      });
-      await conversationArchiveRuntime.open(snapshot.userId);
-      await syncConversationAssetRuntimeFromArchiveQueue();
-      scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
-      await entitlementRuntime.sync('desktop-entitlement-login');
+      await hydrateAuthenticatedDesktopState(snapshot, 'login');
     } else {
+      resetConversationArchiveTranslationReuseState(
+        conversationArchiveReusableTranslationCache,
+        conversationArchiveGapFillInFlight
+      );
+      conversationArchiveHydrationInFlight.clear();
+      lastConversationArchiveHydrationState = null;
+      runtimeControlRuntime.clear();
+      runtimeIdentityRuntime.clear();
+      await resetPrivateServiceContext();
       entitlementRuntime.clear();
       conversationAssetRuntime.clear();
+      runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
     }
     applyPrimaryWindowSizingForAuthState(primaryWindow, snapshot.status === 'authenticated');
     return snapshot;
@@ -7965,18 +8108,7 @@ ipcMain.handle(
 
 ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
-  resetConversationArchiveTranslationReuseState(
-    conversationArchiveReusableTranslationCache,
-    conversationArchiveGapFillInFlight
-  );
-  conversationArchiveHydrationInFlight.clear();
-  lastConversationArchiveHydrationState = null;
-  persistedPlatformIdentityFingerprints.clear();
-  await disposeWorkspaceBrowserViews();
-  await closeAllRuntimeWindows();
-  await localPersistenceRuntime.clear();
-  entitlementRuntime.clear();
-  conversationAssetRuntime.clear();
+  await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
   return snapshot;
 });
@@ -8062,27 +8194,26 @@ app.whenReady().then(async () => {
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
   await conversationArchiveRuntime.init();
   const restoredAuth = await authRuntime.restore();
-  resetConversationArchiveTranslationReuseState(
-    conversationArchiveReusableTranslationCache,
-    conversationArchiveGapFillInFlight
-  );
-  conversationArchiveHydrationInFlight.clear();
-  lastConversationArchiveHydrationState = null;
-  persistedPlatformIdentityFingerprints.clear();
-  runtimeContext.identity.deviceId = restoredAuth.deviceId;
-  await localPersistenceRuntime.restore({
-    userId: restoredAuth.userId
-  });
+  runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
   if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
-    await conversationArchiveRuntime.open(restoredAuth.userId);
-    await syncConversationAssetRuntimeFromArchiveQueue();
-    scheduleCurrentUserAvatarCacheMaintenance(restoredAuth.userId);
-    await entitlementRuntime.sync('desktop-entitlement-restore');
+    await hydrateAuthenticatedDesktopState(restoredAuth, 'restore');
   } else {
+    resetConversationArchiveTranslationReuseState(
+      conversationArchiveReusableTranslationCache,
+      conversationArchiveGapFillInFlight
+    );
+    conversationArchiveHydrationInFlight.clear();
+    lastConversationArchiveHydrationState = null;
+    await localPersistenceRuntime.restore({
+      userId: restoredAuth.userId
+    });
+    runtimeControlRuntime.clear();
+    runtimeIdentityRuntime.clear();
+    await resetPrivateServiceContext();
     entitlementRuntime.clear();
     conversationAssetRuntime.clear();
+    runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
   }
-  await syncPrivateServiceContext(true);
   await createMainWindow();
   if (!runtimeStartPromise) {
     runtimeStartPromise = runtime
@@ -8114,6 +8245,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', async () => {
   if (isQuitting || process.platform !== 'darwin') {
     try {
+      runtimeControlRuntime.stop();
       await runtime.stop();
     } catch {
       // best effort

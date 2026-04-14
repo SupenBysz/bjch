@@ -30,6 +30,9 @@ interface AuthRuntimeOptions {
   clientMode: 'official' | 'private';
   clientTag: string;
   clientBranch: string;
+  contractMode?: 'kt3' | 'kt4';
+  clientType?: string;
+  clientVersion?: string;
 }
 
 export interface AuthRuntime {
@@ -37,6 +40,7 @@ export interface AuthRuntime {
   restore(): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
 }
 
@@ -75,6 +79,10 @@ function shouldClearPersistedAuthStateOnRestoreFailure(error: unknown) {
     'token expired',
     'refresh token expired',
     'refresh token invalid',
+    'auth_invalid_token',
+    'auth_refresh_expired',
+    'auth_session_expired',
+    'auth_invalid_credentials',
     'revoked',
     'unauthorized',
     'forbidden',
@@ -89,7 +97,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     authBaseUrl: options.authBaseUrl,
     clientMode: options.clientMode,
     clientTag: options.clientTag,
-    clientBranch: options.clientBranch
+    clientBranch: options.clientBranch,
+    contractMode: options.contractMode,
+    clientType: options.clientType,
+    clientVersion: options.clientVersion
   });
 
   const persistFile = path.join(app.getPath('userData'), 'state', 'auth-session.json');
@@ -99,6 +110,14 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   async function persist() {
     await mkdir(path.dirname(persistFile), { recursive: true });
     await writeFile(persistFile, JSON.stringify(state, null, 2), 'utf8');
+  }
+
+  async function clearState(reason?: string) {
+    state = {
+      deviceId: state.deviceId
+    };
+    await persist();
+    return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
   }
 
   function applyLoginResult(result: Kt3LoginResultV1, username?: string) {
@@ -239,11 +258,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         }
       }
 
-      state = {
-        deviceId: state.deviceId
-      };
-      await persist();
-      return buildSnapshot(state, options, { status: 'anonymous' });
+      return clearState();
+    },
+    async forceLogout(reason = 'kt4_runtime_session_not_active') {
+      return clearState(reason);
     },
     getAccessToken() {
       return state.accessToken;

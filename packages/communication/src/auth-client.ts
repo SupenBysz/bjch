@@ -5,12 +5,16 @@ import type {
   Kt3LoginResultV1
 } from '@kt3/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, createRequestContext, type ServiceClient } from './client';
+import { createKt4Gateway, type Kt4ContractMode } from './kt4-client';
 
 export interface AuthClientOptions {
   authBaseUrl: string;
   clientMode: 'official' | 'private';
   clientTag: string;
   clientBranch: string;
+  contractMode?: Kt4ContractMode;
+  clientType?: string;
+  clientVersion?: string;
   defaultHeaders?: Record<string, string>;
 }
 
@@ -21,20 +25,115 @@ export interface AuthClient extends ServiceClient {
   revoke(accessToken: string, correlationId: string): Promise<void>;
 }
 
+interface Kt4UserView {
+  id: string;
+  username: string;
+}
+
+interface Kt4SessionView {
+  id: string;
+  user_id: string;
+  username: string;
+  device_id: string;
+  status: string;
+  access_expires_at?: string;
+}
+
+interface Kt4TokenPair {
+  access_token: string;
+  refresh_token: string;
+  access_expires_at?: string;
+}
+
+interface Kt4AuthResult {
+  user: Kt4UserView;
+  session: Kt4SessionView;
+  tokens: Kt4TokenPair;
+}
+
+interface Kt4IntrospectResult {
+  active: boolean;
+  user?: Kt4UserView;
+  session?: Kt4SessionView;
+}
+
+function mapKt4SessionRecord(
+  user: Kt4UserView | undefined,
+  session: Kt4SessionView,
+  expiresAt: string | undefined,
+  options: AuthClientOptions
+) {
+  return {
+    sessionId: session.id,
+    userId: user?.id ?? session.user_id,
+    username: user?.username ?? session.username,
+    clientMode: options.clientMode,
+    clientTag: options.clientTag,
+    clientBranch: options.clientBranch,
+    deviceId: session.device_id,
+    expiresAt: expiresAt ?? '',
+    status: session.status
+  };
+}
+
 export function createAuthClient(options: AuthClientOptions): AuthClient {
   const authGateway = createCommunicationGatewaySkeleton({
     baseUrl: options.authBaseUrl,
     defaultHeaders: options.defaultHeaders
   });
+  const kt4Gateway = createKt4Gateway({
+    baseUrl: options.authBaseUrl,
+    defaultHeaders: options.defaultHeaders
+  });
+  const contractMode = options.contractMode ?? 'kt3';
 
   return {
     info() {
       return {
-        serviceName: 'kt3-auth-service',
+        serviceName: contractMode === 'kt4' ? 'kt4-auth-service' : 'kt3-auth-service',
         baseUrl: options.authBaseUrl
       };
     },
     async login(request, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<
+          {
+            username: string;
+            password: string;
+            client_type: string;
+            device_id: string;
+            client_version: string;
+          },
+          Kt4AuthResult
+        >({
+          method: 'POST',
+          endpoint: '/api/v1/auth/login',
+          correlationId,
+          payload: {
+            username: request.username,
+            password: request.password,
+            client_type: options.clientType ?? 'desktop',
+            device_id: request.deviceId,
+            client_version: options.clientVersion ?? `${options.clientTag}:${options.clientBranch}`
+          }
+        });
+
+        if (!response.success || !response.data) {
+          throw new Error(response.error ?? response.code ?? 'kt4_login_failed');
+        }
+
+        return {
+          accessToken: response.data.tokens.access_token,
+          refreshToken: response.data.tokens.refresh_token,
+          session: mapKt4SessionRecord(
+            response.data.user,
+            response.data.session,
+            response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
+            options
+          )
+        };
+      }
+
       const response = await authGateway.send<Kt3LoginRequestV1, Kt3LoginResultV1>(
         createPostRequest('/api/auth/v1/login', correlationId, {
           ...request,
@@ -50,6 +149,37 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       return response.data;
     },
     async introspect(accessToken, deviceId, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<{ access_token: string }, Kt4IntrospectResult>({
+          method: 'POST',
+          endpoint: '/api/v1/auth/introspect',
+          correlationId,
+          payload: {
+            access_token: accessToken
+          },
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'X-KTC-Device-Id': deviceId
+          }
+        });
+
+        if (!response.success || !response.data) {
+          throw new Error(response.error ?? response.code ?? 'kt4_introspect_failed');
+        }
+        if (!response.data.active || !response.data.session) {
+          throw new Error(response.code ?? 'kt4_introspect_inactive');
+        }
+
+        return {
+          sessionId: response.data.session.id,
+          userId: response.data.user?.id ?? response.data.session.user_id,
+          username: response.data.user?.username ?? response.data.session.username,
+          status: response.data.session.status,
+          tokenType: 'Bearer',
+          expiresAt: response.data.session.access_expires_at
+        };
+      }
+
       const response = await authGateway.send<never, Kt3IntrospectionResultV1>({
         ...createGetRequest('/api/auth/v1/introspect', correlationId),
         headers: {
@@ -65,6 +195,35 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       return response.data;
     },
     async refresh(refreshToken, deviceId, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<{ refresh_token: string }, Kt4AuthResult>({
+          method: 'POST',
+          endpoint: '/api/v1/auth/refresh',
+          correlationId,
+          payload: {
+            refresh_token: refreshToken
+          },
+          headers: {
+            'X-KTC-Device-Id': deviceId
+          }
+        });
+
+        if (!response.success || !response.data) {
+          throw new Error(response.error ?? response.code ?? 'kt4_refresh_failed');
+        }
+
+        return {
+          accessToken: response.data.tokens.access_token,
+          refreshToken: response.data.tokens.refresh_token,
+          session: mapKt4SessionRecord(
+            response.data.user,
+            response.data.session,
+            response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
+            options
+          )
+        };
+      }
+
       const response = await authGateway.send<never, Kt3ExchangeResultV1>({
         method: 'POST',
         endpoint: '/api/auth/v1/refresh',
@@ -82,6 +241,26 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       return response.data;
     },
     async revoke(accessToken, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<{ reason: string }, { logged_out: boolean }>({
+          method: 'POST',
+          endpoint: '/api/v1/auth/logout',
+          correlationId,
+          payload: {
+            reason: 'desktop_logout'
+          },
+          headers: {
+            Authorization: `Bearer ${accessToken}`
+          }
+        });
+
+        if (!response.success) {
+          throw new Error(response.error ?? response.code ?? 'kt4_logout_failed');
+        }
+
+        return;
+      }
+
       const response = await authGateway.send<never, { status: string }>({
         method: 'POST',
         endpoint: '/api/auth/v1/revoke',
