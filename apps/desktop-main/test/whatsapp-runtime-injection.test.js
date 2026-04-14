@@ -251,15 +251,17 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 32000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 42000);
 
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
   assert.match(runtimeSnippet, /function clearStaleWhatsAppConversationEditButtons/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
   assert.match(source, /void emit\('contact_profile_focus', \{/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);
+  assert.match(runtimeSnippet, /anchor\.insertAdjacentElement\('afterend', button\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt3-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt3-whatsapp-conversation-edit-button \{/);

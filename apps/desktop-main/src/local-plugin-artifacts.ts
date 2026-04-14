@@ -8900,7 +8900,7 @@ KT3Runtime.define({
       return null;
     }
 
-    function resolveWhatsAppConversationEditButtonMountHost(rowHost) {
+    function resolveWhatsAppConversationCardHost(rowHost) {
       if (!(rowHost instanceof HTMLElement)) {
         return null;
       }
@@ -8924,17 +8924,52 @@ KT3Runtime.define({
       return rowHost;
     }
 
-    function resolveWhatsAppConversationTagLineHost(rowHost) {
-      const mountHost = resolveWhatsAppConversationEditButtonMountHost(rowHost);
+    function resolveWhatsAppConversationEditButtonMountHost(rowHost) {
+      const cardHost = resolveWhatsAppConversationCardHost(rowHost);
+      if (!(cardHost instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = [
+        cardHost.querySelector('div._ak8l > div._ak8o'),
+        cardHost.querySelector('div._ak8l > [role="gridcell"][aria-colindex="2"]'),
+        cardHost.querySelector('div._ak8l > :first-child')
+      ];
+      for (const candidate of candidates) {
+        if (candidate instanceof HTMLElement && cardHost.contains(candidate) && isElementVisible(candidate)) {
+          return candidate;
+        }
+      }
+      return cardHost;
+    }
+
+    function resolveWhatsAppConversationEditButtonAnchor(mountHost) {
       if (!(mountHost instanceof HTMLElement)) {
         return null;
       }
       const candidates = [
-        mountHost.children[1],
+        mountHost.querySelector('div._ak8i'),
+        mountHost.querySelector('[data-testid="cell-frame-secondary"]'),
         mountHost.lastElementChild
       ];
       for (const candidate of candidates) {
         if (candidate instanceof HTMLElement && mountHost.contains(candidate) && isElementVisible(candidate)) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function resolveWhatsAppConversationTagLineHost(rowHost) {
+      const cardHost = resolveWhatsAppConversationCardHost(rowHost);
+      if (!(cardHost instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = [
+        cardHost.children[1],
+        cardHost.lastElementChild
+      ];
+      for (const candidate of candidates) {
+        if (candidate instanceof HTMLElement && cardHost.contains(candidate) && isElementVisible(candidate)) {
           return candidate;
         }
       }
@@ -9375,7 +9410,12 @@ KT3Runtime.define({
         }, true);
       }
 
-      if (button.parentElement !== mountHost) {
+      const anchor = resolveWhatsAppConversationEditButtonAnchor(mountHost);
+      if (anchor instanceof HTMLElement && anchor.parentElement === mountHost) {
+        if (button.parentElement !== mountHost || button.previousElementSibling !== anchor) {
+          anchor.insertAdjacentElement('afterend', button);
+        }
+      } else if (button.parentElement !== mountHost) {
         mountHost.appendChild(button);
       }
 
@@ -10566,19 +10606,24 @@ const whatsappAdapterStyles = String.raw`
 }
 
 .kt3-whatsapp-conversation-edit-button {
-  position: absolute;
-  inset-inline-end: 8px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  z-index: 3;
-  margin-left: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  inset-inline-end: auto;
+  inset-block-start: auto;
+  transform: none;
+  z-index: auto;
+  margin-left: 10px;
+  margin-top: 3px;
   min-width: 0;
   height: auto;
-  padding: 0;
+  padding: 2px 8px;
   border: none;
-  border-radius: 0;
+  border-radius: 999px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.52);
+  color: var(--secondary-text-color, rgba(255, 255, 255, 0.74));
   font-size: 13px;
   font-weight: 400;
   line-height: 1.2;
@@ -10587,18 +10632,18 @@ const whatsappAdapterStyles = String.raw`
   cursor: pointer;
   pointer-events: auto;
   flex: 0 0 auto;
-  transition: color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .kt3-whatsapp-conversation-edit-button:hover {
-  background: transparent;
-  color: rgba(255, 255, 255, 0.86);
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--primary-text-color, rgba(255, 255, 255, 0.96));
 }
 
 .kt3-whatsapp-conversation-edit-button:focus-visible {
   outline: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.96);
+  background: rgba(148, 163, 184, 0.22);
+  color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }
 
 .kt3-whatsapp-conversation-tag-slot {
@@ -10606,7 +10651,7 @@ const whatsappAdapterStyles = String.raw`
   align-items: center;
   min-height: 22px;
   min-width: 0;
-  padding-inline-end: 56px;
+  padding-inline-end: 0;
   overflow: hidden;
   box-sizing: border-box;
 }
