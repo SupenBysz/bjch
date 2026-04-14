@@ -1,4 +1,5 @@
 import type {
+  CreateContactProfileRequestV1,
   ConversationTranslationPreviewProviderOptionV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
@@ -45,6 +46,40 @@ const PROVIDER_LABELS: Record<'google-local' | 'gogopad-local', string> = {
   'google-local': 'Google',
   'gogopad-local': 'GoGoPad'
 };
+
+export function buildConversationTranslationPreviewCreateContactPayload(input: {
+  request: ConversationTranslationPreviewContextRequestV1;
+  targetLang?: string | null;
+}): CreateContactProfileRequestV1 | null {
+  const peerId = `${input.request.peerId ?? ''}`.trim();
+  const conversationId = `${input.request.conversationId ?? ''}`.trim();
+  const title = `${input.request.title ?? ''}`.trim();
+  const targetUid = peerId || conversationId;
+  if (!targetUid) {
+    return null;
+  }
+
+  const displayName = title || targetUid;
+  const nextProfileCore: Record<string, unknown> = {
+    displayName,
+    remarkName: displayName,
+    peerId,
+    conversationId
+  };
+  const nextTargetLang = normalizePreviewLanguageCode(input.targetLang) ?? `${input.targetLang ?? ''}`.trim();
+  if (nextTargetLang) {
+    nextProfileCore.language = nextTargetLang;
+  }
+
+  return {
+    targetUid,
+    displayName,
+    remarkName: displayName,
+    tags: [],
+    profileCore: nextProfileCore,
+    profileExtensions: {}
+  };
+}
 
 export function normalizePreviewLanguageCode(value?: string | null): string | null {
   const normalized = `${value ?? ''}`.trim().replace(/_/g, '-').toLowerCase();
@@ -115,6 +150,9 @@ export async function resolveConversationTranslationPreviewContext(input: {
       : null;
   const targetLang = normalizePreviewLanguageCode(targetLangRaw);
   const targetLangLabel = resolvePreviewLanguageLabel(targetLang);
+  const creatablePayload = resolved.matched?.id
+    ? null
+    : buildConversationTranslationPreviewCreateContactPayload({ request: input.request });
   const selectedProvider = input.selectedProvider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
   const availableLocalProviders = buildConversationTranslationPreviewProviderOptions({
     selectedProvider,
@@ -136,7 +174,11 @@ export async function resolveConversationTranslationPreviewContext(input: {
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,
     enabled: Boolean(targetLang),
-    disabledReason: targetLang ? null : 'missing_customer_language'
+    disabledReason: targetLang
+      ? null
+      : resolved.matched?.id || creatablePayload
+        ? 'missing_customer_language'
+        : 'contact_not_matched'
   };
 }
 

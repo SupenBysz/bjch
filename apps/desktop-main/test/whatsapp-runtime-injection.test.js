@@ -204,6 +204,10 @@ KT3Runtime.define({
   assert.match(script, /__kt3WhatsAppArtifactWrapperInstalled/);
   assert.match(script, /whatsapp artifact runtime bootstrap failed/);
   assert.match(script, /__kt3WhatsAppArtifactRuntimeInstalled/);
+  assert.ok(script.includes('requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args)'));
+  assert.ok(script.includes('selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args)'));
+  assert.ok(script.includes('selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args)'));
+  assert.ok(script.includes('requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args)'));
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
@@ -252,7 +256,7 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 42000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
 
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
@@ -272,7 +276,7 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 72000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
 
   assert.match(runtimeSnippet, /function refreshWhatsAppConversationDecorations/);
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
@@ -288,7 +292,7 @@ test('local whatsapp runtime renders active conversation header tags as an absol
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 52000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
 
   assert.match(runtimeSnippet, /function findWhatsAppConversationHeaderTagStripHost/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationHeaderTagStrip/);
@@ -314,6 +318,34 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /function readMessageHtml\(root\)/);
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
   assert.match(source, /\.kt3-whatsapp-message-display-translation \{/);
+});
+
+test('local whatsapp runtime mounts translation preview overlay as footer child kt4-actions host', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 90000);
+
+  assert.match(runtimeSnippet, /function findWhatsAppTranslationPreviewFooterHost\(/);
+  assert.match(runtimeSnippet, /function ensureWhatsAppTranslationPreviewShell\(footer\)/);
+  assert.match(runtimeSnippet, /footer\.classList\.add\('kt3-whatsapp-translation-preview-footer'\)/);
+  assert.match(runtimeSnippet, /shell\.className = 'kt4-actions kt3-whatsapp-translation-preview-shell'/);
+  assert.match(runtimeSnippet, /footer\.insertBefore\(shell, footer\.firstChild\)/);
+  assert.match(runtimeSnippet, /bridge\.requestTranslationPreviewContext\(request\)/);
+  assert.match(runtimeSnippet, /bridge\.requestLocalTranslationPreview\(\{/);
+  assert.match(runtimeSnippet, /kt3-whatsapp-translation-preview-overflow-trigger/);
+  assert.match(runtimeSnippet, /kt3-whatsapp-translation-preview-overflow-menu/);
+  assert.match(runtimeSnippet, /function syncWhatsAppTranslationPreviewToolbarOverflow\(shell\)/);
+  assert.match(runtimeSnippet, /closeAllWhatsAppTranslationPreviewOverflowMenus\(\)/);
+  assert.match(source, /\.kt3-whatsapp-translation-preview-footer \{/);
+  assert.match(source, /margin-top: 72px !important;/);
+  assert.match(source, /\.kt4-actions\.kt3-whatsapp-translation-preview-shell \{/);
+  assert.match(source, /left: 64px;/);
+  assert.match(source, /right: 64px;/);
+  assert.match(source, /top: -48px;/);
+  assert.match(source, /\.kt3-whatsapp-translation-preview-toolbar \[hidden\] \{/);
+  assert.match(source, /\.kt3-whatsapp-translation-preview-overflow-menu \{/);
+  assert.match(source, /\.kt3-whatsapp-translation-preview-overflow-trigger \{/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+  buildConversationTranslationPreviewCreateContactPayload,
   buildConversationTranslationPreviewProviderOptions,
   normalizePreviewLanguageCode,
   resolvePreviewLanguageLabel,
@@ -34,6 +35,32 @@ test('buildConversationTranslationPreviewProviderOptions preserves selected prov
     { id: 'google-local', label: 'Google', enabled: true },
     { id: 'gogopad-local', label: 'GoGoPad', enabled: true }
   ]);
+});
+
+test('buildConversationTranslationPreviewCreateContactPayload uses conversation identity as the draft contact', () => {
+  const payload = buildConversationTranslationPreviewCreateContactPayload({
+    request: {
+      conversationId: 'wa:+852 1234 5678',
+      peerId: '+852 1234 5678',
+      title: 'Alice'
+    },
+    targetLang: 'en_US'
+  });
+
+  assert.deepEqual(payload, {
+    targetUid: '+852 1234 5678',
+    displayName: 'Alice',
+    remarkName: 'Alice',
+    tags: [],
+    profileCore: {
+      displayName: 'Alice',
+      remarkName: 'Alice',
+      peerId: '+852 1234 5678',
+      conversationId: 'wa:+852 1234 5678',
+      language: 'en-us'
+    },
+    profileExtensions: {}
+  });
 });
 
 test('resolveConversationTranslationPreviewContext enables preview when customer language exists', async () => {
@@ -107,6 +134,30 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
   assert.deepEqual(context.availableLocalProviders, [
     { id: 'google-local', label: 'Google', enabled: true }
   ]);
+});
+
+test('resolveConversationTranslationPreviewContext reports contact_not_matched when conversation identity is missing', async () => {
+  const context = await resolveConversationTranslationPreviewContext({
+    platform: 'whatsapp',
+    accountId: 'whatsapp:account-1',
+    request: {},
+    contactProfileRuntime: {
+      async resolveObservedConversation() {
+        return {
+          matched: null,
+          detail: {
+            profileCore: {}
+          }
+        };
+      }
+    },
+    selectedProvider: 'google-local',
+    availableProviders: ['google-local']
+  });
+
+  assert.equal(context.targetLang, null);
+  assert.equal(context.enabled, false);
+  assert.equal(context.disabledReason, 'contact_not_matched');
 });
 
 test('requestLocalTranslationPreview returns deterministic forward and backward mock results', async () => {

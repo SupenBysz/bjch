@@ -102,6 +102,7 @@ import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime } from './conversation-archive-runtime';
 import {
+  buildConversationTranslationPreviewCreateContactPayload,
   normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
   resolvePreviewLanguageLabel,
@@ -6171,7 +6172,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
   targetLangLabel?: string | null;
 }> {
   const nextTargetLang = normalizePreviewLanguageCode(input.nextTargetLang) ?? input.nextTargetLang.trim();
-  if (!input.currentContext.matchedContactId || !nextTargetLang) {
+  if (!nextTargetLang) {
     return {
       changed: false,
       context: {
@@ -6203,6 +6204,105 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
   }
 
   const scopedAccountId = buildContactProfileScopedAccountId(input.request.platform, input.request.accountId);
+  if (!input.currentContext.matchedContactId) {
+    const createPayload = buildConversationTranslationPreviewCreateContactPayload({
+      request: input.request,
+      targetLang: nextTargetLang
+    });
+    if (!createPayload) {
+      return {
+        changed: false,
+        context: {
+          ...input.currentContext,
+          enabled: Boolean(input.currentContext.targetLang),
+          disabledReason: input.currentContext.targetLang
+            ? null
+            : input.currentContext.disabledReason ?? 'contact_not_matched'
+        },
+        targetLang: input.currentContext.targetLang ?? null,
+        targetLangLabel: input.currentContext.targetLangLabel ?? null
+      };
+    }
+
+    const created = await contactProfileRuntime.createContactProfile(scopedAccountId, createPayload);
+    const updatedTargetLang =
+      normalizePreviewLanguageCode(
+        typeof created.profile.profileCore?.language === 'string'
+          ? created.profile.profileCore.language
+          : nextTargetLang
+      ) ?? nextTargetLang;
+    const updatedTargetLangLabel = resolvePreviewLanguageLabel(updatedTargetLang);
+
+    console.info('[translation-preview-language] contact language created from conversation', {
+      platform: input.request.platform,
+      instanceId: input.request.accountId,
+      scopedAccountId,
+      contactId: created.profile.contact.id,
+      source: input.source,
+      targetLang: updatedTargetLang
+    });
+
+    if (input.request.platform === 'telegram') {
+      await patchTelegramConversationLanguageDecoration(input.request.accountId, {
+        conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
+        matchedContactId: created.profile.contact.id,
+        languageText: updatedTargetLangLabel || updatedTargetLang
+      });
+      await refreshTelegramConversationDecorations(input.request.accountId);
+      setTimeout(() => {
+        void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
+          console.warn('[translation-preview-language] delayed decoration refresh failed', {
+            instanceId: input.request.accountId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, 240);
+    } else {
+      await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
+      setTimeout(() => {
+        void refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId).catch((error) => {
+          console.warn('[translation-preview-language] delayed decoration refresh failed', {
+            platform: input.request.platform,
+            instanceId: input.request.accountId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, 240);
+    }
+
+    const refreshedContext = await resolveConversationTranslationPreviewContextForRuntime(input.request).catch(() => null);
+    if (refreshedContext) {
+      return {
+        changed: true,
+        context: {
+          ...input.currentContext,
+          ...refreshedContext,
+          matchedContactId: refreshedContext.matchedContactId ?? created.profile.contact.id,
+          targetLang: updatedTargetLang,
+          targetLangLabel: updatedTargetLangLabel,
+          enabled: Boolean(updatedTargetLang),
+          disabledReason: updatedTargetLang ? null : 'missing_customer_language'
+        },
+        targetLang: updatedTargetLang,
+        targetLangLabel: updatedTargetLangLabel
+      };
+    }
+
+    return {
+      changed: true,
+      context: {
+        ...input.currentContext,
+        matchedContactId: created.profile.contact.id,
+        targetLang: updatedTargetLang,
+        targetLangLabel: updatedTargetLangLabel,
+        enabled: Boolean(updatedTargetLang),
+        disabledReason: updatedTargetLang ? null : 'missing_customer_language'
+      },
+      targetLang: updatedTargetLang,
+      targetLangLabel: updatedTargetLangLabel
+    };
+  }
+
   const detail = await contactProfileRuntime.getContactProfile(scopedAccountId, input.currentContext.matchedContactId);
   const nextProfileCore: Record<string, unknown> = {
     ...(detail.profileCore ?? {}),
@@ -6236,20 +6336,33 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     targetLang: updatedTargetLang
   });
 
-  await patchTelegramConversationLanguageDecoration(input.request.accountId, {
-    conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
-    matchedContactId: input.currentContext.matchedContactId,
-    languageText: updatedTargetLangLabel || updatedTargetLang
-  });
-  await refreshTelegramConversationDecorations(input.request.accountId);
-  setTimeout(() => {
-    void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
-      console.warn('[translation-preview-language] delayed decoration refresh failed', {
-        instanceId: input.request.accountId,
-        error: error instanceof Error ? error.message : String(error)
-      });
+  if (input.request.platform === 'telegram') {
+    await patchTelegramConversationLanguageDecoration(input.request.accountId, {
+      conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
+      matchedContactId: input.currentContext.matchedContactId,
+      languageText: updatedTargetLangLabel || updatedTargetLang
     });
-  }, 240);
+    await refreshTelegramConversationDecorations(input.request.accountId);
+    setTimeout(() => {
+      void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
+        console.warn('[translation-preview-language] delayed decoration refresh failed', {
+          instanceId: input.request.accountId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }, 240);
+  } else {
+    await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
+    setTimeout(() => {
+      void refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId).catch((error) => {
+        console.warn('[translation-preview-language] delayed decoration refresh failed', {
+          platform: input.request.platform,
+          instanceId: input.request.accountId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }, 240);
+  }
 
   const refreshedContext = await resolveConversationTranslationPreviewContextForRuntime(input.request).catch(() => null);
 
@@ -6291,7 +6404,10 @@ async function selectConversationTranslationPreviewLanguage(input: {
 }): Promise<ConversationTranslationPreviewLanguageSelectionResultV1> {
   const currentContext = await resolveConversationTranslationPreviewContextForRuntime(input.request);
 
-  if (!currentContext.matchedContactId) {
+  if (
+    !currentContext.matchedContactId &&
+    !buildConversationTranslationPreviewCreateContactPayload({ request: input.request })
+  ) {
     return {
       changed: false,
       context: {
@@ -6341,7 +6457,7 @@ ipcMain.handle(
     request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
   ): Promise<ConversationTranslationPreviewContextV1> => {
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       const selectedProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
       const availableLocalProviders = getAvailableLocalTranslationProviderIds().map((provider) => ({
         id: provider,
@@ -6378,7 +6494,7 @@ ipcMain.handle(
     request: ConversationTranslationPreviewLanguageSelectionRequestV1 & RuntimeBridgeTargetMetaV1
   ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1> => {
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       throw new Error('runtime controller not found');
     }
 
@@ -6396,7 +6512,7 @@ ipcMain.handle(
     request: ConversationTranslationPreviewProviderSelectionRequestV1 & RuntimeBridgeTargetMetaV1
   ): Promise<ConversationTranslationPreviewProviderSelectionResultV1> => {
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       throw new Error('runtime controller not found');
     }
 
@@ -6422,7 +6538,7 @@ ipcMain.handle(
     request: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1
   ): Promise<LocalTranslationPreviewResultV1> => {
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       throw new Error('runtime controller not found');
     }
 

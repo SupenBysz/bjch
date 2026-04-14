@@ -443,6 +443,96 @@ test('message display resolver prefers outgoing archived source text without tra
   }
 });
 
+test('message display resolver translates outgoing archived source when visible text still equals original source', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const databasePath = buildConversationArchiveDatabasePath(userDataPath, userId);
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-source-same-visible-1',
+      conversationId: 'conversation-display-resolver-2b',
+      platform: 'telegram',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-message-1b',
+      clientMessageId: 'outgoing-client-1b',
+      seq: 1,
+      occurredAt: '2026-04-12T02:30:00.000Z',
+      payload: {
+        sourceText: 'test test test',
+        deliveredText: 'test test test',
+        sourceLangDetected: 'en',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      now: () => '2026-04-12T02:30:01.000Z',
+      nextSeq: () => 180,
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '测试测试测试');
+      }
+    });
+
+    const result = await resolver.resolve(
+      {
+        platform: 'telegram',
+        viewId: 'telegram-view-1',
+        accountId: 'instance-display-resolver',
+        occurredAt: '2026-04-12T02:30:01.000Z',
+        conversationId: 'conversation-display-resolver-2b',
+        targetLang: 'zh-CN',
+        mode: 'translate',
+        items: [
+          {
+            messageId: 'outgoing-message-1b',
+            clientMessageId: 'outgoing-client-1b',
+            direction: 'outgoing',
+            observedText: 'test test test'
+          }
+        ]
+      },
+      { awaitQueued: true }
+    );
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, '测试测试测试');
+    assert.equal(result.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls[0].text, 'test test test');
+
+    const db = new DatabaseSync(databasePath);
+    try {
+      const translationRow = db.prepare(`
+        SELECT purpose, source_text, translated_text
+        FROM conversation_translation
+        WHERE user_id = ? AND conversation_id = ? AND message_id = ?
+      `).get(userId, 'conversation-display-resolver-2b', 'outgoing-message-1b');
+      assert.deepEqual({ ...translationRow }, {
+        purpose: 'message_display',
+        source_text: 'test test test',
+        translated_text: '测试测试测试'
+      });
+    } finally {
+      db.close();
+    }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver translates outgoing delivered text when original source is missing', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

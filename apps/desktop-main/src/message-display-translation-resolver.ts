@@ -214,15 +214,19 @@ function resolveDisplaySource(input: {
 
   if (direction === 'outgoing') {
     if (archivedSourceText) {
+      const canReuseArchivedSourceAsDisplay =
+        !observedText || !isDisplayTextEquivalent(archivedSourceText, observedText);
       return {
         messageId,
         clientMessageId,
         sourceText: archivedSourceText,
         visibleText: observedText,
         sourceLang,
-        directDisplayText: archivedSourceText,
-        directProvider: 'archive-source',
-        reasonCode: 'archived_outgoing_source'
+        directDisplayText: canReuseArchivedSourceAsDisplay ? archivedSourceText : undefined,
+        directProvider: canReuseArchivedSourceAsDisplay ? 'archive-source' : undefined,
+        reasonCode: canReuseArchivedSourceAsDisplay
+          ? 'archived_outgoing_source'
+          : 'archived_outgoing_source_needs_translation'
       };
     }
     if (archivedDeliveredText) {
