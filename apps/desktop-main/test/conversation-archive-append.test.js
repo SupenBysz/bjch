@@ -651,6 +651,117 @@ test('conversation archive runtime stores message display translations without u
   }
 });
 
+test('conversation archive runtime reuses message_display translations when telegram live message ids drift', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-display-drift-source-1',
+      conversationId: 'conversation-display-drift-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-display-drift',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'message-display-native-1',
+      seq: 42,
+      occurredAt: '2026-04-15T11:00:00.000Z',
+      payload: {
+        text: 'What are you doing',
+        senderId: 'peer-display-drift',
+        sourceLangDetected: 'en'
+      }
+    });
+
+    await runtime.append({
+      eventId: 'translation-display-drift-1:completed',
+      conversationId: 'conversation-display-drift-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-display-drift',
+      eventType: 'translation.completed',
+      messageId: 'message-display-native-1',
+      seq: 43,
+      occurredAt: '2026-04-15T11:00:01.000Z',
+      payload: {
+        requestId: 'translation-display-drift-1',
+        text: 'What are you doing',
+        targetLang: 'zh-CN',
+        translatedText: '你在干什么',
+        provider: 'google-local',
+        mode: 'translate',
+        detectedSourceLang: 'en',
+        translationPurpose: 'message_display'
+      }
+    });
+
+    const displayReusable = await runtime.findReusableTranslation({
+      platform: 'telegram',
+      accountId: 'instance-telegram-display-drift',
+      conversationId: 'conversation-display-drift-1',
+      messageId: 'message-display-live-2',
+      sourceText: 'What are you doing',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      translationPurpose: 'message_display'
+    });
+
+    assert.equal(displayReusable?.translationPurpose, 'message_display');
+    assert.equal(displayReusable?.translatedText, '你在干什么');
+    assert.equal(displayReusable?.provider, 'google-local');
+    assert.equal(displayReusable?.messageId, 'message-display-live-2');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive runtime finds current outgoing message by observed delivered text when telegram live message ids drift', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+
+    await runtime.append({
+      eventId: 'event-outgoing-display-fallback-1',
+      conversationId: 'conversation-current-fallback-1',
+      platform: 'telegram',
+      accountId: 'instance-telegram-current-fallback',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'telegram-message-current-fallback-1',
+      clientMessageId: 'client-current-fallback-1',
+      seq: 50,
+      occurredAt: '2026-04-15T12:00:00.000Z',
+      payload: {
+        sourceText: '尽快回来看看',
+        deliveredText: 'Come back and take a look',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const currentMessage = await runtime.findCurrentMessage({
+      platform: 'telegram',
+      accountId: 'instance-telegram-current-fallback',
+      conversationId: 'conversation-current-fallback-1',
+      messageId: 'telegram-live-message-drift-2',
+      observedText: 'Come back and take a look'
+    });
+
+    assert.equal(currentMessage?.messageId, 'telegram-message-current-fallback-1');
+    assert.equal(currentMessage?.sourceText, '尽快回来看看');
+    assert.equal(currentMessage?.deliveredText, 'Come back and take a look');
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('conversation archive runtime finds reusable translations by reuse key and ignores stale source text', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

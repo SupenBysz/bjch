@@ -137,6 +137,7 @@ export interface ConversationArchiveRuntime {
     conversationId: string;
     messageId?: string | null;
     clientMessageId?: string | null;
+    observedText?: string | null;
   }): Promise<ConversationArchiveQueryConversationMessageRowV1 | null>;
   openConversation(input: ConversationArchiveOpenConversationQueryInputV1): Promise<ConversationArchiveOpenConversationResultV1>;
   queryAssetUploadQueue(
@@ -1478,13 +1479,53 @@ function readCurrentMessageForDisplayTranslation(
     conversationId: string;
     messageId?: string | null;
     clientMessageId?: string | null;
+    observedText?: string | null;
   }
 ): ConversationArchiveQueryConversationMessageRow | null {
   const messageId = `${input.messageId ?? ''}`.trim();
   const clientMessageId = `${input.clientMessageId ?? ''}`.trim();
+  const observedText = `${input.observedText ?? ''}`.trim();
   if (!messageId && !clientMessageId) {
-    return null;
+    if (!observedText) {
+      return null;
+    }
   }
+
+  const mapRow = (row: {
+    message_id: string;
+    client_message_id?: string | null;
+    direction?: 'incoming' | 'outgoing' | null;
+    sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
+    source_text?: string | null;
+    translated_text_latest?: string | null;
+    translated_target_lang_latest?: string | null;
+    delivered_text?: string | null;
+    delivered_lang?: string | null;
+    translation_status_latest?: string | null;
+    delivery_status_latest?: string | null;
+    source_lang_detected?: string | null;
+    message_state: string;
+    sent_at?: string | null;
+    updated_at?: string | null;
+    attachment_count?: number | null;
+  }): ConversationArchiveQueryConversationMessageRow => ({
+    messageId: row.message_id,
+    clientMessageId: row.client_message_id ?? null,
+    direction: row.direction ?? null,
+    senderRole: row.sender_role ?? null,
+    sourceText: row.source_text ?? null,
+    translatedTextLatest: row.translated_text_latest ?? null,
+    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
+    deliveredText: row.delivered_text ?? null,
+    deliveredLang: row.delivered_lang ?? null,
+    translationStatusLatest: row.translation_status_latest ?? null,
+    deliveryStatusLatest: row.delivery_status_latest ?? null,
+    sourceLangDetected: row.source_lang_detected ?? null,
+    messageState: row.message_state,
+    sentAt: row.sent_at ?? null,
+    updatedAt: row.updated_at ?? null,
+    attachmentCount: Number(row.attachment_count ?? 0)
+  });
 
   const row = db.prepare(`
     SELECT
@@ -1563,28 +1604,94 @@ function readCurrentMessageForDisplayTranslation(
       }
     | undefined;
 
-  if (!row) {
+  if (row) {
+    return mapRow(row);
+  }
+
+  if (!observedText) {
     return null;
   }
 
-  return {
-    messageId: row.message_id,
-    clientMessageId: row.client_message_id ?? null,
-    direction: row.direction ?? null,
-    senderRole: row.sender_role ?? null,
-    sourceText: row.source_text ?? null,
-    translatedTextLatest: row.translated_text_latest ?? null,
-    translatedTargetLangLatest: row.translated_target_lang_latest ?? null,
-    deliveredText: row.delivered_text ?? null,
-    deliveredLang: row.delivered_lang ?? null,
-    translationStatusLatest: row.translation_status_latest ?? null,
-    deliveryStatusLatest: row.delivery_status_latest ?? null,
-    sourceLangDetected: row.source_lang_detected ?? null,
-    messageState: row.message_state,
-    sentAt: row.sent_at ?? null,
-    updatedAt: row.updated_at ?? null,
-    attachmentCount: Number(row.attachment_count ?? 0)
-  };
+  const fallbackRow = db.prepare(`
+    SELECT
+      m.message_id,
+      m.client_message_id,
+      m.direction,
+      m.sender_role,
+      m.source_text,
+      m.translated_text_latest,
+      m.translated_target_lang_latest,
+      m.delivered_text,
+      m.delivered_lang,
+      m.translation_status_latest,
+      m.delivery_status_latest,
+      m.source_lang_detected,
+      m.message_state,
+      m.sent_at,
+      m.updated_at,
+      COALESCE(a.asset_count, 0) AS attachment_count
+    FROM conversation_message AS m
+    LEFT JOIN (
+      SELECT
+        conversation_id,
+        message_id,
+        COUNT(*) AS asset_count
+      FROM conversation_message_asset
+      GROUP BY conversation_id, message_id
+    ) AS a
+      ON a.conversation_id = m.conversation_id
+     AND a.message_id = m.message_id
+    WHERE m.user_id = ?
+      AND m.platform = ?
+      AND m.instance_id = ?
+      AND m.account_id = ?
+      AND m.conversation_id = ?
+      AND m.message_state != 'deleted'
+      AND (
+        m.delivered_text = ?
+        OR m.source_text = ?
+      )
+    ORDER BY
+      CASE
+        WHEN m.direction = 'outgoing' AND m.delivered_text = ? THEN 0
+        WHEN m.source_text = ? THEN 1
+        ELSE 2
+      END,
+      COALESCE(m.sent_at, m.updated_at) DESC,
+      m.message_id DESC
+    LIMIT 1
+  `).get(
+    userId,
+    input.platform,
+    input.accountId,
+    input.accountId,
+    input.conversationId,
+    observedText,
+    observedText,
+    observedText,
+    observedText
+  ) as
+    | {
+        message_id: string;
+        client_message_id?: string | null;
+        direction?: 'incoming' | 'outgoing' | null;
+        sender_role?: 'self' | 'peer' | 'system' | 'unknown' | null;
+        source_text?: string | null;
+        translated_text_latest?: string | null;
+        translated_target_lang_latest?: string | null;
+        delivered_text?: string | null;
+        delivered_lang?: string | null;
+        translation_status_latest?: string | null;
+        delivery_status_latest?: string | null;
+        source_lang_detected?: string | null;
+        message_state: string;
+        sent_at?: string | null;
+        updated_at?: string | null;
+        attachment_count?: number | null;
+      }
+    | undefined;
+
+  return fallbackRow ? mapRow(fallbackRow) : null;
 }
 
 function readConversationContextAttachments(
@@ -1950,6 +2057,45 @@ function readReusableTranslation(
 ): ConversationTranslationArchiveRecordV1 | null {
   const requestedPurpose = input.translationPurpose?.trim() || '';
   const purposeFilterSql = requestedPurpose ? 'AND purpose = ?' : "AND purpose != 'message_display'";
+  const sourceTextHash = buildConversationTranslationSourceTextHash(input.sourceText);
+  const mapTranslationRowToRecord = (row: {
+    translation_id?: string | null;
+    request_id?: string | null;
+    source_text: string;
+    source_lang?: string | null;
+    target_lang: string;
+    translated_text: string;
+    provider?: string | null;
+    mode: string;
+    purpose?: ConversationTranslationPurposeV1 | null;
+    context_digest?: string | null;
+    created_at: string;
+  }): ConversationTranslationArchiveRecordV1 => ({
+    translationId: row.translation_id ?? null,
+    requestId: row.request_id ?? null,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    messageId: input.messageId,
+    sourceText: row.source_text,
+    sourceLang: row.source_lang ?? null,
+    targetLang: row.target_lang,
+    translatedText: row.translated_text,
+    provider: row.provider ?? 'unknown',
+    mode: row.mode,
+    translationPurpose: row.purpose ?? 'gap_fill',
+    contextDigest: row.context_digest ?? null,
+    createdAt: row.created_at,
+    reuseKey: {
+      platform: input.platform,
+      accountId: input.accountId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      sourceTextHash,
+      targetLang: row.target_lang,
+      mode: row.mode
+    }
+  });
   const params = [
     userId,
     input.platform,
@@ -1957,7 +2103,7 @@ function readReusableTranslation(
     input.accountId,
     input.conversationId,
     input.messageId,
-    buildConversationTranslationSourceTextHash(input.sourceText),
+    sourceTextHash,
     input.targetLang,
     input.mode,
     ...(requestedPurpose ? [requestedPurpose] : [])
@@ -2006,6 +2152,61 @@ function readReusableTranslation(
 
   if (!row) {
     if (requestedPurpose) {
+      const sameContentRow = db.prepare(`
+        SELECT
+          translation_id,
+          request_id,
+          source_text,
+          source_lang,
+          target_lang,
+          translated_text,
+          provider,
+          mode,
+          purpose,
+          context_digest,
+          created_at
+        FROM conversation_translation
+        WHERE user_id = ?
+          AND platform = ?
+          AND instance_id = ?
+          AND account_id = ?
+          AND conversation_id = ?
+          AND source_text_hash = ?
+          AND target_lang = ?
+          AND mode = ?
+          ${purposeFilterSql}
+        ORDER BY created_at DESC, translation_id DESC
+        LIMIT 1
+      `).get(
+        userId,
+        input.platform,
+        input.accountId,
+        input.accountId,
+        input.conversationId,
+        sourceTextHash,
+        input.targetLang,
+        input.mode,
+        ...(requestedPurpose ? [requestedPurpose] : [])
+      ) as
+        | {
+            translation_id?: string | null;
+            request_id?: string | null;
+            source_text: string;
+            source_lang?: string | null;
+            target_lang: string;
+            translated_text: string;
+            provider?: string | null;
+            mode: string;
+            purpose?: ConversationTranslationPurposeV1 | null;
+            context_digest?: string | null;
+            created_at: string;
+          }
+        | undefined;
+
+      if (sameContentRow) {
+        return mapTranslationRowToRecord(sameContentRow);
+      }
+
       return null;
     }
 
@@ -2086,32 +2287,7 @@ function readReusableTranslation(
     return null;
   }
 
-  return {
-    translationId: row.translation_id ?? null,
-    requestId: row.request_id ?? null,
-    platform: input.platform,
-    accountId: input.accountId,
-    conversationId: input.conversationId,
-    messageId: input.messageId,
-    sourceText: row.source_text,
-    sourceLang: row.source_lang ?? null,
-    targetLang: row.target_lang,
-    translatedText: row.translated_text,
-    provider: row.provider ?? 'unknown',
-    mode: row.mode,
-    translationPurpose: row.purpose ?? 'gap_fill',
-    contextDigest: row.context_digest ?? null,
-    createdAt: row.created_at,
-    reuseKey: {
-      platform: input.platform,
-      accountId: input.accountId,
-      conversationId: input.conversationId,
-      messageId: input.messageId,
-      sourceTextHash: buildConversationTranslationSourceTextHash(input.sourceText),
-      targetLang: row.target_lang,
-      mode: row.mode
-    }
-  };
+  return mapTranslationRowToRecord(row);
 }
 
 export function createConversationArchiveRuntime(options: ConversationArchiveRuntimeOptions): ConversationArchiveRuntime {

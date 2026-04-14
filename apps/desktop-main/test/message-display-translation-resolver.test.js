@@ -818,3 +818,69 @@ test('message display resolver dedupes temporary and stable outgoing display wor
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
 });
+
+test('message display resolver reuses archived outgoing source when telegram live message id drifts but visible delivered text still matches', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-display-drift-source-1',
+      conversationId: 'conversation-display-resolver-drift-outgoing',
+      platform: 'telegram',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-message-drift-1',
+      clientMessageId: 'outgoing-client-drift-1',
+      seq: 1,
+      occurredAt: '2026-04-15T13:00:00.000Z',
+      payload: {
+        sourceText: '尽快回来看看',
+        deliveredText: 'Come back and take a look',
+        deliveredLang: 'en',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '不应该调用');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T13:00:01.000Z',
+      conversationId: 'conversation-display-resolver-drift-outgoing',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'outgoing-message-live-drift-2',
+          clientMessageId: 'outgoing-client-live-drift-2',
+          direction: 'outgoing',
+          observedText: 'Come back and take a look'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, '尽快回来看看');
+    assert.equal(result.items[0].reasonCode, 'archived_outgoing_source');
+    assert.equal(translateCalls.length, 0);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});

@@ -463,7 +463,8 @@ export function createMessageDisplayTranslationResolver(
       accountId: request.accountId,
       conversationId: request.conversationId,
       messageId: itemMessageId || undefined,
-      clientMessageId: itemClientMessageId || undefined
+      clientMessageId: itemClientMessageId || undefined,
+      observedText: `${item.observedText ?? ''}`.trim() || undefined
     }).catch((error) => {
       logger.warn('[message-display-translation] archive message lookup failed', {
         platform: request.platform,

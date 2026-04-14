@@ -5471,7 +5471,6 @@ KT3Runtime.define({
         shell.dataset.kt3RenderState = options.state;
         translationPreviewLastRenderState = options.state;
       }
-      scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
     }
 
     function applyTranslationPreviewLineLayout(shell, sourceText, inputNode) {
@@ -6714,21 +6713,136 @@ KT3Runtime.define({
       return true;
     }
 
-    function ensureMessageDisplayAiButton(slot) {
+    function resolveTelegramMessageDisplayRootNode(slot) {
       if (!(slot instanceof HTMLElement)) {
         return null;
       }
-      let button = slot.querySelector(':scope > .gptBtn[data-kt3-message-display-ai="true"]');
-      if (!(button instanceof HTMLElement)) {
-        button = document.createElement('div');
-        button.className = 'gptBtn';
-        button.dataset.kt3MessageDisplayAi = 'true';
-        button.setAttribute('aria-label', 'AI retranslate');
-        button.setAttribute('aria-disabled', 'true');
-        button.innerHTML = '<svg width="22" height="22" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="15" ry="15"></rect><text x="32" y="45" font-family="Arial" font-size="38" text-anchor="middle">AI</text></svg>';
-        slot.appendChild(button);
+      const bubbleContent = findTelegramBubbleContentForMessage(slot);
+      const nativeMessage = findTelegramNativeMessageNode(slot, bubbleContent);
+      if (nativeMessage instanceof HTMLElement) {
+        return nativeMessage;
       }
-      return button;
+      const messageListItem = slot.closest('.Message.message-list-item, .message-list-item, [data-message-id], [data-mid], [data-msg-id]');
+      return messageListItem instanceof HTMLElement ? messageListItem : null;
+    }
+
+    function normalizeTelegramMessageDisplayProviderKey(provider) {
+      return normalizeWhitespace(provider).toLocaleLowerCase();
+    }
+
+    function escapeTelegramMessageDisplayProviderLabel(value) {
+      return normalizeWhitespace(value).replace(/[&<>"']/g, (char) => {
+        if (char === '&') {
+          return '&amp;';
+        }
+        if (char === '<') {
+          return '&lt;';
+        }
+        if (char === '>') {
+          return '&gt;';
+        }
+        if (char === '"') {
+          return '&quot;';
+        }
+        return '&#39;';
+      });
+    }
+
+    function buildTelegramMessageDisplayProviderBadgeMarkup(descriptor) {
+      if (!descriptor || !descriptor.kind) {
+        return '';
+      }
+      if (descriptor.kind === 'google') {
+        return '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false"><path d="M853.333333 213.333333h-389.12L426.666667 85.333333H170.666667a85.589333 85.589333 0 0 0-85.333334 85.333334v554.666666a85.589333 85.589333 0 0 0 85.333334 85.333334h298.666666l42.666667 128h341.333333a85.589333 85.589333 0 0 0 85.333334-85.333334V298.666667a85.589333 85.589333 0 0 0-85.333334-85.333334zM305.92 622.506667a174.506667 174.506667 0 0 1 0-349.013334 168.490667 168.490667 0 0 1 116.906667 45.653334l2.986666 2.56-52.48 50.346666-2.56-2.133333a92.672 92.672 0 0 0-64.853333-25.173333 103.253333 103.253333 0 0 0 0 206.506666 87.424 87.424 0 0 0 90.453333-62.293333H302.08V422.826667h168.533333l0.426667 2.986666a133.973333 133.973333 0 0 1 2.133333 26.026667 161.749333 161.749333 0 0 1-167.253333 170.666667z m257.28-72.96a425.898667 425.898667 0 0 0 50.773333 72.533333l-23.04 22.613333-27.733333-95.146666z m32.853333-32.426667h-42.24l-13.226666-44.373333h170.24a327.722667 327.722667 0 0 1-66.56 116.906666 391.722667 391.722667 0 0 1-48.213334-72.533333zM896 853.333333a42.666667 42.666667 0 0 1-42.666667 42.666667h-298.666666l85.333333-85.333333-34.56-118.186667 39.253333-39.253333L759.04 768l31.146667-31.146667-115.626667-114.346666a372.522667 372.522667 0 0 0 81.92-149.76H810.666667v-44.373334h-155.306667V384h-44.373333v44.373333h-83.626667L477.013333 256H853.333333a42.666667 42.666667 0 0 1 42.666667 42.666667z"></path></svg>';
+      }
+      if (descriptor.kind === 'ai') {
+        return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="15" ry="15"></rect><text x="32" y="45" font-family="Arial" font-size="38" text-anchor="middle">AI</text></svg>';
+      }
+      return '<span data-kt3-message-display-provider-text="true">' + escapeTelegramMessageDisplayProviderLabel(descriptor.label) + '</span>';
+    }
+
+    function resolveTelegramMessageDisplayProviderDescriptor(provider) {
+      const normalized = normalizeTelegramMessageDisplayProviderKey(provider);
+      if (!normalized || normalized === 'archive-source') {
+        return null;
+      }
+      if (normalized.includes('google')) {
+        return {
+          key: normalized,
+          kind: 'google',
+          title: 'Google',
+          label: 'G'
+        };
+      }
+      if (
+        normalized === 'ai' ||
+        normalized.includes('openai') ||
+        normalized.includes('gpt') ||
+        normalized.includes('claude') ||
+        normalized.includes('deepseek') ||
+        normalized.includes('gemini') ||
+        normalized.includes('qwen') ||
+        normalized.includes('kimi') ||
+        normalized.includes('doubao') ||
+        normalized.includes('llm')
+      ) {
+        return {
+          key: normalized,
+          kind: 'ai',
+          title: 'AI',
+          label: 'AI'
+        };
+      }
+      const compactLabel = normalizeWhitespace(provider).replace(/\s+/g, '');
+      return {
+        key: normalized,
+        kind: 'generic',
+        title: compactLabel || '翻译',
+        label: (compactLabel || 'T').slice(0, 2).toLocaleUpperCase()
+      };
+    }
+
+    function ensureTelegramMessageDisplayProviderBadge(slot, provider) {
+      if (!(slot instanceof HTMLElement)) {
+        return null;
+      }
+      const descriptor = resolveTelegramMessageDisplayProviderDescriptor(provider);
+      let badge = slot.querySelector(':scope > [data-kt3-message-display-provider="true"]');
+      if (!descriptor) {
+        if (badge instanceof HTMLElement) {
+          badge.remove();
+        }
+        return null;
+      }
+      if (!(badge instanceof HTMLElement)) {
+        badge = document.createElement('div');
+        badge.dataset.kt3MessageDisplayProvider = 'true';
+        badge.setAttribute('role', 'button');
+        badge.tabIndex = 0;
+        slot.appendChild(badge);
+        badge.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void requestTelegramMessageDisplayRetranslate(slot);
+        });
+        badge.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          void requestTelegramMessageDisplayRetranslate(slot);
+        });
+      }
+      badge.dataset.kt3ProviderKind = descriptor.kind;
+      badge.dataset.kt3ProviderKey = descriptor.key;
+      badge.title = '翻译通道：' + descriptor.title + '，点击重新翻译';
+      badge.setAttribute('aria-label', '翻译通道：' + descriptor.title + '，点击重新翻译');
+      const nextMarkup = buildTelegramMessageDisplayProviderBadgeMarkup(descriptor);
+      if (badge.innerHTML !== nextMarkup) {
+        badge.innerHTML = nextMarkup;
+      }
+      return badge;
     }
 
     function ensureMessageDisplayTextNode(slot) {
@@ -6741,8 +6855,112 @@ KT3Runtime.define({
         textNode.dataset.kt3MessageDisplayText = 'true';
         slot.insertBefore(textNode, slot.firstChild);
       }
-      ensureMessageDisplayAiButton(slot);
+      const staleAiButton = slot.querySelector(':scope > .gptBtn[data-kt3-message-display-ai="true"]');
+      if (staleAiButton instanceof HTMLElement) {
+        staleAiButton.remove();
+      }
       return textNode;
+    }
+
+    function setTelegramMessageDisplayRetranslatePending(slot, pending) {
+      if (!(slot instanceof HTMLElement)) {
+        return;
+      }
+      const textNode = ensureMessageDisplayTextNode(slot);
+      if (!(textNode instanceof HTMLElement)) {
+        return;
+      }
+      if (pending) {
+        setElementDatasetValue(slot, 'kt3RetranslatePending', 'true');
+        setElementDatasetValue(slot, 'kt3State', 'retranslate-pending');
+        const currentText = normalizeWhitespace(textNode.textContent || '');
+        if (currentText && !slot.dataset.kt3RetranslateOriginalText) {
+          setElementDatasetValue(slot, 'kt3RetranslateOriginalText', currentText);
+        }
+        setElementTextContent(textNode, '重新翻译中…');
+        return;
+      }
+      deleteElementDatasetValue(slot, 'kt3RetranslatePending');
+      deleteElementDatasetValue(slot, 'kt3RetranslateOriginalText');
+      if (slot.dataset.kt3State === 'retranslate-pending') {
+        deleteElementDatasetValue(slot, 'kt3State');
+      }
+    }
+
+    async function requestTelegramMessageDisplayRetranslate(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return;
+      }
+      if (!bridge || typeof bridge.resolveMessageDisplayTranslations !== 'function') {
+        return;
+      }
+      if (slot.dataset.kt3RetranslatePending === 'true') {
+        return;
+      }
+      const root = resolveTelegramMessageDisplayRootNode(slot);
+      if (!(root instanceof HTMLElement)) {
+        return;
+      }
+      const sessionSnapshot =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      const payload = buildLiveMessagePayload(root, sessionSnapshot, {
+        peekPendingEchoResolution: true,
+        allowUnconfirmedPendingEchoDirection: true
+      });
+      if (!payload || !normalizeWhitespace(payload.conversationId || '')) {
+        return;
+      }
+      const fingerprint = buildMessageDisplayTranslationFingerprint(payload, 'zh-CN');
+      const badge = slot.querySelector(':scope > [data-kt3-message-display-provider="true"]');
+      setTelegramMessageDisplayRetranslatePending(slot, true);
+      if (badge instanceof HTMLElement) {
+        badge.dataset.kt3RetranslatePending = 'true';
+        badge.title = '重新翻译中…';
+        badge.setAttribute('aria-label', '重新翻译中…');
+      }
+      try {
+        const result = await bridge.resolveMessageDisplayTranslations({
+          conversationId: payload.conversationId,
+          targetLang: 'zh-CN',
+          mode: 'translate',
+          items: [{
+            messageId: payload.messageId,
+            clientMessageId: payload.clientMessageId,
+            direction: payload.direction,
+            observedText: payload.text,
+            sentAt: payload.sentAt,
+            forceRefresh: true
+          }]
+        });
+        applyMessageDisplayTranslationResults([{
+          node: root,
+          slot,
+          payload,
+          fingerprint,
+          item: {
+            messageId: payload.messageId,
+            clientMessageId: payload.clientMessageId,
+            direction: payload.direction,
+            observedText: payload.text,
+            sentAt: payload.sentAt,
+            forceRefresh: true
+          }
+        }], result);
+      } catch (error) {
+        renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
+          fingerprint,
+          requestedAt: Date.now(),
+          reasonCode: 'request_failed',
+          targetLang: 'zh-CN',
+          direction: payload.direction
+        });
+        messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
+      } finally {
+        setTelegramMessageDisplayRetranslatePending(slot, false);
+        if (badge instanceof HTMLElement) {
+          delete badge.dataset.kt3RetranslatePending;
+        }
+      }
     }
 
     function syncMessageDisplaySlotWidth(slot, nativeMessage) {
@@ -6862,6 +7080,10 @@ KT3Runtime.define({
       if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
         setElementDatasetValue(slot, 'kt3TargetLang', metadata.targetLang);
       }
+      ensureTelegramMessageDisplayProviderBadge(
+        slot,
+        state !== 'skipped' ? metadata && metadata.provider : ''
+      );
     }
 
     function shouldRequestMessageDisplayTranslation(slot, fingerprint, nowMs) {
@@ -8223,7 +8445,7 @@ const telegramAdapterStyles = String.raw`
   max-width: var(--kt3-message-display-width, 100%) !important;
   min-height: 34px !important;
   margin: 0 !important;
-  padding: 8px 48px 8px 12px !important;
+  padding: 8px 12px !important;
   color: rgba(255, 255, 255, 0.98) !important;
   background: rgb(0, 204, 94) !important;
   border-radius: 0 0 0 5px !important;
@@ -8257,36 +8479,79 @@ const telegramAdapterStyles = String.raw`
   word-break: break-word !important;
 }
 
-.kt3-telegram-message-display-translation .gptBtn[data-kt3-message-display-ai="true"] {
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"] {
   position: absolute !important;
-  right: 8px !important;
-  bottom: 8px !important;
-  width: 32px !important;
-  height: 32px !important;
+  left: -28px !important;
+  bottom: 4px !important;
+  width: 20px !important;
+  height: 20px !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  border-radius: 8px !important;
-  background: rgba(255, 255, 255, 0.92) !important;
-  color: #186356 !important;
-  pointer-events: none !important;
+  border-radius: 6px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #1f2937 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18) !important;
+  opacity: 0.6 !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
   user-select: none !important;
+  overflow: hidden !important;
+  transition: opacity 120ms ease, box-shadow 120ms ease, transform 120ms ease !important;
 }
 
-.kt3-telegram-message-display-translation .gptBtn[data-kt3-message-display-ai="true"] svg {
-  width: 22px !important;
-  height: 22px !important;
+.kt3-telegram-message-display-translation[data-kt3-direction="incoming"] [data-kt3-message-display-provider="true"] {
+  left: auto !important;
+  right: -28px !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"]:hover,
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"]:focus-visible,
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-retranslate-pending="true"] {
+  opacity: 1 !important;
+  outline: none !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24) !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"] svg {
+  width: 12px !important;
+  height: 12px !important;
   display: block !important;
 }
 
-.kt3-telegram-message-display-translation .gptBtn[data-kt3-message-display-ai="true"] rect {
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-provider-kind="google"] {
+  color: #5f6368 !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-provider-kind="google"] path {
+  fill: currentColor !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-provider-kind="ai"] rect {
   fill: transparent !important;
 }
 
-.kt3-telegram-message-display-translation .gptBtn[data-kt3-message-display-ai="true"] text {
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-provider-kind="ai"] text {
   fill: #186356 !important;
   font-family: fangsong, Arial, sans-serif !important;
   font-weight: 1000 !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"][data-kt3-provider-kind="generic"] {
+  background: rgba(255, 255, 255, 0.92) !important;
+  color: #374151 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+}
+
+.kt3-telegram-message-display-translation [data-kt3-message-display-provider="true"] [data-kt3-message-display-provider-text="true"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  line-height: 1 !important;
 }
 
 [data-kt3-message-display-active="true"] > .bubble-tail {
@@ -8301,6 +8566,10 @@ const telegramAdapterStyles = String.raw`
 
 .kt3-telegram-message-display-translation[data-kt3-state="failed"] {
   color: rgba(255, 230, 230, 0.96) !important;
+}
+
+.kt3-telegram-message-display-translation[data-kt3-retranslate-pending="true"] {
+  color: rgba(255, 255, 255, 0.86) !important;
 }
 
 .kt3-telegram-message-display-translation[data-kt3-state="skipped"] {
