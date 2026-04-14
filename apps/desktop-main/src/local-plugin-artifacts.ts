@@ -8647,6 +8647,7 @@ KT3Runtime.define({
     let translationPreviewProviderSelectionPending = false;
     let translationPreviewLanguageSelectionPending = false;
     let translationPreviewInFlightToken = 0;
+    let translationPreviewOutgoingStatus = null;
     if (typeof messageDisplayTranslationState.requestCount !== 'number') {
       messageDisplayTranslationState.requestCount = 0;
     }
@@ -8888,7 +8889,7 @@ KT3Runtime.define({
       if (
         document.querySelector('#pane-side') ||
         document.querySelector('[data-testid="chat-list-search"]') ||
-        document.querySelector('#main')
+        document.querySelector('#main footer [contenteditable="true"][role="textbox"]')
       ) {
         return 'logged_in';
       }
@@ -9018,6 +9019,7 @@ KT3Runtime.define({
       translationPreviewComposing = false;
       translationPreviewLastRenderFingerprint = '';
       translationPreviewLastRenderState = '';
+      clearWhatsAppOutgoingSendStatus();
       document.querySelectorAll('.kt3-whatsapp-translation-preview-shell[data-kt3-owned="true"]').forEach((node) => {
         if (node instanceof HTMLElement) {
           node.remove();
@@ -9594,6 +9596,80 @@ KT3Runtime.define({
       }
     }
 
+    function resolveWhatsAppOutgoingSendStatusMessage(reasonCode, fallbackMessage) {
+      switch (String(reasonCode || '').trim()) {
+        case 'contact_not_matched':
+          return '未匹配客户，已阻止发送';
+        case 'missing_customer_language':
+          return '未检测到客户语言，已阻止发送';
+        case 'source_language_required':
+          return '请选择原文语言，已阻止发送';
+        case 'empty_translated_text':
+          return '译文为空，已阻止发送';
+        case 'translation_failed':
+          return '发送前翻译失败，已阻止发送';
+        case 'send_gate_blocked':
+          return '当前消息不允许发送，已阻止发送';
+        case 'outgoing_prepare_not_implemented':
+          return '发送前翻译不可用，已阻止发送';
+        default:
+          return typeof fallbackMessage === 'string' && fallbackMessage.trim()
+            ? fallbackMessage.trim()
+            : '发送前翻译失败，已阻止发送';
+      }
+    }
+
+    function clearWhatsAppOutgoingSendStatus() {
+      translationPreviewOutgoingStatus = null;
+    }
+
+    function maybeResetWhatsAppOutgoingSendStatus(inputNode) {
+      if (!translationPreviewOutgoingStatus || !(inputNode instanceof HTMLElement)) {
+        return;
+      }
+      const currentText = readWhatsAppComposerText(inputNode).trim();
+      if (currentText !== String(translationPreviewOutgoingStatus.sourceText || '').trim()) {
+        clearWhatsAppOutgoingSendStatus();
+      }
+    }
+
+    function setWhatsAppOutgoingSendStatus(inputNode, message, state, details) {
+      const footer = findWhatsAppTranslationPreviewFooterHost();
+      const shell = footer instanceof HTMLElement ? ensureWhatsAppTranslationPreviewShell(footer) : null;
+      if (!(shell instanceof HTMLElement)) {
+        return;
+      }
+      const sourceText =
+        inputNode instanceof HTMLElement
+          ? readWhatsAppComposerText(inputNode).trim()
+          : '';
+      translationPreviewOutgoingStatus = {
+        message: typeof message === 'string' ? message : '',
+        state: typeof state === 'string' ? state : 'idle',
+        sourceText,
+        conversationId:
+          details && typeof details.conversationId === 'string'
+            ? details.conversationId
+            : '',
+        reasonCode:
+          details && typeof details.reasonCode === 'string'
+            ? details.reasonCode
+            : ''
+      };
+      setWhatsAppTranslationPreviewMessage(shell, translationPreviewOutgoingStatus.message, {
+        state: translationPreviewOutgoingStatus.state,
+        meta: '',
+        renderFingerprint: JSON.stringify({
+          kind: 'send-status',
+          conversationId: translationPreviewOutgoingStatus.conversationId,
+          sourceText: translationPreviewOutgoingStatus.sourceText,
+          reasonCode: translationPreviewOutgoingStatus.reasonCode,
+          message: translationPreviewOutgoingStatus.message,
+          state: translationPreviewOutgoingStatus.state
+        })
+      });
+    }
+
     function shouldSkipWhatsAppTranslationPreviewRender(shell, fingerprint) {
       if (!(shell instanceof HTMLElement) || typeof fingerprint !== 'string' || !fingerprint) {
         return false;
@@ -9934,6 +10010,34 @@ KT3Runtime.define({
       }
 
       const sourceText = readWhatsAppComposerText(inputNode).trim();
+      const outgoingStatus = translationPreviewOutgoingStatus;
+      if (
+        outgoingStatus &&
+        sourceText &&
+        sourceText === String(outgoingStatus.sourceText || '').trim() &&
+        (
+          !outgoingStatus.conversationId ||
+          outgoingStatus.conversationId === (context && typeof context.conversationId === 'string' ? context.conversationId : '')
+        )
+      ) {
+        const sendStatusFingerprint = JSON.stringify({
+          kind: 'send-status',
+          conversationId: outgoingStatus.conversationId || '',
+          sourceText,
+          reasonCode: outgoingStatus.reasonCode || '',
+          message: outgoingStatus.message || '',
+          state: outgoingStatus.state || 'idle'
+        });
+        if (shouldSkipWhatsAppTranslationPreviewRender(shell, sendStatusFingerprint)) {
+          return;
+        }
+        setWhatsAppTranslationPreviewMessage(shell, outgoingStatus.message || '', {
+          state: outgoingStatus.state || 'idle',
+          meta: '',
+          renderFingerprint: sendStatusFingerprint
+        });
+        return;
+      }
       const previewFingerprint = JSON.stringify({
         conversationId: context.conversationId || '',
         targetLang: context.targetLang || '',
@@ -10034,6 +10138,7 @@ KT3Runtime.define({
         if (translationPreviewComposing) {
           return;
         }
+        maybeResetWhatsAppOutgoingSendStatus(inputNode);
         scheduleWhatsAppTranslationPreviewRender(180);
       };
       translationPreviewBoundCompositionStartHandler = () => {
@@ -10041,6 +10146,7 @@ KT3Runtime.define({
       };
       translationPreviewBoundCompositionEndHandler = () => {
         translationPreviewComposing = false;
+        maybeResetWhatsAppOutgoingSendStatus(inputNode);
         scheduleWhatsAppTranslationPreviewRender(80);
       };
       inputNode.addEventListener('input', translationPreviewBoundInputHandler, true);
@@ -11127,22 +11233,100 @@ KT3Runtime.define({
       node.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    function setWhatsAppComposerInputText(inputNode, text) {
+    function whatsappComposerTextsEqual(left, right) {
+      const normalizedLeft = normalizeText(String(left || ''));
+      const normalizedRight = normalizeText(String(right || ''));
+      if (!normalizedLeft || !normalizedRight) {
+        return normalizedLeft === normalizedRight;
+      }
+      return (
+        normalizedLeft === normalizedRight ||
+        normalizedLeft.replace(/\s+/g, '') === normalizedRight.replace(/\s+/g, '')
+      );
+    }
+
+    function waitForWhatsAppComposerWriteFrame() {
+      return new Promise((resolve) => {
+        window.requestAnimationFrame(() => resolve(undefined));
+      });
+    }
+
+    function prepareWhatsAppComposerTextSelection(inputNode, replaceExisting) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return false;
+      }
+      inputNode.focus();
+      if (inputNode instanceof HTMLInputElement || inputNode instanceof HTMLTextAreaElement) {
+        if (replaceExisting && typeof inputNode.select === 'function') {
+          inputNode.select();
+        } else if (typeof inputNode.setSelectionRange === 'function') {
+          const end = inputNode.value.length;
+          inputNode.setSelectionRange(end, end);
+        }
+        return true;
+      }
+      if (!inputNode.isContentEditable) {
+        return false;
+      }
+      try {
+        const selection = window.getSelection();
+        if (!selection) {
+          return false;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(inputNode);
+        if (!replaceExisting) {
+          range.collapse(false);
+        }
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return true;
+      } catch (_error) {
+        return false;
+      }
+    }
+
+    async function setWhatsAppComposerInputTextViaHost(inputNode, text) {
+      if (!(inputNode instanceof HTMLElement) || !bridge || typeof bridge.injectComposerText !== 'function') {
+        return false;
+      }
+      const normalizedText = String(text || '');
+      prepareWhatsAppComposerTextSelection(inputNode, true);
+      let result = null;
+      try {
+        result = await bridge.injectComposerText({
+          text: normalizedText,
+          replaceExisting: true
+        });
+      } catch (_error) {
+        result = null;
+      }
+      if (!result || !result.ok) {
+        return false;
+      }
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText)) {
+          return true;
+        }
+        await waitForWhatsAppComposerWriteFrame();
+      }
+      return whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText);
+    }
+
+    async function setWhatsAppComposerInputText(inputNode, text) {
       if (!(inputNode instanceof HTMLElement)) {
         return false;
       }
       const normalizedText = String(text || '');
+      const hostInjected = await setWhatsAppComposerInputTextViaHost(inputNode, normalizedText);
+      if (hostInjected) {
+        return true;
+      }
       inputNode.focus();
 
       let inserted = false;
       try {
-        const selection = window.getSelection();
-        if (selection) {
-          const range = document.createRange();
-          range.selectNodeContents(inputNode);
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
+        prepareWhatsAppComposerTextSelection(inputNode, true);
         inserted = document.execCommand('insertText', false, normalizedText);
       } catch (_error) {
         inserted = false;
@@ -11152,7 +11336,14 @@ KT3Runtime.define({
         inputNode.textContent = normalizedText;
       }
       dispatchComposerInputEvents(inputNode);
-      return true;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText)) {
+          return true;
+        }
+        await waitForWhatsAppComposerWriteFrame();
+        dispatchComposerInputEvents(inputNode);
+      }
+      return whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText);
     }
 
     function findOutgoingComposerContainer(inputNode) {
@@ -11418,11 +11609,14 @@ KT3Runtime.define({
       return payload;
     }
 
-    function setOutgoingReplayGuard(inputNode) {
-      const allowedText =
-        inputNode instanceof HTMLElement
-          ? readWhatsAppComposerText(inputNode).trim()
-          : '';
+    function setOutgoingReplayGuard(inputNode, allowedTextOverride) {
+      const allowedText = normalizeText(
+        typeof allowedTextOverride === 'string'
+          ? allowedTextOverride
+          : inputNode instanceof HTMLElement
+            ? readWhatsAppComposerText(inputNode).trim()
+            : ''
+      );
       outgoingSendReplayGuard.active = true;
       outgoingSendReplayGuard.allowedText = allowedText;
       outgoingSendReplayGuard.allowedUntil = Date.now() + 5000;
@@ -11453,8 +11647,8 @@ KT3Runtime.define({
       );
     }
 
-    function triggerNativeOutgoingSend(inputNode, sendButton, trigger) {
-      setOutgoingReplayGuard(inputNode);
+    function triggerNativeOutgoingSend(inputNode, sendButton, trigger, allowedTextOverride) {
+      setOutgoingReplayGuard(inputNode, allowedTextOverride);
       const resolvedButton =
         sendButton instanceof HTMLElement && document.contains(sendButton)
           ? sendButton
@@ -11499,14 +11693,36 @@ KT3Runtime.define({
 
     function buildOutgoingPrepareRequest(input) {
       const sessionSnapshot = input && input.sessionSnapshot;
+      const context = input && input.context;
+      const sourceMode = translationPreviewSourceMode === 'specified' ? 'specified' : 'auto';
       return {
         conversationId:
           (sessionSnapshot && sessionSnapshot.conversationId) ||
           'whatsapp:active-conversation',
         clientMessageId: input.clientMessageId,
         sourceText: input.sourceText,
-        sourceMode: 'auto'
+        sourceMode,
+        requestedSourceLang: context
+          ? resolveWhatsAppTranslationPreviewRequestSourceLang(context)
+          : sourceMode === 'auto'
+            ? 'auto'
+            : 'zh-Hans-CN',
+        targetLang: context && typeof context.targetLang === 'string'
+          ? context.targetLang
+          : undefined,
+        provider: context && typeof context.selectedProvider === 'string'
+          ? context.selectedProvider
+          : undefined
       };
+    }
+
+    async function resolveWhatsAppOutgoingPrepareContext() {
+      const footer = findWhatsAppTranslationPreviewFooterHost();
+      const shell = footer instanceof HTMLElement ? ensureWhatsAppTranslationPreviewShell(footer) : null;
+      if (shell instanceof HTMLElement) {
+        return await resolveWhatsAppTranslationPreviewContext(shell);
+      }
+      return translationPreviewContext;
     }
 
     async function prepareAndReplayOutgoingSend(input) {
@@ -11520,6 +11736,7 @@ KT3Runtime.define({
           lastTrigger: input && input.trigger
         });
         await bridge.log('warn', 'whatsapp live outgoing prepare unavailable; native send blocked');
+        setWhatsAppOutgoingSendStatus(input.inputNode, '发送前翻译不可用，已阻止发送', 'error');
         return;
       }
 
@@ -11544,17 +11761,31 @@ KT3Runtime.define({
         lastNativeReplaySuccess: undefined,
         lastErrorMessage: undefined
       });
+      setWhatsAppOutgoingSendStatus(input.inputNode, '发送前翻译中…', 'loading');
 
       try {
         const sessionSnapshot = readConversationSnapshot();
+        const context = await resolveWhatsAppOutgoingPrepareContext();
         const prepareRequest = buildOutgoingPrepareRequest({
           sessionSnapshot,
+          context,
           clientMessageId,
           sourceText
+        });
+        updateOutgoingSendDiagnostics('prepare_request_ready', {
+          lastConversationId: prepareRequest.conversationId,
+          lastSourceMode: prepareRequest.sourceMode,
+          lastRequestedSourceLang: prepareRequest.requestedSourceLang,
+          lastTargetLang: prepareRequest.targetLang,
+          lastProvider: prepareRequest.provider
         });
         const prepareResult = await bridge.prepareOutgoing(prepareRequest);
         const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
         if (!prepareResult || !prepareResult.allowed || !sendText) {
+          const blockedMessage = resolveWhatsAppOutgoingSendStatusMessage(
+            prepareResult && prepareResult.reasonCode,
+            prepareResult && prepareResult.message
+          );
           updateOutgoingSendDiagnostics('blocked', {
             blockedCount: (outgoingSendDiagnostics.blockedCount || 0) + 1,
             lastPrepareAllowed: !!(prepareResult && prepareResult.allowed),
@@ -11570,10 +11801,14 @@ KT3Runtime.define({
             message: prepareResult && prepareResult.message,
             translationId: prepareResult && prepareResult.translationId
           });
+          setWhatsAppOutgoingSendStatus(input.inputNode, blockedMessage, 'error', {
+            conversationId: prepareRequest.conversationId,
+            reasonCode: prepareResult && prepareResult.reasonCode
+          });
           return;
         }
 
-        const written = setWhatsAppComposerInputText(input.inputNode, sendText);
+        const written = await setWhatsAppComposerInputText(input.inputNode, sendText);
         if (!written) {
           updateOutgoingSendDiagnostics('write_failed', {
             failedCount: (outgoingSendDiagnostics.failedCount || 0) + 1,
@@ -11586,6 +11821,9 @@ KT3Runtime.define({
           await bridge.log('error', 'whatsapp live outgoing translated text write failed; native send blocked', {
             clientMessageId,
             translationId: prepareResult.translationId
+          });
+          setWhatsAppOutgoingSendStatus(input.inputNode, '写入译文失败，已阻止发送', 'error', {
+            conversationId: prepareRequest.conversationId
           });
           return;
         }
@@ -11606,7 +11844,10 @@ KT3Runtime.define({
           prepareResult,
           sendText
         });
-        const sent = triggerNativeOutgoingSend(input.inputNode, input.sendButton, input.trigger);
+        setWhatsAppOutgoingSendStatus(input.inputNode, '正在发送译文', 'ready', {
+          conversationId: prepareRequest.conversationId
+        });
+        const sent = triggerNativeOutgoingSend(input.inputNode, input.sendButton, input.trigger, sendText);
         updateOutgoingSendDiagnostics(sent ? 'native_replayed' : 'native_replay_unavailable', {
           replayCount: sent ? (outgoingSendDiagnostics.replayCount || 0) + 1 : outgoingSendDiagnostics.replayCount || 0,
           lastNativeReplayAt: new Date().toISOString(),
@@ -11618,6 +11859,9 @@ KT3Runtime.define({
             clientMessageId,
             translationId: prepareResult.translationId
           });
+          setWhatsAppOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready', {
+            conversationId: prepareRequest.conversationId
+          });
         }
       } catch (error) {
         updateOutgoingSendDiagnostics('prepare_failed', {
@@ -11627,6 +11871,7 @@ KT3Runtime.define({
         await bridge.log('error', 'whatsapp live outgoing prepare failed; native send blocked', {
           error: error instanceof Error ? error.message : String(error)
         });
+        setWhatsAppOutgoingSendStatus(input.inputNode, '发送前翻译失败，已阻止发送', 'error');
       } finally {
         outgoingSendPreparing = false;
       }

@@ -211,6 +211,7 @@ KT3Runtime.define({
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
+  assert.match(script, /injectComposerText: \(args\) => bridge\.injectComposerText\(args\)/);
 });
 
 test('whatsapp fallback fixture send path prepares outgoing translation before appending sent echo', () => {
@@ -240,10 +241,29 @@ test('local whatsapp live runtime gates native sends and replays translated text
   const liveSnippet = source.slice(liveStart, liveStart + 9000);
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
+  assert.match(liveSnippet, /const context = await resolveWhatsAppOutgoingPrepareContext\(\)/);
   assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
-  assert.match(liveSnippet, /setWhatsAppComposerInputText\(input\.inputNode, sendText\)/);
+  assert.match(source, /function setWhatsAppOutgoingSendStatus\(inputNode, message, state, details\)/);
+  assert.match(source, /function resolveWhatsAppOutgoingSendStatusMessage\(reasonCode, fallbackMessage\)/);
+  assert.match(liveSnippet, /lastSourceMode: prepareRequest\.sourceMode/);
+  assert.match(liveSnippet, /lastRequestedSourceLang: prepareRequest\.requestedSourceLang/);
+  assert.match(source, /requestedSourceLang: context/);
+  assert.doesNotMatch(liveSnippet, /sourceMode: 'auto'/);
+  assert.match(source, /async function setWhatsAppComposerInputText\(inputNode, text\)/);
+  assert.match(source, /async function setWhatsAppComposerInputTextViaHost\(inputNode, text\)/);
+  assert.match(source, /prepareWhatsAppComposerTextSelection\(inputNode, true\)/);
+  assert.match(source, /bridge\.injectComposerText\(\{/);
+  assert.match(source, /waitForWhatsAppComposerWriteFrame/);
+  assert.match(source, /whatsappComposerTextsEqual\(readWhatsAppComposerText\(inputNode\), normalizedText\)/);
+  assert.match(source, /function setOutgoingReplayGuard\(inputNode, allowedTextOverride\)/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送前翻译中…', 'loading'\)/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, blockedMessage, 'error'/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '写入译文失败，已阻止发送', 'error'/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在发送译文', 'ready'/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送前翻译失败，已阻止发送', 'error'\)/);
+  assert.match(liveSnippet, /await setWhatsAppComposerInputText\(input\.inputNode, sendText\)/);
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
-  assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger\)/);
+  assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger, sendText\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);

@@ -59,6 +59,8 @@ import type {
   RuntimeBridgeLogSignalV1,
   RuntimeConversationListDecorationsRequestV1,
   RuntimeConversationListDecorationsResultV1,
+  RuntimeComposerTextInjectionRequestV1,
+  RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
@@ -1073,6 +1075,7 @@ let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSele
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
 const workspaceBrowserResetAttempts = new Set<string>();
 const workspaceBrowserPlatformErrorRecoveryAttempts = new Set<string>();
+const workspaceBrowserBrokenLoginRecoveryAttempts = new Map<string, number>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let latestWorkspaceBrowserStateRequestId = 0;
 let latestWorkspaceBrowserDesiredState:
@@ -4579,6 +4582,7 @@ async function clearPlatformRuntimeCaches(args: {
   platform: string;
   sourceUrl?: string | null;
   instanceId: string;
+  aggressive?: boolean;
 }) {
   const partitionSession = session.fromPartition(args.partitionKey);
   const resolvedSourceUrl = resolvePlatformSourceUrl(args.platform, args.sourceUrl);
@@ -4608,7 +4612,9 @@ async function clearPlatformRuntimeCaches(args: {
       run: () =>
         partitionSession.clearStorageData({
           origin,
-          storages: ['serviceworkers', 'cachestorage', 'shadercache']
+          storages: args.aggressive
+            ? ['serviceworkers', 'cachestorage', 'shadercache', 'filesystem', 'indexdb', 'localstorage', 'websql']
+            : ['serviceworkers', 'cachestorage', 'shadercache']
         })
     },
     {
@@ -4863,6 +4869,7 @@ function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
   workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
   workspaceBrowserPlatformErrorRecoveryAttempts.delete(handle.binding.instanceId);
+  workspaceBrowserBrokenLoginRecoveryAttempts.delete(handle.binding.instanceId);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
   }
@@ -4940,12 +4947,72 @@ function buildWorkspacePlatformErrorDetectScript(platform: string) {
   }
 
   return `
-    (() => {
+    (async () => {
       const title = (document.title || '').trim();
       const text = (document.body?.innerText || document.documentElement?.innerText || '').trim();
+      const hasQr = !!(
+        document.querySelector('canvas[aria-label*="Scan"]') ||
+        document.querySelector('[data-testid="qrcode"]') ||
+        document.querySelector('[data-ref] canvas')
+      );
+      const hasPaneSide = !!(
+        document.querySelector('#pane-side') ||
+        document.querySelector('[data-testid="chat-list-search"]')
+      );
       const hasError = /whatsapp error/i.test(title) || /^whatsapp error$/i.test(text);
+      const loginPatterns = [
+        /在手机上使用\\s*WhatsApp/i,
+        /use\\s+whatsapp\\s+on\\s+your\\s+computer/i,
+        /端到端加密/i,
+        /end-to-end\\s+encrypted/i
+      ];
+      const syncLoadingPatterns = [
+        /正在加载你的对话/i,
+        /请不要关闭此窗口/i,
+        /你的消息正在下载中/i,
+        /loading\\s+your\\s+chats/i,
+        /do not close this window/i,
+        /your messages are downloading/i
+      ];
+      const looksLikeLoginSurface = loginPatterns.some((pattern) => pattern.test(text));
+      const looksLikeSyncLoading = syncLoadingPatterns.some((pattern) => pattern.test(text));
+      let serviceWorkerState = 'unsupported';
+      let serviceWorkerError = null;
+      if ('serviceWorker' in navigator) {
+        try {
+          await navigator.serviceWorker.getRegistrations();
+          serviceWorkerState = 'ok';
+        } catch (error) {
+          const errorName =
+            error && typeof error === 'object' && 'name' in error ? String(error.name || '') : '';
+          serviceWorkerState = errorName === 'InvalidStateError' ? 'invalid_state' : 'failed';
+          serviceWorkerError =
+            error && typeof error === 'object' && 'message' in error ? String(error.message || '') : String(error);
+        }
+      }
+      const elapsedMs = Math.round(performance.now());
+      const readyState = document.readyState;
+      const hasBrokenLogin =
+        !hasError &&
+        !hasPaneSide &&
+        !hasQr &&
+        readyState === 'complete' &&
+        elapsedMs >= 5000 &&
+        !looksLikeSyncLoading &&
+        (
+          serviceWorkerState === 'invalid_state' ||
+          ((serviceWorkerState === 'failed' || serviceWorkerState === 'unsupported') && looksLikeLoginSurface)
+        );
       return {
         hasError,
+        hasBrokenLogin,
+        hasQr,
+        hasPaneSide,
+        looksLikeSyncLoading,
+        readyState,
+        elapsedMs,
+        serviceWorkerState,
+        serviceWorkerError,
         title,
         textPreview: text.slice(0, 240)
       };
@@ -4955,22 +5022,80 @@ function buildWorkspacePlatformErrorDetectScript(platform: string) {
 
 async function maybeRecoverWorkspacePlatformError(handle: WorkspaceBrowserViewHandle) {
   const detectScript = buildWorkspacePlatformErrorDetectScript(handle.binding.platform);
-  if (!detectScript || workspaceBrowserPlatformErrorRecoveryAttempts.has(handle.binding.instanceId)) {
+  if (!detectScript) {
     return;
   }
 
   try {
     const result = (await handle.view.webContents.executeJavaScript(detectScript, true)) as
-      | { hasError?: boolean; title?: string; textPreview?: string }
+      | {
+          hasError?: boolean;
+          hasBrokenLogin?: boolean;
+          hasQr?: boolean;
+          hasPaneSide?: boolean;
+          looksLikeSyncLoading?: boolean;
+          readyState?: string;
+          elapsedMs?: number;
+          serviceWorkerState?: string;
+          serviceWorkerError?: string | null;
+          title?: string;
+          textPreview?: string;
+        }
       | null;
-    if (!result?.hasError) {
+    if (!result) {
       return;
     }
 
-    workspaceBrowserPlatformErrorRecoveryAttempts.add(handle.binding.instanceId);
-    console.warn('[workspace-browser] platform error detected, refreshing runtime cache', {
+    if (result.hasQr || result.hasPaneSide) {
+      workspaceBrowserBrokenLoginRecoveryAttempts.delete(handle.binding.instanceId);
+      return;
+    }
+
+    if (result.hasError) {
+      if (workspaceBrowserPlatformErrorRecoveryAttempts.has(handle.binding.instanceId)) {
+        return;
+      }
+
+      workspaceBrowserPlatformErrorRecoveryAttempts.add(handle.binding.instanceId);
+      console.warn('[workspace-browser] platform error detected, refreshing runtime cache', {
+        instanceId: handle.binding.instanceId,
+        platform: handle.binding.platform,
+        title: result.title ?? null,
+        textPreview: result.textPreview ?? null
+      });
+
+      await clearPlatformRuntimeCaches({
+        partitionKey: handle.binding.partitionKey,
+        platform: handle.binding.platform,
+        sourceUrl: handle.binding.sourceUrl,
+        instanceId: handle.binding.instanceId
+      });
+      await handle.view.webContents.loadURL(handle.binding.sourceUrl);
+      await applyWorkspaceAutofix(handle.view, handle.binding);
+      return;
+    }
+
+    if (!result.hasBrokenLogin) {
+      return;
+    }
+
+    const brokenLoginAttempt = workspaceBrowserBrokenLoginRecoveryAttempts.get(handle.binding.instanceId) ?? 0;
+    if (brokenLoginAttempt >= 2) {
+      return;
+    }
+
+    const aggressive = brokenLoginAttempt >= 1;
+    workspaceBrowserBrokenLoginRecoveryAttempts.set(handle.binding.instanceId, brokenLoginAttempt + 1);
+    console.warn('[workspace-browser] whatsapp broken login detected, refreshing runtime cache', {
       instanceId: handle.binding.instanceId,
       platform: handle.binding.platform,
+      attempt: brokenLoginAttempt + 1,
+      aggressive,
+      looksLikeSyncLoading: result.looksLikeSyncLoading ?? null,
+      readyState: result.readyState ?? null,
+      elapsedMs: result.elapsedMs ?? null,
+      serviceWorkerState: result.serviceWorkerState ?? null,
+      serviceWorkerError: result.serviceWorkerError ?? null,
       title: result.title ?? null,
       textPreview: result.textPreview ?? null
     });
@@ -4979,7 +5104,8 @@ async function maybeRecoverWorkspacePlatformError(handle: WorkspaceBrowserViewHa
       partitionKey: handle.binding.partitionKey,
       platform: handle.binding.platform,
       sourceUrl: handle.binding.sourceUrl,
-      instanceId: handle.binding.instanceId
+      instanceId: handle.binding.instanceId,
+      aggressive
     });
     await handle.view.webContents.loadURL(handle.binding.sourceUrl);
     await applyWorkspaceAutofix(handle.view, handle.binding);
@@ -4994,7 +5120,7 @@ async function maybeRecoverWorkspacePlatformError(handle: WorkspaceBrowserViewHa
 
 function scheduleWorkspacePlatformErrorRecoveryProbe(
   handle: WorkspaceBrowserViewHandle,
-  delays = [300, 1200, 2800]
+  delays = [300, 1200, 2800, 5200, 8600]
 ) {
   if (handle.binding.platform !== 'whatsapp') {
     return;
@@ -5433,6 +5559,149 @@ function resolveRuntimeInjectionController(target: {
     accountId: target.accountId
   });
   return controller;
+}
+
+function resolveRuntimeWorkspaceBrowserViewHandle(target: {
+  platform: string;
+  viewId: string;
+  accountId: string;
+}) {
+  if (!isRuntimePlatform(target.platform)) {
+    return undefined;
+  }
+
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    return undefined;
+  }
+
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: authSnapshot.userId,
+    instanceId: target.accountId
+  });
+  if (!instance || instance.archivedAt || instance.platform !== target.platform) {
+    return undefined;
+  }
+
+  const expectedViewId = `${instance.platform}-workspace-${instance.instanceId}`;
+  if (target.viewId !== expectedViewId) {
+    return undefined;
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instance.instanceId);
+  if (!handle || handle.binding.platform !== instance.platform) {
+    return undefined;
+  }
+
+  return handle;
+}
+
+async function injectRuntimeComposerText(
+  request: RuntimeComposerTextInjectionRequestV1
+): Promise<RuntimeComposerTextInjectionResultV1> {
+  const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+  const replaceExisting = request.replaceExisting !== false;
+  if (!handle) {
+    return {
+      ok: false,
+      method: 'host_insert_text',
+      replaceExisting,
+      error: 'workspace_browser_handle_not_found'
+    };
+  }
+
+  try {
+    if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
+      primaryWindow.setTopBrowserView(handle.view);
+    }
+    handle.view.webContents.focus();
+
+    const selectionState = await handle.view.webContents.executeJavaScript(
+      `(() => {
+        const replaceExisting = ${replaceExisting ? 'true' : 'false'};
+        const candidates = [];
+        if (document.activeElement) {
+          candidates.push(document.activeElement);
+        }
+        const fallbackSelectors = [
+          '#main footer [contenteditable="true"][role="textbox"]',
+          '#main footer textarea',
+          '#main footer input[type="text"]',
+          'footer [contenteditable="true"][role="textbox"]',
+          'footer textarea',
+          'footer input[type="text"]'
+        ];
+        for (const selector of fallbackSelectors) {
+          const match = document.querySelector(selector);
+          if (match) {
+            candidates.push(match);
+          }
+        }
+        const editable = candidates.find((candidate) => {
+          if (!(candidate instanceof HTMLElement)) {
+            return false;
+          }
+          return (
+            candidate.isContentEditable ||
+            candidate instanceof HTMLTextAreaElement ||
+            candidate instanceof HTMLInputElement
+          );
+        });
+        if (!(editable instanceof HTMLElement)) {
+          return { ok: false, reason: 'composer_not_found' };
+        }
+        editable.focus();
+        if (editable instanceof HTMLTextAreaElement || editable instanceof HTMLInputElement) {
+          if (replaceExisting && typeof editable.select === 'function') {
+            editable.select();
+          } else if (typeof editable.setSelectionRange === 'function') {
+            const end = editable.value.length;
+            editable.setSelectionRange(end, end);
+          }
+          return { ok: true, kind: editable.tagName.toLowerCase() };
+        }
+        if (!editable.isContentEditable) {
+          return { ok: false, reason: 'composer_not_editable' };
+        }
+        const selection = window.getSelection();
+        if (!selection) {
+          return { ok: false, reason: 'selection_unavailable' };
+        }
+        const range = document.createRange();
+        range.selectNodeContents(editable);
+        if (!replaceExisting) {
+          range.collapse(false);
+        }
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return { ok: true, kind: 'contenteditable' };
+      })()`,
+      true
+    ) as { ok?: boolean; reason?: string } | null;
+
+    if (!selectionState?.ok) {
+      return {
+        ok: false,
+        method: 'host_insert_text',
+        replaceExisting,
+        error: selectionState?.reason ?? 'composer_selection_prepare_failed'
+      };
+    }
+
+    await handle.view.webContents.insertText(String(request.text ?? ''));
+    return {
+      ok: true,
+      method: 'host_insert_text',
+      replaceExisting
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_insert_text',
+      replaceExisting,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
 }
 
 async function activatePlatformRuntimeInstance(args: {
@@ -6632,6 +6901,31 @@ ipcMain.handle(
     }
 
     return controller.handleOutgoingPrepareRequest(request);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-inject-composer-text',
+  async (
+    _event,
+    request: RuntimeComposerTextInjectionRequestV1
+  ): Promise<RuntimeComposerTextInjectionResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale composer text injection request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        ok: false,
+        method: 'host_insert_text',
+        replaceExisting: request.replaceExisting !== false,
+        error: 'runtime_controller_not_found'
+      };
+    }
+
+    return injectRuntimeComposerText(request);
   }
 );
 

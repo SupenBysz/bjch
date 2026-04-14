@@ -277,6 +277,19 @@ export interface RuntimeOutgoingPrepareResultV1 {
   message?: string;
 }
 
+export interface RuntimeComposerTextInjectionRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  text: string;
+  replaceExisting?: boolean;
+}
+
+export interface RuntimeComposerTextInjectionResultV1 {
+  ok: boolean;
+  method: 'host_insert_text';
+  replaceExisting: boolean;
+  error?: string;
+}
+
 export type RuntimeMessageDisplayTranslationDirectionV1 = 'incoming' | 'outgoing';
 
 export type RuntimeMessageDisplayTranslationStatusV1 = 'ready' | 'pending' | 'skipped' | 'failed';

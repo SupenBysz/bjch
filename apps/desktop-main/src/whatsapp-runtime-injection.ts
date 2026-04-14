@@ -566,6 +566,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
+      injectComposerText: (args) => bridge.injectComposerText(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },
     target: bridge.target,

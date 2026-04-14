@@ -45,6 +45,7 @@ import type {
   RuntimeConversationListDecorationsResultV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
+  RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalTypeV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
   RuntimeMessageDisplayTranslationResolveResultV1,
@@ -704,6 +705,11 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeOutgoingPrepareResultV1>;
+  injectComposerText(args: {
+    text: string;
+    replaceExisting?: boolean;
+    occurredAt?: string;
+  }): Promise<RuntimeComposerTextInjectionResultV1>;
   resolveMessageDisplayTranslations(
     args: Omit<
       RuntimeMessageDisplayTranslationResolveRequestV1,
@@ -1038,6 +1044,18 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async injectComposerText(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return ipcRenderer.invoke('kt3-desktop:runtime-inject-composer-text', {
+      ...runtimeTarget,
+      text: String(args?.text ?? ''),
+      replaceExisting: args?.replaceExisting !== false,
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
     });
   },
   async resolveMessageDisplayTranslations(args) {
