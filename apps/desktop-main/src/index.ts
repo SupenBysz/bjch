@@ -6531,7 +6531,7 @@ ipcMain.handle(
     const mode = request.mode ?? resolveConversationArchiveTranslationMode(request.platform);
     const items = Array.isArray(request.items) ? request.items : [];
     const controller = resolveRuntimeInjectionController(request);
-    if (!controller || request.platform !== 'telegram') {
+    if (!controller) {
       console.warn('[runtime-bridge] stale message display translation request ignored', {
         platform: request.platform,
         viewId: request.viewId,

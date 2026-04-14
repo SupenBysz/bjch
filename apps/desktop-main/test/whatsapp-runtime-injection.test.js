@@ -205,6 +205,7 @@ KT3Runtime.define({
   assert.match(script, /whatsapp artifact runtime bootstrap failed/);
   assert.match(script, /__kt3WhatsAppArtifactRuntimeInstalled/);
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
+  assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
 });
 
@@ -298,6 +299,21 @@ test('local whatsapp runtime renders active conversation header tags as an absol
   assert.match(source, /left: 0;/);
   assert.match(source, /right: 0;/);
   assert.match(source, /bottom: -32px;/);
+});
+
+test('local whatsapp runtime reuses message_display bridge and mounts sibling translation slots inside message text rows', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.match(source, /const messageDisplayTranslationState =/);
+  assert.match(source, /function ensureWhatsAppMessageDisplayTranslationSlot/);
+  assert.match(source, /slot = nativeBlock\.cloneNode\(false\)/);
+  assert.match(source, /nativeBlock\.insertAdjacentElement\('afterend', slot\)/);
+  assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
+  assert.match(source, /scheduleWhatsAppMessageDisplayTranslationAfterObservation\(payload\)/);
+  assert.match(source, /function readMessageHtml\(root\)/);
+  assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
+  assert.match(source, /\.kt3-whatsapp-message-display-translation \{/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {
