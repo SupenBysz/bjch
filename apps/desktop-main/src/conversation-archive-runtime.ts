@@ -1986,7 +1986,7 @@ function readReusableTranslation(
       AND target_lang = ?
       AND mode = ?
       ${purposeFilterSql}
-    ORDER BY created_at DESC
+    ORDER BY created_at DESC, translation_id DESC
     LIMIT 1
   `).get(...params) as
     | {

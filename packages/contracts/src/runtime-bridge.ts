@@ -310,6 +310,7 @@ export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   observedText?: string;
   sourceLang?: string;
   sentAt?: string;
+  forceRefresh?: boolean;
 }
 
 export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends RuntimeBridgeTargetMetaV1 {

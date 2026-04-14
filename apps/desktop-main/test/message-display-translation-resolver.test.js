@@ -228,6 +228,101 @@ test('message display resolver can run display translations without a concurrenc
   }
 });
 
+test('message display resolver forceRefresh bypasses cached display translation', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'incoming-display-source-force-refresh-1',
+      conversationId: 'conversation-display-force-refresh',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'incoming-message-force-refresh-1',
+      seq: 1,
+      occurredAt: '2026-04-15T01:00:00.000Z',
+      payload: {
+        text: 'hello force refresh',
+        sourceLangDetected: 'en'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      now: () => '2026-04-15T01:00:01.000Z',
+      nextSeq: (() => {
+        let seq = 200;
+        return () => {
+          seq += 1;
+          return seq;
+        };
+      })(),
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(
+          request,
+          translateCalls.length === 1 ? '第一次译文' : '第二次译文'
+        );
+      }
+    });
+
+    const first = await resolver.resolve({
+      platform: 'whatsapp',
+      viewId: 'whatsapp-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T01:00:01.000Z',
+      conversationId: 'conversation-display-force-refresh',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'incoming-message-force-refresh-1',
+          direction: 'incoming',
+          observedText: 'hello force refresh'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(first.items[0].status, 'ready');
+    assert.equal(first.items[0].displayText, '第一次译文');
+    assert.equal(translateCalls.length, 1);
+
+    const second = await resolver.resolve({
+      platform: 'whatsapp',
+      viewId: 'whatsapp-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T01:00:02.000Z',
+      conversationId: 'conversation-display-force-refresh',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'incoming-message-force-refresh-1',
+          direction: 'incoming',
+          observedText: 'hello force refresh',
+          forceRefresh: true
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(second.items[0].status, 'ready');
+    assert.equal(second.items[0].displayText, '第二次译文');
+    assert.equal(second.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 2);
+    assert.notEqual(second.items[0].translationId, first.items[0].translationId);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver skips incoming text already in the display target language', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

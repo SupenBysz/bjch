@@ -53,6 +53,7 @@ interface QueuedTranslationInput {
   targetLang: string;
   mode: TranslationModeV1;
   provider: TranslationLocalProviderIdV1;
+  forceRefresh?: boolean;
 }
 
 function normalizeText(input: unknown) {
@@ -326,7 +327,9 @@ export function createMessageDisplayTranslationResolver(
       targetLang: input.targetLang,
       mode: input.mode
     });
-    const translationId = `${translationRequestId}:completed`;
+    const translationId = input.forceRefresh
+      ? `${translationRequestId}:completed:${nextSeq()}`
+      : `${translationRequestId}:completed`;
 
     await options.appendEvent({
       eventId: translationId,
@@ -543,7 +546,7 @@ export function createMessageDisplayTranslationResolver(
       return null;
     });
 
-    if (cached) {
+    if (cached && !item.forceRefresh) {
       if (isDisplayTextEquivalent(cached.translatedText, source.sourceText)) {
         return {
           messageId: source.messageId,
@@ -600,7 +603,8 @@ export function createMessageDisplayTranslationResolver(
       source,
       targetLang,
       mode,
-      provider: resolveProvider()
+      provider: resolveProvider(),
+      forceRefresh: item.forceRefresh === true
     })).finally(() => {
       inFlight.delete(inFlightKey);
     });

@@ -337,16 +337,36 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.notEqual(runtimeStart, -1);
   assert.match(source, /const messageDisplayTranslationState =/);
   assert.match(source, /function ensureWhatsAppMessageDisplayTranslationSlot/);
+  assert.match(source, /function resolveWhatsAppMessageDisplayProviderDescriptor/);
+  assert.match(source, /function ensureWhatsAppMessageDisplayProviderBadge/);
+  assert.match(source, /function setWhatsAppMessageDisplayRetranslatePending\(slot, pending\)/);
+  assert.match(source, /async function requestWhatsAppMessageDisplayRetranslate\(slot\)/);
   assert.match(source, /slot = nativeBlock\.cloneNode\(false\)/);
   assert.match(source, /nativeBlock\.insertAdjacentElement\('afterend', slot\)/);
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
+  assert.match(source, /forceRefresh: true/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationAfterObservation\(payload\)/);
   assert.match(source, /const stableIdentity =\s*normalizeText\(payload && payload\.clientMessageId\) \|\|/);
   assert.match(source, /slot\.dataset\.kt3ClientMessageId = metadata\.clientMessageId/);
   assert.match(source, /existingSlot\.dataset\.kt3ClientMessageId/);
+  assert.match(source, /ensureWhatsAppMessageDisplayProviderBadge\(slot, state === 'ready' \? metadata && metadata\.provider : ''\)/);
   assert.match(source, /function readMessageHtml\(root\)/);
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
   assert.match(source, /\.kt3-whatsapp-message-display-translation \{/);
+  assert.match(source, /\[data-kt3-message-display-provider="true"\] \{/);
+  assert.match(source, /left: -28px !important;/);
+  assert.match(source, /bottom: 4px !important;/);
+  assert.match(source, /width: 20px !important;/);
+  assert.match(source, /height: 20px !important;/);
+  assert.match(source, /border-radius: 6px !important;/);
+  assert.match(source, /opacity: 0.6 !important;/);
+  assert.match(source, /\[data-kt3-direction="incoming"\] \[data-kt3-message-display-provider="true"\] \{/);
+  assert.match(source, /right: -28px !important;/);
+  assert.match(source, /cursor: pointer !important;/);
+  assert.match(source, /pointer-events: auto !important;/);
+  assert.match(source, /点击重新翻译/);
+  assert.match(source, /textNode\.textContent = '重新翻译中…'/);
+  assert.match(source, /\[data-kt3-retranslate-pending="true"\] > \[data-kt3-message-display-host="true"\] \{/);
 });
 
 test('local whatsapp runtime mounts translation preview overlay as footer child kt4-actions host', () => {
