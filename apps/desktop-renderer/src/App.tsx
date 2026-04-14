@@ -8033,8 +8033,11 @@ export function App() {
   if (!isAuthenticated) {
     return (
       <main className="screen-shell login-shell window-drag-region">
-        <section className="login-stage window-no-drag">
-          <aside className="login-stage__aside">
+        <section className="login-stage">
+          <div className="login-window-controls window-no-drag">
+            <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
+          </div>
+          <aside className="login-stage__aside window-no-drag">
             <div>
               <p className="eyebrow login-stage__eyebrow">{copy.eyebrow}</p>
               <h1>{copy.title}</h1>
@@ -8057,10 +8060,7 @@ export function App() {
           </aside>
 
           <section className="login-pane">
-            <div className="login-window-controls window-no-drag">
-              <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
-            </div>
-            <form className="login-form" onSubmit={handleLogin}>
+            <form className="login-form window-no-drag" onSubmit={handleLogin}>
               <div className="login-form__toolbar">
                 <Group gap="xs" wrap="nowrap">
                   <ActionIcon

@@ -241,6 +241,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   const liveSnippet = source.slice(liveStart, liveStart + 9000);
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
+  assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
   assert.match(liveSnippet, /const context = await resolveWhatsAppOutgoingPrepareContext\(\)/);
   assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /function setWhatsAppOutgoingSendStatus\(inputNode, message, state, details\)/);
@@ -251,12 +252,17 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(liveSnippet, /sourceMode: 'auto'/);
   assert.match(source, /async function setWhatsAppComposerInputText\(inputNode, text\)/);
   assert.match(source, /async function setWhatsAppComposerInputTextViaHost\(inputNode, text\)/);
+  assert.match(source, /function rememberWhatsAppPreparedOutgoingTranslation\(input\)/);
+  assert.match(source, /function resolveWhatsAppPreparedOutgoingTranslation\(input\)/);
   assert.match(source, /prepareWhatsAppComposerTextSelection\(inputNode, true\)/);
   assert.match(source, /bridge\.injectComposerText\(\{/);
   assert.match(source, /waitForWhatsAppComposerWriteFrame/);
   assert.match(source, /whatsappComposerTextsEqual\(readWhatsAppComposerText\(inputNode\), normalizedText\)/);
   assert.match(source, /function setOutgoingReplayGuard\(inputNode, allowedTextOverride\)/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送前翻译中…', 'loading'\)/);
+  assert.match(liveSnippet, /if \(!prepareRequest\.preparedTranslation\) \{/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送前翻译中…', 'loading'/);
+  assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
+  assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, blockedMessage, 'error'/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '写入译文失败，已阻止发送', 'error'/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在发送译文', 'ready'/);
@@ -335,6 +341,9 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /nativeBlock\.insertAdjacentElement\('afterend', slot\)/);
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationAfterObservation\(payload\)/);
+  assert.match(source, /const stableIdentity =\s*normalizeText\(payload && payload\.clientMessageId\) \|\|/);
+  assert.match(source, /slot\.dataset\.kt3ClientMessageId = metadata\.clientMessageId/);
+  assert.match(source, /existingSlot\.dataset\.kt3ClientMessageId/);
   assert.match(source, /function readMessageHtml\(root\)/);
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
   assert.match(source, /\.kt3-whatsapp-message-display-translation \{/);

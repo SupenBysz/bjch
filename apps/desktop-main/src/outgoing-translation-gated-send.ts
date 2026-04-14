@@ -49,6 +49,42 @@ function normalizeOutgoingLanguageCode(input?: string | null) {
   return normalized;
 }
 
+function resolvePreparedTranslationHint(input: {
+  request: RuntimeOutgoingPrepareRequestV1;
+  sourceText: string;
+  targetLang?: string | null;
+  provider: TranslationProviderIdV1;
+}) {
+  const hint = input.request.preparedTranslation;
+  if (!hint) {
+    return null;
+  }
+
+  const hintSourceText = normalizeText(hint.sourceText);
+  const hintTranslatedText = normalizeText(hint.translatedText);
+  const hintTargetLang = normalizeOutgoingLanguageCode(hint.targetLang) ?? input.targetLang ?? null;
+  const hintProvider = hint.provider ?? input.provider;
+  if (!hintSourceText || !hintTranslatedText) {
+    return null;
+  }
+  if (hintSourceText !== input.sourceText) {
+    return null;
+  }
+  if ((hintTargetLang ?? null) !== (input.targetLang ?? null)) {
+    return null;
+  }
+  if (normalizeText(hintProvider) !== normalizeText(input.provider)) {
+    return null;
+  }
+
+  return {
+    translatedText: hintTranslatedText,
+    detectedSourceLang: normalizeText(hint.detectedSourceLang) || undefined,
+    targetLang: hintTargetLang ?? undefined,
+    provider: hintProvider
+  };
+}
+
 function buildEventBase(request: RuntimeOutgoingPrepareRequestV1) {
   return [
     'outgoing-prepare',
@@ -173,6 +209,12 @@ export async function prepareOutgoingMessageWithTranslation(
   const targetLang = normalizeOutgoingLanguageCode(request.targetLang);
   const requestedSourceLang = normalizeOutgoingLanguageCode(request.requestedSourceLang);
   const sourceLang = request.sourceMode === 'specified' ? requestedSourceLang : 'auto';
+  const preparedTranslation = resolvePreparedTranslationHint({
+    request,
+    sourceText,
+    targetLang,
+    provider
+  });
 
   await options.appendEvent(
     buildMessageEvent({
@@ -246,65 +288,86 @@ export async function prepareOutgoingMessageWithTranslation(
     });
   }
 
-  const translationRequest: OutgoingPrepareTranslationRequestV1 = {
-    requestId: `${eventBase}:translation`,
-    conversationId: request.conversationId,
-    messageId: request.clientMessageId,
-    clientMessageId: request.clientMessageId,
-    provider,
-    mode: 'translate',
-    sourceLang: sourceLang ?? undefined,
-    targetLang,
-    text: sourceText,
-    contextMessages: [`platform:${request.platform}`]
-  };
+  const translationRequestId = `${eventBase}:translation`;
+  let translatedText = '';
+  let resolvedProvider: TranslationProviderIdV1 = provider;
+  let detectedSourceLang = sourceLang || undefined;
+  let translationMode: TranslationRequestV1['mode'] = 'translate';
+  let translationBillableCharCount = 0;
+  let translationContextDigest: string | null = null;
+  let translationRequested = false;
 
-  await options.appendEvent({
-    eventId: `${translationRequest.requestId}:requested`,
-    conversationId: request.conversationId,
-    platform: request.platform,
-    accountId: request.accountId,
-    eventType: 'translation.requested',
-    messageId: request.clientMessageId,
-    clientMessageId: request.clientMessageId,
-    seq: nextSeq(),
-    occurredAt: now(),
-    payload: {
-      requestId: translationRequest.requestId,
+  if (preparedTranslation) {
+    translatedText = preparedTranslation.translatedText;
+    resolvedProvider = preparedTranslation.provider;
+    detectedSourceLang = preparedTranslation.detectedSourceLang || sourceLang || undefined;
+    translationContextDigest = 'preview-reuse';
+  } else {
+    const translationRequest: OutgoingPrepareTranslationRequestV1 = {
+      requestId: translationRequestId,
+      conversationId: request.conversationId,
+      messageId: request.clientMessageId,
+      clientMessageId: request.clientMessageId,
       provider,
-      mode: translationRequest.mode,
-      sourceLang: translationRequest.sourceLang,
-      targetLang,
-      text: sourceText,
-      sourceMode: request.sourceMode,
-      contextMessages: translationRequest.contextMessages
-    }
-  });
-
-  let translationResult: TranslationResultV1;
-  try {
-    translationResult = await options.translate(translationRequest);
-  } catch (error) {
-    return appendFailedEvent({
-      request,
-      eventBase,
-      appendEvent: options.appendEvent,
-      now,
-      nextSeq,
-      sourceText,
+      mode: 'translate',
       sourceLang: sourceLang ?? undefined,
       targetLang,
-      provider,
-      failureStage: 'translation',
-      reasonCode: 'translation_failed',
-      message: error instanceof Error ? error.message : 'translation failed'
+      text: sourceText,
+      contextMessages: [`platform:${request.platform}`]
+    };
+
+    await options.appendEvent({
+      eventId: `${translationRequest.requestId}:requested`,
+      conversationId: request.conversationId,
+      platform: request.platform,
+      accountId: request.accountId,
+      eventType: 'translation.requested',
+      messageId: request.clientMessageId,
+      clientMessageId: request.clientMessageId,
+      seq: nextSeq(),
+      occurredAt: now(),
+      payload: {
+        requestId: translationRequest.requestId,
+        provider,
+        mode: translationRequest.mode,
+        sourceLang: translationRequest.sourceLang,
+        targetLang,
+        text: sourceText,
+        sourceMode: request.sourceMode,
+        contextMessages: translationRequest.contextMessages
+      }
     });
+    translationRequested = true;
+
+    let translationResult: TranslationResultV1;
+    try {
+      translationResult = await options.translate(translationRequest);
+    } catch (error) {
+      return appendFailedEvent({
+        request,
+        eventBase,
+        appendEvent: options.appendEvent,
+        now,
+        nextSeq,
+        sourceText,
+        sourceLang: sourceLang ?? undefined,
+        targetLang,
+        provider,
+        failureStage: 'translation',
+        reasonCode: 'translation_failed',
+        message: error instanceof Error ? error.message : 'translation failed'
+      });
+    }
+
+    translatedText = normalizeText(translationResult.translatedText);
+    resolvedProvider = translationResult.usage.provider;
+    detectedSourceLang = normalizeText(translationResult.detectedSourceLang) || sourceLang || undefined;
+    translationMode = translationResult.usage.mode;
+    translationBillableCharCount = translationResult.usage.billableCharCount;
+    translationContextDigest = translationRequest.contextMessages?.join('\n') ?? null;
   }
 
-  const translatedText = normalizeText(translationResult.translatedText);
-  const resolvedProvider = translationResult.usage.provider;
-  const detectedSourceLang = normalizeText(translationResult.detectedSourceLang) || sourceLang || undefined;
-  const translationId = `${translationRequest.requestId}:completed`;
+  const translationId = `${translationRequestId}:completed`;
 
   if (!translatedText) {
     return appendFailedEvent({
@@ -335,17 +398,19 @@ export async function prepareOutgoingMessageWithTranslation(
     seq: nextSeq(),
     occurredAt: now(),
     payload: {
-      requestId: translationRequest.requestId,
+      requestId: translationRequestId,
       text: sourceText,
       sourceLang: sourceLang ?? undefined,
       targetLang,
       detectedSourceLang,
       translatedText,
       provider: resolvedProvider,
-      mode: translationResult.usage.mode,
+      mode: translationMode,
       translationPurpose: 'outgoing_prepare',
-      billableCharCount: translationResult.usage.billableCharCount,
-      contextDigest: translationRequest.contextMessages?.join('\n') ?? null
+      billableCharCount: translationBillableCharCount,
+      contextDigest: translationContextDigest,
+      previewReused: preparedTranslation ? true : undefined,
+      translationRequested: translationRequested ? true : undefined
     }
   });
 

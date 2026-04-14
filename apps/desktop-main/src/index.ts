@@ -4594,6 +4594,7 @@ async function clearPlatformRuntimeCaches(args: {
     }
   })();
 
+  const allowPersistentStorageReset = args.aggressive && args.platform !== 'whatsapp';
   const steps: Array<{ name: string; run: () => Promise<void> }> = [
     {
       name: 'closeAllConnections',
@@ -4612,7 +4613,7 @@ async function clearPlatformRuntimeCaches(args: {
       run: () =>
         partitionSession.clearStorageData({
           origin,
-          storages: args.aggressive
+          storages: allowPersistentStorageReset
             ? ['serviceworkers', 'cachestorage', 'shadercache', 'filesystem', 'indexdb', 'localstorage', 'websql']
             : ['serviceworkers', 'cachestorage', 'shadercache']
         })
@@ -5757,12 +5758,31 @@ function emitPrimaryWindowState(window: BrowserWindow) {
   window.webContents.send('kt3-window:state-changed', buildPrimaryWindowState(window));
 }
 
+const LOGIN_WINDOW_SIZE = {
+  width: 960,
+  height: 360,
+  minWidth: 960,
+  minHeight: 360
+} as const;
+
+const WORKSPACE_WINDOW_SIZE = {
+  width: 1360,
+  height: 860,
+  minWidth: 1100,
+  minHeight: 720
+} as const;
+
+function resolvePrimaryWindowSizing(authenticated: boolean) {
+  return authenticated ? WORKSPACE_WINDOW_SIZE : LOGIN_WINDOW_SIZE;
+}
+
 function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
+  const sizing = resolvePrimaryWindowSizing(authRuntime.snapshot().status === 'authenticated');
   const baseOptions: BrowserWindowConstructorOptions = {
-    width: 1360,
-    height: 860,
-    minWidth: 1100,
-    minHeight: 720,
+    width: sizing.width,
+    height: sizing.height,
+    minWidth: sizing.minWidth,
+    minHeight: sizing.minHeight,
     title: APP_DISPLAY_NAME,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
@@ -5790,6 +5810,26 @@ function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
   }
 
   return baseOptions;
+}
+
+function applyPrimaryWindowSizingForAuthState(window: BrowserWindow | null | undefined, authenticated: boolean) {
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+
+  const sizing = resolvePrimaryWindowSizing(authenticated);
+  if (window.isMaximized()) {
+    return;
+  }
+
+  window.setMinimumSize(sizing.minWidth, sizing.minHeight);
+  const [currentWidth, currentHeight] = window.getSize();
+  if (currentWidth === sizing.width && currentHeight === sizing.height) {
+    return;
+  }
+
+  window.setSize(sizing.width, sizing.height, true);
+  window.center();
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {
@@ -7918,6 +7958,7 @@ ipcMain.handle(
       entitlementRuntime.clear();
       conversationAssetRuntime.clear();
     }
+    applyPrimaryWindowSizingForAuthState(primaryWindow, snapshot.status === 'authenticated');
     return snapshot;
   }
 );
@@ -7936,6 +7977,7 @@ ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
   await localPersistenceRuntime.clear();
   entitlementRuntime.clear();
   conversationAssetRuntime.clear();
+  applyPrimaryWindowSizingForAuthState(primaryWindow, false);
   return snapshot;
 });
 

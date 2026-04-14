@@ -60,6 +60,30 @@ function buildSnapshot(
   };
 }
 
+function shouldClearPersistedAuthStateOnRestoreFailure(error: unknown) {
+  const message = `${error instanceof Error ? error.message : error ?? ''}`.trim().toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  return [
+    'auth_invalid_credentials',
+    'invalid credential',
+    'invalid_credentials',
+    'invalid token',
+    'token invalid',
+    'token expired',
+    'refresh token expired',
+    'refresh token invalid',
+    'revoked',
+    'unauthorized',
+    'forbidden',
+    'session not found',
+    'inactive session',
+    'inactive token'
+  ].some((pattern) => message.includes(pattern));
+}
+
 export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   const authClient = createAuthClient({
     authBaseUrl: options.authBaseUrl,
@@ -88,11 +112,37 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     };
   }
 
+  function applyIntrospectionResult(result: {
+    sessionId: string;
+    userId: string;
+    username: string;
+    status: string;
+    expiresAt?: string;
+  }) {
+    state = {
+      ...state,
+      username: result.username,
+      session: {
+        sessionId: result.sessionId,
+        userId: result.userId,
+        username: result.username,
+        clientMode: options.clientMode,
+        clientTag: options.clientTag,
+        clientBranch: options.clientBranch,
+        deviceId: state.deviceId,
+        expiresAt: result.expiresAt ?? '',
+        status: result.status
+      },
+      lastRefreshAt: new Date().toISOString()
+    };
+  }
+
   async function restoreWithAccessToken() {
     if (!state.accessToken || !state.deviceId) {
       return false;
     }
-    await authClient.introspect(state.accessToken, state.deviceId, 'desktop-auth-introspect');
+    const result = await authClient.introspect(state.accessToken, state.deviceId, 'desktop-auth-introspect');
+    applyIntrospectionResult(result);
     return true;
   }
 
@@ -136,10 +186,13 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           }
 
           if (!restored) {
-            state = {
-              deviceId: state.deviceId
-            };
-            await persist();
+            if (lastError && shouldClearPersistedAuthStateOnRestoreFailure(lastError)) {
+              state = {
+                deviceId: state.deviceId
+              };
+              await persist();
+              return buildSnapshot(state, options, { status: 'failed', lastError });
+            }
             return buildSnapshot(state, options, lastError ? { status: 'failed', lastError } : { status: 'anonymous' });
           }
 

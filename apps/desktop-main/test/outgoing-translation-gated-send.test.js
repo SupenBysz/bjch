@@ -212,3 +212,39 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
   assert.equal(result.translatedText, 'hello');
   assert.equal(harness.gateEvents.length, 1);
 });
+
+test('prepareOutgoingMessageWithTranslation reuses prepared preview translation when it matches current request', async () => {
+  let translateCallCount = 0;
+  const harness = createHarness({
+    async translate() {
+      translateCallCount += 1;
+      throw new Error('translate should not run when preview hint matches');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      preparedTranslation: {
+        sourceText: '你好',
+        translatedText: 'hello from preview',
+        detectedSourceLang: 'zh-CN',
+        targetLang: 'en',
+        provider: 'google-local'
+      }
+    }),
+    ...harness.options
+  });
+
+  assert.equal(translateCallCount, 0);
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'translation.completed', 'message.outgoing.preflight']
+  );
+  assert.equal(harness.events[1].payload.translatedText, 'hello from preview');
+  assert.equal(harness.events[1].payload.previewReused, true);
+  assert.equal(harness.events[1].payload.translationRequested, undefined);
+  assert.equal(harness.events[1].payload.contextDigest, 'preview-reuse');
+  assert.equal(result.allowed, true);
+  assert.equal(result.translatedText, 'hello from preview');
+  assert.equal(result.sendText, 'hello from preview');
+});

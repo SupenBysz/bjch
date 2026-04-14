@@ -249,6 +249,14 @@ export type RuntimeSendGateResultV1 = SendGateDecisionV1;
 
 export type RuntimeOutgoingPrepareSourceModeV1 = 'auto' | 'specified';
 
+export interface RuntimeOutgoingPreparedTranslationHintV1 {
+  sourceText: string;
+  translatedText: string;
+  detectedSourceLang?: string;
+  targetLang?: string;
+  provider?: TranslationProviderIdV1;
+}
+
 export interface RuntimeOutgoingPrepareRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
   conversationId: string;
@@ -258,6 +266,7 @@ export interface RuntimeOutgoingPrepareRequestV1 extends RuntimeBridgeTargetMeta
   requestedSourceLang?: string;
   targetLang?: string;
   provider?: TranslationLocalProviderIdV1;
+  preparedTranslation?: RuntimeOutgoingPreparedTranslationHintV1;
   replyToMessageId?: string;
 }
 

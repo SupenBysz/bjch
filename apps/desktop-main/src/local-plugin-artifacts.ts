@@ -8648,6 +8648,7 @@ KT3Runtime.define({
     let translationPreviewLanguageSelectionPending = false;
     let translationPreviewInFlightToken = 0;
     let translationPreviewOutgoingStatus = null;
+    let translationPreviewForwardCache = null;
     if (typeof messageDisplayTranslationState.requestCount !== 'number') {
       messageDisplayTranslationState.requestCount = 0;
     }
@@ -8716,6 +8717,68 @@ KT3Runtime.define({
       );
     }
 
+    function clearWhatsAppPreparedOutgoingTranslation() {
+      translationPreviewForwardCache = null;
+    }
+
+    function rememberWhatsAppPreparedOutgoingTranslation(input) {
+      const translatedText = normalizeText(input && input.translatedText);
+      const sourceText = normalizeText(input && input.sourceText);
+      if (!sourceText || !translatedText) {
+        translationPreviewForwardCache = null;
+        return;
+      }
+      translationPreviewForwardCache = {
+        conversationId: normalizeText(input && input.conversationId),
+        sourceText,
+        sourceMode: input && input.sourceMode === 'specified' ? 'specified' : 'auto',
+        requestedSourceLang: normalizeText(input && input.requestedSourceLang),
+        targetLang: normalizeText(input && input.targetLang),
+        provider: normalizeText(input && input.provider),
+        translatedText,
+        detectedSourceLang: normalizeText(input && input.detectedSourceLang),
+        cachedAt: now()
+      };
+    }
+
+    function resolveWhatsAppPreparedOutgoingTranslation(input) {
+      const cached = translationPreviewForwardCache;
+      if (!cached) {
+        return undefined;
+      }
+      const sourceText = normalizeText(input && input.sourceText);
+      const conversationId = normalizeText(input && input.conversationId);
+      const sourceMode = input && input.sourceMode === 'specified' ? 'specified' : 'auto';
+      const requestedSourceLang = normalizeText(input && input.requestedSourceLang);
+      const targetLang = normalizeText(input && input.targetLang);
+      const provider = normalizeText(input && input.provider);
+      if (!sourceText || sourceText !== cached.sourceText) {
+        return undefined;
+      }
+      if (conversationId !== cached.conversationId) {
+        return undefined;
+      }
+      if (sourceMode !== cached.sourceMode) {
+        return undefined;
+      }
+      if (requestedSourceLang !== cached.requestedSourceLang) {
+        return undefined;
+      }
+      if (targetLang !== cached.targetLang) {
+        return undefined;
+      }
+      if (provider !== cached.provider) {
+        return undefined;
+      }
+      return {
+        sourceText: cached.sourceText,
+        translatedText: cached.translatedText,
+        detectedSourceLang: cached.detectedSourceLang || undefined,
+        targetLang: cached.targetLang || undefined,
+        provider: cached.provider || undefined
+      };
+    }
+
     function cloneSanitizedWhatsAppMessageRoot(root) {
       if (!(root instanceof HTMLElement)) {
         return null;
@@ -8740,10 +8803,12 @@ KT3Runtime.define({
     }
 
     function buildWhatsAppMessageDisplayFingerprint(payload, targetLang) {
+      const stableIdentity =
+        normalizeText(payload && payload.clientMessageId) ||
+        normalizeText(payload && payload.messageId);
       return [
         normalizeText(payload && payload.conversationId),
-        normalizeText(payload && payload.messageId),
-        normalizeText(payload && payload.clientMessageId),
+        stableIdentity,
         normalizeText(payload && payload.direction),
         normalizeText(targetLang || 'zh-CN'),
         normalizeText(payload && payload.text).slice(0, 240)
@@ -9019,6 +9084,7 @@ KT3Runtime.define({
       translationPreviewComposing = false;
       translationPreviewLastRenderFingerprint = '';
       translationPreviewLastRenderState = '';
+      clearWhatsAppPreparedOutgoingTranslation();
       clearWhatsAppOutgoingSendStatus();
       document.querySelectorAll('.kt3-whatsapp-translation-preview-shell[data-kt3-owned="true"]').forEach((node) => {
         if (node instanceof HTMLElement) {
@@ -9628,7 +9694,18 @@ KT3Runtime.define({
         return;
       }
       const currentText = readWhatsAppComposerText(inputNode).trim();
-      if (currentText !== String(translationPreviewOutgoingStatus.sourceText || '').trim()) {
+      const sourceText = String(translationPreviewOutgoingStatus.sourceText || '').trim();
+      const sendText = String(translationPreviewOutgoingStatus.sendText || '').trim();
+      if (
+        currentText &&
+        (
+          currentText === sourceText ||
+          (sendText && currentText === sendText)
+        )
+      ) {
+        return;
+      }
+      if (currentText !== sourceText) {
         clearWhatsAppOutgoingSendStatus();
       }
     }
@@ -9647,6 +9724,10 @@ KT3Runtime.define({
         message: typeof message === 'string' ? message : '',
         state: typeof state === 'string' ? state : 'idle',
         sourceText,
+        sendText:
+          details && typeof details.sendText === 'string'
+            ? details.sendText.trim()
+            : '',
         conversationId:
           details && typeof details.conversationId === 'string'
             ? details.conversationId
@@ -9663,6 +9744,7 @@ KT3Runtime.define({
           kind: 'send-status',
           conversationId: translationPreviewOutgoingStatus.conversationId,
           sourceText: translationPreviewOutgoingStatus.sourceText,
+          sendText: translationPreviewOutgoingStatus.sendText,
           reasonCode: translationPreviewOutgoingStatus.reasonCode,
           message: translationPreviewOutgoingStatus.message,
           state: translationPreviewOutgoingStatus.state
@@ -9992,6 +10074,7 @@ KT3Runtime.define({
         mode: translationPreviewMode
       });
       if (!context || !context.enabled || !context.targetLang) {
+        clearWhatsAppPreparedOutgoingTranslation();
         if (shouldSkipWhatsAppTranslationPreviewRender(shell, contextFingerprint)) {
           return;
         }
@@ -10010,11 +10093,15 @@ KT3Runtime.define({
       }
 
       const sourceText = readWhatsAppComposerText(inputNode).trim();
+      const currentInputText = sourceText;
       const outgoingStatus = translationPreviewOutgoingStatus;
       if (
         outgoingStatus &&
-        sourceText &&
-        sourceText === String(outgoingStatus.sourceText || '').trim() &&
+        currentInputText &&
+        (
+          currentInputText === String(outgoingStatus.sourceText || '').trim() ||
+          currentInputText === String(outgoingStatus.sendText || '').trim()
+        ) &&
         (
           !outgoingStatus.conversationId ||
           outgoingStatus.conversationId === (context && typeof context.conversationId === 'string' ? context.conversationId : '')
@@ -10023,7 +10110,8 @@ KT3Runtime.define({
         const sendStatusFingerprint = JSON.stringify({
           kind: 'send-status',
           conversationId: outgoingStatus.conversationId || '',
-          sourceText,
+          sourceText: currentInputText,
+          sendText: String(outgoingStatus.sendText || '').trim(),
           reasonCode: outgoingStatus.reasonCode || '',
           message: outgoingStatus.message || '',
           state: outgoingStatus.state || 'idle'
@@ -10045,9 +10133,10 @@ KT3Runtime.define({
         sourceLang: resolveWhatsAppTranslationPreviewRequestSourceLang(context),
         selectedProvider: context.selectedProvider || '',
         mode: translationPreviewMode,
-        sourceText
+        sourceText: currentInputText
       });
-      if (!sourceText) {
+      if (!currentInputText) {
+        clearWhatsAppPreparedOutgoingTranslation();
         if (shouldSkipWhatsAppTranslationPreviewRender(shell, previewFingerprint)) {
           return;
         }
@@ -10056,7 +10145,7 @@ KT3Runtime.define({
           '输入内容后显示' + (translationPreviewMode === 'backward' ? '回译' : '译文') + '预览',
           {
             state: 'idle',
-            meta: translationPreviewMode === 'backward'
+          meta: translationPreviewMode === 'backward'
               ? resolveWhatsAppTranslationPreviewBackwardMeta(context, null)
               : resolveWhatsAppTranslationPreviewForwardMeta(context),
             renderFingerprint: previewFingerprint
@@ -10082,10 +10171,20 @@ KT3Runtime.define({
         const requestSourceLang = resolveWhatsAppTranslationPreviewRequestSourceLang(context);
         const forward = await bridge.requestLocalTranslationPreview({
           conversationId: context.conversationId || undefined,
-          sourceText,
+          sourceText: currentInputText,
           sourceLang: requestSourceLang,
           targetLang: context.targetLang,
           mode: 'forward'
+        });
+        rememberWhatsAppPreparedOutgoingTranslation({
+          conversationId: context.conversationId || '',
+          sourceText: currentInputText,
+          sourceMode: translationPreviewSourceMode,
+          requestedSourceLang: requestSourceLang,
+          targetLang: context.targetLang,
+          provider: context.selectedProvider,
+          translatedText: forward.translatedText,
+          detectedSourceLang: forward.sourceLangDetected
         });
         if (requestToken !== translationPreviewInFlightToken) {
           return;
@@ -10117,6 +10216,7 @@ KT3Runtime.define({
           renderFingerprint: previewFingerprint
         });
       } catch (_error) {
+        clearWhatsAppPreparedOutgoingTranslation();
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
@@ -11695,24 +11795,36 @@ KT3Runtime.define({
       const sessionSnapshot = input && input.sessionSnapshot;
       const context = input && input.context;
       const sourceMode = translationPreviewSourceMode === 'specified' ? 'specified' : 'auto';
+      const requestedSourceLang = context
+        ? resolveWhatsAppTranslationPreviewRequestSourceLang(context)
+        : sourceMode === 'auto'
+          ? 'auto'
+          : 'zh-Hans-CN';
+      const conversationId =
+        (sessionSnapshot && sessionSnapshot.conversationId) ||
+        'whatsapp:active-conversation';
+      const targetLang = context && typeof context.targetLang === 'string'
+        ? context.targetLang
+        : undefined;
+      const provider = context && typeof context.selectedProvider === 'string'
+        ? context.selectedProvider
+        : undefined;
       return {
-        conversationId:
-          (sessionSnapshot && sessionSnapshot.conversationId) ||
-          'whatsapp:active-conversation',
+        conversationId,
         clientMessageId: input.clientMessageId,
         sourceText: input.sourceText,
         sourceMode,
-        requestedSourceLang: context
-          ? resolveWhatsAppTranslationPreviewRequestSourceLang(context)
-          : sourceMode === 'auto'
-            ? 'auto'
-            : 'zh-Hans-CN',
-        targetLang: context && typeof context.targetLang === 'string'
-          ? context.targetLang
-          : undefined,
-        provider: context && typeof context.selectedProvider === 'string'
-          ? context.selectedProvider
-          : undefined
+        requestedSourceLang,
+        targetLang,
+        provider,
+        preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation({
+          conversationId,
+          sourceText: input.sourceText,
+          sourceMode,
+          requestedSourceLang,
+          targetLang,
+          provider
+        })
       };
     }
 
@@ -11761,7 +11873,6 @@ KT3Runtime.define({
         lastNativeReplaySuccess: undefined,
         lastErrorMessage: undefined
       });
-      setWhatsAppOutgoingSendStatus(input.inputNode, '发送前翻译中…', 'loading');
 
       try {
         const sessionSnapshot = readConversationSnapshot();
@@ -11779,6 +11890,11 @@ KT3Runtime.define({
           lastTargetLang: prepareRequest.targetLang,
           lastProvider: prepareRequest.provider
         });
+        if (!prepareRequest.preparedTranslation) {
+          setWhatsAppOutgoingSendStatus(input.inputNode, '发送前翻译中…', 'loading', {
+            conversationId: prepareRequest.conversationId
+          });
+        }
         const prepareResult = await bridge.prepareOutgoing(prepareRequest);
         const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
         if (!prepareResult || !prepareResult.allowed || !sendText) {
@@ -11803,7 +11919,8 @@ KT3Runtime.define({
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, blockedMessage, 'error', {
             conversationId: prepareRequest.conversationId,
-            reasonCode: prepareResult && prepareResult.reasonCode
+            reasonCode: prepareResult && prepareResult.reasonCode,
+            sendText
           });
           return;
         }
@@ -11823,7 +11940,8 @@ KT3Runtime.define({
             translationId: prepareResult.translationId
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, '写入译文失败，已阻止发送', 'error', {
-            conversationId: prepareRequest.conversationId
+            conversationId: prepareRequest.conversationId,
+            sendText
           });
           return;
         }
@@ -11845,7 +11963,8 @@ KT3Runtime.define({
           sendText
         });
         setWhatsAppOutgoingSendStatus(input.inputNode, '正在发送译文', 'ready', {
-          conversationId: prepareRequest.conversationId
+          conversationId: prepareRequest.conversationId,
+          sendText
         });
         const sent = triggerNativeOutgoingSend(input.inputNode, input.sendButton, input.trigger, sendText);
         updateOutgoingSendDiagnostics(sent ? 'native_replayed' : 'native_replay_unavailable', {
@@ -11860,7 +11979,8 @@ KT3Runtime.define({
             translationId: prepareResult.translationId
           });
           setWhatsAppOutgoingSendStatus(input.inputNode, '译文已写入，请再次发送', 'ready', {
-            conversationId: prepareRequest.conversationId
+            conversationId: prepareRequest.conversationId,
+            sendText
           });
         }
       } catch (error) {
@@ -12299,6 +12419,11 @@ KT3Runtime.define({
       } else {
         delete slot.dataset.kt3ReasonCode;
       }
+      if (metadata && typeof metadata.clientMessageId === 'string' && metadata.clientMessageId) {
+        slot.dataset.kt3ClientMessageId = metadata.clientMessageId;
+      } else if (state !== 'ready' && state !== 'pending') {
+        delete slot.dataset.kt3ClientMessageId;
+      }
       if (metadata && typeof metadata.provider === 'string' && metadata.provider) {
         slot.dataset.kt3Provider = metadata.provider;
       } else if (state !== 'ready') {
@@ -12397,12 +12522,18 @@ KT3Runtime.define({
           text,
           sentAt: now()
         };
+        const existingSlot = findWhatsAppMessageDisplaySlot(root);
         const pendingEcho = direction === 'outgoing' ? resolvePendingOutgoingSentEcho(payload, {
           allowUnconfirmedDirection: true,
           consume: false
         }) : null;
         if (pendingEcho) {
           applyPendingOutgoingSentEchoToPayload(payload, pendingEcho, text);
+        } else if (existingSlot instanceof HTMLElement) {
+          const existingClientMessageId = normalizeText(existingSlot.dataset.kt3ClientMessageId || '');
+          if (existingClientMessageId) {
+            payload.clientMessageId = existingClientMessageId;
+          }
         }
         const key = buildWhatsAppMessageDisplayResultKey(payload.messageId, payload.clientMessageId);
         if (!key || seen.has(key)) {
@@ -12473,6 +12604,7 @@ KT3Runtime.define({
           renderWhatsAppMessageDisplayTranslationSlot(record.root, 'ready', item.displayText.trim(), {
             fingerprint: record.fingerprint,
             reasonCode: item.reasonCode || 'ready',
+            clientMessageId: record.payload.clientMessageId,
             provider: item.provider,
             targetLang: item.targetLang,
             translationId: item.translationId,
@@ -12486,6 +12618,7 @@ KT3Runtime.define({
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: item.reasonCode || 'failed',
+            clientMessageId: record.payload.clientMessageId,
             provider: item.provider,
             targetLang: item.targetLang,
             direction: record.payload.direction
@@ -12498,6 +12631,7 @@ KT3Runtime.define({
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: item.reasonCode || 'skipped',
+            clientMessageId: record.payload.clientMessageId,
             targetLang: item.targetLang,
             direction: record.payload.direction
           });
@@ -12508,6 +12642,7 @@ KT3Runtime.define({
           fingerprint: record.fingerprint,
           requestedAt: Date.now(),
           reasonCode: item.reasonCode || 'pending',
+          clientMessageId: record.payload.clientMessageId,
           provider: item.provider,
           targetLang: item.targetLang,
           direction: record.payload.direction
