@@ -3,7 +3,7 @@ import type {
   PluginHostApiV1,
   PluginManifestV1,
   ResolvedPluginV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const commonRuntimePilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',

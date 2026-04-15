@@ -1,4 +1,4 @@
-import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt3/contracts';
+import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt4/contracts';
 import type { ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
 import { buildConversationAssetProcessingSnapshot } from './conversation-asset-processing';
 

@@ -1,8 +1,8 @@
-# @kt3/private-mode
+# @kt4/private-mode
 
 ## 项目概述
 
-`@kt3/private-mode` 是 `kt3-desktop` 的私有化模式模块骨架，负责把私有化镜像、风险意图、通知意图和发送前拦截策略收口到统一运行域。
+`@kt4/private-mode` 是 `kt4-desktop-client` 的私有化模式模块骨架，负责把私有化镜像、风险意图、通知意图和发送前拦截策略收口到统一运行域。
 
 ## 当前状态
 

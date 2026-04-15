@@ -1,4 +1,4 @@
-import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt3/contracts';
+import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt4/contracts';
 import {
   advanceConversationAssetUploadState,
   createConversationAssetUploadState,
@@ -50,6 +50,9 @@ interface ConversationAssetRuntimeOptions {
   initialRecords?: ConversationAssetRecord[];
 }
 
+type ConversationAssetUploadResumeStatus = ConversationAssetUploadState['status'];
+type ConversationAssetUploadPreviousStatus = ConversationAssetUploadState['previousStatus'];
+
 function cloneConversationAssetUploadState(state: ConversationAssetUploadState): ConversationAssetUploadState {
   return { ...state };
 }
@@ -65,6 +68,61 @@ function buildInitialRecordView(record: ConversationAssetRecord): ConversationAs
   return cloneConversationAssetRecord(record);
 }
 
+function normalizeConversationAssetUploadResumeStatus(
+  status: string | null | undefined
+): ConversationAssetUploadResumeStatus | null {
+  switch (`${status ?? ''}`.trim()) {
+    case 'pending_capture':
+    case 'staging_local':
+    case 'pending_upload_authorization':
+    case 'upload_authorized':
+    case 'uploading_object_storage':
+    case 'awaiting_asset_service_registration':
+    case 'registering_asset_service':
+    case 'uploaded':
+    case 'retryable_failed':
+    case 'permanent_failed':
+      return `${status}`.trim() as ConversationAssetUploadResumeStatus;
+    default:
+      return null;
+  }
+}
+
+function checkpointConversationAssetUploadResumeStatus(
+  status: ConversationAssetUploadResumeStatus | null
+): ConversationAssetUploadResumeStatus | null {
+  switch (status) {
+    case 'uploading_object_storage':
+      return 'pending_upload_authorization';
+    case 'registering_asset_service':
+      return 'awaiting_asset_service_registration';
+    default:
+      return status;
+  }
+}
+
+function checkpointConversationAssetUploadPreviousStatus(
+  status: ConversationAssetUploadResumeStatus | null
+): ConversationAssetUploadPreviousStatus {
+  const checkpointed = checkpointConversationAssetUploadResumeStatus(status);
+  if (
+    checkpointed === 'retryable_failed' ||
+    checkpointed === 'permanent_failed'
+  ) {
+    return null;
+  }
+  return checkpointed;
+}
+
+function buildConversationAssetArchiveFallbackPreviousStatus(
+  localStagingPath: string | null,
+  sourceUrl: string | null
+): Exclude<ConversationAssetUploadState['status'], 'retryable_failed' | 'permanent_failed'> {
+  return localStagingPath || sourceUrl
+    ? 'pending_upload_authorization'
+    : 'pending_capture';
+}
+
 export function createConversationAssetRecordFromArchiveItem(
   item: ConversationArchiveQueryConversationAttachmentItemV1
 ): ConversationAssetRecord {
@@ -72,74 +130,147 @@ export function createConversationAssetRecordFromArchiveItem(
   const uploadedAt = `${item.uploadedAt ?? ''}`.trim() || null;
   const localStagingPath = `${item.localStagingPath ?? ''}`.trim() || null;
   const sourceUrl = `${item.sourceUrl ?? ''}`.trim() || null;
-  const previousStatus =
-    localStagingPath || sourceUrl
+  const fallbackPreviousStatus = buildConversationAssetArchiveFallbackPreviousStatus(localStagingPath, sourceUrl);
+  const rawResumeStatus =
+    normalizeConversationAssetUploadResumeStatus(item.resumeStatus) ??
+    (item.uploadStatus === 'pending_upload'
       ? 'pending_upload_authorization'
-      : 'pending_capture';
+      : item.uploadStatus === 'failed'
+        ? 'retryable_failed'
+        : item.uploadStatus);
+  const rawPreviousStatus =
+    normalizeConversationAssetUploadResumeStatus(item.previousStatus) ??
+    (rawResumeStatus === 'retryable_failed' || rawResumeStatus === 'permanent_failed'
+      ? fallbackPreviousStatus
+      : null);
+  const resumeStatus = checkpointConversationAssetUploadResumeStatus(rawResumeStatus) ?? fallbackPreviousStatus;
+  const previousStatus =
+    checkpointConversationAssetUploadPreviousStatus(rawPreviousStatus) ??
+    (rawResumeStatus === 'retryable_failed' || rawResumeStatus === 'permanent_failed'
+      ? fallbackPreviousStatus
+      : null);
+  const shouldResetUploadAuthorizationMaterial =
+    rawResumeStatus === 'uploading_object_storage' ||
+    ((rawResumeStatus === 'retryable_failed' || rawResumeStatus === 'permanent_failed') &&
+      rawPreviousStatus === 'uploading_object_storage');
+  const uploadSessionId = shouldResetUploadAuthorizationMaterial
+    ? null
+    : `${item.uploadSessionId ?? ''}`.trim() || null;
+  const uploadAuthorizationId = shouldResetUploadAuthorizationMaterial
+    ? null
+    : `${item.uploadAuthorizationId ?? ''}`.trim() || null;
+  const uploadAuthorizationExpiresAt = shouldResetUploadAuthorizationMaterial
+    ? null
+    : `${item.uploadAuthorizationExpiresAt ?? ''}`.trim() || null;
+  const uploadAuthorizationConsumedAt = shouldResetUploadAuthorizationMaterial
+    ? null
+    : `${item.uploadAuthorizationConsumedAt ?? ''}`.trim() || null;
+  const objectKey = shouldResetUploadAuthorizationMaterial
+    ? null
+    : item.objectKey ?? null;
+  const shared = {
+    assetLocalId: item.assetLocalId,
+    platform: item.platform,
+    instanceId: item.instanceId,
+    accountId: item.accountId,
+    conversationId: item.conversationId,
+    messageId: item.messageId ?? null,
+    kind: item.kind ?? null,
+    mimeType: item.mimeType ?? null,
+    fileName: item.fileName ?? null,
+    sizeBytes: item.sizeBytes ?? null,
+    sha256: item.sha256 ?? null,
+    sourceUrl
+  };
 
-  switch (item.uploadStatus) {
-    case 'pending_upload':
+  switch (resumeStatus) {
+    case 'staging_local':
       return {
-        assetLocalId: item.assetLocalId,
-        platform: item.platform,
-        instanceId: item.instanceId,
-        accountId: item.accountId,
-        conversationId: item.conversationId,
-        messageId: item.messageId ?? null,
-        kind: item.kind ?? null,
-        mimeType: item.mimeType ?? null,
-        fileName: item.fileName ?? null,
-        sizeBytes: item.sizeBytes ?? null,
-        sha256: item.sha256 ?? null,
-        sourceUrl,
+        ...shared,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'staging_local',
+          localStagingPath,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'pending_upload_authorization':
+      return {
+        ...shared,
         uploadState: createConversationAssetUploadState(item.assetLocalId, {
           status: 'pending_upload_authorization',
           localStagingPath,
-          objectKey: item.objectKey ?? null,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'upload_authorized':
+      return {
+        ...shared,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'upload_authorized',
+          localStagingPath,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
+          assetServiceAssetId: item.assetServiceAssetId ?? null,
+          lastTransitionAt: uploadedAt ?? createdAt
+        })
+      };
+    case 'awaiting_asset_service_registration':
+      return {
+        ...shared,
+        uploadState: createConversationAssetUploadState(item.assetLocalId, {
+          status: 'awaiting_asset_service_registration',
+          localStagingPath,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
           assetServiceAssetId: item.assetServiceAssetId ?? null,
           lastTransitionAt: uploadedAt ?? createdAt
         })
       };
     case 'uploaded':
       return {
-        assetLocalId: item.assetLocalId,
-        platform: item.platform,
-        instanceId: item.instanceId,
-        accountId: item.accountId,
-        conversationId: item.conversationId,
-        messageId: item.messageId ?? null,
-        kind: item.kind ?? null,
-        mimeType: item.mimeType ?? null,
-        fileName: item.fileName ?? null,
-        sizeBytes: item.sizeBytes ?? null,
-        sha256: item.sha256 ?? null,
-        sourceUrl,
+        ...shared,
         uploadState: createConversationAssetUploadState(item.assetLocalId, {
           status: 'uploaded',
           localStagingPath,
-          objectKey: item.objectKey ?? null,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
           assetServiceAssetId: item.assetServiceAssetId ?? null,
           lastTransitionAt: uploadedAt ?? createdAt
         })
       };
-    case 'failed':
+    case 'retryable_failed':
+    case 'permanent_failed':
       return {
-        assetLocalId: item.assetLocalId,
-        platform: item.platform,
-        instanceId: item.instanceId,
-        accountId: item.accountId,
-        conversationId: item.conversationId,
-        messageId: item.messageId ?? null,
-        kind: item.kind ?? null,
-        mimeType: item.mimeType ?? null,
-        fileName: item.fileName ?? null,
-        sizeBytes: item.sizeBytes ?? null,
-        sha256: item.sha256 ?? null,
-        sourceUrl,
+        ...shared,
         uploadState: createConversationAssetUploadState(item.assetLocalId, {
-          status: 'retryable_failed',
+          status: resumeStatus,
           localStagingPath,
-          objectKey: item.objectKey ?? null,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
           assetServiceAssetId: item.assetServiceAssetId ?? null,
           previousStatus,
           lastError: 'archive_marked_failed',
@@ -149,21 +280,14 @@ export function createConversationAssetRecordFromArchiveItem(
     case 'pending_capture':
     default:
       return {
-        assetLocalId: item.assetLocalId,
-        platform: item.platform,
-        instanceId: item.instanceId,
-        accountId: item.accountId,
-        conversationId: item.conversationId,
-        messageId: item.messageId ?? null,
-        kind: item.kind ?? null,
-        mimeType: item.mimeType ?? null,
-        fileName: item.fileName ?? null,
-        sizeBytes: item.sizeBytes ?? null,
-        sha256: item.sha256 ?? null,
-        sourceUrl,
+        ...shared,
         uploadState: createConversationAssetUploadState(item.assetLocalId, {
           localStagingPath,
-          objectKey: item.objectKey ?? null,
+          objectKey,
+          uploadSessionId,
+          uploadAuthorizationId,
+          uploadAuthorizationExpiresAt,
+          uploadAuthorizationConsumedAt,
           assetServiceAssetId: item.assetServiceAssetId ?? null,
           lastTransitionAt: uploadedAt ?? createdAt
         })

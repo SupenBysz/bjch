@@ -3,7 +3,7 @@ import type {
   DebugRuntimeInjectionDiagnosticsV1,
   PlatformRuntimeInjectionSnapshotV1,
   RuntimeInjectionStageIdV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export interface RuntimeSnapshot {
   state: 'idle' | 'attached';

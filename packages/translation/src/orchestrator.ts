@@ -1,4 +1,4 @@
-import type { TranslationModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt3/contracts';
+import type { TranslationModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
 import type {
   TranslationMeteringRecord,
   TranslationProvider,

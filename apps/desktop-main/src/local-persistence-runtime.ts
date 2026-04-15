@@ -9,7 +9,7 @@ import type {
   DesktopPlatformInstanceStatusV1,
   DesktopPlatformInstanceV1,
   DesktopWorkspacePreferenceSnapshotV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const STORAGE_VERSION = 3;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');

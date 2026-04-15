@@ -1,8 +1,8 @@
 {
-  "name": "@kt3/host-core",
+  "name": "@kt4/host-core",
   "version": "0.1.0",
   "private": true,
-  "description": "Host core skeleton for kt3-desktop",
+  "description": "Host core skeleton for kt4-desktop-client",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
@@ -13,12 +13,12 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kt3/conversation-pipeline": "0.1.0",
-    "@kt3/debug-agent": "0.1.0",
-    "@kt3/module-host": "0.1.0",
-    "@kt3/private-mode": "0.1.0",
-    "@kt3/plugin-host": "0.1.0",
-    "@kt3/proxy": "0.1.0",
-    "@kt3/translation": "0.1.0"
+    "@kt4/conversation-pipeline": "0.1.0",
+    "@kt4/debug-agent": "0.1.0",
+    "@kt4/module-host": "0.1.0",
+    "@kt4/private-mode": "0.1.0",
+    "@kt4/plugin-host": "0.1.0",
+    "@kt4/proxy": "0.1.0",
+    "@kt4/translation": "0.1.0"
   }
 }

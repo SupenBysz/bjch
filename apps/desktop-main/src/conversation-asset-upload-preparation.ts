@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt3/contracts';
+import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt4/contracts';
 
 export interface ConversationAssetUploadPreparationInput {
   limit: number;

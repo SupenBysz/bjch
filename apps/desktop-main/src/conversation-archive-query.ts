@@ -200,6 +200,34 @@ export interface ConversationArchiveQueryConversationAttachmentItem {
   objectKey?: string | null;
   downloadUrlSnapshot?: string | null;
   uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+  resumeStatus?:
+    | 'pending_capture'
+    | 'staging_local'
+    | 'pending_upload_authorization'
+    | 'upload_authorized'
+    | 'uploading_object_storage'
+    | 'awaiting_asset_service_registration'
+    | 'registering_asset_service'
+    | 'uploaded'
+    | 'retryable_failed'
+    | 'permanent_failed'
+    | null;
+  previousStatus?:
+    | 'pending_capture'
+    | 'staging_local'
+    | 'pending_upload_authorization'
+    | 'upload_authorized'
+    | 'uploading_object_storage'
+    | 'awaiting_asset_service_registration'
+    | 'registering_asset_service'
+    | 'uploaded'
+    | 'retryable_failed'
+    | 'permanent_failed'
+    | null;
+  uploadSessionId?: string | null;
+  uploadAuthorizationId?: string | null;
+  uploadAuthorizationExpiresAt?: string | null;
+  uploadAuthorizationConsumedAt?: string | null;
   createdAt: string;
   uploadedAt?: string | null;
 }

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type {
   ContactProfileDetailV1,
   ContactProfileListItemV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import type { AuthRuntime } from './auth-runtime';
 
 const STORAGE_VERSION = 1;

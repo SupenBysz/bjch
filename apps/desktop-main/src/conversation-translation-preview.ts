@@ -7,7 +7,7 @@ import type {
   LocalTranslationPreviewResultV1,
   TranslationRequestV1,
   TranslationResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import type { ContactProfileRuntime } from './contact-profile-runtime';
 
 const PREVIEW_SOURCE_LANG = 'zh-Hans-CN';

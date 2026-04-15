@@ -1,7 +1,7 @@
 import type {
   DesktopPlatformInstanceV1,
   DesktopPlatformPortDialogDraftV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export type Locale = 'zh-CN' | 'en-US';
 

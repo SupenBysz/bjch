@@ -9,7 +9,7 @@ import type {
   TranslationModeV1,
   TranslationRequestV1,
   TranslationResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import type { ConversationArchiveRuntime } from './conversation-archive-runtime';
 import { buildConversationTranslationSourceTextHash } from './conversation-translation-archive';
 

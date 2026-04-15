@@ -1,5 +1,5 @@
 import type { AuthRuntime } from './auth-runtime';
-import type { RuntimeControlClient } from '@kt3/communication';
+import type { RuntimeControlClient } from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';

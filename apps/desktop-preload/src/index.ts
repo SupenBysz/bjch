@@ -35,8 +35,8 @@ import type {
   LocalTranslationPreviewResultV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
-} from '@kt3/contracts';
-import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt3/host-core';
+} from '@kt4/contracts';
+import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
 import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
@@ -52,7 +52,7 @@ import type {
   RuntimeOutgoingPrepareRequestV1,
   RuntimeOutgoingPrepareResultV1,
   RuntimeSendGateResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -432,6 +432,12 @@ export interface DesktopConversationAssetProcessingSnapshot {
     capturedAssetLocalIds: string[];
     advancedCount: number;
     advancedAssetLocalIds: string[];
+    authorizedCount: number;
+    authorizedAssetLocalIds: string[];
+    objectUploadedCount: number;
+    objectUploadedAssetLocalIds: string[];
+    registeredCount: number;
+    registeredAssetLocalIds: string[];
   } | null;
 }
 
@@ -450,6 +456,7 @@ export interface DesktopConversationAssetUploadTransition {
   at?: string;
   error?: string;
   localStagingPath?: string;
+  uploadSessionId?: string;
   authorizationId?: string;
   authorizationExpiresAt?: string;
   objectKey?: string;
@@ -723,9 +730,15 @@ export interface RuntimeBridgeApi {
 
 function resolveRuntimeTargetMeta(): RuntimeBridgeTargetMetaV1 | null {
   const argv = process.argv;
-  const platformArg = argv.find((entry) => entry.startsWith('--kt3-runtime-platform='));
-  const viewArg = argv.find((entry) => entry.startsWith('--kt3-runtime-view='));
-  const accountArg = argv.find((entry) => entry.startsWith('--kt3-runtime-account='));
+  const platformArg =
+    argv.find((entry) => entry.startsWith('--kt4-runtime-platform=')) ??
+    argv.find((entry) => entry.startsWith('--kt3-runtime-platform='));
+  const viewArg =
+    argv.find((entry) => entry.startsWith('--kt4-runtime-view=')) ??
+    argv.find((entry) => entry.startsWith('--kt3-runtime-view='));
+  const accountArg =
+    argv.find((entry) => entry.startsWith('--kt4-runtime-account=')) ??
+    argv.find((entry) => entry.startsWith('--kt3-runtime-account='));
 
   const platform = platformArg?.split('=')[1];
   const viewId = viewArg?.split('=')[1];
@@ -743,194 +756,226 @@ function resolveRuntimeTargetMeta(): RuntimeBridgeTargetMetaV1 | null {
 }
 
 let runtimeTarget = resolveRuntimeTargetMeta();
+const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop';
+const WINDOW_CHANNEL_PREFIX = 'kt4-window';
+
+function desktopChannel(name: string) {
+  return `${DESKTOP_CHANNEL_PREFIX}:${name}`;
+}
+
+function windowChannel(name: string) {
+  return `${WINDOW_CHANNEL_PREFIX}:${name}`;
+}
+
+function invokeDesktopChannel<T>(name: string, args?: unknown) {
+  return ipcRenderer.invoke(desktopChannel(name), args) as Promise<T>;
+}
+
+function invokeWindowChannel<T>(name: string) {
+  return ipcRenderer.invoke(windowChannel(name)) as Promise<T>;
+}
+
+function onDesktopChannel(name: string, handler: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
+  ipcRenderer.on(desktopChannel(name), handler);
+  return () => {
+    ipcRenderer.removeListener(desktopChannel(name), handler);
+  };
+}
+
+function onWindowChannel(name: string, handler: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
+  ipcRenderer.on(windowChannel(name), handler);
+  return () => {
+    ipcRenderer.removeListener(windowChannel(name), handler);
+  };
+}
 
 const bridgeApi: DesktopBridgeApi = {
   version: '3.6.0',
   ping() {
-    return 'kt3-desktop-preload-ok';
+    return 'kt4-desktop-preload-ok';
   },
   async getAuthSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-auth-snapshot');
+    return invokeDesktopChannel('get-auth-snapshot');
   },
   async getLoginDiagnostics() {
-    return ipcRenderer.invoke('kt3-desktop:get-login-diagnostics');
+    return invokeDesktopChannel('get-login-diagnostics');
   },
   async login(args) {
-    return ipcRenderer.invoke('kt3-desktop:auth-login', args);
+    return invokeDesktopChannel('auth-login', args);
   },
   async logout() {
-    return ipcRenderer.invoke('kt3-desktop:auth-logout');
+    return invokeDesktopChannel('auth-logout');
   },
   async getLocalPersistenceSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-local-persistence-snapshot');
+    return invokeDesktopChannel('get-local-persistence-snapshot');
   },
   async getConversationArchiveSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-conversation-archive-snapshot');
+    return invokeDesktopChannel('get-conversation-archive-snapshot');
   },
   async getConversationAssetRuntimeSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-runtime-snapshot');
+    return invokeDesktopChannel('get-conversation-asset-runtime-snapshot');
   },
   async getConversationAssetProcessingSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-conversation-asset-processing-snapshot');
+    return invokeDesktopChannel('get-conversation-asset-processing-snapshot');
   },
   async runConversationAssetProcessingReconcile() {
-    return ipcRenderer.invoke('kt3-desktop:run-conversation-asset-processing-reconcile');
+    return invokeDesktopChannel('run-conversation-asset-processing-reconcile');
   },
   async transitionConversationAssetRuntime(args) {
-    return ipcRenderer.invoke('kt3-desktop:conversation-asset-runtime-transition', args);
+    return invokeDesktopChannel('conversation-asset-runtime-transition', args);
   },
   async openConversationArchiveConversation(args) {
-    return ipcRenderer.invoke('kt3-desktop:conversation-archive-open-conversation', args);
+    return invokeDesktopChannel('conversation-archive-open-conversation', args);
   },
   async queryConversationArchiveAssetUploadQueue(args) {
-    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-asset-upload-queue', args);
+    return invokeDesktopChannel('conversation-archive-query-asset-upload-queue', args);
   },
   async queryConversationArchiveContext(args) {
-    return ipcRenderer.invoke('kt3-desktop:conversation-archive-query-context', args);
+    return invokeDesktopChannel('conversation-archive-query-context', args);
   },
   async setSecondaryNavMode(mode) {
-    return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-mode', mode);
+    return invokeDesktopChannel('set-secondary-nav-mode', mode);
   },
   async setSecondaryNavWidth(width) {
-    return ipcRenderer.invoke('kt3-desktop:set-secondary-nav-width', width);
+    return invokeDesktopChannel('set-secondary-nav-width', width);
   },
   async setPlatformAsideWidth(width) {
-    return ipcRenderer.invoke('kt3-desktop:set-platform-aside-width', width);
+    return invokeDesktopChannel('set-platform-aside-width', width);
   },
   async setWorkspaceZoomFactor(zoomFactor) {
-    return ipcRenderer.invoke('kt3-desktop:set-workspace-zoom-factor', zoomFactor);
+    return invokeDesktopChannel('set-workspace-zoom-factor', zoomFactor);
   },
   async setWorkspaceSection(section) {
-    return ipcRenderer.invoke('kt3-desktop:set-workspace-section', section);
+    return invokeDesktopChannel('set-workspace-section', section);
   },
   async openLanguagePicker(args) {
-    return ipcRenderer.invoke('kt3-desktop:open-language-picker', args);
+    return invokeDesktopChannel('open-language-picker', args);
   },
   async openAnnouncementsPanel(args) {
-    await ipcRenderer.invoke('kt3-desktop:open-announcements-panel', args);
+    await invokeDesktopChannel('open-announcements-panel', args);
   },
   async resizeAnnouncementsPanel(args) {
-    await ipcRenderer.invoke('kt3-desktop:resize-announcements-panel', args);
+    await invokeDesktopChannel('resize-announcements-panel', args);
   },
   async openPlatformPortDialog(args) {
-    return ipcRenderer.invoke('kt3-desktop:open-platform-port-dialog', args);
+    return invokeDesktopChannel('open-platform-port-dialog', args);
   },
   async getPlatformPortDialogPayload() {
-    return ipcRenderer.invoke('kt3-desktop:get-platform-port-dialog-payload');
+    return invokeDesktopChannel('get-platform-port-dialog-payload');
   },
   async submitPlatformPortDialog(args) {
-    await ipcRenderer.invoke('kt3-desktop:submit-platform-port-dialog', args);
+    await invokeDesktopChannel('submit-platform-port-dialog', args);
   },
   async cancelPlatformPortDialog() {
-    await ipcRenderer.invoke('kt3-desktop:cancel-platform-port-dialog');
+    await invokeDesktopChannel('cancel-platform-port-dialog');
   },
   async submitLanguagePicker(args) {
-    await ipcRenderer.invoke('kt3-desktop:submit-language-picker', args);
+    await invokeDesktopChannel('submit-language-picker', args);
   },
   async cancelLanguagePicker() {
-    await ipcRenderer.invoke('kt3-desktop:cancel-language-picker');
+    await invokeDesktopChannel('cancel-language-picker');
   },
   async createPlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:create-platform-instance', args);
+    return invokeDesktopChannel('create-platform-instance', args);
   },
   async updatePlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:update-platform-instance', args);
+    return invokeDesktopChannel('update-platform-instance', args);
   },
   async setPlatformInstanceNavVisibility(args) {
-    return ipcRenderer.invoke('kt3-desktop:set-platform-instance-nav-visibility', args);
+    return invokeDesktopChannel('set-platform-instance-nav-visibility', args);
   },
   async releasePlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:release-platform-instance', args);
+    return invokeDesktopChannel('release-platform-instance', args);
   },
   async archivePlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:archive-platform-instance', args);
+    return invokeDesktopChannel('archive-platform-instance', args);
   },
   async activatePlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:activate-platform-instance', args);
+    return invokeDesktopChannel('activate-platform-instance', args);
   },
   async refreshPlatformInstance(args) {
-    return ipcRenderer.invoke('kt3-desktop:refresh-platform-instance', args);
+    return invokeDesktopChannel('refresh-platform-instance', args);
   },
   async setWorkspaceBrowserState(args) {
-    await ipcRenderer.invoke('kt3-desktop:set-workspace-browser-state', args);
+    await invokeDesktopChannel('set-workspace-browser-state', args);
   },
   async resolvePluginRegistry(args) {
-    return ipcRenderer.invoke('kt3-desktop:plugin-resolve-official', args);
+    return invokeDesktopChannel('plugin-resolve-official', args);
   },
   async createAndAttachPluginDebugOverride(args) {
-    return ipcRenderer.invoke('kt3-desktop:plugin-create-debug-session', args);
+    return invokeDesktopChannel('plugin-create-debug-session', args);
   },
   async attachPluginDebugOverride(args) {
-    return ipcRenderer.invoke('kt3-desktop:plugin-attach-debug-override', args);
+    return invokeDesktopChannel('plugin-attach-debug-override', args);
   },
   async clearPluginDebugOverride() {
-    return ipcRenderer.invoke('kt3-desktop:plugin-clear-debug-override');
+    return invokeDesktopChannel('plugin-clear-debug-override');
   },
   async getPluginResolutionSnapshot() {
-    return ipcRenderer.invoke('kt3-desktop:get-plugin-resolution-snapshot');
+    return invokeDesktopChannel('get-plugin-resolution-snapshot');
   },
   async upsertContactProfileAccount(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-account', args);
+    return invokeDesktopChannel('contact-profile-upsert-account', args);
   },
   async getContactProfileAccount(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-account', args);
+    return invokeDesktopChannel('contact-profile-get-account', args);
   },
   async listContactProfiles(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-list-contacts', args);
+    return invokeDesktopChannel('contact-profile-list-contacts', args);
   },
   async findCachedContactProfileMatch(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-find-cached-match', args);
+    return invokeDesktopChannel('contact-profile-find-cached-match', args);
   },
   async resolveObservedContactProfileConversation(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-resolve-observed-conversation', args);
+    return invokeDesktopChannel('contact-profile-resolve-observed-conversation', args);
   },
   async hydrateContactProfileListItems(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-hydrate-list-items', args);
+    return invokeDesktopChannel('contact-profile-hydrate-list-items', args);
   },
   async getContactProfile(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact', args);
+    return invokeDesktopChannel('contact-profile-get-contact', args);
   },
   async createContactProfile(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-create-contact', args);
+    return invokeDesktopChannel('contact-profile-create-contact', args);
   },
   async updateContactProfile(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-update-contact', args);
+    return invokeDesktopChannel('contact-profile-update-contact', args);
   },
   async getContactProfileFieldSchemas(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-field-schemas', args);
+    return invokeDesktopChannel('contact-profile-get-field-schemas', args);
   },
   async upsertContactProfileFieldSchemas(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-field-schemas', args);
+    return invokeDesktopChannel('contact-profile-upsert-field-schemas', args);
   },
   async refreshContactProfileConversationDecorations(args) {
-    await ipcRenderer.invoke('kt3-desktop:contact-profile-refresh-conversation-decorations', args);
+    await invokeDesktopChannel('contact-profile-refresh-conversation-decorations', args);
   },
   async getContactTagSchema(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-tag-schema', args);
+    return invokeDesktopChannel('contact-profile-get-tag-schema', args);
   },
   async upsertContactTagSchema(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-upsert-tag-schema', args);
+    return invokeDesktopChannel('contact-profile-upsert-tag-schema', args);
   },
   async getContactTagValues(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-contact-tag-values', args);
+    return invokeDesktopChannel('contact-profile-get-contact-tag-values', args);
   },
   async patchContactTagValues(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-patch-contact-tag-values', args);
+    return invokeDesktopChannel('contact-profile-patch-contact-tag-values', args);
   },
   async getContactProfileSyncStatus(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-get-sync-status', args);
+    return invokeDesktopChannel('contact-profile-get-sync-status', args);
   },
   async triggerContactProfileLegacyImport(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-trigger-legacy-import', args);
+    return invokeDesktopChannel('contact-profile-trigger-legacy-import', args);
   },
   async confirmContactProfileContextSwitch(args) {
-    return ipcRenderer.invoke('kt3-desktop:contact-profile-confirm-context-switch', args);
+    return invokeDesktopChannel('contact-profile-confirm-context-switch', args);
   },
   async forceWorkspaceRuntimeProbe(args) {
-    return ipcRenderer.invoke('kt3-desktop:force-workspace-runtime-probe', args);
+    return invokeDesktopChannel('force-workspace-runtime-probe', args);
   },
   async forceWorkspaceRuntimeReinject(args) {
-    return ipcRenderer.invoke('kt3-desktop:force-workspace-runtime-reinject', args);
+    return invokeDesktopChannel('force-workspace-runtime-reinject', args);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (
@@ -939,13 +984,10 @@ const bridgeApi: DesktopBridgeApi = {
     ) => {
       listener(request);
     };
-    ipcRenderer.on('kt3-desktop:contact-profile-focus-requested', handler);
-    return () => {
-      ipcRenderer.removeListener('kt3-desktop:contact-profile-focus-requested', handler);
-    };
+    return onDesktopChannel('contact-profile-focus-requested', handler);
   },
   async getRuntimeSummary() {
-    return ipcRenderer.invoke('kt3-desktop:get-runtime-summary');
+    return invokeDesktopChannel('get-runtime-summary');
   }
 };
 
@@ -966,7 +1008,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    await ipcRenderer.invoke('kt3-desktop:runtime-emit', {
+    await invokeDesktopChannel('runtime-emit', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       type,
@@ -978,7 +1020,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-request-translation-preview-context', {
+    return invokeDesktopChannel('runtime-request-translation-preview-context', {
       ...runtimeTarget,
       ...args
     });
@@ -988,7 +1030,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-select-translation-preview-language', {
+    return invokeDesktopChannel('runtime-select-translation-preview-language', {
       ...runtimeTarget,
       ...args
     });
@@ -998,7 +1040,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-select-translation-preview-provider', {
+    return invokeDesktopChannel('runtime-select-translation-preview-provider', {
       ...runtimeTarget,
       ...args
     });
@@ -1008,7 +1050,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-request-translation-preview', {
+    return invokeDesktopChannel('runtime-request-translation-preview', {
       ...runtimeTarget,
       ...args
     });
@@ -1018,7 +1060,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-request-conversation-list-decorations', {
+    return invokeDesktopChannel('runtime-request-conversation-list-decorations', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       rows: Array.isArray(args?.rows) ? args.rows : []
@@ -1029,7 +1071,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-request-send-gate', {
+    return invokeDesktopChannel('runtime-request-send-gate', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       ...args
@@ -1040,7 +1082,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-prepare-outgoing', {
+    return invokeDesktopChannel('runtime-prepare-outgoing', {
       ...runtimeTarget,
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()
@@ -1051,7 +1093,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-inject-composer-text', {
+    return invokeDesktopChannel('runtime-inject-composer-text', {
       ...runtimeTarget,
       text: String(args?.text ?? ''),
       replaceExisting: args?.replaceExisting !== false,
@@ -1063,7 +1105,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    return ipcRenderer.invoke('kt3-desktop:runtime-resolve-message-display-translations', {
+    return invokeDesktopChannel('runtime-resolve-message-display-translations', {
       ...runtimeTarget,
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()
@@ -1074,7 +1116,7 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       throw new Error('runtime bridge target unavailable');
     }
 
-    await ipcRenderer.invoke('kt3-desktop:runtime-log', {
+    await invokeDesktopChannel('runtime-log', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       level,
@@ -1086,39 +1128,37 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
 
 const windowApi: DesktopWindowApi = {
   async getState() {
-    return ipcRenderer.invoke('kt3-window:get-state');
+    return invokeWindowChannel('get-state');
   },
   async minimize() {
-    await ipcRenderer.invoke('kt3-window:minimize');
+    await invokeWindowChannel('minimize');
   },
   async maximize() {
-    await ipcRenderer.invoke('kt3-window:maximize');
+    await invokeWindowChannel('maximize');
   },
   async unmaximize() {
-    await ipcRenderer.invoke('kt3-window:unmaximize');
+    await invokeWindowChannel('unmaximize');
   },
   async toggleMaximize() {
-    return ipcRenderer.invoke('kt3-window:toggle-maximize');
+    return invokeWindowChannel('toggle-maximize');
   },
   async toggleDevTools() {
-    await ipcRenderer.invoke('kt3-window:toggle-devtools');
+    await invokeWindowChannel('toggle-devtools');
   },
   async close() {
-    await ipcRenderer.invoke('kt3-window:close');
+    await invokeWindowChannel('close');
   },
   onStateChanged(listener) {
     const handler = (_event: Electron.IpcRendererEvent, state: DesktopWindowState) => {
       listener(state);
     };
-
-    ipcRenderer.on('kt3-window:state-changed', handler);
-
-    return () => {
-      ipcRenderer.removeListener('kt3-window:state-changed', handler);
-    };
+    return onWindowChannel('state-changed', handler);
   }
 };
 
+contextBridge.exposeInMainWorld('kt4Desktop', bridgeApi);
 contextBridge.exposeInMainWorld('kt3Desktop', bridgeApi);
+contextBridge.exposeInMainWorld('kt4RuntimeBridge', runtimeBridgeApi);
 contextBridge.exposeInMainWorld('kt3RuntimeBridge', runtimeBridgeApi);
+contextBridge.exposeInMainWorld('kt4Window', windowApi);
 contextBridge.exposeInMainWorld('kt3Window', windowApi);

@@ -1,8 +1,8 @@
-# @kt3/contracts
+# @kt4/contracts
 
 ## 项目概述
 
-`@kt3/contracts` 是 `kt3-desktop` 及其相关服务共享的协议类型包，用于冻结客户端、registry、调试控制面和私有化链路之间的结构边界。
+`@kt4/contracts` 是 `kt4-desktop-client` 及其相关服务共享的协议类型包，用于冻结客户端、registry、调试控制面和私有化链路之间的结构边界。
 
 ## 核心职责
 

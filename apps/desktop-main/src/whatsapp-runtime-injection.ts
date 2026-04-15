@@ -15,8 +15,8 @@ import type {
   TranslationRequestV1,
   WhatsAppConversationSnapshotV1,
   WhatsAppMessageSnapshotV1
-} from '@kt3/contracts';
-import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt3/plugin-host';
+} from '@kt4/contracts';
+import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
@@ -272,7 +272,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 
 function buildWhatsAppFixtureBootstrapBody(embeddedTargetJson = 'null') {
   return String.raw`
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${embeddedTargetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -482,7 +482,7 @@ function buildWhatsAppArtifactInjectionScript(
   return `(() => {
   const fallback = () => {${fallbackBody}
   };
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${targetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -497,8 +497,8 @@ function buildWhatsAppArtifactInjectionScript(
   const preparedArtifacts = ${preparedArtifactsJson};
   const runtimeSource = ${runtimeSourceJson};
   const stylesSource = ${stylesSourceJson};
-  window.__kt3WhatsAppArtifactWrapperInstalled = true;
-  window.__kt3WhatsAppArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
+  window.__kt4WhatsAppArtifactWrapperInstalled = true;
+  window.__kt4WhatsAppArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
 
   if (!runtimeSource) {
     fallback();
@@ -506,7 +506,7 @@ function buildWhatsAppArtifactInjectionScript(
   }
 
   if (stylesSource) {
-    const styleId = 'kt3-whatsapp-page-runtime-style';
+    const styleId = 'kt4-whatsapp-page-runtime-style';
     if (!document.getElementById(styleId)) {
       const styleEl = document.createElement('style');
       styleEl.id = styleId;
@@ -518,7 +518,7 @@ function buildWhatsAppArtifactInjectionScript(
   let definedRuntime;
   const module = { exports: {} };
   const exports = module.exports;
-  const KT3Runtime = {
+  const KT4Runtime = {
     define(runtime) {
       definedRuntime = runtime;
     }
@@ -774,9 +774,9 @@ export function createWhatsAppRuntimeInjectionController(
   return {
     platform: 'whatsapp',
     additionalArguments: [
-      '--kt3-runtime-platform=whatsapp',
-      `--kt3-runtime-view=${options.viewId}`,
-      `--kt3-runtime-account=${options.accountId}`
+      '--kt4-runtime-platform=whatsapp',
+      `--kt4-runtime-view=${options.viewId}`,
+      `--kt4-runtime-account=${options.accountId}`
     ],
     fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
     buildInjectionScript() {

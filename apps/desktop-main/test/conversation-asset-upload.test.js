@@ -35,12 +35,15 @@ test('conversation asset upload state machine advances through local staging, di
   const authorized = advanceConversationAssetUploadState(staged.state, {
     type: 'issue-upload-authorization',
     at: '2026-04-08T10:02:00.000Z',
+    uploadSessionId: 'session-1',
     authorizationId: 'auth-1',
-    authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
+    authorizationExpiresAt: '2026-04-08T10:12:00.000Z',
+    objectKey: 'assets/asset-1.bin'
   });
 
   assert.equal(authorized.applied, true);
   assert.equal(authorized.state.status, 'upload_authorized');
+  assert.equal(authorized.state.uploadSessionId, 'session-1');
   assert.equal(authorized.state.uploadAuthorizationId, 'auth-1');
   assert.equal(hasConversationAssetTemporaryUploadAuthorization(authorized.state), true);
 
@@ -62,8 +65,9 @@ test('conversation asset upload state machine advances through local staging, di
   assert.equal(uploadedToObjectStorage.applied, true);
   assert.equal(uploadedToObjectStorage.state.status, 'awaiting_asset_service_registration');
   assert.equal(uploadedToObjectStorage.state.objectKey, 'assets/asset-1.bin');
-  assert.equal(uploadedToObjectStorage.state.uploadAuthorizationId, null);
-  assert.equal(uploadedToObjectStorage.state.uploadAuthorizationExpiresAt, null);
+  assert.equal(uploadedToObjectStorage.state.uploadSessionId, 'session-1');
+  assert.equal(uploadedToObjectStorage.state.uploadAuthorizationId, 'auth-1');
+  assert.equal(uploadedToObjectStorage.state.uploadAuthorizationExpiresAt, '2026-04-08T10:12:00.000Z');
 
   const registering = advanceConversationAssetUploadState(uploadedToObjectStorage.state, {
     type: 'begin-asset-service-registration',
@@ -97,6 +101,7 @@ test('retryable failures preserve the prior stage and can be retried', () => {
     ).state,
     {
       type: 'issue-upload-authorization',
+      uploadSessionId: 'session-2',
       authorizationId: 'auth-2',
       authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
     }
@@ -139,6 +144,7 @@ test('expired upload authorization returns to pending upload authorization', () 
     ).state,
     {
       type: 'issue-upload-authorization',
+      uploadSessionId: 'session-expire',
       authorizationId: 'auth-expire',
       authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
     }
@@ -151,6 +157,7 @@ test('expired upload authorization returns to pending upload authorization', () 
 
   assert.equal(expired.applied, true);
   assert.equal(expired.state.status, 'pending_upload_authorization');
+  assert.equal(expired.state.uploadSessionId, null);
   assert.equal(expired.state.uploadAuthorizationId, null);
   assert.equal(expired.state.uploadAuthorizationExpiresAt, null);
   assert.equal(expired.state.uploadAuthorizationConsumedAt, null);
@@ -170,6 +177,7 @@ test('missing local staging invalidates upload authorization and returns to stag
     ).state,
     {
       type: 'issue-upload-authorization',
+      uploadSessionId: 'session-local',
       authorizationId: 'auth-local',
       authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
     }
@@ -183,6 +191,7 @@ test('missing local staging invalidates upload authorization and returns to stag
 
   assert.equal(invalidated.applied, true);
   assert.equal(invalidated.state.status, 'staging_local');
+  assert.equal(invalidated.state.uploadSessionId, null);
   assert.equal(invalidated.state.uploadAuthorizationId, null);
   assert.equal(invalidated.state.uploadAuthorizationExpiresAt, null);
   assert.equal(invalidated.state.uploadAuthorizationConsumedAt, null);
@@ -203,6 +212,7 @@ test('permanent failures terminate unfinished uploads', () => {
       ).state,
       {
         type: 'issue-upload-authorization',
+        uploadSessionId: 'session-3',
         authorizationId: 'auth-3',
         authorizationExpiresAt: '2026-04-08T10:12:00.000Z'
       }

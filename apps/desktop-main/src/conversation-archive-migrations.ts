@@ -226,5 +226,35 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, purpose, message_id, source_text_hash, target_lang, mode)
       `
     ]
+  },
+  {
+    version: 4,
+    description: 'conversation asset crash resume persistence fields',
+    statements: [
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN resume_status TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN previous_status TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_session_id TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_id TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_expires_at TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_consumed_at TEXT
+      `
+    ]
   }
 ];

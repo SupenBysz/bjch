@@ -187,23 +187,23 @@ test('whatsapp runtime injection uses page artifact script when prepared runtime
       preparedArtifacts: {
         preparedAt: '2026-04-14T09:00:00.000Z',
         runtime: `
-KT3Runtime.define({
+KT4Runtime.define({
   async bootstrap(args) {
-    args.window.__kt3WhatsAppArtifactRuntimeInstalled = true;
+    args.window.__kt4WhatsAppArtifactRuntimeInstalled = true;
   }
 });
         `,
         runtimeBytes: 128,
-        styles: '.kt3-whatsapp-page-runtime{display:contents;}',
+        styles: '.kt4-whatsapp-page-runtime{display:contents;}',
         stylesBytes: 45
       }
     }
   });
 
   const script = controller.buildInjectionScript();
-  assert.match(script, /__kt3WhatsAppArtifactWrapperInstalled/);
+  assert.match(script, /__kt4WhatsAppArtifactWrapperInstalled/);
   assert.match(script, /whatsapp artifact runtime bootstrap failed/);
-  assert.match(script, /__kt3WhatsAppArtifactRuntimeInstalled/);
+  assert.match(script, /__kt4WhatsAppArtifactRuntimeInstalled/);
   assert.ok(script.includes('requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args)'));
   assert.ok(script.includes('selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args)'));
   assert.ok(script.includes('selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args)'));
@@ -271,7 +271,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
   assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger, sendText\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
-  assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
+  assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.match(source, /emit\('outgoing_send_state', payload\)/);
@@ -294,8 +294,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);
   assert.match(runtimeSnippet, /anchor\.insertAdjacentElement\('afterend', button\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
-  assert.match(source, /\.kt3-whatsapp-conversation-edit-button-host/);
-  assert.match(source, /\.kt3-whatsapp-conversation-edit-button \{/);
+  assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
+  assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
 });
 
 test('local whatsapp runtime requests conversation decorations and paints chips into the third line slot', () => {
@@ -308,10 +308,10 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
   assert.match(runtimeSnippet, /peerId: row\.chatId/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationTagDecoration/);
-  assert.match(runtimeSnippet, /kt3-whatsapp-conversation-tag-strip/);
-  assert.match(source, /window\.__kt3ForceConversationListDecorationRefresh = \(\) => \{/);
-  assert.match(source, /\.kt3-whatsapp-conversation-tag-slot \{/);
-  assert.match(source, /\.kt3-whatsapp-conversation-tag-chip \{/);
+  assert.match(runtimeSnippet, /kt4-whatsapp-conversation-tag-strip/);
+  assert.match(source, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
+  assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
+  assert.match(source, /\.kt4-whatsapp-conversation-tag-chip \{/);
 });
 
 test('local whatsapp runtime renders active conversation header tags as an absolute hanging strip', () => {
@@ -325,7 +325,7 @@ test('local whatsapp runtime renders active conversation header tags as an absol
   assert.match(runtimeSnippet, /strip\.style\.left = '0px';/);
   assert.match(runtimeSnippet, /strip\.style\.right = '0px';/);
   assert.match(runtimeSnippet, /resolveWhatsAppConversationHeaderDecoration\(activeConversation, rows\)/);
-  assert.match(source, /\.kt3-whatsapp-header-tags \{/);
+  assert.match(source, /\.kt4-whatsapp-header-tags \{/);
   assert.match(source, /left: 0;/);
   assert.match(source, /right: 0;/);
   assert.match(source, /bottom: -32px;/);
@@ -346,7 +346,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /existingSlot\.dataset\.kt3ClientMessageId/);
   assert.match(source, /function readMessageHtml\(root\)/);
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
-  assert.match(source, /\.kt3-whatsapp-message-display-translation \{/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
 });
 
 test('local whatsapp runtime mounts translation preview overlay as footer child kt4-actions host', () => {
@@ -357,24 +357,24 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
 
   assert.match(runtimeSnippet, /function findWhatsAppTranslationPreviewFooterHost\(/);
   assert.match(runtimeSnippet, /function ensureWhatsAppTranslationPreviewShell\(footer\)/);
-  assert.match(runtimeSnippet, /footer\.classList\.add\('kt3-whatsapp-translation-preview-footer'\)/);
-  assert.match(runtimeSnippet, /shell\.className = 'kt4-actions kt3-whatsapp-translation-preview-shell'/);
+  assert.match(runtimeSnippet, /footer\.classList\.add\('kt4-whatsapp-translation-preview-footer'\)/);
+  assert.match(runtimeSnippet, /shell\.className = 'kt4-actions kt4-whatsapp-translation-preview-shell'/);
   assert.match(runtimeSnippet, /footer\.insertBefore\(shell, footer\.firstChild\)/);
   assert.match(runtimeSnippet, /bridge\.requestTranslationPreviewContext\(request\)/);
   assert.match(runtimeSnippet, /bridge\.requestLocalTranslationPreview\(\{/);
-  assert.match(runtimeSnippet, /kt3-whatsapp-translation-preview-overflow-trigger/);
-  assert.match(runtimeSnippet, /kt3-whatsapp-translation-preview-overflow-menu/);
+  assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-overflow-trigger/);
+  assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-overflow-menu/);
   assert.match(runtimeSnippet, /function syncWhatsAppTranslationPreviewToolbarOverflow\(shell\)/);
   assert.match(runtimeSnippet, /closeAllWhatsAppTranslationPreviewOverflowMenus\(\)/);
-  assert.match(source, /\.kt3-whatsapp-translation-preview-footer \{/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-footer \{/);
   assert.match(source, /margin-top: 72px !important;/);
-  assert.match(source, /\.kt4-actions\.kt3-whatsapp-translation-preview-shell \{/);
+  assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell \{/);
   assert.match(source, /left: 64px;/);
   assert.match(source, /right: 64px;/);
   assert.match(source, /top: -48px;/);
-  assert.match(source, /\.kt3-whatsapp-translation-preview-toolbar \[hidden\] \{/);
-  assert.match(source, /\.kt3-whatsapp-translation-preview-overflow-menu \{/);
-  assert.match(source, /\.kt3-whatsapp-translation-preview-overflow-trigger \{/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \[hidden\] \{/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-menu \{/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-trigger \{/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {
@@ -425,7 +425,7 @@ test('whatsapp runtime injection publishes runtime signal diagnostics for auth s
       },
       preparedArtifacts: {
         preparedAt: '2026-04-14T09:00:00.000Z',
-        runtime: 'KT3Runtime.define({ bootstrap() {} });',
+        runtime: 'KT4Runtime.define({ bootstrap() {} });',
         runtimeBytes: 35
       }
     }

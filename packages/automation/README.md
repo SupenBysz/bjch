@@ -1,8 +1,8 @@
-# @kt3/automation
+# @kt4/automation
 
 ## 项目概述
 
-`@kt3/automation` 是 `kt3-desktop` 的自动化模块骨架，负责定义自动化意图、自动化任务模型、审批边界和后续平台动作编排接口。
+`@kt4/automation` 是 `kt4-desktop-client` 的自动化模块骨架，负责定义自动化意图、自动化任务模型、审批边界和后续平台动作编排接口。
 
 ## 当前状态
 

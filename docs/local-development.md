@@ -8,7 +8,7 @@
 
 - 当前仓已经是 `KT4` 桌面客户端主线仓。
 - 当前代码基线来自 `kt3-desktop` 干净 `main` 分支，客户端第一刀的 KT4 迁移将在本仓重新落实现。
-- 内部 workspace 包名仍保留 `@kt3/*`，属于受控过渡态，不影响当前仓身份已经切到 `kt4-desktop-client`。
+- 内部 workspace 包名仍保留 `@kt4/*`，属于受控过渡态，不影响当前仓身份已经切到 `kt4-desktop-client`。
 
 ## 当前可运行范围
 
@@ -22,7 +22,7 @@
 
 - `plugin-registry / plugin-control / contact-profile / asset / bus` 的 KT4 第二刀接入
 - 远程 `kt4-desktop-client` 替换
-- 包级 `@kt3/* -> @kt4/*` 完整重命名
+- 包级 `@kt4/* -> @kt4/*` 完整重命名
 
 ## 环境变量
 

@@ -16,8 +16,8 @@ import type {
   PatchContactTagValuesRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
-} from '@kt3/contracts';
-import type { ContactProfileAuthContext, ContactProfileClient } from '@kt3/communication';
+} from '@kt4/contracts';
+import type { ContactProfileAuthContext, ContactProfileClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { AvatarCacheRuntime } from './avatar-cache-runtime';
 import type {

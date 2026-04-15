@@ -52,8 +52,12 @@ test('builds archive patch from a runtime record', () => {
     sha256: 'sha256-image',
     sourceUrl: 'https://example.invalid/image.png',
     uploadState: createConversationAssetUploadState('asset-5', {
-      status: 'uploaded',
+      status: 'awaiting_asset_service_registration',
       localStagingPath: '/tmp/image.png',
+      uploadSessionId: 'upload-session-5',
+      uploadAuthorizationId: 'upload-auth-5',
+      uploadAuthorizationExpiresAt: '2026-04-09T10:12:00.000Z',
+      uploadAuthorizationConsumedAt: '2026-04-09T10:01:00.000Z',
       objectKey: 'assets/image.png',
       assetServiceAssetId: 'asset-service-5',
       lastTransitionAt: uploadedAt
@@ -62,10 +66,16 @@ test('builds archive patch from a runtime record', () => {
 
   assert.deepEqual(patch, {
     assetLocalId: 'asset-5',
-    uploadStatus: 'uploaded',
+    uploadStatus: 'pending_upload',
+    resumeStatus: 'awaiting_asset_service_registration',
+    previousStatus: null,
     localStagingPath: '/tmp/image.png',
+    uploadSessionId: 'upload-session-5',
+    uploadAuthorizationId: 'upload-auth-5',
+    uploadAuthorizationExpiresAt: '2026-04-09T10:12:00.000Z',
+    uploadAuthorizationConsumedAt: '2026-04-09T10:01:00.000Z',
     assetServiceAssetId: 'asset-service-5',
     objectKey: 'assets/image.png',
-    uploadedAt
+    uploadedAt: undefined
   });
 });

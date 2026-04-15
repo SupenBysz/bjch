@@ -403,7 +403,7 @@ test('telegram artifact wrapper exposes message display translation resolver to 
       },
       preparedArtifacts: {
         preparedAt: '2026-04-12T00:00:00.000Z',
-        runtime: 'KT3Runtime.define({ bootstrap() {} });',
+        runtime: 'KT4Runtime.define({ bootstrap() {} });',
         runtimeBytes: 35
       }
     }
@@ -416,7 +416,10 @@ test('telegram artifact wrapper exposes message display translation resolver to 
 
 test('desktop main waits for conversation archive hydration before resolving message display translations', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
-  const handlerStart = source.indexOf("'kt3-desktop:runtime-resolve-message-display-translations'");
+  const handlerStart = Math.max(
+    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'"),
+    source.indexOf("'kt3-desktop:runtime-resolve-message-display-translations'")
+  );
   assert.notEqual(handlerStart, -1);
 
   const handlerSnippet = source.slice(handlerStart, handlerStart + 2600);
@@ -439,7 +442,7 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
   assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
-  assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
+  assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
@@ -564,7 +567,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const mutationSnippet = source.slice(mutationStart, mutationStart + 3200);
 
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
-  assert.match(source, /window\.__kt3ForceMessageDisplayTranslationProbe/);
+  assert.match(source, /window\.__kt4ForceMessageDisplayTranslationProbe/);
   assert.match(collectSnippet, /collectLiveMessageCandidateNodes\(\)/);
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
@@ -622,7 +625,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.doesNotMatch(renderSnippet, /slot\.textContent =/);
   assert.match(syncWidthSnippet, /nativeMessage\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /window\.getComputedStyle\(nativeMessage\)\.width/);
-  assert.match(syncWidthSnippet, /--kt3-message-display-width/);
+  assert.match(syncWidthSnippet, /--kt4-message-display-width/);
   assert.match(syncCurrentWidthSnippet, /findTelegramBubbleContentForMessage\(slot\)/);
   assert.match(syncCurrentWidthSnippet, /findTelegramNativeMessageNode\(slot, bubbleContent\)/);
   assert.match(renderSnippet, /syncMessageDisplaySlotWidthFromCurrentBubble\(slot\)/);
@@ -646,8 +649,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400, 'pending_retry'\)/);
   assert.match(shouldRequestSnippet, /currentState === 'ready'/);
   assert.match(shouldRequestSnippet, /currentState === 'skipped'/);
-  assert.match(removeIgnoredSnippet, /\[data-kt3-message-display-translation\]/);
-  assert.match(removeIgnoredSnippet, /\.kt3-telegram-message-display-translation/);
+  assert.match(removeIgnoredSnippet, /\[data-kt4-message-display-translation\]/);
+  assert.match(removeIgnoredSnippet, /\.kt4-telegram-message-display-translation/);
   assert.match(collectTextContentSnippet, /\.content-inner \.text-content/);
   assert.match(collectTextContentSnippet, /candidate\.closest\('\.content-inner'\)/);
   assert.match(readTextSnippet, /collectLiveMessageTextContentNodes\(node\)/);
@@ -669,17 +672,17 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(fixtureObserveSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
   assert.match(mutationSnippet, /isKt3InjectedNode\(record\.target\)/);
   assert.match(mutationSnippet, /scheduleMessageDisplayTranslationOverlay\(180, 'mutation'\)/);
-  assert.match(source, /\.kt3-telegram-message-display-translation/);
-  assert.match(source, /data-kt3-message-display-translation/);
-  assert.match(source, /data-kt3-message-display-active/);
+  assert.match(source, /\.kt4-telegram-message-display-translation/);
+  assert.match(source, /data-kt4-message-display-translation/);
+  assert.match(source, /data-kt4-message-display-active/);
   assert.match(source, /flex-direction: column !important;/);
-  assert.match(source, /\.message-content-wrapper\[data-kt3-message-display-active="true"\]/);
-  assert.match(source, /data-kt3-message-display-direction="outgoing"/);
-  assert.match(source, /\.gptBtn\[data-kt3-message-display-ai="true"\]/);
-  assert.match(source, /width: var\(--kt3-message-display-width, auto\) !important;/);
-  assert.match(source, /\[data-kt3-direction="incoming"\]/);
+  assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-active="true"\]/);
+  assert.match(source, /data-kt4-message-display-direction="outgoing"/);
+  assert.match(source, /\.gptBtn\[data-kt4-message-display-ai="true"\]/);
+  assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
+  assert.match(source, /\[data-kt4-direction="incoming"\]/);
   assert.match(source, /margin-right: auto !important;/);
-  assert.match(source, /\[data-kt3-direction="outgoing"\]/);
+  assert.match(source, /\[data-kt4-direction="outgoing"\]/);
   assert.match(source, /margin-left: auto !important;/);
   assert.match(source, /\.bubble-tail/);
   assert.match(source, /rgb\(0, 204, 94\)/);
@@ -791,8 +794,8 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   const prepareSnippet = source.slice(prepareStart, prepareStart + 6200);
   const pendingSnippet = source.slice(pendingStart, pendingStart + 3600);
 
-  assert.match(source, /window\.__kt3ForceOutgoingSendProbe = \(\) =>/);
-  assert.match(source, /window\.__kt3TelegramOutgoingSendDebug/);
+  assert.match(source, /window\.__kt4ForceOutgoingSendProbe = \(\) =>/);
+  assert.match(source, /window\.__kt4TelegramOutgoingSendDebug/);
   assert.match(diagnosticsSnippet, /pendingEchoCount/);
   assert.match(diagnosticsSnippet, /pendingEchoScanCount/);
   assert.match(diagnosticsSnippet, /lastPendingEchoScanSamples/);
@@ -803,7 +806,7 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.match(prepareSnippet, /updateOutgoingSendDiagnostics\(sent \? 'native_replayed' : 'native_replay_unavailable'/);
   assert.match(source, /function setOutgoingReplayGuard\(inputNode\) \{/);
   assert.match(source, /function isAllowedNativeOutgoingReplayText\(sourceText\) \{/);
-  assert.match(source, /window\.__kt3TelegramOutgoingSendReplayGuard = outgoingSendReplayGuard/);
+  assert.match(source, /window\.__kt4TelegramOutgoingSendReplayGuard = outgoingSendReplayGuard/);
   assert.match(source, /outgoingSendReplayGuard\.allowedUntil = Date\.now\(\) \+ 5000/);
   assert.match(source, /outgoingSendReplayGuard\.allowedText/);
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('pending_echo_wait'/);

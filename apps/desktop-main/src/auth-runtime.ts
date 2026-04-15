@@ -7,8 +7,8 @@ import type {
   DesktopAuthSnapshotV1,
   Kt3LoginResultV1,
   Kt3SessionRecordV1,
-} from '@kt3/contracts';
-import { createAuthClient } from '@kt3/communication';
+} from '@kt4/contracts';
+import { createAuthClient } from '@kt4/communication';
 
 interface PersistedAuthState {
   deviceId: string;

@@ -1,8 +1,8 @@
-# @kt3/host-core
+# @kt4/host-core
 
 ## 项目概述
 
-`@kt3/host-core` 是 `kt3-desktop` 的宿主内核骨架，承接主进程生命周期、窗口上下文和宿主 bootstrap 边界。
+`@kt4/host-core` 是 `kt4-desktop-client` 的宿主内核骨架，承接主进程生命周期、窗口上下文和宿主 bootstrap 边界。
 
 ## 当前状态
 

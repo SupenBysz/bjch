@@ -1,4 +1,4 @@
-import type { ConversationEventV1 } from '@kt3/contracts';
+import type { ConversationEventV1 } from '@kt4/contracts';
 import {
   materializeConversationMessage,
   type ConversationMaterializedMessageV1

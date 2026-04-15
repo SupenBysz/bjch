@@ -12,7 +12,7 @@ import type {
   ConversationTranslationArchiveRecordV1,
   ConversationTranslationPurposeV1,
   ConversationEventV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import { conversationArchiveMigrations } from './conversation-archive-migrations';
 import {
   buildConversationArchiveQueryConversationContextResult,
@@ -115,7 +115,35 @@ export interface ConversationArchiveRuntime {
   updateAssetUploadRecord(input: {
     assetLocalId: string;
     uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    resumeStatus?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    previousStatus?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
     localStagingPath?: string | null;
+    uploadSessionId?: string | null;
+    uploadAuthorizationId?: string | null;
+    uploadAuthorizationExpiresAt?: string | null;
+    uploadAuthorizationConsumedAt?: string | null;
     assetServiceAssetId?: string | null;
     objectKey?: string | null;
     downloadUrlSnapshot?: string | null;
@@ -836,10 +864,23 @@ function upsertConversationAssets(
         object_key,
         download_url_snapshot,
         upload_status,
+        resume_status,
+        previous_status,
+        upload_session_id,
+        upload_authorization_id,
+        upload_authorization_expires_at,
+        upload_authorization_consumed_at,
         created_at,
         uploaded_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL)
+      VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        NULL, NULL, NULL,
+        ?,
+        NULL, NULL, NULL, NULL, NULL, NULL,
+        ?,
+        NULL
+      )
       ON CONFLICT(asset_local_id) DO UPDATE SET
         message_id = excluded.message_id,
         kind = excluded.kind,
@@ -1616,6 +1657,12 @@ function readConversationContextAttachments(
       object_key,
       download_url_snapshot,
       upload_status,
+      resume_status,
+      previous_status,
+      upload_session_id,
+      upload_authorization_id,
+      upload_authorization_expires_at,
+      upload_authorization_consumed_at,
       created_at,
       uploaded_at
     FROM conversation_asset
@@ -1645,6 +1692,12 @@ function readConversationContextAttachments(
       object_key,
       download_url_snapshot,
       upload_status,
+      resume_status,
+      previous_status,
+      upload_session_id,
+      upload_authorization_id,
+      upload_authorization_expires_at,
+      upload_authorization_consumed_at,
       created_at,
       uploaded_at
     FROM conversation_asset
@@ -1689,6 +1742,34 @@ function readConversationContextAttachments(
     object_key?: string | null;
     download_url_snapshot?: string | null;
     upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    resume_status?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    previous_status?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    upload_session_id?: string | null;
+    upload_authorization_id?: string | null;
+    upload_authorization_expires_at?: string | null;
+    upload_authorization_consumed_at?: string | null;
     created_at: string;
     uploaded_at?: string | null;
   }>;
@@ -1711,6 +1792,12 @@ function readConversationContextAttachments(
     objectKey: row.object_key ?? null,
     downloadUrlSnapshot: row.download_url_snapshot ?? null,
     uploadStatus: row.upload_status,
+    resumeStatus: row.resume_status ?? null,
+    previousStatus: row.previous_status ?? null,
+    uploadSessionId: row.upload_session_id ?? null,
+    uploadAuthorizationId: row.upload_authorization_id ?? null,
+    uploadAuthorizationExpiresAt: row.upload_authorization_expires_at ?? null,
+    uploadAuthorizationConsumedAt: row.upload_authorization_consumed_at ?? null,
     createdAt: row.created_at,
     uploadedAt: row.uploaded_at ?? null
   }));
@@ -1749,6 +1836,12 @@ function readConversationAssetUploadQueue(
       object_key,
       download_url_snapshot,
       upload_status,
+      resume_status,
+      previous_status,
+      upload_session_id,
+      upload_authorization_id,
+      upload_authorization_expires_at,
+      upload_authorization_consumed_at,
       created_at,
       uploaded_at
     FROM conversation_asset
@@ -1774,6 +1867,34 @@ function readConversationAssetUploadQueue(
     object_key?: string | null;
     download_url_snapshot?: string | null;
     upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    resume_status?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    previous_status?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    upload_session_id?: string | null;
+    upload_authorization_id?: string | null;
+    upload_authorization_expires_at?: string | null;
+    upload_authorization_consumed_at?: string | null;
     created_at: string;
     uploaded_at?: string | null;
   }>;
@@ -1801,6 +1922,12 @@ function readConversationAssetUploadQueue(
       objectKey: row.object_key ?? null,
       downloadUrlSnapshot: row.download_url_snapshot ?? null,
       uploadStatus: row.upload_status,
+      resumeStatus: row.resume_status ?? null,
+      previousStatus: row.previous_status ?? null,
+      uploadSessionId: row.upload_session_id ?? null,
+      uploadAuthorizationId: row.upload_authorization_id ?? null,
+      uploadAuthorizationExpiresAt: row.upload_authorization_expires_at ?? null,
+      uploadAuthorizationConsumedAt: row.upload_authorization_consumed_at ?? null,
       createdAt: row.created_at,
       uploadedAt: row.uploaded_at ?? null
     }))
@@ -1813,7 +1940,35 @@ function updateConversationAssetUploadRecord(
   input: {
     assetLocalId: string;
     uploadStatus: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+    resumeStatus?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
+    previousStatus?:
+      | 'pending_capture'
+      | 'staging_local'
+      | 'pending_upload_authorization'
+      | 'upload_authorized'
+      | 'uploading_object_storage'
+      | 'awaiting_asset_service_registration'
+      | 'registering_asset_service'
+      | 'uploaded'
+      | 'retryable_failed'
+      | 'permanent_failed'
+      | null;
     localStagingPath?: string | null;
+    uploadSessionId?: string | null;
+    uploadAuthorizationId?: string | null;
+    uploadAuthorizationExpiresAt?: string | null;
+    uploadAuthorizationConsumedAt?: string | null;
     assetServiceAssetId?: string | null;
     objectKey?: string | null;
     downloadUrlSnapshot?: string | null;
@@ -1825,10 +1980,41 @@ function updateConversationAssetUploadRecord(
     return 0;
   }
 
+  const hasResumeStatus = Object.prototype.hasOwnProperty.call(input, 'resumeStatus');
+  const hasPreviousStatus = Object.prototype.hasOwnProperty.call(input, 'previousStatus');
+  const hasUploadSessionId = Object.prototype.hasOwnProperty.call(input, 'uploadSessionId');
+  const hasUploadAuthorizationId = Object.prototype.hasOwnProperty.call(input, 'uploadAuthorizationId');
+  const hasUploadAuthorizationExpiresAt = Object.prototype.hasOwnProperty.call(input, 'uploadAuthorizationExpiresAt');
+  const hasUploadAuthorizationConsumedAt = Object.prototype.hasOwnProperty.call(input, 'uploadAuthorizationConsumedAt');
+
   return db.prepare(`
     UPDATE conversation_asset
     SET upload_status = ?,
+        resume_status = CASE
+          WHEN ? THEN ?
+          ELSE resume_status
+        END,
+        previous_status = CASE
+          WHEN ? THEN ?
+          ELSE previous_status
+        END,
         local_staging_path = COALESCE(?, local_staging_path),
+        upload_session_id = CASE
+          WHEN ? THEN ?
+          ELSE upload_session_id
+        END,
+        upload_authorization_id = CASE
+          WHEN ? THEN ?
+          ELSE upload_authorization_id
+        END,
+        upload_authorization_expires_at = CASE
+          WHEN ? THEN ?
+          ELSE upload_authorization_expires_at
+        END,
+        upload_authorization_consumed_at = CASE
+          WHEN ? THEN ?
+          ELSE upload_authorization_consumed_at
+        END,
         asset_service_asset_id = COALESCE(?, asset_service_asset_id),
         object_key = COALESCE(?, object_key),
         download_url_snapshot = COALESCE(?, download_url_snapshot),
@@ -1841,7 +2027,19 @@ function updateConversationAssetUploadRecord(
       AND asset_local_id = ?
   `).run(
     input.uploadStatus,
+    hasResumeStatus ? 1 : 0,
+    input.resumeStatus ?? null,
+    hasPreviousStatus ? 1 : 0,
+    input.previousStatus ?? null,
     input.localStagingPath ?? null,
+    hasUploadSessionId ? 1 : 0,
+    input.uploadSessionId ?? null,
+    hasUploadAuthorizationId ? 1 : 0,
+    input.uploadAuthorizationId ?? null,
+    hasUploadAuthorizationExpiresAt ? 1 : 0,
+    input.uploadAuthorizationExpiresAt ?? null,
+    hasUploadAuthorizationConsumedAt ? 1 : 0,
+    input.uploadAuthorizationConsumedAt ?? null,
     input.assetServiceAssetId ?? null,
     input.objectKey ?? null,
     input.downloadUrlSnapshot ?? null,
@@ -1877,6 +2075,12 @@ function readConversationAssetByLocalId(
       object_key,
       download_url_snapshot,
       upload_status,
+      resume_status,
+      previous_status,
+      upload_session_id,
+      upload_authorization_id,
+      upload_authorization_expires_at,
+      upload_authorization_consumed_at,
       created_at,
       uploaded_at
     FROM conversation_asset
@@ -1902,6 +2106,34 @@ function readConversationAssetByLocalId(
         object_key?: string | null;
         download_url_snapshot?: string | null;
         upload_status: 'pending_capture' | 'pending_upload' | 'uploaded' | 'failed';
+        resume_status?:
+          | 'pending_capture'
+          | 'staging_local'
+          | 'pending_upload_authorization'
+          | 'upload_authorized'
+          | 'uploading_object_storage'
+          | 'awaiting_asset_service_registration'
+          | 'registering_asset_service'
+          | 'uploaded'
+          | 'retryable_failed'
+          | 'permanent_failed'
+          | null;
+        previous_status?:
+          | 'pending_capture'
+          | 'staging_local'
+          | 'pending_upload_authorization'
+          | 'upload_authorized'
+          | 'uploading_object_storage'
+          | 'awaiting_asset_service_registration'
+          | 'registering_asset_service'
+          | 'uploaded'
+          | 'retryable_failed'
+          | 'permanent_failed'
+          | null;
+        upload_session_id?: string | null;
+        upload_authorization_id?: string | null;
+        upload_authorization_expires_at?: string | null;
+        upload_authorization_consumed_at?: string | null;
         created_at: string;
         uploaded_at?: string | null;
       }
@@ -1929,6 +2161,12 @@ function readConversationAssetByLocalId(
     objectKey: row.object_key ?? null,
     downloadUrlSnapshot: row.download_url_snapshot ?? null,
     uploadStatus: row.upload_status,
+    resumeStatus: row.resume_status ?? null,
+    previousStatus: row.previous_status ?? null,
+    uploadSessionId: row.upload_session_id ?? null,
+    uploadAuthorizationId: row.upload_authorization_id ?? null,
+    uploadAuthorizationExpiresAt: row.upload_authorization_expires_at ?? null,
+    uploadAuthorizationConsumedAt: row.upload_authorization_consumed_at ?? null,
     createdAt: row.created_at,
     uploadedAt: row.uploaded_at ?? null
   };

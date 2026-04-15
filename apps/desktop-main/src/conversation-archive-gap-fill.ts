@@ -3,7 +3,7 @@ import type {
   ConversationArchiveOpenConversationResultV1,
   TranslationModeV1,
   TranslationRequestV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export interface BuildConversationArchiveGapFillTranslationRequestsInput {
   result: ConversationArchiveOpenConversationResultV1;

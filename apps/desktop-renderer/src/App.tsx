@@ -35,7 +35,7 @@ import type {
   HostPluginExecutionSnapshot,
   HostPluginObservedSnapshot,
   HostPluginResolutionSnapshot
-} from '@kt3/host-core';
+} from '@kt4/host-core';
 import {
   IconBell,
   IconBug,
@@ -97,7 +97,7 @@ import type {
   PluginAuthStateV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/facebook.svg?raw';
 import googleVoiceIcon from './assets/platform-icons/google-voice.svg?raw';
@@ -416,11 +416,18 @@ type FloatingSecondaryNavState = {
   platformId?: string;
   pinned: boolean;
 };
-const FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
+const FIRST_LOGIN_AT_KEY_PREFIX = 'kt4-desktop-first-login-at:';
+const LEGACY_FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
+const LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
+const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt3-desktop-login-proxy';
+const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
+const LEGACY_LOCALE_STORAGE_KEY = 'kt3-desktop-locale';
 
 declare global {
   interface Window {
+    kt4Desktop?: DesktopBridgeApi;
     kt3Desktop?: DesktopBridgeApi;
+    kt4Window?: DesktopWindowApi;
     kt3Window?: DesktopWindowApi;
   }
 
@@ -1688,7 +1695,33 @@ const USER_NAV: Array<{ id: UserSection; zh: string; en: string }> = [
   { id: 'session', zh: '会话信息', en: 'Session' }
 ];
 
-const LOGIN_PROXY_STORAGE_KEY = 'kt3-desktop-login-proxy';
+function readLocalStorageWithLegacyFallback(primaryKey: string, legacyKey?: string) {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+
+  const primaryValue = window.localStorage.getItem(primaryKey);
+  if (primaryValue != null) {
+    return primaryValue;
+  }
+
+  if (!legacyKey) {
+    return null;
+  }
+
+  return window.localStorage.getItem(legacyKey);
+}
+
+function writeLocalStorageWithLegacyMirror(primaryKey: string, value: string, legacyKey?: string) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  window.localStorage.setItem(primaryKey, value);
+  if (legacyKey) {
+    window.localStorage.setItem(legacyKey, value);
+  }
+}
 
 function loadProxyConfig(): LoginProxyConfig {
   if (typeof window === 'undefined') {
@@ -1703,7 +1736,7 @@ function loadProxyConfig(): LoginProxyConfig {
   }
 
   try {
-    const raw = window.localStorage.getItem(LOGIN_PROXY_STORAGE_KEY);
+    const raw = readLocalStorageWithLegacyFallback(LOGIN_PROXY_STORAGE_KEY, LEGACY_LOGIN_PROXY_STORAGE_KEY);
     if (!raw) {
       return {
         enabled: false,
@@ -1744,7 +1777,13 @@ function StatusBadge({ status }: { status?: DesktopAuthSnapshotV1['status'] }) {
 
 function resolveFirstLoginStorageKey(userId?: string, username?: string) {
   const identity = userId?.trim() || username?.trim();
-  return identity ? `${FIRST_LOGIN_AT_KEY_PREFIX}${identity}` : null;
+  if (!identity) {
+    return null;
+  }
+  return {
+    primary: `${FIRST_LOGIN_AT_KEY_PREFIX}${identity}`,
+    legacy: `${LEGACY_FIRST_LOGIN_AT_KEY_PREFIX}${identity}`
+  };
 }
 
 function startOfDay(date: Date) {
@@ -2932,8 +2971,8 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 }
 
 export function App() {
-  const bridge = window.kt3Desktop;
-  const windowBridge = window.kt3Window;
+  const bridge = window.kt4Desktop ?? window.kt3Desktop;
+  const windowBridge = window.kt4Window ?? window.kt3Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
@@ -3094,7 +3133,7 @@ export function App() {
     if (typeof window === 'undefined') {
       return 'zh-CN';
     }
-    const persisted = window.localStorage.getItem('kt3-desktop-locale');
+    const persisted = readLocalStorageWithLegacyFallback(LOCALE_STORAGE_KEY, LEGACY_LOCALE_STORAGE_KEY);
     if (persisted === 'zh-CN' || persisted === 'en-US') {
       return persisted;
     }
@@ -3347,7 +3386,7 @@ export function App() {
   }, [effectiveWorkspacePreference?.zoomFactor, isAuthenticated]);
 
   useEffect(() => {
-    window.localStorage.setItem('kt3-desktop-locale', locale);
+    writeLocalStorageWithLegacyMirror(LOCALE_STORAGE_KEY, locale, LEGACY_LOCALE_STORAGE_KEY);
   }, [locale]);
 
   async function handleOpenUiLanguagePicker() {
@@ -3575,11 +3614,11 @@ export function App() {
       return;
     }
 
-    const persisted = window.localStorage.getItem(storageKey);
+    const persisted = readLocalStorageWithLegacyFallback(storageKey.primary, storageKey.legacy);
     const candidate = auth?.lastLoginAt ?? new Date().toISOString();
 
     if (!persisted) {
-      window.localStorage.setItem(storageKey, candidate);
+      writeLocalStorageWithLegacyMirror(storageKey.primary, candidate, storageKey.legacy);
       setFirstLoginAt(candidate);
       return;
     }
@@ -3587,7 +3626,7 @@ export function App() {
     const persistedTime = new Date(persisted).getTime();
     const candidateTime = new Date(candidate).getTime();
     if (!Number.isNaN(candidateTime) && (Number.isNaN(persistedTime) || candidateTime < persistedTime)) {
-      window.localStorage.setItem(storageKey, candidate);
+      writeLocalStorageWithLegacyMirror(storageKey.primary, candidate, storageKey.legacy);
       setFirstLoginAt(candidate);
       return;
     }
@@ -3656,7 +3695,11 @@ export function App() {
   }, [bridge, isAuthenticated]);
 
   function handleSaveProxy() {
-    window.localStorage.setItem(LOGIN_PROXY_STORAGE_KEY, JSON.stringify(proxyDraft));
+    writeLocalStorageWithLegacyMirror(
+      LOGIN_PROXY_STORAGE_KEY,
+      JSON.stringify(proxyDraft),
+      LEGACY_LOGIN_PROXY_STORAGE_KEY
+    );
     setIsProxyModalOpen(false);
   }
 
@@ -4639,7 +4682,10 @@ export function App() {
     tagCenterSaveResult
   );
   const isContactTagSchemaFromService = Boolean(contactTagSchema);
-  const contactProfileService = summary?.services.find((service) => service.serviceName === 'kt3-contact-profile-service') ?? null;
+  const contactProfileService =
+    summary?.services.find((service) => service.serviceName === 'kt4-contact-profile-service') ??
+    summary?.services.find((service) => service.serviceName === 'kt3-contact-profile-service') ??
+    null;
   const contactTagMissingServiceCapabilities = (contactProfileService?.missingCapabilities ?? []).filter((capability) =>
     CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.includes(capability)
   );
@@ -4660,19 +4706,19 @@ export function App() {
     );
   const contactTagServiceGuardMessage = isContactTagServiceIncompatible
     ? locale === 'zh-CN'
-      ? `当前 kt3-contact-profile-service 版本过旧，缺少 ${contactTagMissingServiceCapabilities.join('、') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join('、')}。当前只展示本地 fallback，保存标签前请先切到当前工作树版本。`
-      : `The current kt3-contact-profile-service is too old and is missing ${contactTagMissingServiceCapabilities.join(', ') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join(', ')}. The local fallback is shown for now. Switch to the current workspace service before saving tag values.`
+      ? `当前 kt4-contact-profile-service 版本过旧，缺少 ${contactTagMissingServiceCapabilities.join('、') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join('、')}。当前只展示本地 fallback，保存标签前请先切到当前工作树版本。`
+      : `The current kt4-contact-profile-service is too old and is missing ${contactTagMissingServiceCapabilities.join(', ') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join(', ')}. The local fallback is shown for now. Switch to the current workspace service before saving tag values.`
     : isContactTagServiceUnavailable
       ? locale === 'zh-CN'
-        ? `当前无法连接 kt3-contact-profile-service，标签 schema 会退回本地 fallback。${contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''}`
-        : `kt3-contact-profile-service is currently unreachable, so the tag schema falls back locally.${contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''}`
+        ? `当前无法连接 kt4-contact-profile-service，标签 schema 会退回本地 fallback。${contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''}`
+        : `kt4-contact-profile-service is currently unreachable, so the tag schema falls back locally.${contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''}`
       : null;
   const contactProfileServiceGuardMessage = isEffectiveContactProfileServiceUnavailable
     ? locale === 'zh-CN'
-      ? `当前无法连接 kt3-contact-profile-service，右侧客户资料和客户列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
+      ? `当前无法连接 kt4-contact-profile-service，右侧客户资料和客户列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
           contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''
         }`
-      : `kt3-contact-profile-service is currently unreachable, so the customer profile panel and conversation-list decorations cannot fully load. Start the contact-profile service first.${
+      : `kt4-contact-profile-service is currently unreachable, so the customer profile panel and conversation-list decorations cannot fully load. Start the contact-profile service first.${
           contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''
         }`
     : null;
@@ -5048,8 +5094,8 @@ export function App() {
       label: workspaceCopy.tools.contacts,
       lead:
         locale === 'zh-CN'
-          ? '统一浏览各端口联系人，并继续通过 kt3-contact-profile-service 读取档案。'
-          : 'Browse contacts across ports through kt3-contact-profile-service.',
+          ? '统一浏览各端口联系人，并继续通过 kt4-contact-profile-service 读取档案。'
+          : 'Browse contacts across ports through kt4-contact-profile-service.',
       accentColor: '#228be6',
       Icon: IconUsersGroup,
       badge: locale === 'zh-CN' ? `${contactsToolInstances.length} 个账号` : `${contactsToolInstances.length} accounts`
@@ -6540,8 +6586,8 @@ export function App() {
       const message =
         contactProfileServiceGuardMessage ??
         (locale === 'zh-CN'
-          ? '当前无法连接 kt3-contact-profile-service，请先启动服务后再导入旧资料。'
-          : 'kt3-contact-profile-service is unavailable. Start the service before importing legacy data.');
+          ? '当前无法连接 kt4-contact-profile-service，请先启动服务后再导入旧资料。'
+          : 'kt4-contact-profile-service is unavailable. Start the service before importing legacy data.');
       setContactProfileImportError(message);
       if (mode === 'manual') {
         setContactProfileError(message);
@@ -6786,8 +6832,8 @@ export function App() {
     if (shouldBlockIncompatibleContactTagSave) {
       setContactProfileSaveError(
         locale === 'zh-CN'
-          ? '当前 kt3-contact-profile-service 版本过旧，缺少标签保存接口。请先切到当前工作树版本后再保存标签。'
-          : 'The current kt3-contact-profile-service is too old for tag-value saves. Switch to the current workspace service before saving tags.'
+          ? '当前 kt4-contact-profile-service 版本过旧，缺少标签保存接口。请先切到当前工作树版本后再保存标签。'
+          : 'The current kt4-contact-profile-service is too old for tag-value saves. Switch to the current workspace service before saving tags.'
       );
       return false;
     }
@@ -8863,8 +8909,8 @@ export function App() {
                                 </Title>
                                 <Text c="dimmed" mt="xs">
                                   {locale === 'zh-CN'
-                                    ? '这里统一浏览各端口在 kt3-contact-profile-service 中的联系人档案，列表头像仍然只按当前可见区做本地化，不会整页预拉。'
-                                    : 'Browse account contacts from kt3-contact-profile-service here. List avatars still localize only for the visible slice instead of prefetching a full page.'}
+                                    ? '这里统一浏览各端口在 kt4-contact-profile-service 中的联系人档案，列表头像仍然只按当前可见区做本地化，不会整页预拉。'
+                                    : 'Browse account contacts from kt4-contact-profile-service here. List avatars still localize only for the visible slice instead of prefetching a full page.'}
                                 </Text>
                               </Box>
                               <Stack gap={6} align="flex-end">
@@ -10159,8 +10205,8 @@ export function App() {
                                       <Stack gap="md" pr="xs">
                                         <Text size="sm">
                                           {locale === 'zh-CN'
-                                            ? '仅允许服务端适配，不允许把旧 friend 兼容逻辑写进 kt3-desktop。'
-                                            : 'Only server-side adaptation is allowed. Do not move old friend compatibility into kt3-desktop.'}
+                                            ? '仅允许服务端适配，不允许把旧 friend 兼容逻辑写进 kt4-desktop-client。'
+                                            : 'Only server-side adaptation is allowed. Do not move old friend compatibility into kt4-desktop-client.'}
                                         </Text>
                                         {visibleTagCenterLegacyProjectionItems.map((item) => (
                                           <Box key={item.id} className="tag-center-legacy-item">

@@ -1,8 +1,8 @@
-# @kt3/communication
+# @kt4/communication
 
 ## 项目概述
 
-`@kt3/communication` 是 `kt3-desktop` 的统一通讯层骨架，后续承接 registry、auth、bus、private API、debug control 等所有对外通讯客户端。
+`@kt4/communication` 是 `kt4-desktop-client` 的统一通讯层骨架，后续承接 registry、auth、bus、private API、debug control 等所有对外通讯客户端。
 
 ## 当前状态
 

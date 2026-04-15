@@ -29,6 +29,7 @@ export interface ConversationAssetUploadTransition {
   at?: string;
   error?: string;
   localStagingPath?: string;
+  uploadSessionId?: string;
   authorizationId?: string;
   authorizationExpiresAt?: string;
   objectKey?: string;
@@ -40,6 +41,7 @@ export interface ConversationAssetUploadState {
   status: ConversationAssetUploadStatus;
   retryCount: number;
   localStagingPath: string | null;
+  uploadSessionId: string | null;
   uploadAuthorizationId: string | null;
   uploadAuthorizationExpiresAt: string | null;
   uploadAuthorizationConsumedAt: string | null;
@@ -108,6 +110,7 @@ export function createConversationAssetUploadState(
     status: 'pending_capture',
     retryCount: 0,
     localStagingPath: null,
+    uploadSessionId: null,
     uploadAuthorizationId: null,
     uploadAuthorizationExpiresAt: null,
     uploadAuthorizationConsumedAt: null,
@@ -178,6 +181,7 @@ export function advanceConversationAssetUploadState(
         applied: true,
         state: buildUpdatedState(current, {
           status: 'staging_local',
+          uploadSessionId: null,
           uploadAuthorizationId: null,
           uploadAuthorizationExpiresAt: null,
           uploadAuthorizationConsumedAt: null,
@@ -195,8 +199,10 @@ export function advanceConversationAssetUploadState(
         applied: true,
         state: buildUpdatedState(current, {
           status: 'upload_authorized',
+          uploadSessionId: transition.uploadSessionId ?? current.uploadSessionId,
           uploadAuthorizationId: transition.authorizationId ?? current.uploadAuthorizationId,
           uploadAuthorizationExpiresAt: transition.authorizationExpiresAt ?? current.uploadAuthorizationExpiresAt,
+          objectKey: transition.objectKey ?? current.objectKey,
           uploadAuthorizationConsumedAt: null,
           lastError: null,
           previousStatus: null
@@ -212,6 +218,7 @@ export function advanceConversationAssetUploadState(
         applied: true,
         state: buildUpdatedState(current, {
           status: 'pending_upload_authorization',
+          uploadSessionId: null,
           uploadAuthorizationId: null,
           uploadAuthorizationExpiresAt: null,
           uploadAuthorizationConsumedAt: null,
@@ -245,8 +252,6 @@ export function advanceConversationAssetUploadState(
         state: buildUpdatedState(current, {
           status: 'awaiting_asset_service_registration',
           objectKey: transition.objectKey ?? current.objectKey,
-          uploadAuthorizationId: null,
-          uploadAuthorizationExpiresAt: null,
           lastError: null,
           previousStatus: null
         }, at)

@@ -1,4 +1,4 @@
-import type { PluginControlClient, RegistryClient } from '@kt3/communication';
+import type { PluginControlClient, RegistryClient } from '@kt4/communication';
 import { createHash } from 'node:crypto';
 import type {
   DebugPluginOverrideV1,
@@ -12,8 +12,8 @@ import type {
   RegistryResolveResponseV1,
   ResolvedPluginV1,
   RuntimeModeV1
-} from '@kt3/contracts';
-import type { HostPluginResolutionSnapshot } from '@kt3/host-core';
+} from '@kt4/contracts';
+import type { HostPluginResolutionSnapshot } from '@kt4/host-core';
 
 interface PluginResolutionRuntimeOptions {
   registryClient: RegistryClient;

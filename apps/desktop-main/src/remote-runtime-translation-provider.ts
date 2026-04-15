@@ -1,30 +1,316 @@
-import type { TranslationRequestV1 } from '@kt3/contracts';
-import type { TranslationProvider } from '@kt3/translation';
+import type { TranslationModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
+import type { TranslationProvider } from '@kt4/translation';
 
-export const REMOTE_RUNTIME_GATEWAY_BASE_URL = 'https://bus3.ktapi.org';
-export const REMOTE_RUNTIME_GATEWAY_PATH = '/v1/translations';
+export const REMOTE_RUNTIME_GATEWAY_PATH = '/api/v1/translations/dispatch';
 
-function buildRemoteRuntimeUnavailableReason(request: TranslationRequestV1) {
-  return [
-    'remote_runtime_unavailable',
-    'missing_kt_native_gateway_route',
-    `base=${REMOTE_RUNTIME_GATEWAY_BASE_URL}`,
-    `path=${REMOTE_RUNTIME_GATEWAY_PATH}`,
-    `conversationId=${request.conversationId}`,
-    `requestId=${request.requestId}`,
-  ].join(':');
+interface RemoteRuntimeDispatchRequest {
+  requestId: string;
+  conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
+  providerHint: 'remote-runtime' | 'ai-context';
+  mode: TranslationModeV1;
+  sourceLang?: string;
+  targetLang: string;
+  text: string;
+  contextMessages?: string[];
 }
 
-export function createRemoteRuntimeTranslationProvider(): TranslationProvider {
+interface RemoteRuntimeDispatchUsage {
+  sourceCharCount: number;
+  resultCharCount: number;
+  billableCharCount: number;
+  provider: TranslationResultV1['usage']['provider'];
+  mode: TranslationResultV1['usage']['mode'];
+  latencyMs: number;
+  success: boolean;
+}
+
+interface RemoteRuntimeDispatchResult {
+  requestId: string;
+  translatedText?: string;
+  replySuggestions?: string[];
+  detectedSourceLang?: string;
+  contextUsed: boolean;
+  usage: RemoteRuntimeDispatchUsage;
+  status?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+interface RemoteRuntimeGatewayEnvelope {
+  code?: string;
+  message?: string;
+  data?: RemoteRuntimeDispatchResult;
+  trace_id?: string;
+}
+
+interface RemoteRuntimeResponseLike {
+  ok: boolean;
+  status: number;
+  json(): Promise<RemoteRuntimeGatewayEnvelope>;
+}
+
+type RemoteRuntimeFetch = (
+  input: string,
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }
+) => Promise<RemoteRuntimeResponseLike>;
+
+export interface RemoteRuntimeTranslationProviderOptions {
+  gatewayBaseUrl?: string;
+  fetchImpl?: RemoteRuntimeFetch;
+  getAccessToken?: () => string | undefined;
+  providerHint?: RemoteRuntimeDispatchRequest['providerHint'];
+  modes?: TranslationModeV1[];
+  supportsContext?: boolean;
+  supportsReplySuggestions?: boolean;
+}
+
+function buildGatewayRequest(
+  request: TranslationRequestV1,
+  providerHint: RemoteRuntimeDispatchRequest['providerHint']
+): RemoteRuntimeDispatchRequest {
+  const contextMessages =
+    request.contextMessages?.map((item) => `${item ?? ''}`.trim()).filter(Boolean) ?? [];
+
   return {
-    id: 'remote-runtime',
+    requestId: request.requestId,
+    conversationId: request.conversationId,
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
+    providerHint,
+    mode: request.mode,
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    text: request.text,
+    ...(contextMessages.length > 0 ? { contextMessages } : {})
+  };
+}
+
+function resolveGatewayURL(baseURL?: string) {
+  const normalized = `${baseURL ?? ''}`.trim().replace(/\/$/, '');
+  if (!normalized) {
+    return '';
+  }
+
+  return `${normalized}${REMOTE_RUNTIME_GATEWAY_PATH}`;
+}
+
+function buildTraceID(
+  request: TranslationRequestV1,
+  providerHint: RemoteRuntimeDispatchRequest['providerHint']
+) {
+  return `desktop-${providerHint}-${request.requestId}`;
+}
+
+function buildRemoteRuntimeUnavailableReason(input: {
+  request: TranslationRequestV1;
+  code: string;
+  message: string;
+  baseURL: string;
+  traceID?: string;
+}) {
+  return [
+    'remote_runtime_unavailable',
+    input.code,
+    `message=${input.message}`,
+    `base=${input.baseURL || '(empty)'}`,
+    `path=${REMOTE_RUNTIME_GATEWAY_PATH}`,
+    `conversationId=${input.request.conversationId}`,
+    `requestId=${input.request.requestId}`,
+    input.traceID ? `traceId=${input.traceID}` : ''
+  ]
+    .filter(Boolean)
+    .join(':');
+}
+
+function asErrorMessage(value: unknown, fallback: string) {
+  const normalized = `${value ?? ''}`.trim();
+  return normalized || fallback;
+}
+
+function assertSuccessfulDispatch(
+  request: TranslationRequestV1,
+  gatewayBaseURL: string,
+  envelope: RemoteRuntimeGatewayEnvelope
+): TranslationResultV1 {
+  const code = `${envelope.code ?? ''}`.trim();
+  const message = `${envelope.message ?? ''}`.trim();
+  const result = envelope.data;
+
+  if (!result || !result.usage) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'missing data payload',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  const dispatchFailed =
+    code === 'translation_dispatch_completed_with_failure' ||
+    result.status === 'failed' ||
+    result.usage.success === false;
+  if (dispatchFailed) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: result.errorCode || code || 'translation_dispatch_failed',
+        message: asErrorMessage(result.errorMessage || message, 'translation dispatch completed with failure'),
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  if (request.mode === 'reply_suggest' && (!Array.isArray(result.replySuggestions) || result.replySuggestions.length === 0)) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'reply_suggest response is missing reply suggestions',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  if (request.mode !== 'reply_suggest' && `${result.translatedText ?? ''}`.trim().length === 0) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'translation response is missing translated text',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  return {
+    requestId: result.requestId || request.requestId,
+    translatedText: result.translatedText,
+    replySuggestions: result.replySuggestions,
+    detectedSourceLang: result.detectedSourceLang ?? request.sourceLang,
+    contextUsed: Boolean(result.contextUsed),
+    usage: {
+      sourceCharCount: result.usage.sourceCharCount,
+      resultCharCount: result.usage.resultCharCount,
+      billableCharCount: result.usage.billableCharCount,
+      provider: result.usage.provider,
+      mode: result.usage.mode,
+      latencyMs: result.usage.latencyMs,
+      success: result.usage.success
+    }
+  };
+}
+
+export function createRemoteRuntimeTranslationProvider(
+  options: RemoteRuntimeTranslationProviderOptions = {}
+): TranslationProvider {
+  const fetchImpl = options.fetchImpl ?? (globalThis.fetch as RemoteRuntimeFetch | undefined);
+  const providerHint = options.providerHint ?? 'remote-runtime';
+  const modes = options.modes ?? ['translate'];
+  const supportsContext = options.supportsContext ?? false;
+  const supportsReplySuggestions = options.supportsReplySuggestions ?? false;
+
+  return {
+    id: providerHint,
     capabilities: {
-      modes: ['translate'],
-      supportsContext: false,
-      supportsReplySuggestions: false,
+      modes,
+      supportsContext,
+      supportsReplySuggestions
     },
     async translate(request) {
-      throw new Error(buildRemoteRuntimeUnavailableReason(request));
-    },
+      const gatewayURL = resolveGatewayURL(options.gatewayBaseUrl);
+      if (!gatewayURL) {
+        throw new Error(
+          buildRemoteRuntimeUnavailableReason({
+            request,
+            code: 'missing_kt4_gateway_base_url',
+            message: 'KT4 gateway base url is not configured',
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim()
+          })
+        );
+      }
+
+      if (!fetchImpl) {
+        throw new Error(
+          buildRemoteRuntimeUnavailableReason({
+            request,
+            code: 'missing_fetch_impl',
+            message: 'fetch implementation is unavailable',
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim()
+          })
+        );
+      }
+
+      const traceID = buildTraceID(request, providerHint);
+      const correlationID = request.requestId;
+      const accessToken = options.getAccessToken?.();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Trace-ID': traceID,
+        'X-Correlation-Id': correlationID
+      };
+      if (accessToken?.trim()) {
+        headers.Authorization = `Bearer ${accessToken.trim()}`;
+      }
+
+      let response: RemoteRuntimeResponseLike;
+      try {
+        response = await fetchImpl(gatewayURL, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(buildGatewayRequest(request, providerHint))
+        });
+      } catch (error) {
+        throw new Error(
+          buildRemoteRuntimeUnavailableReason({
+            request,
+            code: 'gateway_request_failed',
+            message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+            traceID
+          })
+        );
+      }
+
+      let envelope: RemoteRuntimeGatewayEnvelope;
+      try {
+        envelope = await response.json();
+      } catch (error) {
+        throw new Error(
+          buildRemoteRuntimeUnavailableReason({
+            request,
+            code: 'invalid_gateway_response',
+            message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway response is not valid json'),
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+            traceID
+          })
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          buildRemoteRuntimeUnavailableReason({
+            request,
+            code: `${envelope.code ?? ''}`.trim() || 'gateway_http_error',
+            message: asErrorMessage(envelope.message, `gateway returned http ${response.status}`),
+            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+            traceID: envelope.trace_id || traceID
+          })
+        );
+      }
+
+      return assertSuccessfulDispatch(request, `${options.gatewayBaseUrl ?? ''}`.trim(), envelope);
+    }
   };
 }

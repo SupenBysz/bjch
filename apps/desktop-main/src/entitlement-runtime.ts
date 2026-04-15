@@ -1,10 +1,11 @@
-import type { Kt3EntitlementSnapshotV1 } from '@kt3/contracts';
-import type { EntitlementClient } from '@kt3/communication';
+import type { DesktopResourceSnapshotV1, Kt3EntitlementSnapshotV1 } from '@kt4/contracts';
+import type { EntitlementClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { RuntimeIdentityRuntime } from './runtime-identity';
 
 export interface DesktopEntitlementRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';
+  resource?: DesktopResourceSnapshotV1;
   snapshot?: Kt3EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
@@ -49,7 +50,7 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
       }
 
       try {
-        const snapshot = await options.client.getSnapshot(
+        const result = await options.client.getState(
           accessToken,
           authSnapshot.deviceId,
           correlationId,
@@ -57,13 +58,14 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
         );
         state = {
           status: 'ready',
-          snapshot,
+          resource: result.resource,
+          snapshot: result.snapshot,
           lastSyncAt: new Date().toISOString()
         };
       } catch (error) {
         state = {
           status: 'failed',
-          lastError: error instanceof Error ? error.message : 'kt3_entitlement_sync_failed',
+          lastError: error instanceof Error ? error.message : 'desktop_resource_sync_failed',
           lastSyncAt: new Date().toISOString()
         };
       }

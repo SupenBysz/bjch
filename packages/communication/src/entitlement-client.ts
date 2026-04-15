@@ -1,10 +1,11 @@
 import type {
   Kt3AccountSlotCheckRequestV1,
   Kt3AccountSlotCheckResponseV1,
+  DesktopResourceSnapshotV1,
   Kt3EntitlementSnapshotV1,
   Kt3TranslationCheckRequestV1,
   Kt3TranslationCheckResponseV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, type ServiceClient } from './client';
 import {
   createKt4Gateway,
@@ -27,6 +28,8 @@ interface Kt4Summary {
   quota_unit: string;
   status: string;
   source: string;
+  degraded?: boolean;
+  degraded_reason?: string;
 }
 
 interface Kt4Eligibility {
@@ -37,9 +40,20 @@ interface Kt4Eligibility {
   reason: string;
   suggested_action: string;
   source: string;
+  degraded?: boolean;
+  degraded_reason?: string;
 }
 
 export interface EntitlementClient extends ServiceClient {
+  getState(
+    accessToken: string,
+    deviceId: string,
+    correlationId: string,
+    identity?: Kt4IdentityProjection
+  ): Promise<{
+    snapshot: Kt3EntitlementSnapshotV1;
+    resource?: DesktopResourceSnapshotV1;
+  }>;
   getSnapshot(
     accessToken: string,
     deviceId: string,
@@ -62,8 +76,8 @@ export interface EntitlementClient extends ServiceClient {
   ): Promise<Kt3AccountSlotCheckResponseV1>;
 }
 
-function resolveConsumeMode(summary: Kt4Summary) {
-  switch (summary.quota_unit) {
+function resolveConsumeModeFromQuotaUnit(quotaUnit: string) {
+  switch (quotaUnit) {
     case 'days':
       return 1;
     case 'ports':
@@ -74,41 +88,69 @@ function resolveConsumeMode(summary: Kt4Summary) {
   }
 }
 
-function buildPrimaryDisplay(summary: Kt4Summary) {
-  switch (resolveConsumeMode(summary)) {
+function buildPrimaryDisplayFromResource(resource: DesktopResourceSnapshotV1['summary']) {
+  switch (resolveConsumeModeFromQuotaUnit(resource.quotaUnit)) {
     case 1:
       return {
         type: 'days',
-        value: String(summary.primary_quota),
+        value: String(resource.primaryQuota),
         label: '剩余天数'
       };
     case 3:
       return {
         type: 'ports',
-        value: String(summary.primary_quota),
+        value: String(resource.primaryQuota),
         label: '可用账号数'
       };
     case 2:
     default:
       return {
         type: 'chars',
-        value: String(summary.primary_quota),
+        value: String(resource.primaryQuota),
         label: '剩余字符数'
       };
   }
 }
 
-function mapKt4ProfileToKt3Snapshot(summary: Kt4Summary, eligibility: Kt4Eligibility): Kt3EntitlementSnapshotV1 {
-  const consumeMode = resolveConsumeMode(summary);
+function mapKt4ProfileToResourceTruth(summary: Kt4Summary, eligibility: Kt4Eligibility): DesktopResourceSnapshotV1 {
   return {
-    userId: summary.member_id,
+    summary: {
+      memberId: summary.member_id,
+      resourceMode: summary.resource_mode,
+      primaryQuota: summary.primary_quota,
+      quotaUnit: summary.quota_unit,
+      status: summary.status,
+      source: summary.source,
+      degraded: summary.degraded,
+      degradedReason: summary.degraded_reason
+    },
+    eligibility: {
+      memberId: eligibility.member_id,
+      canLogin: eligibility.can_login,
+      canChat: eligibility.can_chat,
+      blocked: eligibility.blocked,
+      reason: eligibility.reason,
+      suggestedAction: eligibility.suggested_action,
+      source: eligibility.source,
+      degraded: eligibility.degraded,
+      degradedReason: eligibility.degraded_reason
+    }
+  };
+}
+
+function mapResourceTruthToKt3Snapshot(resource: DesktopResourceSnapshotV1): Kt3EntitlementSnapshotV1 {
+  const summary = resource.summary;
+  const eligibility = resource.eligibility;
+  const consumeMode = resolveConsumeModeFromQuotaUnit(summary.quotaUnit);
+  return {
+    userId: summary.memberId,
     consumeMode,
-    quotaChar: consumeMode === 2 ? String(summary.primary_quota) : '0',
-    quotaDay: consumeMode === 1 ? summary.primary_quota : 0,
-    portCount: consumeMode === 3 ? summary.primary_quota : 0,
-    isLocked: eligibility.blocked || !eligibility.can_login,
+    quotaChar: consumeMode === 2 ? String(summary.primaryQuota) : '0',
+    quotaDay: consumeMode === 1 ? summary.primaryQuota : 0,
+    portCount: consumeMode === 3 ? summary.primaryQuota : 0,
+    isLocked: eligibility.blocked || !eligibility.canLogin,
     effectiveUntil: null,
-    primaryDisplay: buildPrimaryDisplay(summary)
+    primaryDisplay: buildPrimaryDisplayFromResource(summary)
   };
 }
 
@@ -137,7 +179,7 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         baseUrl: options.baseUrl
       };
     },
-    async getSnapshot(accessToken, deviceId, correlationId, identity) {
+    async getState(accessToken, deviceId, correlationId, identity) {
       if (contractMode === 'kt4') {
         const mergedIdentity = {
           ...options.defaultIdentity,
@@ -166,7 +208,11 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
           throw new Error(eligibilityResponse.error ?? eligibilityResponse.code ?? 'kt4_resource_eligibility_failed');
         }
 
-        return mapKt4ProfileToKt3Snapshot(summaryResponse.data.summary, eligibilityResponse.data.eligibility);
+        const resource = mapKt4ProfileToResourceTruth(summaryResponse.data.summary, eligibilityResponse.data.eligibility);
+        return {
+          resource,
+          snapshot: mapResourceTruthToKt3Snapshot(resource)
+        };
       }
 
       const response = await gateway.send<never, Kt3EntitlementSnapshotV1>({
@@ -178,7 +224,13 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         throw new Error(response.error ?? 'kt3_entitlement_snapshot_failed');
       }
 
-      return response.data;
+      return {
+        snapshot: response.data
+      };
+    },
+    async getSnapshot(accessToken, deviceId, correlationId, identity) {
+      const state = await this.getState(accessToken, deviceId, correlationId, identity);
+      return state.snapshot;
     },
     async checkTranslation(accessToken, deviceId, correlationId, request, _identity) {
       if (contractMode === 'kt4') {

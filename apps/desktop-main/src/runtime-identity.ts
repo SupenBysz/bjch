@@ -1,4 +1,4 @@
-import { createKt4Gateway, type Kt4IdentityProjection } from '@kt3/communication';
+import { createKt4Gateway, type Kt4IdentityProjection } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 
 interface OrgMemberContext {

@@ -4,7 +4,7 @@ import type {
   DesktopPlatformPortDialogDraftV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogSubmitArgsV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import { resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   pickRandomUserAgent,

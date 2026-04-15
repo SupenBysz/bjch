@@ -3,7 +3,7 @@ import type {
   Kt3IntrospectionResultV1,
   Kt3LoginRequestV1,
   Kt3LoginResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, createRequestContext, type ServiceClient } from './client';
 import { createKt4Gateway, type Kt4ContractMode } from './kt4-client';
 

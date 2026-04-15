@@ -185,7 +185,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.databasePath, databasePath);
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
-    assert.equal(afterOpen.schemaVersion, 3);
+    assert.equal(afterOpen.schemaVersion, 4);
     assert.deepEqual(afterOpen.counts, {
       threadCount: 0,
       messageEventCount: 0,
@@ -214,7 +214,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
         'storage_meta'
       ]
     );
-    assert.equal(sqliteState.schemaVersion, 3);
+    assert.equal(sqliteState.schemaVersion, 4);
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_purpose_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_message_conversation'));

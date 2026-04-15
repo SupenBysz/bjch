@@ -1,8 +1,8 @@
-# @kt3/desktop-main
+# @kt4/desktop-main
 
 ## 项目概述
 
-`@kt3/desktop-main` 是 `kt3-desktop` 的 Electron 主进程最小脚手架，用于验证新宿主能以独立 main 进程承接窗口和基础运行时。
+`@kt4/desktop-main` 是 `kt4-desktop-client` 的 Electron 主进程最小脚手架，用于验证新宿主能以独立 main 进程承接窗口和基础运行时。
 
 ## 当前状态
 

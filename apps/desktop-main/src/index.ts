@@ -7,8 +7,8 @@ import type {
   HostPluginExecutionSnapshot,
   HostPluginObservedPlatformSnapshot,
   HostRuntimeSnapshot
-} from '@kt3/host-core';
-import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt3/host-core';
+} from '@kt4/host-core';
+import { createHostRuntimeSkeleton, type HostPluginResolutionSnapshot, type HostRuntimeContext } from '@kt4/host-core';
 import {
   createAuthClient,
   createAssetClient,
@@ -17,10 +17,11 @@ import {
   createPluginControlClient,
   createPrivateServiceClient,
   createRegistryClient,
-  createRuntimeControlClient
-} from '@kt3/communication';
-import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
-import { createDebugAgentSkeleton } from '@kt3/debug-agent';
+  createRuntimeControlClient,
+  type AssetServiceAuthContext
+} from '@kt4/communication';
+import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
+import { createDebugAgentSkeleton } from '@kt4/debug-agent';
 import type {
   ConversationArchiveQueryAssetUploadQueueInputV1,
   ConversationArchiveQueryAssetUploadQueueResultV1,
@@ -82,16 +83,16 @@ import type {
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1,
   TelegramConversationSnapshotV1
-} from '@kt3/contracts';
-import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt3/plugin-host';
-import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt3/private-mode';
-import { createPrivateModeModuleSkeleton } from '@kt3/private-mode';
-import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt3/proxy';
+} from '@kt4/contracts';
+import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
+import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
+import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
+import { createProxySelectorSkeleton, type ProxyAssignmentPolicy } from '@kt4/proxy';
 import {
   createTranslationOrchestratorSkeleton,
   type TranslationPolicy,
   type TranslationProvider
-} from '@kt3/translation';
+} from '@kt4/translation';
 import { createAuthRuntime } from './auth-runtime';
 import { createAvatarCacheRuntime } from './avatar-cache-runtime';
 import {
@@ -116,6 +117,7 @@ import { createGoogleLocalTranslationDriver } from './google-local-translation-d
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
 import { createMessageDisplayTranslationResolver } from './message-display-translation-resolver';
+import { createPrivateModeOutboxRuntime } from './private-mode-outbox-runtime';
 import { createRemoteRuntimeTranslationProvider } from './remote-runtime-translation-provider';
 import {
   createConversationAssetRecordFromArchiveItem,
@@ -166,7 +168,61 @@ loadDesktopEnv();
 
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
+const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
+const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt3-desktop:';
+const WINDOW_CHANNEL_PREFIX = 'kt4-window:';
+const LEGACY_WINDOW_CHANNEL_PREFIX = 'kt3-window:';
+
+function resolveCanonicalCompatChannel(channel: string) {
+  if (channel.startsWith(LEGACY_DESKTOP_CHANNEL_PREFIX)) {
+    return `${DESKTOP_CHANNEL_PREFIX}${channel.slice(LEGACY_DESKTOP_CHANNEL_PREFIX.length)}`;
+  }
+  if (channel.startsWith(LEGACY_WINDOW_CHANNEL_PREFIX)) {
+    return `${WINDOW_CHANNEL_PREFIX}${channel.slice(LEGACY_WINDOW_CHANNEL_PREFIX.length)}`;
+  }
+  return null;
+}
+
+function installCompatHandleAliases(target: Pick<typeof ipcMain, 'handle'>) {
+  const originalHandle = target.handle.bind(target);
+  const registeredChannels = new Set<string>();
+
+  const register = (channel: string, listener: (...args: any[]) => unknown) => {
+    if (registeredChannels.has(channel)) {
+      return;
+    }
+    registeredChannels.add(channel);
+    originalHandle(channel, listener);
+  };
+
+  target.handle = ((channel: string, listener: (...args: any[]) => unknown) => {
+    const canonicalChannel = resolveCanonicalCompatChannel(channel);
+    if (canonicalChannel) {
+      register(canonicalChannel, listener);
+    }
+    register(channel, listener);
+  }) as typeof target.handle;
+}
+
+function sendCompatChannel(target: WebContents, channel: string, ...args: unknown[]) {
+  const canonicalChannel = resolveCanonicalCompatChannel(channel);
+  if (canonicalChannel) {
+    target.send(canonicalChannel, ...args);
+  }
+  target.send(channel, ...args);
+}
+
+installCompatHandleAliases(ipcMain);
+
 protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'kt4-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true
+    }
+  },
   {
     scheme: 'kt3-media',
     privileges: {
@@ -177,9 +233,10 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 const IS_DESKTOP_DEV_MODE =
-  process.env.NODE_ENV !== 'production' || Boolean(process.env.KT3_RENDERER_DEV_URL);
+  process.env.NODE_ENV !== 'production' ||
+  Boolean(process.env.KT4_RENDERER_DEV_URL || process.env.KT3_RENDERER_DEV_URL);
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
-  process.env.KT3_REMOTE_DEBUGGING_PORT ?? '9222',
+  process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT3_REMOTE_DEBUGGING_PORT ?? '9222',
   10
 );
 interface DesktopWindowState {
@@ -383,6 +440,10 @@ const runtimeContext: HostRuntimeContext = {
   }
 };
 
+function buildCorrelationId(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 const authBaseUrl =
   process.env.KT4_AUTH_SERVICE_URL ??
   process.env.KT4_AUTH_BASE_URL ??
@@ -400,6 +461,20 @@ const privateServiceBaseUrl =
 const runtimeControlBaseUrl =
   process.env.KT4_RUNTIME_CONTROL_SERVICE_URL ??
   'http://127.0.0.1:18088';
+const pluginServiceBaseUrl =
+  process.env.KT4_PLUGIN_SERVICE_URL ??
+  'http://127.0.0.1:18087';
+const gatewayBaseUrl =
+  process.env.KT4_GATEWAY_BASE_URL ??
+  'http://127.0.0.1:18080';
+const contactProfileServiceBaseUrl =
+  process.env.KT4_CONTACT_PROFILE_SERVICE_URL ??
+  process.env.KT3_CONTACT_PROFILE_SERVICE_URL ??
+  'http://127.0.0.1:18092';
+const assetServiceBaseUrl =
+  process.env.KT4_ASSET_SERVICE_URL ??
+  process.env.KT3_ASSET_SERVICE_URL ??
+  'http://127.0.0.1:18093';
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
@@ -417,7 +492,8 @@ const PLATFORM_SOURCE_URLS: Record<string, string> = {
 };
 
 const registryClient = createRegistryClient({
-  baseUrl: process.env.KT3_PLUGIN_REGISTRY_URL ?? 'http://127.0.0.1:9511'
+  baseUrl: pluginServiceBaseUrl,
+  contractMode: 'kt4'
 });
 
 const authClient = createAuthClient({
@@ -436,15 +512,18 @@ const entitlementClient = createEntitlementClient({
 });
 
 const pluginControlClient = createPluginControlClient({
-  baseUrl: process.env.KT3_PLUGIN_CONTROL_URL ?? 'http://127.0.0.1:9512'
+  baseUrl: pluginServiceBaseUrl,
+  contractMode: 'kt4'
 });
 
 const assetClient = createAssetClient({
-  baseUrl: process.env.KT3_ASSET_SERVICE_URL ?? 'https://bus3.ktapi.org'
+  baseUrl: assetServiceBaseUrl,
+  contractMode: 'kt4'
 });
 
 const contactProfileClient = createContactProfileClient({
-  baseUrl: process.env.KT3_CONTACT_PROFILE_SERVICE_URL ?? 'https://bus3.ktapi.org'
+  baseUrl: contactProfileServiceBaseUrl,
+  contractMode: 'kt4'
 });
 
 const privateServiceClient = createPrivateServiceClient({
@@ -588,7 +667,30 @@ let lastConversationAssetProcessingReconcile: {
   capturedAssetLocalIds: string[];
   advancedCount: number;
   advancedAssetLocalIds: string[];
+  authorizedCount: number;
+  authorizedAssetLocalIds: string[];
+  objectUploadedCount: number;
+  objectUploadedAssetLocalIds: string[];
+  registeredCount: number;
+  registeredAssetLocalIds: string[];
 } | null = null;
+
+function buildConversationAssetServiceAuthContext(): AssetServiceAuthContext | null {
+  const authSnapshot = authRuntime.snapshot();
+  const accessToken = authRuntime.getAccessToken();
+
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    return null;
+  }
+
+  return {
+    accessToken,
+    deviceId: authSnapshot.deviceId,
+    userId: authSnapshot.userId,
+    username: authSnapshot.username,
+    tenantId: runtimeIdentityRuntime.snapshot().identity?.tenantId ?? authSnapshot.userId
+  };
+}
 
 async function syncConversationAssetRuntimeFromArchiveQueue() {
   const authSnapshot = authRuntime.snapshot();
@@ -609,7 +711,7 @@ async function syncConversationAssetRuntimeFromArchiveQueue() {
     );
     await reconcileConversationAssetLocalProcessingFromRuntime();
   } catch (error) {
-    console.warn('[kt3-desktop] conversation-asset-runtime-sync-failed', {
+    console.warn('[kt4-desktop-client] conversation-asset-runtime-sync-failed', {
       userId: authSnapshot.userId,
       error: error instanceof Error ? error.message : String(error)
     });
@@ -632,7 +734,13 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
       capturedCount: 0,
       capturedAssetLocalIds: [],
       advancedCount: 0,
-      advancedAssetLocalIds: []
+      advancedAssetLocalIds: [],
+      authorizedCount: 0,
+      authorizedAssetLocalIds: [],
+      objectUploadedCount: 0,
+      objectUploadedAssetLocalIds: [],
+      registeredCount: 0,
+      registeredAssetLocalIds: []
     };
     lastConversationAssetProcessingReconcile = {
       at: new Date().toISOString(),
@@ -671,12 +779,236 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
     persistRecord: persistConversationAssetRuntimeRecord
   });
 
+  const buildPendingUploadPreparations = async () => {
+    const pendingUploadQueue = await conversationArchiveRuntime.queryAssetUploadQueue({
+      limit: 50,
+      statuses: ['pending_upload']
+    });
+    const runtimeSnapshot = conversationAssetRuntime.snapshot();
+    const enrichedPendingUploadItems = enrichConversationArchiveAttachmentViewWithProcessing(pendingUploadQueue.items, {
+      runtimeSnapshot,
+      stagingRootPath: archiveSnapshot.assetStagingPath
+    });
+
+    return {
+      runtimeSnapshot,
+      uploadPreparation: buildConversationAssetUploadPreparationResult(
+        {
+          limit: 50
+        },
+        enrichedPendingUploadItems
+      ),
+      objectUploadPreparation: buildConversationAssetObjectUploadPreparationResult(
+        {
+          limit: 50
+        },
+        enrichedPendingUploadItems,
+        runtimeSnapshot
+      ),
+      registrationPreparation: buildConversationAssetRegistrationPreparationResult(
+        {
+          limit: 50
+        },
+        enrichedPendingUploadItems
+      )
+    };
+  };
+
+  const authorizedAssetLocalIds: string[] = [];
+  const assetServiceAuth = buildConversationAssetServiceAuthContext();
+
+  if (assetServiceAuth) {
+    const { uploadPreparation } = await buildPendingUploadPreparations();
+
+    for (const item of uploadPreparation.items) {
+      const material = item.authorizationMaterial;
+      if (!item.readyForAuthorization || !material) {
+        continue;
+      }
+
+      try {
+        const authorization = await assetClient.createUploadSession(
+          {
+            platform: material.platform,
+            instanceId: material.instanceId,
+            accountId: material.accountId,
+            conversationId: material.conversationId,
+            messageId: material.messageId ?? undefined,
+            kind: material.kind,
+            mimeType: material.mimeType ?? undefined,
+            fileName: material.fileName ?? undefined,
+            sizeBytes: material.localFileSizeBytes,
+            sha256: material.sha256 ?? undefined
+          },
+          assetServiceAuth,
+          buildCorrelationId('conversation-asset-upload-session')
+        );
+
+        const transitioned = await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'issue-upload-authorization',
+            uploadSessionId: authorization.uploadSessionId,
+            authorizationId: authorization.uploadAuthorizationId,
+            authorizationExpiresAt: authorization.uploadAuthorizationExpiresAt,
+            objectKey: authorization.objectKey
+          }
+        });
+
+        if (transitioned) {
+          authorizedAssetLocalIds.push(item.assetLocalId);
+        }
+      } catch (error) {
+        await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'mark-retryable-failure',
+            error: error instanceof Error ? error.message : 'asset_upload_session_failed'
+          }
+        });
+      }
+    }
+  }
+
+  const objectUploadedAssetLocalIds: string[] = [];
+  {
+    const { objectUploadPreparation } = await buildPendingUploadPreparations();
+
+    for (const item of objectUploadPreparation.items) {
+      if (!item.objectUploadReady) {
+        continue;
+      }
+
+      try {
+        const started = await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'begin-object-storage-upload'
+          }
+        });
+
+        if (!started) {
+          continue;
+        }
+
+        const objectKey = `${item.objectKey ?? started.uploadState.objectKey ?? ''}`.trim();
+        if (!objectKey) {
+          await transitionConversationAssetUploadRuntime({
+            assetLocalId: item.assetLocalId,
+            transition: {
+              type: 'mark-retryable-failure',
+              error: 'asset_object_key_missing'
+            }
+          });
+          continue;
+        }
+
+        const completed = await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'complete-object-storage-upload',
+            objectKey
+          }
+        });
+
+        if (completed) {
+          objectUploadedAssetLocalIds.push(item.assetLocalId);
+        }
+      } catch (error) {
+        await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'mark-retryable-failure',
+            error: error instanceof Error ? error.message : 'asset_object_upload_failed'
+          }
+        });
+      }
+    }
+  }
+
+  const registeredAssetLocalIds: string[] = [];
+  if (assetServiceAuth) {
+    const { runtimeSnapshot, registrationPreparation } = await buildPendingUploadPreparations();
+    const runtimeRecordByAssetLocalId = new Map(
+      runtimeSnapshot.records.map((record) => [record.assetLocalId, record] as const)
+    );
+
+    for (const item of registrationPreparation.items) {
+      const material = item.registrationMaterial;
+      if (!item.registrationReady || !material) {
+        continue;
+      }
+
+      const runtimeRecord = runtimeRecordByAssetLocalId.get(item.assetLocalId);
+      const uploadSessionId = `${runtimeRecord?.uploadState.uploadSessionId ?? ''}`.trim();
+      if (!uploadSessionId) {
+        await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'mark-retryable-failure',
+            error: 'asset_upload_session_missing'
+          }
+        });
+        continue;
+      }
+
+      const started = await transitionConversationAssetUploadRuntime({
+        assetLocalId: item.assetLocalId,
+        transition: {
+          type: 'begin-asset-service-registration'
+        }
+      });
+
+      if (!started) {
+        continue;
+      }
+
+      try {
+        const completion = await assetClient.completeUploadSession(
+          uploadSessionId,
+          {
+            objectKey: material.objectKey
+          },
+          assetServiceAuth,
+          buildCorrelationId('conversation-asset-upload-complete')
+        );
+
+        const completed = await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'complete-asset-service-registration',
+            assetServiceAssetId: completion.assetId,
+            objectKey: completion.objectKey
+          }
+        });
+
+        if (completed) {
+          registeredAssetLocalIds.push(item.assetLocalId);
+        }
+      } catch (error) {
+        await transitionConversationAssetUploadRuntime({
+          assetLocalId: item.assetLocalId,
+          transition: {
+            type: 'mark-retryable-failure',
+            error: error instanceof Error ? error.message : 'asset_service_registration_failed'
+          }
+        });
+      }
+    }
+  }
+
   const result = {
     ...invalidated,
     ...expired,
     ...retried,
     ...prepared,
-    ...advanced
+    ...advanced,
+    authorizedCount: authorizedAssetLocalIds.length,
+    authorizedAssetLocalIds,
+    objectUploadedCount: objectUploadedAssetLocalIds.length,
+    objectUploadedAssetLocalIds,
+    registeredCount: registeredAssetLocalIds.length,
+    registeredAssetLocalIds
   };
   lastConversationAssetProcessingReconcile = {
     at: new Date().toISOString(),
@@ -695,7 +1027,7 @@ async function persistConversationAssetRuntimeRecord(record: ReturnType<typeof c
       buildConversationArchiveAssetUploadRecordPatch(record)
     );
   } catch (error) {
-    console.warn('[kt3-desktop] conversation-asset-runtime-persist-failed', {
+    console.warn('[kt4-desktop-client] conversation-asset-runtime-persist-failed', {
       assetLocalId: record.assetLocalId,
       status: record.uploadState.status,
       error: error instanceof Error ? error.message : String(error)
@@ -902,38 +1234,19 @@ const googleLocalTranslationProvider: TranslationProvider = {
   }
 };
 
-const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider();
+const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
+  gatewayBaseUrl,
+  getAccessToken: () => authRuntime.getAccessToken()
+});
 
-const aiContextTranslationProvider: TranslationProvider = {
-  id: 'ai-context',
-  capabilities: {
-    modes: ['translate_with_context', 'reply_suggest'],
-    supportsContext: true,
-    supportsReplySuggestions: true
-  },
-  async translate(request) {
-    return {
-      requestId: request.requestId,
-      translatedText: `[ai-context] ${request.text}`,
-      replySuggestions:
-        request.mode === 'reply_suggest'
-          ? ['收到，我先确认下细节。', '可以，我稍后给你回复。']
-          : ['建议回复：收到，我先处理。'],
-      detectedSourceLang: request.sourceLang ?? 'auto',
-      confidence: 0.82,
-      contextUsed: (request.contextMessages?.length ?? 0) > 0 || request.mode !== 'translate',
-      usage: {
-        sourceCharCount: request.text.length,
-        resultCharCount: request.text.length + 12,
-        billableCharCount: request.text.length + (request.contextMessages?.join('').length ?? 0),
-        provider: 'ai-context',
-        mode: request.mode,
-        latencyMs: 9,
-        success: true
-      }
-    };
-  }
-};
+const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
+  gatewayBaseUrl,
+  getAccessToken: () => authRuntime.getAccessToken(),
+  providerHint: 'ai-context',
+  modes: ['translate_with_context', 'reply_suggest'],
+  supportsContext: true,
+  supportsReplySuggestions: true
+});
 
 const translationExecutionPolicy: TranslationPolicy = {
   selectedPrimaryProvider: 'google-local',
@@ -986,6 +1299,66 @@ const proxyPolicy: ProxyAssignmentPolicy = {
 
 const proxySelector = createProxySelectorSkeleton(proxyPolicy);
 const conversationPipeline = createConversationPipelineSkeleton();
+const privateModeOutboxRuntime = createPrivateModeOutboxRuntime({
+  userDataPath: app.getPath('userData')
+});
+
+interface PrivateDispatchConfirmationProof {
+  confirmationId: string;
+  confirmedAt: string;
+}
+
+interface PrivateConfirmationQueryPayload {
+  success?: boolean;
+  code?: string;
+  message?: string;
+  data?: {
+    confirmation?: {
+      confirmationId?: string;
+      confirmedAt?: string;
+    };
+  };
+}
+
+function assertPrivateDispatchAccepted(
+  result: { accepted: boolean; acceptedCount: number; rejectedCount: number },
+  fallbackCode: string
+) {
+  if (!result.accepted || result.acceptedCount < 1 || result.rejectedCount > 0) {
+    throw new Error(fallbackCode);
+  }
+}
+
+async function queryPrivateConfirmation(
+  resourceType: 'event-mirror' | 'risk-intent' | 'notification-intent',
+  resourceId: string,
+  correlationId: string,
+  identity: Awaited<ReturnType<typeof ensureRuntimeIdentityProjection>>
+): Promise<PrivateDispatchConfirmationProof> {
+  const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
+  const url = new URL(`${baseUrl}/api/v1/privacy/confirmations/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`);
+  url.searchParams.set('memberId', identity.memberId);
+  url.searchParams.set('tenantId', identity.tenantId);
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'X-Trace-ID': correlationId,
+      'X-Correlation-Id': correlationId
+    }
+  });
+
+  const payload = (await response.json()) as PrivateConfirmationQueryPayload;
+  const confirmation = payload.data?.confirmation;
+  if (!response.ok || !payload.success || !confirmation?.confirmationId || !confirmation.confirmedAt) {
+    throw new Error(payload.message ?? payload.code ?? 'private_confirmation_query_failed');
+  }
+
+  return {
+    confirmationId: confirmation.confirmationId,
+    confirmedAt: confirmation.confirmedAt
+  };
+}
 
 const privateModeModule = createPrivateModeModuleSkeleton({
   runtimeMode: runtimeContext.options.runtimeMode,
@@ -995,6 +1368,8 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     blockOnHighRisk: runtimeContext.options.runtimeMode === 'private',
     notifyOnRisk: runtimeContext.options.runtimeMode === 'private'
   },
+  initialState: privateModeOutboxRuntime.loadInitialState(),
+  onPersistState: (state) => privateModeOutboxRuntime.persist(state),
   async onMirrorIntentQueued(intent: PrivateMirrorIntentV1) {
     try {
       const identity = await ensureRuntimeIdentityProjection(`mirror-${intent.intentId}-identity`);
@@ -1006,6 +1381,7 @@ const privateModeModule = createPrivateModeModuleSkeleton({
         `mirror-${intent.intentId}`,
         identity
       );
+      assertPrivateDispatchAccepted(result, 'private_event_mirror_dispatch_rejected');
 
       privateSyncSnapshot = {
         status: 'success',
@@ -1013,6 +1389,8 @@ const privateModeModule = createPrivateModeModuleSkeleton({
         acceptedCount: result.acceptedCount,
         rejectedCount: result.rejectedCount
       };
+
+      return queryPrivateConfirmation('event-mirror', intent.eventId, `mirror-${intent.intentId}-confirmation`, identity);
     } catch (error) {
       privateSyncSnapshot = {
         status: 'failed',
@@ -1023,43 +1401,67 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     }
   },
   async onRiskIntentQueued(intent: PrivateRiskIntentV1) {
-    const identity = await ensureRuntimeIdentityProjection(`risk-${intent.intentId}-identity`);
-    await privateServiceClient.dispatchRiskIntents(
-      {
-        deviceId: runtimeIdentityRuntime.deviceId(),
-        intents: [
-          {
-            intentId: intent.intentId,
-            eventId: intent.eventId,
-            conversationId: intent.conversationId,
-            severity: intent.severity,
-            ruleId: intent.ruleId,
-            createdAt: intent.createdAt
-          }
-        ]
-      },
-      `risk-${intent.intentId}`,
-      identity
-    );
+    try {
+      const identity = await ensureRuntimeIdentityProjection(`risk-${intent.intentId}-identity`);
+      const result = await privateServiceClient.dispatchRiskIntents(
+        {
+          deviceId: runtimeIdentityRuntime.deviceId(),
+          intents: [
+            {
+              intentId: intent.intentId,
+              eventId: intent.eventId,
+              conversationId: intent.conversationId,
+              severity: intent.severity,
+              ruleId: intent.ruleId,
+              createdAt: intent.createdAt
+            }
+          ]
+        },
+        `risk-${intent.intentId}`,
+        identity
+      );
+      assertPrivateDispatchAccepted(result, 'private_risk_intent_dispatch_rejected');
+
+      return queryPrivateConfirmation('risk-intent', intent.intentId, `risk-${intent.intentId}-confirmation`, identity);
+    } catch (error) {
+      privateSyncSnapshot = {
+        status: 'failed',
+        lastBatchSize: 1,
+        lastError: error instanceof Error ? error.message : 'private_risk_intent_dispatch_failed'
+      };
+      throw error;
+    }
   },
   async onNotificationIntentQueued(intent: PrivateNotificationIntentV1) {
-    const identity = await ensureRuntimeIdentityProjection(`notify-${intent.intentId}-identity`);
-    await privateServiceClient.dispatchNotificationIntents(
-      {
-        deviceId: runtimeIdentityRuntime.deviceId(),
-        intents: [
-          {
-            intentId: intent.intentId,
-            eventId: intent.eventId,
-            conversationId: intent.conversationId,
-            kind: intent.kind,
-            createdAt: intent.createdAt
-          }
-        ]
-      },
-      `notify-${intent.intentId}`,
-      identity
-    );
+    try {
+      const identity = await ensureRuntimeIdentityProjection(`notify-${intent.intentId}-identity`);
+      const result = await privateServiceClient.dispatchNotificationIntents(
+        {
+          deviceId: runtimeIdentityRuntime.deviceId(),
+          intents: [
+            {
+              intentId: intent.intentId,
+              eventId: intent.eventId,
+              conversationId: intent.conversationId,
+              kind: intent.kind,
+              createdAt: intent.createdAt
+            }
+          ]
+        },
+        `notify-${intent.intentId}`,
+        identity
+      );
+      assertPrivateDispatchAccepted(result, 'private_notification_intent_dispatch_rejected');
+
+      return queryPrivateConfirmation('notification-intent', intent.intentId, `notify-${intent.intentId}-confirmation`, identity);
+    } catch (error) {
+      privateSyncSnapshot = {
+        status: 'failed',
+        lastBatchSize: 1,
+        lastError: error instanceof Error ? error.message : 'private_notification_intent_dispatch_failed'
+      };
+      throw error;
+    }
   }
 });
 
@@ -1115,6 +1517,8 @@ let privateSyncSnapshot: {
   lastBatchSize: number;
   acceptedCount?: number;
   rejectedCount?: number;
+  recoveredCount?: number;
+  recoverableCount?: number;
   lastError?: string;
 } = {
   status: 'idle',
@@ -1264,12 +1668,12 @@ async function forceWorkspaceRuntimeProbe(args: {
     const result = await handle.view.webContents.executeJavaScript(
       String.raw`(async () => {
         const runtime =
-          typeof window.__kt3ForceWhatsAppRuntimeProbe === 'function'
-            ? await window.__kt3ForceWhatsAppRuntimeProbe()
+          typeof window.__kt4ForceWhatsAppRuntimeProbe === 'function'
+            ? await window.__kt4ForceWhatsAppRuntimeProbe()
             : null;
         const outgoingSend =
-          typeof window.__kt3ForceWhatsAppOutgoingSendProbe === 'function'
-            ? await window.__kt3ForceWhatsAppOutgoingSendProbe()
+          typeof window.__kt4ForceWhatsAppOutgoingSendProbe === 'function'
+            ? await window.__kt4ForceWhatsAppOutgoingSendProbe()
             : null;
         return {
           runtime,
@@ -1946,11 +2350,11 @@ async function refreshWorkspaceConversationDecorations(
       try {
         await handle.view.webContents.executeJavaScript(
           String.raw`(() => {
-            if (typeof window.__kt3ResetConversationListDecorationCache === 'function') {
-              window.__kt3ResetConversationListDecorationCache();
+            if (typeof window.__kt4ResetConversationListDecorationCache === 'function') {
+              window.__kt4ResetConversationListDecorationCache();
             }
-            if (typeof window.__kt3ForceConversationListDecorationRefresh === 'function') {
-              window.__kt3ForceConversationListDecorationRefresh();
+            if (typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
+              window.__kt4ForceConversationListDecorationRefresh();
             }
           })()`,
           true
@@ -2013,8 +2417,8 @@ async function patchTelegramConversationLanguageDecoration(
         await handle.view.webContents.executeJavaScript(
           `(() => {
             const payload = ${serializedPayload};
-            if (typeof window.__kt3PatchConversationDecorationLanguage === 'function') {
-              window.__kt3PatchConversationDecorationLanguage(payload);
+            if (typeof window.__kt4PatchConversationDecorationLanguage === 'function') {
+              window.__kt4PatchConversationDecorationLanguage(payload);
             }
           })()`,
           true
@@ -2127,10 +2531,10 @@ function buildWorkspacePageRuntimeValidationScript(platform: string) {
     return `
       (() => {
         return Boolean(
-          window.__kt3TelegramTransportTapInstalled ||
-          window.__kt3TelegramLiveDomProbeInstalled ||
-          window.__kt3TelegramPageRuntimeInstalled ||
-          window.__kt3TelegramArtifactRuntimeInstalled
+          window.__kt4TelegramTransportTapInstalled ||
+          window.__kt4TelegramLiveDomProbeInstalled ||
+          window.__kt4TelegramPageRuntimeInstalled ||
+          window.__kt4TelegramArtifactRuntimeInstalled
         );
       })();
     `;
@@ -2140,8 +2544,8 @@ function buildWorkspacePageRuntimeValidationScript(platform: string) {
     return `
       (() => {
         return Boolean(
-          window.__kt3WhatsAppPageRuntimeInstalled ||
-          window.__kt3WhatsAppArtifactRuntimeInstalled
+          window.__kt4WhatsAppPageRuntimeInstalled ||
+          window.__kt4WhatsAppArtifactRuntimeInstalled
         );
       })();
     `;
@@ -2449,6 +2853,18 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
   if (!force && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS) {
+    const flushResult = await privateModeModule.flushPending();
+    if (flushResult.attempted > 0) {
+      privateSyncSnapshot = {
+        status: flushResult.failed > 0 ? 'failed' : 'success',
+        lastBatchSize: flushResult.attempted,
+        acceptedCount: flushResult.sent,
+        rejectedCount: flushResult.failed,
+        recoveredCount: flushResult.recovered,
+        recoverableCount: flushResult.recoverable,
+        lastError: flushResult.lastError
+      };
+    }
     return;
   }
 
@@ -2462,6 +2878,18 @@ async function syncPrivateServiceContext(force = false) {
     const identity = await ensureRuntimeIdentityProjection('private-session-context-identity');
     const sessionContext = await privateServiceClient.getSessionContext('private-session-context', identity);
     await privateModeModule.applyServiceContext(sessionContext);
+    const flushResult = await privateModeModule.flushPending();
+    if (flushResult.attempted > 0) {
+      privateSyncSnapshot = {
+        status: flushResult.failed > 0 ? 'failed' : 'success',
+        lastBatchSize: flushResult.attempted,
+        acceptedCount: flushResult.sent,
+        rejectedCount: flushResult.failed,
+        recoveredCount: flushResult.recovered,
+        recoverableCount: flushResult.recoverable,
+        lastError: flushResult.lastError
+      };
+    }
     lastPrivateServiceContextSyncAt = now;
   } catch (error) {
     await privateModeModule.recordServiceContextError(
@@ -2488,7 +2916,9 @@ async function resetPrivateServiceContext() {
   lastPrivateServiceContextSyncAt = 0;
   privateSyncSnapshot = {
     status: 'idle',
-    lastBatchSize: 0
+    lastBatchSize: 0,
+    recoveredCount: 0,
+    recoverableCount: 0
   };
   await privateModeModule.applyServiceContext({
     tenantId: '',
@@ -2574,7 +3004,7 @@ async function processConversationEvent(event: ConversationEventV1) {
       await syncConversationAssetRuntimeFromArchiveQueue();
     }
   } catch (error) {
-    console.error('[kt3-desktop] conversation-archive-append-failed', {
+    console.error('[kt4-desktop-client] conversation-archive-append-failed', {
       eventType: event.eventType,
       conversationId: event.conversationId,
       error: error instanceof Error ? error.message : String(error)
@@ -2628,7 +3058,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
         mode: request.mode,
         translationPurpose: request.translationPurpose
       }).catch((error) => {
-        console.warn('[kt3-desktop] conversation-archive-translation-reuse-query-failed', {
+        console.warn('[kt4-desktop-client] conversation-archive-translation-reuse-query-failed', {
           platform: binding.platform,
           accountId: binding.accountId,
           conversationId: request.conversationId,
@@ -2755,7 +3185,10 @@ const persistedPlatformIdentityFingerprints = new Map<string, string>();
 
 function isLocalAvatarMediaUrl(input?: string | null) {
   const normalized = input?.trim();
-  return Boolean(normalized && normalized.startsWith('kt3-media://avatar/'));
+  return Boolean(
+    normalized &&
+      (normalized.startsWith('kt4-media://avatar/') || normalized.startsWith('kt3-media://avatar/'))
+  );
 }
 
 async function resolvePlatformIdentityAvatarUrl(platform: string, avatarUrl?: string | null) {
@@ -2972,7 +3405,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         mode
       });
     } catch (error) {
-      console.warn('[kt3-desktop] conversation-archive-open-conversation-failed', {
+      console.warn('[kt4-desktop-client] conversation-archive-open-conversation-failed', {
         platform: binding.platform,
         accountId: binding.accountId,
         conversationId,
@@ -3039,7 +3472,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       conversationArchiveGapFillInFlight.add(request.requestId);
       void requestTranslationWithPipeline(request, binding)
         .catch((error) => {
-          console.warn('[kt3-desktop] conversation-archive-gap-fill-failed', {
+          console.warn('[kt4-desktop-client] conversation-archive-gap-fill-failed', {
             platform: binding.platform,
             accountId: binding.accountId,
             conversationId,
@@ -3054,12 +3487,12 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   }
 
   async function log(level: 'debug' | 'info' | 'warn' | 'error', message: string, extra?: Record<string, unknown>) {
-    console[level](`[kt3-desktop][plugin] ${message}`, extra ?? {});
+    console[level](`[kt4-desktop-client][plugin] ${message}`, extra ?? {});
   }
 
   async function emitConversationEvent(event: ConversationEventV1) {
     await processConversationEvent(event);
-    console.info('[kt3-desktop] conversation-event', event.eventType, event.conversationId);
+    console.info('[kt4-desktop-client] conversation-event', event.eventType, event.conversationId);
   }
 
   async function requestTranslation(request: TranslationRequestV1) {
@@ -3083,7 +3516,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     }
 
     const context = await resolveConversationTranslationPreviewContextForRuntime(request).catch((error) => {
-      console.warn('[kt3-desktop] outgoing-prepare-target-context-failed', {
+      console.warn('[kt4-desktop-client] outgoing-prepare-target-context-failed', {
         platform: request.platform,
         accountId: request.accountId,
         conversationId: request.conversationId,
@@ -3360,7 +3793,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       }
     },
     async emitLifecycle(event) {
-      console.info('[kt3-desktop] lifecycle', event.stage, event.context.pluginId);
+      console.info('[kt4-desktop-client] lifecycle', event.stage, event.context.pluginId);
     },
     emitConversationEvent,
     prepareOutgoing,
@@ -4815,10 +5248,10 @@ function buildWorkspaceAutofixScript(platform: string) {
 
   return `
     (() => {
-      if (window.__kt3WorkspaceAutofixInstalled) {
+      if (window.__kt4WorkspaceAutofixInstalled) {
         return;
       }
-      window.__kt3WorkspaceAutofixInstalled = true;
+      window.__kt4WorkspaceAutofixInstalled = true;
 
       const actionPatterns = [
         /使用此窗口/i,
@@ -5901,7 +6334,7 @@ function emitPrimaryWindowState(window: BrowserWindow) {
     return;
   }
 
-  window.webContents.send('kt3-window:state-changed', buildPrimaryWindowState(window));
+  sendCompatChannel(window.webContents, 'kt3-window:state-changed', buildPrimaryWindowState(window));
 }
 
 const LOGIN_WINDOW_SIZE = {
@@ -6570,7 +7003,7 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             pinned: undefined
           };
     if (primaryWindow && !primaryWindow.isDestroyed()) {
-      primaryWindow.webContents.send('kt3-desktop:contact-profile-focus-requested', {
+      sendCompatChannel(primaryWindow.webContents, 'kt3-desktop:contact-profile-focus-requested', {
         platform: signal.platform,
         instanceId: signal.accountId,
         matchedContactId:
@@ -7473,6 +7906,7 @@ ipcMain.handle(
         at?: string;
         error?: string;
         localStagingPath?: string;
+        uploadSessionId?: string;
         authorizationId?: string;
         authorizationExpiresAt?: string;
         objectKey?: string;

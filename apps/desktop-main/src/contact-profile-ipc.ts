@@ -13,7 +13,7 @@ import type {
   PatchContactTagValuesRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import type {
   ContactProfileCachedMatchRequest,
   ContactProfileCachedMatchResponse

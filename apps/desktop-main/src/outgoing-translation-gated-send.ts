@@ -7,7 +7,7 @@ import type {
   TranslationProviderIdV1,
   TranslationRequestV1,
   TranslationResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
   messageId?: string;

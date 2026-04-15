@@ -1,8 +1,8 @@
-# @kt3/translation
+# @kt4/translation
 
 ## 项目概述
 
-`@kt3/translation` 是 `kt3-desktop` 的翻译模块骨架，负责本地 Google 翻译、P2P 翻译支援、后续 AI 上下文翻译以及统一计量。
+`@kt4/translation` 是 `kt4-desktop-client` 的翻译模块骨架，负责本地 Google 翻译、P2P 翻译支援、后续 AI 上下文翻译以及统一计量。
 
 ## 当前状态
 

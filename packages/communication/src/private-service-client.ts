@@ -5,7 +5,7 @@ import type {
   PrivateNotificationIntentDispatchBatchV1,
   PrivateRiskIntentDispatchBatchV1,
   PrivateSessionContextV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import {
   createConfiguredGateway,
   createGetRequest,

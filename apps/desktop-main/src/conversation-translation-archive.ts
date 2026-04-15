@@ -3,7 +3,7 @@ import type {
   ConversationEventV1,
   ConversationTranslationPurposeV1,
   ConversationTranslationReuseKeyV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export interface ConversationTranslationReuseKey extends ConversationTranslationReuseKeyV1 {}
 export type ConversationTranslationPurpose = ConversationTranslationPurposeV1;

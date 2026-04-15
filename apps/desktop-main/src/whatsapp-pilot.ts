@@ -4,7 +4,7 @@ import type {
   PluginManifestV1,
   ResolvedPluginV1,
   WhatsAppPluginContractV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const whatsappPilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',

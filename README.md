@@ -23,7 +23,8 @@
   - `kt4-resource-service`
   - `kt4-private-service`
   - `kt4-runtime-control-service`
-- 当前仓身份已经切换为 `kt4-desktop-client`，但内部工作区包名仍暂时保留 `@kt3/*`，属于受控过渡态。
+- 当前仓身份和内部工作区包名都已收口到 `kt4-desktop-client / @kt4/*`。
+- 历史 `kt3-desktop / KT3_*` 运行时兼容标识仍处于受控清理阶段。
 
 ## 依赖关系
 
@@ -69,14 +70,19 @@
 
 ## 当前开发状态
 
-- 当前阶段：`workspace checkout + repo rename accepted`
+- 当前阶段：`first-slice accepted + remote replacement completed`
 - 当前结论：
-  - 本仓已从 `kt3-desktop` 干净 `main` 基线 checkout 到 `nkt` 工作空间，并完成仓级身份重命名。
-  - `R6` 第一刀的方案、合同和验收文档已冻结，但代码尚未在这个新的本地主线仓里重新落地。
-  - 当前仍是迁移过渡态：
-    - 内部 workspace 包名保留 `@kt3/*`
-    - 历史文档和部分内部描述仍会逐步清理
-    - 远程替换 `kt4/kt4-desktop-client` 仍需走独立 runbook
+  - 本仓第一刀已经把客户端接入切到：
+    - `kt4-auth-service`
+    - `kt4-org-service`
+    - `kt4-resource-service`
+    - `kt4-private-service`
+    - `kt4-runtime-control-service`
+  - `kt4/kt4-desktop-client` 远程 `main` 已完成受控替换，备份分支和标签已保留。
+  - 当前第二刀已收口两条 lane：
+    - `R8-S1 private-mode hardening` 已完成实现与验收
+    - `R8-S2 plugin resolve / debug control` 已完成 KT4 第一批服务端与桌面端接入
+    - `contact-profile / asset` 仍受 KT4 服务缺口阻断
 
 ## 目录结构
 

@@ -15,8 +15,8 @@ import type {
   TelegramConversationSnapshotV1,
   TelegramMessageSnapshotV1,
   TranslationRequestV1
-} from '@kt3/contracts';
-import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt3/plugin-host';
+} from '@kt4/contracts';
+import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 
 interface TelegramRuntimeInjectionControllerOptions {
   accountId: string;
@@ -191,7 +191,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 
 function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
   return String.raw`
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${embeddedTargetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -436,7 +436,7 @@ function buildTelegramArtifactInjectionScript(
   return `(() => {
   const fallback = () => {${fallbackBody}
   };
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${targetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -451,13 +451,13 @@ function buildTelegramArtifactInjectionScript(
   const preparedArtifacts = ${preparedArtifactsJson};
   const runtimeSource = ${runtimeSourceJson};
   const stylesSource = ${stylesSourceJson};
-  window.__kt3TelegramArtifactWrapperInstalled = true;
-  window.__kt3TelegramArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
-  if (typeof window.__kt3ForceTranslationPreviewProbe !== 'function') {
-    window.__kt3ForceTranslationPreviewProbe = () => ({
-      wrapperInstalled: !!window.__kt3TelegramArtifactWrapperInstalled,
-      artifactInstalled: !!window.__kt3TelegramArtifactRuntimeInstalled,
-      preparedAt: window.__kt3TelegramArtifactPreparedAt || null,
+  window.__kt4TelegramArtifactWrapperInstalled = true;
+  window.__kt4TelegramArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
+  if (typeof window.__kt4ForceTranslationPreviewProbe !== 'function') {
+    window.__kt4ForceTranslationPreviewProbe = () => ({
+      wrapperInstalled: !!window.__kt4TelegramArtifactWrapperInstalled,
+      artifactInstalled: !!window.__kt4TelegramArtifactRuntimeInstalled,
+      preparedAt: window.__kt4TelegramArtifactPreparedAt || null,
       status: 'wrapper_only'
     });
   }
@@ -468,7 +468,7 @@ function buildTelegramArtifactInjectionScript(
   }
 
   if (stylesSource) {
-    const styleId = 'kt3-telegram-page-runtime-style';
+    const styleId = 'kt4-telegram-page-runtime-style';
     if (!document.getElementById(styleId)) {
       const styleEl = document.createElement('style');
       styleEl.id = styleId;
@@ -480,7 +480,7 @@ function buildTelegramArtifactInjectionScript(
   let definedRuntime;
   const module = { exports: {} };
   const exports = module.exports;
-  const KT3Runtime = {
+  const KT4Runtime = {
     define(runtime) {
       definedRuntime = runtime;
     }
@@ -745,9 +745,9 @@ export function createTelegramRuntimeInjectionController(
   return {
     platform: 'telegram',
     additionalArguments: [
-      '--kt3-runtime-platform=telegram',
-      `--kt3-runtime-view=${options.viewId}`,
-      `--kt3-runtime-account=${options.accountId}`
+      '--kt4-runtime-platform=telegram',
+      `--kt4-runtime-view=${options.viewId}`,
+      `--kt4-runtime-account=${options.accountId}`
     ],
     fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
     buildInjectionScript() {

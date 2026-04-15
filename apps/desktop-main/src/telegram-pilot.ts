@@ -6,7 +6,7 @@ import type {
   ResolvedPluginV1,
   TelegramPluginContractV1,
   TranslationRequestV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const telegramPilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',

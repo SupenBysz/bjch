@@ -106,9 +106,15 @@ test('conversation asset runtime hydrates pending upload queue records from arch
       sourceUrl: 'https://example.invalid/image.png',
       localStagingPath: '/tmp/staging/image.png',
       assetServiceAssetId: null,
-      objectKey: null,
+      objectKey: 'assets/image.png',
       downloadUrlSnapshot: null,
       uploadStatus: 'pending_upload',
+      resumeStatus: 'registering_asset_service',
+      previousStatus: null,
+      uploadSessionId: 'upload-session-1',
+      uploadAuthorizationId: 'upload-auth-1',
+      uploadAuthorizationExpiresAt: '2026-04-08T10:12:00.000Z',
+      uploadAuthorizationConsumedAt: '2026-04-08T10:03:00.000Z',
       createdAt: '2026-04-08T10:00:00.000Z',
       uploadedAt: null
     }),
@@ -130,6 +136,12 @@ test('conversation asset runtime hydrates pending upload queue records from arch
       objectKey: null,
       downloadUrlSnapshot: null,
       uploadStatus: 'failed',
+      resumeStatus: 'permanent_failed',
+      previousStatus: 'uploading_object_storage',
+      uploadSessionId: 'upload-session-2',
+      uploadAuthorizationId: 'upload-auth-2',
+      uploadAuthorizationExpiresAt: '2026-04-08T10:20:00.000Z',
+      uploadAuthorizationConsumedAt: '2026-04-08T10:06:00.000Z',
       createdAt: '2026-04-08T10:05:00.000Z',
       uploadedAt: null
     })
@@ -137,10 +149,53 @@ test('conversation asset runtime hydrates pending upload queue records from arch
 
   const snapshot = runtime.snapshot();
   assert.equal(snapshot.status, 'failed');
-  assert.equal(snapshot.pendingCount, 2);
-  assert.equal(snapshot.retryableFailureCount, 1);
+  assert.equal(snapshot.pendingCount, 1);
+  assert.equal(snapshot.retryableFailureCount, 0);
+  assert.equal(snapshot.permanentFailureCount, 1);
   assert.equal(snapshot.records[0].platform, 'telegram');
   assert.equal(snapshot.records[0].accountId, 'telegram:account-1');
-  assert.equal(snapshot.records[0].uploadState.status, 'pending_upload_authorization');
-  assert.equal(snapshot.records[1].uploadState.status, 'retryable_failed');
+  assert.equal(snapshot.records[0].uploadState.status, 'awaiting_asset_service_registration');
+  assert.equal(snapshot.records[0].uploadState.uploadSessionId, 'upload-session-1');
+  assert.equal(snapshot.records[0].uploadState.uploadAuthorizationId, 'upload-auth-1');
+  assert.equal(snapshot.records[0].uploadState.objectKey, 'assets/image.png');
+  assert.equal(snapshot.records[1].uploadState.status, 'permanent_failed');
+  assert.equal(snapshot.records[1].uploadState.previousStatus, 'pending_upload_authorization');
+  assert.equal(snapshot.records[1].uploadState.uploadSessionId, null);
+  assert.equal(snapshot.records[1].uploadState.uploadAuthorizationId, null);
+});
+
+test('conversation asset runtime preserves upload authorized restart checkpoint from archive items', () => {
+  const record = createConversationAssetRecordFromArchiveItem({
+    assetLocalId: 'asset-authorized-1',
+    platform: 'telegram',
+    instanceId: 'telegram:instance-1',
+    accountId: 'telegram:account-1',
+    conversationId: 'conversation-1',
+    messageId: 'message-authorized-1',
+    kind: 'image',
+    mimeType: 'image/png',
+    fileName: 'authorized.png',
+    sizeBytes: 512,
+    sha256: 'sha256-authorized',
+    sourceUrl: 'https://example.invalid/authorized.png',
+    localStagingPath: '/tmp/staging/authorized.png',
+    assetServiceAssetId: null,
+    objectKey: 'assets/authorized.png',
+    downloadUrlSnapshot: null,
+    uploadStatus: 'pending_upload',
+    resumeStatus: 'upload_authorized',
+    previousStatus: null,
+    uploadSessionId: 'upload-session-authorized',
+    uploadAuthorizationId: 'upload-auth-authorized',
+    uploadAuthorizationExpiresAt: '2026-04-08T10:30:00.000Z',
+    uploadAuthorizationConsumedAt: null,
+    createdAt: '2026-04-08T10:10:00.000Z',
+    uploadedAt: null
+  });
+
+  assert.equal(record.uploadState.status, 'upload_authorized');
+  assert.equal(record.uploadState.uploadSessionId, 'upload-session-authorized');
+  assert.equal(record.uploadState.uploadAuthorizationId, 'upload-auth-authorized');
+  assert.equal(record.uploadState.uploadAuthorizationExpiresAt, '2026-04-08T10:30:00.000Z');
+  assert.equal(record.uploadState.objectKey, 'assets/authorized.png');
 });

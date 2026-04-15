@@ -1,8 +1,8 @@
-# @kt3/plugin-host
+# @kt4/plugin-host
 
 ## 项目概述
 
-`@kt3/plugin-host` 是 `kt3-desktop` 的平台插件宿主骨架，负责接收 registry 返回的已解析插件集合并建立运行时句柄。
+`@kt4/plugin-host` 是 `kt4-desktop-client` 的平台插件宿主骨架，负责接收 registry 返回的已解析插件集合并建立运行时句柄。
 
 ## 当前状态
 

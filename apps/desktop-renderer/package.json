@@ -1,5 +1,5 @@
 {
-  "name": "@kt3/desktop-renderer",
+  "name": "@kt4/desktop-renderer",
   "version": "0.1.0",
   "private": true,
   "description": "React renderer scaffold for kt4-desktop-client",

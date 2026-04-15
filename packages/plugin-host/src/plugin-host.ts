@@ -6,7 +6,7 @@ import type {
   PluginLifecycleEventV1,
   PluginLifecycleStageV1,
   ResolvedPluginV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export type PluginLoadSource = 'registry' | 'debug-override' | 'local-fallback';
 export type PluginExecutionPath =
@@ -134,15 +134,18 @@ function evaluateArtifactRuntimeModule(plan: PluginLoadPlan): ArtifactRuntimeMod
   const moduleRecord: { exports: Record<string, unknown> } = { exports: {} };
   let definedRuntime: unknown;
 
+  const runtimeRegistry = {
+    define(runtime: unknown) {
+      definedRuntime = runtime;
+    }
+  };
+
   const sandbox = {
     module: moduleRecord,
     exports: moduleRecord.exports,
     console,
-    KT3Runtime: {
-      define(runtime: unknown) {
-        definedRuntime = runtime;
-      }
-    }
+    KT4Runtime: runtimeRegistry,
+    KT3Runtime: runtimeRegistry
   } as Record<string, unknown>;
   sandbox.globalThis = sandbox;
 
