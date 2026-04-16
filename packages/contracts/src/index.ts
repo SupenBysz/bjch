@@ -20,3 +20,4 @@ export * from './whatsapp';
 export * from './line';
 export * from './runtime-injection';
 export * from './runtime-bridge';
+export * from './team';

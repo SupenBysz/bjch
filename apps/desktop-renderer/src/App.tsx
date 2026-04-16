@@ -93,6 +93,12 @@ import type {
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
+  DesktopTeamCreateRequestV1,
+  DesktopTeamDetailV1,
+  DesktopTeamMemberAddRequestV1,
+  DesktopTeamMemberV1,
+  DesktopTeamRoleV1,
+  DesktopTeamSummaryV1,
   PatchContactTagValuesRequestV1,
   PluginAuthStateV1,
   UpdateContactProfileRequestV1,
@@ -183,6 +189,12 @@ type DesktopBridgeApi = {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
+  createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
+  listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
+  addMyTeamMember(args: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1>;
+  setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
+  removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -3099,6 +3111,16 @@ export function App() {
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('network');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
+  const [teamItems, setTeamItems] = useState<DesktopTeamSummaryV1[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [teamMembers, setTeamMembers] = useState<DesktopTeamMemberV1[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [teamMemberLoading, setTeamMemberLoading] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [teamCreateName, setTeamCreateName] = useState('');
+  const [teamMemberUsername, setTeamMemberUsername] = useState('');
+  const [teamMemberDisplayName, setTeamMemberDisplayName] = useState('');
+  const [teamMemberInitialPassword, setTeamMemberInitialPassword] = useState('');
   const [secondaryNavMode, setSecondaryNavMode] = useState<SecondaryNavMode>('fixed');
   const [secondaryNavWidth, setSecondaryNavWidth] = useState<number>(DEFAULT_SECONDARY_NAV_WIDTH);
   const [platformAsideWidth, setPlatformAsideWidth] = useState<number>(DEFAULT_PLATFORM_ASIDE_WIDTH);
@@ -3384,6 +3406,27 @@ export function App() {
       setWorkspaceZoomFactor(DEFAULT_WORKSPACE_ZOOM_FACTOR);
     }
   }, [effectiveWorkspacePreference?.zoomFactor, isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge || !isAuthenticated) {
+      setTeamItems([]);
+      setTeamMembers([]);
+      setSelectedTeamId(null);
+      setTeamError(null);
+      return;
+    }
+
+    void loadMyTeams();
+  }, [bridge, isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge || !isAuthenticated || !selectedTeamId) {
+      setTeamMembers([]);
+      return;
+    }
+
+    void loadTeamMembers(selectedTeamId);
+  }, [bridge, isAuthenticated, selectedTeamId]);
 
   useEffect(() => {
     writeLocalStorageWithLegacyMirror(LOCALE_STORAGE_KEY, locale, LEGACY_LOCALE_STORAGE_KEY);
@@ -4210,6 +4253,146 @@ export function App() {
     void persistWorkspaceSection('teams');
   }
 
+  async function loadMyTeams() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    setTeamLoading(true);
+    setTeamError(null);
+    try {
+      const items = await bridge.listMyTeams();
+      setTeamItems(items);
+      setSelectedTeamId((current) => {
+        if (current && items.some((item) => item.id === current)) {
+          return current;
+        }
+        return items[0]?.id ?? null;
+      });
+    } catch (teamLoadError) {
+      setTeamError(teamLoadError instanceof Error ? teamLoadError.message : String(teamLoadError));
+    } finally {
+      setTeamLoading(false);
+    }
+  }
+
+  async function loadTeamMembers(teamId: string) {
+    if (!bridge || !isAuthenticated || !teamId) {
+      return;
+    }
+
+    setTeamMemberLoading(true);
+    setTeamError(null);
+    try {
+      const members = await bridge.listMyTeamMembers({ teamId });
+      setTeamMembers(members);
+    } catch (memberLoadError) {
+      setTeamMembers([]);
+      setTeamError(memberLoadError instanceof Error ? memberLoadError.message : String(memberLoadError));
+    } finally {
+      setTeamMemberLoading(false);
+    }
+  }
+
+  async function handleCreateTeam() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    const name = teamCreateName.trim();
+    if (!name) {
+      setTeamError(locale === 'zh-CN' ? '请输入团队名称' : 'Enter a team name');
+      return;
+    }
+
+    setTeamLoading(true);
+    setTeamError(null);
+    try {
+      const detail = await bridge.createMyTeam({ name });
+      setTeamCreateName('');
+      await loadMyTeams();
+      setSelectedTeamId(detail.team.id);
+    } catch (createError) {
+      setTeamError(createError instanceof Error ? createError.message : String(createError));
+    } finally {
+      setTeamLoading(false);
+    }
+  }
+
+  async function handleAddTeamMember() {
+    if (!bridge || !isAuthenticated || !selectedTeamId) {
+      return;
+    }
+
+    const usernameValue = teamMemberUsername.trim();
+    const passwordValue = teamMemberInitialPassword.trim();
+    if (!usernameValue || !passwordValue) {
+      setTeamError(locale === 'zh-CN' ? '请输入成员账号和初始密码' : 'Enter username and initial password');
+      return;
+    }
+
+    setTeamMemberLoading(true);
+    setTeamError(null);
+    try {
+      await bridge.addMyTeamMember({
+        teamId: selectedTeamId,
+        username: usernameValue,
+        displayName: teamMemberDisplayName.trim() || usernameValue,
+        initialPassword: passwordValue,
+        teamRole: 'member'
+      });
+      setTeamMemberUsername('');
+      setTeamMemberDisplayName('');
+      setTeamMemberInitialPassword('');
+      await Promise.all([loadMyTeams(), loadTeamMembers(selectedTeamId)]);
+    } catch (addError) {
+      setTeamError(addError instanceof Error ? addError.message : String(addError));
+    } finally {
+      setTeamMemberLoading(false);
+    }
+  }
+
+  async function handleSetTeamMemberRole(member: DesktopTeamMemberV1, role: DesktopTeamRoleV1) {
+    if (!bridge || !isAuthenticated || !selectedTeamId) {
+      return;
+    }
+
+    setTeamMemberLoading(true);
+    setTeamError(null);
+    try {
+      await bridge.setMyTeamMemberRole({
+        teamId: selectedTeamId,
+        userId: member.userId,
+        role
+      });
+      await loadTeamMembers(selectedTeamId);
+    } catch (roleError) {
+      setTeamError(roleError instanceof Error ? roleError.message : String(roleError));
+    } finally {
+      setTeamMemberLoading(false);
+    }
+  }
+
+  async function handleRemoveTeamMember(member: DesktopTeamMemberV1) {
+    if (!bridge || !isAuthenticated || !selectedTeamId) {
+      return;
+    }
+
+    setTeamMemberLoading(true);
+    setTeamError(null);
+    try {
+      await bridge.removeMyTeamMember({
+        teamId: selectedTeamId,
+        userId: member.userId
+      });
+      await Promise.all([loadMyTeams(), loadTeamMembers(selectedTeamId)]);
+    } catch (removeError) {
+      setTeamError(removeError instanceof Error ? removeError.message : String(removeError));
+    } finally {
+      setTeamMemberLoading(false);
+    }
+  }
+
   function triggerPrimaryNavPointerIntent(key: string, action: () => void) {
     primaryNavPointerIntentRef.current = key;
     window.setTimeout(() => {
@@ -4733,8 +4916,22 @@ export function App() {
     SETTINGS_NAV.find((item) => item.id === selectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentUserLabel =
     USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
-  const currentTeamLabel =
-    TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+  const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
+  const selectedTeamRole = selectedTeam?.myRole ?? 'member';
+  const selectedTeamRoleLabel =
+    selectedTeamRole === 'owner'
+      ? locale === 'zh-CN'
+        ? '所有者'
+        : 'Owner'
+      : selectedTeamRole === 'admin'
+        ? locale === 'zh-CN'
+          ? '管理员'
+          : 'Admin'
+        : locale === 'zh-CN'
+          ? '成员'
+          : 'Member';
+  const canManageSelectedTeam = selectedTeamRole === 'owner' || selectedTeamRole === 'admin';
+  const canManageSelectedTeamRoles = selectedTeamRole === 'owner';
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
   const pluginResolution = pluginResolutionSnapshot ?? summary?.pluginResolution ?? null;
@@ -11629,40 +11826,232 @@ export function App() {
                           />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
-                              ? '团队模块暂时只展示基本信息和基础管理入口，不展开复杂作业统计。'
-                              : 'The team workspace currently shows only basic information and entry actions.'}
+                              ? '用户可创建团队，所有者和管理员可添加客户端成员；管理后台只做监管，不接管团队所有权。'
+                              : 'Users can create teams. Owners and admins can add client members; admin web remains oversight-only.'}
                           </Text>
+                          <Group mt="md" align="flex-end">
+                            <TextInput
+                              label={locale === 'zh-CN' ? '新团队名称' : 'New Team Name'}
+                              placeholder={locale === 'zh-CN' ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+                              value={teamCreateName}
+                              onChange={(event) => setTeamCreateName(event.currentTarget.value)}
+                              style={{ flex: 1, minWidth: 220 }}
+                            />
+                            <Button onClick={() => void handleCreateTeam()} loading={teamLoading}>
+                              {locale === 'zh-CN' ? '创建团队' : 'Create Team'}
+                            </Button>
+                            <Button variant="light" onClick={() => void loadMyTeams()} loading={teamLoading}>
+                              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                            </Button>
+                          </Group>
+                          {teamError ? (
+                            <Text c="red" size="sm" mt="sm">
+                              {teamError}
+                            </Text>
+                          ) : null}
                         </Paper>
-                        <Paper withBorder p="lg" style={{ flex: 1 }}>
+                        <Paper withBorder p="lg">
                           <Stack gap="sm">
                             <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '当前分组' : 'Current Group'}</Text>
-                              <Text>{currentTeamLabel}</Text>
+                              <Text fw={700}>{locale === 'zh-CN' ? '我的团队' : 'My Teams'}</Text>
+                              <Badge variant="light">{teamItems.length}</Badge>
                             </Group>
-                            <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '负责人' : 'Owner'}</Text>
-                              <Text>{auth?.username ?? '-'}</Text>
-                            </Group>
-                            <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '成员数量' : 'Member Count'}</Text>
-                              <Text>18</Text>
-                            </Group>
-                            <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '当前角色' : 'Role'}</Text>
-                              <Text>
-                                {selectedTeamSection === 'owner'
+                            {teamItems.length > 0 ? (
+                              <Stack gap="xs">
+                                {teamItems.map((team) => (
+                                  <UnstyledButton
+                                    key={team.id}
+                                    type="button"
+                                    onClick={() => setSelectedTeamId(team.id)}
+                                    style={{
+                                      width: '100%',
+                                      textAlign: 'left',
+                                      border: '1px solid var(--mantine-color-gray-3)',
+                                      borderRadius: 12,
+                                      padding: 12,
+                                      background:
+                                        selectedTeam?.id === team.id
+                                          ? 'var(--mantine-color-blue-light)'
+                                          : 'var(--mantine-color-body)'
+                                    }}
+                                  >
+                                    <Group justify="space-between" wrap="nowrap">
+                                      <Box>
+                                        <Text fw={700}>{team.name}</Text>
+                                        <Text size="sm" c="dimmed">
+                                          {locale === 'zh-CN' ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                                        </Text>
+                                      </Box>
+                                      <Group gap="xs" wrap="nowrap">
+                                        <Badge variant="light">
+                                          {team.myRole === 'owner'
+                                            ? locale === 'zh-CN'
+                                              ? '所有者'
+                                              : 'Owner'
+                                            : team.myRole === 'admin'
+                                              ? locale === 'zh-CN'
+                                                ? '管理员'
+                                                : 'Admin'
+                                              : locale === 'zh-CN'
+                                                ? '成员'
+                                                : 'Member'}
+                                        </Badge>
+                                        <Badge variant="outline">
+                                          {team.memberCount} {locale === 'zh-CN' ? '人' : 'members'}
+                                        </Badge>
+                                      </Group>
+                                    </Group>
+                                  </UnstyledButton>
+                                ))}
+                              </Stack>
+                            ) : (
+                              <Text size="sm" c="dimmed">
+                                {teamLoading
                                   ? locale === 'zh-CN'
-                                    ? '负责人'
-                                    : 'Owner'
-                                  : selectedTeamSection === 'admin'
-                                    ? locale === 'zh-CN'
-                                      ? '管理员'
-                                      : 'Admin'
-                                    : locale === 'zh-CN'
-                                      ? '成员'
-                                      : 'Member'}
+                                    ? '正在加载团队...'
+                                    : 'Loading teams...'
+                                  : locale === 'zh-CN'
+                                    ? '暂无团队，请先创建一个团队。'
+                                    : 'No teams yet. Create a team first.'}
                               </Text>
+                            )}
+                          </Stack>
+                        </Paper>
+                        <Paper withBorder p="lg" style={{ flex: 1 }}>
+                          <Stack gap="md">
+                            <Group justify="space-between" align="flex-start">
+                              <Box>
+                                <Text fw={700}>{selectedTeam?.name ?? (locale === 'zh-CN' ? '未选择团队' : 'No Team Selected')}</Text>
+                                <Text size="sm" c="dimmed">
+                                  {selectedTeam
+                                    ? `${locale === 'zh-CN' ? '当前角色' : 'Current role'}: ${selectedTeamRoleLabel}`
+                                    : locale === 'zh-CN'
+                                      ? '选择或创建团队后可管理成员。'
+                                      : 'Select or create a team to manage members.'}
+                                </Text>
+                              </Box>
+                              {selectedTeam ? (
+                                <Badge variant="light">
+                                  {selectedTeam.memberCount} {locale === 'zh-CN' ? '成员' : 'members'}
+                                </Badge>
+                              ) : null}
                             </Group>
+
+                            {selectedTeam && canManageSelectedTeam ? (
+                              <Paper withBorder p="md">
+                                <Stack gap="sm">
+                                  <Text fw={700}>{locale === 'zh-CN' ? '添加客户端成员' : 'Add Client Member'}</Text>
+                                  <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+                                    <TextInput
+                                      label={locale === 'zh-CN' ? '登录账号' : 'Username'}
+                                      value={teamMemberUsername}
+                                      onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
+                                    />
+                                    <TextInput
+                                      label={locale === 'zh-CN' ? '显示名称' : 'Display Name'}
+                                      value={teamMemberDisplayName}
+                                      onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
+                                    />
+                                    <TextInput
+                                      label={locale === 'zh-CN' ? '初始密码' : 'Initial Password'}
+                                      value={teamMemberInitialPassword}
+                                      onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
+                                    />
+                                  </SimpleGrid>
+                                  <Group justify="flex-end">
+                                    <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
+                                      {locale === 'zh-CN' ? '添加成员' : 'Add Member'}
+                                    </Button>
+                                  </Group>
+                                </Stack>
+                              </Paper>
+                            ) : null}
+
+                            <Stack gap="xs">
+                              <Group justify="space-between">
+                                <Text fw={700}>{locale === 'zh-CN' ? '成员列表' : 'Members'}</Text>
+                                {teamMemberLoading ? <Badge variant="light">{locale === 'zh-CN' ? '加载中' : 'Loading'}</Badge> : null}
+                              </Group>
+                              {selectedTeam && teamMembers.length > 0 ? (
+                                teamMembers.map((member) => (
+                                  <Paper key={member.userId} withBorder p="sm">
+                                    <Group justify="space-between" align="flex-start" wrap="nowrap">
+                                      <Box>
+                                        <Group gap="xs">
+                                          <Text fw={700}>{member.displayName || member.username}</Text>
+                                          <Badge variant="light">
+                                            {member.teamRole === 'owner'
+                                              ? locale === 'zh-CN'
+                                                ? '所有者'
+                                                : 'Owner'
+                                              : member.teamRole === 'admin'
+                                                ? locale === 'zh-CN'
+                                                  ? '管理员'
+                                                  : 'Admin'
+                                                : locale === 'zh-CN'
+                                                  ? '成员'
+                                                  : 'Member'}
+                                          </Badge>
+                                        </Group>
+                                        <Text size="sm" c="dimmed">
+                                          {member.username}
+                                          {member.allowedClientTypes?.length
+                                            ? ` · ${member.allowedClientTypes.join(', ')}`
+                                            : ''}
+                                        </Text>
+                                      </Box>
+                                      {canManageSelectedTeam && member.teamRole !== 'owner' ? (
+                                        <Group gap="xs" wrap="nowrap">
+                                          {canManageSelectedTeamRoles && member.teamRole === 'member' ? (
+                                            <Button
+                                              size="xs"
+                                              variant="light"
+                                              onClick={() => void handleSetTeamMemberRole(member, 'admin')}
+                                            >
+                                              {locale === 'zh-CN' ? '设为管理员' : 'Make Admin'}
+                                            </Button>
+                                          ) : null}
+                                          {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
+                                            <Button
+                                              size="xs"
+                                              variant="light"
+                                              onClick={() => void handleSetTeamMemberRole(member, 'member')}
+                                            >
+                                              {locale === 'zh-CN' ? '降为成员' : 'Make Member'}
+                                            </Button>
+                                          ) : null}
+                                          <Button
+                                            size="xs"
+                                            color="red"
+                                            variant="subtle"
+                                            onClick={() => {
+                                              const confirmed = window.confirm(
+                                                locale === 'zh-CN' ? '确认移除该成员？' : 'Remove this member?'
+                                              );
+                                              if (confirmed) {
+                                                void handleRemoveTeamMember(member);
+                                              }
+                                            }}
+                                          >
+                                            {locale === 'zh-CN' ? '移除' : 'Remove'}
+                                          </Button>
+                                        </Group>
+                                      ) : null}
+                                    </Group>
+                                  </Paper>
+                                ))
+                              ) : (
+                                <Text size="sm" c="dimmed">
+                                  {selectedTeam
+                                    ? locale === 'zh-CN'
+                                      ? '暂无成员数据。'
+                                      : 'No member data.'
+                                    : locale === 'zh-CN'
+                                      ? '请先选择团队。'
+                                      : 'Select a team first.'}
+                                </Text>
+                              )}
+                            </Stack>
                           </Stack>
                         </Paper>
                       </>
@@ -12243,7 +12632,7 @@ export function App() {
                             <Text size="sm" c="dimmed">
                               {locale === 'zh-CN' ? '当前团队' : 'Current Team'}
                             </Text>
-                            <Text size="sm">{locale === 'zh-CN' ? '公司团队111' : 'Company Team 111'}</Text>
+                            <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
@@ -12389,30 +12778,56 @@ export function App() {
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前入口' : 'Current Group'}
+                              {locale === 'zh-CN' ? '当前团队' : 'Current Team'}
                             </Text>
-                            <Text size="sm">{currentTeamLabel}</Text>
+                            <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '负责人' : 'Owner'}
+                              {locale === 'zh-CN' ? '所有者' : 'Owner'}
                             </Text>
-                            <Text size="sm">{auth?.username ?? '-'}</Text>
+                            <Text size="sm">{selectedTeam?.ownerUsername || selectedTeam?.ownerUserId || '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
                               {locale === 'zh-CN' ? '成员数' : 'Members'}
                             </Text>
-                            <Text size="sm">18</Text>
+                            <Text size="sm">{selectedTeam?.memberCount ?? 0}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '我的角色' : 'My Role'}
+                            </Text>
+                            <Text size="sm">{selectedTeam ? selectedTeamRoleLabel : '-'}</Text>
                           </Group>
                         </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '团队操作' : 'Team Actions'}</Text>
+                        <Text fw={700}>{locale === 'zh-CN' ? '团队权限' : 'Team Permissions'}</Text>
                         <Stack gap={6} mt="sm">
-                          <Text size="sm">{locale === 'zh-CN' ? '创建团队' : 'Create team'}</Text>
-                          <Text size="sm">{locale === 'zh-CN' ? '创建成员' : 'Create member'}</Text>
-                          <Text size="sm">{locale === 'zh-CN' ? '设置管理员' : 'Set administrators'}</Text>
+                          <Text size="sm">
+                            {canManageSelectedTeam
+                              ? locale === 'zh-CN'
+                                ? '可添加和移除客户端成员'
+                                : 'Can add and remove client members'
+                              : locale === 'zh-CN'
+                                ? '仅可查看所在团队'
+                                : 'Can only view joined teams'}
+                          </Text>
+                          <Text size="sm">
+                            {canManageSelectedTeamRoles
+                              ? locale === 'zh-CN'
+                                ? '可设置团队管理员'
+                                : 'Can manage team administrators'
+                              : locale === 'zh-CN'
+                                ? '不可设置团队管理员'
+                                : 'Cannot manage team administrators'}
+                          </Text>
+                          <Text size="sm" c="dimmed">
+                            {locale === 'zh-CN'
+                              ? '团队成员只能登录客户端，不能登录管理后台。'
+                              : 'Team members can sign in to clients only, not admin web.'}
+                          </Text>
                         </Stack>
                       </Card>
                     </>

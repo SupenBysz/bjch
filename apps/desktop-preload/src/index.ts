@@ -42,6 +42,12 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformInstanceStatusV1,
+  DesktopTeamCreateRequestV1,
+  DesktopTeamDetailV1,
+  DesktopTeamMemberAddRequestV1,
+  DesktopTeamMemberV1,
+  DesktopTeamRoleV1,
+  DesktopTeamSummaryV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityResultV1,
   RuntimeAIMessageDisplayRetranslateRequestV1,
@@ -492,6 +498,12 @@ export interface DesktopBridgeApi {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
+  createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
+  listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
+  addMyTeamMember(args: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1>;
+  setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
+  removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
@@ -825,6 +837,24 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return invokeDesktopChannel('auth-logout');
+  },
+  async listMyTeams() {
+    return invokeDesktopChannel('list-my-teams');
+  },
+  async createMyTeam(args) {
+    return invokeDesktopChannel('create-my-team', args);
+  },
+  async listMyTeamMembers(args) {
+    return invokeDesktopChannel('list-my-team-members', args);
+  },
+  async addMyTeamMember(args) {
+    return invokeDesktopChannel('add-my-team-member', args);
+  },
+  async setMyTeamMemberRole(args) {
+    return invokeDesktopChannel('set-my-team-member-role', args);
+  },
+  async removeMyTeamMember(args) {
+    return invokeDesktopChannel('remove-my-team-member', args);
   },
   async getLocalPersistenceSnapshot() {
     return invokeDesktopChannel('get-local-persistence-snapshot');

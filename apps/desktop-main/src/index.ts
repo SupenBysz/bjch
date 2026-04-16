@@ -54,6 +54,12 @@ import type {
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  DesktopTeamCreateRequestV1,
+  DesktopTeamDetailV1,
+  DesktopTeamMemberAddRequestV1,
+  DesktopTeamMemberV1,
+  DesktopTeamRoleV1,
+  DesktopTeamSummaryV1,
   DebugSessionV1,
   PluginHostApiV1,
   RegistryResolveRequestV1,
@@ -511,7 +517,7 @@ const authClient = createAuthClient({
   clientTag: 'kt4-desktop-client',
   clientBranch: 'mainline',
   contractMode: 'kt4',
-  clientType: 'desktop',
+  clientType: 'desktop-client',
   clientVersion: APP_VERSION
 });
 
@@ -550,9 +556,98 @@ const authRuntime = createAuthRuntime({
   clientTag: 'kt4-desktop-client',
   clientBranch: 'mainline',
   contractMode: 'kt4',
-  clientType: 'desktop',
+  clientType: 'desktop-client',
   clientVersion: APP_VERSION
 });
+
+interface Kt4ApiEnvelope<T> {
+  code?: string;
+  message?: string;
+  data?: T;
+}
+
+interface Kt4ListEnvelope<T> {
+  items: T[];
+}
+
+async function sendTeamGatewayRequest<T>(args: {
+  method?: 'GET' | 'POST' | 'PUT';
+  endpoint: string;
+  payload?: unknown;
+}): Promise<T> {
+  const accessToken = authRuntime.getAccessToken();
+  if (!accessToken) {
+    throw new Error('auth_required');
+  }
+  const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+    method: args.method ?? 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      'X-Trace-ID': buildCorrelationId('desktop-team')
+    },
+    body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+  });
+  const text = await response.text();
+  const payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+  if (!response.ok || payload.code && payload.code !== 'OK') {
+    throw new Error(payload.message || payload.code || `${response.status} ${response.statusText}`);
+  }
+  if (payload.data === undefined) {
+    throw new Error('team_api_empty_response');
+  }
+  return payload.data;
+}
+
+async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
+  const result = await sendTeamGatewayRequest<Kt4ListEnvelope<DesktopTeamSummaryV1>>({
+    endpoint: '/api/v1/org/my/teams'
+  });
+  return result.items;
+}
+
+async function createMyTeam(request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> {
+  return sendTeamGatewayRequest<DesktopTeamDetailV1>({
+    method: 'POST',
+    endpoint: '/api/v1/org/my/teams',
+    payload: request
+  });
+}
+
+async function listMyTeamMembers(teamId: string): Promise<DesktopTeamMemberV1[]> {
+  const result = await sendTeamGatewayRequest<Kt4ListEnvelope<DesktopTeamMemberV1>>({
+    endpoint: `/api/v1/org/my/teams/${encodeURIComponent(teamId)}/members`
+  });
+  return result.items;
+}
+
+async function addMyTeamMember(request: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1> {
+  return sendTeamGatewayRequest<DesktopTeamMemberV1>({
+    method: 'POST',
+    endpoint: `/api/v1/org/my/teams/${encodeURIComponent(request.teamId)}/members`,
+    payload: {
+      username: request.username,
+      displayName: request.displayName ?? '',
+      initialPassword: request.initialPassword,
+      teamRole: request.teamRole ?? 'member'
+    }
+  });
+}
+
+async function setMyTeamMemberRole(teamId: string, userId: string, role: DesktopTeamRoleV1): Promise<DesktopTeamMemberV1> {
+  const action = role === 'admin' ? 'promote-admin' : 'demote-member';
+  return sendTeamGatewayRequest<DesktopTeamMemberV1>({
+    method: 'POST',
+    endpoint: `/api/v1/org/my/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}/${action}`
+  });
+}
+
+async function removeMyTeamMember(teamId: string, userId: string): Promise<DesktopTeamMemberV1> {
+  return sendTeamGatewayRequest<DesktopTeamMemberV1>({
+    method: 'POST',
+    endpoint: `/api/v1/org/my/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}/remove`
+  });
+}
 const runtimeIdentityRuntime = createRuntimeIdentityRuntime({
   baseUrl: orgBaseUrl,
   authRuntime
@@ -8286,6 +8381,45 @@ ipcMain.handle(
 ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();
 });
+
+ipcMain.handle('kt3-desktop:list-my-teams', async (): Promise<DesktopTeamSummaryV1[]> => {
+  return listMyTeams();
+});
+
+ipcMain.handle(
+  'kt3-desktop:create-my-team',
+  async (_event, request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> => {
+    return createMyTeam(request);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:list-my-team-members',
+  async (_event, args: { teamId: string }): Promise<DesktopTeamMemberV1[]> => {
+    return listMyTeamMembers(args.teamId);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:add-my-team-member',
+  async (_event, request: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1> => {
+    return addMyTeamMember(request);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:set-my-team-member-role',
+  async (_event, args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1> => {
+    return setMyTeamMemberRole(args.teamId, args.userId, args.role);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:remove-my-team-member',
+  async (_event, args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1> => {
+    return removeMyTeamMember(args.teamId, args.userId);
+  }
+);
 
 ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
   return localPersistenceRuntime.snapshot();

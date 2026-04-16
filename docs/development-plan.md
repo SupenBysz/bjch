@@ -4,6 +4,20 @@
 
 `first-slice accepted + remote replacement completed`
 
+## R32 客户端团队自治
+
+当前 `R32 client team self-governance` 已冻结为客户端团队自治主线：
+
+- 主控文档：`/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r32-client-team-self-governance-iteration-plan-v1.md`
+- 任务卡：`/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r32-client-team-self-governance-task-cards-v1.md`
+
+本仓在 R32 中负责桌面客户端入口：
+
+- 登录后通过 `bus4.ktcp.cc` 拉取自己的团队。
+- 创建团队、查看成员、添加成员、设置/取消管理员。
+- 根据服务端返回的团队角色隐藏不可操作按钮。
+- 不直连服务内网端口，不本地伪造团队权限成功。
+
 当前目标不是继续把 `kt3-desktop` 当独立产品推进，而是把这套成熟宿主基线正式迁成 `kt4-desktop-client` 主线仓。
 
 ## 当前已具备
