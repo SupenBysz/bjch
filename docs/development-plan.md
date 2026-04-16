@@ -1239,6 +1239,27 @@
      - active runtime marker 已统一为 `__kt4*`
      - 活跃 apps / packages README 中已无 `kt3-desktop`
    - 当前固定 backlog 已收口；后续若继续，只应重新发起新的候选重评
+118. `R28 bus4 unified backend cutover planning accepted`：已新增 [kt4-r28-bus4-unified-backend-cutover-planning-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r28-bus4-unified-backend-cutover-planning-v1.md:1)，当前已冻结新的环境接入切片：
+   - 当前目标：
+     - 将 KT4 客户端业务后端默认入口统一到 `https://bus4.ktcp.cc`
+     - 去掉业务路径上的隐式 `localhost / 127.0.0.1:*` 默认值
+     - 去掉业务路径上的 `KT3_*` 服务地址 fallback
+   - 当前明确保留：
+     - `KT4_*_SERVICE_URL` 作为显式 debug override
+     - 非业务用途的本地 IP：
+       - Vite dev host
+       - CDP remote debugging
+       - 本地代理骨架
+   - 当前最小写入面已冻结为：
+     - `apps/desktop-main/src/index.ts`
+     - `apps/desktop-main/src/dotenv.ts`
+     - `README.md`
+     - `docs/local-development.md`
+     - `scripts/dev-desktop-debug.sh`
+   - 当前唯一外部阻断：
+     - 开发机本地 `ktcp.cc` split-DNS 污染
+   - 当前下一步只进入：
+     - `R28-S1 bus4 unified backend cutover implementation`
 
 ## 约束
 
