@@ -310,6 +310,7 @@ export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   observedText?: string;
   sourceLang?: string;
   sentAt?: string;
+  forceRefresh?: boolean;
 }
 
 export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends RuntimeBridgeTargetMetaV1 {
@@ -318,6 +319,36 @@ export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends Runtim
   targetLang?: string;
   mode?: TranslationModeV1;
   items: RuntimeMessageDisplayTranslationRequestItemV1[];
+}
+
+export interface RuntimeAIMessageDisplayRetranslateRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversationId: string;
+  targetLang?: string;
+  mode?: TranslationModeV1;
+  contextMessageLimit?: number;
+  item: RuntimeMessageDisplayTranslationRequestItemV1;
+}
+
+export interface RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  force?: boolean;
+}
+
+export interface RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 {
+  available: boolean;
+  reasonCode:
+    | 'available'
+    | 'gateway_not_configured'
+    | 'runtime_controller_not_found'
+    | 'service_not_deployed'
+    | 'network_error'
+    | 'timeout'
+    | 'unknown';
+  checkedAt: string;
+  baseUrl?: string;
+  path?: string;
+  statusCode?: number;
 }
 
 export interface RuntimeMessageDisplayTranslationResultItemV1 {
@@ -351,6 +382,8 @@ export interface RuntimeMessageDisplayTranslationResolveResultV1 {
     queuedCount: number;
   };
 }
+
+export type RuntimeAIMessageDisplayRetranslateResultV1 = RuntimeMessageDisplayTranslationResolveResultV1;
 
 export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;

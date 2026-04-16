@@ -70,7 +70,24 @@ test('registerContactProfileIpcHandlers wires all contact-profile channels', () 
       'kt3-desktop:contact-profile-update-contact',
       'kt3-desktop:contact-profile-upsert-account',
       'kt3-desktop:contact-profile-upsert-field-schemas',
-      'kt3-desktop:contact-profile-upsert-tag-schema'
+      'kt3-desktop:contact-profile-upsert-tag-schema',
+      'kt4-desktop:contact-profile-create-contact',
+      'kt4-desktop:contact-profile-find-cached-match',
+      'kt4-desktop:contact-profile-get-account',
+      'kt4-desktop:contact-profile-get-contact',
+      'kt4-desktop:contact-profile-get-contact-tag-values',
+      'kt4-desktop:contact-profile-get-field-schemas',
+      'kt4-desktop:contact-profile-get-sync-status',
+      'kt4-desktop:contact-profile-get-tag-schema',
+      'kt4-desktop:contact-profile-hydrate-list-items',
+      'kt4-desktop:contact-profile-list-contacts',
+      'kt4-desktop:contact-profile-patch-contact-tag-values',
+      'kt4-desktop:contact-profile-resolve-observed-conversation',
+      'kt4-desktop:contact-profile-trigger-legacy-import',
+      'kt4-desktop:contact-profile-update-contact',
+      'kt4-desktop:contact-profile-upsert-account',
+      'kt4-desktop:contact-profile-upsert-field-schemas',
+      'kt4-desktop:contact-profile-upsert-tag-schema'
     ]
   );
 });

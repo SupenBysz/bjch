@@ -26,6 +26,7 @@ import type {
   ConversationArchiveQueryAssetUploadQueueInputV1,
   ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationContextInputV1,
+  ConversationArchiveQueryConversationMessageRowV1,
   ConversationArchiveQueryConversationContextResultV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
@@ -65,6 +66,10 @@ import type {
   RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
+  RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
+  RuntimeAIMessageDisplayRetranslateAvailabilityResultV1,
+  RuntimeAIMessageDisplayRetranslateRequestV1,
+  RuntimeAIMessageDisplayRetranslateResultV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
   RuntimeMessageDisplayTranslationResolveResultV1,
   RuntimeOutgoingPrepareRequestV1,
@@ -118,7 +123,10 @@ import { createGoogleLocalTranslationSurfaceManager } from './google-local-trans
 import { prepareOutgoingMessageWithTranslation } from './outgoing-translation-gated-send';
 import { createMessageDisplayTranslationResolver } from './message-display-translation-resolver';
 import { createPrivateModeOutboxRuntime } from './private-mode-outbox-runtime';
-import { createRemoteRuntimeTranslationProvider } from './remote-runtime-translation-provider';
+import {
+  createRemoteRuntimeTranslationProvider,
+  REMOTE_RUNTIME_GATEWAY_PATH
+} from './remote-runtime-translation-provider';
 import {
   createConversationAssetRecordFromArchiveItem,
   createConversationAssetRuntime
@@ -1161,6 +1169,13 @@ const googleLocalTranslationFetch = ((
     input as Parameters<typeof net.fetch>[0],
     init as Parameters<typeof net.fetch>[1]
   ) as unknown as ReturnType<typeof fetch>) as typeof fetch;
+const aiMessageDisplayRetranslateAvailabilityTtlMs = 30_000;
+let aiMessageDisplayRetranslateAvailabilityCache:
+  | RuntimeAIMessageDisplayRetranslateAvailabilityResultV1
+  | null = null;
+let aiMessageDisplayRetranslateAvailabilityPromise:
+  | Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>
+  | null = null;
 
 const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurfaceManager({
   createWindow: () => {
@@ -2980,6 +2995,476 @@ async function handleForcedLogout(reason: string) {
   await authRuntime.forceLogout(reason);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+}
+
+function normalizeRuntimeText(input: unknown) {
+  return `${input ?? ''}`.trim();
+}
+
+function normalizeAIMessageDisplayRetranslateMode(_input?: string | null) {
+  return 'translate_with_context' as const;
+}
+
+async function probeAIMessageDisplayRetranslateAvailability(
+  force = false
+): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> {
+  const nowMs = Date.now();
+  const cachedCheckedAt = aiMessageDisplayRetranslateAvailabilityCache
+    ? Date.parse(aiMessageDisplayRetranslateAvailabilityCache.checkedAt)
+    : Number.NaN;
+  if (
+    !force &&
+    aiMessageDisplayRetranslateAvailabilityCache &&
+    Number.isFinite(cachedCheckedAt) &&
+    nowMs - cachedCheckedAt < aiMessageDisplayRetranslateAvailabilityTtlMs
+  ) {
+    return aiMessageDisplayRetranslateAvailabilityCache;
+  }
+  if (!force && aiMessageDisplayRetranslateAvailabilityPromise) {
+    return aiMessageDisplayRetranslateAvailabilityPromise;
+  }
+
+  const baseUrl = `${gatewayBaseUrl ?? ''}`.trim().replace(/\/$/, '');
+  if (!baseUrl) {
+    return {
+      available: false,
+      reasonCode: 'gateway_not_configured',
+      checkedAt: new Date().toISOString(),
+      baseUrl: '',
+      path: REMOTE_RUNTIME_GATEWAY_PATH
+    };
+  }
+
+  const url = `${baseUrl}${REMOTE_RUNTIME_GATEWAY_PATH}`;
+  const run = (async (): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort('timeout'), 5_000);
+    try {
+      const response = await net.fetch(url, {
+        method: 'OPTIONS',
+        headers: {
+          Accept: 'application/json'
+        },
+        signal: controller.signal
+      });
+      const statusCode = response.status;
+      const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
+        available: statusCode !== 404,
+        reasonCode: statusCode === 404 ? 'service_not_deployed' : 'available',
+        checkedAt: new Date().toISOString(),
+        baseUrl,
+        path: REMOTE_RUNTIME_GATEWAY_PATH,
+        statusCode
+      };
+      aiMessageDisplayRetranslateAvailabilityCache = result;
+      return result;
+    } catch (error) {
+      const message = normalizeRuntimeText(error instanceof Error ? error.message : String(error));
+      const reasonCode = message.toLowerCase().includes('timeout') ? 'timeout' : 'network_error';
+      const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
+        available: false,
+        reasonCode,
+        checkedAt: new Date().toISOString(),
+        baseUrl,
+        path: REMOTE_RUNTIME_GATEWAY_PATH
+      };
+      aiMessageDisplayRetranslateAvailabilityCache = result;
+      return result;
+    } finally {
+      clearTimeout(timer);
+      aiMessageDisplayRetranslateAvailabilityPromise = null;
+    }
+  })();
+
+  aiMessageDisplayRetranslateAvailabilityPromise = run;
+  return run;
+}
+
+function buildAIMessageDisplayRequestId(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  messageId: string;
+}) {
+  return [
+    'message-display-ai',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    input.messageId,
+    Date.now().toString(36)
+  ].join(':');
+}
+
+function buildAIMessageDisplaySyntheticIdentity(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  clientMessageId?: string | null;
+  sentAt?: string | null;
+  sourceText?: string | null;
+}) {
+  const clientMessageId = normalizeRuntimeText(input.clientMessageId);
+  if (clientMessageId) {
+    return `client:${clientMessageId}`;
+  }
+  const sentAt = normalizeRuntimeText(input.sentAt) || 'unknown-time';
+  const sourceText = normalizeRuntimeText(input.sourceText) || 'unknown-text';
+  return [
+    'synthetic',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    sentAt,
+    sourceText.slice(0, 64)
+  ].join(':');
+}
+
+function buildAIMessageDisplayFailureResult(
+  request: RuntimeAIMessageDisplayRetranslateRequestV1,
+  targetLang: string,
+  mode: ReturnType<typeof normalizeAIMessageDisplayRetranslateMode>,
+  reasonCode: string,
+  sourceText?: string
+): RuntimeAIMessageDisplayRetranslateResultV1 {
+  return {
+    platform: request.platform,
+    viewId: request.viewId,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    targetLang,
+    mode,
+    resolvedAt: new Date().toISOString(),
+    items: [
+      {
+        messageId: normalizeRuntimeText(request.item.messageId) || undefined,
+        clientMessageId: normalizeRuntimeText(request.item.clientMessageId) || undefined,
+        status: 'failed',
+        sourceText: normalizeRuntimeText(sourceText) || normalizeRuntimeText(request.item.observedText) || undefined,
+        targetLang,
+        provider: 'ai-context',
+        reasonCode
+      }
+    ],
+    summary: {
+      totalCount: 1,
+      readyCount: 0,
+      pendingCount: 0,
+      skippedCount: 0,
+      failedCount: 1,
+      cachedCount: 0,
+      queuedCount: 0
+    }
+  };
+}
+
+function resolveAIMessageDisplayFailureReasonCode(error: unknown) {
+  const message = normalizeRuntimeText(error instanceof Error ? error.message : String(error ?? ''));
+  if (!message) {
+    return 'translation_ai_context_failed';
+  }
+  if (message.includes('runtime_controller_not_found')) {
+    return 'runtime_controller_not_found';
+  }
+  if (message.includes('gateway_not_configured')) {
+    return 'gateway_not_configured';
+  }
+  if (message.includes('translation_ai_context_timeout')) {
+    return 'translation_ai_context_timeout';
+  }
+  if (message.includes('translation_ai_context_unavailable')) {
+    return 'translation_ai_context_unavailable';
+  }
+  if (message.includes('translation_gateway_upstream_timeout')) {
+    return 'translation_gateway_upstream_timeout';
+  }
+  if (message.includes('translation_gateway_upstream_unavailable')) {
+    return 'translation_gateway_upstream_unavailable';
+  }
+  if (message.toLowerCase().includes('timeout')) {
+    return 'translation_ai_context_timeout';
+  }
+  return 'translation_ai_context_failed';
+}
+
+function resolveAIMessageDisplayTargetSourceText(input: {
+  archivedMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
+  requestItem: RuntimeAIMessageDisplayRetranslateRequestV1['item'];
+}) {
+  const direction = input.archivedMessage?.direction ?? input.requestItem.direction ?? 'incoming';
+  const observedText = normalizeRuntimeText(input.requestItem.observedText);
+  const archivedSourceText = normalizeRuntimeText(input.archivedMessage?.sourceText);
+  const archivedDeliveredText = normalizeRuntimeText(input.archivedMessage?.deliveredText);
+
+  if (direction === 'outgoing') {
+    return archivedDeliveredText || observedText || archivedSourceText;
+  }
+  return archivedSourceText || observedText || archivedDeliveredText;
+}
+
+function resolveAIMessageDisplayContextText(message: ConversationArchiveQueryConversationMessageRowV1) {
+  const sourceText = normalizeRuntimeText(message.sourceText);
+  const deliveredText = normalizeRuntimeText(message.deliveredText);
+  if (message.direction === 'outgoing') {
+    return deliveredText || sourceText;
+  }
+  return sourceText || deliveredText;
+}
+
+function buildAIMessageDisplayContextMessages(input: {
+  contextResult: ConversationArchiveQueryConversationContextResultV1;
+  currentMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
+  request: RuntimeAIMessageDisplayRetranslateRequestV1;
+}) {
+  const limit = Math.max(2, Math.min(16, Number(input.request.contextMessageLimit) || 8));
+  const targetMessageId = normalizeRuntimeText(input.currentMessage?.messageId || input.request.item.messageId);
+  const targetClientMessageId = normalizeRuntimeText(
+    input.currentMessage?.clientMessageId || input.request.item.clientMessageId
+  );
+  const targetSourceText = resolveAIMessageDisplayTargetSourceText({
+    archivedMessage: input.currentMessage,
+    requestItem: input.request.item
+  });
+  const targetDirection =
+    input.currentMessage?.direction === 'outgoing' || input.request.item.direction === 'outgoing'
+      ? 'outgoing'
+      : 'incoming';
+  const orderedMessages = [...input.contextResult.messages]
+    .filter((message) => !!resolveAIMessageDisplayContextText(message))
+    .sort((left, right) => {
+      const leftAt = normalizeRuntimeText(left.sentAt || left.updatedAt);
+      const rightAt = normalizeRuntimeText(right.sentAt || right.updatedAt);
+      if (leftAt !== rightAt) {
+        return leftAt.localeCompare(rightAt);
+      }
+      return normalizeRuntimeText(left.messageId).localeCompare(normalizeRuntimeText(right.messageId));
+    });
+
+  const targetIndex = orderedMessages.findIndex((message) => {
+    const messageId = normalizeRuntimeText(message.messageId);
+    const clientMessageId = normalizeRuntimeText(message.clientMessageId);
+    if (targetMessageId && messageId === targetMessageId) {
+      return true;
+    }
+    if (targetClientMessageId && clientMessageId === targetClientMessageId) {
+      return true;
+    }
+    return false;
+  });
+
+  const contextBase =
+    targetIndex >= 0
+      ? orderedMessages.slice(Math.max(0, targetIndex - (limit - 1)), targetIndex)
+      : orderedMessages.slice(Math.max(0, orderedMessages.length - (limit - 1)));
+
+  const contextMessages = contextBase
+    .map((message) => ({
+      direction: message.direction === 'outgoing' ? 'outgoing' : 'incoming',
+      text: resolveAIMessageDisplayContextText(message)
+    }))
+    .filter((message) => !!message.text)
+    .map((message) => `${message.direction}: ${message.text}`);
+
+  if (targetSourceText) {
+    contextMessages.push(`${targetDirection}: ${targetSourceText}`);
+  }
+
+  return contextMessages.slice(-limit);
+}
+
+function buildAIMessageDisplayTargetOnlyContextMessages(input: {
+  currentMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
+  request: RuntimeAIMessageDisplayRetranslateRequestV1;
+  sourceText: string;
+}) {
+  const targetDirection =
+    input.currentMessage?.direction === 'outgoing' || input.request.item.direction === 'outgoing'
+      ? 'outgoing'
+      : 'incoming';
+  return [`${targetDirection}: ${input.sourceText}`];
+}
+
+async function requestAIMessageDisplayRetranslate(
+  request: RuntimeAIMessageDisplayRetranslateRequestV1
+): Promise<RuntimeAIMessageDisplayRetranslateResultV1> {
+  const targetLang =
+    normalizePreviewLanguageCode(request.targetLang) ??
+    normalizeRuntimeText(request.targetLang) ??
+    'zh-CN';
+  const mode = normalizeAIMessageDisplayRetranslateMode(request.mode);
+  const controller = resolveRuntimeInjectionController(request);
+  if (!controller) {
+    return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'runtime_controller_not_found');
+  }
+
+  const item = request.item;
+  const hydrationKey = buildConversationArchiveHydrationStateKey({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    targetLang,
+    mode
+  });
+  const hydrationInFlight = conversationArchiveHydrationInFlight.get(hydrationKey);
+  if (hydrationInFlight) {
+    await hydrationInFlight.catch(() => undefined);
+  }
+
+  const currentMessage = await conversationArchiveRuntime.findCurrentMessage({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    messageId: item.messageId ?? null,
+    clientMessageId: item.clientMessageId ?? null
+  }).catch((error) => {
+    console.warn('[runtime-bridge] ai message display current-message lookup failed', {
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: item.messageId,
+      clientMessageId: item.clientMessageId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  });
+
+  const sourceText = resolveAIMessageDisplayTargetSourceText({
+    archivedMessage: currentMessage,
+    requestItem: item
+  });
+  if (!sourceText) {
+    return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'missing_source_text');
+  }
+
+  const contextResult = await conversationArchiveRuntime.queryConversationContext({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    messageLimit: Math.max(4, Number(request.contextMessageLimit) || 8),
+    targetLang,
+    mode
+  }).catch((error) => {
+    console.warn('[runtime-bridge] ai message display context query failed', {
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  });
+
+  const contextMessages = contextResult
+    ? buildAIMessageDisplayContextMessages({
+        contextResult,
+        currentMessage,
+        request
+      })
+    : buildAIMessageDisplayTargetOnlyContextMessages({
+        currentMessage,
+        request,
+        sourceText
+      });
+  if (!contextMessages.length) {
+    contextMessages.push(
+      ...buildAIMessageDisplayTargetOnlyContextMessages({
+        currentMessage,
+        request,
+        sourceText
+      })
+    );
+  }
+
+  const messageId =
+    normalizeRuntimeText(currentMessage?.messageId || item.messageId || currentMessage?.clientMessageId || item.clientMessageId) ||
+    buildAIMessageDisplaySyntheticIdentity({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      clientMessageId: currentMessage?.clientMessageId || item.clientMessageId,
+      sentAt: currentMessage?.sentAt || currentMessage?.updatedAt || item.sentAt,
+      sourceText
+    });
+
+  const requestId = buildAIMessageDisplayRequestId({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    messageId
+  });
+
+  try {
+    const response = await requestTranslationWithPipeline(
+      {
+        requestId,
+        conversationId: request.conversationId,
+        messageId: normalizeRuntimeText(currentMessage?.messageId || item.messageId) || undefined,
+        clientMessageId: normalizeRuntimeText(currentMessage?.clientMessageId || item.clientMessageId) || undefined,
+        provider: 'ai-context',
+        mode,
+        sourceLang: normalizeRuntimeText(currentMessage?.sourceLangDetected || item.sourceLang) || undefined,
+        targetLang,
+        text: sourceText,
+        contextMessages,
+        translationPurpose: 'message_display'
+      },
+      {
+        platform: request.platform as PilotHostBinding['platform'],
+        accountId: request.accountId,
+        viewId: request.viewId
+      }
+    );
+    const translatedText = normalizeRuntimeText(response.translatedText);
+    if (!translatedText) {
+      return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'empty_translation_result', sourceText);
+    }
+
+    return {
+      platform: request.platform,
+      viewId: request.viewId,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      targetLang,
+      mode,
+      resolvedAt: new Date().toISOString(),
+      items: [
+        {
+          messageId: normalizeRuntimeText(currentMessage?.messageId || item.messageId) || undefined,
+          clientMessageId: normalizeRuntimeText(currentMessage?.clientMessageId || item.clientMessageId) || undefined,
+          status: 'ready',
+          sourceText,
+          displayText: translatedText,
+          targetLang,
+          provider: response.usage.provider,
+          translationId: `${requestId}:completed`,
+          reasonCode: 'ai_message_display_retranslated'
+        }
+      ],
+      summary: {
+        totalCount: 1,
+        readyCount: 1,
+        pendingCount: 0,
+        skippedCount: 0,
+        failedCount: 0,
+        cachedCount: 0,
+        queuedCount: 0
+      }
+    };
+  } catch (error) {
+    console.warn('[runtime-bridge] ai message display retranslate failed', {
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return buildAIMessageDisplayFailureResult(
+      request,
+      targetLang,
+      mode,
+      resolveAIMessageDisplayFailureReasonCode(error),
+      sourceText
+    );
+  }
 }
 
 async function processConversationEvent(event: ConversationEventV1) {
@@ -7613,6 +8098,36 @@ ipcMain.handle(
       mode,
       items
     }, { awaitQueued: true });
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-ai-message-display-retranslate-availability',
+  async (
+    _event,
+    request: RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1
+  ): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      return {
+        available: false,
+        reasonCode: 'runtime_controller_not_found',
+        checkedAt: new Date().toISOString(),
+        baseUrl: `${gatewayBaseUrl ?? ''}`.trim().replace(/\/$/, ''),
+        path: REMOTE_RUNTIME_GATEWAY_PATH
+      };
+    }
+    return probeAIMessageDisplayRetranslateAvailability(request.force === true);
+  }
+);
+
+ipcMain.handle(
+  'kt3-desktop:runtime-ai-message-display-retranslate',
+  async (
+    _event,
+    request: RuntimeAIMessageDisplayRetranslateRequestV1
+  ): Promise<RuntimeAIMessageDisplayRetranslateResultV1> => {
+    return requestAIMessageDisplayRetranslate(request);
   }
 );
 

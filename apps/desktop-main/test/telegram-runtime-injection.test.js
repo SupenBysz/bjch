@@ -412,6 +412,11 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   const script = controller.buildInjectionScript();
 
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
+  assert.match(script, /requestAIMessageDisplayRetranslate: \(args\) => bridge\.requestAIMessageDisplayRetranslate\(args\)/);
+  assert.match(
+    script,
+    /requestAIMessageDisplayRetranslateAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIMessageDisplayRetranslateAvailability\(args\)/
+  );
 });
 
 test('desktop main waits for conversation archive hydration before resolving message display translations', () => {
@@ -428,6 +433,33 @@ test('desktop main waits for conversation archive hydration before resolving mes
   assert.match(handlerSnippet, /await hydrationInFlight\.catch\(\(\) => undefined\)/);
   assert.match(handlerSnippet, /messageDisplayTranslationResolver\.resolve\(\{/);
   assert.match(handlerSnippet, /\}, \{ awaitQueued: true \}\)/);
+});
+
+test('desktop main exposes KT4-native AI message display retranslate handlers through gateway dispatch seam', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  assert.match(source, /async function probeAIMessageDisplayRetranslateAvailability\(/);
+  assert.match(source, /REMOTE_RUNTIME_GATEWAY_PATH/);
+  assert.match(source, /'kt3-desktop:runtime-ai-message-display-retranslate-availability'/);
+  assert.match(source, /'kt3-desktop:runtime-ai-message-display-retranslate'/);
+  assert.match(source, /provider:\s*'ai-context'/);
+  assert.match(source, /mode,\s*\n\s*sourceLang:/);
+  assert.match(source, /translationPurpose:\s*'message_display'/);
+  assert.match(source, /requestTranslationWithPipeline\(/);
+});
+
+test('local telegram runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 320000);
+
+  assert.match(runtimeSnippet, /function getTelegramAIMessageDisplayRetranslateAvailability/);
+  assert.match(runtimeSnippet, /function resolveTelegramAIAvailabilityForAction/);
+  assert.match(runtimeSnippet, /function requestTelegramMessageDisplayRetranslate/);
+  assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslateAvailability\(\{/);
+  assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
+  assert.match(runtimeSnippet, /mode:\s*'translate_with_context'/);
+  assert.match(runtimeSnippet, /ensureMessageDisplayAiButton\(slot, state !== 'skipped'\)/);
 });
 
 test('local telegram live runtime gates native sends and replays translated text', () => {
@@ -488,7 +520,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const nativeMessageStart = source.indexOf('function findTelegramNativeMessageNode(node, bubbleContent) {');
   const bubbleTailStart = source.indexOf('function findTelegramBubbleTailForMessage(node, bubbleContent) {');
   const bubbleActiveStart = source.indexOf('function setMessageDisplayBubbleActive(slot, active) {');
-  const aiButtonStart = source.indexOf('function ensureMessageDisplayAiButton(slot) {');
+  const aiButtonStart = source.indexOf('function ensureMessageDisplayAiButton(slot, visible) {');
   const ensureStart = source.indexOf('function ensureMessageDisplayTranslationSlot(node) {');
   const renderStart = source.indexOf('function renderMessageDisplayTranslationSlot(slot, state, text, metadata) {');
   const syncWidthStart = source.indexOf('function syncMessageDisplaySlotWidth(slot, nativeMessage) {');
@@ -604,7 +636,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(bubbleActiveSnippet, /tail\.style\.fill = 'rgb\(0, 204, 94\)'/);
   assert.match(aiButtonSnippet, /className = 'gptBtn'/);
   assert.match(aiButtonSnippet, /kt3MessageDisplayAi/);
-  assert.match(aiButtonSnippet, />AI</);
+  assert.match(aiButtonSnippet, /setAttribute\('role', 'button'\)/);
   assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3Owned', 'true'\)/);
   assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3MessageDisplayTranslation', 'true'\)/);
   assert.match(ensureSnippet, /findTelegramBubbleContentForMessage\(node\)/);
@@ -811,4 +843,30 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.match(source, /outgoingSendReplayGuard\.allowedText/);
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('pending_echo_wait'/);
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('echo_matched'/);
+});
+
+test('telegram list edit button and tag strips keep KT4 canonical markers with KT3 aliases', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(
+    source,
+    /\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\], '\s*\+\s*'\.kt4-telegram-conversation-edit-button\[data-kt3-owned="true"\]/
+  );
+  assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt3Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt3RowId', rowId\)/);
+
+  assert.match(
+    source,
+    /\.kt4-telegram-conversation-tags\[data-kt4-owned="true"\], \.kt4-telegram-conversation-tags\[data-kt3-owned="true"\]/
+  );
+  assert.match(
+    source,
+    /\.kt4-telegram-header-tags\[data-kt4-owned="true"\], \.kt4-telegram-header-tags\[data-kt3-owned="true"\]/
+  );
+  assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(strip, 'kt3Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(tooltip, 'kt3Owned', 'true'\)/);
 });

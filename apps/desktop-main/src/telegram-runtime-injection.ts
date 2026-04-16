@@ -528,6 +528,9 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestSendGate: (args) => bridge.requestSendGate(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
+      requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
+      requestAIMessageDisplayRetranslateAvailability: (args) =>
+        bridge.requestAIMessageDisplayRetranslateAvailability(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },
     target: bridge.target,

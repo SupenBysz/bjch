@@ -287,11 +287,18 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
   assert.match(runtimeSnippet, /function clearStaleWhatsAppConversationEditButtons/);
+  assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowOwnedButtons/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
   assert.match(source, /void emit\('contact_profile_focus', \{/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);
+  assert.match(runtimeSnippet, /function setWhatsAppDatasetValue\(element, key, value\)/);
+  assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
+  assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt3Owned', 'true'\)/);
+  assert.doesNotMatch(runtimeSnippet, /setElementDatasetValue\(element, 'kt4Owned', 'true'\)/);
+  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, mountHost\)/);
+  assert.match(runtimeSnippet, /clearAllWhatsAppConversationEditButtons\(\);/);
   assert.match(runtimeSnippet, /anchor\.insertAdjacentElement\('afterend', button\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
@@ -308,6 +315,10 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
   assert.match(runtimeSnippet, /peerId: row\.chatId/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationTagDecoration/);
+  assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowTagSlots/);
+  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowTagSlots\(rowHost, slot\)/);
+  assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4RowId', rowId\)/);
+  assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt3RowId', rowId\)/);
   assert.match(runtimeSnippet, /kt4-whatsapp-conversation-tag-strip/);
   assert.match(source, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
@@ -342,11 +353,51 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
   assert.match(source, /scheduleWhatsAppMessageDisplayTranslationAfterObservation\(payload\)/);
   assert.match(source, /const stableIdentity =\s*normalizeText\(payload && payload\.clientMessageId\) \|\|/);
-  assert.match(source, /slot\.dataset\.kt3ClientMessageId = metadata\.clientMessageId/);
-  assert.match(source, /existingSlot\.dataset\.kt3ClientMessageId/);
+  assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4ClientMessageId', 'kt3ClientMessageId', metadata\.clientMessageId\)/);
+  assert.match(source, /readWhatsAppCompatDatasetValue\(\s*existingSlot,\s*'kt4ClientMessageId',\s*'kt3ClientMessageId'\s*\)/);
   assert.match(source, /function readMessageHtml\(root\)/);
   assert.match(source, /cloneSanitizedWhatsAppMessageRoot\(root\)/);
+  assert.match(source, /\[data-kt4-owned="true"], \[data-kt3-owned="true"], \[data-kt4-message-display-translation="true"], \[data-kt3-message-display-translation="true"]/);
+  assert.match(source, /setWhatsAppDatasetValue\(host, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setWhatsAppDatasetValue\(host, 'kt3Owned', 'true'\)/);
+  assert.match(source, /\[data-kt4-message-display-host="true"], \[data-kt3-message-display-host="true"]/);
+  assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
+  assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt3MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
+});
+
+test('local whatsapp runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 220000);
+
+  assert.match(runtimeSnippet, /function getWhatsAppAIMessageDisplayRetranslateAvailability/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppAIAvailabilityForAction/);
+  assert.match(runtimeSnippet, /function requestWhatsAppMessageDisplayRetranslate/);
+  assert.match(runtimeSnippet, /function ensureWhatsAppMessageDisplayAIBadge/);
+  assert.match(runtimeSnippet, /fill="transparent"/);
+  assert.match(runtimeSnippet, /fill="currentColor"/);
+  assert.match(runtimeSnippet, /badge\.style\.background = 'rgba\(255, 255, 255, 0\.18\)'/);
+  assert.match(runtimeSnippet, /badge\.style\.color = 'rgba\(255, 255, 255, 0\.96\)'/);
+  assert.match(runtimeSnippet, /badge\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.match(runtimeSnippet, /badge\.style\.pointerEvents = 'none'/);
+  assert.doesNotMatch(runtimeSnippet, /badge\.addEventListener\('click'/);
+  assert.match(runtimeSnippet, /ensureWhatsAppMessageDisplayAIBadge\(slot, state !== 'skipped'\)/);
+});
+
+test('local whatsapp runtime places passive AI badge at the translated message right edge', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const stylesStart = source.indexOf('const whatsappAdapterStyles = String.raw`');
+  assert.notEqual(stylesStart, -1);
+  const stylesSnippet = source.slice(stylesStart, stylesStart + 8000);
+
+  assert.match(stylesSnippet, /position: relative !important;/);
+  assert.match(stylesSnippet, /padding: 6px 40px 6px 10px !important;/);
+  assert.match(stylesSnippet, /\[data-kt4-message-display-ai-action="true"\] \{/);
+  assert.match(stylesSnippet, /top: 8px !important;/);
+  assert.match(stylesSnippet, /right: 8px !important;/);
+  assert.match(stylesSnippet, /pointer-events: none !important;/);
 });
 
 test('local whatsapp runtime mounts translation preview overlay as footer child kt4-actions host', () => {

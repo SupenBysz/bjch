@@ -42,6 +42,10 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformInstanceStatusV1,
+  RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
+  RuntimeAIMessageDisplayRetranslateAvailabilityResultV1,
+  RuntimeAIMessageDisplayRetranslateRequestV1,
+  RuntimeAIMessageDisplayRetranslateResultV1,
   RuntimeConversationListDecorationsResultV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
@@ -725,6 +729,22 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeMessageDisplayTranslationResolveResultV1>;
+  requestAIMessageDisplayRetranslate(
+    args: Omit<
+      RuntimeAIMessageDisplayRetranslateRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeAIMessageDisplayRetranslateResultV1>;
+  requestAIMessageDisplayRetranslateAvailability(
+    args?: Omit<
+      RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>;
   log(level: RuntimeBridgeLogSignalV1['level'], message: string, extra?: Record<string, unknown>): Promise<void>;
 }
 
@@ -1109,6 +1129,28 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async requestAIMessageDisplayRetranslate(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-ai-message-display-retranslate', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async requestAIMessageDisplayRetranslateAvailability(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-ai-message-display-retranslate-availability', {
+      ...runtimeTarget,
+      ...(args ?? {}),
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
     });
   },
   async log(level, message, extra) {
