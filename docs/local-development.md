@@ -26,22 +26,33 @@
 
 ## 环境变量
 
-第一刀优先使用以下 `KT4_*` 变量：
+当前业务后端 canonical 入口优先使用：
 
 ```bash
-KT4_AUTH_BASE_URL=
-KT4_RUNTIME_CONTROL_BASE_URL=
+KT4_BACKEND_BASE_URL=https://bus4.ktcp.cc
+```
+
+如需显式 debug override，再按服务单独覆盖：
+
+```bash
+KT4_AUTH_SERVICE_URL=
+KT4_ORG_SERVICE_URL=
 KT4_RESOURCE_SERVICE_URL=
 KT4_PRIVATE_SERVICE_URL=
+KT4_RUNTIME_CONTROL_SERVICE_URL=
+KT4_PLUGIN_SERVICE_URL=
 KT4_GATEWAY_BASE_URL=
+KT4_CONTACT_PROFILE_SERVICE_URL=
+KT4_ASSET_SERVICE_URL=
 KT4_RELEASE_CHANNEL=
 KT4_RUNTIME_MODE=
 ```
 
 说明：
 
-- 当前仓里仍有大量历史 `KT3_*` 变量读取点，它们属于后续迁移范围，不代表正式目标路径仍是 `KT3`。
-- 当前正式方向仍是：桌面客户端最终只消费 `kt4-*` 服务。
+- `KT4_BACKEND_BASE_URL` 是当前业务后端统一 host，默认目标应为 `https://bus4.ktcp.cc`。
+- `KT4_*_SERVICE_URL` 只用于显式 debug override，不再建议把 `localhost` 当成客户端业务默认入口。
+- 当前正式方向仍是：桌面客户端最终只消费 `kt4-*` 服务，且默认走统一公网入口。
 
 ## 常用命令
 

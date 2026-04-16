@@ -452,37 +452,38 @@ function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+function normalizeConfiguredBaseUrl(value: string | undefined | null) {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return trimmed.replace(/\/+$/, '');
+}
+
+const kt4BackendBaseUrl =
+  normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL) ??
+  'https://bus4.ktcp.cc';
+
+function resolveKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
+  for (const candidate of candidates) {
+    const normalized = normalizeConfiguredBaseUrl(candidate);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return kt4BackendBaseUrl;
+}
+
 const authBaseUrl =
-  process.env.KT4_AUTH_SERVICE_URL ??
-  process.env.KT4_AUTH_BASE_URL ??
-  process.env.KT3_AUTH_BASE_URL ??
-  'http://127.0.0.1:18081';
-const orgBaseUrl = process.env.KT4_ORG_SERVICE_URL ?? 'http://127.0.0.1:18082';
-const entitlementBaseUrl =
-  process.env.KT4_RESOURCE_SERVICE_URL ??
-  process.env.KT3_ENTITLEMENT_SERVICE_URL ??
-  'http://127.0.0.1:18084';
-const privateServiceBaseUrl =
-  process.env.KT4_PRIVATE_SERVICE_URL ??
-  process.env.KT3_PRIVATE_SERVICE_URL ??
-  'http://127.0.0.1:18089';
-const runtimeControlBaseUrl =
-  process.env.KT4_RUNTIME_CONTROL_SERVICE_URL ??
-  'http://127.0.0.1:18088';
-const pluginServiceBaseUrl =
-  process.env.KT4_PLUGIN_SERVICE_URL ??
-  'http://127.0.0.1:18087';
-const gatewayBaseUrl =
-  process.env.KT4_GATEWAY_BASE_URL ??
-  'http://127.0.0.1:18080';
-const contactProfileServiceBaseUrl =
-  process.env.KT4_CONTACT_PROFILE_SERVICE_URL ??
-  process.env.KT3_CONTACT_PROFILE_SERVICE_URL ??
-  'http://127.0.0.1:18092';
-const assetServiceBaseUrl =
-  process.env.KT4_ASSET_SERVICE_URL ??
-  process.env.KT3_ASSET_SERVICE_URL ??
-  'http://127.0.0.1:18093';
+  resolveKt4ServiceBaseUrl(process.env.KT4_AUTH_SERVICE_URL, process.env.KT4_AUTH_BASE_URL);
+const orgBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ORG_SERVICE_URL);
+const entitlementBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RESOURCE_SERVICE_URL);
+const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
+const runtimeControlBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RUNTIME_CONTROL_SERVICE_URL);
+const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
+const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
+const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CONTACT_PROFILE_SERVICE_URL);
+const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
