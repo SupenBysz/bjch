@@ -224,7 +224,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>KT3 WhatsApp Runtime Fixture</title>
+    <title>KT4 WhatsApp Runtime Fixture</title>
     <style>
       body { font-family: sans-serif; margin: 0; padding: 16px; background: #0f172a; color: #e2e8f0; }
       #whatsapp-runtime { display: grid; gap: 12px; }
@@ -598,10 +598,12 @@ export function createWhatsAppRuntimeInjectionController(
     kind: 'user'
   };
   const seenMessages = new Set<string>();
+  const deletedMessages = new Set<string>();
   const messageObservationSummary = {
     total: 0,
     incomingCount: 0,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 0,
     lastConversationId: undefined as string | undefined,
     lastMessageId: undefined as string | undefined,
@@ -702,16 +704,28 @@ export function createWhatsAppRuntimeInjectionController(
 
   async function emitObservedMessage(message: WhatsAppObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
-    if (seenMessages.has(seenKey)) {
+    const isDeleted = message.deleted === true;
+    if (isDeleted && deletedMessages.has(seenKey)) {
+      messageObservationSummary.duplicateCount += 1;
+      await publishMessageObservationSummary(true);
+      return;
+    }
+    if (!isDeleted && seenMessages.has(seenKey)) {
       messageObservationSummary.duplicateCount += 1;
       await publishMessageObservationSummary(true);
       return;
     }
 
-    seenMessages.add(seenKey);
+    if (isDeleted) {
+      deletedMessages.add(seenKey);
+    } else {
+      seenMessages.add(seenKey);
+    }
     markStage('message_observer');
     messageObservationSummary.total += 1;
-    if (message.direction === 'outgoing') {
+    if (isDeleted) {
+      messageObservationSummary.deletedCount += 1;
+    } else if (message.direction === 'outgoing') {
       messageObservationSummary.outgoingCount += 1;
     } else {
       messageObservationSummary.incomingCount += 1;
@@ -723,16 +737,16 @@ export function createWhatsAppRuntimeInjectionController(
     messageObservationSummary.lastObservedAt = new Date().toISOString();
 
     const event: ConversationEventV1 = {
-      eventId: `whatsapp-runtime:${message.messageId}`,
+      eventId: isDeleted ? `whatsapp-runtime:deleted:${message.messageId}` : `whatsapp-runtime:${message.messageId}`,
       conversationId: message.conversationId,
       platform: 'whatsapp',
       accountId: options.accountId,
-      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
+      eventType: isDeleted ? 'message.deleted' : message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
       direction: message.direction,
       messageId: message.messageId,
       clientMessageId: message.clientMessageId,
       seq: nextSeq++,
-      occurredAt: message.sentAt,
+      occurredAt: message.deletedAt ?? message.sentAt,
       payload: {
         text: message.text,
         html: message.html,
@@ -750,14 +764,18 @@ export function createWhatsAppRuntimeInjectionController(
         deliveredLang: message.deliveredLang ?? message.targetLang,
         translationId: message.translationId,
         translationStatus: message.translationStatus,
-        deliveryStatus: message.deliveryStatus
+        deliveryStatus: message.deliveryStatus,
+        deleted: isDeleted,
+        isDeleted: isDeleted,
+        deletedAt: message.deletedAt,
+        eventType: isDeleted ? 'message.deleted' : undefined
       }
     };
 
     await options.hostApi.emitConversationEvent(event);
     await publishMessageObservationSummary(true);
 
-    if (message.direction === 'incoming' && message.text?.trim()) {
+    if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
         requestId: `whatsapp-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,
@@ -768,7 +786,15 @@ export function createWhatsAppRuntimeInjectionController(
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
       } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      await options.hostApi.requestTranslation(translationRequest);
+      try {
+        await options.hostApi.requestTranslation(translationRequest);
+      } catch (error) {
+        await options.hostApi.log('warn', 'whatsapp incoming translation request failed', {
+          conversationId: message.conversationId,
+          messageId: message.messageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     refreshOverallStatus();

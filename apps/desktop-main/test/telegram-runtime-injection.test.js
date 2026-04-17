@@ -196,6 +196,7 @@ test('telegram runtime injection publishes message observation diagnostics and i
     total: 1,
     incomingCount: 1,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 1,
     lastConversationId: 'conversation-1',
     lastMessageId: 'message-1',
@@ -208,6 +209,46 @@ test('telegram runtime injection publishes message observation diagnostics and i
 
   const snapshot = controller.snapshot();
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
+});
+
+test('telegram runtime injection emits deleted message events after observed message', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal());
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'This message was deleted',
+      deleted: true,
+      deletedAt: '2026-04-11T08:01:00.000Z',
+      sourceSignals: ['dom:message-candidate', 'message-state:deleted-placeholder']
+    })
+  );
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'This message was deleted',
+      deleted: true,
+      deletedAt: '2026-04-11T08:01:00.000Z',
+      sourceSignals: ['dom:message-candidate', 'message-state:deleted-placeholder']
+    })
+  );
+
+  assert.equal(recorder.conversationEvents.length, 2);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[1].eventType, 'message.deleted');
+  assert.equal(recorder.conversationEvents[1].eventId, 'telegram-runtime:deleted:message-1');
+  assert.equal(recorder.conversationEvents[1].occurredAt, '2026-04-11T08:01:00.000Z');
+  assert.equal(recorder.conversationEvents[1].payload.deleted, true);
+  assert.equal(recorder.conversationEvents[1].payload.isDeleted, true);
+
+  const messageObservation = recorder.debugStates.at(-1).extra.messageObservation;
+  assert.equal(messageObservation.total, 2);
+  assert.equal(messageObservation.deletedCount, 1);
+  assert.equal(messageObservation.duplicateCount, 1);
 });
 
 test('telegram runtime injection records outgoing observed messages without requesting translation', async () => {
@@ -283,7 +324,11 @@ test('telegram runtime injection preserves outgoing translated delivery metadata
     deliveredLang: 'es',
     translationId: 'translation-1',
     translationStatus: 'completed',
-    deliveryStatus: 'sent'
+    deliveryStatus: 'sent',
+    deleted: false,
+    isDeleted: false,
+    deletedAt: undefined,
+    eventType: undefined
   });
 });
 
@@ -636,7 +681,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const readTextSnippet = source.slice(readTextStart, readTextStart + 1900);
   const readHtmlSnippet = source.slice(readHtmlStart, readHtmlStart + 700);
   const collectTextContentSnippet = source.slice(collectTextContentStart, collectTextContentStart + 1200);
-  const payloadSnippet = source.slice(payloadStart, payloadStart + 2200);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 2800);
   const emitPayloadSnippet = source.slice(emitPayloadStart, emitPayloadStart + 1300);
   const pendingEchoSnippet = source.slice(pendingEchoStart, pendingEchoStart + 2400);
   const afterObservationSnippet = source.slice(afterObservationStart, afterObservationStart + 1100);
@@ -736,9 +781,15 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(readHtmlSnippet, /collectLiveMessageTextContentNodes\(node\)/);
   assert.match(readHtmlSnippet, /removeLiveMessageIgnoredNodes\(clone\)/);
   assert.match(readHtmlSnippet, /return clone\.innerHTML \|\| ''/);
+  assert.match(source, /function isDeletedMessagePlaceholderText\(value\)/);
+  assert.match(source, /message-state:deleted-placeholder/);
+  assert.match(source, /function scheduleLiveMessageDeletedObservation\(payload\)/);
+  assert.match(source, /message-state:deleted-dom-removal/);
   assert.match(payloadSnippet, /html: readLiveMessageHtml\(node\)/);
+  assert.match(payloadSnippet, /deletedAt: deleted \? new Date\(\)\.toISOString\(\) : undefined/);
   assert.match(payloadSnippet, /consume: !\(options && options\.peekPendingEchoResolution\)/);
   assert.match(emitPayloadSnippet, /emitRuntimeSignal\('message_observed', payload\)\.then/);
+  assert.match(emitPayloadSnippet, /payload\.deleted !== true/);
   assert.match(emitPayloadSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
   assert.match(pendingEchoSnippet, /consume === false/);
   assert.match(pendingEchoSnippet, /if \(consume\) \{/);

@@ -33,6 +33,7 @@ export interface TelegramMessageSnapshotV1 {
   sentAt: string;
   editedAt?: string;
   deleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface TelegramOutgoingDraftV1 {

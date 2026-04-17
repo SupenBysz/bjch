@@ -211,10 +211,18 @@ KT4Runtime.define({
       baselineInitialized: false,
       baselineCount: 0,
       emittedCount: 0,
-      fingerprints: new Set()
+      fingerprints: new Set(),
+      payloads: new Map(),
+      deletedKeys: new Set()
     };
     if (!(liveMessageObservationState.fingerprints instanceof Set)) {
       liveMessageObservationState.fingerprints = new Set();
+    }
+    if (!(liveMessageObservationState.payloads instanceof Map)) {
+      liveMessageObservationState.payloads = new Map();
+    }
+    if (!(liveMessageObservationState.deletedKeys instanceof Set)) {
+      liveMessageObservationState.deletedKeys = new Set();
     }
     window.__kt4TelegramLiveMessageObservationState = liveMessageObservationState;
     const messageDisplayTranslationState = window.__kt4TelegramMessageDisplayTranslationState || {
@@ -2839,6 +2847,24 @@ KT4Runtime.define({
         return '';
       }
       return value.replace(/\s+/g, ' ').trim();
+    }
+
+    function isDeletedMessagePlaceholderText(value) {
+      const text = normalizeWhitespace(value).toLowerCase();
+      if (!text) {
+        return false;
+      }
+      return (
+        text === 'this message was deleted' ||
+        text === 'you deleted this message' ||
+        text === 'message deleted' ||
+        text === 'deleted message' ||
+        text === '此消息已删除' ||
+        text === '你已删除这条消息' ||
+        text === '你删除了这条消息' ||
+        text === '消息已删除' ||
+        text === '已删除消息'
+      );
     }
 
     function hashString(value) {
@@ -6336,6 +6362,8 @@ KT4Runtime.define({
       liveMessageObservationState.baselineCount = 0;
       liveMessageObservationState.emittedCount = 0;
       liveMessageObservationState.fingerprints.clear();
+      liveMessageObservationState.payloads.clear();
+      liveMessageObservationState.deletedKeys.clear();
     }
 
     function inferLiveMessageDirection(node) {
@@ -6384,6 +6412,7 @@ KT4Runtime.define({
       if (looksLikeMessageControlText(text)) {
         return undefined;
       }
+      const deleted = isDeletedMessagePlaceholderText(text);
       const conversationId = resolveLiveMessageConversationKey(sessionSnapshot);
       const nativeMessageId = readNativeMessageId(node);
       const observedSentAt = readMessageSentAt(node);
@@ -6395,6 +6424,9 @@ KT4Runtime.define({
         observedSentAt ? 'sent-at:observed' : 'sent-at:observed-now',
         'direction:' + direction
       ];
+      if (deleted) {
+        sourceSignals.push('message-state:deleted-placeholder');
+      }
       const messageId = nativeMessageId || 'telegram-dom-' + hashString([
         conversationId,
         direction,
@@ -6416,6 +6448,8 @@ KT4Runtime.define({
         confidence: nativeMessageId ? 0.72 : 0.58,
         sourceSignals,
         observedAt: new Date().toISOString(),
+        deleted,
+        deletedAt: deleted ? new Date().toISOString() : undefined,
         senderId: direction === 'outgoing'
           ? target.accountId
           : sessionSnapshot && sessionSnapshot.peerId
@@ -6446,6 +6480,13 @@ KT4Runtime.define({
       ].join(':');
     }
 
+    function buildLiveMessageRecordKey(payload) {
+      if (!payload || !payload.conversationId || !payload.messageId) {
+        return '';
+      }
+      return payload.conversationId + ':' + payload.messageId;
+    }
+
     function isPendingOutgoingEchoPayload(payload) {
       return !!(
         payload &&
@@ -6467,6 +6508,46 @@ KT4Runtime.define({
       }
     }
 
+    function rememberLiveMessagePayload(payload) {
+      const key = buildLiveMessageRecordKey(payload);
+      if (!key || payload.deleted === true) {
+        return;
+      }
+      liveMessageObservationState.payloads.set(key, {
+        conversationId: payload.conversationId,
+        messageId: payload.messageId,
+        direction: payload.direction,
+        text: payload.text,
+        html: payload.html,
+        sentAt: payload.sentAt,
+        conversationTitle: payload.conversationTitle,
+        senderId: payload.senderId,
+        clientMessageId: payload.clientMessageId,
+        sourceSignals: Array.isArray(payload.sourceSignals) ? payload.sourceSignals.slice(0, 12) : []
+      });
+      if (liveMessageObservationState.payloads.size > 1000) {
+        const firstKey = liveMessageObservationState.payloads.keys().next().value;
+        if (firstKey) {
+          liveMessageObservationState.payloads.delete(firstKey);
+        }
+      }
+    }
+
+    function hasLiveMessageRecordInDom(key) {
+      if (!key) {
+        return false;
+      }
+      const sessionSnapshot =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      for (const node of collectLiveMessageCandidateNodes()) {
+        const payload = buildLiveMessagePayload(node, sessionSnapshot);
+        if (payload && buildLiveMessageRecordKey(payload) === key) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     function emitLiveMessageObservationPayload(payload, options) {
       if (!payload) {
         return false;
@@ -6474,16 +6555,94 @@ KT4Runtime.define({
       const fingerprint = buildLiveMessageFingerprint(payload);
       const hasFingerprint = liveMessageObservationState.fingerprints.has(fingerprint);
       const allowExistingFingerprint =
-        options && options.allowExistingFingerprint && isPendingOutgoingEchoPayload(payload);
+        options && options.allowExistingFingerprint && (isPendingOutgoingEchoPayload(payload) || payload.deleted === true);
       if (hasFingerprint && !allowExistingFingerprint) {
         return false;
       }
       rememberLiveMessageFingerprint(fingerprint);
+      rememberLiveMessagePayload(payload);
       liveMessageObservationState.emittedCount += 1;
       void emitRuntimeSignal('message_observed', payload).then(() => {
-        scheduleMessageDisplayTranslationAfterObservation(payload);
+        if (payload.deleted !== true) {
+          scheduleMessageDisplayTranslationAfterObservation(payload);
+        }
       });
       return true;
+    }
+
+    function scheduleLiveMessageDeletedObservation(payload) {
+      if (!payload || !liveMessageObservationState.baselineInitialized) {
+        return;
+      }
+      const key = buildLiveMessageRecordKey(payload);
+      const recorded = key ? liveMessageObservationState.payloads.get(key) : null;
+      if (!key || !recorded || liveMessageObservationState.deletedKeys.has(key)) {
+        return;
+      }
+      if (recorded.direction !== 'outgoing' && payload.direction !== 'outgoing') {
+        return;
+      }
+      liveMessageObservationState.deletedKeys.add(key);
+      window.setTimeout(() => {
+        if (hasLiveMessageRecordInDom(key)) {
+          liveMessageObservationState.deletedKeys.delete(key);
+          return;
+        }
+        const deletedAt = new Date().toISOString();
+        const sourceSignals = Array.isArray(recorded.sourceSignals) ? recorded.sourceSignals.slice(0, 12) : [];
+        pushUniqueSignal(sourceSignals, 'message-state:deleted-dom-removal');
+        emitLiveMessageObservationPayload({
+          ...recorded,
+          text: recorded.text || payload.text || 'message deleted',
+          html: recorded.html || payload.html,
+          sentAt: recorded.sentAt || payload.sentAt || deletedAt,
+          deleted: true,
+          deletedAt,
+          sourceSignals
+        }, { allowExistingFingerprint: true });
+      }, 650);
+    }
+
+    function collectRemovedLiveMessageCandidateNodes(node) {
+      if (!(node instanceof HTMLElement) || isKt4InjectedNode(node)) {
+        return [];
+      }
+      const candidates = [];
+      const seen = new Set();
+      const push = (candidate) => {
+        if (!(candidate instanceof HTMLElement) || seen.has(candidate) || isKt4InjectedNode(candidate)) {
+          return;
+        }
+        const text = readLiveMessageText(candidate);
+        if (looksLikeMessageControlText(text)) {
+          return;
+        }
+        if (
+          readNativeMessageId(candidate) ||
+          candidate.matches('.Message.message-list-item, .message-list-item, [data-message-id], [data-mid], [data-msg-id]') ||
+          candidate.querySelector('[data-message-id], [data-mid], [data-msg-id], .content-inner .text-content')
+        ) {
+          seen.add(candidate);
+          candidates.push(candidate);
+        }
+      };
+      push(node);
+      Array.from(node.querySelectorAll('.Message.message-list-item, .message-list-item, [data-message-id], [data-mid], [data-msg-id]')).forEach(push);
+      return candidates.slice(-12);
+    }
+
+    function scheduleRemovedLiveMessageDeletedObservations(removedNode) {
+      const sessionSnapshot =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      for (const node of collectRemovedLiveMessageCandidateNodes(removedNode)) {
+        const payload = buildLiveMessagePayload(node, sessionSnapshot, {
+          skipPendingEchoResolution: true
+        });
+        if (!payload) {
+          continue;
+        }
+        scheduleLiveMessageDeletedObservation(payload);
+      }
     }
 
     function runPendingOutgoingSentEchoScan() {
@@ -6580,6 +6739,7 @@ KT4Runtime.define({
         }
         if (shouldSeedBaseline && !isPendingOutgoingEcho) {
           rememberLiveMessageFingerprint(fingerprint);
+          rememberLiveMessagePayload(payload);
           liveMessageObservationState.baselineCount += 1;
           continue;
         }
@@ -7868,10 +8028,15 @@ KT4Runtime.define({
               }
             }
 
+            let hasRemovedExternalNode = false;
             for (const node of record.removedNodes) {
               if (!isKt4InjectedNode(node)) {
-                return true;
+                scheduleRemovedLiveMessageDeletedObservations(node);
+                hasRemovedExternalNode = true;
               }
+            }
+            if (hasRemovedExternalNode) {
+              return true;
             }
 
             return record.type !== 'attributes';
@@ -8935,6 +9100,8 @@ KT4Runtime.define({
     const conversationListDecorationRenderCache = new Map();
     const seenMessageKeys = window.__kt4WhatsAppArtifactSeenMessageKeys || {};
     window.__kt4WhatsAppArtifactSeenMessageKeys = seenMessageKeys;
+    const deletedMessageKeys = window.__kt4WhatsAppArtifactDeletedMessageKeys || {};
+    window.__kt4WhatsAppArtifactDeletedMessageKeys = deletedMessageKeys;
     const outgoingSendReplayGuard =
       window.__kt4WhatsAppOutgoingSendReplayGuard &&
       typeof window.__kt4WhatsAppOutgoingSendReplayGuard === 'object'
@@ -9057,6 +9224,24 @@ KT4Runtime.define({
       typeof value === 'string'
         ? value.replace(/\u200e/g, '').replace(/\s+/g, ' ').trim()
         : '';
+
+    function isWhatsAppDeletedMessagePlaceholderText(value) {
+      const text = normalizeText(value).toLowerCase();
+      if (!text) {
+        return false;
+      }
+      return (
+        text === 'this message was deleted' ||
+        text === 'you deleted this message' ||
+        text === 'message deleted' ||
+        text === 'deleted message' ||
+        text === '此消息已删除' ||
+        text === '你已删除这条消息' ||
+        text === '你删除了这条消息' ||
+        text === '消息已删除' ||
+        text === '已删除消息'
+      );
+    }
 
     function isKt4OwnedNode(node) {
       if (!(node instanceof HTMLElement)) {
@@ -14081,9 +14266,14 @@ KT4Runtime.define({
             text.slice(0, 96)
           ].join('|');
         const seenKey = snapshot.conversationId + '|' + messageId;
-        if (seenMessageKeys[seenKey]) {
+        const deleted = isWhatsAppDeletedMessagePlaceholderText(text);
+        if (deleted && deletedMessageKeys[seenKey]) {
           continue;
         }
+        if (!deleted && seenMessageKeys[seenKey]) {
+          continue;
+        }
+        const occurredAt = now();
         const payload = {
           conversationId: snapshot.conversationId,
           messageId,
@@ -14091,16 +14281,26 @@ KT4Runtime.define({
           text,
           html: readMessageHtml(root),
           senderId: direction === 'outgoing' ? target.accountId : undefined,
-          sentAt: now(),
-          conversationTitle: snapshot.title
+          sentAt: occurredAt,
+          conversationTitle: snapshot.title,
+          deleted,
+          deletedAt: deleted ? occurredAt : undefined
         };
-        const pendingEcho = resolvePendingOutgoingSentEcho(payload);
-        if (pendingEcho) {
-          applyPendingOutgoingSentEchoToPayload(payload, pendingEcho);
+        if (!deleted) {
+          const pendingEcho = resolvePendingOutgoingSentEcho(payload);
+          if (pendingEcho) {
+            applyPendingOutgoingSentEchoToPayload(payload, pendingEcho);
+          }
         }
-        seenMessageKeys[seenKey] = true;
+        if (deleted) {
+          deletedMessageKeys[seenKey] = true;
+        } else {
+          seenMessageKeys[seenKey] = true;
+        }
         await emit('message_observed', payload);
-        scheduleWhatsAppMessageDisplayTranslationAfterObservation(payload);
+        if (!deleted) {
+          scheduleWhatsAppMessageDisplayTranslationAfterObservation(payload);
+        }
         await emit('checkpoint', {
           conversationId: snapshot.conversationId,
           messageId,

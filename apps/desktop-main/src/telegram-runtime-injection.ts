@@ -143,7 +143,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>KT3 Telegram Runtime Fixture</title>
+    <title>KT4 Telegram Runtime Fixture</title>
     <style>
       body { font-family: sans-serif; margin: 0; padding: 16px; background: #111827; color: #e5e7eb; }
       #telegram-runtime { display: grid; gap: 12px; }
@@ -243,15 +243,15 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
       html: node.innerHTML,
       sentAt: node.dataset.sentAt || now(),
       conversationTitle: conversation.dataset.title || 'Telegram Fixture Conversation',
-      sourceText: node.dataset.kt3SourceText || undefined,
-      translatedText: node.dataset.kt3TranslatedText || undefined,
-      deliveredText: node.dataset.kt3DeliveredText || undefined,
-      detectedSourceLang: node.dataset.kt3DetectedSourceLang || undefined,
-      targetLang: node.dataset.kt3TargetLang || undefined,
-      deliveredLang: node.dataset.kt3DeliveredLang || undefined,
-      translationId: node.dataset.kt3TranslationId || undefined,
-      translationStatus: node.dataset.kt3TranslationStatus || undefined,
-      deliveryStatus: node.dataset.kt3DeliveryStatus || undefined
+      sourceText: node.dataset.kt4SourceText || undefined,
+      translatedText: node.dataset.kt4TranslatedText || undefined,
+      deliveredText: node.dataset.kt4DeliveredText || undefined,
+      detectedSourceLang: node.dataset.kt4DetectedSourceLang || undefined,
+      targetLang: node.dataset.kt4TargetLang || undefined,
+      deliveredLang: node.dataset.kt4DeliveredLang || undefined,
+      translationId: node.dataset.kt4TranslationId || undefined,
+      translationStatus: node.dataset.kt4TranslationStatus || undefined,
+      deliveryStatus: node.dataset.kt4DeliveryStatus || undefined
     };
 
     await emit('message_observed', payload);
@@ -270,15 +270,15 @@ function buildTelegramFixtureBootstrapBody(embeddedTargetJson = 'null') {
     node.dataset.direction = 'outgoing';
     node.dataset.senderId = bridge.target.accountId;
     node.dataset.sentAt = now();
-    writeDatasetString(node, 'kt3SourceText', metadata && metadata.sourceText);
-    writeDatasetString(node, 'kt3TranslatedText', metadata && metadata.translatedText);
-    writeDatasetString(node, 'kt3DeliveredText', metadata && metadata.deliveredText);
-    writeDatasetString(node, 'kt3DetectedSourceLang', metadata && metadata.detectedSourceLang);
-    writeDatasetString(node, 'kt3TargetLang', metadata && metadata.targetLang);
-    writeDatasetString(node, 'kt3DeliveredLang', metadata && metadata.deliveredLang);
-    writeDatasetString(node, 'kt3TranslationId', metadata && metadata.translationId);
-    writeDatasetString(node, 'kt3TranslationStatus', metadata && metadata.translationStatus);
-    writeDatasetString(node, 'kt3DeliveryStatus', metadata && metadata.deliveryStatus);
+    writeDatasetString(node, 'kt4SourceText', metadata && metadata.sourceText);
+    writeDatasetString(node, 'kt4TranslatedText', metadata && metadata.translatedText);
+    writeDatasetString(node, 'kt4DeliveredText', metadata && metadata.deliveredText);
+    writeDatasetString(node, 'kt4DetectedSourceLang', metadata && metadata.detectedSourceLang);
+    writeDatasetString(node, 'kt4TargetLang', metadata && metadata.targetLang);
+    writeDatasetString(node, 'kt4DeliveredLang', metadata && metadata.deliveredLang);
+    writeDatasetString(node, 'kt4TranslationId', metadata && metadata.translationId);
+    writeDatasetString(node, 'kt4TranslationStatus', metadata && metadata.translationStatus);
+    writeDatasetString(node, 'kt4DeliveryStatus', metadata && metadata.deliveryStatus);
     node.textContent = text;
     messages.appendChild(node);
   }
@@ -570,6 +570,7 @@ export function createTelegramRuntimeInjectionController(
     total: 0,
     incomingCount: 0,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 0,
     lastConversationId: undefined as string | undefined,
     lastMessageId: undefined as string | undefined,
@@ -579,6 +580,7 @@ export function createTelegramRuntimeInjectionController(
     lastSourceSignals: undefined as string[] | undefined,
     lastConfidence: undefined as number | undefined
   };
+  const deletedMessages = new Set<string>();
 
   function markStage(stageId: RuntimeInjectionStageIdV1) {
     const stage = snapshot.stages.find((item) => item.stageId === stageId);
@@ -631,16 +633,28 @@ export function createTelegramRuntimeInjectionController(
 
   async function emitObservedMessage(message: TelegramObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
-    if (seenMessages.has(seenKey)) {
+    const isDeleted = message.deleted === true;
+    if (isDeleted && deletedMessages.has(seenKey)) {
+      messageObservationSummary.duplicateCount += 1;
+      await publishMessageObservationSummary(true);
+      return;
+    }
+    if (!isDeleted && seenMessages.has(seenKey)) {
       messageObservationSummary.duplicateCount += 1;
       await publishMessageObservationSummary(true);
       return;
     }
 
-    seenMessages.add(seenKey);
+    if (isDeleted) {
+      deletedMessages.add(seenKey);
+    } else {
+      seenMessages.add(seenKey);
+    }
     markStage('message_observer');
     messageObservationSummary.total += 1;
-    if (message.direction === 'outgoing') {
+    if (isDeleted) {
+      messageObservationSummary.deletedCount += 1;
+    } else if (message.direction === 'outgoing') {
       messageObservationSummary.outgoingCount += 1;
     } else {
       messageObservationSummary.incomingCount += 1;
@@ -655,16 +669,16 @@ export function createTelegramRuntimeInjectionController(
       typeof message.confidence === 'number' && Number.isFinite(message.confidence) ? message.confidence : undefined;
 
     const event: ConversationEventV1 = {
-      eventId: `telegram-runtime:${message.messageId}`,
+      eventId: isDeleted ? `telegram-runtime:deleted:${message.messageId}` : `telegram-runtime:${message.messageId}`,
       conversationId: message.conversationId,
       platform: 'telegram',
       accountId: options.accountId,
-      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
+      eventType: isDeleted ? 'message.deleted' : message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
       direction: message.direction,
       messageId: message.messageId,
       clientMessageId: message.clientMessageId,
       seq: nextSeq++,
-      occurredAt: message.sentAt,
+      occurredAt: message.deletedAt ?? message.sentAt,
       payload: {
         text: message.text,
         html: message.html,
@@ -682,14 +696,18 @@ export function createTelegramRuntimeInjectionController(
         deliveredLang: message.deliveredLang ?? message.targetLang,
         translationId: message.translationId,
         translationStatus: message.translationStatus,
-        deliveryStatus: message.deliveryStatus
+        deliveryStatus: message.deliveryStatus,
+        deleted: isDeleted,
+        isDeleted: isDeleted,
+        deletedAt: message.deletedAt,
+        eventType: isDeleted ? 'message.deleted' : undefined
       }
     };
 
     await options.hostApi.emitConversationEvent(event);
     await publishMessageObservationSummary(true);
 
-    if (message.direction === 'incoming' && message.text?.trim()) {
+    if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
         requestId: `telegram-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,

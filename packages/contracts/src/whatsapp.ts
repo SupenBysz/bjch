@@ -30,6 +30,7 @@ export interface WhatsAppMessageSnapshotV1 {
   sentAt: string;
   editedAt?: string;
   deleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface WhatsAppOutgoingDraftV1 {

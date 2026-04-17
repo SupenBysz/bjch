@@ -254,6 +254,9 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /async function setWhatsAppComposerInputTextViaHost\(inputNode, text\)/);
   assert.match(source, /function rememberWhatsAppPreparedOutgoingTranslation\(input\)/);
   assert.match(source, /function resolveWhatsAppPreparedOutgoingTranslation\(input\)/);
+  assert.match(source, /function isWhatsAppDeletedMessagePlaceholderText\(value\)/);
+  assert.match(source, /deletedMessageKeys\[seenKey\]/);
+  assert.match(source, /deletedAt: deleted \? occurredAt : undefined/);
   assert.match(source, /prepareWhatsAppComposerTextSelection\(inputNode, true\)/);
   assert.match(source, /bridge\.injectComposerText\(\{/);
   assert.match(source, /waitForWhatsAppComposerWriteFrame/);
@@ -505,6 +508,7 @@ test('whatsapp runtime injection records incoming messages once and requests tra
     total: 1,
     incomingCount: 1,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 1,
     lastConversationId: 'whatsapp:chat-1',
     lastMessageId: 'wa-message-1',
@@ -512,6 +516,44 @@ test('whatsapp runtime injection records incoming messages once and requests tra
     lastTextCharCount: 'hello from whatsapp'.length,
     lastObservedAt: messageObservationStates.at(-1).lastObservedAt
   });
+});
+
+test('whatsapp runtime injection emits deleted message events after observed message', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal());
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'You deleted this message',
+      deleted: true,
+      deletedAt: '2026-04-14T09:01:00.000Z'
+    })
+  );
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'You deleted this message',
+      deleted: true,
+      deletedAt: '2026-04-14T09:01:00.000Z'
+    })
+  );
+
+  assert.equal(recorder.conversationEvents.length, 2);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[1].eventType, 'message.deleted');
+  assert.equal(recorder.conversationEvents[1].eventId, 'whatsapp-runtime:deleted:wa-message-1');
+  assert.equal(recorder.conversationEvents[1].occurredAt, '2026-04-14T09:01:00.000Z');
+  assert.equal(recorder.conversationEvents[1].payload.deleted, true);
+  assert.equal(recorder.conversationEvents[1].payload.isDeleted, true);
+
+  const messageObservation = recorder.debugStates.at(-1).extra.messageObservation;
+  assert.equal(messageObservation.total, 2);
+  assert.equal(messageObservation.deletedCount, 1);
+  assert.equal(messageObservation.duplicateCount, 1);
 });
 
 test('whatsapp runtime injection keeps message observation when incoming translation fails', async () => {
