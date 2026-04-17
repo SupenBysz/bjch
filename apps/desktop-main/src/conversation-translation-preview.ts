@@ -5,6 +5,7 @@ import type {
   ConversationTranslationPreviewContextV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
+  TranslationProviderIdV1,
   TranslationRequestV1,
   TranslationResultV1
 } from '@kt4/contracts';
@@ -186,7 +187,7 @@ export async function requestLocalTranslationPreview(
   input: LocalTranslationPreviewRequestV1,
   options?: {
     executeTranslation?: (request: TranslationRequestV1) => Promise<TranslationResultV1>;
-    selectedProvider?: 'google-local' | 'gogopad-local';
+    selectedProvider?: TranslationProviderIdV1;
   }
 ): Promise<LocalTranslationPreviewResultV1> {
   const startedAt = Date.now();
@@ -213,14 +214,23 @@ export async function requestLocalTranslationPreview(
     const requestId = `preview:${input.platform}:${input.accountId}:${input.conversationId ?? 'standalone'}:${input.mode}:${Date.now()}`;
     const actualSourceLang = input.mode === 'backward' ? targetLang : sourceLang;
     const actualTargetLang = input.mode === 'backward' ? backwardTargetLang : targetLang;
+    const provider = input.provider ?? options.selectedProvider;
+    const contextMessages = Array.isArray(input.contextMessages)
+      ? input.contextMessages.map((message) => `${message ?? ''}`.trim()).filter(Boolean)
+      : [];
     const result = await options.executeTranslation({
       requestId,
       conversationId: input.conversationId ?? '__preview__',
-      provider: options.selectedProvider,
-      mode: 'translate',
+      provider,
+      mode: provider === 'ai-context' ? 'translate_with_context' : 'translate',
       sourceLang: actualSourceLang,
       targetLang: actualTargetLang,
-      text: sourceText
+      text: sourceText,
+      contextMessages: provider === 'ai-context'
+        ? contextMessages.length
+          ? contextMessages
+          : [`outgoing: ${sourceText}`]
+        : undefined
     });
 
     return {

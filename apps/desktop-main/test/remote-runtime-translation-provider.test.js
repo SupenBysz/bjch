@@ -225,6 +225,57 @@ test('ai-context provider returns reply suggestions from the canonical dispatch 
   assert.equal(result.usage.mode, 'reply_suggest');
 });
 
+test('ai-context provider rejects placeholder echo translations from the dispatch service', async () => {
+  const provider = createRemoteRuntimeTranslationProvider({
+    gatewayBaseUrl: 'http://127.0.0.1:18080',
+    providerHint: 'ai-context',
+    modes: ['translate_with_context', 'reply_suggest'],
+    supportsContext: true,
+    supportsReplySuggestions: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          code: 'OK',
+          message: 'success',
+          data: {
+            requestId: 'req-ai-context-placeholder',
+            translatedText: '[ai-context] additional',
+            detectedSourceLang: 'en',
+            contextUsed: true,
+            usage: {
+              sourceCharCount: 10,
+              resultCharCount: 22,
+              billableCharCount: 10,
+              provider: 'ai-context',
+              mode: 'translate_with_context',
+              latencyMs: 5,
+              success: true
+            }
+          },
+          trace_id: 'trace-ai-context-placeholder'
+        };
+      }
+    })
+  });
+
+  await assert.rejects(
+    provider.translate(
+      createRequest({
+        requestId: 'req-ai-context-placeholder',
+        mode: 'translate_with_context',
+        text: 'additional'
+      })
+    ),
+    (error) => {
+      assert.match(error.message, /translation_ai_context_placeholder_response/);
+      assert.match(error.message, /traceId=trace-ai-context-placeholder/);
+      return true;
+    }
+  );
+});
+
 test('ai-context provider surfaces canonical dispatch failure codes explicitly', async () => {
   const provider = createRemoteRuntimeTranslationProvider({
     gatewayBaseUrl: 'http://127.0.0.1:18080',

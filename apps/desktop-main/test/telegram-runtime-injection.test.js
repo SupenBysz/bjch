@@ -363,6 +363,22 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
 });
 
+test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+
+  assert.match(source, /shell\.dataset\.kt4Owned = 'true'/);
+  assert.match(source, /shell\.dataset\.kt4Owned = 'true'/);
+  assert.match(source, /\(tab\.dataset\.kt4PreviewMode \|\| tab\.dataset\.kt4PreviewMode\)/);
+  assert.match(source, /\(option\.dataset\.kt4PreviewSourceMode \|\| option\.dataset\.kt4PreviewSourceMode\)/);
+  assert.match(source, /shell\.dataset\.kt4State = options && options\.state \? options\.state : 'idle'/);
+  assert.match(source, /const currentContext = translationPreviewContext \|\| await resolveTranslationPreviewContext\(shell\)/);
+  assert.match(source, /pill\.textContent = '选择客户语言'/);
+  assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
+  assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
+});
+
 test('telegram artifact wrapper exposes message display translation resolver to page runtime', () => {
   const recorder = createHostApiRecorder();
   const controller = createTelegramRuntimeInjectionController({
@@ -423,7 +439,7 @@ test('desktop main waits for conversation archive hydration before resolving mes
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const handlerStart = Math.max(
     source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'"),
-    source.indexOf("'kt3-desktop:runtime-resolve-message-display-translations'")
+    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'")
   );
   assert.notEqual(handlerStart, -1);
 
@@ -439,12 +455,31 @@ test('desktop main exposes KT4-native AI message display retranslate handlers th
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   assert.match(source, /async function probeAIMessageDisplayRetranslateAvailability\(/);
   assert.match(source, /REMOTE_RUNTIME_GATEWAY_PATH/);
-  assert.match(source, /'kt3-desktop:runtime-ai-message-display-retranslate-availability'/);
-  assert.match(source, /'kt3-desktop:runtime-ai-message-display-retranslate'/);
+  assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate-availability'/);
+  assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate'/);
+  assert.match(source, /setTimeout\(\(\) => controller\.abort\('timeout'\), 12_000\)/);
   assert.match(source, /provider:\s*'ai-context'/);
   assert.match(source, /mode,\s*\n\s*sourceLang:/);
   assert.match(source, /translationPurpose:\s*'message_display'/);
   assert.match(source, /requestTranslationWithPipeline\(/);
+});
+
+test('desktop main forces AI message display retranslate through the service instead of stale archive reuse', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const pipelineStart = source.indexOf('async function requestTranslationWithPipeline(');
+  assert.notEqual(pipelineStart, -1);
+  const pipelineSnippet = source.slice(pipelineStart, pipelineStart + 7000);
+
+  assert.match(source, /function shouldBypassConversationArchiveReusableTranslation\(request: TranslationArchiveAwareRequest\)/);
+  assert.match(source, /return request\.provider === 'ai-context'/);
+  assert.match(source, /function isReusableAIContextPlaceholderTranslation\(/);
+  assert.match(pipelineSnippet, /!shouldBypassConversationArchiveReusableTranslation\(request\) && request\.messageId && sourceText/);
+  assert.match(pipelineSnippet, /isReusableAIContextPlaceholderTranslation\(sourceText, reusableTranslation\)/);
+  assert.match(pipelineSnippet, /conversationArchiveReusableTranslationCache\.delete\(reusableTranslationCacheKey\)/);
+  assert.match(
+    pipelineSnippet,
+    /!shouldBypassConversationArchiveReusableTranslation\(request\)[\s\S]*result\.translatedText\?\.trim\(\)/
+  );
 });
 
 test('local telegram runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {
@@ -460,6 +495,16 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
   assert.match(runtimeSnippet, /mode:\s*'translate_with_context'/);
   assert.match(runtimeSnippet, /ensureMessageDisplayAiButton\(slot, state !== 'skipped'\)/);
+  const requestStart = runtimeSnippet.indexOf('async function requestTelegramMessageDisplayRetranslate(slot)');
+  assert.notEqual(requestStart, -1);
+  const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 4200);
+  assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, true\)/);
+  assert.match(requestSnippet, /const availability = await resolveTelegramAIAvailabilityForAction\(\)/);
+  assert.ok(
+    requestSnippet.indexOf('setTelegramMessageDisplayRetranslatePending(slot, true)') <
+      requestSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
+  );
+  assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, false\)/);
 });
 
 test('local telegram live runtime gates native sends and replays translated text', () => {
@@ -627,23 +672,23 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(nativeMessageSnippet, /node\.closest\('\.bubble-content'\) === scope/);
   assert.match(nativeMessageSnippet, /node\.closest\('\.message-content-wrapper'\) === scope/);
   assert.match(nativeMessageSnippet, /child\.classList\.contains\('message-content'\)/);
-  assert.match(nativeMessageSnippet, /!isKt3MessageDisplaySlot\(child\)/);
+  assert.match(nativeMessageSnippet, /!isKt4MessageDisplaySlot\(child\)/);
   assert.match(bubbleTailSnippet, /child instanceof SVGElement/);
   assert.match(bubbleTailSnippet, /child\.classList\.contains\('bubble-tail'\)/);
   assert.doesNotMatch(bubbleTailSnippet, /document\.querySelector\('\.bubble-tail'\)/);
-  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayActive', 'true'\)/);
-  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayDirection', slot\.dataset\.kt3Direction\)/);
+  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayActive', 'true'\)/);
+  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayDirection', slot\.dataset\.kt4Direction\)/);
   assert.match(bubbleActiveSnippet, /tail\.style\.fill = 'rgb\(0, 204, 94\)'/);
   assert.match(aiButtonSnippet, /className = 'gptBtn'/);
-  assert.match(aiButtonSnippet, /kt3MessageDisplayAi/);
+  assert.match(aiButtonSnippet, /kt4MessageDisplayAi/);
   assert.match(aiButtonSnippet, /setAttribute\('role', 'button'\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3Owned', 'true'\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3MessageDisplayTranslation', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt4Owned', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(ensureSnippet, /findTelegramBubbleContentForMessage\(node\)/);
   assert.match(ensureSnippet, /findTelegramNativeMessageNode\(node, bubbleContent\)/);
   assert.match(ensureSnippet, /findTelegramBubbleTailForMessage\(node, bubbleContent\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayBubble', 'true'\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(nativeMessage, 'kt3MessageDisplayNative', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayBubble', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(nativeMessage, 'kt4MessageDisplayNative', 'true'\)/);
   assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, tail\)/);
   assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, nativeMessage\.nextSibling\)/);
   assert.match(ensureSnippet, /node\.closest\('\.Message\.message-list-item'\)/);
@@ -651,7 +696,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.doesNotMatch(ensureSnippet, /createElementNS/);
   assert.doesNotMatch(ensureSnippet, /createElement\('svg'\)/);
   assert.match(renderSnippet, /ensureMessageDisplayTextNode\(slot\)/);
-  assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt3Direction', metadata\.direction\)/);
+  assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt4Direction', metadata\.direction\)/);
   assert.match(renderSnippet, /setElementTextContent\(textNode, text\)/);
   assert.match(renderSnippet, /setMessageDisplayBubbleActive\(slot, state !== 'skipped'\)/);
   assert.doesNotMatch(renderSnippet, /slot\.textContent =/);
@@ -702,7 +747,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(fixtureObserveSnippet, /html: typeof readLiveMessageHtml === 'function'/);
   assert.match(fixtureObserveSnippet, /readLiveMessageHtml\(node\)/);
   assert.match(fixtureObserveSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
-  assert.match(mutationSnippet, /isKt3InjectedNode\(record\.target\)/);
+  assert.match(mutationSnippet, /isKt4InjectedNode\(record\.target\)/);
   assert.match(mutationSnippet, /scheduleMessageDisplayTranslationOverlay\(180, 'mutation'\)/);
   assert.match(source, /\.kt4-telegram-message-display-translation/);
   assert.match(source, /data-kt4-message-display-translation/);
@@ -845,28 +890,28 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('echo_matched'/);
 });
 
-test('telegram list edit button and tag strips keep KT4 canonical markers with KT3 aliases', () => {
+test('telegram list edit button and tag strips keep KT4 canonical markers with KT4 aliases', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
 
   assert.match(
     source,
-    /\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\], '\s*\+\s*'\.kt4-telegram-conversation-edit-button\[data-kt3-owned="true"\]/
+    /\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\], '\s*\+\s*'\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\]/
   );
   assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
-  assert.match(source, /setElementDatasetValue\(button, 'kt3Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
-  assert.match(source, /setElementDatasetValue\(button, 'kt3RowId', rowId\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
 
   assert.match(
     source,
-    /\.kt4-telegram-conversation-tags\[data-kt4-owned="true"\], \.kt4-telegram-conversation-tags\[data-kt3-owned="true"\]/
+    /\.kt4-telegram-conversation-tags\[data-kt4-owned="true"\], \.kt4-telegram-conversation-tags\[data-kt4-owned="true"\]/
   );
   assert.match(
     source,
-    /\.kt4-telegram-header-tags\[data-kt4-owned="true"\], \.kt4-telegram-header-tags\[data-kt3-owned="true"\]/
+    /\.kt4-telegram-header-tags\[data-kt4-owned="true"\], \.kt4-telegram-header-tags\[data-kt4-owned="true"\]/
   );
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
-  assert.match(source, /setElementDatasetValue\(strip, 'kt3Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
-  assert.match(source, /setElementDatasetValue\(tooltip, 'kt3Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
 });

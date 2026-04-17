@@ -20,6 +20,7 @@ import {
   createPrivateServiceClient,
   createRegistryClient,
   createRuntimeControlClient,
+  sanitizeHttpHeaders,
   type AssetServiceAuthContext,
   type PrivateServiceClient
 } from '@kt4/communication';
@@ -188,9 +189,9 @@ loadDesktopEnv();
 const APP_DISPLAY_NAME = '控天AI智能拓客';
 const APP_VERSION = '3.6.0';
 const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt3-desktop:';
+const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const WINDOW_CHANNEL_PREFIX = 'kt4-window:';
-const LEGACY_WINDOW_CHANNEL_PREFIX = 'kt3-window:';
+const LEGACY_WINDOW_CHANNEL_PREFIX = 'kt4-window:';
 
 function resolveCanonicalCompatChannel(channel: string) {
   if (channel.startsWith(LEGACY_DESKTOP_CHANNEL_PREFIX)) {
@@ -241,26 +242,19 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: true
     }
-  },
-  {
-    scheme: 'kt3-media',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true
-    }
   }
 ]);
 const IS_DESKTOP_DEV_MODE =
   process.env.NODE_ENV !== 'production' ||
-  Boolean(process.env.KT4_RENDERER_DEV_URL || process.env.KT3_RENDERER_DEV_URL);
+  Boolean(process.env.KT4_RENDERER_DEV_URL || process.env.KT4_RENDERER_DEV_URL);
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
-  process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT3_REMOTE_DEBUGGING_PORT ?? '9222',
+  process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT4_REMOTE_DEBUGGING_PORT ?? '9222',
   10
 );
 interface DesktopWindowState {
   platform: NodeJS.Platform;
   isMaximized: boolean;
+  isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
 }
@@ -459,7 +453,7 @@ const runtimeContext: HostRuntimeContext = {
     mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
     runtimeMode:
       (process.env.KT4_RUNTIME_MODE as 'official' | 'private' | undefined) ??
-      (process.env.KT3_RUNTIME_MODE as 'official' | 'private' | undefined) ??
+      (process.env.KT4_RUNTIME_MODE as 'official' | 'private' | undefined) ??
       'official'
   }
 };
@@ -620,6 +614,21 @@ interface Kt4ListEnvelope<T> {
   items: T[];
 }
 
+function isTeamGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
+  const code = `${payload.code ?? ''}`.trim().toLowerCase();
+  const message = `${payload.message ?? ''}`.trim().toLowerCase();
+  return (
+    response.status === 401 ||
+    code.includes('auth_invalid_token') ||
+    code.includes('invalid_token') ||
+    code.includes('unauthorized') ||
+    message.includes('authorization token is invalid') ||
+    message.includes('invalid token') ||
+    message.includes('token is invalid') ||
+    message.includes('unauthorized')
+  );
+}
+
 async function sendTeamGatewayRequest<T>(args: {
   method?: 'GET' | 'POST' | 'PUT';
   endpoint: string;
@@ -627,7 +636,8 @@ async function sendTeamGatewayRequest<T>(args: {
 }): Promise<T> {
   const accessToken = authRuntime.getAccessToken();
   if (!accessToken) {
-    throw new Error('auth_required');
+    await handleForcedLogout('auth_session_expired');
+    throw new Error('auth_session_expired');
   }
   const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
     method: args.method ?? 'GET',
@@ -639,8 +649,17 @@ async function sendTeamGatewayRequest<T>(args: {
     body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
   });
   const text = await response.text();
-  const payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
-  if (!response.ok || payload.code && payload.code !== 'OK') {
+  let payload: Kt4ApiEnvelope<T>;
+  try {
+    payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+  } catch {
+    payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+  }
+  if (!response.ok || (payload.code && payload.code !== 'OK')) {
+    if (isTeamGatewayAuthFailure(response, payload as Kt4ApiEnvelope<unknown>)) {
+      await handleForcedLogout('auth_session_expired');
+      throw new Error('auth_session_expired');
+    }
     throw new Error(payload.message || payload.code || `${response.status} ${response.statusText}`);
   }
   if (payload.data === undefined) {
@@ -784,7 +803,7 @@ const pluginResolutionRuntime = createPluginResolutionRuntime({
   pluginControlClient,
   desktopVersion: APP_VERSION,
   pluginApiVersion: '1.0',
-  releaseChannel: (process.env.KT3_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
+  releaseChannel: (process.env.KT4_RELEASE_CHANNEL as 'stable' | 'beta' | 'alpha' | 'debug' | undefined) ?? 'stable',
   runtimeMode: runtimeContext.options.runtimeMode,
   getAuthSnapshot: () => authRuntime.snapshot(),
   getWorkspaceSessionId: () => {
@@ -1212,7 +1231,7 @@ async function transitionConversationAssetUploadRuntime(args: {
 }
 
 async function measureEndpointLatency(
-  probeId: 'network' | 'business' | 'kt3-auth',
+  probeId: 'network' | 'business' | 'kt4-auth',
   label: string,
   targetUrl: string,
   transformLatencyMs: (rttMs: number) => number = (rttMs) => rttMs
@@ -1306,7 +1325,7 @@ async function measureLoginDiagnostics() {
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
-const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt3-google-local-translation';
+const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt4-google-local-translation';
 const googleLocalTranslationFetch = ((
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1]
@@ -1322,6 +1341,27 @@ let aiMessageDisplayRetranslateAvailabilityCache:
 let aiMessageDisplayRetranslateAvailabilityPromise:
   | Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>
   | null = null;
+
+function isAIContextPlaceholderText(sourceText: string, translatedText?: string | null) {
+  const normalizedSourceText = normalizeRuntimeText(sourceText);
+  const normalizedTranslatedText = normalizeRuntimeText(translatedText);
+  return Boolean(normalizedSourceText && normalizedTranslatedText === `[ai-context] ${normalizedSourceText}`);
+}
+
+function shouldBypassConversationArchiveReusableTranslation(request: TranslationArchiveAwareRequest) {
+  return request.provider === 'ai-context';
+}
+
+function isReusableAIContextPlaceholderTranslation(
+  sourceText: string,
+  translation: ConversationTranslationArchiveRecordV1
+) {
+  const provider = normalizeRuntimeText(translation.provider);
+  return (
+    (provider === 'ai-context' || provider === 'message_latest') &&
+    isAIContextPlaceholderText(sourceText, translation.translatedText)
+  );
+}
 
 const googleLocalTranslationSurfaceManager = createGoogleLocalTranslationSurfaceManager({
   createWindow: () => {
@@ -1357,7 +1397,7 @@ const googleLocalTranslationWebApiClient = createGoogleLocalTranslationWebApiCli
 const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
   webApiClient: googleLocalTranslationWebApiClient,
   surfaceManager: googleLocalTranslationSurfaceManager,
-  browserSurfaceFallbackEnabled: process.env.KT3_GOOGLE_LOCAL_BROWSER_FALLBACK === '1'
+  browserSurfaceFallbackEnabled: process.env.KT4_GOOGLE_LOCAL_BROWSER_FALLBACK === '1'
 });
 
 const googleLocalTranslationProvider: TranslationProvider = {
@@ -1531,10 +1571,10 @@ async function queryPrivateConfirmation(
 
   const response = await fetch(url, {
     method: 'GET',
-    headers: {
+    headers: sanitizeHttpHeaders({
       'X-Trace-ID': correlationId,
       'X-Correlation-Id': correlationId
-    }
+    })
   });
 
   const payload = (await response.json()) as PrivateConfirmationQueryPayload;
@@ -1570,11 +1610,11 @@ async function dispatchPrivateConversationSyncOutboxItem(
   const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
   const response = await fetch(`${baseUrl}/api/v1/privacy/events/mirror`, {
     method: 'POST',
-    headers: {
+    headers: sanitizeHttpHeaders({
       'Content-Type': 'application/json',
       'X-Trace-ID': correlationId,
       'X-Correlation-Id': correlationId
-    },
+    }),
     body: JSON.stringify({
       eventId: item.eventId,
       memberId: item.memberId,
@@ -3513,20 +3553,71 @@ async function probeAIMessageDisplayRetranslateAvailability(
   const url = `${baseUrl}${REMOTE_RUNTIME_GATEWAY_PATH}`;
   const run = (async (): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort('timeout'), 5_000);
+    const timer = setTimeout(() => controller.abort('timeout'), 12_000);
+    const checkedAt = new Date().toISOString();
+    const probeText = 'kt4 ai context availability probe';
     try {
       const response = await net.fetch(url, {
-        method: 'OPTIONS',
-        headers: {
-          Accept: 'application/json'
-        },
+        method: 'POST',
+        headers: sanitizeHttpHeaders({
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
+          'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
+        }),
+        body: JSON.stringify({
+          requestId: `desktop-ai-context-availability-${nowMs}`,
+          conversationId: 'desktop-ai-context-availability',
+          providerHint: 'ai-context',
+          mode: 'translate_with_context',
+          sourceLang: 'en',
+          targetLang: 'zh-CN',
+          text: probeText,
+          contextMessages: ['availability probe']
+        }),
         signal: controller.signal
       });
       const statusCode = response.status;
+      if (statusCode === 404) {
+        const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
+          available: false,
+          reasonCode: 'service_not_deployed',
+          checkedAt,
+          baseUrl,
+          path: REMOTE_RUNTIME_GATEWAY_PATH,
+          statusCode
+        };
+        aiMessageDisplayRetranslateAvailabilityCache = result;
+        return result;
+      }
+
+      const envelope = (await response.json().catch(() => null)) as {
+        code?: string;
+        message?: string;
+        data?: {
+          status?: string;
+          translatedText?: string;
+          errorCode?: string;
+          usage?: {
+            success?: boolean;
+          };
+        };
+      } | null;
+      const data = envelope?.data;
+      const dispatchFailed =
+        !response.ok ||
+        data?.status === 'failed' ||
+        data?.usage?.success === false ||
+        envelope?.code === 'translation_dispatch_completed_with_failure';
+      const placeholderResponse = isAIContextPlaceholderText(probeText, data?.translatedText);
       const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
-        available: statusCode !== 404,
-        reasonCode: statusCode === 404 ? 'service_not_deployed' : 'available',
-        checkedAt: new Date().toISOString(),
+        available: response.ok && !dispatchFailed && !placeholderResponse,
+        reasonCode: placeholderResponse
+          ? 'placeholder_response'
+          : dispatchFailed
+            ? 'unknown'
+            : 'available',
+        checkedAt,
         baseUrl,
         path: REMOTE_RUNTIME_GATEWAY_PATH,
         statusCode
@@ -3759,6 +3850,68 @@ function buildAIMessageDisplayTargetOnlyContextMessages(input: {
   return [`${targetDirection}: ${input.sourceText}`];
 }
 
+async function buildAITranslationPreviewContextMessages(
+  request: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1
+) {
+  const existing = Array.isArray(request.contextMessages)
+    ? request.contextMessages.map((message) => normalizeRuntimeText(message)).filter(Boolean)
+    : [];
+  if (existing.length) {
+    return existing.slice(-8);
+  }
+
+  const sourceText = normalizeRuntimeText(request.sourceText);
+  const conversationId = normalizeRuntimeText(request.conversationId);
+  if (!sourceText) {
+    return [];
+  }
+  if (!conversationId) {
+    return [`outgoing: ${sourceText}`];
+  }
+
+  const targetLang =
+    normalizePreviewLanguageCode(request.targetLang) ??
+    normalizeRuntimeText(request.targetLang) ??
+    'zh-CN';
+  const contextResult = await conversationArchiveRuntime.queryConversationContext({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId,
+    messageLimit: 8,
+    targetLang,
+    mode: 'translate_with_context'
+  }).catch((error) => {
+    console.warn('[runtime-bridge] ai translation preview context query failed', {
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  });
+
+  const contextMessages = contextResult
+    ? [...contextResult.messages]
+        .filter((message) => !!resolveAIMessageDisplayContextText(message))
+        .sort((left, right) => {
+          const leftAt = normalizeRuntimeText(left.sentAt || left.updatedAt);
+          const rightAt = normalizeRuntimeText(right.sentAt || right.updatedAt);
+          if (leftAt !== rightAt) {
+            return leftAt.localeCompare(rightAt);
+          }
+          return normalizeRuntimeText(left.messageId).localeCompare(normalizeRuntimeText(right.messageId));
+        })
+        .slice(-7)
+        .map((message) => {
+          const direction = message.direction === 'outgoing' ? 'outgoing' : 'incoming';
+          return `${direction}: ${resolveAIMessageDisplayContextText(message)}`;
+        })
+        .filter(Boolean)
+    : [];
+  contextMessages.push(`outgoing: ${sourceText}`);
+  return contextMessages.slice(-8);
+}
+
 async function requestAIMessageDisplayRetranslate(
   request: RuntimeAIMessageDisplayRetranslateRequestV1
 ): Promise<RuntimeAIMessageDisplayRetranslateResultV1> {
@@ -3892,6 +4045,15 @@ async function requestAIMessageDisplayRetranslate(
     if (!translatedText) {
       return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'empty_translation_result', sourceText);
     }
+    if (isAIContextPlaceholderText(sourceText, translatedText)) {
+      return buildAIMessageDisplayFailureResult(
+        request,
+        targetLang,
+        mode,
+        'translation_ai_context_placeholder_response',
+        sourceText
+      );
+    }
 
     return {
       platform: request.platform,
@@ -3995,7 +4157,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
   if (hydrationInFlight) {
     await hydrationInFlight.catch(() => undefined);
   }
-  if (request.messageId && sourceText) {
+  if (!shouldBypassConversationArchiveReusableTranslation(request) && request.messageId && sourceText) {
     const reusableTranslationCacheKey = buildArchiveReusableTranslationCacheKey({
       platform: binding.platform,
       accountId: binding.accountId,
@@ -4030,23 +4192,27 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       }));
 
     if (reusableTranslation) {
-      conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, reusableTranslation);
-      return {
-        requestId: request.requestId,
-        translatedText: reusableTranslation.translatedText,
-        detectedSourceLang: reusableTranslation.sourceLang ?? request.sourceLang,
-        confidence: 1,
-        contextUsed: Boolean(reusableTranslation.contextDigest),
-        usage: {
-          sourceCharCount: sourceText.length,
-          resultCharCount: reusableTranslation.translatedText.length,
-          billableCharCount: 0,
-          provider: coerceTranslationProviderId(reusableTranslation.provider),
-          mode: request.mode,
-          latencyMs: 0,
-          success: true
-        }
-      };
+      if (isReusableAIContextPlaceholderTranslation(sourceText, reusableTranslation)) {
+        conversationArchiveReusableTranslationCache.delete(reusableTranslationCacheKey);
+      } else {
+        conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, reusableTranslation);
+        return {
+          requestId: request.requestId,
+          translatedText: reusableTranslation.translatedText,
+          detectedSourceLang: reusableTranslation.sourceLang ?? request.sourceLang,
+          confidence: 1,
+          contextUsed: Boolean(reusableTranslation.contextDigest),
+          usage: {
+            sourceCharCount: sourceText.length,
+            resultCharCount: reusableTranslation.translatedText.length,
+            billableCharCount: 0,
+            provider: coerceTranslationProviderId(reusableTranslation.provider),
+            mode: request.mode,
+            latencyMs: 0,
+            success: true
+          }
+        };
+      }
     }
   }
 
@@ -4075,7 +4241,12 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
   const result = await translationOrchestrator.translate(request);
   translationSnapshot = translationOrchestrator.snapshot();
 
-  if (request.messageId && sourceText && result.translatedText?.trim()) {
+  if (
+    !shouldBypassConversationArchiveReusableTranslation(request) &&
+    request.messageId &&
+    sourceText &&
+    result.translatedText?.trim()
+  ) {
     const reusableTranslationCacheKey = buildArchiveReusableTranslationCacheKey({
       platform: binding.platform,
       accountId: binding.accountId,
@@ -4148,7 +4319,7 @@ function isLocalAvatarMediaUrl(input?: string | null) {
   const normalized = input?.trim();
   return Boolean(
     normalized &&
-      (normalized.startsWith('kt4-media://avatar/') || normalized.startsWith('kt3-media://avatar/'))
+      normalized.startsWith('kt4-media://avatar/')
   );
 }
 
@@ -4392,6 +4563,9 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
     for (const item of archiveResult.items) {
       const reusableTranslation = createArchiveReusableTranslationFromOpenConversationItem(item, targetLang, mode);
       if (!reusableTranslation) {
+        continue;
+      }
+      if (isReusableAIContextPlaceholderTranslation(item.message.sourceText, reusableTranslation)) {
         continue;
       }
       const cacheKey = buildArchiveReusableTranslationCacheKey({
@@ -5823,8 +5997,8 @@ function resolvePreloadEntry(): string {
 }
 
 async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<string, string>) {
-  if (process.env.KT3_RENDERER_DEV_URL) {
-    const targetUrl = new URL(process.env.KT3_RENDERER_DEV_URL);
+  if (process.env.KT4_RENDERER_DEV_URL) {
+    const targetUrl = new URL(process.env.KT4_RENDERER_DEV_URL);
     if (query) {
       Object.entries(query).forEach(([key, value]) => {
         targetUrl.searchParams.set(key, value);
@@ -6298,7 +6472,7 @@ function buildWorkspaceAutofixScript(platform: string) {
           if (actionPatterns.some((pattern) => pattern.test(text))) {
             const target = findClickableAncestor(node) || node;
             clickElement(target);
-            console.log('[kt3-workspace-autofix] direct action click', text);
+            console.log('[kt4-workspace-autofix] direct action click', text);
             return true;
           }
         }
@@ -6336,7 +6510,7 @@ function buildWorkspaceAutofixScript(platform: string) {
             .at(0);
           if (primaryAction instanceof HTMLElement) {
             clickElement(primaryAction);
-            console.log('[kt3-workspace-autofix] dialog primary click', (primaryAction.textContent || '').trim());
+            console.log('[kt4-workspace-autofix] dialog primary click', (primaryAction.textContent || '').trim());
             return true;
           }
         }
@@ -6960,7 +7134,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceBrowserHardResync(binding.instanceId);
   });
   view.webContents.on('console-message', (_event, level, message) => {
-    if (!message.includes('[kt3-workspace-autofix]')) {
+    if (!message.includes('[kt4-workspace-autofix]')) {
       return;
     }
     console.info('[workspace-browser] console', {
@@ -7293,6 +7467,7 @@ function buildPrimaryWindowState(window: BrowserWindow): DesktopWindowState {
   return {
     platform: process.platform,
     isMaximized: window.isMaximized(),
+    isMaximizable: window.isMaximizable(),
     isFullScreen: window.isFullScreen(),
     isFocused: window.isFocused()
   };
@@ -7303,7 +7478,7 @@ function emitPrimaryWindowState(window: BrowserWindow) {
     return;
   }
 
-  sendCompatChannel(window.webContents, 'kt3-window:state-changed', buildPrimaryWindowState(window));
+  sendCompatChannel(window.webContents, 'kt4-window:state-changed', buildPrimaryWindowState(window));
 }
 
 const LOGIN_WINDOW_SIZE = {
@@ -7331,6 +7506,9 @@ function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
     height: sizing.height,
     minWidth: sizing.minWidth,
     minHeight: sizing.minHeight,
+    resizable: Boolean(authRuntime.snapshot().status === 'authenticated'),
+    maximizable: Boolean(authRuntime.snapshot().status === 'authenticated'),
+    fullscreenable: Boolean(authRuntime.snapshot().status === 'authenticated'),
     title: APP_DISPLAY_NAME,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
@@ -7366,7 +7544,18 @@ function applyPrimaryWindowSizingForAuthState(window: BrowserWindow | null | und
   }
 
   const sizing = resolvePrimaryWindowSizing(authenticated);
-  if (window.isMaximized()) {
+  const lockedToLoginSize = !authenticated;
+  if (lockedToLoginSize && window.isFullScreen()) {
+    window.setFullScreen(false);
+  }
+  if (lockedToLoginSize && window.isMaximized()) {
+    window.unmaximize();
+  }
+  window.setResizable(!lockedToLoginSize);
+  window.setMaximizable(!lockedToLoginSize);
+  window.setFullScreenable(!lockedToLoginSize);
+  if (!lockedToLoginSize && window.isMaximized()) {
+    emitPrimaryWindowState(window);
     return;
   }
 
@@ -7378,6 +7567,7 @@ function applyPrimaryWindowSizingForAuthState(window: BrowserWindow | null | und
 
   window.setSize(sizing.width, sizing.height, true);
   window.center();
+  emitPrimaryWindowState(window);
 }
 
 async function createMainWindow(): Promise<BrowserWindow> {
@@ -7451,7 +7641,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     console.info('[main-window] load-renderer:start', {
       id: mainWindow.id,
       entry: resolveRendererEntry(),
-      devUrl: process.env.KT3_RENDERER_DEV_URL ?? null
+      devUrl: process.env.KT4_RENDERER_DEV_URL ?? null
     });
     await loadRendererWindow(mainWindow);
     console.info('[main-window] load-renderer:resolved', {
@@ -8045,7 +8235,7 @@ async function openPlatformPortDialogWindow(
 }
 
 
-ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
+ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
   if (signal.type === 'contact_profile_focus' && (signal.platform === 'telegram' || signal.platform === 'whatsapp')) {
     const conversation =
       signal.platform === 'telegram'
@@ -8072,7 +8262,7 @@ ipcMain.handle('kt3-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             pinned: undefined
           };
     if (primaryWindow && !primaryWindow.isDestroyed()) {
-      sendCompatChannel(primaryWindow.webContents, 'kt3-desktop:contact-profile-focus-requested', {
+      sendCompatChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-focus-requested', {
         platform: signal.platform,
         instanceId: signal.accountId,
         matchedContactId:
@@ -8107,13 +8297,90 @@ async function resolveConversationTranslationPreviewContextForRuntime(
     translationOrchestrator.snapshot().selectedPrimaryProvider
   );
   const scopedAccountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
-  return resolveConversationTranslationPreviewContext({
+  const context = await resolveConversationTranslationPreviewContext({
     platform: request.platform,
     accountId: scopedAccountId,
     request,
     contactProfileRuntime,
     selectedProvider,
     availableProviders: getAvailableLocalTranslationProviderIds()
+  });
+  return applyConversationTranslationPreviewLanguageOverride(request, context);
+}
+
+type ConversationTranslationPreviewLanguageOverride = {
+  targetLang: string;
+  targetLangLabel: string | null;
+  updatedAt: string;
+};
+
+const conversationTranslationPreviewLanguageOverrides = new Map<
+  string,
+  ConversationTranslationPreviewLanguageOverride
+>();
+
+function buildConversationTranslationPreviewLanguageOverrideKey(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): string | null {
+  const platform = request.platform.trim();
+  const accountId = request.accountId.trim();
+  const conversationId = String(request.conversationId ?? '').trim();
+  const peerId = String(request.peerId ?? '').trim();
+  const title = String(request.title ?? '').trim();
+  const conversationKey = conversationId || peerId || title;
+  if (!platform || !accountId || !conversationKey) {
+    return null;
+  }
+  return `${platform}:${accountId}:${conversationKey}`;
+}
+
+function rememberConversationTranslationPreviewLanguageOverride(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
+  targetLang: string
+): ConversationTranslationPreviewLanguageOverride | null {
+  const normalizedTargetLang = normalizePreviewLanguageCode(targetLang) ?? targetLang.trim();
+  const key = buildConversationTranslationPreviewLanguageOverrideKey(request);
+  if (!key || !normalizedTargetLang) {
+    return null;
+  }
+  const override: ConversationTranslationPreviewLanguageOverride = {
+    targetLang: normalizedTargetLang,
+    targetLangLabel: resolvePreviewLanguageLabel(normalizedTargetLang),
+    updatedAt: new Date().toISOString()
+  };
+  conversationTranslationPreviewLanguageOverrides.set(key, override);
+  return override;
+}
+
+function applyConversationTranslationPreviewLanguageOverride(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
+  context: ConversationTranslationPreviewContextV1
+): ConversationTranslationPreviewContextV1 {
+  const key = buildConversationTranslationPreviewLanguageOverrideKey(request);
+  const override = key ? conversationTranslationPreviewLanguageOverrides.get(key) : null;
+  if (!override) {
+    return context;
+  }
+  return {
+    ...context,
+    targetLang: override.targetLang,
+    targetLangLabel: override.targetLangLabel,
+    enabled: true,
+    disabledReason: null
+  };
+}
+
+function buildConversationTranslationPreviewLanguageOverrideFallback(input: {
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1;
+  currentContext: ConversationTranslationPreviewContextV1;
+  override: ConversationTranslationPreviewLanguageOverride;
+}): ConversationTranslationPreviewContextV1 {
+  return applyConversationTranslationPreviewLanguageOverride(input.request, {
+    ...input.currentContext,
+    targetLang: input.override.targetLang,
+    targetLangLabel: input.override.targetLangLabel,
+    enabled: true,
+    disabledReason: null
   });
 }
 
@@ -8160,13 +8427,30 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     };
   }
 
+  const languageOverride = rememberConversationTranslationPreviewLanguageOverride(input.request, nextTargetLang);
+  const languageOverrideFallback = languageOverride
+    ? buildConversationTranslationPreviewLanguageOverrideFallback({
+        request: input.request,
+        currentContext: input.currentContext,
+        override: languageOverride
+      })
+    : null;
   const scopedAccountId = buildContactProfileScopedAccountId(input.request.platform, input.request.accountId);
-  if (!input.currentContext.matchedContactId) {
+  const matchedContactId = input.currentContext.matchedContactId ?? null;
+  if (!matchedContactId) {
     const createPayload = buildConversationTranslationPreviewCreateContactPayload({
       request: input.request,
       targetLang: nextTargetLang
     });
     if (!createPayload) {
+      if (languageOverrideFallback) {
+        return {
+          changed: true,
+          context: languageOverrideFallback,
+          targetLang: languageOverrideFallback.targetLang ?? nextTargetLang,
+          targetLangLabel: languageOverrideFallback.targetLangLabel ?? resolvePreviewLanguageLabel(nextTargetLang)
+        };
+      }
       return {
         changed: false,
         context: {
@@ -8181,7 +8465,31 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       };
     }
 
-    const created = await contactProfileRuntime.createContactProfile(scopedAccountId, createPayload);
+    const created = await contactProfileRuntime.createContactProfile(scopedAccountId, createPayload).catch((error) => {
+      if (!languageOverrideFallback) {
+        throw error;
+      }
+      console.warn('[translation-preview-language] contact language create failed; using local override', {
+        platform: input.request.platform,
+        instanceId: input.request.accountId,
+        scopedAccountId,
+        source: input.source,
+        targetLang: languageOverrideFallback.targetLang ?? nextTargetLang,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+    if (!created) {
+      if (!languageOverrideFallback) {
+        throw new Error('contact language create failed');
+      }
+      return {
+        changed: true,
+        context: languageOverrideFallback,
+        targetLang: languageOverrideFallback.targetLang ?? nextTargetLang,
+        targetLangLabel: languageOverrideFallback.targetLangLabel ?? resolvePreviewLanguageLabel(nextTargetLang)
+      };
+    }
     const updatedTargetLang =
       normalizePreviewLanguageCode(
         typeof created.profile.profileCore?.language === 'string'
@@ -8260,21 +8568,48 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     };
   }
 
-  const detail = await contactProfileRuntime.getContactProfile(scopedAccountId, input.currentContext.matchedContactId);
-  const nextProfileCore: Record<string, unknown> = {
-    ...(detail.profileCore ?? {}),
-    language: nextTargetLang
-  };
-  const nextRemarkName = String(
-    nextProfileCore.remarkName ?? detail.contact.remarkName ?? detail.contact.displayName ?? ''
-  ).trim();
+  const updated = await (async () => {
+    const detail = await contactProfileRuntime.getContactProfile(scopedAccountId, matchedContactId);
+    const nextProfileCore: Record<string, unknown> = {
+      ...(detail.profileCore ?? {}),
+      language: nextTargetLang
+    };
+    const nextRemarkName = String(
+      nextProfileCore.remarkName ?? detail.contact.remarkName ?? detail.contact.displayName ?? ''
+    ).trim();
 
-  const updated = await contactProfileRuntime.updateContactProfile(scopedAccountId, input.currentContext.matchedContactId, {
-    remarkName: nextRemarkName,
-    tags: detail.contact.tags ?? [],
-    profileCore: nextProfileCore,
-    profileExtensions: detail.profileExtensions ?? {}
+    return contactProfileRuntime.updateContactProfile(scopedAccountId, matchedContactId, {
+      remarkName: nextRemarkName,
+      tags: detail.contact.tags ?? [],
+      profileCore: nextProfileCore,
+      profileExtensions: detail.profileExtensions ?? {}
+    });
+  })().catch((error) => {
+    if (!languageOverrideFallback) {
+      throw error;
+    }
+    console.warn('[translation-preview-language] contact language update failed; using local override', {
+      platform: input.request.platform,
+      instanceId: input.request.accountId,
+      scopedAccountId,
+      contactId: matchedContactId,
+      source: input.source,
+      targetLang: languageOverrideFallback.targetLang ?? nextTargetLang,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
   });
+  if (!updated) {
+    if (!languageOverrideFallback) {
+      throw new Error('contact language update failed');
+    }
+    return {
+      changed: true,
+      context: languageOverrideFallback,
+      targetLang: languageOverrideFallback.targetLang ?? nextTargetLang,
+      targetLangLabel: languageOverrideFallback.targetLangLabel ?? resolvePreviewLanguageLabel(nextTargetLang)
+    };
+  }
 
   const updatedTargetLang =
     normalizePreviewLanguageCode(
@@ -8408,7 +8743,7 @@ async function selectConversationTranslationPreviewLanguage(input: {
 }
 
 ipcMain.handle(
-  'kt3-desktop:runtime-request-translation-preview-context',
+  'kt4-desktop:runtime-request-translation-preview-context',
   async (
     _event,
     request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
@@ -8445,7 +8780,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-select-translation-preview-language',
+  'kt4-desktop:runtime-select-translation-preview-language',
   async (
     _event,
     request: ConversationTranslationPreviewLanguageSelectionRequestV1 & RuntimeBridgeTargetMetaV1
@@ -8463,7 +8798,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-select-translation-preview-provider',
+  'kt4-desktop:runtime-select-translation-preview-provider',
   async (
     _event,
     request: ConversationTranslationPreviewProviderSelectionRequestV1 & RuntimeBridgeTargetMetaV1
@@ -8489,7 +8824,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-request-translation-preview',
+  'kt4-desktop:runtime-request-translation-preview',
   async (
     _event,
     request: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1
@@ -8500,15 +8835,26 @@ ipcMain.handle(
     }
 
     const runtimeSnapshot = translationOrchestrator.snapshot();
-    return requestLocalTranslationPreview(request, {
+    const requestWithContext =
+      request.provider === 'ai-context'
+        ? {
+            ...request,
+            contextMessages: await buildAITranslationPreviewContextMessages(request)
+          }
+        : request;
+
+    return requestLocalTranslationPreview(requestWithContext, {
       executeTranslation: (translationRequest) => translationOrchestrator.translate(translationRequest),
-      selectedProvider: coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider)
+      selectedProvider:
+        request.provider === 'ai-context'
+          ? 'ai-context'
+          : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider)
     });
   }
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-request-conversation-list-decorations',
+  'kt4-desktop:runtime-request-conversation-list-decorations',
   async (
     _event,
     request: RuntimeConversationListDecorationsRequestV1
@@ -8546,7 +8892,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
+ipcMain.handle('kt4-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
   const controller = resolveRuntimeInjectionController(request);
   if (!controller) {
     console.warn('[runtime-bridge] stale send gate request ignored', {
@@ -8566,7 +8912,7 @@ ipcMain.handle('kt3-desktop:runtime-request-send-gate', async (_event, request: 
 });
 
 ipcMain.handle(
-  'kt3-desktop:runtime-prepare-outgoing',
+  'kt4-desktop:runtime-prepare-outgoing',
   async (_event, request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1> => {
     const controller = resolveRuntimeInjectionController(request);
     if (!controller) {
@@ -8593,7 +8939,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-inject-composer-text',
+  'kt4-desktop:runtime-inject-composer-text',
   async (
     _event,
     request: RuntimeComposerTextInjectionRequestV1
@@ -8618,7 +8964,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-resolve-message-display-translations',
+  'kt4-desktop:runtime-resolve-message-display-translations',
   async (
     _event,
     request: RuntimeMessageDisplayTranslationResolveRequestV1
@@ -8686,7 +9032,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-ai-message-display-retranslate-availability',
+  'kt4-desktop:runtime-ai-message-display-retranslate-availability',
   async (
     _event,
     request: RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1
@@ -8706,7 +9052,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:runtime-ai-message-display-retranslate',
+  'kt4-desktop:runtime-ai-message-display-retranslate',
   async (
     _event,
     request: RuntimeAIMessageDisplayRetranslateRequestV1
@@ -8715,7 +9061,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
+ipcMain.handle('kt4-desktop:runtime-log', async (_event, signal: RuntimeBridgeLogSignalV1) => {
   const controller = resolveRuntimeInjectionController(signal);
   if (!controller) {
     console.warn('[runtime-bridge] stale log ignored', {
@@ -8732,7 +9078,7 @@ ipcMain.handle('kt3-desktop:runtime-log', async (_event, signal: RuntimeBridgeLo
 });
 
 ipcMain.handle(
-  'kt3-desktop:plugin-resolve-official',
+  'kt4-desktop:plugin-resolve-official',
   async (
     _event,
     args?: {
@@ -8747,7 +9093,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:plugin-create-debug-session',
+  'kt4-desktop:plugin-create-debug-session',
   async (
     _event,
     args: {
@@ -8765,7 +9111,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:plugin-attach-debug-override',
+  'kt4-desktop:plugin-attach-debug-override',
   async (
     _event,
     args: {
@@ -8779,18 +9125,18 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:plugin-clear-debug-override', async (): Promise<HostPluginResolutionSnapshot> => {
+ipcMain.handle('kt4-desktop:plugin-clear-debug-override', async (): Promise<HostPluginResolutionSnapshot> => {
   pluginResolutionRuntime.clearDebugOverride();
   await syncRuntimePluginPlans();
   return pluginResolutionRuntime.snapshot();
 });
 
-ipcMain.handle('kt3-desktop:get-plugin-resolution-snapshot', async (): Promise<HostPluginResolutionSnapshot> => {
+ipcMain.handle('kt4-desktop:get-plugin-resolution-snapshot', async (): Promise<HostPluginResolutionSnapshot> => {
   return pluginResolutionRuntime.snapshot();
 });
 
 ipcMain.handle(
-  'kt3-desktop:contact-profile-refresh-conversation-decorations',
+  'kt4-desktop:contact-profile-refresh-conversation-decorations',
   async (
     _event,
     args?: {
@@ -8802,7 +9148,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
+ipcMain.handle('kt4-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
   await syncPrivateServiceContext();
   const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
     proxySelector.select({
@@ -8841,7 +9187,7 @@ ipcMain.handle('kt3-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
 });
 
 ipcMain.handle(
-  'kt3-desktop:force-workspace-runtime-probe',
+  'kt4-desktop:force-workspace-runtime-probe',
   async (
     _event,
     args: {
@@ -8854,7 +9200,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:force-workspace-runtime-reinject',
+  'kt4-desktop:force-workspace-runtime-reinject',
   async (
     _event,
     args: {
@@ -8866,54 +9212,54 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
+ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();
 });
 
-ipcMain.handle('kt3-desktop:list-my-teams', async (): Promise<DesktopTeamSummaryV1[]> => {
+ipcMain.handle('kt4-desktop:list-my-teams', async (): Promise<DesktopTeamSummaryV1[]> => {
   return listMyTeams();
 });
 
 ipcMain.handle(
-  'kt3-desktop:create-my-team',
+  'kt4-desktop:create-my-team',
   async (_event, request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> => {
     return createMyTeam(request);
   }
 );
 
 ipcMain.handle(
-  'kt3-desktop:list-my-team-members',
+  'kt4-desktop:list-my-team-members',
   async (_event, args: { teamId: string }): Promise<DesktopTeamMemberV1[]> => {
     return listMyTeamMembers(args.teamId);
   }
 );
 
 ipcMain.handle(
-  'kt3-desktop:add-my-team-member',
+  'kt4-desktop:add-my-team-member',
   async (_event, request: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1> => {
     return addMyTeamMember(request);
   }
 );
 
 ipcMain.handle(
-  'kt3-desktop:set-my-team-member-role',
+  'kt4-desktop:set-my-team-member-role',
   async (_event, args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1> => {
     return setMyTeamMemberRole(args.teamId, args.userId, args.role);
   }
 );
 
 ipcMain.handle(
-  'kt3-desktop:remove-my-team-member',
+  'kt4-desktop:remove-my-team-member',
   async (_event, args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1> => {
     return removeMyTeamMember(args.teamId, args.userId);
   }
 );
 
-ipcMain.handle('kt3-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
+ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
   return localPersistenceRuntime.snapshot();
 });
 
-ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
+ipcMain.handle('kt4-desktop:get-conversation-archive-snapshot', async () => {
   return {
     ...conversationArchiveRuntime.snapshot(),
     translationReuse: {
@@ -8924,12 +9270,12 @@ ipcMain.handle('kt3-desktop:get-conversation-archive-snapshot', async () => {
   };
 });
 
-ipcMain.handle('kt3-desktop:get-conversation-asset-runtime-snapshot', async () => {
+ipcMain.handle('kt4-desktop:get-conversation-asset-runtime-snapshot', async () => {
   await reconcileConversationAssetLocalProcessingFromRuntime();
   return conversationAssetRuntime.snapshot();
 });
 
-ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async () => {
+ipcMain.handle('kt4-desktop:get-conversation-asset-processing-snapshot', async () => {
   await reconcileConversationAssetLocalProcessingFromRuntime();
   const processingSnapshot = buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
     stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
@@ -8976,7 +9322,7 @@ ipcMain.handle('kt3-desktop:get-conversation-asset-processing-snapshot', async (
   };
 });
 
-ipcMain.handle('kt3-desktop:run-conversation-asset-processing-reconcile', async () => {
+ipcMain.handle('kt4-desktop:run-conversation-asset-processing-reconcile', async () => {
   await reconcileConversationAssetLocalProcessingFromRuntime();
   const processingSnapshot = buildConversationAssetProcessingSnapshot(conversationAssetRuntime.snapshot(), {
     stagingRootPath: conversationArchiveRuntime.snapshot().assetStagingPath ?? null
@@ -9024,7 +9370,7 @@ ipcMain.handle('kt3-desktop:run-conversation-asset-processing-reconcile', async 
 });
 
 ipcMain.handle(
-  'kt3-desktop:conversation-asset-runtime-transition',
+  'kt4-desktop:conversation-asset-runtime-transition',
   async (
     _event,
     args: {
@@ -9059,7 +9405,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:conversation-archive-open-conversation',
+  'kt4-desktop:conversation-archive-open-conversation',
   async (
     _event,
     args: ConversationArchiveOpenConversationQueryInputV1
@@ -9095,7 +9441,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:conversation-archive-query-asset-upload-queue',
+  'kt4-desktop:conversation-archive-query-asset-upload-queue',
   async (
     _event,
     args: ConversationArchiveQueryAssetUploadQueueInputV1
@@ -9105,7 +9451,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:conversation-archive-query-context',
+  'kt4-desktop:conversation-archive-query-context',
   async (
     _event,
     args: ConversationArchiveQueryConversationContextInputV1
@@ -9136,7 +9482,7 @@ ipcMain.handle(
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
 
 ipcMain.handle(
-  'kt3-desktop:contact-profile-confirm-context-switch',
+  'kt4-desktop:contact-profile-confirm-context-switch',
   async (
     _event,
     args: {
@@ -9177,28 +9523,28 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
+ipcMain.handle('kt4-desktop:set-secondary-nav-mode', async (_event, mode: 'fixed' | 'floating') => {
   return localPersistenceRuntime.setWorkspacePreference({
     userId: authRuntime.snapshot().userId,
     secondaryNavMode: mode
   });
 });
 
-ipcMain.handle('kt3-desktop:set-secondary-nav-width', async (_event, width: number) => {
+ipcMain.handle('kt4-desktop:set-secondary-nav-width', async (_event, width: number) => {
   return localPersistenceRuntime.setWorkspacePreference({
     userId: authRuntime.snapshot().userId,
     secondaryNavWidth: width
   });
 });
 
-ipcMain.handle('kt3-desktop:set-platform-aside-width', async (_event, width: number) => {
+ipcMain.handle('kt4-desktop:set-platform-aside-width', async (_event, width: number) => {
   return localPersistenceRuntime.setWorkspacePreference({
     userId: authRuntime.snapshot().userId,
     platformAsideWidth: width
   });
 });
 
-ipcMain.handle('kt3-desktop:set-workspace-zoom-factor', async (_event, zoomFactor: number) => {
+ipcMain.handle('kt4-desktop:set-workspace-zoom-factor', async (_event, zoomFactor: number) => {
   const nextZoomFactor = applyWorkspaceZoomFactor(zoomFactor);
   return localPersistenceRuntime.setWorkspacePreference({
     userId: authRuntime.snapshot().userId,
@@ -9207,7 +9553,7 @@ ipcMain.handle('kt3-desktop:set-workspace-zoom-factor', async (_event, zoomFacto
 });
 
 ipcMain.handle(
-  'kt3-desktop:set-workspace-section',
+  'kt4-desktop:set-workspace-section',
   async (_event, section: 'home' | 'platform' | 'user' | 'settings' | 'teams') => {
     return localPersistenceRuntime.setWorkspacePreference({
       userId: authRuntime.snapshot().userId,
@@ -9217,7 +9563,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:open-language-picker',
+  'kt4-desktop:open-language-picker',
   async (
     event,
     args: {
@@ -9231,7 +9577,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:open-announcements-panel',
+  'kt4-desktop:open-announcements-panel',
   async (
     event,
     args: {
@@ -9243,7 +9589,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:open-register-account-window',
+  'kt4-desktop:open-register-account-window',
   async (
     event,
     args: {
@@ -9254,18 +9600,18 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
+ipcMain.handle('kt4-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
   resizeAnnouncementsPanelWindow(args.height);
 });
 
 ipcMain.handle(
-  'kt3-desktop:open-platform-port-dialog',
+  'kt4-desktop:open-platform-port-dialog',
   async (event, args: DesktopPlatformPortDialogPayloadV1) => {
     return openPlatformPortDialogWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );
 
-ipcMain.handle('kt3-desktop:get-platform-port-dialog-payload', async () => {
+ipcMain.handle('kt4-desktop:get-platform-port-dialog-payload', async () => {
   if (!platformPortDialogWindowHandle) {
     throw new Error('platform_port_dialog_unavailable');
   }
@@ -9273,7 +9619,7 @@ ipcMain.handle('kt3-desktop:get-platform-port-dialog-payload', async () => {
 });
 
 ipcMain.handle(
-  'kt3-desktop:submit-platform-port-dialog',
+  'kt4-desktop:submit-platform-port-dialog',
   async (_event, args: DesktopPlatformPortDialogSubmitArgsV1) => {
     const currentHandle = platformPortDialogWindowHandle;
     if (!currentHandle) {
@@ -9362,24 +9708,24 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:cancel-platform-port-dialog', async () => {
+ipcMain.handle('kt4-desktop:cancel-platform-port-dialog', async () => {
   settlePlatformPortDialogWindow(null);
 });
 
-ipcMain.handle('kt3-desktop:submit-language-picker', async (_event, args: { value: string }) => {
+ipcMain.handle('kt4-desktop:submit-language-picker', async (_event, args: { value: string }) => {
   settleLanguagePickerWindow(args.value);
 });
 
-ipcMain.handle('kt3-desktop:cancel-language-picker', async () => {
+ipcMain.handle('kt4-desktop:cancel-language-picker', async () => {
   settleLanguagePickerWindow(null);
 });
 
-ipcMain.handle('kt3-desktop:cancel-register-account-window', async () => {
+ipcMain.handle('kt4-desktop:cancel-register-account-window', async () => {
   closeRegisterAccountWindow();
 });
 
 ipcMain.handle(
-  'kt3-desktop:create-platform-instance',
+  'kt4-desktop:create-platform-instance',
   async (
     _event,
     args: {
@@ -9423,7 +9769,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:update-platform-instance',
+  'kt4-desktop:update-platform-instance',
   async (
     _event,
     args: {
@@ -9491,7 +9837,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:set-platform-instance-nav-visibility',
+  'kt4-desktop:set-platform-instance-nav-visibility',
   async (_event, args: { instanceId: string; navVisible: boolean }) => {
     const authSnapshot = authRuntime.snapshot();
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
@@ -9506,7 +9852,7 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:release-platform-instance', async (_event, args: { instanceId: string }) => {
+ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { instanceId: string }) => {
   const authSnapshot = authRuntime.snapshot();
   if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
     throw new Error('auth_required');
@@ -9529,7 +9875,7 @@ ipcMain.handle('kt3-desktop:release-platform-instance', async (_event, args: { i
   });
 });
 
-ipcMain.handle('kt3-desktop:archive-platform-instance', async (_event, args: { instanceId: string }) => {
+ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { instanceId: string }) => {
   const authSnapshot = authRuntime.snapshot();
   if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
     throw new Error('auth_required');
@@ -9553,7 +9899,7 @@ ipcMain.handle('kt3-desktop:archive-platform-instance', async (_event, args: { i
 });
 
 ipcMain.handle(
-  'kt3-desktop:activate-platform-instance',
+  'kt4-desktop:activate-platform-instance',
   async (_event, args: { platform: string; instanceId?: string | null }) => {
     const authSnapshot = authRuntime.snapshot();
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
@@ -9569,7 +9915,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:refresh-platform-instance',
+  'kt4-desktop:refresh-platform-instance',
   async (_event, args: { platform: string; instanceId: string }) => {
     const authSnapshot = authRuntime.snapshot();
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
@@ -9610,7 +9956,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  'kt3-desktop:set-workspace-browser-state',
+  'kt4-desktop:set-workspace-browser-state',
   async (
     _event,
     args: {
@@ -9659,12 +10005,12 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:get-login-diagnostics', async () => {
+ipcMain.handle('kt4-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });
 
 ipcMain.handle(
-  'kt3-desktop:auth-login',
+  'kt4-desktop:auth-login',
   async (
     _event,
     args: {
@@ -9694,18 +10040,19 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt3-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
+ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
   return snapshot;
 });
 
-ipcMain.handle('kt3-window:get-state', async (): Promise<DesktopWindowState> => {
+ipcMain.handle('kt4-window:get-state', async (): Promise<DesktopWindowState> => {
   if (!primaryWindow || primaryWindow.isDestroyed()) {
     return {
       platform: process.platform,
       isMaximized: false,
+      isMaximizable: false,
       isFullScreen: false,
       isFocused: false
     };
@@ -9714,24 +10061,27 @@ ipcMain.handle('kt3-window:get-state', async (): Promise<DesktopWindowState> => 
   return buildPrimaryWindowState(primaryWindow);
 });
 
-ipcMain.handle('kt3-window:minimize', async () => {
+ipcMain.handle('kt4-window:minimize', async () => {
   primaryWindow?.minimize();
 });
 
-ipcMain.handle('kt3-window:maximize', async () => {
-  if (primaryWindow && !primaryWindow.isMaximized()) {
+ipcMain.handle('kt4-window:maximize', async () => {
+  if (primaryWindow && primaryWindow.isMaximizable() && !primaryWindow.isMaximized()) {
     primaryWindow.maximize();
   }
 });
 
-ipcMain.handle('kt3-window:unmaximize', async () => {
+ipcMain.handle('kt4-window:unmaximize', async () => {
   if (primaryWindow && primaryWindow.isMaximized()) {
     primaryWindow.unmaximize();
   }
 });
 
-ipcMain.handle('kt3-window:toggle-maximize', async (): Promise<DesktopWindowState> => {
+ipcMain.handle('kt4-window:toggle-maximize', async (): Promise<DesktopWindowState> => {
   if (primaryWindow && !primaryWindow.isDestroyed()) {
+    if (!primaryWindow.isMaximizable()) {
+      return buildPrimaryWindowState(primaryWindow);
+    }
     if (primaryWindow.isMaximized()) {
       primaryWindow.unmaximize();
     } else {
@@ -9744,12 +10094,13 @@ ipcMain.handle('kt3-window:toggle-maximize', async (): Promise<DesktopWindowStat
   return {
     platform: process.platform,
     isMaximized: false,
+    isMaximizable: false,
     isFullScreen: false,
     isFocused: false
   };
 });
 
-ipcMain.handle('kt3-window:toggle-devtools', async () => {
+ipcMain.handle('kt4-window:toggle-devtools', async () => {
   const target = resolvePreferredDevToolsTarget();
   if (!target) {
     return;
@@ -9766,7 +10117,7 @@ ipcMain.handle('kt3-window:toggle-devtools', async () => {
   });
 });
 
-ipcMain.handle('kt3-window:close', async () => {
+ipcMain.handle('kt4-window:close', async () => {
   if (!primaryWindow || primaryWindow.isDestroyed()) {
     await exitApplication();
     return;

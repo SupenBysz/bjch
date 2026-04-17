@@ -1,4 +1,5 @@
 import type { TranslationModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
+import { sanitizeHttpHeaders } from '@kt4/communication';
 import type { TranslationProvider } from '@kt4/translation';
 
 export const REMOTE_RUNTIME_GATEWAY_PATH = '/api/v1/translations/dispatch';
@@ -133,10 +134,17 @@ function asErrorMessage(value: unknown, fallback: string) {
   return normalized || fallback;
 }
 
+function isAiContextPlaceholderText(request: TranslationRequestV1, translatedText?: string) {
+  const sourceText = `${request.text ?? ''}`.trim();
+  const resultText = `${translatedText ?? ''}`.trim();
+  return Boolean(sourceText && resultText === `[ai-context] ${sourceText}`);
+}
+
 function assertSuccessfulDispatch(
   request: TranslationRequestV1,
   gatewayBaseURL: string,
-  envelope: RemoteRuntimeGatewayEnvelope
+  envelope: RemoteRuntimeGatewayEnvelope,
+  providerHint: RemoteRuntimeDispatchRequest['providerHint']
 ): TranslationResultV1 {
   const code = `${envelope.code ?? ''}`.trim();
   const message = `${envelope.message ?? ''}`.trim();
@@ -188,6 +196,18 @@ function assertSuccessfulDispatch(
         request,
         code: 'invalid_gateway_response',
         message: 'translation response is missing translated text',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
+  if (providerHint === 'ai-context' && isAiContextPlaceholderText(request, result.translatedText)) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: 'translation_ai_context_placeholder_response',
+        message: 'ai-context returned placeholder echo text',
         baseURL: gatewayBaseURL,
         traceID: envelope.trace_id
       })
@@ -255,11 +275,11 @@ export function createRemoteRuntimeTranslationProvider(
       const traceID = buildTraceID(request, providerHint);
       const correlationID = request.requestId;
       const accessToken = options.getAccessToken?.();
-      const headers: Record<string, string> = {
+      const headers: Record<string, string> = sanitizeHttpHeaders({
         'Content-Type': 'application/json',
         'X-Trace-ID': traceID,
         'X-Correlation-Id': correlationID
-      };
+      });
       if (accessToken?.trim()) {
         headers.Authorization = `Bearer ${accessToken.trim()}`;
       }
@@ -310,7 +330,7 @@ export function createRemoteRuntimeTranslationProvider(
         );
       }
 
-      return assertSuccessfulDispatch(request, `${options.gatewayBaseUrl ?? ''}`.trim(), envelope);
+      return assertSuccessfulDispatch(request, `${options.gatewayBaseUrl ?? ''}`.trim(), envelope, providerHint);
     }
   };
 }

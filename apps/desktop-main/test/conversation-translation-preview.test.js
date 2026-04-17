@@ -226,6 +226,50 @@ test('requestLocalTranslationPreview passes auto source language through the rea
   assert.equal(result.translatedText, 'Let Google detect this source text');
 });
 
+test('requestLocalTranslationPreview can route input preview through AI context provider', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'whatsapp',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: 'how many points',
+      sourceLang: 'auto',
+      targetLang: 'zh-CN',
+      mode: 'forward',
+      provider: 'ai-context',
+      contextMessages: ['incoming: feature', 'outgoing: how many points']
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: '多少积分',
+          detectedSourceLang: 'en',
+          contextUsed: true,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 4,
+            billableCharCount: 0,
+            provider: 'ai-context',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].provider, 'ai-context');
+  assert.equal(calls[0].mode, 'translate_with_context');
+  assert.deepEqual(calls[0].contextMessages, ['incoming: feature', 'outgoing: how many points']);
+  assert.equal(result.provider, 'ai-context');
+  assert.equal(result.translatedText, '多少积分');
+});
+
 test('requestLocalTranslationPreview does not use auto as the backward target language', async () => {
   const calls = [];
   await requestLocalTranslationPreview(

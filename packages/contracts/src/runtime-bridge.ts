@@ -342,6 +342,7 @@ export interface RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 {
     | 'gateway_not_configured'
     | 'runtime_controller_not_found'
     | 'service_not_deployed'
+    | 'placeholder_response'
     | 'network_error'
     | 'timeout'
     | 'unknown';
