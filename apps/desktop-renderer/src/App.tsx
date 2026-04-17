@@ -1600,6 +1600,9 @@ const SUPPORTED_PLATFORMS: SupportedPlatform[] = [
   { id: 'group-create', label: '创建分组', icon: IconSparkles }
 ] as const;
 
+const SUPPORTED_PLATFORM_IDS = new Set(SUPPORTED_PLATFORMS.map((platform) => platform.id));
+const TOOL_PLATFORM_IDS = new Set(['chatgpt', 'custom', 'ip-check', 'group-create']);
+
 function PlatformGlyph({
   label,
   asset,
@@ -4556,7 +4559,7 @@ export function App() {
     }
 
     const lastPlatform = effectiveWorkspacePreference?.lastPlatform;
-    if (!lastPlatform || !registeredPlatforms.includes(lastPlatform)) {
+    if (!lastPlatform || !SUPPORTED_PLATFORM_IDS.has(lastPlatform)) {
       return;
     }
 
@@ -4585,7 +4588,7 @@ export function App() {
     if (!registeredPlatforms.length) {
       return;
     }
-    if (!registeredPlatforms.includes(selectedPlatform)) {
+    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform)) {
       setSelectedPlatform(registeredPlatforms[0]);
     }
   }, [registeredPlatforms, selectedPlatform]);
@@ -4801,8 +4804,7 @@ export function App() {
     ...platform,
     count: platformCountMap.get(platform.id) ?? 0
   }));
-  const toolPlatformIds = new Set(['chatgpt', 'custom', 'ip-check', 'group-create']);
-  const homeSocialPlatformCards = homePlatformCards.filter((platform) => !toolPlatformIds.has(platform.id));
+  const homeSocialPlatformCards = homePlatformCards.filter((platform) => !TOOL_PLATFORM_IDS.has(platform.id));
   const contactTagPreviewSchema = normalizeContactTagSchemaDraft(
     contactTagSchema ?? buildContactTagPreviewSchema(locale),
     locale
@@ -4907,7 +4909,9 @@ export function App() {
     : null;
   const contactTagServiceGuardColor = isContactTagServiceIncompatible ? 'orange' : isContactTagServiceUnavailable ? 'red' : null;
   const isTagCenterSaveBlocked = !bridge || !isAuthenticated || isContactTagServiceIncompatible || isContactTagServiceUnavailable;
-  const primaryPlatformNav = homePlatformCards.filter((platform) => platform.count > 0);
+  const primaryPlatformNav = homePlatformCards.filter(
+    (platform) => platform.count > 0 || (selectedSection === 'platform' && platform.id === selectedPlatform)
+  );
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
