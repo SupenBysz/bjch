@@ -1,8 +1,11 @@
 import type {
   ConversationEventBatchResultV1,
   ConversationEventBatchV1,
+  ConversationEventV1,
   PrivateIntentDispatchResultV1,
   PrivateNotificationIntentDispatchBatchV1,
+  PrivateRiskEvaluateRequestV1,
+  PrivateRiskEvaluateResultV1,
   PrivateRiskIntentDispatchBatchV1,
   PrivateSessionContextV1
 } from '@kt4/contracts';
@@ -33,6 +36,9 @@ interface Kt4SessionContext {
   tenantId: string;
   customerId: string;
   privacyEnabled: boolean;
+  mirrorBaseUrl?: string;
+  privacyApiPrefix?: string;
+  policy?: PrivateSessionContextV1['privateModePolicy'];
   source: string;
   updatedAt: string;
 }
@@ -46,11 +52,107 @@ interface Kt4AcceptedResult {
   currentStatus: string;
 }
 
+export interface Kt4PrivateEventMirrorPayloadBuildOptions {
+  event: ConversationEventV1;
+  deviceId?: string;
+  memberId?: string;
+  tenantId?: string;
+  ktUsername?: string;
+}
+
 function buildIntentDispatchResult(acceptedCount: number, rejectedCount: number): PrivateIntentDispatchResultV1 {
   return {
     accepted: rejectedCount === 0,
     acceptedCount,
     rejectedCount
+  };
+}
+
+function firstText(...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+
+  return '';
+}
+
+function readPayloadText(payload: Record<string, unknown>, keys: readonly string[]) {
+  return firstText(...keys.map((key) => payload[key]));
+}
+
+function resolveEventDirection(event: ConversationEventV1) {
+  const payloadDirection = readPayloadText(event.payload, ['direction', 'messageDirection']);
+  if (payloadDirection === 'incoming' || payloadDirection === 'outgoing') {
+    return payloadDirection;
+  }
+  if (event.direction) {
+    return event.direction;
+  }
+  if (event.eventType.startsWith('message.outgoing')) {
+    return 'outgoing';
+  }
+  if (event.eventType === 'message.incoming') {
+    return 'incoming';
+  }
+  return 'mirrored';
+}
+
+export function buildKt4PrivateEventMirrorPayload(
+  options: Kt4PrivateEventMirrorPayloadBuildOptions
+): Record<string, unknown> {
+  const { event } = options;
+  const originalText = readPayloadText(event.payload, ['originalText', 'sourceText', 'messageText', 'text', 'message', 'body']);
+  const translatedText = readPayloadText(event.payload, ['translatedText', 'translation', 'translatedTextPreview']);
+  const messageId = firstText(event.messageId, event.payload.messageId, event.payload.message_id);
+  const clientMessageId = firstText(event.clientMessageId, event.payload.clientMessageId, event.payload.client_message_id);
+  const conversationTitle = readPayloadText(event.payload, ['conversationTitle', 'chatTitle', 'customerName', 'title']);
+  const direction = resolveEventDirection(event);
+  const sourceType = `desktop.${event.platform}`;
+
+  return {
+    ...event.payload,
+    eventId: event.eventId,
+    eventType: event.eventType,
+    type: event.eventType,
+    app: event.platform,
+    platform: event.platform,
+    sourceType,
+    account: event.accountId,
+    socialAccount: event.accountId,
+    accountId: event.accountId,
+    target: event.conversationId,
+    conversationId: event.conversationId,
+    chatId: event.conversationId,
+    threadId: event.conversationId,
+    messageId,
+    clientMessageId,
+    direction,
+    messageDirection: direction,
+    messageType: readPayloadText(event.payload, ['messageType']) || 'text',
+    originalText,
+    sourceText: originalText,
+    messageText: originalText,
+    translatedText,
+    translation: translatedText,
+    translatedTextPreview: translatedText,
+    summary: readPayloadText(event.payload, ['summary']) || originalText || translatedText || event.eventType,
+    conversationTitle: conversationTitle || event.conversationId,
+    msgTime: readPayloadText(event.payload, ['msgTime', 'messageTime', 'createdAt']) || event.occurredAt,
+    messageTime: readPayloadText(event.payload, ['messageTime', 'msgTime', 'createdAt']) || event.occurredAt,
+    occurredAt: event.occurredAt,
+    clientDeviceId: options.deviceId,
+    deviceId: options.deviceId,
+    ktUserId: options.memberId,
+    memberId: options.memberId,
+    userId: options.memberId,
+    ktUsername: options.ktUsername,
+    username: options.ktUsername,
+    tenantId: options.tenantId
   };
 }
 
@@ -66,6 +168,11 @@ export interface PrivateServiceClient extends ServiceClient {
     correlationId: string,
     identity?: Kt4IdentityProjection
   ): Promise<PrivateIntentDispatchResultV1>;
+  evaluateRisk(
+    request: PrivateRiskEvaluateRequestV1,
+    correlationId: string,
+    identity?: Kt4IdentityProjection
+  ): Promise<PrivateRiskEvaluateResultV1>;
   dispatchNotificationIntents(
     batch: PrivateNotificationIntentDispatchBatchV1,
     correlationId: string,
@@ -87,7 +194,10 @@ export function createPrivateServiceClient(options: PrivateServiceClientOptions)
       tenantId: context.tenantId,
       tenantSlug: context.customerId || context.tenantId,
       runtimeMode: context.privacyEnabled ? 'private' : 'official',
-      privateEnabled: context.privacyEnabled
+      privateEnabled: context.privacyEnabled,
+      mirrorBaseUrl: context.mirrorBaseUrl,
+      privacyApiPrefix: context.privacyApiPrefix,
+      privateModePolicy: context.policy
     };
   }
 
@@ -152,13 +262,12 @@ export function createPrivateServiceClient(options: PrivateServiceClientOptions)
               memberId,
               tenantId,
               sourceType: `desktop.${event.platform}`,
-              payload: {
-                ...event.payload,
+              payload: buildKt4PrivateEventMirrorPayload({
+                event,
                 deviceId: batch.deviceId,
-                conversationId: event.conversationId,
-                eventType: event.eventType,
-                accountId: event.accountId
-              },
+                memberId,
+                tenantId
+              }),
               occurredAt: event.occurredAt
             }
           });
@@ -244,6 +353,45 @@ export function createPrivateServiceClient(options: PrivateServiceClientOptions)
         throw new Error(response.error ?? 'private_risk_intent_dispatch_failed');
       }
       return response.data;
+    },
+    async evaluateRisk(request, correlationId, identity) {
+      if (contractMode === 'kt4') {
+        const resolvedIdentity = resolveIdentity(identity);
+        const memberId = resolveKt4MemberId(resolvedIdentity);
+        const tenantId = resolveKt4TenantId(resolvedIdentity);
+        const response = await kt4Gateway.send<
+          PrivateRiskEvaluateRequestV1 & {
+            memberId: string;
+            tenantId: string;
+          },
+          { result: PrivateRiskEvaluateResultV1 }
+        >({
+          method: 'POST',
+          endpoint: '/api/v1/privacy/risk/evaluate',
+          correlationId,
+          payload: {
+            ...request,
+            memberId,
+            tenantId
+          }
+        });
+        if (!response.success || !response.data?.result) {
+          throw new Error(response.error ?? response.code ?? 'private_risk_evaluate_failed');
+        }
+        return response.data.result;
+      }
+
+      return {
+        evaluationId: request.evaluationId ?? correlationId,
+        decision: {
+          allowed: true,
+          mode: 'assist',
+          action: 'allow'
+        },
+        hits: [],
+        source: 'legacy-private-service-no-risk-evaluator',
+        evaluatedAt: new Date().toISOString()
+      };
     },
     async dispatchNotificationIntents(batch, correlationId, identity) {
       if (contractMode === 'kt4') {

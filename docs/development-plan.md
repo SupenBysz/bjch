@@ -4,6 +4,51 @@
 
 `first-slice accepted + remote replacement completed`
 
+## 私有化聊天记录同步 A0-A7
+
+当前已完成客户端侧最小可靠同步闭环：
+
+- 本地 SQLite archive schema version `5` 增加 `conversation_private_sync_outbox` 与 `conversation_private_sync_cursor`。
+- 聊天事件先本地落库，再在 private runtime mode 下写 outbox。
+- outbox 支持重试、confirmation 标记、cursor 写入和重启后 abandoned syncing 恢复。
+- 桌面端通过 `kt4-private-service` 的 `/api/v1/privacy/events/mirror` 与 confirmation query 同步，不直连旧 KT3 服务。
+- 新事件不再通过 `private-mode` JSON mirror 双写；旧 persisted intents 仍保留 flush 兼容。
+
+本轮已验证：
+
+- `npm run test:desktop-main`
+- `npm run test -w @kt4/private-mode`
+- `npm run build:desktop-shell`
+
+## 私有化封控发送前评估 A0-A7
+
+当前已完成客户端侧发送前封控对接：
+
+- `@kt4/contracts` 新增 `PrivateRiskEvaluateRequestV1 / PrivateRiskEvaluateResultV1`。
+- `@kt4/communication` 新增 `privateServiceClient.evaluateRisk()`，KT4 模式调用 `POST /api/v1/privacy/risk/evaluate`。
+- `desktop-main` 在 private runtime mode 下，对 `message.outgoing.draft / message.outgoing.preflight` 调用服务端规则评估。
+- 服务端返回阻断时，发送链路直接返回 `risk_rule_blocked / risk_evaluate_unavailable`，不进入实际发送。
+- 服务端返回 warn/review 时，继续经过原 conversation pipeline，并把预警决策保留在 sendGate 结果中。
+- `message.outgoing.failed` 已纳入私有化聊天同步 outbox，使被封控阻断的失败尝试也能进入服务端聊天记录投影。
+- 后台插件不参与运行时判定；客户端只访问 `kt4-private-service` KT4-native 契约。
+
+本轮已验证：
+
+- `npm run build -w @kt4/contracts`
+- `npm run build -w @kt4/communication`
+- `npm run build -w @kt4/desktop-main`
+- `npm run test:desktop-main`
+
+## 私有化登录运行时上下文 A0-A8
+
+当前 `R33 private runtime hybrid deployment` 已冻结为“登录返回私有化镜像地址 + 客户侧私有数据面”主线：
+
+- 桌面端登录/刷新结果会保留 `privateRuntime`。
+- `privateRuntime.enabled=false` 时不启动私有化聊天镜像和封控数据面。
+- `privateRuntime.enabled=true` 时，聊天镜像、封控评估和 confirmation 查询动态切到 `privateRuntime.mirrorBaseUrl`。
+- 客户端仍只访问 KT4-native 服务契约，不直连裸 IP、不直连数据库、不访问 legacy 服务。
+- 私有化服务不可用时保留本地 outbox 待同步，不静默丢数据。
+
 ## R32 客户端团队自治
 
 当前 `R32 client team self-governance` 已冻结为客户端团队自治主线：

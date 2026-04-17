@@ -2,7 +2,8 @@ import type {
   Kt3ExchangeResultV1,
   Kt3IntrospectionResultV1,
   Kt3LoginRequestV1,
-  Kt3LoginResultV1
+  Kt3LoginResultV1,
+  Kt4PrivateRuntimeContextV1
 } from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, createRequestContext, type ServiceClient } from './client';
 import { createKt4Gateway, type Kt4ContractMode } from './kt4-client';
@@ -49,6 +50,7 @@ interface Kt4AuthResult {
   user: Kt4UserView;
   session: Kt4SessionView;
   tokens: Kt4TokenPair;
+  privateRuntime?: Kt4PrivateRuntimeContextV1;
 }
 
 interface Kt4IntrospectResult {
@@ -130,7 +132,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             response.data.session,
             response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
             options
-          )
+          ),
+          privateRuntime: response.data.privateRuntime
         };
       }
 
@@ -220,7 +223,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             response.data.session,
             response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
             options
-          )
+          ),
+          privateRuntime: response.data.privateRuntime
         };
       }
 

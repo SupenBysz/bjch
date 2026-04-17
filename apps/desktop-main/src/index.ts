@@ -1,4 +1,5 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import type {
@@ -14,11 +15,13 @@ import {
   createAssetClient,
   createContactProfileClient,
   createEntitlementClient,
+  buildKt4PrivateEventMirrorPayload,
   createPluginControlClient,
   createPrivateServiceClient,
   createRegistryClient,
   createRuntimeControlClient,
-  type AssetServiceAuthContext
+  type AssetServiceAuthContext,
+  type PrivateServiceClient
 } from '@kt4/communication';
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt4/debug-agent';
@@ -83,6 +86,8 @@ import type {
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   SendGateDecisionV1,
+  PrivateSessionContextV1,
+  PrivateRiskEvaluateRequestV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
   TranslationRequestV1,
@@ -115,7 +120,7 @@ import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
-import { createConversationArchiveRuntime } from './conversation-archive-runtime';
+import { createConversationArchiveRuntime, type ConversationPrivateSyncOutboxItem } from './conversation-archive-runtime';
 import {
   buildConversationTranslationPreviewCreateContactPayload,
   normalizePreviewLanguageCode,
@@ -439,6 +444,11 @@ interface AnnouncementsPanelWindowHandle {
   locale: 'zh-CN' | 'en-US';
 }
 
+interface RegisterAccountWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+}
+
 const runtimeContext: HostRuntimeContext = {
   identity: {
     appName: APP_DISPLAY_NAME,
@@ -541,10 +551,50 @@ const contactProfileClient = createContactProfileClient({
   contractMode: 'kt4'
 });
 
-const privateServiceClient = createPrivateServiceClient({
-  baseUrl: privateServiceBaseUrl,
-  contractMode: 'kt4'
-});
+const privateServiceClients = new Map<string, PrivateServiceClient>();
+
+function resolveRuntimePrivateServiceBaseUrl() {
+  const runtime = authRuntime.snapshot().privateRuntime;
+  if (runtime?.enabled && runtime.mirrorBaseUrl) {
+    return resolveKt4ServiceBaseUrl(runtime.mirrorBaseUrl);
+  }
+  return privateServiceBaseUrl;
+}
+
+function resolvePrivateServiceClient() {
+  const baseUrl = resolveRuntimePrivateServiceBaseUrl();
+  const cached = privateServiceClients.get(baseUrl);
+  if (cached) {
+    return cached;
+  }
+  const client = createPrivateServiceClient({
+    baseUrl,
+    contractMode: 'kt4'
+  });
+  privateServiceClients.set(baseUrl, client);
+  return client;
+}
+
+const privateServiceClient: PrivateServiceClient = {
+  info() {
+    return resolvePrivateServiceClient().info();
+  },
+  getSessionContext(correlationId, identity) {
+    return resolvePrivateServiceClient().getSessionContext(correlationId, identity);
+  },
+  mirrorConversationEvents(batch, correlationId, identity) {
+    return resolvePrivateServiceClient().mirrorConversationEvents(batch, correlationId, identity);
+  },
+  dispatchRiskIntents(batch, correlationId, identity) {
+    return resolvePrivateServiceClient().dispatchRiskIntents(batch, correlationId, identity);
+  },
+  evaluateRisk(request, correlationId, identity) {
+    return resolvePrivateServiceClient().evaluateRisk(request, correlationId, identity);
+  },
+  dispatchNotificationIntents(batch, correlationId, identity) {
+    return resolvePrivateServiceClient().dispatchNotificationIntents(batch, correlationId, identity);
+  }
+};
 
 const runtimeControlClient = createRuntimeControlClient({
   baseUrl: runtimeControlBaseUrl
@@ -1431,6 +1481,34 @@ interface PrivateConfirmationQueryPayload {
   };
 }
 
+const PRIVATE_CHAT_SYNC_EVENT_TYPES = new Set<ConversationEventV1['eventType']>([
+  'message.incoming',
+  'message.outgoing.sent',
+  'message.outgoing.failed',
+  'message.deleted',
+  'message.edited',
+  'translation.completed'
+]);
+
+class PrivateConversationSyncError extends Error {
+  retryable: boolean;
+
+  constructor(message: string, retryable = true) {
+    super(message);
+    this.name = 'PrivateConversationSyncError';
+    this.retryable = retryable;
+  }
+}
+
+function hashPrivateConversationSyncPayload(payloadJson: string) {
+  return createHash('sha256').update(payloadJson).digest('hex');
+}
+
+function nextPrivateConversationSyncAttemptAt(attemptCount: number) {
+  const retryDelayMs = Math.min(5 * 60 * 1000, Math.max(1000, 2 ** Math.min(attemptCount, 8) * 1000));
+  return new Date(Date.now() + retryDelayMs).toISOString();
+}
+
 function assertPrivateDispatchAccepted(
   result: { accepted: boolean; acceptedCount: number; rejectedCount: number },
   fallbackCode: string
@@ -1444,7 +1522,7 @@ async function queryPrivateConfirmation(
   resourceType: 'event-mirror' | 'risk-intent' | 'notification-intent',
   resourceId: string,
   correlationId: string,
-  identity: Awaited<ReturnType<typeof ensureRuntimeIdentityProjection>>
+  identity: { memberId: string; tenantId: string }
 ): Promise<PrivateDispatchConfirmationProof> {
   const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
   const url = new URL(`${baseUrl}/api/v1/privacy/confirmations/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`);
@@ -1471,6 +1549,60 @@ async function queryPrivateConfirmation(
   };
 }
 
+async function dispatchPrivateConversationSyncOutboxItem(
+  item: ConversationPrivateSyncOutboxItem,
+  correlationId: string
+): Promise<PrivateDispatchConfirmationProof> {
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(item.payloadJson) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('private_sync_payload_invalid');
+    }
+    payload = parsed as Record<string, unknown>;
+  } catch (error) {
+    throw new PrivateConversationSyncError(
+      error instanceof Error ? error.message : 'private_sync_payload_invalid',
+      false
+    );
+  }
+
+  const baseUrl = privateServiceClient.info().baseUrl.replace(/\/$/, '');
+  const response = await fetch(`${baseUrl}/api/v1/privacy/events/mirror`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Trace-ID': correlationId,
+      'X-Correlation-Id': correlationId
+    },
+    body: JSON.stringify({
+      eventId: item.eventId,
+      memberId: item.memberId,
+      tenantId: item.tenantId,
+      sourceType: `desktop.${item.platform}`,
+      payload,
+      occurredAt: item.occurredAt
+    })
+  });
+
+  const body = (await response.json().catch(() => ({}))) as {
+    success?: boolean;
+    code?: string;
+    message?: string;
+  };
+  if (!response.ok || body.success === false) {
+    throw new PrivateConversationSyncError(
+      body.message ?? body.code ?? `private_event_mirror_failed_${response.status}`,
+      response.status !== 409
+    );
+  }
+
+  return queryPrivateConfirmation('event-mirror', item.eventId, `${correlationId}-confirmation`, {
+    memberId: item.memberId,
+    tenantId: item.tenantId
+  });
+}
+
 const privateModeModule = createPrivateModeModuleSkeleton({
   runtimeMode: runtimeContext.options.runtimeMode,
   sendGatePolicy: {
@@ -1480,6 +1612,7 @@ const privateModeModule = createPrivateModeModuleSkeleton({
     notifyOnRisk: runtimeContext.options.runtimeMode === 'private'
   },
   initialState: privateModeOutboxRuntime.loadInitialState(),
+  mirrorConversationEvents: false,
   onPersistState: (state) => privateModeOutboxRuntime.persist(state),
   async onMirrorIntentQueued(intent: PrivateMirrorIntentV1) {
     try {
@@ -1635,6 +1768,7 @@ let privateSyncSnapshot: {
   status: 'idle',
   lastBatchSize: 0
 };
+let privateConversationSyncFlushInFlight: Promise<void> | null = null;
 const pluginObservedPlatformStates = new Map<string, HostPluginObservedPlatformSnapshot>();
 let lastPrivateServiceContextSyncAt = 0;
 const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
@@ -1666,6 +1800,7 @@ let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
+let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -2961,8 +3096,129 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
   workspaceBrowserLoadWatchTimers.set(handle.binding.instanceId, timer);
 }
 
+async function flushConversationPrivateSyncOutbox(reason = 'manual') {
+  if (privateConversationSyncFlushInFlight) {
+    return privateConversationSyncFlushInFlight;
+  }
+
+  privateConversationSyncFlushInFlight = (async () => {
+    const privateModeSnapshot = await privateModeModule.snapshot();
+    if (privateModeSnapshot.runtimeMode !== 'private') {
+      return;
+    }
+
+    const items = await conversationArchiveRuntime.claimPendingPrivateSyncEvents({ limit: 25 });
+    if (items.length === 0) {
+      privateSyncSnapshot = {
+        status: 'success',
+        lastBatchSize: 0,
+        acceptedCount: 0,
+        rejectedCount: 0
+      };
+      return;
+    }
+
+    let acceptedCount = 0;
+    let rejectedCount = 0;
+    let recoveredCount = 0;
+    let recoverableCount = 0;
+    let lastError: string | undefined;
+
+    for (const item of items) {
+      try {
+        const confirmation = await dispatchPrivateConversationSyncOutboxItem(
+          item,
+          `private-chat-sync-${reason}-${item.syncId}`
+        );
+        await conversationArchiveRuntime.markPrivateSyncEventSynced({
+          syncId: item.syncId,
+          confirmationId: confirmation.confirmationId,
+          confirmedAt: confirmation.confirmedAt
+        });
+        acceptedCount += 1;
+        if (item.attemptCount > 1) {
+          recoveredCount += 1;
+        }
+      } catch (error) {
+        rejectedCount += 1;
+        const retryable = error instanceof PrivateConversationSyncError ? error.retryable : true;
+        if (retryable) {
+          recoverableCount += 1;
+        }
+        lastError = error instanceof Error ? error.message : 'private_chat_sync_failed';
+        await conversationArchiveRuntime.markPrivateSyncEventFailed({
+          syncId: item.syncId,
+          error: lastError,
+          retryable,
+          nextAttemptAt: retryable ? nextPrivateConversationSyncAttemptAt(item.attemptCount) : null
+        });
+      }
+    }
+
+    privateSyncSnapshot = {
+      status: rejectedCount > 0 ? 'failed' : 'success',
+      lastBatchSize: items.length,
+      acceptedCount,
+      rejectedCount,
+      recoveredCount,
+      recoverableCount,
+      lastError
+    };
+  })();
+
+  try {
+    await privateConversationSyncFlushInFlight;
+  } finally {
+    privateConversationSyncFlushInFlight = null;
+  }
+}
+
+async function enqueuePrivateConversationSyncEvent(event: ConversationEventV1) {
+  if (!PRIVATE_CHAT_SYNC_EVENT_TYPES.has(event.eventType)) {
+    return;
+  }
+
+  await syncPrivateServiceContext();
+  const privateModeSnapshot = await privateModeModule.snapshot();
+  if (privateModeSnapshot.runtimeMode !== 'private') {
+    return;
+  }
+
+  const identity = await ensureRuntimeIdentityProjection(`private-chat-sync-enqueue-${event.eventId}`);
+  const payloadJson = JSON.stringify(
+    buildKt4PrivateEventMirrorPayload({
+      event,
+      deviceId: runtimeIdentityRuntime.deviceId(),
+      memberId: identity.memberId,
+      tenantId: identity.tenantId,
+      ktUsername: identity.username
+    })
+  );
+  await conversationArchiveRuntime.enqueuePrivateSyncEvent({
+    event,
+    memberId: identity.memberId,
+    tenantId: identity.tenantId,
+    payloadJson,
+    payloadHash: hashPrivateConversationSyncPayload(payloadJson)
+  });
+  await flushConversationPrivateSyncOutbox('live');
+}
+
 async function syncPrivateServiceContext(force = false) {
   const now = Date.now();
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    await resetPrivateServiceContext();
+    return;
+  }
+
+  if (!authSnapshot.privateRuntime?.enabled) {
+    await resetPrivateServiceContext();
+    lastPrivateServiceContextSyncAt = now;
+    return;
+  }
+
+  await privateModeModule.applyServiceContext(mapAuthPrivateRuntimeToSessionContext(authSnapshot.privateRuntime));
   if (!force && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS) {
     const flushResult = await privateModeModule.flushPending();
     if (flushResult.attempted > 0) {
@@ -2976,12 +3232,7 @@ async function syncPrivateServiceContext(force = false) {
         lastError: flushResult.lastError
       };
     }
-    return;
-  }
-
-  const authSnapshot = authRuntime.snapshot();
-  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
-    await resetPrivateServiceContext();
+    await flushConversationPrivateSyncOutbox('cached-context');
     return;
   }
 
@@ -3001,12 +3252,27 @@ async function syncPrivateServiceContext(force = false) {
         lastError: flushResult.lastError
       };
     }
+    await flushConversationPrivateSyncOutbox('context-sync');
     lastPrivateServiceContextSyncAt = now;
   } catch (error) {
     await privateModeModule.recordServiceContextError(
       error instanceof Error ? error.message : 'private_session_context_failed'
     );
   }
+}
+
+function mapAuthPrivateRuntimeToSessionContext(
+  runtime: NonNullable<DesktopAuthSnapshotV1['privateRuntime']>
+): PrivateSessionContextV1 {
+  return {
+    tenantId: runtime.tenantId ?? '',
+    tenantSlug: runtime.customerId ?? runtime.tenantId ?? '',
+    runtimeMode: runtime.enabled && runtime.runtimeMode === 'private' ? 'private' : 'official',
+    privateEnabled: runtime.enabled,
+    mirrorBaseUrl: runtime.mirrorBaseUrl,
+    privacyApiPrefix: runtime.privacyApiPrefix,
+    privateModePolicy: runtime.policy
+  };
 }
 
 async function ensureRuntimeIdentityProjection(correlationId: string) {
@@ -3021,6 +3287,119 @@ async function ensureRuntimeIdentityProjection(correlationId: string) {
   }
 
   return synced.identity;
+}
+
+function firstEventPayloadText(...values: unknown[]) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
+    }
+  }
+  return '';
+}
+
+function readEventPayloadText(payload: Record<string, unknown>, keys: readonly string[]) {
+  return firstEventPayloadText(...keys.map((key) => payload[key]));
+}
+
+function normalizePrivateRiskSendGateMode(mode?: string): SendGateDecisionV1['mode'] {
+  if (mode === 'strict' || mode === 'warn' || mode === 'assist') {
+    return mode;
+  }
+  return 'assist';
+}
+
+function buildPrivateRiskEvaluateRequest(event: ConversationEventV1): PrivateRiskEvaluateRequestV1 {
+  const originalText = readEventPayloadText(event.payload, [
+    'originalText',
+    'sourceText',
+    'messageText',
+    'text',
+    'message',
+    'body'
+  ]);
+  const translatedText = readEventPayloadText(event.payload, [
+    'translatedText',
+    'translation',
+    'translatedTextPreview',
+    'sendText',
+    'deliveredText'
+  ]);
+  const direction = firstEventPayloadText(event.payload.direction, event.payload.messageDirection, event.direction, 'outgoing');
+
+  return {
+    evaluationId: `eval:${event.eventId}`,
+    deviceId: runtimeIdentityRuntime.deviceId(),
+    platform: event.platform,
+    app: event.platform,
+    account: event.accountId,
+    accountId: event.accountId,
+    target: event.conversationId,
+    conversationId: event.conversationId,
+    conversationTitle: readEventPayloadText(event.payload, ['conversationTitle', 'chatTitle', 'customerName', 'title']),
+    direction,
+    eventType: event.eventType,
+    messageId: firstEventPayloadText(event.messageId, event.payload.messageId, event.payload.message_id),
+    clientMessageId: firstEventPayloadText(event.clientMessageId, event.payload.clientMessageId, event.payload.client_message_id),
+    sourceText: originalText,
+    originalText,
+    messageText: originalText,
+    translatedText,
+    translatedTextPreview: translatedText,
+    summary: readEventPayloadText(event.payload, ['summary']) || originalText || translatedText,
+    occurredAt: event.occurredAt,
+    payload: event.payload
+  };
+}
+
+async function evaluatePrivateRiskSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1 | null> {
+  if (event.eventType !== 'message.outgoing.draft' && event.eventType !== 'message.outgoing.preflight') {
+    return null;
+  }
+
+  const privateModeSnapshot = await privateModeModule.snapshot();
+  if (privateModeSnapshot.runtimeMode !== 'private') {
+    return null;
+  }
+
+  try {
+    const identity = await ensureRuntimeIdentityProjection(`private-risk-evaluate-${event.eventId}`);
+    const result = await privateServiceClient.evaluateRisk(
+      buildPrivateRiskEvaluateRequest(event),
+      `private-risk-evaluate-${event.eventId}`,
+      identity
+    );
+    const decision = result.decision;
+    if (decision.allowed && decision.action === 'allow' && !decision.reasonCode) {
+      return null;
+    }
+    return {
+      allowed: decision.allowed,
+      mode: normalizePrivateRiskSendGateMode(decision.mode),
+      reasonCode: decision.reasonCode,
+      message: decision.message
+    };
+  } catch (error) {
+    const mode = privateModeSnapshot.sendGatePolicy.mode;
+    const message = error instanceof Error ? error.message : 'private_risk_evaluate_failed';
+    if (mode === 'strict' || privateModeSnapshot.sendGatePolicy.blockOnHighRisk) {
+      return {
+        allowed: false,
+        mode: 'strict',
+        reasonCode: 'risk_evaluate_unavailable',
+        message: `封控服务不可用，按私有化策略禁止发送：${message}`
+      };
+    }
+    return {
+      allowed: true,
+      mode: normalizePrivateRiskSendGateMode(mode),
+      reasonCode: 'risk_evaluate_unavailable',
+      message: `封控服务暂不可用，已按当前策略放行：${message}`
+    };
+  }
 }
 
 async function resetPrivateServiceContext() {
@@ -3584,6 +3963,7 @@ async function processConversationEvent(event: ConversationEventV1) {
     if (Array.isArray(event.payload.attachments) && event.payload.attachments.length > 0) {
       await syncConversationAssetRuntimeFromArchiveQueue();
     }
+    await enqueuePrivateConversationSyncEvent(event);
   } catch (error) {
     console.error('[kt4-desktop-client] conversation-archive-append-failed', {
       eventType: event.eventType,
@@ -4083,10 +4463,18 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
   async function requestSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1> {
     await syncPrivateServiceContext();
     const privateDecision = await privateModeModule.decideSendGate(event);
-    if (!privateDecision.allowed || privateDecision.reasonCode) {
+    if (!privateDecision.allowed) {
       return privateDecision;
     }
-    return conversationPipeline.decideOutgoing(event);
+    const riskDecision = await evaluatePrivateRiskSendGate(event);
+    if (riskDecision && !riskDecision.allowed) {
+      return riskDecision;
+    }
+    const pipelineDecision = await conversationPipeline.decideOutgoing(event);
+    if (!pipelineDecision.allowed || pipelineDecision.reasonCode) {
+      return pipelineDecision;
+    }
+    return riskDecision ?? privateDecision;
   }
 
   async function resolveOutgoingPrepareTargetLang(request: RuntimeOutgoingPrepareRequestV1) {
@@ -7253,6 +7641,21 @@ function closeAnnouncementsPanelWindow() {
   }
 }
 
+function closeRegisterAccountWindow() {
+  const currentHandle = registerAccountWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (registerAccountWindowHandle === currentHandle) {
+    registerAccountWindowHandle = null;
+  }
+}
+
 function resizeAnnouncementsPanelWindow(height: number) {
   const currentHandle = announcementsPanelWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -7471,6 +7874,91 @@ async function openAnnouncementsPanelWindow(
       announcementsPanelWindowHandle = null;
     }
     console.error('[announcements-panel] failed to load panel window', error);
+  });
+}
+
+async function openRegisterAccountWindow(
+  args: { locale: 'zh-CN' | 'en-US' },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (registerAccountWindowHandle && !registerAccountWindowHandle.window.isDestroyed()) {
+    registerAccountWindowHandle.window.show();
+    registerAccountWindowHandle.window.focus();
+    return;
+  }
+
+  const parentBounds = resolvedParent.getBounds();
+  const width = 560;
+  const height = 660;
+  const x = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
+  const y = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
+
+  const registerWindow = new BrowserWindow({
+    parent: resolvedParent,
+    modal: false,
+    show: false,
+    frame: false,
+    transparent: true,
+    roundedCorners: false,
+    hasShadow: false,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    width,
+    height,
+    minWidth: width,
+    minHeight: height,
+    x: Math.max(parentBounds.x + 12, x),
+    y: Math.max(parentBounds.y + 12, y),
+    backgroundColor: '#00000000',
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: APP_DISPLAY_NAME,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: false
+    }
+  });
+
+  const handle: RegisterAccountWindowHandle = {
+    window: registerWindow,
+    locale: args.locale
+  };
+  registerAccountWindowHandle = handle;
+
+  registerWindow.on('closed', () => {
+    if (registerAccountWindowHandle === handle) {
+      registerAccountWindowHandle = null;
+    }
+  });
+
+  registerWindow.once('ready-to-show', () => {
+    registerWindow.show();
+    registerWindow.focus();
+  });
+
+  void loadRendererWindow(registerWindow, {
+    modal: 'register-account',
+    locale: args.locale
+  }).catch((error) => {
+    if (!registerWindow.isDestroyed()) {
+      registerWindow.destroy();
+    }
+    if (registerAccountWindowHandle === handle) {
+      registerAccountWindowHandle = null;
+    }
+    console.error('[register-account] failed to load register window', error);
   });
 }
 
@@ -8754,6 +9242,18 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt3-desktop:open-register-account-window',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+    }
+  ) => {
+    await openRegisterAccountWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
 ipcMain.handle('kt3-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
   resizeAnnouncementsPanelWindow(args.height);
 });
@@ -8872,6 +9372,10 @@ ipcMain.handle('kt3-desktop:submit-language-picker', async (_event, args: { valu
 
 ipcMain.handle('kt3-desktop:cancel-language-picker', async () => {
   settleLanguagePickerWindow(null);
+});
+
+ipcMain.handle('kt3-desktop:cancel-register-account-window', async () => {
+  closeRegisterAccountWindow();
 });
 
 ipcMain.handle(

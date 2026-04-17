@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
+  Kt4PrivateRuntimeContextV1,
   Kt3LoginResultV1,
   Kt3SessionRecordV1,
 } from '@kt4/contracts';
@@ -16,6 +17,7 @@ interface PersistedAuthState {
   accessToken?: string;
   refreshToken?: string;
   session?: Kt3SessionRecordV1;
+  privateRuntime?: Kt4PrivateRuntimeContextV1;
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
@@ -58,6 +60,7 @@ function buildSnapshot(
     hasAccessToken: Boolean(state.accessToken),
     hasRefreshToken: Boolean(state.refreshToken),
     session: overrides.session ?? state.session,
+    privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -127,6 +130,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
       session: result.session,
+      privateRuntime: result.privateRuntime,
       lastRefreshAt: new Date().toISOString()
     };
   }
