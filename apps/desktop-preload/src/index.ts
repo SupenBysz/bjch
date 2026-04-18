@@ -534,6 +534,9 @@ export interface DesktopBridgeApi {
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
+  openRegisterAccountWindow(args: {
+    locale: 'zh-CN' | 'en-US';
+  }): Promise<void>;
   openAnnouncementsPanel(args: {
     locale: 'zh-CN' | 'en-US';
   }): Promise<void>;
@@ -546,6 +549,7 @@ export interface DesktopBridgeApi {
   cancelPlatformPortDialog(): Promise<void>;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
+  cancelRegisterAccountWindow(): Promise<void>;
   createPlatformInstance(args: {
     platform: string;
     displayName?: string;
@@ -680,6 +684,7 @@ export interface DesktopBridgeApi {
 export interface DesktopWindowState {
   platform: NodeJS.Platform;
   isMaximized: boolean;
+  isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
 }
@@ -764,13 +769,13 @@ function resolveRuntimeTargetMeta(): RuntimeBridgeTargetMetaV1 | null {
   const argv = process.argv;
   const platformArg =
     argv.find((entry) => entry.startsWith('--kt4-runtime-platform=')) ??
-    argv.find((entry) => entry.startsWith('--kt3-runtime-platform='));
+    argv.find((entry) => entry.startsWith('--kt4-runtime-platform='));
   const viewArg =
     argv.find((entry) => entry.startsWith('--kt4-runtime-view=')) ??
-    argv.find((entry) => entry.startsWith('--kt3-runtime-view='));
+    argv.find((entry) => entry.startsWith('--kt4-runtime-view='));
   const accountArg =
     argv.find((entry) => entry.startsWith('--kt4-runtime-account=')) ??
-    argv.find((entry) => entry.startsWith('--kt3-runtime-account='));
+    argv.find((entry) => entry.startsWith('--kt4-runtime-account='));
 
   const platform = platformArg?.split('=')[1];
   const viewId = viewArg?.split('=')[1];
@@ -901,6 +906,9 @@ const bridgeApi: DesktopBridgeApi = {
   async openLanguagePicker(args) {
     return invokeDesktopChannel('open-language-picker', args);
   },
+  async openRegisterAccountWindow(args) {
+    await invokeDesktopChannel('open-register-account-window', args);
+  },
   async openAnnouncementsPanel(args) {
     await invokeDesktopChannel('open-announcements-panel', args);
   },
@@ -924,6 +932,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async cancelLanguagePicker() {
     await invokeDesktopChannel('cancel-language-picker');
+  },
+  async cancelRegisterAccountWindow() {
+    await invokeDesktopChannel('cancel-register-account-window');
   },
   async createPlatformInstance(args) {
     return invokeDesktopChannel('create-platform-instance', args);
@@ -1229,8 +1240,5 @@ const windowApi: DesktopWindowApi = {
 };
 
 contextBridge.exposeInMainWorld('kt4Desktop', bridgeApi);
-contextBridge.exposeInMainWorld('kt3Desktop', bridgeApi);
 contextBridge.exposeInMainWorld('kt4RuntimeBridge', runtimeBridgeApi);
-contextBridge.exposeInMainWorld('kt3RuntimeBridge', runtimeBridgeApi);
 contextBridge.exposeInMainWorld('kt4Window', windowApi);
-contextBridge.exposeInMainWorld('kt3Window', windowApi);

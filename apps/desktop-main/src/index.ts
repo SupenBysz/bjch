@@ -245,7 +245,7 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 const IS_DESKTOP_DEV_MODE =
-  process.env.NODE_ENV !== 'production' ||
+  resolveRuntimeBootstrapMode() !== 'production' ||
   Boolean(process.env.KT4_RENDERER_DEV_URL || process.env.KT4_RENDERER_DEV_URL);
 const DESKTOP_REMOTE_DEBUGGING_PORT = Number.parseInt(
   process.env.KT4_REMOTE_DEBUGGING_PORT ?? process.env.KT4_REMOTE_DEBUGGING_PORT ?? '9222',
@@ -443,6 +443,22 @@ interface RegisterAccountWindowHandle {
   locale: 'zh-CN' | 'en-US';
 }
 
+function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
+  if (process.env.KT4_ENGINEERING_MODE === '1' || process.env.KT4_ENGINEERING_MODE === 'true') {
+    return 'development';
+  }
+  if (process.env.NODE_ENV === 'test') {
+    return 'test';
+  }
+  if (process.env.NODE_ENV === 'development') {
+    return 'development';
+  }
+  if (process.env.NODE_ENV === 'production' || app.isPackaged) {
+    return 'production';
+  }
+  return 'development';
+}
+
 const runtimeContext: HostRuntimeContext = {
   identity: {
     appName: APP_DISPLAY_NAME,
@@ -450,7 +466,7 @@ const runtimeContext: HostRuntimeContext = {
     deviceId: 'bootstrap-device'
   },
   options: {
-    mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+    mode: resolveRuntimeBootstrapMode(),
     runtimeMode:
       (process.env.KT4_RUNTIME_MODE as 'official' | 'private' | undefined) ??
       (process.env.KT4_RUNTIME_MODE as 'official' | 'private' | undefined) ??

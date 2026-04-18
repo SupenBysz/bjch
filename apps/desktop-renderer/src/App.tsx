@@ -18,6 +18,7 @@ import {
   Divider,
   Group,
   Indicator,
+  Modal,
   NavLink,
   Paper,
   ScrollArea,
@@ -49,6 +50,7 @@ import {
   IconBrandWhatsapp,
   IconBrain,
   IconLanguage,
+  IconLogout,
   IconHome2,
   IconMoon,
   IconPhone,
@@ -146,6 +148,8 @@ interface ContactProfileObservedConversationResolveResponse {
   matchSource: 'none' | 'cache' | 'live';
 }
 
+type ObservedPluginPlatformState = HostPluginObservedSnapshot['platforms'][number];
+
 interface DesktopContactProfileObservedConversation {
   conversationId: string;
   peerId: string;
@@ -206,6 +210,7 @@ type DesktopBridgeApi = {
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
   }): Promise<string | null>;
+  openRegisterAccountWindow(args: { locale: Locale }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale }): Promise<void>;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
@@ -357,6 +362,7 @@ type DesktopBridgeApi = {
 type DesktopWindowState = {
   platform: NodeJS.Platform;
   isMaximized: boolean;
+  isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
 };
@@ -392,6 +398,7 @@ type LoginProxyConfig = {
   username: string;
   password: string;
 };
+
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'settings';
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
@@ -429,18 +436,16 @@ type FloatingSecondaryNavState = {
   pinned: boolean;
 };
 const FIRST_LOGIN_AT_KEY_PREFIX = 'kt4-desktop-first-login-at:';
-const LEGACY_FIRST_LOGIN_AT_KEY_PREFIX = 'kt3-desktop-first-login-at:';
+const LEGACY_FIRST_LOGIN_AT_KEY_PREFIX = 'kt4-desktop-first-login-at:';
 const LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
-const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt3-desktop-login-proxy';
+const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
 const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
-const LEGACY_LOCALE_STORAGE_KEY = 'kt3-desktop-locale';
+const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 
 declare global {
   interface Window {
     kt4Desktop?: DesktopBridgeApi;
-    kt3Desktop?: DesktopBridgeApi;
     kt4Window?: DesktopWindowApi;
-    kt3Window?: DesktopWindowApi;
   }
 
   namespace JSX {
@@ -464,6 +469,22 @@ const LOGIN_COPY: Record<
     passwordPlaceholder: string;
     submit: string;
     submitting: string;
+    register: string;
+    registerTitle: string;
+    registerLead: string;
+    registerUsername: string;
+    registerDisplayName: string;
+    registerPassword: string;
+    registerConfirmPassword: string;
+    registerInviteCode: string;
+    registerUsernamePlaceholder: string;
+    registerDisplayNamePlaceholder: string;
+    registerPasswordPlaceholder: string;
+    registerConfirmPasswordPlaceholder: string;
+    registerInviteCodePlaceholder: string;
+    registerMissing: string;
+    registerPasswordMismatch: string;
+    registerPending: string;
     reset: string;
     languageZh: string;
     languageEn: string;
@@ -512,6 +533,22 @@ const LOGIN_COPY: Record<
     passwordPlaceholder: '请输入密码',
     submit: '登录',
     submitting: '登录中...',
+    register: '注册',
+    registerTitle: '注册业务账号',
+    registerLead: '填写账号信息后创建客户端账号；团队绑定码用于加入指定团队。',
+    registerUsername: '账号',
+    registerDisplayName: '姓名 / 昵称',
+    registerPassword: '密码',
+    registerConfirmPassword: '确认密码',
+    registerInviteCode: '团队绑定码 / 邀请码',
+    registerUsernamePlaceholder: '请输入登录账号',
+    registerDisplayNamePlaceholder: '请输入姓名或昵称',
+    registerPasswordPlaceholder: '请输入密码',
+    registerConfirmPasswordPlaceholder: '请再次输入密码',
+    registerInviteCodePlaceholder: '可选，已有团队绑定码时填写',
+    registerMissing: '请填写账号、密码和确认密码',
+    registerPasswordMismatch: '两次输入的密码不一致',
+    registerPending: '注册接口待接入，当前仅完成注册表单入口。',
     reset: '清空',
     languageZh: '中文',
     languageEn: 'EN',
@@ -559,6 +596,22 @@ const LOGIN_COPY: Record<
     passwordPlaceholder: 'Enter password',
     submit: 'Sign In',
     submitting: 'Signing in...',
+    register: 'Register',
+    registerTitle: 'Register Business Account',
+    registerLead: 'Create a client account. Use a team binding or invite code to join a team.',
+    registerUsername: 'Username',
+    registerDisplayName: 'Name / Nickname',
+    registerPassword: 'Password',
+    registerConfirmPassword: 'Confirm Password',
+    registerInviteCode: 'Team Binding / Invite Code',
+    registerUsernamePlaceholder: 'Enter username',
+    registerDisplayNamePlaceholder: 'Enter name or nickname',
+    registerPasswordPlaceholder: 'Enter password',
+    registerConfirmPasswordPlaceholder: 'Enter password again',
+    registerInviteCodePlaceholder: 'Optional if you have a team code',
+    registerMissing: 'Enter username, password, and confirmation',
+    registerPasswordMismatch: 'Passwords do not match',
+    registerPending: 'Registration API is not connected yet. The form entry is ready.',
     reset: 'Clear',
     languageZh: '中文',
     languageEn: 'EN',
@@ -596,6 +649,18 @@ const LOGIN_COPY: Record<
   }
 };
 
+const DEBUG_QUICK_LOGIN_ACCOUNTS = [
+  {
+    key: 'member-demo',
+    username: 'member-demo',
+    password: 'Demo@123',
+    zhLabel: '业务演示账号',
+    enLabel: 'Business Demo',
+    zhHint: '客户端用户 · 可测试团队/私有化/社交平台',
+    enHint: 'Client user · Team/private/platform testing'
+  }
+];
+
 const WORKBENCH_COPY: Record<
   Locale,
   {
@@ -621,6 +686,10 @@ const WORKBENCH_COPY: Record<
     proxyMode: string;
     pipelineState: string;
     logout: string;
+    logoutConfirmTitle: string;
+    logoutConfirmDetail: string;
+    logoutConfirmCancel: string;
+    logoutConfirmConfirm: string;
     tools: Record<WorkbenchTool, string>;
     suggestionItems: string[];
     quickActionsItems: string[];
@@ -652,6 +721,10 @@ const WORKBENCH_COPY: Record<
     proxyMode: '代理',
     pipelineState: '流水线',
     logout: '退出登录',
+    logoutConfirmTitle: '确认退出登录？',
+    logoutConfirmDetail: '退出后会清理当前登录状态，并返回登录页。',
+    logoutConfirmCancel: '取消',
+    logoutConfirmConfirm: '确认退出',
     tools: {
       'lead-gen': '接粉获客',
       automation: '自动化',
@@ -689,6 +762,10 @@ const WORKBENCH_COPY: Record<
     proxyMode: 'Proxy',
     pipelineState: 'Pipeline',
     logout: 'Log Out',
+    logoutConfirmTitle: 'Log out?',
+    logoutConfirmDetail: 'This will clear the current session and return to the sign-in page.',
+    logoutConfirmCancel: 'Cancel',
+    logoutConfirmConfirm: 'Log Out',
     tools: {
       'lead-gen': 'Lead Gen',
       automation: 'Automation',
@@ -718,6 +795,14 @@ type TagCenterSaveFeedback = {
   title: string;
   detail: string;
   rawDetail?: string | null;
+};
+
+type AppMessageTone = 'error' | 'info' | 'success';
+
+type AppMessageState = {
+  id: number;
+  tone: AppMessageTone;
+  text: string;
 };
 
 function isContactTagValueItemType(itemType: ContactTagItemTypeV1) {
@@ -899,7 +984,7 @@ function contactTagDraftValueHasContent(item: ContactTagItemV1, value: ContactTa
 function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
   const isZh = locale === 'zh-CN';
   return {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     groups: [
       {
         id: 'identity',
@@ -1833,12 +1918,15 @@ function hexToRgba(hex: string, alpha: number) {
 
 function WindowControlButtons({
   windowBridge,
-  windowState
+  windowState,
+  allowMaximize = true
 }: {
   windowBridge?: DesktopWindowApi;
   windowState: DesktopWindowState | null;
+  allowMaximize?: boolean;
 }) {
   const isMaximized = Boolean(windowState?.isMaximized);
+  const canMaximize = allowMaximize && windowState?.isMaximizable !== false;
 
   return (
     <Group gap={0} wrap="nowrap" className="window-no-drag window-controls">
@@ -1850,14 +1938,16 @@ function WindowControlButtons({
       >
         <span aria-hidden="true">−</span>
       </button>
-      <button
-        type="button"
-        className="window-control-button window-control-button-toggle"
-        aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
-        onClick={() => void windowBridge?.toggleMaximize()}
-      >
-        <span aria-hidden="true">{isMaximized ? '❐' : '□'}</span>
-      </button>
+      {canMaximize ? (
+        <button
+          type="button"
+          className="window-control-button window-control-button-toggle"
+          aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
+          onClick={() => void windowBridge?.toggleMaximize()}
+        >
+          <span aria-hidden="true">{isMaximized ? '❐' : '□'}</span>
+        </button>
+      ) : null}
       <button
         type="button"
         className="window-control-button window-control-button-danger window-control-button-close"
@@ -2141,10 +2231,25 @@ const CONTACT_PROFILE_FORM_SECTION_ORDER = [
 
 const LEGACY_PROFILE_FIELD_LABELS: Record<string, { zh: string; en: string }> = {
   language: { zh: '语种', en: 'Language' },
+  displayLanguage: { zh: '语种', en: 'Language' },
+  remarkName: { zh: '姓名', en: 'Name' },
+  remarkAge: { zh: '年龄', en: 'Age' },
+  remarkBirthday: { zh: '生日', en: 'Birthday' },
+  remarkIncome: { zh: '收入', en: 'Income' },
+  remarkProfession: { zh: '职业', en: 'Profession' },
+  remarkLike: { zh: '爱好', en: 'Hobby' },
+  remarkLocation: { zh: '所在地', en: 'Location' },
+  remarkNationality: { zh: '国籍', en: 'Nationality' },
   beginTime: { zh: '开始时间', en: 'Start time' },
-  otherRemark: { zh: '其他备注', en: 'Other remark' },
+  remarkMaritalStatus: { zh: '婚姻状态', en: 'Marital status' },
+  remarkIsCut: { zh: '是否已购', en: 'Purchased' },
+  remarkIsCertified: { zh: '是否认证', en: 'Certification' },
+  remarkCutCount: { zh: '购买次数', en: 'Purchase count' },
   remarkIntention: { zh: '意向度', en: 'Intent Score' },
+  remarkTransactionAccount: { zh: '交易账号', en: 'Trading account' },
   remarkVirtualPlatform: { zh: '平台', en: 'Platform' },
+  remarkRechargeAmount: { zh: '购买金额', en: 'Purchase amount' },
+  otherRemark: { zh: '其他备注', en: 'Other remark' },
   phone: { zh: '电话', en: 'Phone' }
 };
 
@@ -2986,8 +3091,8 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
 }
 
 export function App() {
-  const bridge = window.kt4Desktop ?? window.kt3Desktop;
-  const windowBridge = window.kt4Window ?? window.kt3Window;
+  const bridge = window.kt4Desktop;
+  const windowBridge = window.kt4Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
@@ -3015,7 +3120,11 @@ export function App() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
+  const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
+  const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [appMessage, setAppMessage] = useState<AppMessageState | null>(null);
   const [isProxyModalOpen, setIsProxyModalOpen] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
@@ -3139,6 +3248,7 @@ export function App() {
   const [isMuted, setIsMuted] = useState(false);
   const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
   const floatingNavCloseTimerRef = useRef<number | null>(null);
+  const appMessageTimerRef = useRef<number | null>(null);
   const secondaryNavResizeCleanupRef = useRef<(() => void) | null>(null);
   const platformAsideResizeCleanupRef = useRef<(() => void) | null>(null);
   const isResizingSecondaryNavRef = useRef(false);
@@ -3183,6 +3293,7 @@ export function App() {
     summary?.options.mode === 'development' ||
     summary?.options.mode === 'test' ||
     import.meta.env.DEV;
+  const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
 
   const clearTagCenterLivePreviewTimer = () => {
     if (tagCenterLivePreviewTimerRef.current) {
@@ -3196,6 +3307,41 @@ export function App() {
       window.clearTimeout(tagCenterSaveFeedbackTimerRef.current);
       tagCenterSaveFeedbackTimerRef.current = null;
     }
+  };
+
+  const clearAppMessageTimer = () => {
+    if (appMessageTimerRef.current) {
+      window.clearTimeout(appMessageTimerRef.current);
+      appMessageTimerRef.current = null;
+    }
+  };
+
+  const showAppMessage = (text: string, tone: AppMessageTone = 'info') => {
+    const normalized = text.trim();
+    if (!normalized) {
+      return;
+    }
+    clearAppMessageTimer();
+    setAppMessage({
+      id: Date.now(),
+      tone,
+      text: normalized
+    });
+    appMessageTimerRef.current = window.setTimeout(() => {
+      setAppMessage(null);
+      appMessageTimerRef.current = null;
+    }, 3_600);
+  };
+
+  const showAppError = (text: string) => {
+    setError(text);
+    showAppMessage(text, 'error');
+  };
+
+  const clearAppError = () => {
+    setError(null);
+    clearAppMessageTimer();
+    setAppMessage(null);
   };
 
   const openTagCenterLivePreview = () => {
@@ -3262,8 +3408,22 @@ export function App() {
     return () => {
       clearContactProfileRefreshStatusTimer();
       clearTagCenterSaveFeedbackTimer();
+      clearAppMessageTimer();
     };
   }, []);
+
+  useEffect(() => {
+    if (!error && auth?.lastError) {
+      showAppMessage(auth.lastError, 'error');
+    }
+  }, [auth?.lastError, error]);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      clearAppMessageTimer();
+      setAppMessage(null);
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     return () => {
@@ -3296,17 +3456,23 @@ export function App() {
     async function load() {
       if (!bridge) {
         if (active) {
-          setError('preload bridge unavailable');
+          showAppError('preload bridge unavailable');
         }
         return;
       }
 
       try {
-        const authSnapshot = await bridge.getAuthSnapshot();
+        const [authSnapshot, unauthenticatedRuntimeSummary] = await Promise.all([
+          bridge.getAuthSnapshot(),
+          bridge.getRuntimeSummary().catch(() => null)
+        ]);
         if (!active) {
           return;
         }
         setAuth(authSnapshot);
+        if (unauthenticatedRuntimeSummary) {
+          setSummary(unauthenticatedRuntimeSummary);
+        }
 
         if (authSnapshot.status === 'authenticated') {
           const localPersistencePromise = bridge.getLocalPersistenceSnapshot().catch(() => null);
@@ -3333,7 +3499,7 @@ export function App() {
             setRestoredLocalPersistence(localPersistence);
           });
           const [runtimeSummary, pluginResolution] = await Promise.all([
-            bridge.getRuntimeSummary(),
+            unauthenticatedRuntimeSummary ? Promise.resolve(unauthenticatedRuntimeSummary) : bridge.getRuntimeSummary(),
             bridge.getPluginResolutionSnapshot().catch(() => null)
           ]);
           if (!active) {
@@ -3360,13 +3526,13 @@ export function App() {
           setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
         } else {
           setRestoredLocalPersistence(null);
-          setSummary(null);
+          setSummary(unauthenticatedRuntimeSummary ?? null);
           setPluginResolutionSnapshot(null);
           setWorkspaceZoomFactor(DEFAULT_WORKSPACE_ZOOM_FACTOR);
         }
       } catch (loadError) {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : 'desktop runtime load failed');
+          showAppError(loadError instanceof Error ? loadError.message : 'desktop runtime load failed');
         }
       }
     }
@@ -3779,27 +3945,29 @@ export function App() {
     return `${copy.network}${copy.measuring}`;
   }
 
-  async function handleLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function performLogin(loginUsername: string, loginPassword: string, options?: { quickLoginKey?: string }) {
     if (!bridge) {
-      setError('preload bridge unavailable');
+      showAppError('preload bridge unavailable');
       return;
     }
-    if (!username.trim() || !password.trim()) {
-      setError(copy.loginMissing);
+    const normalizedUsername = loginUsername.trim();
+    const normalizedPassword = loginPassword.trim();
+    if (!normalizedUsername || !normalizedPassword) {
+      showAppError(copy.loginMissing);
       return;
     }
 
     setSubmitting(true);
-    setError(null);
+    setQuickLoginKey(options?.quickLoginKey ?? null);
+    clearAppError();
     try {
       const snapshot = await bridge.login({
-        username: username.trim(),
-        password: password.trim()
+        username: normalizedUsername,
+        password: normalizedPassword
       });
       setAuth(snapshot);
       if (snapshot.status !== 'authenticated') {
-        setError(snapshot.lastError ?? '登录失败');
+        showAppError(snapshot.lastError ?? '登录失败');
         return;
       }
       const [runtimeSummary, pluginResolution] = await Promise.all([
@@ -3810,10 +3978,30 @@ export function App() {
       setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
       setPassword('');
     } catch (loginError) {
-      setError(loginError instanceof Error ? loginError.message : copy.loginFailed);
+      showAppError(loginError instanceof Error ? loginError.message : copy.loginFailed);
     } finally {
       setSubmitting(false);
+      setQuickLoginKey(null);
     }
+  }
+
+  async function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await performLogin(username, password);
+  }
+
+  async function handleQuickLogin(account: (typeof DEBUG_QUICK_LOGIN_ACCOUNTS)[number]) {
+    setUsername(account.username);
+    setPassword('');
+    await performLogin(account.username, account.password, { quickLoginKey: account.key });
+  }
+
+  function handleOpenRegisterModal() {
+    if (!bridge) {
+      return;
+    }
+
+    void bridge.openRegisterAccountWindow({ locale });
   }
 
   async function handleLogout() {
@@ -3828,6 +4016,20 @@ export function App() {
     setPluginActionError(null);
     setPluginActionResult(null);
     setPassword('');
+  }
+
+  async function handleConfirmLogout() {
+    if (isLogoutSubmitting) {
+      return;
+    }
+
+    setIsLogoutSubmitting(true);
+    try {
+      await handleLogout();
+      setIsLogoutConfirmOpen(false);
+    } finally {
+      setIsLogoutSubmitting(false);
+    }
   }
 
   async function refreshPluginResolutionSnapshot() {
@@ -3958,7 +4160,7 @@ export function App() {
   function handleReset() {
     setUsername('');
     setPassword('');
-    setError(null);
+    clearAppError();
   }
 
   async function handleToggleSecondaryNavMode() {
@@ -4256,6 +4458,64 @@ export function App() {
     void persistWorkspaceSection('teams');
   }
 
+  function normalizeDesktopBridgeError(error: unknown) {
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    return raw
+      .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+      .replace(/^Error:\s*/i, '')
+      .trim() || 'request_failed';
+  }
+
+  function isAuthSessionExpiredError(error: unknown) {
+    const message = normalizeDesktopBridgeError(error).toLowerCase();
+    return (
+      message.includes('auth_session_expired') ||
+      message.includes('auth_required') ||
+      message.includes('auth_invalid_token') ||
+      message.includes('authorization token is invalid') ||
+      message.includes('invalid token') ||
+      message.includes('token is invalid') ||
+      message.includes('unauthorized')
+    );
+  }
+
+  function authSessionExpiredMessage() {
+    return locale === 'zh-CN'
+      ? '登录已过期，请重新登录。'
+      : 'Your session has expired. Please sign in again.';
+  }
+
+  async function handleTeamRequestError(error: unknown) {
+    if (!isAuthSessionExpiredError(error)) {
+      return false;
+    }
+
+    setTeamItems([]);
+    setTeamMembers([]);
+    setSelectedTeamId(null);
+    setTeamError(null);
+    setSummary(null);
+    setPluginResolutionSnapshot(null);
+    setPluginActionError(null);
+    setPluginActionResult(null);
+
+    if (bridge) {
+      try {
+        const snapshot = await bridge.getAuthSnapshot();
+        if (snapshot.status === 'authenticated') {
+          await handleLogout();
+        } else {
+          setAuth(snapshot);
+        }
+      } catch {
+        await handleLogout();
+      }
+    }
+
+    showAppError(authSessionExpiredMessage());
+    return true;
+  }
+
   async function loadMyTeams() {
     if (!bridge || !isAuthenticated) {
       return;
@@ -4273,7 +4533,9 @@ export function App() {
         return items[0]?.id ?? null;
       });
     } catch (teamLoadError) {
-      setTeamError(teamLoadError instanceof Error ? teamLoadError.message : String(teamLoadError));
+      if (!(await handleTeamRequestError(teamLoadError))) {
+        setTeamError(normalizeDesktopBridgeError(teamLoadError));
+      }
     } finally {
       setTeamLoading(false);
     }
@@ -4291,7 +4553,9 @@ export function App() {
       setTeamMembers(members);
     } catch (memberLoadError) {
       setTeamMembers([]);
-      setTeamError(memberLoadError instanceof Error ? memberLoadError.message : String(memberLoadError));
+      if (!(await handleTeamRequestError(memberLoadError))) {
+        setTeamError(normalizeDesktopBridgeError(memberLoadError));
+      }
     } finally {
       setTeamMemberLoading(false);
     }
@@ -4316,7 +4580,9 @@ export function App() {
       await loadMyTeams();
       setSelectedTeamId(detail.team.id);
     } catch (createError) {
-      setTeamError(createError instanceof Error ? createError.message : String(createError));
+      if (!(await handleTeamRequestError(createError))) {
+        setTeamError(normalizeDesktopBridgeError(createError));
+      }
     } finally {
       setTeamLoading(false);
     }
@@ -4349,7 +4615,9 @@ export function App() {
       setTeamMemberInitialPassword('');
       await Promise.all([loadMyTeams(), loadTeamMembers(selectedTeamId)]);
     } catch (addError) {
-      setTeamError(addError instanceof Error ? addError.message : String(addError));
+      if (!(await handleTeamRequestError(addError))) {
+        setTeamError(normalizeDesktopBridgeError(addError));
+      }
     } finally {
       setTeamMemberLoading(false);
     }
@@ -4370,7 +4638,9 @@ export function App() {
       });
       await loadTeamMembers(selectedTeamId);
     } catch (roleError) {
-      setTeamError(roleError instanceof Error ? roleError.message : String(roleError));
+      if (!(await handleTeamRequestError(roleError))) {
+        setTeamError(normalizeDesktopBridgeError(roleError));
+      }
     } finally {
       setTeamMemberLoading(false);
     }
@@ -4390,7 +4660,9 @@ export function App() {
       });
       await Promise.all([loadMyTeams(), loadTeamMembers(selectedTeamId)]);
     } catch (removeError) {
-      setTeamError(removeError instanceof Error ? removeError.message : String(removeError));
+      if (!(await handleTeamRequestError(removeError))) {
+        setTeamError(normalizeDesktopBridgeError(removeError));
+      }
     } finally {
       setTeamMemberLoading(false);
     }
@@ -4429,6 +4701,70 @@ export function App() {
 
   const supportedPlatformMap = new Map(SUPPORTED_PLATFORMS.map((platform) => [platform.id, platform]));
   const resolvePlatformLabel = (platformId: string) => supportedPlatformMap.get(platformId)?.label ?? platformId;
+  const normalizeAccountIdentityText = (value?: string | null) => value?.trim() ?? '';
+  const isGenericPlatformIdentityName = (platformId: string, value?: string | null) => {
+    const normalized = normalizeAccountIdentityText(value);
+    if (!normalized) {
+      return true;
+    }
+
+    const normalizedLower = normalized.toLowerCase();
+    const platformLabelLower = resolvePlatformLabel(platformId).trim().toLowerCase();
+    if (!platformLabelLower) {
+      return false;
+    }
+
+    if (
+      normalizedLower === platformLabelLower ||
+      normalizedLower === `${platformLabelLower} port` ||
+      normalizedLower === `${platformLabelLower} 端口`
+    ) {
+      return true;
+    }
+
+    const suffix = normalizedLower.startsWith(`${platformLabelLower} `)
+      ? normalizedLower.slice(platformLabelLower.length + 1).trim()
+      : '';
+    return Boolean(suffix && /^\d+$/.test(suffix));
+  };
+  const firstMeaningfulAccountIdentityText = (platformId: string, values: Array<string | null | undefined>) => {
+    for (const value of values) {
+      const normalized = normalizeAccountIdentityText(value);
+      if (normalized && !isGenericPlatformIdentityName(platformId, normalized)) {
+        return normalized;
+      }
+    }
+
+    return null;
+  };
+  const resolvePlatformAccountIdentityDisplay = (
+    instance: DesktopPlatformInstanceV1,
+    observedState: ObservedPluginPlatformState | null | undefined,
+    effectiveStatus: DesktopPlatformInstanceV1['status']
+  ) => {
+    const socialName = firstMeaningfulAccountIdentityText(instance.platform, [
+      observedState?.identity?.displayName,
+      instance.cachedDisplayName
+    ]);
+    const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, [
+      observedState?.identity?.uid,
+      observedState?.identity?.username,
+      observedState?.identity?.phone,
+      instance.cachedUid,
+      observedState?.identity?.accountId
+    ]);
+    const title = socialName ?? socialUserId ?? instance.instanceId;
+    const subtitle = socialUserId && socialUserId !== title ? socialUserId : resolveInstanceStatusLabel(effectiveStatus);
+
+    return {
+      title,
+      subtitle,
+      socialName,
+      socialUserId,
+      avatarName: socialName ?? socialUserId ?? title,
+      avatarUid: socialUserId ?? observedState?.identity?.uid ?? instance.cachedUid ?? instance.instanceId
+    };
+  };
   const localInstances = effectiveLocalPersistence?.instances ?? [];
   const activeLocalInstances = localInstances.filter((instance) => instance.status !== 'archived' && !instance.archivedAt);
   const platformInstanceMap = new Map<string, DesktopPlatformInstanceV1[]>();
@@ -4869,7 +5205,7 @@ export function App() {
   const isContactTagSchemaFromService = Boolean(contactTagSchema);
   const contactProfileService =
     summary?.services.find((service) => service.serviceName === 'kt4-contact-profile-service') ??
-    summary?.services.find((service) => service.serviceName === 'kt3-contact-profile-service') ??
+    summary?.services.find((service) => service.serviceName === 'kt4-contact-profile-service') ??
     null;
   const contactTagMissingServiceCapabilities = (contactProfileService?.missingCapabilities ?? []).filter((capability) =>
     CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.includes(capability)
@@ -4958,7 +5294,7 @@ export function App() {
   const entitlementPrimaryValue = entitlementSnapshot?.primaryDisplay.value ?? '-';
   const networkProbe =
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
-    diagnostics?.probes.find((probe) => probe.probeId === 'kt3-auth');
+    diagnostics?.probes.find((probe) => probe.probeId === 'kt4-auth');
   const businessProbe = diagnostics?.probes.find((probe) => probe.probeId === 'business');
   const homeHeaderMetrics = [
     {
@@ -7651,11 +7987,11 @@ export function App() {
   const navTextActionStyles = (active: boolean): CSSProperties => ({
     width: '100%',
     minWidth: 0,
-    height: locale === 'zh-CN' ? 34 : 30,
-    minHeight: locale === 'zh-CN' ? 34 : 30,
+    height: locale === 'zh-CN' ? 36 : 32,
+    minHeight: locale === 'zh-CN' ? 36 : 32,
     margin: 0,
-    borderRadius: 3,
-    padding: 0,
+    borderRadius: 10,
+    padding: '0 6px',
     color: active ? '#ffffff' : 'var(--mantine-color-gray-7)',
     background: active ? navAccentColor : 'transparent',
     border: 'none',
@@ -7663,9 +7999,10 @@ export function App() {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontSize: locale === 'zh-CN' ? 14 : 11,
+    fontSize: locale === 'zh-CN' ? 13 : 11,
     fontWeight: 700,
     lineHeight: 1,
+    whiteSpace: 'nowrap',
     transition: 'background-color 140ms ease, color 140ms ease, transform 140ms ease',
     ['--workspace-nav-text-hover' as string]: hexToRgba(navAccentColor, 0.12),
     ['--workspace-nav-text-hover-color' as string]: navAccentColor
@@ -8072,16 +8409,7 @@ export function App() {
                 const effectiveStatus =
                   mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                 const isDimmed = effectiveStatus !== 'authenticated';
-                const identityName =
-                  observedState?.identity?.displayName ??
-                  observedState?.identity?.username ??
-                  instance.cachedDisplayName ??
-                  instance.displayName;
-                const identitySubtitle =
-                  observedState?.identity?.uid ??
-                  observedState?.identity?.username ??
-                  instance.cachedUid ??
-                  resolveInstanceStatusLabel(effectiveStatus);
+                const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
 
                 return (
                   <UnstyledButton
@@ -8104,17 +8432,17 @@ export function App() {
                             platformId,
                             platformLabel,
                             avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
-                            identityName,
-                            identityUid: observedState?.identity?.uid ?? observedState?.identity?.username ?? instance.cachedUid,
+                            identityName: identityDisplay.avatarName,
+                            identityUid: identityDisplay.avatarUid,
                             accountId: instance.instanceId,
                             loggedIn: effectiveStatus === 'authenticated',
                             size: 44
                           })}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
-                          <Text className="workspace-port-nav-item__label">{identityName}</Text>
+                          <Text className="workspace-port-nav-item__label">{identityDisplay.title}</Text>
                           <Text className="workspace-port-nav-item__description">
-                            {identitySubtitle}
+                            {identityDisplay.subtitle}
                           </Text>
                         </Box>
                       </Group>
@@ -8176,7 +8504,7 @@ export function App() {
 
     if (section === 'user') {
       return (
-        <Stack gap="sm" h="100%">
+        <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
           {renderSecondaryNavIdentity({
             title: locale === 'zh-CN' ? '我的' : 'User',
             subtitle: locale === 'zh-CN' ? '用户工作区' : 'User workspace'
@@ -8200,6 +8528,22 @@ export function App() {
                 }}
               />
             ))}
+          </Stack>
+          <Stack gap="xs">
+            <Divider />
+            <Button
+              fullWidth
+              color="red"
+              variant="light"
+              justify="flex-start"
+              leftSection={<IconLogout size={16} stroke={1.75} />}
+              onClick={() => {
+                closeIfNeeded();
+                setIsLogoutConfirmOpen(true);
+              }}
+            >
+              {workspaceCopy.logout}
+            </Button>
           </Stack>
         </Stack>
       );
@@ -8270,7 +8614,7 @@ export function App() {
     return (
       <main className="screen-shell">
         <section className="screen-card">
-          <h1>KT3 Desktop</h1>
+          <h1>KT4 Desktop</h1>
           <p className="muted">preload bridge unavailable</p>
         </section>
       </main>
@@ -8281,8 +8625,15 @@ export function App() {
     return (
       <main className="screen-shell login-shell window-drag-region">
         <section className="login-stage">
+          {appMessage ? (
+            <div className="app-message-layer window-no-drag" role="presentation">
+              <div key={appMessage.id} className="app-message" data-tone={appMessage.tone} role="alert">
+                {appMessage.text}
+              </div>
+            </div>
+          ) : null}
           <div className="login-window-controls window-no-drag">
-            <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
+            <WindowControlButtons windowBridge={windowBridge} windowState={windowState} allowMaximize={false} />
           </div>
           <aside className="login-stage__aside window-no-drag">
             <div>
@@ -8340,9 +8691,6 @@ export function App() {
                 />
               </label>
 
-              {error ? <p className="error-message">{error}</p> : null}
-              {auth?.lastError && !error ? <p className="error-message">{auth.lastError}</p> : null}
-
               <div className="login-form__actions">
                 <button className="primary-button" type="submit" disabled={submitting}>
                   {submitting ? copy.submitting : copy.submit}
@@ -8350,6 +8698,28 @@ export function App() {
                 <button className="secondary-button secondary-button-ghost" type="button" onClick={handleReset}>
                   {copy.reset}
                 </button>
+                <div className="login-form__account-actions">
+                  <button className="login-register-text-button" type="button" onClick={handleOpenRegisterModal}>
+                    {copy.register}
+                  </button>
+                  {shouldShowDebugQuickLogin
+                    ? DEBUG_QUICK_LOGIN_ACCOUNTS.map((account) => {
+                        const isLoading = submitting && quickLoginKey === account.key;
+                        return (
+                          <button
+                            key={account.key}
+                            className="login-debug-account-link"
+                            type="button"
+                            title={locale === 'zh-CN' ? account.zhHint : account.enHint}
+                            disabled={submitting}
+                            onClick={() => void handleQuickLogin(account)}
+                          >
+                            {isLoading ? (locale === 'zh-CN' ? `${account.username} 登录中…` : `${account.username} signing in…`) : account.username}
+                          </button>
+                        );
+                      })
+                    : null}
+                </div>
               </div>
             </form>
           </section>
@@ -8656,7 +9026,7 @@ export function App() {
               })}
             </Stack>
 
-            <Stack gap={2} align="stretch" className="workspace-primary-nav__bottom">
+            <Stack gap={6} align="stretch" className="workspace-primary-nav__bottom">
               <UnstyledButton
                 className="workspace-nav-text-action"
                 data-active={selectedSection === 'user' ? 'true' : 'false'}
@@ -8900,8 +9270,14 @@ export function App() {
                                       {instances.map((instance) => {
                                         const isLoggedIn = isLoggedInPlatformInstance(instance);
                                         const isExpired = isExpiredPlatformInstance(instance);
-                                        const identityName = instance.cachedDisplayName ?? instance.displayName;
-                                        const identityUid = instance.cachedUid ?? (locale === 'zh-CN' ? '暂无 UID' : 'UID unavailable');
+                                        const identityDisplay = resolvePlatformAccountIdentityDisplay(
+                                          instance,
+                                          null,
+                                          instance.status
+                                        );
+                                        const identityName = identityDisplay.title;
+                                        const identityUid =
+                                          identityDisplay.socialUserId ?? (locale === 'zh-CN' ? '暂无 UID' : 'UID unavailable');
                                         const cardActionHint = isLoggedIn
                                           ? locale === 'zh-CN'
                                             ? '点击打开'
@@ -9612,8 +9988,8 @@ export function App() {
                                       <Text fw={700}>{locale === 'zh-CN' ? '标签分组' : 'Groups'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {locale === 'zh-CN'
-                                          ? '分组只服务于 KT3 客户端布局。删除分组时，已有字段会自动转为未分组。'
-                                          : 'Groups are KT3-only layout primitives. Removing a group moves its fields into the ungrouped bucket automatically.'}
+                                          ? '分组只服务于 KT4 客户端布局。删除分组时，已有字段会自动转为未分组。'
+                                          : 'Groups are KT4-only layout primitives. Removing a group moves its fields into the ungrouped bucket automatically.'}
                                       </Text>
                                     </Box>
                                     <Button size="compact-sm" variant="light" onClick={handleTagCenterAddGroup}>
@@ -10429,8 +10805,8 @@ export function App() {
                                         <Box className="tag-center-legacy-note">
                                           <Text size="sm">
                                             {locale === 'zh-CN'
-                                              ? '分组和 divider 仍然是 KT3-only；旧版只会看到按顺序展平后的输入项。'
-                                              : 'Groups and divider items stay KT3-only. The old desktop sees only flattened ordered inputs.'}
+                                              ? '分组和 divider 仍然是 KT4-only；旧版只会看到按顺序展平后的输入项。'
+                                              : 'Groups and divider items stay KT4-only. The old desktop sees only flattened ordered inputs.'}
                                           </Text>
                                         </Box>
                                       </Stack>
@@ -12942,6 +13318,39 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <Modal
+        opened={isLogoutConfirmOpen}
+        onClose={() => {
+          if (!isLogoutSubmitting) {
+            setIsLogoutConfirmOpen(false);
+          }
+        }}
+        title={workspaceCopy.logoutConfirmTitle}
+        centered
+        withCloseButton={!isLogoutSubmitting}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {workspaceCopy.logoutConfirmDetail}
+          </Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              variant="default"
+              disabled={isLogoutSubmitting}
+              onClick={() => setIsLogoutConfirmOpen(false)}
+            >
+              {workspaceCopy.logoutConfirmCancel}
+            </Button>
+            <Button
+              color="red"
+              loading={isLogoutSubmitting}
+              onClick={() => void handleConfirmLogout()}
+            >
+              {workspaceCopy.logoutConfirmConfirm}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </main>
   );
 }
