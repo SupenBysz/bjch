@@ -17,6 +17,7 @@ function createHostApiRecorder() {
   const translationRequests = [];
   const debugStates = [];
   const sessionUpdates = [];
+  const identityUpdates = [];
   const logs = [];
   const preparedOutgoingRequests = [];
 
@@ -25,6 +26,7 @@ function createHostApiRecorder() {
     translationRequests,
     debugStates,
     sessionUpdates,
+    identityUpdates,
     logs,
     preparedOutgoingRequests,
     hostApi: {
@@ -43,7 +45,9 @@ function createHostApiRecorder() {
         }
       },
       identity: {
-        async upsert() {}
+        async upsert(input) {
+          identityUpdates.push(input);
+        }
       },
       conversation: {
         async emit(event) {
@@ -279,6 +283,64 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.match(source, /emit\('outgoing_send_state', payload\)/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
+});
+
+test('local whatsapp runtime extracts account identity from Store and localStorage fallbacks', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 40000);
+
+  assert.match(runtimeSnippet, /function readWhatsAppAccountSnapshot/);
+  assert.match(runtimeSnippet, /function ensureWhatsAppStoreIdentityAccess/);
+  assert.match(runtimeSnippet, /window\.Store/);
+  assert.match(runtimeSnippet, /Conn/);
+  assert.match(runtimeSnippet, /pushname/);
+  assert.match(runtimeSnippet, /getMaybeMeUser/);
+  assert.match(runtimeSnippet, /getMaybeMePnUser/);
+  assert.match(runtimeSnippet, /last-wid-md/);
+  assert.match(runtimeSnippet, /webpackChunkwhatsapp_web_client/);
+  assert.match(source, /account && account\.phone \? account\.phone : ''/);
+});
+
+test('whatsapp runtime injection persists account identity from auth state', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createWhatsAppRuntimeInjectionController({
+    accountId: 'whatsapp-account-1',
+    viewId: 'wa-view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'whatsapp',
+    viewId: 'wa-view-1',
+    accountId: 'whatsapp-account-1',
+    occurredAt: '2026-04-14T09:00:00.000Z',
+    type: 'auth_state',
+    payload: {
+      authState: 'logged_in',
+      account: {
+        accountId: 'whatsapp-account-1',
+        displayName: '客户运营号',
+        phone: '85253455977'
+      }
+    }
+  });
+
+  assert.equal(recorder.identityUpdates.length, 1);
+  assert.deepEqual(recorder.identityUpdates[0], {
+    platform: 'whatsapp',
+    accountId: 'whatsapp-account-1',
+    uid: '85253455977',
+    displayName: '客户运营号',
+    fetchedAt: recorder.identityUpdates[0].fetchedAt,
+    raw: {
+      source: 'whatsapp-auth-state',
+      phone: '85253455977',
+      businessName: undefined,
+      accountId: 'whatsapp-account-1'
+    }
+  });
 });
 
 test('local whatsapp runtime injects right-side contact edit buttons for supported list rows', () => {

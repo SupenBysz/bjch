@@ -1,4 +1,4 @@
-import type { DesktopResourceSnapshotV1, Kt3EntitlementSnapshotV1 } from '@kt4/contracts';
+import type { DesktopResourceSnapshotV1, Kt4EntitlementSnapshotV1 } from '@kt4/contracts';
 import type { EntitlementClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { RuntimeIdentityRuntime } from './runtime-identity';
@@ -6,7 +6,7 @@ import type { RuntimeIdentityRuntime } from './runtime-identity';
 export interface DesktopEntitlementRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';
   resource?: DesktopResourceSnapshotV1;
-  snapshot?: Kt3EntitlementSnapshotV1;
+  snapshot?: Kt4EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
 }

@@ -13,7 +13,7 @@ function resolveLocale(value: string | null): AnnouncementLocale {
 }
 
 export function AnnouncementPanelApp() {
-  const bridge = (window as Window & { kt3Desktop?: AnnouncementPanelBridgeApi }).kt3Desktop;
+  const bridge = (window as Window & { kt4Desktop?: AnnouncementPanelBridgeApi }).kt4Desktop;
   const shellRef = useRef<HTMLDivElement | null>(null);
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));

@@ -255,11 +255,11 @@ Stage1 remains frozen as the validated mock-preview baseline.
 
 The next approved phase is tracked separately here:
 
-- `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-local-translation-input-preview-stage1/docs/local-translation-provider-integration-plan-v1.md`
+- `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt4d-local-translation-input-preview-stage1/docs/local-translation-provider-integration-plan-v1.md`
 
 That next phase is constrained to:
 
-1. keep orchestration inside `kt3-desktop`
+1. keep orchestration inside `kt4-desktop`
 2. let the operator choose one current local translation channel
 3. allow automatic fallback only to the remote runtime provider
 4. keep old `kt-desktop` out of scope

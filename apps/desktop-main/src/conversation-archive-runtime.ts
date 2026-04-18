@@ -102,6 +102,53 @@ export interface ConversationArchiveAppendResult {
   reason?: string;
 }
 
+export type ConversationPrivateSyncStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'conflict';
+
+export interface ConversationPrivateSyncEnqueueInput {
+  event: ConversationEventV1;
+  memberId: string;
+  tenantId: string;
+  payloadJson: string;
+  payloadHash: string;
+}
+
+export interface ConversationPrivateSyncOutboxItem {
+  syncId: string;
+  eventId: string;
+  userId: string;
+  memberId: string;
+  tenantId: string;
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  eventType: ConversationEventV1['eventType'];
+  occurredAt: string;
+  payloadJson: string;
+  payloadHash: string;
+  status: ConversationPrivateSyncStatus;
+  attemptCount: number;
+  confirmationId?: string | null;
+  confirmedAt?: string | null;
+  lastError?: string | null;
+  nextAttemptAt?: string | null;
+  lastAttemptAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationPrivateSyncFailureInput {
+  syncId: string;
+  error: string;
+  retryable?: boolean;
+  nextAttemptAt?: string | null;
+}
+
+export interface ConversationPrivateSyncSuccessInput {
+  syncId: string;
+  confirmationId: string;
+  confirmedAt: string;
+}
+
 export interface ConversationArchiveRuntimeOptions {
   userDataPath: string;
 }
@@ -159,6 +206,10 @@ export interface ConversationArchiveRuntime {
     mode: string;
     translationPurpose?: ConversationTranslationPurposeV1;
   }): Promise<ConversationTranslationArchiveRecordV1 | null>;
+  enqueuePrivateSyncEvent(input: ConversationPrivateSyncEnqueueInput): Promise<ConversationPrivateSyncOutboxItem | null>;
+  claimPendingPrivateSyncEvents(input?: { limit?: number; now?: string }): Promise<ConversationPrivateSyncOutboxItem[]>;
+  markPrivateSyncEventSynced(input: ConversationPrivateSyncSuccessInput): Promise<ConversationPrivateSyncOutboxItem | null>;
+  markPrivateSyncEventFailed(input: ConversationPrivateSyncFailureInput): Promise<ConversationPrivateSyncOutboxItem | null>;
   findCurrentMessage(input: {
     platform: string;
     accountId: string;
@@ -301,6 +352,240 @@ function readArchiveAssetUploadSummary(
     uploadedCount: Number(row?.uploaded_count ?? 0),
     failedCount: Number(row?.failed_count ?? 0)
   };
+}
+
+function buildPrivateSyncId(memberId: string, tenantId: string, eventId: string) {
+  return `${memberId.trim()}::${tenantId.trim()}::${eventId.trim()}`;
+}
+
+function mapPrivateSyncOutboxRow(row: Record<string, unknown> | undefined): ConversationPrivateSyncOutboxItem | null {
+  if (!row) {
+    return null;
+  }
+
+  return {
+    syncId: `${row.sync_id ?? ''}`,
+    eventId: `${row.event_id ?? ''}`,
+    userId: `${row.user_id ?? ''}`,
+    memberId: `${row.member_id ?? ''}`,
+    tenantId: `${row.tenant_id ?? ''}`,
+    platform: `${row.platform ?? ''}`,
+    accountId: `${row.account_id ?? ''}`,
+    conversationId: `${row.conversation_id ?? ''}`,
+    eventType: `${row.event_type ?? ''}` as ConversationEventV1['eventType'],
+    occurredAt: `${row.occurred_at ?? ''}`,
+    payloadJson: `${row.payload_json ?? '{}'}`,
+    payloadHash: `${row.payload_hash ?? ''}`,
+    status: `${row.status ?? 'pending'}` as ConversationPrivateSyncStatus,
+    attemptCount: Number(row.attempt_count ?? 0),
+    confirmationId: typeof row.confirmation_id === 'string' ? row.confirmation_id : null,
+    confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : null,
+    lastError: typeof row.last_error === 'string' ? row.last_error : null,
+    nextAttemptAt: typeof row.next_attempt_at === 'string' ? row.next_attempt_at : null,
+    lastAttemptAt: typeof row.last_attempt_at === 'string' ? row.last_attempt_at : null,
+    createdAt: `${row.created_at ?? ''}`,
+    updatedAt: `${row.updated_at ?? ''}`
+  };
+}
+
+function readPrivateSyncOutboxItem(
+  db: ConversationArchiveWriteConnection,
+  syncId: string
+): ConversationPrivateSyncOutboxItem | null {
+  const row = db.prepare(`
+    SELECT *
+    FROM conversation_private_sync_outbox
+    WHERE sync_id = ?
+    LIMIT 1
+  `).get(syncId) as Record<string, unknown> | undefined;
+
+  return mapPrivateSyncOutboxRow(row);
+}
+
+function enqueuePrivateSyncOutboxEvent(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  input: ConversationPrivateSyncEnqueueInput
+): ConversationPrivateSyncOutboxItem | null {
+  const memberId = input.memberId.trim();
+  const tenantId = input.tenantId.trim();
+  const eventId = input.event.eventId.trim();
+  const payloadJson = input.payloadJson.trim();
+  const payloadHash = input.payloadHash.trim();
+  if (!memberId || !tenantId || !eventId || !payloadJson || !payloadHash) {
+    return null;
+  }
+
+  const syncId = buildPrivateSyncId(memberId, tenantId, eventId);
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO conversation_private_sync_outbox (
+      sync_id,
+      event_id,
+      user_id,
+      member_id,
+      tenant_id,
+      platform,
+      account_id,
+      conversation_id,
+      event_type,
+      occurred_at,
+      payload_json,
+      payload_hash,
+      status,
+      attempt_count,
+      created_at,
+      updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
+    ON CONFLICT(event_id, member_id, tenant_id) DO UPDATE SET
+      payload_json = CASE
+        WHEN conversation_private_sync_outbox.status = 'synced' THEN conversation_private_sync_outbox.payload_json
+        ELSE excluded.payload_json
+      END,
+      payload_hash = CASE
+        WHEN conversation_private_sync_outbox.status = 'synced' THEN conversation_private_sync_outbox.payload_hash
+        ELSE excluded.payload_hash
+      END,
+      status = CASE
+        WHEN conversation_private_sync_outbox.status = 'synced' THEN conversation_private_sync_outbox.status
+        ELSE 'pending'
+      END,
+      last_error = CASE
+        WHEN conversation_private_sync_outbox.status = 'synced' THEN conversation_private_sync_outbox.last_error
+        ELSE NULL
+      END,
+      next_attempt_at = CASE
+        WHEN conversation_private_sync_outbox.status = 'synced' THEN conversation_private_sync_outbox.next_attempt_at
+        ELSE NULL
+      END,
+      updated_at = excluded.updated_at
+  `).run(
+    syncId,
+    eventId,
+    userId,
+    memberId,
+    tenantId,
+    input.event.platform,
+    input.event.accountId,
+    input.event.conversationId,
+    input.event.eventType,
+    input.event.occurredAt,
+    payloadJson,
+    payloadHash,
+    now,
+    now
+  );
+
+  return readPrivateSyncOutboxItem(db, syncId);
+}
+
+function claimPendingPrivateSyncOutboxEvents(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  limit = 25,
+  now = new Date().toISOString()
+): ConversationPrivateSyncOutboxItem[] {
+  const rows = db.prepare(`
+    SELECT *
+    FROM conversation_private_sync_outbox
+    WHERE user_id = ?
+      AND status IN ('pending', 'failed')
+      AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+    ORDER BY occurred_at ASC, created_at ASC
+    LIMIT ?
+  `).all(userId, now, Math.max(1, Math.min(limit, 100))) as Record<string, unknown>[];
+
+  const items = rows.map((row) => mapPrivateSyncOutboxRow(row)).filter((item): item is ConversationPrivateSyncOutboxItem => Boolean(item));
+  for (const item of items) {
+    db.prepare(`
+      UPDATE conversation_private_sync_outbox
+      SET status = 'syncing',
+        attempt_count = attempt_count + 1,
+        last_attempt_at = ?,
+        updated_at = ?
+      WHERE sync_id = ?
+    `).run(now, now, item.syncId);
+    item.status = 'syncing';
+    item.attemptCount += 1;
+    item.lastAttemptAt = now;
+    item.updatedAt = now;
+  }
+
+  return items;
+}
+
+function markPrivateSyncOutboxEventSynced(
+  db: ConversationArchiveWriteConnection,
+  input: ConversationPrivateSyncSuccessInput
+): ConversationPrivateSyncOutboxItem | null {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_private_sync_outbox
+    SET status = 'synced',
+      confirmation_id = ?,
+      confirmed_at = ?,
+      last_error = NULL,
+      next_attempt_at = NULL,
+      updated_at = ?
+    WHERE sync_id = ?
+  `).run(input.confirmationId, input.confirmedAt, now, input.syncId);
+
+  const item = readPrivateSyncOutboxItem(db, input.syncId);
+  if (item) {
+    const scopeKey = `${item.memberId}::${item.tenantId}`;
+    db.prepare(`
+      INSERT INTO conversation_private_sync_cursor (
+        scope_key,
+        user_id,
+        member_id,
+        tenant_id,
+        last_event_id,
+        last_occurred_at,
+        last_synced_at,
+        updated_at
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(scope_key) DO UPDATE SET
+        user_id = excluded.user_id,
+        last_event_id = excluded.last_event_id,
+        last_occurred_at = excluded.last_occurred_at,
+        last_synced_at = excluded.last_synced_at,
+        updated_at = excluded.updated_at
+    `).run(scopeKey, item.userId, item.memberId, item.tenantId, item.eventId, item.occurredAt, input.confirmedAt, now);
+  }
+
+  return item;
+}
+
+function markPrivateSyncOutboxEventFailed(
+  db: ConversationArchiveWriteConnection,
+  input: ConversationPrivateSyncFailureInput
+): ConversationPrivateSyncOutboxItem | null {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_private_sync_outbox
+    SET status = ?,
+      last_error = ?,
+      next_attempt_at = ?,
+      updated_at = ?
+    WHERE sync_id = ?
+  `).run(input.retryable === false ? 'conflict' : 'failed', input.error, input.nextAttemptAt ?? null, now, input.syncId);
+
+  return readPrivateSyncOutboxItem(db, input.syncId);
+}
+
+function recoverAbandonedPrivateSyncOutboxEvents(db: ConversationArchiveWriteConnection, userId: string) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_private_sync_outbox
+    SET status = 'failed',
+      last_error = COALESCE(last_error, 'private_sync_recovered_after_restart'),
+      next_attempt_at = NULL,
+      updated_at = ?
+    WHERE user_id = ?
+      AND status = 'syncing'
+  `).run(now, userId);
 }
 
 function applyMigrations(db: DatabaseSync) {
@@ -2422,6 +2707,7 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
     database.exec('PRAGMA journal_mode = WAL;');
     database.exec('PRAGMA foreign_keys = ON;');
     schemaVersion = applyMigrations(database);
+    recoverAbandonedPrivateSyncOutboxEvents(database, userId);
     counts = readArchiveTableCounts(database);
     assetUploadSummary = readArchiveAssetUploadSummary(database, userId);
     status = 'ready';
@@ -2508,6 +2794,60 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       };
 
       return { accepted: true };
+    },
+    async enqueuePrivateSyncEvent(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => enqueuePrivateSyncOutboxEvent(database!, activeUserId, input));
+    },
+    async claimPendingPrivateSyncEvents(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () =>
+        claimPendingPrivateSyncOutboxEvents(database!, activeUserId, input?.limit, input?.now)
+      );
+    },
+    async markPrivateSyncEventSynced(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => markPrivateSyncOutboxEventSynced(database!, input));
+    },
+    async markPrivateSyncEventFailed(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => markPrivateSyncOutboxEventFailed(database!, input));
     },
     async updateAssetUploadRecord(input) {
       const activeUserId = currentUserId;

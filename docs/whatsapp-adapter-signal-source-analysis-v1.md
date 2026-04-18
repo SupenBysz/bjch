@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 新版 `whatsapp-adapter` 第一阶段真实页面适配的**来源边界**，明确：
+冻结 `kt4-desktop` 新版 `whatsapp-adapter` 第一阶段真实页面适配的**来源边界**，明确：
 
 - 哪些能力第一阶段必须依赖 DOM probe
 - 哪些能力当前只能通过 host seam / runtime bridge 完成
@@ -16,7 +16,7 @@
 
 ## 适用范围
 
-只适用于 `kt3-desktop` 新版专用插件体系中的 `whatsapp-adapter`。
+只适用于 `kt4-desktop` 新版专用插件体系中的 `whatsapp-adapter`。
 
 当前正式目标页面固定为：
 

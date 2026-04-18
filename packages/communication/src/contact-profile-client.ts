@@ -121,7 +121,7 @@ function buildLegacyAuthHeaders(auth: ContactProfileAuthContext) {
   const headers: Record<string, string> = {};
 
   if (auth.accessToken) {
-    headers['X-KT3-Token'] = auth.accessToken;
+    headers['X-KT4-Token'] = auth.accessToken;
   }
   if (auth.deviceId) {
     headers['X-KTC-Device-Id'] = auth.deviceId;
@@ -131,7 +131,7 @@ function buildLegacyAuthHeaders(auth: ContactProfileAuthContext) {
   }
   if (auth.tenantId) {
     headers['X-Debug-Tenant-Id'] = auth.tenantId;
-    headers['X-KT3-Tenant-Id'] = auth.tenantId;
+    headers['X-KT4-Tenant-Id'] = auth.tenantId;
   }
 
   return headers;
@@ -157,8 +157,8 @@ function buildKt4AuthHeaders(auth: ContactProfileAuthContext) {
 }
 
 export function createContactProfileClient(options: ContactProfileClientOptions): ContactProfileClient {
-  const [info, gateway] = createConfiguredGateway('kt3-contact-profile-service', options);
-  const contractMode = options.contractMode ?? 'kt3';
+  const [info, gateway] = createConfiguredGateway('kt4-contact-profile-service', options);
+  const contractMode = options.contractMode ?? 'kt4';
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-contact-profile-service', {
     baseUrl: options.baseUrl,
     defaultHeaders: options.defaultHeaders

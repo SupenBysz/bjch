@@ -139,7 +139,7 @@
 - 写入：
   - `conversation_asset`
   - `conversation_message_asset`
-- 向 `kt3-asset-service` 申请临时上传/下载授权
+- 向 `kt4-asset-service` 申请临时上传/下载授权
 - 客户端直连对象存储
 - 回写远端资产引用
 

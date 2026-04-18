@@ -2,13 +2,13 @@
 
 ## 目标
 
-在不改现有数据库表的前提下，为 `kt3-desktop` 提供一层稳定的消费模式/额度聚合服务。
+在不改现有数据库表的前提下，为 `kt4-desktop` 提供一层稳定的消费模式/额度聚合服务。
 
 这层服务的目标不是替代旧服务端全部逻辑，而是：
 
 - 归一化现有额度数据
 - 统一给新客户端提供稳定协议
-- 让 `kt3-desktop` 不直接耦合旧 `kt-bus` 的返回结构和历史实现细节
+- 让 `kt4-desktop` 不直接耦合旧 `kt-bus` 的返回结构和历史实现细节
 
 ## 核心约束
 
@@ -21,13 +21,13 @@
 
 推荐新建服务：
 
-- `kt3-entitlement-service`
+- `kt4-entitlement-service`
 
 备选：
 
-- `kt3-desktop-access-service`
+- `kt4-desktop-access-service`
 
-优先推荐 `kt3-entitlement-service`，因为它表达的是：
+优先推荐 `kt4-entitlement-service`，因为它表达的是：
 
 - 消费模式
 - 额度
@@ -45,7 +45,7 @@
 1. 从现有服务端/现有表读取额度信息
 2. 统一计算客户端关心的运行时快照
 3. 对关键动作给出允许/拒绝判断
-4. 提供面向 `kt3-desktop` 的稳定 API
+4. 提供面向 `kt4-desktop` 的稳定 API
 
 ## 明确不做
 
@@ -94,7 +94,7 @@
 
 ### 输出
 
-给 `kt3-desktop` 的：
+给 `kt4-desktop` 的：
 
 - 当前消费模式
 - 当前主余额
@@ -214,7 +214,7 @@ V1 推荐先走客户端上报或现有运行态聚合，不新增表。
 
 候选来源：
 
-1. `kt3-desktop` runtime 上报当前已占用账号数
+1. `kt4-desktop` runtime 上报当前已占用账号数
 2. 现有会话/登录记录中的活跃账号数
 3. 旧客户端兼容阶段先使用“当前运行账号数”近似值
 
@@ -224,7 +224,7 @@ V1 推荐先走客户端上报或现有运行态聚合，不新增表。
 
 直接复用旧登录返回的问题：
 
-- 结构是历史兼容结构，不是 `kt3-desktop` 目标契约
+- 结构是历史兼容结构，不是 `kt4-desktop` 目标契约
 - `portCount` 和实际剩余账号数不是一回事
 - 旧逻辑分散在登录、用户详情、管理查询里
 - 后面接新的消费检查点会继续耦合旧实现
@@ -238,15 +238,15 @@ V1 推荐先走客户端上报或现有运行态聚合，不新增表。
 ## 推荐落地顺序
 
 1. 先冻结本文档里的服务边界和 API
-2. 再新建 `kt3-entitlement-service`
+2. 再新建 `kt4-entitlement-service`
 3. 第一版只做：
    - entitlement snapshot
    - translation check
    - account slot check
-4. `kt3-desktop` 接 `entitlement-runtime`
+4. `kt4-desktop` 接 `entitlement-runtime`
 5. 后面再补占位/扣减/释放
 
-## 与 `kt3-desktop` 的关系
+## 与 `kt4-desktop` 的关系
 
 客户端：
 
@@ -258,6 +258,6 @@ V1 推荐先走客户端上报或现有运行态聚合，不新增表。
 
 两边边界：
 
-- `kt3-desktop` 负责前置体验和本地拦截
-- `kt3-entitlement-service` 负责统一权威判断
+- `kt4-desktop` 负责前置体验和本地拦截
+- `kt4-entitlement-service` 负责统一权威判断
 - 现有旧表保持不变

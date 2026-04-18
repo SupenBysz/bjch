@@ -1,6 +1,6 @@
-import { createServiceClientInfo, type ServiceClientInfo } from './client';
+import { createServiceClientInfo, sanitizeHttpHeaders, type ServiceClientInfo } from './client';
 
-export type Kt4ContractMode = 'kt3' | 'kt4';
+export type Kt4ContractMode = 'kt4';
 
 export interface Kt4IdentityProjection {
   memberId?: string;
@@ -152,13 +152,13 @@ export function createKt4Gateway(options: Kt4GatewayOptions): Kt4Gateway {
       try {
         const response = await fetch(buildUrl(options.baseUrl, request.endpoint, request.query), {
           method: request.method ?? 'POST',
-          headers: {
+          headers: sanitizeHttpHeaders({
             'Content-Type': 'application/json',
             'X-Trace-ID': request.correlationId,
             'X-Correlation-Id': request.correlationId,
             ...(options.defaultHeaders ?? {}),
             ...(request.headers ?? {})
-          },
+          }),
           body: request.payload === undefined || request.method === 'GET' ? undefined : JSON.stringify(request.payload),
           signal: controller.signal
         });

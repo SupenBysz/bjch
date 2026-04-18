@@ -18,7 +18,7 @@ const {
 } = require('../dist/message-display-translation-resolver.js');
 
 async function createTempUserDataPath() {
-  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt3-message-display-'));
+  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-message-display-'));
 }
 
 function createTranslationResult(request, translatedText) {

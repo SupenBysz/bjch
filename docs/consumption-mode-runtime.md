@@ -2,7 +2,7 @@
 
 ## 背景
 
-`kt3-desktop` 需要承接客户端的消费模式运行时，但现有服务端还未按 `kt3` 体系重构。
+`kt4-desktop` 需要承接客户端的消费模式运行时，但现有服务端还未按 `kt4` 体系重构。
 
 当前约束：
 
@@ -139,9 +139,9 @@
 - [Manage.vue](/Volumes/AiWorkSpace/KT/okt/kt-desktop/src/view/manage/Manage.vue)
 - [client/user/index.vue](/Volumes/AiWorkSpace/KT/okt/kt-admin-web/src/view/client/user/index.vue)
 
-## `kt3-desktop` 客户端职责
+## `kt4-desktop` 客户端职责
 
-`kt3-desktop` 不负责定义消费模式规则，只负责：
+`kt4-desktop` 不负责定义消费模式规则，只负责：
 
 - 拉取当前生效模式
 - 展示当前模式对应的主余额
@@ -251,5 +251,5 @@ desktop boot
 ## 下一步
 
 1. 新建薄服务，统一对外输出客户端额度契约
-2. 在 `kt3-desktop` 增加 `entitlement-runtime`
+2. 在 `kt4-desktop` 增加 `entitlement-runtime`
 3. 把翻译检查和账号数检查接到新 runtime

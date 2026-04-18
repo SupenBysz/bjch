@@ -9520,6 +9520,264 @@ KT4Runtime.define({
       return 'logged_out';
     }
 
+    function readWhatsAppObjectStringField(record, key) {
+      if (!record || typeof record !== 'object') {
+        return '';
+      }
+      return normalizeText(record[key]);
+    }
+
+    function normalizeWhatsAppAccountPhone(value) {
+      const text = normalizeText(value);
+      if (!text) {
+        return '';
+      }
+      const beforeDomain = text.includes('@') ? text.split('@')[0] : text;
+      const beforeDevice = beforeDomain.includes(':') ? beforeDomain.split(':')[0] : beforeDomain;
+      const digits = beforeDevice.replace(/[^\d+]/g, '');
+      if (!digits || digits.replace(/[^\d]/g, '').length < 5) {
+        return '';
+      }
+      return digits;
+    }
+
+    function readWhatsAppLocalStorageText(key) {
+      try {
+        const raw = window.localStorage ? window.localStorage.getItem(key) : null;
+        if (!raw) {
+          return '';
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed === 'string') {
+            return normalizeText(parsed);
+          }
+        } catch (_) {
+          // Plain localStorage strings are valid fallbacks for WhatsApp ids.
+        }
+        return normalizeText(raw);
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function readWhatsAppLocalStorageIdentityCandidate() {
+      const knownKeys = ['last-wid-md', 'last-wid', 'lastWID', 'lastWid'];
+      for (const key of knownKeys) {
+        const phone = normalizeWhatsAppAccountPhone(readWhatsAppLocalStorageText(key));
+        if (phone) {
+          return {
+            phone,
+            source: 'localStorage:' + key
+          };
+        }
+      }
+      try {
+        if (!window.localStorage) {
+          return null;
+        }
+        for (let index = 0; index < window.localStorage.length; index += 1) {
+          const key = window.localStorage.key(index);
+          if (!key || !/wid|me|user/i.test(key)) {
+            continue;
+          }
+          const phone = normalizeWhatsAppAccountPhone(readWhatsAppLocalStorageText(key));
+          if (phone) {
+            return {
+              phone,
+              source: 'localStorage:' + key
+            };
+          }
+        }
+      } catch (_) {
+        return null;
+      }
+      return null;
+    }
+
+    function captureWhatsAppWebpackRequire() {
+      if (window.__kt4WhatsAppWebpackRequire) {
+        return window.__kt4WhatsAppWebpackRequire;
+      }
+      const chunkNames = [
+        'webpackChunkwhatsapp_web_client',
+        'webpackChunkbuild',
+        'webpackChunkwhatsapp_web_client_webpack'
+      ];
+      for (const chunkName of chunkNames) {
+        const chunk = window[chunkName];
+        if (!Array.isArray(chunk) || typeof chunk.push !== 'function') {
+          continue;
+        }
+        let captured = null;
+        try {
+          chunk.push([
+            ['kt4_whatsapp_identity_probe_' + Date.now()],
+            {},
+            (webpackRequire) => {
+              captured = webpackRequire;
+            }
+          ]);
+        } catch (_) {
+          captured = null;
+        }
+        if (captured) {
+          window.__kt4WhatsAppWebpackRequire = captured;
+          return captured;
+        }
+      }
+      return null;
+    }
+
+    function collectWhatsAppWebpackModuleCandidates() {
+      const webpackRequire = captureWhatsAppWebpackRequire();
+      const cache = webpackRequire && webpackRequire.c && typeof webpackRequire.c === 'object'
+        ? webpackRequire.c
+        : {};
+      const candidates = [];
+      const seen = new Set();
+      function addCandidate(candidate) {
+        if (!candidate || (typeof candidate !== 'object' && typeof candidate !== 'function') || seen.has(candidate)) {
+          return;
+        }
+        seen.add(candidate);
+        candidates.push(candidate);
+      }
+      Object.keys(cache).forEach((key) => {
+        const moduleRecord = cache[key];
+        const exports = moduleRecord && moduleRecord.exports;
+        addCandidate(exports);
+        if (exports && typeof exports === 'object') {
+          addCandidate(exports.default);
+          Object.keys(exports).slice(0, 20).forEach((exportKey) => {
+            addCandidate(exports[exportKey]);
+          });
+        }
+      });
+      return candidates;
+    }
+
+    function ensureWhatsAppStoreIdentityAccess() {
+      const store = window.Store && typeof window.Store === 'object' ? window.Store : {};
+      if (store.Conn && (store.getMe || store.User)) {
+        window.Store = store;
+        return store;
+      }
+      const candidates = collectWhatsAppWebpackModuleCandidates();
+      for (const candidate of candidates) {
+        if (!candidate || typeof candidate !== 'object') {
+          continue;
+        }
+        if (!store.Conn && candidate.Conn && typeof candidate.Conn === 'object') {
+          store.Conn = candidate.Conn;
+        }
+        if (!store.Conn && (candidate.pushname || candidate.wid || candidate.me) && typeof candidate === 'object') {
+          store.Conn = candidate;
+        }
+        if (
+          !store.User &&
+          (typeof candidate.getMe === 'function' ||
+            typeof candidate.getMaybeMeUser === 'function' ||
+            typeof candidate.getMaybeMePnUser === 'function')
+        ) {
+          store.User = candidate;
+        }
+      }
+      if (store.User && !store.getMe) {
+        store.getMe = store.User.getMe || store.User.getMaybeMeUser || store.User.getMaybeMePnUser;
+      }
+      if (store.Conn || store.User || store.getMe) {
+        window.Store = store;
+      }
+      return store;
+    }
+
+    function callWhatsAppIdentityGetter(getter, context) {
+      if (typeof getter !== 'function') {
+        return null;
+      }
+      try {
+        return getter.call(context);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function readWhatsAppStoreIdentityCandidate() {
+      const store = ensureWhatsAppStoreIdentityAccess();
+      const conn = store && store.Conn && typeof store.Conn === 'object' ? store.Conn : null;
+      const userModule = store && store.User && typeof store.User === 'object' ? store.User : null;
+      const me =
+        callWhatsAppIdentityGetter(store && store.getMe, store) ||
+        callWhatsAppIdentityGetter(userModule && userModule.getMe, userModule) ||
+        callWhatsAppIdentityGetter(userModule && userModule.getMaybeMeUser, userModule) ||
+        callWhatsAppIdentityGetter(userModule && userModule.getMaybeMePnUser, userModule);
+
+      const phoneCandidates = [
+        me && me.user,
+        me && me._serialized,
+        conn && conn.wid && conn.wid.user,
+        conn && conn.wid && conn.wid._serialized,
+        conn && conn.me && conn.me.user,
+        conn && conn.me && conn.me._serialized
+      ];
+      const displayName =
+        readWhatsAppObjectStringField(conn, 'pushname') ||
+        readWhatsAppObjectStringField(me, 'pushname') ||
+        readWhatsAppObjectStringField(me, 'formattedName') ||
+        readWhatsAppObjectStringField(me, 'formattedTitle') ||
+        readWhatsAppObjectStringField(me, 'shortName') ||
+        readWhatsAppObjectStringField(me, 'name');
+      const businessName =
+        readWhatsAppObjectStringField(conn, 'businessName') ||
+        readWhatsAppObjectStringField(me, 'businessName');
+      let phone = '';
+      for (const candidate of phoneCandidates) {
+        phone = normalizeWhatsAppAccountPhone(candidate);
+        if (phone) {
+          break;
+        }
+      }
+      if (!phone && !displayName && !businessName) {
+        return null;
+      }
+      return {
+        phone,
+        displayName,
+        businessName,
+        source: 'whatsapp-store'
+      };
+    }
+
+    function readWhatsAppAccountSnapshot() {
+      const storeIdentity = readWhatsAppStoreIdentityCandidate();
+      const storageIdentity = readWhatsAppLocalStorageIdentityCandidate();
+      const phone = (storeIdentity && storeIdentity.phone) || (storageIdentity && storageIdentity.phone) || '';
+      const displayName = storeIdentity && storeIdentity.displayName ? storeIdentity.displayName : '';
+      const businessName = storeIdentity && storeIdentity.businessName ? storeIdentity.businessName : '';
+      const account = {
+        accountId: target.accountId
+      };
+      if (phone) {
+        account.phone = phone;
+      }
+      if (displayName) {
+        account.displayName = displayName;
+      }
+      if (businessName) {
+        account.businessName = businessName;
+      }
+      if (phone || displayName || businessName) {
+        window.__kt4WhatsAppAccountIdentity = {
+          ...account,
+          source: storeIdentity && (storeIdentity.displayName || storeIdentity.phone)
+            ? storeIdentity.source
+            : storageIdentity && storageIdentity.source
+        };
+      }
+      return account;
+    }
+
     function findConversationTitleElement() {
       const selectors = [
         '#main [data-testid="conversation-info-header-chat-title"]',
@@ -14196,7 +14454,13 @@ KT4Runtime.define({
 
     async function emitAuthState() {
       const authState = resolveAuthState();
-      const fingerprint = authState;
+      const account = authState === 'logged_in' ? readWhatsAppAccountSnapshot() : undefined;
+      const fingerprint = [
+        authState,
+        account && account.displayName ? account.displayName : '',
+        account && account.businessName ? account.businessName : '',
+        account && account.phone ? account.phone : ''
+      ].join('|');
       if (fingerprint === lastAuthFingerprint) {
         return authState;
       }
@@ -14204,12 +14468,7 @@ KT4Runtime.define({
 
       await emit('auth_state', {
         authState,
-        account:
-          authState === 'logged_in'
-            ? {
-                accountId: target.accountId
-              }
-            : undefined
+        account
       });
       return authState;
     }

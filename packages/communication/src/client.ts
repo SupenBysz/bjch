@@ -37,6 +37,40 @@ interface StandardResponseEnvelope<TData = unknown> {
   message?: string;
 }
 
+function hashHeaderValue(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+export function sanitizeHttpHeaderValue(value: string, fallbackPrefix = 'kt4-header') {
+  const normalized = `${value ?? ''}`.replace(/[\r\n]/g, ' ').trim();
+  if (!normalized) {
+    return '';
+  }
+  if (/^[\x20-\x7e]+$/.test(normalized)) {
+    return normalized;
+  }
+
+  const slug = normalized
+    .replace(/[^\x20-\x7e]+/g, '-')
+    .replace(/[^A-Za-z0-9._~:-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+  const hash = hashHeaderValue(normalized);
+  return slug ? `${fallbackPrefix}-${slug}-${hash}` : `${fallbackPrefix}-${hash}`;
+}
+
+export function sanitizeHttpHeaders(headers: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key, sanitizeHttpHeaderValue(value, key.toLowerCase())])
+  );
+}
+
 function buildUrl(baseUrl: string, endpoint: string, query?: Record<string, string | number | boolean | undefined>) {
   const url = new URL(endpoint, baseUrl);
   if (query) {
@@ -65,12 +99,12 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
       try {
         const response = await fetch(buildUrl(options.baseUrl, request.endpoint, request.query), {
           method: request.method ?? 'POST',
-          headers: {
+          headers: sanitizeHttpHeaders({
             'Content-Type': 'application/json',
             'X-Correlation-Id': request.context.correlationId,
             ...(options.defaultHeaders ?? {}),
             ...(request.headers ?? {})
-          },
+          }),
           body: request.payload === undefined || request.method === 'GET' ? undefined : JSON.stringify(request.payload),
           signal: controller.signal
         });

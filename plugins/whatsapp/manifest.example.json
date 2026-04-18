@@ -5,7 +5,7 @@
   "platform": "whatsapp",
   "version": "0.1.0",
   "displayName": "WhatsApp Plugin",
-  "description": "WhatsApp platform adapter pilot for kt3-desktop",
+  "description": "WhatsApp platform adapter pilot for kt4-desktop",
   "entry": {
     "runtime": "runtime.js",
     "styles": "styles.css"

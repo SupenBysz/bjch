@@ -11,7 +11,7 @@
 - 本地 SQLite archive schema version `5` 增加 `conversation_private_sync_outbox` 与 `conversation_private_sync_cursor`。
 - 聊天事件先本地落库，再在 private runtime mode 下写 outbox。
 - outbox 支持重试、confirmation 标记、cursor 写入和重启后 abandoned syncing 恢复。
-- 桌面端通过 `kt4-private-service` 的 `/api/v1/privacy/events/mirror` 与 confirmation query 同步，不直连旧 KT3 服务。
+- 桌面端通过 `kt4-private-service` 的 `/api/v1/privacy/events/mirror` 与 confirmation query 同步，不直连旧服务。
 - 新事件不再通过 `private-mode` JSON mirror 双写；旧 persisted intents 仍保留 flush 兼容。
 
 本轮已验证：
@@ -63,19 +63,19 @@
 - 根据服务端返回的团队角色隐藏不可操作按钮。
 - 不直连服务内网端口，不本地伪造团队权限成功。
 
-当前目标不是继续把 `kt3-desktop` 当独立产品推进，而是把这套成熟宿主基线正式迁成 `kt4-desktop-client` 主线仓。
+当前目标不是继续把 `kt4-desktop` 当独立产品推进，而是把这套成熟宿主基线正式迁成 `kt4-desktop-client` 主线仓。
 
 ## 当前已具备
 
 - 仓级身份已切换到 `kt4-desktop-client`。
-- 当前代码基线来自 `kt3-desktop` 的干净主线 checkout，并已完成远程替换。
+- 当前代码基线来自 `kt4-desktop` 的干净主线 checkout，并已完成远程替换。
 - `R6` 第一刀已经在当前新仓落实现并通过真实 KT4 服务联调。
 - 现有 Electron main / preload / renderer、plugin host、module host、本地持久化、private-mode、translation、平台 pilot 能力都已带入本仓。
 
 ## 当前缺口
 
 - 内部 workspace 包名仍保留 `@kt4/*`，尚未做包级命名迁移。
-- 历史文档、内部描述和部分脚本仍保留 `kt3-desktop` 语义。
+- 历史文档、内部描述和部分脚本仍保留 `kt4-desktop` 语义。
 - `private-mode` 已完成 durable outbox、跨重启恢复和 confirmation-backed replay-proof 收口，但更深的 service-side durability 仍未继续扩到 PostgreSQL / Redis / NATS。
 - `plugin-registry / plugin-control` 的 KT4 第一批桌面合同已落地，但更深的 `plugin-host / debug-agent / release governance` 仍未进入。
 - `contact-profile / asset` 的 KT4 第一批桌面接线已完成，但更深的 provider/object-storage、crash resume 和更高阶写路径仍未进入。
@@ -189,8 +189,8 @@
    - `upsertTagSchema` 是 live write tail
    - `getAccount` 是暴露面收口，不新增 renderer 新消费面
 33. `R12-S1` 已冻结 contact-profile lane 的命名/文案收口边界：
-   - 只收 `kt3-contact-profile-service -> kt4-contact-profile-service`
-   - 不扩成全局 `KT3_*` env drift cleanup
+   - 只收 `kt4-contact-profile-service -> kt4-contact-profile-service`
+   - 不扩成全局 `KT4_*` env drift cleanup
 34. 当前第五刀 service-side 已完成：
    - `R12-S2 contact-profile service legacy-tail implementation accepted`
 35. `R12-S3 desktop contact-profile legacy-tail implementation` 已完成并接受：
@@ -680,7 +680,7 @@
      - `kt4-resource-service M2 truth / adapter closure`
    - 当前主线程裁决理由已收死：
      - `contact-profile / asset / translation` 的桌面 live tail 已在前序切片基本收口
-     - 当前仍明显保留 KT3 兼容投影的，是 `resource / entitlement` 这条线
+     - 当前仍明显保留 KT4 兼容投影的，是 `resource / entitlement` 这条线
      - `kt4-resource-service` 当前仍停在 deterministic seed，而不是 server-side `billing/org` truth
    - 当前保留但不抢第十一刀的强候选：
      - `kt4-private-service confirmation chain`
@@ -792,7 +792,7 @@
      - `R23` `translation results/tasks + bounded async`
      - `R24` `plugin-service` host/release governance
      - `R25` `@kt4/* -> @kt4/*` 包级改名
-     - `R26` 历史 `kt3-desktop / KT3_*` 语义清理
+     - `R26` 历史 `kt4-desktop / KT4_*` 语义清理
    - 当前重排结论已收死：
      - 包级 rename 和历史语义清理不再抢下一刀
      - `resource` desktop compatibility tail 是当前更强的 live 业务尾巴
@@ -821,14 +821,14 @@
      - `apps/desktop-renderer/src/App.tsx`
    - 当前第十三刀已收死为：
      - `kt4-resource-service summary + eligibility` 继续作为 desktop-facing truth
-     - `Kt3EntitlementSnapshotV1` 降级为 compatibility projection，而不是 truth source
+     - `Kt4EntitlementSnapshotV1` 降级为 compatibility projection，而不是 truth source
 87. 当前下一步只进入：
    - `R20-S2 resource desktop adapter / entitlement rewrite implementation`
 88. `R20-S2 resource desktop adapter / entitlement rewrite implementation` 已完成并接受：
    - 已新增 [kt4-r20-s2-resource-desktop-adapter-entitlement-rewrite-implementation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r20-s2-resource-desktop-adapter-entitlement-rewrite-implementation-v1.md:1)
    - 当前 desktop entitlement lane 已完成 bounded truth-closure：
      - `kt4-resource-service summary + eligibility` 先组装为 bounded `resource` truth
-     - 再投影成现有 `Kt3EntitlementSnapshotV1`
+     - 再投影成现有 `Kt4EntitlementSnapshotV1`
    - 当前 contracts 已补：
      - `DesktopResourceSummaryV1`
      - `DesktopResourceEligibilityV1`
@@ -859,7 +859,7 @@
    - 当前 acceptance 已确认：
      - 写入面仍停在冻结的 4 个文件内
      - `kt4-resource-service summary + eligibility` 继续作为 desktop-facing truth
-     - `Kt3EntitlementSnapshotV1` 已降级为 compatibility projection
+     - `Kt4EntitlementSnapshotV1` 已降级为 compatibility projection
      - `resource + snapshot` 双轨已在 runtime/host snapshot 收口
    - 当前明确仍未进入：
      - renderer entitlement UI rewrite
@@ -988,7 +988,7 @@
    - 当前裁决已明确：
      - translation lane 的剩余真阻断在 service-side async truth
      - `plugin governance` 保留为强候选，但继续排在 `R23` 之后
-     - 历史 `kt3-desktop / KT3_*` 语义清理与 `@kt4/* -> @kt4/*` 包级改名继续延期
+     - 历史 `kt4-desktop / KT4_*` 语义清理与 `@kt4/* -> @kt4/*` 包级改名继续延期
    - 当前第十六刀明确不做：
      - `google-local` cutover
      - preview / send-gate / message-display 重写
@@ -1057,7 +1057,7 @@
    - 当前裁决已明确：
      - `kt4-plugin-service` 的剩余 draft / release / rollback / rule-engine / audit 已成为更强候选
      - `@kt4/* -> @kt4/*` package rename 继续延期
-     - 历史 `kt3-desktop / KT3_*` 语义清理继续延期
+     - 历史 `kt4-desktop / KT4_*` 语义清理继续延期
    - 当前第十七刀明确不做：
      - package rename 抢跑
      - 历史语义清理抢跑
@@ -1079,7 +1079,7 @@
      - 当前本刀 `0` 个 desktop 业务写入文件
    - 当前继续明确延期：
      - `@kt4/* -> @kt4/*` package rename
-     - 历史 `kt3-desktop / KT3_*` 语义清理
+     - 历史 `kt4-desktop / KT4_*` 语义清理
    - 当前下一步只进入：
      - `R24-S2 plugin governance implementation`
 105. `R24-S2 plugin governance implementation accepted`：已新增 [kt4-r24-s2-plugin-governance-implementation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r24-s2-plugin-governance-implementation-v1.md:1)，第十七刀第二步当前已完成 service-side governance 落地：
@@ -1114,9 +1114,9 @@
      - `R25 eighteenth-slice candidate re-evaluation`
 107. `R25 eighteenth-slice candidate re-evaluation accepted`：已新增 [kt4-r25-eighteenth-slice-candidate-reevaluation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r25-eighteenth-slice-candidate-reevaluation-v1.md:1) 和 [kt4-r25-agent-task-cards-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r25-agent-task-cards-v1.md:1)，第十八刀当前主线已冻结为 package identity closure：
    - 当前主线已固定为：
-     - `@kt3/* -> @kt4/* package identity closure`
+     - `@kt4/* -> @kt4/* package identity closure`
    - 当前继续明确延期：
-     - 历史 `kt3-desktop / KT3_*` 语义清理
+     - 历史 `kt4-desktop / KT4_*` 语义清理
      - deeper translation / plugin residual tails
    - 当前裁决已明确：
      - package rename 先收构建层和 workspace 身份，不混运行时兼容清理
@@ -1132,10 +1132,10 @@
      - `package-lock.json`
      - 命令型开发文档
    - 当前明确禁止改：
-     - `kt3-desktop:` IPC channel
-     - `kt3-window:*`
-     - `KT3_*` env vars / fallback names
-     - `kt3-desktop-*` localStorage keys
+     - `kt4-desktop:` IPC channel
+     - `kt4-window:*`
+     - `KT4_*` env vars / fallback names
+     - `kt4-desktop-*` localStorage keys
      - preload / bridge names
      - renderer 业务逻辑
    - 当前最小验收口径已冻结为：
@@ -1162,10 +1162,10 @@
    - 当前结果：
      - `desktop-main: 178 pass / 0 fail`
      - `node_modules/@kt4/*` workspace links已重建
-     - 活跃代码/包/脚本面已无 `@kt3/*` 残留
+     - 活跃代码/包/脚本面已无 `@kt4/*` 残留
    - 当前继续明确延期：
-     - 历史 `kt3-desktop / KT3_*` 语义清理
-     - 仅历史规划文档中的 `@kt3/*` 文字残留
+     - 历史 `kt4-desktop / KT4_*` 语义清理
+     - 仅历史规划文档中的 `@kt4/*` 文字残留
    - 当前下一步只进入：
      - `R25-S3 package identity closure regression & acceptance`
 110. `R25-S3 package identity closure regression & acceptance accepted`：已新增 [kt4-r25-s3-package-identity-closure-regression-acceptance-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r25-s3-package-identity-closure-regression-acceptance-v1.md:1)，第十八刀当前已整体验收通过：
@@ -1178,21 +1178,21 @@
    - 当前结果：
      - `desktop-main: 178 pass / 0 fail`
      - `15` 个 workspace 包名已统一为 `@kt4/*`
-     - 活跃 `apps / packages / package.json / package-lock.json / scripts` 已无 `@kt3/*`
+     - 活跃 `apps / packages / package.json / package-lock.json / scripts` 已无 `@kt4/*`
    - 当前仍明确延期：
-     - 历史 `kt3-desktop / KT3_*` 语义清理
-     - 历史规划/归档文档中的 `@kt3/*` 文本残留
+     - 历史 `kt4-desktop / KT4_*` 语义清理
+     - 历史规划/归档文档中的 `@kt4/*` 文本残留
    - 当前下一步只进入：
      - `R26 nineteenth-slice candidate re-evaluation`
 111. `R26 nineteenth-slice candidate re-evaluation accepted`：已新增 [kt4-r26-nineteenth-slice-candidate-reevaluation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r26-nineteenth-slice-candidate-reevaluation-v1.md:1) 和 [kt4-r26-agent-task-cards-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r26-agent-task-cards-v1.md:1)，第十九刀当前主线已冻结为历史语义清理：
    - 当前主线已固定为：
-     - 历史 `kt3-desktop / KT3_*` 语义清理
+     - 历史 `kt4-desktop / KT4_*` 语义清理
    - 当前 blast radius 已补证：
-     - `KT3_*` env / fallback 引用仍有 `18`
-     - `kt3-desktop:` IPC 引用仍有 `177`
-     - `kt3-window:*` IPC 引用仍有 `18`
-     - `kt3-desktop-*` localStorage / stable key residue 仍有 `10`
-     - 一般 `kt3-desktop` 文本残留仍有 `295`
+     - `KT4_*` env / fallback 引用仍有 `18`
+     - `kt4-desktop:` IPC 引用仍有 `177`
+     - `kt4-window:*` IPC 引用仍有 `18`
+     - `kt4-desktop-*` localStorage / stable key residue 仍有 `10`
+     - 一般 `kt4-desktop` 文本残留仍有 `295`
    - 当前裁决已明确：
      - 这刀是语义清理，不是再次 package rename
      - 必须区分可直接改的产品/开发文案，与需要兼容别名迁移的运行时标识
@@ -1204,13 +1204,13 @@
      - direct rename-safe product/developer semantics cleanup
      - runtime compatibility cleanup through `canonical + legacy alias`
    - 当前运行时兼容迁移策略已冻结为：
-     - env：`KT4_*` first, `KT3_*` fallback
-     - preload / bridge：暴露 KT4 canonical globals，并保留 KT3 alias
-     - IPC：注册 KT4 canonical channels，并保留 KT3 alias
-     - localStorage：读 KT4 first / KT3 fallback，写 KT4 并保留 KT3 mirror
+     - env：`KT4_*` first, `KT4_*` fallback
+     - preload / bridge：暴露 KT4 canonical globals，并保留 KT4 alias
+     - IPC：注册 KT4 canonical channels，并保留 KT4 alias
+     - localStorage：读 KT4 first / KT4 fallback，写 KT4 并保留 KT4 mirror
    - 当前继续明确延期：
-     - `kt3-media` protocol rename
-     - DOM/data-marker/CSS class `kt3-*` rename
+     - `kt4-media` protocol rename
+     - DOM/data-marker/CSS class `kt4-*` rename
      - tmp/test-prefix rename
      - 历史 archive docs mass rewrite
    - 当前最小允许写入面已冻结为：
@@ -1233,11 +1233,11 @@
      - `apps/desktop-main/src/index.ts` 的 KT4 canonical IPC alias helper 与日志前缀收口
      - `apps/desktop-main/src/dotenv.ts` 的 `.kt4-desktop` / `KT4_DESKTOP_ENV_FILE` first 策略
      - `apps/desktop-preload/src/index.ts` 的 `kt4Desktop / kt4RuntimeBridge / kt4Window` canonical globals 暴露
-     - `apps/desktop-renderer/src/App.tsx` 的 KT4-first localStorage 读取、KT3 mirror 双写和 canonical global 优先
+     - `apps/desktop-renderer/src/App.tsx` 的 KT4-first localStorage 读取、KT4 mirror 双写和 canonical global 优先
    - 当前继续明确保留的兼容面包括：
-     - `KT3_*` env fallback
-     - `kt3-desktop:` IPC alias
-     - `kt3-window:*` IPC alias
+     - `KT4_*` env fallback
+     - `kt4-desktop:` IPC alias
+     - `kt4-window:*` IPC alias
      - legacy localStorage mirror keys
    - 当前验证已通过：
      - `npm run build:apps`
@@ -1255,11 +1255,11 @@
    - 当前结果：
      - `desktop-main: 178 pass / 0 fail`
      - direct product/developer semantics 已优先收口到 `kt4-desktop-client`
-     - KT4 canonical env/global/localStorage 路径已建立，并保留 KT3 compatibility alias
-     - `rg -n "kt3-desktop-preload-ok|<title>kt3-desktop</title>|\\[kt3-desktop\\]" repos/kt4-desktop-client` 已无命中
+     - KT4 canonical env/global/localStorage 路径已建立，并保留 KT4 compatibility alias
+     - `rg -n "kt4-desktop-preload-ok|<title>kt4-desktop</title>|\\[kt4-desktop\\]" repos/kt4-desktop-client` 已无命中
    - 当前仍明确延期：
-     - `kt3-media` protocol rename
-     - DOM/data-marker/CSS `kt3-*` rename
+     - `kt4-media` protocol rename
+     - DOM/data-marker/CSS `kt4-*` rename
      - tmp/test-prefix rename
      - 历史 archive docs mass rewrite
    - 当前下一步只进入：
@@ -1268,23 +1268,23 @@
    - 当前主线已固定为：
      - `active runtime historical residue closure`
    - 当前只收活跃运行面的历史残留：
-     - `kt3-media` protocol
-     - Telegram / WhatsApp runtime 内部 `__kt3*` marker
-     - `kt3RuntimeBridge` / `KT3Runtime` 活跃包装点
-     - active README 最后一处 `kt3-desktop` 文案
+     - `kt4-media` protocol
+     - Telegram / WhatsApp runtime 内部 `__kt4*` marker
+     - `kt4RuntimeBridge` / `KT4Runtime` 活跃包装点
+     - active README 最后一处 `kt4-desktop` 文案
    - 当前继续明确不做：
-     - `kt3-desktop:` / `kt3-window:*` IPC handler 全量重命名
-     - `KT3_*` env fallback 移除
+     - `kt4-desktop:` / `kt4-window:*` IPC handler 全量重命名
+     - `KT4_*` env fallback 移除
      - legacy localStorage mirror 移除
      - archive docs mass rewrite
 116. `R27-S1 final active residue closure implementation accepted`：已新增 [kt4-r27-s1-final-active-residue-closure-implementation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r27-s1-final-active-residue-closure-implementation-v1.md:1)，第 20 刀当前已完成活跃运行面的最终残留实现：
    - 当前已完成：
-     - `kt4-media` canonicalization，并保留 `kt3-media` handle fallback
+     - `kt4-media` canonicalization，并保留 `kt4-media` handle fallback
      - Telegram / WhatsApp runtime marker 统一到 `__kt4*`
      - runtime argument flag 统一到 `--kt4-runtime-*`
-     - preload 改为 `KT4-first` runtime arg 解析，保留 KT3 fallback
-     - `plugin-host` 暴露 `KT4Runtime` canonical registry，并保留 `KT3Runtime` alias
-     - active README 中最后一处 `kt3-desktop` 文案收口
+     - preload 改为 `KT4-first` runtime arg 解析，保留 KT4 fallback
+     - `plugin-host` 暴露 `KT4Runtime` canonical registry，并保留 `KT4Runtime` alias
+     - active README 中最后一处 `kt4-desktop` 文案收口
 117. `R27-S2 final active residue closure regression & acceptance accepted`：已新增 [kt4-r27-s2-final-active-residue-closure-regression-acceptance-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r27-s2-final-active-residue-closure-regression-acceptance-v1.md:1)，第 20 刀当前已整体验收通过：
    - 当前验收已通过：
      - `npm run build:packages`
@@ -1296,13 +1296,13 @@
      - `desktop-main: 178 pass / 0 fail`
      - `kt4-media` 已成为 canonical protocol
      - active runtime marker 已统一为 `__kt4*`
-     - 活跃 apps / packages README 中已无 `kt3-desktop`
+     - 活跃 apps / packages README 中已无 `kt4-desktop`
    - 当前固定 backlog 已收口；后续若继续，只应重新发起新的候选重评
 118. `R28 bus4 unified backend cutover planning accepted`：已新增 [kt4-r28-bus4-unified-backend-cutover-planning-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r28-bus4-unified-backend-cutover-planning-v1.md:1)，当前已冻结新的环境接入切片：
    - 当前目标：
      - 将 KT4 客户端业务后端默认入口统一到 `https://bus4.ktcp.cc`
      - 去掉业务路径上的隐式 `localhost / 127.0.0.1:*` 默认值
-     - 去掉业务路径上的 `KT3_*` 服务地址 fallback
+     - 去掉业务路径上的 `KT4_*` 服务地址 fallback
    - 当前明确保留：
      - `KT4_*_SERVICE_URL` 作为显式 debug override
      - 非业务用途的本地 IP：
@@ -1324,9 +1324,9 @@
      - `KT4_BACKEND_BASE_URL` 成为统一后端 host override
      - 未设置 `KT4_BACKEND_BASE_URL` 时默认使用 `https://bus4.ktcp.cc`
      - `KT4_*_SERVICE_URL` 继续仅作为显式 debug override
-     - 活跃业务服务 base URL 选择已移除 `KT3_*` 服务地址 fallback
+     - 活跃业务服务 base URL 选择已移除 `KT4_*` 服务地址 fallback
      - 活跃业务服务 base URL 选择已移除隐式 `127.0.0.1:180xx` 默认值
-     - env 文件加载已移除 `.kt3-desktop` 与 `KT3_DESKTOP_ENV_FILE` fallback
+     - env 文件加载已移除 `.kt4-desktop` 与 `KT4_DESKTOP_ENV_FILE` fallback
      - 本机 `~/.kt4-desktop/.env.local` 已收口到 `KT4_BACKEND_BASE_URL=https://bus4.ktcp.cc`
    - 当前保留：
      - Vite renderer dev host
@@ -1344,7 +1344,7 @@
 
 ## 约束
 
-- 客户端只允许消费 `kt4-*` 服务，不回退到 `kt3-*` 运行路径。
+- 客户端只允许消费 `kt4-*` 服务，不回退到 `kt4-*` 运行路径。
 - 不把后台宿主、私有化控制面或业务插件逻辑塞进桌面客户端。
-- 不在第二刀里直接继续消费 `kt3-contact-profile-service`、`kt3-asset-service`、`kt3-plugin-registry` 或 `kt3-plugin-control-service` 作为 KT4 正式运行依赖。
+- 不在第二刀里直接继续消费 `kt4-contact-profile-service`、`kt4-asset-service`、`kt4-plugin-registry` 或 `kt4-plugin-control-service` 作为 KT4 正式运行依赖。
 - 不因为仓已经重命名，就假装内部迁移已经全部完成。

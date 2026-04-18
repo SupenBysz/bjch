@@ -2,7 +2,7 @@
   "name": "kt4-desktop-client",
   "version": "3.6.0",
   "private": true,
-  "description": "KT4 desktop client mainline migrated from the kt3-desktop baseline",
+  "description": "KT4 desktop client mainline migrated from the kt4-desktop baseline",
   "main": "apps/desktop-main/dist/index.js",
   "license": "UNLICENSED",
   "workspaces": [

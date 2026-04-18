@@ -1,8 +1,8 @@
 import type {
-  Kt3ExchangeResultV1,
-  Kt3IntrospectionResultV1,
-  Kt3LoginRequestV1,
-  Kt3LoginResultV1,
+  Kt4ExchangeResultV1,
+  Kt4IntrospectionResultV1,
+  Kt4LoginRequestV1,
+  Kt4LoginResultV1,
   Kt4PrivateRuntimeContextV1
 } from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, createRequestContext, type ServiceClient } from './client';
@@ -20,9 +20,9 @@ export interface AuthClientOptions {
 }
 
 export interface AuthClient extends ServiceClient {
-  login(request: Kt3LoginRequestV1, correlationId: string): Promise<Kt3LoginResultV1>;
-  introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt3IntrospectionResultV1>;
-  refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt3ExchangeResultV1>;
+  login(request: Kt4LoginRequestV1, correlationId: string): Promise<Kt4LoginResultV1>;
+  introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4IntrospectionResultV1>;
+  refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
   revoke(accessToken: string, correlationId: string): Promise<void>;
 }
 
@@ -87,12 +87,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
     baseUrl: options.authBaseUrl,
     defaultHeaders: options.defaultHeaders
   });
-  const contractMode = options.contractMode ?? 'kt3';
+  const contractMode = options.contractMode ?? 'kt4';
 
   return {
     info() {
       return {
-        serviceName: contractMode === 'kt4' ? 'kt4-auth-service' : 'kt3-auth-service',
+        serviceName: 'kt4-auth-service',
         baseUrl: options.authBaseUrl
       };
     },
@@ -137,7 +137,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         };
       }
 
-      const response = await authGateway.send<Kt3LoginRequestV1, Kt3LoginResultV1>(
+      const response = await authGateway.send<Kt4LoginRequestV1, Kt4LoginResultV1>(
         createPostRequest('/api/auth/v1/login', correlationId, {
           ...request,
           clientMode: request.clientMode || options.clientMode,
@@ -147,7 +147,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       );
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_login_failed');
+        throw new Error(response.error ?? 'kt4_login_failed');
       }
       return response.data;
     },
@@ -183,7 +183,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         };
       }
 
-      const response = await authGateway.send<never, Kt3IntrospectionResultV1>({
+      const response = await authGateway.send<never, Kt4IntrospectionResultV1>({
         ...createGetRequest('/api/auth/v1/introspect', correlationId),
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -192,7 +192,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       });
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_introspect_failed');
+        throw new Error(response.error ?? 'kt4_introspect_failed');
       }
 
       return response.data;
@@ -228,7 +228,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         };
       }
 
-      const response = await authGateway.send<never, Kt3ExchangeResultV1>({
+      const response = await authGateway.send<never, Kt4ExchangeResultV1>({
         method: 'POST',
         endpoint: '/api/auth/v1/refresh',
         context: createRequestContext(correlationId),
@@ -239,7 +239,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       });
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_refresh_failed');
+        throw new Error(response.error ?? 'kt4_refresh_failed');
       }
 
       return response.data;
@@ -275,7 +275,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       });
 
       if (!response.success) {
-        throw new Error(response.error ?? 'kt3_revoke_failed');
+        throw new Error(response.error ?? 'kt4_revoke_failed');
       }
     }
   };

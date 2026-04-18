@@ -15,7 +15,7 @@ import type {
   DesktopResourceSnapshotV1,
   HostOsV1,
   DesktopLocalPersistenceSnapshotV1,
-  Kt3EntitlementSnapshotV1,
+  Kt4EntitlementSnapshotV1,
   PluginActivationPolicyV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -86,7 +86,7 @@ export interface HostProxySnapshot {
 export interface HostEntitlementSnapshot {
   status: 'idle' | 'ready' | 'failed';
   resource?: DesktopResourceSnapshotV1;
-  snapshot?: Kt3EntitlementSnapshotV1;
+  snapshot?: Kt4EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
 }

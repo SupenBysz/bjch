@@ -11,7 +11,7 @@
   - 基础 preload 入口
   - runtime summary bridge
   - auth snapshot / login / logout bridge
-  - `kt3Window` 窗口状态与控制 bridge
+  - `kt4Window` 窗口状态与控制 bridge
 - 未落地：
   - capability 分层
   - debug / plugin / storage / communication bridge

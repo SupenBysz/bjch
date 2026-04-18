@@ -2,7 +2,7 @@
 
 ## 目标
 
-为 `kt3-desktop` 提供本地持久化基础能力，优先解决：
+为 `kt4-desktop` 提供本地持久化基础能力，优先解决：
 
 - 用户初始化了哪些平台
 - 每个平台有哪些账号实例
@@ -90,7 +90,7 @@
 
 冻结规则：
 
-- `persist:kt3.<userId>.<platform>.<instanceId>`
+- `persist:kt4.<userId>.<platform>.<instanceId>`
 
 说明：
 - `<userId>`、`<platform>`、`<instanceId>` 均做宿主标准化

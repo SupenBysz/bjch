@@ -31,7 +31,7 @@ export interface GoogleLocalTranslationWebApiClientOptions {
 
 const DEFAULT_BASE_URL = 'https://translate.googleapis.com/translate_a/single';
 const DEFAULT_TIMEOUT_MS = 5_000;
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; kt3-desktop/1.0)';
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; kt4-desktop/1.0)';
 
 function normalizeApiLanguageCode(input?: string | null) {
   return normalizeGoogleTranslateLanguageCode(input) ?? null;

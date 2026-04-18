@@ -1,10 +1,10 @@
 import type {
-  Kt3AccountSlotCheckRequestV1,
-  Kt3AccountSlotCheckResponseV1,
+  Kt4AccountSlotCheckRequestV1,
+  Kt4AccountSlotCheckResponseV1,
   DesktopResourceSnapshotV1,
-  Kt3EntitlementSnapshotV1,
-  Kt3TranslationCheckRequestV1,
-  Kt3TranslationCheckResponseV1
+  Kt4EntitlementSnapshotV1,
+  Kt4TranslationCheckRequestV1,
+  Kt4TranslationCheckResponseV1
 } from '@kt4/contracts';
 import { createCommunicationGatewaySkeleton, createGetRequest, createPostRequest, type ServiceClient } from './client';
 import {
@@ -51,7 +51,7 @@ export interface EntitlementClient extends ServiceClient {
     correlationId: string,
     identity?: Kt4IdentityProjection
   ): Promise<{
-    snapshot: Kt3EntitlementSnapshotV1;
+    snapshot: Kt4EntitlementSnapshotV1;
     resource?: DesktopResourceSnapshotV1;
   }>;
   getSnapshot(
@@ -59,21 +59,21 @@ export interface EntitlementClient extends ServiceClient {
     deviceId: string,
     correlationId: string,
     identity?: Kt4IdentityProjection
-  ): Promise<Kt3EntitlementSnapshotV1>;
+  ): Promise<Kt4EntitlementSnapshotV1>;
   checkTranslation(
     accessToken: string,
     deviceId: string,
     correlationId: string,
-    request: Kt3TranslationCheckRequestV1,
+    request: Kt4TranslationCheckRequestV1,
     identity?: Kt4IdentityProjection
-  ): Promise<Kt3TranslationCheckResponseV1>;
+  ): Promise<Kt4TranslationCheckResponseV1>;
   checkAccountSlot(
     accessToken: string,
     deviceId: string,
     correlationId: string,
-    request: Kt3AccountSlotCheckRequestV1,
+    request: Kt4AccountSlotCheckRequestV1,
     identity?: Kt4IdentityProjection
-  ): Promise<Kt3AccountSlotCheckResponseV1>;
+  ): Promise<Kt4AccountSlotCheckResponseV1>;
 }
 
 function resolveConsumeModeFromQuotaUnit(quotaUnit: string) {
@@ -138,7 +138,7 @@ function mapKt4ProfileToResourceTruth(summary: Kt4Summary, eligibility: Kt4Eligi
   };
 }
 
-function mapResourceTruthToKt3Snapshot(resource: DesktopResourceSnapshotV1): Kt3EntitlementSnapshotV1 {
+function mapResourceTruthToKt4Snapshot(resource: DesktopResourceSnapshotV1): Kt4EntitlementSnapshotV1 {
   const summary = resource.summary;
   const eligibility = resource.eligibility;
   const consumeMode = resolveConsumeModeFromQuotaUnit(summary.quotaUnit);
@@ -163,7 +163,7 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
     baseUrl: options.baseUrl,
     defaultHeaders: options.defaultHeaders
   });
-  const contractMode = options.contractMode ?? 'kt3';
+  const contractMode = options.contractMode ?? 'kt4';
 
   function buildAuthHeaders(accessToken: string, deviceId: string) {
     return {
@@ -175,7 +175,7 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
   return {
     info() {
       return {
-        serviceName: contractMode === 'kt4' ? 'kt4-resource-service' : 'kt3-entitlement-service',
+        serviceName: contractMode === 'kt4' ? 'kt4-resource-service' : 'kt4-entitlement-service',
         baseUrl: options.baseUrl
       };
     },
@@ -211,17 +211,17 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         const resource = mapKt4ProfileToResourceTruth(summaryResponse.data.summary, eligibilityResponse.data.eligibility);
         return {
           resource,
-          snapshot: mapResourceTruthToKt3Snapshot(resource)
+          snapshot: mapResourceTruthToKt4Snapshot(resource)
         };
       }
 
-      const response = await gateway.send<never, Kt3EntitlementSnapshotV1>({
+      const response = await gateway.send<never, Kt4EntitlementSnapshotV1>({
         ...createGetRequest('/api/desktop/v1/entitlement', correlationId),
         headers: buildAuthHeaders(accessToken, deviceId)
       });
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_entitlement_snapshot_failed');
+        throw new Error(response.error ?? 'kt4_entitlement_snapshot_failed');
       }
 
       return {
@@ -237,13 +237,13 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         throw new Error('kt4_translation_check_not_supported_in_wave_1');
       }
 
-      const response = await gateway.send<Kt3TranslationCheckRequestV1, Kt3TranslationCheckResponseV1>({
+      const response = await gateway.send<Kt4TranslationCheckRequestV1, Kt4TranslationCheckResponseV1>({
         ...createPostRequest('/api/desktop/v1/check-translation', correlationId, request),
         headers: buildAuthHeaders(accessToken, deviceId)
       });
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_entitlement_check_translation_failed');
+        throw new Error(response.error ?? 'kt4_entitlement_check_translation_failed');
       }
 
       return response.data;
@@ -253,13 +253,13 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         throw new Error('kt4_account_slot_check_not_supported_in_wave_1');
       }
 
-      const response = await gateway.send<Kt3AccountSlotCheckRequestV1, Kt3AccountSlotCheckResponseV1>({
+      const response = await gateway.send<Kt4AccountSlotCheckRequestV1, Kt4AccountSlotCheckResponseV1>({
         ...createPostRequest('/api/desktop/v1/check-account-slot', correlationId, request),
         headers: buildAuthHeaders(accessToken, deviceId)
       });
 
       if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'kt3_entitlement_check_account_slot_failed');
+        throw new Error(response.error ?? 'kt4_entitlement_check_account_slot_failed');
       }
 
       return response.data;

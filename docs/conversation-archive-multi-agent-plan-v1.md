@@ -12,8 +12,8 @@
 
 主规则由以下 skill 冻结：
 
-- `/Users/supen/.codex/skills/kt3-desktop-conversation-archive-governance/SKILL.md`
-- `/Users/supen/.codex/skills/kt3-desktop-conversation-archive-multi-agent-delivery/SKILL.md`
+- `/Users/supen/.codex/skills/kt4-desktop-conversation-archive-governance/SKILL.md`
+- `/Users/supen/.codex/skills/kt4-desktop-conversation-archive-multi-agent-delivery/SKILL.md`
 
 ## Wave 结构
 
@@ -56,7 +56,7 @@
 ### Worker A1
 
 - branch: `agent/archive-schema-runtime`
-- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-archive-schema-runtime`
+- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt4d-archive-schema-runtime`
 - owned files:
   - `apps/desktop-main/src/conversation-archive-schema.ts`
   - `apps/desktop-main/src/conversation-archive-migrations.ts`
@@ -65,7 +65,7 @@
 ### Worker A2
 
 - branch: `agent/archive-write-model`
-- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-archive-write-model`
+- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt4d-archive-write-model`
 - owned files:
   - `apps/desktop-main/src/conversation-archive-write-model.ts`
   - `apps/desktop-main/src/conversation-message-materializer.ts`
@@ -73,7 +73,7 @@
 ### Worker A3
 
 - branch: `agent/archive-translation-reuse`
-- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-archive-translation`
+- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt4d-archive-translation`
 - owned files:
   - `apps/desktop-main/src/conversation-translation-archive.ts`
   - `apps/desktop-main/src/conversation-archive-query.ts`
@@ -81,7 +81,7 @@
 ### Worker A4
 
 - branch: `agent/archive-assets`
-- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt3d-archive-assets`
+- worktree: `/Volumes/AiWorkSpace/KT/okt/_worktrees/kt4d-archive-assets`
 - owned files:
   - `apps/desktop-main/src/conversation-asset-runtime.ts`
   - `apps/desktop-main/src/conversation-asset-upload.ts`

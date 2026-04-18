@@ -181,9 +181,9 @@ export interface PrivateServiceClient extends ServiceClient {
 }
 
 export function createPrivateServiceClient(options: PrivateServiceClientOptions): PrivateServiceClient {
-  const [info, gateway] = createConfiguredGateway('kt3-private-service', options);
+  const [info, gateway] = createConfiguredGateway('kt4-private-service', options);
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-private-service', options);
-  const contractMode = options.contractMode ?? 'kt3';
+  const contractMode = options.contractMode ?? 'kt4';
 
   function resolveIdentity(identity?: Kt4IdentityProjection) {
     return mergeKt4IdentityProjection(options.defaultIdentity, identity);

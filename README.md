@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-`kt4-desktop-client` 是 `KT4` 的桌面客户端主线仓，当前以 `kt3-desktop` 的成熟宿主代码作为迁移基线，在 `Electron + React + TypeScript` 桌面宿主上逐步把客户端接入从 `kt3-*` 服务切到 `kt4-*` 服务。
+`kt4-desktop-client` 是 `KT4` 的桌面客户端主线仓，当前以 `kt4-desktop` 的成熟宿主代码作为迁移基线，在 `Electron + React + TypeScript` 桌面宿主上逐步把客户端接入从 `kt4-*` 服务切到 `kt4-*` 服务。
 
 当前仓已经 checkout 到 `nkt` 工作空间，后续应在本仓继续推进，不再以 `nkt` 里旧的实验性 `kt4-desktop-client` 脚手架作为主线。
 
@@ -24,7 +24,7 @@
   - `kt4-private-service`
   - `kt4-runtime-control-service`
 - 当前仓身份和内部工作区包名都已收口到 `kt4-desktop-client / @kt4/*`。
-- 历史 `kt3-desktop / KT3_*` 运行时兼容标识仍处于受控清理阶段。
+- 历史 `kt4-desktop / KT4_*` 运行时兼容标识仍处于受控清理阶段。
 
 ## 依赖关系
 
@@ -62,7 +62,7 @@
 
 ## 边界与非职责
 
-- 不继续把 `kt3-*` 服务作为正式客户端运行依赖。
+- 不继续把 `kt4-*` 服务作为正式客户端运行依赖。
 - 不把私有化数据面塞进 `kt4-admin-service` 或 `kt4-runtime-control-service`。
 - 不承担后台宿主或后台业务插件职责。
 - 本轮不迁移 `plugin-registry / plugin-control / contact-profile / asset / bus` 到 `KT4` 第一刀。

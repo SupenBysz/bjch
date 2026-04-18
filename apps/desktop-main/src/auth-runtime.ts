@@ -6,17 +6,17 @@ import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
   Kt4PrivateRuntimeContextV1,
-  Kt3LoginResultV1,
-  Kt3SessionRecordV1,
+  Kt4LoginResultV1,
+  Kt4SessionRecordV1,
 } from '@kt4/contracts';
-import { createAuthClient } from '@kt4/communication';
+import { createAuthClient, type Kt4ContractMode } from '@kt4/communication';
 
 interface PersistedAuthState {
   deviceId: string;
   username?: string;
   accessToken?: string;
   refreshToken?: string;
-  session?: Kt3SessionRecordV1;
+  session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   lastLoginAt?: string;
   lastRefreshAt?: string;
@@ -32,7 +32,7 @@ interface AuthRuntimeOptions {
   clientMode: 'official' | 'private';
   clientTag: string;
   clientBranch: string;
-  contractMode?: 'kt3' | 'kt4';
+  contractMode?: Kt4ContractMode;
   clientType?: string;
   clientVersion?: string;
 }
@@ -123,7 +123,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
   }
 
-  function applyLoginResult(result: Kt3LoginResultV1, username?: string) {
+  function applyLoginResult(result: Kt4LoginResultV1, username?: string) {
     state = {
       ...state,
       username: username ?? result.session.username,
@@ -196,7 +196,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             try {
               restored = await restoreWithAccessToken();
             } catch (error) {
-              lastError = error instanceof Error ? error.message : 'kt3_introspect_failed';
+              lastError = error instanceof Error ? error.message : 'kt4_introspect_failed';
             }
           }
 
@@ -204,7 +204,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             try {
               restored = await restoreWithRefreshToken();
             } catch (error) {
-              lastError = error instanceof Error ? error.message : 'kt3_refresh_failed';
+              lastError = error instanceof Error ? error.message : 'kt4_refresh_failed';
             }
           }
 

@@ -103,7 +103,7 @@ function buildAuthHeaders(auth: AssetServiceAuthContext) {
   const headers: Record<string, string> = {};
 
   if (auth.accessToken) {
-    headers['X-KT3-Token'] = auth.accessToken;
+    headers['X-KT4-Token'] = auth.accessToken;
   }
   if (auth.deviceId) {
     headers['X-KTC-Device-Id'] = auth.deviceId;
@@ -113,7 +113,7 @@ function buildAuthHeaders(auth: AssetServiceAuthContext) {
   }
   if (auth.tenantId) {
     headers['X-Debug-Tenant-Id'] = auth.tenantId;
-    headers['X-KT3-Tenant-Id'] = auth.tenantId;
+    headers['X-KT4-Tenant-Id'] = auth.tenantId;
   }
 
   return headers;
@@ -139,8 +139,8 @@ function buildKt4AuthHeaders(auth: AssetServiceAuthContext) {
 }
 
 export function createAssetClient(options: AssetClientOptions): AssetClient {
-  const contractMode = options.contractMode ?? 'kt3';
-  const [info, gateway] = createConfiguredGateway('kt3-asset-service', options);
+  const contractMode = options.contractMode ?? 'kt4';
+  const [info, gateway] = createConfiguredGateway('kt4-asset-service', options);
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
     defaultHeaders: options.defaultHeaders

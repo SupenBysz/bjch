@@ -66,6 +66,7 @@ export interface PrivateModeModuleOptions {
   runtimeMode: PrivateRuntimeModeV1;
   sendGatePolicy: PrivateSendGatePolicyV1;
   initialState?: PrivateModePersistedStateV1;
+  mirrorConversationEvents?: boolean;
   onPersistState?: (state: PrivateModePersistedStateV1) => Promise<void> | void;
   onMirrorIntentQueued?: (intent: PrivateMirrorIntentV1) => Promise<PrivateDispatchConfirmation | void> | PrivateDispatchConfirmation | void;
   onRiskIntentQueued?: (intent: PrivateRiskIntentV1) => Promise<PrivateDispatchConfirmation | void> | PrivateDispatchConfirmation | void;
@@ -454,7 +455,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         return;
       }
 
-      if (MIRRORABLE_EVENT_TYPES.has(event.eventType)) {
+      if ((options.mirrorConversationEvents ?? true) && MIRRORABLE_EVENT_TYPES.has(event.eventType)) {
         const mirrorIntent: PrivateMirrorIntentV1 = {
           intentId: createIntentId('mirror', event.eventId),
           eventId: event.eventId,

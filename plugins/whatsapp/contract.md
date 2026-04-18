@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 的第二个平台试点插件边界，验证 Telegram 试点之外的第二条平台 contract 是否仍能复用同一套宿主和模块协议。
+冻结 `kt4-desktop` 的第二个平台试点插件边界，验证 Telegram 试点之外的第二条平台 contract 是否仍能复用同一套宿主和模块协议。
 
 ## 插件职责
 
@@ -75,7 +75,7 @@ WhatsApp 插件必须把平台事件映射成统一事件：
 ## 私有化和翻译
 
 WhatsApp 插件不直接：
-- 调 `kt3-private-service`
+- 调 `kt4-private-service`
 - 调 Google 翻译
 
 而是：

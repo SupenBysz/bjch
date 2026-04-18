@@ -5,7 +5,7 @@
   "platform": "telegram",
   "version": "0.1.0",
   "displayName": "Telegram Plugin",
-  "description": "Telegram platform adapter pilot for kt3-desktop",
+  "description": "Telegram platform adapter pilot for kt4-desktop",
   "entry": {
     "runtime": "runtime.js",
     "styles": "styles.css"

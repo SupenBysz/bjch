@@ -15,7 +15,7 @@ const {
 } = require('../dist/conversation-archive-schema.js');
 
 async function createTempUserDataPath() {
-  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt3-archive-append-'));
+  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-archive-append-'));
 }
 
 function openDb(databasePath) {

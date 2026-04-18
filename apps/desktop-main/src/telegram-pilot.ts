@@ -204,7 +204,7 @@ export function createTelegramPilotAdapter() {
         accountId: activeSession.accountId ?? 'telegram-pilot-account',
         uid: 'telegram-fixture',
         displayName: 'Telegram Fixture',
-        avatarUrl: 'https://kt3.local/pilot/telegram-fixture.png',
+        avatarUrl: 'https://kt4.local/pilot/telegram-fixture.png',
         fetchedAt: new Date().toISOString(),
         raw: {
           pilot: true

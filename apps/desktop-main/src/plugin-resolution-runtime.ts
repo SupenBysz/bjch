@@ -431,7 +431,7 @@ export function createPluginResolutionRuntime(options: PluginResolutionRuntimeOp
           platform: args.platform,
           workspaceSessionId: args.workspaceSessionId ?? options.getWorkspaceSessionId?.()
         },
-        operator: authSnapshot.username ?? authSnapshot.userId ?? 'kt3-desktop',
+        operator: authSnapshot.username ?? authSnapshot.userId ?? 'kt4-desktop',
         reason: args.reason?.trim() || 'manual_debug_override'
       };
 

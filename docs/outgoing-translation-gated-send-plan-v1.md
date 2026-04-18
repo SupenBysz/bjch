@@ -12,8 +12,8 @@ Branch context: `feat/message-local-persistence-loop`
 2. `P1` contract and bridge are wired:
    - `RuntimeOutgoingPrepareRequestV1`
    - `RuntimeOutgoingPrepareResultV1`
-   - preload `kt3RuntimeBridge.prepareOutgoing(...)`
-   - main IPC `kt3-desktop:runtime-prepare-outgoing`
+   - preload `kt4RuntimeBridge.prepareOutgoing(...)`
+   - main IPC `kt4-desktop:runtime-prepare-outgoing`
    - plugin capability `outgoing.prepare`
 3. `P2` host preparation pipeline is wired in `desktop-main`:
    - appends `message.outgoing.draft`
@@ -41,8 +41,8 @@ Branch context: `feat/message-local-persistence-loop`
    - echo payload preserves original source text, translated text, delivered text, target/detected language, translation id, translation status, and delivery status
    - archive promotion can merge draft/preflight rows with the platform `messageId`
 7. `P6` diagnostics are wired for the live Telegram path:
-   - `window.__kt3ForceOutgoingSendProbe()` refreshes binding/observation and returns the current send-chain diagnostic snapshot
-   - `window.__kt3TelegramOutgoingSendDebug` records bind, prepare, block, write, native replay, pending echo, and echo-match state
+   - `window.__kt4ForceOutgoingSendProbe()` refreshes binding/observation and returns the current send-chain diagnostic snapshot
+   - `window.__kt4TelegramOutgoingSendDebug` records bind, prepare, block, write, native replay, pending echo, and echo-match state
    - translation preview probe output now includes the outgoing send diagnostic snapshot
    - automated tests assert the diagnostic probe and the key send-chain status updates
    - real Telegram blocked-path validation confirms translation failure prevents native send and appends draft/requested/failed archive events
@@ -59,13 +59,13 @@ The live Telegram adapter now exposes page-local diagnostics only. This does not
 
 Diagnostic entry points:
 
-1. `window.__kt3ForceOutgoingSendProbe()`
+1. `window.__kt4ForceOutgoingSendProbe()`
    - refreshes the preview shell and outgoing send binding
    - schedules live message observation
    - returns the latest diagnostic snapshot
-2. `window.__kt3TelegramOutgoingSendDebug`
+2. `window.__kt4TelegramOutgoingSendDebug`
    - stores the latest snapshot for repeat inspection
-3. `window.__kt3ForceTranslationPreviewProbe()`
+3. `window.__kt4ForceTranslationPreviewProbe()`
    - still returns preview placement state
    - now includes `outgoingSend`
 
@@ -80,9 +80,9 @@ Snapshot fields cover:
 
 Manual verification checklist:
 
-1. Open a real Telegram conversation in `kt3-desktop`.
+1. Open a real Telegram conversation in `kt4-desktop`.
 2. Open page DevTools for that WebContents.
-3. Run `window.__kt3ForceOutgoingSendProbe()` and confirm:
+3. Run `window.__kt4ForceOutgoingSendProbe()` and confirm:
    - `status` is `bound`
    - `input` is non-null
    - `sendButton` is non-null when Telegram exposes a visible send button
@@ -105,8 +105,8 @@ Manual verification checklist:
 
 `2026-04-11` real Telegram validation result:
 
-1. Environment: authenticated Telegram Web session in `kt3-desktop`, Saved Messages conversation.
-2. Probe: `window.__kt3ForceOutgoingSendProbe()` reached `status: "bound"` with `bridge.prepareOutgoing` available after rebuilding `desktop-preload`.
+1. Environment: authenticated Telegram Web session in `kt4-desktop`, Saved Messages conversation.
+2. Probe: `window.__kt4ForceOutgoingSendProbe()` reached `status: "bound"` with `bridge.prepareOutgoing` available after rebuilding `desktop-preload`.
 3. Failure-path send attempt: translation provider failed with `remote_runtime_unavailable:missing_kt_native_gateway_route`.
 4. Result: native Telegram send was blocked; composer retained the operator input; diagnostics recorded `blockedCount: 1`, `lastPrepareAllowed: false`, `lastPrepareMode: "strict"`, and `lastPrepareReasonCode: "translation_failed"`.
 5. Archive result: SQLite contains `message.outgoing.draft`, `translation.requested`, and `message.outgoing.failed`; no `message.outgoing.sent` was written for the blocked attempt.
@@ -117,7 +117,7 @@ Manual verification checklist:
 10. Successful native replay validation: Saved Messages sent the translated English text, not the original Chinese input; diagnostics recorded `prepareCount: 1`, `replayCount: 1`, `echoMatchedCount: 1`, and `lastEchoMessageId: "162249"`.
 11. Archive validation: SQLite contains the final `message.outgoing.sent` row with `message_id = "162249"` and `client_message_id = "telegram-live-client-1775937307177-f5lwbj"`; the current-message row preserves Chinese `source_text`, English `delivered_text`, `translation_status_latest = "completed"`, and `delivery_status_latest = "sent"`.
 12. Defects found and fixed during successful-send validation:
-   - replay guard is shared on `window.__kt3TelegramOutgoingSendReplayGuard` so repeated runtime injection closures do not re-intercept the native replay click
+   - replay guard is shared on `window.__kt4TelegramOutgoingSendReplayGuard` so repeated runtime injection closures do not re-intercept the native replay click
    - pending echo match window is extended to `45s` and can run a direct pending-echo scan
    - Telegram `with-meta` text containers are no longer removed by an over-broad `[class*="meta"]` cleanup selector
    - temporary Telegram outgoing ids such as `.000001` / `-000001` are deferred so final sent facts prefer the stable platform `messageId`
@@ -168,7 +168,7 @@ Old-client hot-update model:
 4. `.asar` packages can be downloaded and selected as versioned client bundles.
 5. Plugins can include response patch rules.
 
-Old-client limitations that KT3 must avoid:
+Old-client limitations that KT4 must avoid:
 
 1. Platform scripts carry business policy, translation policy, send policy, and DOM adaptation in one large script.
 2. Plugins use broad `sendToHost/sendToHostSync` style access.
@@ -178,13 +178,13 @@ Old-client limitations that KT3 must avoid:
 
 ## Accepted Direction
 
-KT3 should inherit the old client's business semantics:
+KT4 should inherit the old client's business semantics:
 
 1. translation failure blocks sending
 2. translation success sends translated text
 3. original text must be recoverable and auditable
 
-KT3 must not inherit the old client's large-script authority model.
+KT4 must not inherit the old client's large-script authority model.
 
 The split is:
 
@@ -372,10 +372,10 @@ Not hot-updatable by platform plugin:
 6. private sync/cloud sync behavior
 7. direct database writes
 
-This matches the KT3 plugin direction:
+This matches the KT4 plugin direction:
 
-1. official plugin truth comes from `kt3-plugin-registry`
-2. debug override truth comes from `kt3-plugin-control-service`
+1. official plugin truth comes from `kt4-plugin-registry`
+2. debug override truth comes from `kt4-plugin-control-service`
 3. artifacts are checksum verified before execution
 4. debug override can reinject runtime/styles
 5. transport tap whitelist has explicit official/debug/builtin merge rules
@@ -465,11 +465,11 @@ Status: diagnostics wired; real Telegram blocked-path validation completed; dire
    - pending echo count
    - sent echo match ids
 2. Page-local validation entry points:
-   - `window.__kt3ForceOutgoingSendProbe()`
-   - `window.__kt3TelegramOutgoingSendDebug`
-   - `window.__kt3ForceTranslationPreviewProbe().outgoingSend`
+   - `window.__kt4ForceOutgoingSendProbe()`
+   - `window.__kt4TelegramOutgoingSendDebug`
+   - `window.__kt4ForceTranslationPreviewProbe().outgoingSend`
 3. Automated validation run:
-   - `npm test -w @kt3/desktop-main`
+   - `npm test -w @kt4/desktop-main`
 4. Real-client validation completed for translation failure:
    - native send is blocked
    - original input remains in the composer
@@ -523,5 +523,5 @@ When resuming this slice:
 2. Re-read `docs/plugin-capability-api-v1.md`, `docs/plugin-resolve-debug-override-v1.md`, and `docs/plugin-transport-tap-v1.md`.
 3. Inspect current branch `feat/message-local-persistence-loop`.
 4. Preserve the existing archive authority in `desktop-main`.
-5. Continue with real Telegram successful-send native replay and echo-promotion validation through `window.__kt3ForceOutgoingSendProbe()`.
+5. Continue with real Telegram successful-send native replay and echo-promotion validation through `window.__kt4ForceOutgoingSendProbe()`.
 6. Keep old `kt-desktop` scripts as reference behavior only.

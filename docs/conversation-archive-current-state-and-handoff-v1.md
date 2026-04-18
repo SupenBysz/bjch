@@ -115,7 +115,7 @@
 不包括：
 
 - renderer UI
-- 远端 `kt3-*` 服务
+- 远端 `kt4-*` 服务
 - 云端对象存储本身
 
 ### 4.2 SQLite 不是实时翻译决策引擎
@@ -165,7 +165,7 @@ SQLite 当前只负责：
 调用：
 
 ```ts
-const snapshot = await window.kt3Desktop.getConversationArchiveSnapshot();
+const snapshot = await window.kt4Desktop.getConversationArchiveSnapshot();
 ```
 
 当前主要返回：
@@ -195,7 +195,7 @@ const snapshot = await window.kt3Desktop.getConversationArchiveSnapshot();
 调用：
 
 ```ts
-const result = await window.kt3Desktop.openConversationArchiveConversation({
+const result = await window.kt4Desktop.openConversationArchiveConversation({
   platform: 'telegram',
   accountId: 'telegram:account-1',
   conversationId: 'conversation-1',
@@ -247,7 +247,7 @@ const result = await window.kt3Desktop.openConversationArchiveConversation({
 调用：
 
 ```ts
-const context = await window.kt3Desktop.queryConversationArchiveContext({
+const context = await window.kt4Desktop.queryConversationArchiveContext({
   platform: 'telegram',
   accountId: 'telegram:account-1',
   conversationId: 'conversation-1',
@@ -332,7 +332,7 @@ const context = await window.kt3Desktop.queryConversationArchiveContext({
 
 1. 平台插件只负责读写 composer、拦截 native send、调用宿主准备发送、替换为译文后触发 native send、观察 sent echo。
 2. `desktop-main` 负责翻译、send gate、归档事件、失败/阻断事实、`clientMessageId -> messageId` 提升。
-3. 旧 `kt-desktop` 的 `_utils.translateAndSendMsg / sendAfterTrans / inputTranslate` 只作为行为参考，不作为 KT3 运行时兼容目标。
+3. 旧 `kt-desktop` 的 `_utils.translateAndSendMsg / sendAfterTrans / inputTranslate` 只作为行为参考，不作为 KT4 运行时兼容目标。
 4. 不引入旧版 `sendToHost/sendToHostSync` 的宽权限插件模型。
 
 当前完成状态：

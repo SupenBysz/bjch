@@ -144,13 +144,12 @@ function evaluateArtifactRuntimeModule(plan: PluginLoadPlan): ArtifactRuntimeMod
     module: moduleRecord,
     exports: moduleRecord.exports,
     console,
-    KT4Runtime: runtimeRegistry,
-    KT3Runtime: runtimeRegistry
+    KT4Runtime: runtimeRegistry
   } as Record<string, unknown>;
   sandbox.globalThis = sandbox;
 
   const context = createContext(sandbox, {
-    name: `kt3-plugin:${plan.plugin.pluginId}`,
+    name: `kt4-plugin:${plan.plugin.pluginId}`,
     codeGeneration: {
       strings: false,
       wasm: false

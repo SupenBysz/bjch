@@ -13,6 +13,7 @@ import type {
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   TranslationRequestV1,
+  WhatsAppAccountSnapshotV1,
   WhatsAppConversationSnapshotV1,
   WhatsAppMessageSnapshotV1
 } from '@kt4/contracts';
@@ -147,6 +148,44 @@ function mapWhatsAppAuthState(input: unknown): PluginAuthStateV1 | undefined {
     return 'expired';
   }
   return undefined;
+}
+
+function readStringRecordField(record: Record<string, unknown> | undefined, key: string) {
+  const value = record?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+async function upsertWhatsAppAccountIdentity(
+  hostApi: PluginHostApiV1,
+  fallbackAccountId: string,
+  account?: WhatsAppAccountSnapshotV1
+) {
+  if (!account || typeof account !== 'object') {
+    return;
+  }
+  const record = account as unknown as Record<string, unknown>;
+  const accountId = readStringRecordField(record, 'accountId') ?? fallbackAccountId;
+  const phone = readStringRecordField(record, 'phone') ?? readStringRecordField(record, 'uid');
+  const displayName =
+    readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName');
+  const businessName = readStringRecordField(record, 'businessName');
+  if (!phone && !displayName && !businessName) {
+    return;
+  }
+
+  await hostApi.identity.upsert({
+    platform: 'whatsapp',
+    accountId,
+    uid: phone,
+    displayName,
+    fetchedAt: new Date().toISOString(),
+    raw: {
+      source: 'whatsapp-auth-state',
+      phone,
+      businessName,
+      accountId
+    }
+  });
 }
 
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
@@ -846,6 +885,9 @@ export function createWhatsAppRuntimeInjectionController(
             accountId: options.accountId,
             authState: mappedAuthState ?? 'unknown'
           });
+          if (mappedAuthState === 'logged_in') {
+            await upsertWhatsAppAccountIdentity(options.hostApi, options.accountId, signal.payload.account);
+          }
           await publishRuntimeSignalSummary();
           break;
         }

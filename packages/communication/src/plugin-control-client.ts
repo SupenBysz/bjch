@@ -10,6 +10,7 @@ import {
   createConfiguredGateway,
   createGetRequest,
   createPostRequest,
+  sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
@@ -223,9 +224,9 @@ function mapKt4SessionToDebugSession(
 }
 
 export function createPluginControlClient(options: PluginControlClientOptions): PluginControlClient {
-  const [info, gateway] = createConfiguredGateway('kt3-plugin-control-service', options);
+  const [info, gateway] = createConfiguredGateway('kt4-plugin-control-service', options);
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-plugin-service', options);
-  const contractMode = options.contractMode ?? 'kt3';
+  const contractMode = options.contractMode ?? 'kt4';
 
   async function fetchDebugOverrideAsset(sessionId: string, assetPath: 'runtime.js' | 'styles.css', correlationId: string) {
     const controller = new AbortController();
@@ -241,14 +242,14 @@ export function createPluginControlClient(options: PluginControlClientOptions): 
         new URL(assetPathname, baseUrl),
         {
           method: 'GET',
-          headers: {
+          headers: sanitizeHttpHeaders({
             'X-Correlation-Id': correlationId,
             ...(contractMode === 'kt4'
               ? {
                   'X-Trace-ID': correlationId
                 }
               : {})
-          },
+          }),
           signal: controller.signal
         }
       );

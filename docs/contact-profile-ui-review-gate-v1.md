@@ -2,7 +2,7 @@
 
 ## 目标
 
-在 `kt3-desktop` 真正开始消费 `kt3-contact-profile-service` 数据之前，先冻结：
+在 `kt4-desktop` 真正开始消费 `kt4-contact-profile-service` 数据之前，先冻结：
 
 - 第一阶段允许讨论的 UI 消费位
 - 第一阶段明确禁止直接落地的 UI 形态

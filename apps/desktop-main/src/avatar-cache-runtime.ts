@@ -11,7 +11,6 @@ import type { AssetClient, AssetServiceAuthContext } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 
 const AVATAR_MEDIA_SCHEME = 'kt4-media';
-const LEGACY_AVATAR_MEDIA_SCHEME = 'kt3-media';
 const AVATAR_MEDIA_HOST = 'avatar';
 const AVATAR_CACHE_RELATIVE_ROOT = path.join('cache', 'avatar');
 const AVATAR_CACHE_VERSION = 1;
@@ -142,7 +141,7 @@ function parseMediaUrl(requestUrl: string): AvatarDescriptor | null {
   try {
     const target = new URL(requestUrl);
     if (
-      ![AVATAR_MEDIA_SCHEME, LEGACY_AVATAR_MEDIA_SCHEME].includes(target.protocol.replace(/:$/, '')) ||
+      target.protocol.replace(/:$/, '') !== AVATAR_MEDIA_SCHEME ||
       target.hostname !== AVATAR_MEDIA_HOST
     ) {
       return null;
@@ -499,8 +498,7 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
   async function resolveAvatarReference(avatarAssetId?: string | null, avatarUrl?: string | null) {
     const normalizedAvatarUrl = normalizeNonEmpty(avatarUrl);
     if (
-      normalizedAvatarUrl.startsWith(`${AVATAR_MEDIA_SCHEME}://${AVATAR_MEDIA_HOST}/`) ||
-      normalizedAvatarUrl.startsWith(`${LEGACY_AVATAR_MEDIA_SCHEME}://${AVATAR_MEDIA_HOST}/`)
+      normalizedAvatarUrl.startsWith(`${AVATAR_MEDIA_SCHEME}://${AVATAR_MEDIA_HOST}/`)
     ) {
       return normalizedAvatarUrl;
     }
@@ -562,9 +560,6 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
 
       protocolRegistered = true;
       await targetSession.protocol.handle(AVATAR_MEDIA_SCHEME, async (request) => resolveProtocolResponse(request.url));
-      await targetSession.protocol.handle(LEGACY_AVATAR_MEDIA_SCHEME, async (request) =>
-        resolveProtocolResponse(request.url)
-      );
     },
     async resolveAvatarUrl(args) {
       return resolveAvatarReference(args.avatarAssetId, args.avatarUrl);

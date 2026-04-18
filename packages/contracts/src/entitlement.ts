@@ -1,4 +1,4 @@
-export interface Kt3EntitlementPrimaryDisplayV1 {
+export interface Kt4EntitlementPrimaryDisplayV1 {
   type: string;
   value: string;
   label: string;
@@ -32,7 +32,7 @@ export interface DesktopResourceSnapshotV1 {
   eligibility: DesktopResourceEligibilityV1;
 }
 
-export interface Kt3EntitlementSnapshotV1 {
+export interface Kt4EntitlementSnapshotV1 {
   userId: string;
   consumeMode: number;
   quotaChar: string;
@@ -40,25 +40,25 @@ export interface Kt3EntitlementSnapshotV1 {
   portCount: number;
   isLocked: boolean;
   effectiveUntil: string | null;
-  primaryDisplay: Kt3EntitlementPrimaryDisplayV1;
+  primaryDisplay: Kt4EntitlementPrimaryDisplayV1;
 }
 
-export interface Kt3TranslationCheckRequestV1 {
+export interface Kt4TranslationCheckRequestV1 {
   charCount: number;
   provider: string;
 }
 
-export interface Kt3TranslationCheckResponseV1 {
+export interface Kt4TranslationCheckResponseV1 {
   allowed: boolean;
   reason: string;
   remainingQuota: string;
 }
 
-export interface Kt3AccountSlotCheckRequestV1 {
+export interface Kt4AccountSlotCheckRequestV1 {
   accountCountDelta: number;
 }
 
-export interface Kt3AccountSlotCheckResponseV1 {
+export interface Kt4AccountSlotCheckResponseV1 {
   allowed: boolean;
   reason: string;
   portCount: number;

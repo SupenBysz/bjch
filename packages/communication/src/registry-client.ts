@@ -13,6 +13,7 @@ import {
   createConfiguredGateway,
   createGetRequest,
   createPostRequest,
+  sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
@@ -547,9 +548,9 @@ function mapKt4ResolvedPlugin(plugin: Kt4ResolvedPlugin): ResolvedPluginV1 {
 }
 
 export function createRegistryClient(options: RegistryClientOptions): RegistryClient {
-  const [info, gateway] = createConfiguredGateway('kt3-plugin-registry', options);
+  const [info, gateway] = createConfiguredGateway('kt4-plugin-registry', options);
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-plugin-service', options);
-  const contractMode = options.contractMode ?? 'kt3';
+  const contractMode = options.contractMode ?? 'kt4';
 
   async function fetchArtifact(url: string, correlationId: string) {
     const controller = new AbortController();
@@ -559,14 +560,14 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryCl
       const baseUrl = contractMode === 'kt4' ? kt4Info.baseUrl : info.baseUrl;
       const response = await fetch(new URL(url, baseUrl), {
         method: 'GET',
-        headers: {
+        headers: sanitizeHttpHeaders({
           'X-Correlation-Id': correlationId,
           ...(contractMode === 'kt4'
             ? {
                 'X-Trace-ID': correlationId
               }
             : {})
-        },
+        }),
         signal: controller.signal
       });
 

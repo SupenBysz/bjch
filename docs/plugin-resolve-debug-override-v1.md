@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 新版插件体系中：
+冻结 `kt4-desktop` 新版插件体系中：
 - 正式版本解析
 - 本地缓存
 - 生效策略
@@ -20,17 +20,17 @@
 ### 正式发布真相源
 
 新版客户端正式插件只认：
-- `kt3-plugin-registry`
+- `kt4-plugin-registry`
 
 客户端不认：
-- `kt3-plugin-admin` 内部存储
+- `kt4-plugin-admin` 内部存储
 - 旧 `automa + redis`
 - 任何旧版 `plugin.json`
 
 ### 调试控制真相源
 
 调试 override 只认：
-- `kt3-plugin-control-service`
+- `kt4-plugin-control-service`
 
 客户端不直接读 admin 的“调试草稿”。
 
@@ -42,19 +42,19 @@
 
 服务端只保留三类项目：
 
-- `kt3-plugin-admin`
+- `kt4-plugin-admin`
   - 人操作控制面
   - 元数据、版本、灰度、团队/租户绑定、发布入口
-- `kt3-plugin-registry`
+- `kt4-plugin-registry`
   - 正式分发真相源
   - resolve / manifest / artifact / integrity
-- `kt3-plugin-control-service`
+- `kt4-plugin-control-service`
   - 调试控制面
   - debug override / reinject / reload / 日志回传
 
 ### 客户端运行
 
-以下能力明确属于 `kt3-desktop` 客户端本地运行，不单独拆服务器：
+以下能力明确属于 `kt4-desktop` 客户端本地运行，不单独拆服务器：
 
 - plugin host
 - module host
@@ -80,14 +80,14 @@
 
 ### 正式链
 
-1. `kt3-desktop` 发起 resolve
-2. `kt3-plugin-registry` 返回最终解析插件集合
+1. `kt4-desktop` 发起 resolve
+2. `kt4-plugin-registry` 返回最终解析插件集合
 3. 客户端校验 artifact / checksum / compatibility
 4. 客户端按 `activationPolicy` 决定何时生效
 
 ### 调试链
 
-1. 调试会话由 `kt3-plugin-control-service` 建立
+1. 调试会话由 `kt4-plugin-control-service` 建立
 2. control-service 下发 debug override
 3. 客户端将 override 叠加到当前正式 resolve 结果之上
 4. override 到期、卸载或调试结束后自动恢复正式结果
@@ -124,7 +124,7 @@ debug whitelist override
 - `official whitelist`
   - 来自正式插件 `manifest.transportTap`
 - `debug whitelist override`
-  - 来自 `kt3-plugin-control-service`
+  - 来自 `kt4-plugin-control-service`
   - 必须带 TTL
   - 只对目标设备/目标平台/目标会话生效
 
@@ -140,7 +140,7 @@ debug whitelist override
 
 ## Resolve 协议扩展建议
 
-在现有 [`plugin-registry-api-v1.md`](../../tmp/kt3-refactor-p0/plugin-registry-api-v1.md) 基础上，建议补这几个字段：
+在现有 [`plugin-registry-api-v1.md`](../../tmp/kt4-refactor-p0/plugin-registry-api-v1.md) 基础上，建议补这几个字段：
 
 ```json
 {
@@ -300,8 +300,8 @@ server side 可按这些维度解析：
 当前可参考：
 - [`packages/contracts/src/registry-resolve.ts`](../packages/contracts/src/registry-resolve.ts)
 - [`packages/contracts/src/debug.ts`](../packages/contracts/src/debug.ts)
-- [`tmp/kt3-refactor-p0/plugin-registry-api-v1.md`](../../tmp/kt3-refactor-p0/plugin-registry-api-v1.md)
-- [`kt3-plugin-control-service/docs/plugin-debug-protocol.md`](../../kt3-plugin-control-service/docs/plugin-debug-protocol.md)
+- [`tmp/kt4-refactor-p0/plugin-registry-api-v1.md`](../../tmp/kt4-refactor-p0/plugin-registry-api-v1.md)
+- [`kt4-plugin-control-service/docs/plugin-debug-protocol.md`](../../kt4-plugin-control-service/docs/plugin-debug-protocol.md)
 
 这份文档的作用是：
 - 冻结三者关系
