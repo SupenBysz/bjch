@@ -1,8 +1,8 @@
 {
-  "name": "@kt3/conversation-pipeline",
+  "name": "@kt4/conversation-pipeline",
   "version": "0.1.0",
   "private": true,
-  "description": "Conversation event pipeline skeleton for kt3-desktop",
+  "description": "Conversation event pipeline skeleton for kt4-desktop-client",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
@@ -13,6 +13,6 @@
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kt3/contracts": "0.1.0"
+    "@kt4/contracts": "0.1.0"
   }
 }

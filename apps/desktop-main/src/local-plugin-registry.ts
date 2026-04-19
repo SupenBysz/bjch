@@ -1,5 +1,5 @@
-import type { PluginKindV1, PluginPlatformV1, ResolvedPluginV1 } from '@kt3/contracts';
-import type { PluginPreparedArtifacts, PluginRuntimeAdapter } from '@kt3/plugin-host';
+import type { PluginKindV1, PluginPlatformV1, ResolvedPluginV1 } from '@kt4/contracts';
+import type { PluginPreparedArtifacts, PluginRuntimeAdapter } from '@kt4/plugin-host';
 import { createCommonRuntimePilotAdapter, createCommonRuntimePilotResolvedPlugin } from './common-runtime-pilot';
 import {
   createCommonRuntimeCorePilotPreparedArtifacts,

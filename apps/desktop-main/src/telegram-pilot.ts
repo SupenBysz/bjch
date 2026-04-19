@@ -6,7 +6,7 @@ import type {
   ResolvedPluginV1,
   TelegramPluginContractV1,
   TranslationRequestV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const telegramPilotManifest: PluginManifestV1 = {
   schemaVersion: '1.0',
@@ -204,7 +204,7 @@ export function createTelegramPilotAdapter() {
         accountId: activeSession.accountId ?? 'telegram-pilot-account',
         uid: 'telegram-fixture',
         displayName: 'Telegram Fixture',
-        avatarUrl: 'https://kt3.local/pilot/telegram-fixture.png',
+        avatarUrl: 'https://kt4.local/pilot/telegram-fixture.png',
         fetchedAt: new Date().toISOString(),
         raw: {
           pilot: true

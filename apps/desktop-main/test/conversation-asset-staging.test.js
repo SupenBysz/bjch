@@ -41,13 +41,13 @@ function createRecord(overrides = {}) {
 }
 
 test('conversation asset staging plan partitions by platform instance account and conversation', () => {
-  const plan = buildConversationAssetStagingPlan('/tmp/kt3-staging', createRecord());
+  const plan = buildConversationAssetStagingPlan('/tmp/kt4-staging', createRecord());
 
   assert.equal(plan.relativeDirectoryPath, path.join('telegram', 'telegram_instance-1', 'telegram_account-1', '1003477102385'));
   assert.equal(plan.fileName, 'asset-local-1-asset.png');
   assert.equal(
     plan.absoluteFilePath,
-    path.join('/tmp/kt3-staging', 'telegram', 'telegram_instance-1', 'telegram_account-1', '1003477102385', 'asset-local-1-asset.png')
+    path.join('/tmp/kt4-staging', 'telegram', 'telegram_instance-1', 'telegram_account-1', '1003477102385', 'asset-local-1-asset.png')
   );
 });
 
@@ -87,7 +87,7 @@ test('conversation asset staging extension falls back from fileName to sourceUrl
 
 test('conversation asset staging file name does not duplicate the asset id stem', () => {
   const plan = buildConversationAssetStagingPlan(
-    '/tmp/kt3-staging',
+    '/tmp/kt4-staging',
     createRecord({
       fileName: 'asset-local-1.pdf',
       mimeType: 'application/pdf',

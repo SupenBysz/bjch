@@ -1,4 +1,4 @@
-import type { ConversationEventTypeV1, ConversationEventV1 } from '@kt3/contracts';
+import type { ConversationEventTypeV1, ConversationEventV1 } from '@kt4/contracts';
 
 export type ConversationMessageDirectionV1 = 'incoming' | 'outgoing';
 

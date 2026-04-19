@@ -9,7 +9,7 @@
 
 ## 目标
 
-在 `P0-P6 baseline` 完成后，冻结 `kt3-desktop` 下一阶段的最小 DOM/runtime 注入切片，作为 `Telegram / WhatsApp / LINE` 三个平台后续真正接入页面运行时的共同基线。
+在 `P0-P6 baseline` 完成后，冻结 `kt4-desktop` 下一阶段的最小 DOM/runtime 注入切片，作为 `Telegram / WhatsApp / LINE` 三个平台后续真正接入页面运行时的共同基线。
 
 这份文档只定义：
 - 先做哪些注入能力

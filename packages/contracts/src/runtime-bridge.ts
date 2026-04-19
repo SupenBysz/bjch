@@ -321,6 +321,37 @@ export interface RuntimeMessageDisplayTranslationResolveRequestV1 extends Runtim
   items: RuntimeMessageDisplayTranslationRequestItemV1[];
 }
 
+export interface RuntimeAIMessageDisplayRetranslateRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversationId: string;
+  targetLang?: string;
+  mode?: TranslationModeV1;
+  contextMessageLimit?: number;
+  item: RuntimeMessageDisplayTranslationRequestItemV1;
+}
+
+export interface RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  force?: boolean;
+}
+
+export interface RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 {
+  available: boolean;
+  reasonCode:
+    | 'available'
+    | 'gateway_not_configured'
+    | 'runtime_controller_not_found'
+    | 'service_not_deployed'
+    | 'placeholder_response'
+    | 'network_error'
+    | 'timeout'
+    | 'unknown';
+  checkedAt: string;
+  baseUrl?: string;
+  path?: string;
+  statusCode?: number;
+}
+
 export interface RuntimeMessageDisplayTranslationResultItemV1 {
   messageId?: string;
   clientMessageId?: string;
@@ -352,6 +383,8 @@ export interface RuntimeMessageDisplayTranslationResolveResultV1 {
     queuedCount: number;
   };
 }
+
+export type RuntimeAIMessageDisplayRetranslateResultV1 = RuntimeMessageDisplayTranslationResolveResultV1;
 
 export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;

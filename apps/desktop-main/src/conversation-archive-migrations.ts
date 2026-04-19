@@ -226,5 +226,91 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ON conversation_translation (user_id, platform, instance_id, account_id, conversation_id, purpose, message_id, source_text_hash, target_lang, mode)
       `
     ]
+  },
+  {
+    version: 4,
+    description: 'conversation asset crash resume persistence fields',
+    statements: [
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN resume_status TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN previous_status TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_session_id TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_id TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_expires_at TEXT
+      `,
+      `
+      ALTER TABLE conversation_asset
+      ADD COLUMN upload_authorization_consumed_at TEXT
+      `
+    ]
+  },
+  {
+    version: 5,
+    description: 'conversation private sync durable outbox and cursor',
+    statements: [
+      `
+      CREATE TABLE IF NOT EXISTS conversation_private_sync_outbox (
+        sync_id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        confirmation_id TEXT,
+        confirmed_at TEXT,
+        last_error TEXT,
+        next_attempt_at TEXT,
+        last_attempt_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(event_id, member_id, tenant_id)
+      )
+      `,
+      `
+      CREATE TABLE IF NOT EXISTS conversation_private_sync_cursor (
+        scope_key TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        last_event_id TEXT,
+        last_occurred_at TEXT,
+        last_synced_at TEXT,
+        updated_at TEXT NOT NULL
+      )
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_private_sync_outbox_status
+      ON conversation_private_sync_outbox (user_id, status, next_attempt_at, updated_at)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_private_sync_outbox_event
+      ON conversation_private_sync_outbox (event_id, member_id, tenant_id)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_private_sync_cursor_scope
+      ON conversation_private_sync_cursor (member_id, tenant_id, updated_at DESC)
+      `
+    ]
   }
 ];

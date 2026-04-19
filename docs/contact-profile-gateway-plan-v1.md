@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 第一阶段接入 `kt3-contact-profile-service` 时的三层结构：
+冻结 `kt4-desktop` 第一阶段接入 `kt4-contact-profile-service` 时的三层结构：
 
 - `desktop-main`
 - `desktop-preload`
@@ -34,7 +34,7 @@ UI 评审门禁见：
 - preload 只做最薄桥接
 
 3. main 是唯一服务调用入口
-- `kt3-contact-profile-service` 的 token、device、tenant 上下文都由 main 管理
+- `kt4-contact-profile-service` 的 token、device、tenant 上下文都由 main 管理
 
 4. 第一阶段不做平台页注入 UI
 - contact-profile 数据只在桌面端 shell 内消费
@@ -50,9 +50,9 @@ UI 评审门禁见：
 
 职责：
 
-- 拼接 `kt3-contact-profile-service` base URL
+- 拼接 `kt4-contact-profile-service` base URL
 - 注入：
-  - `X-KT3-Token`
+  - `X-KT4-Token`
   - `X-KTC-Device-Id`
 - 提供这 6 类方法：
   - `getAccount(accountId)`
@@ -64,7 +64,7 @@ UI 评审门禁见：
 
 说明：
 
-- 返回类型直接用 `kt3-contact-profile-service` 已冻结的客户端契约
+- 返回类型直接用 `kt4-contact-profile-service` 已冻结的客户端契约
 - 不能把 legacy hash、legacy path、旧 friend 语义漏进来
 
 ### 2. `apps/desktop-main`
@@ -108,7 +108,7 @@ UI 评审门禁见：
 
 新增最小 bridge：
 
-- `kt3ContactProfile`
+- `kt4ContactProfile`
 
 建议暴露：
 
@@ -297,6 +297,6 @@ renderer 只处理这几类错误：
 
 1. 在 `packages/communication` 新增 `ContactProfileClient`
 2. 在 `desktop-main` 新增 `contact-profile-runtime`
-3. 在 `desktop-preload` 暴露 `kt3ContactProfile`
+3. 在 `desktop-preload` 暴露 `kt4ContactProfile`
 4. 在 renderer 增一层 facade
 5. 再和用户确认第一阶段具体 UI 放置与交互

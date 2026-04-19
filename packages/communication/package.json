@@ -1,8 +1,8 @@
 {
-  "name": "@kt3/communication",
+  "name": "@kt4/communication",
   "version": "0.1.0",
   "private": true,
-  "description": "Communication layer skeleton for kt3-desktop",
+  "description": "Communication layer skeleton for kt4-desktop-client",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [

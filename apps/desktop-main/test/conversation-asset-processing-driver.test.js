@@ -37,7 +37,7 @@ function createRecord(assetLocalId, status = 'pending_capture') {
 }
 
 test('prepareConversationAssetLocalStaging assigns deterministic local staging path and persists transition', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-driver-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -83,7 +83,7 @@ test('prepareConversationAssetLocalStaging assigns deterministic local staging p
 });
 
 test('advanceConversationAssetReadyForUploadAuthorization promotes staging_local after planned file exists', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-ready-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-driver-ready-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -128,7 +128,7 @@ test('advanceConversationAssetReadyForUploadAuthorization promotes staging_local
 });
 
 test('prepareConversationAssetLocalStaging materializes local file sources into planned staging path', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-capture-file-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-driver-capture-file-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -160,7 +160,7 @@ test('prepareConversationAssetLocalStaging materializes local file sources into 
 });
 
 test('prepareConversationAssetLocalStaging materializes data url sources into planned staging path', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-driver-capture-data-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-driver-capture-data-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -214,7 +214,7 @@ test('retryConversationAssetLocalProcessingFailures restores retryable local cap
   const persisted = [];
   const result = await retryConversationAssetLocalProcessingFailures({
     runtime,
-    stagingRootPath: '/tmp/kt3-asset-driver-retry',
+    stagingRootPath: '/tmp/kt4-asset-driver-retry',
     persistRecord: async (record) => {
       persisted.push(record);
       return record;
@@ -236,7 +236,7 @@ test('retryConversationAssetLocalProcessingFailures also restores retryable uplo
       uploadState: createConversationAssetUploadState('asset-retry-auth', {
         status: 'retryable_failed',
         previousStatus: 'pending_upload_authorization',
-        localStagingPath: '/tmp/kt3-asset-auth.png',
+        localStagingPath: '/tmp/kt4-asset-auth.png',
         lastError: 'authorization_request_failed'
       })
     }
@@ -245,7 +245,7 @@ test('retryConversationAssetLocalProcessingFailures also restores retryable uplo
   const persisted = [];
   const result = await retryConversationAssetLocalProcessingFailures({
     runtime,
-    stagingRootPath: '/tmp/kt3-asset-driver-retry-auth',
+    stagingRootPath: '/tmp/kt4-asset-driver-retry-auth',
     persistRecord: async (record) => {
       persisted.push(record);
       return record;
@@ -266,7 +266,7 @@ test('retryConversationAssetLocalProcessingFailures restores retryable asset reg
       uploadState: createConversationAssetUploadState('asset-retry-register', {
         status: 'retryable_failed',
         previousStatus: 'awaiting_asset_service_registration',
-        localStagingPath: '/tmp/kt3-asset-register.png',
+        localStagingPath: '/tmp/kt4-asset-register.png',
         objectKey: 'conversation-assets/telegram/x.png',
         lastError: 'asset_service_registration_failed'
       })
@@ -276,7 +276,7 @@ test('retryConversationAssetLocalProcessingFailures restores retryable asset reg
   const persisted = [];
   const result = await retryConversationAssetLocalProcessingFailures({
     runtime,
-    stagingRootPath: '/tmp/kt3-asset-driver-retry-register',
+    stagingRootPath: '/tmp/kt4-asset-driver-retry-register',
     persistRecord: async (record) => {
       persisted.push(record);
       return record;
@@ -296,7 +296,7 @@ test('expireConversationAssetUploadAuthorizations returns expired authorizations
       ...createRecord('asset-expired-auth'),
       uploadState: createConversationAssetUploadState('asset-expired-auth', {
         status: 'upload_authorized',
-        localStagingPath: '/tmp/kt3-asset-expired.png',
+        localStagingPath: '/tmp/kt4-asset-expired.png',
         uploadAuthorizationId: 'auth-expired',
         uploadAuthorizationExpiresAt: '2026-04-01T00:00:00.000Z'
       })
@@ -305,7 +305,7 @@ test('expireConversationAssetUploadAuthorizations returns expired authorizations
       ...createRecord('asset-valid-auth'),
       uploadState: createConversationAssetUploadState('asset-valid-auth', {
         status: 'upload_authorized',
-        localStagingPath: '/tmp/kt3-asset-valid.png',
+        localStagingPath: '/tmp/kt4-asset-valid.png',
         uploadAuthorizationId: 'auth-valid',
         uploadAuthorizationExpiresAt: '2099-04-01T00:00:00.000Z'
       })
@@ -315,7 +315,7 @@ test('expireConversationAssetUploadAuthorizations returns expired authorizations
   const persisted = [];
   const result = await expireConversationAssetUploadAuthorizations({
     runtime,
-    stagingRootPath: '/tmp/kt3-asset-driver-expire',
+    stagingRootPath: '/tmp/kt4-asset-driver-expire',
     persistRecord: async (record) => {
       persisted.push(record);
       return record;
@@ -337,7 +337,7 @@ test('invalidateConversationAssetMissingLocalStaging returns missing staged file
       ...createRecord('asset-missing-staging'),
       uploadState: createConversationAssetUploadState('asset-missing-staging', {
         status: 'pending_upload_authorization',
-        localStagingPath: '/tmp/kt3-asset-missing.png',
+        localStagingPath: '/tmp/kt4-asset-missing.png',
         lastError: null
       })
     }
@@ -346,7 +346,7 @@ test('invalidateConversationAssetMissingLocalStaging returns missing staged file
   const persisted = [];
   const result = await invalidateConversationAssetMissingLocalStaging({
     runtime,
-    stagingRootPath: '/tmp/kt3-asset-driver-missing-staging',
+    stagingRootPath: '/tmp/kt4-asset-driver-missing-staging',
     persistRecord: async (record) => {
       persisted.push(record);
       return record;

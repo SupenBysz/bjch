@@ -1,20 +1,21 @@
-import type { ModuleDescriptor, ModuleHost, ModuleRuntimeHandle } from '@kt3/module-host';
-import { createModuleHostSkeleton } from '@kt3/module-host';
-import type { PluginHost, PluginLoadPlan, PluginRuntimeHandle } from '@kt3/plugin-host';
-import { createPluginHostSkeleton } from '@kt3/plugin-host';
-import type { DebugAgent, RuntimeSnapshot } from '@kt3/debug-agent';
-import { createDebugAgentSkeleton } from '@kt3/debug-agent';
-import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt3/conversation-pipeline';
-import { createConversationPipelineSkeleton } from '@kt3/conversation-pipeline';
-import type { PrivateModeSnapshot } from '@kt3/private-mode';
-import type { ProxyAssignmentMode } from '@kt3/proxy';
+import type { ModuleDescriptor, ModuleHost, ModuleRuntimeHandle } from '@kt4/module-host';
+import { createModuleHostSkeleton } from '@kt4/module-host';
+import type { PluginHost, PluginLoadPlan, PluginRuntimeHandle } from '@kt4/plugin-host';
+import { createPluginHostSkeleton } from '@kt4/plugin-host';
+import type { DebugAgent, RuntimeSnapshot } from '@kt4/debug-agent';
+import { createDebugAgentSkeleton } from '@kt4/debug-agent';
+import type { ConversationPipeline, ConversationPipelineSnapshot } from '@kt4/conversation-pipeline';
+import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
+import type { PrivateModeSnapshot } from '@kt4/private-mode';
+import type { ProxyAssignmentMode } from '@kt4/proxy';
 import type {
   ConversationCheckpointSnapshotV1,
   ConversationDedupeSnapshotV1,
   DesktopAuthSnapshotV1,
+  DesktopResourceSnapshotV1,
   HostOsV1,
   DesktopLocalPersistenceSnapshotV1,
-  Kt3EntitlementSnapshotV1,
+  Kt4EntitlementSnapshotV1,
   PluginActivationPolicyV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -23,8 +24,8 @@ import type {
   RuntimeModeV1,
   TelegramConversationSnapshotV1,
   TranslationModeV1
-} from '@kt3/contracts';
-import type { TranslationMeteringTotals, TranslationProviderId } from '@kt3/translation';
+} from '@kt4/contracts';
+import type { TranslationMeteringTotals, TranslationProviderId } from '@kt4/translation';
 
 export interface HostIdentity {
   appName: string;
@@ -84,7 +85,8 @@ export interface HostProxySnapshot {
 
 export interface HostEntitlementSnapshot {
   status: 'idle' | 'ready' | 'failed';
-  snapshot?: Kt3EntitlementSnapshotV1;
+  resource?: DesktopResourceSnapshotV1;
+  snapshot?: Kt4EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
 }

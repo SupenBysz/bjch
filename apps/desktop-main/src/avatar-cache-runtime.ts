@@ -6,11 +6,11 @@ import type {
   ContactProfileAccountV1,
   ContactProfileDetailV1,
   ContactProfileListItemV1
-} from '@kt3/contracts';
-import type { AssetClient, AssetServiceAuthContext } from '@kt3/communication';
+} from '@kt4/contracts';
+import type { AssetClient, AssetServiceAuthContext } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 
-const AVATAR_MEDIA_SCHEME = 'kt3-media';
+const AVATAR_MEDIA_SCHEME = 'kt4-media';
 const AVATAR_MEDIA_HOST = 'avatar';
 const AVATAR_CACHE_RELATIVE_ROOT = path.join('cache', 'avatar');
 const AVATAR_CACHE_VERSION = 1;
@@ -140,7 +140,10 @@ function buildMediaUrl(descriptor: AvatarDescriptor) {
 function parseMediaUrl(requestUrl: string): AvatarDescriptor | null {
   try {
     const target = new URL(requestUrl);
-    if (target.protocol !== `${AVATAR_MEDIA_SCHEME}:` || target.hostname !== AVATAR_MEDIA_HOST) {
+    if (
+      target.protocol.replace(/:$/, '') !== AVATAR_MEDIA_SCHEME ||
+      target.hostname !== AVATAR_MEDIA_HOST
+    ) {
       return null;
     }
 
@@ -298,14 +301,9 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
     }
   }
 
-  async function fetchFromAssetService(descriptor: AvatarDescriptor): Promise<DownloadedAvatar> {
-    const auth = buildAuthContext();
-    if (!auth || !descriptor.avatarAssetId) {
-      throw new Error('asset_auth_required');
-    }
-
+  async function fetchFromAssetService(assetId: string, auth: AssetServiceAuthContext): Promise<DownloadedAvatar> {
     const downloadUrl = await options.assetClient.createDownloadUrl(
-      descriptor.avatarAssetId,
+      assetId,
       undefined,
       auth,
       buildCorrelationId('asset-avatar-download-url')
@@ -314,9 +312,10 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
   }
 
   async function downloadAvatar(descriptor: AvatarDescriptor): Promise<DownloadedAvatar> {
-    if (descriptor.avatarAssetId) {
+    const auth = buildAuthContext();
+    if (descriptor.avatarAssetId && auth) {
       try {
-        return await fetchFromAssetService(descriptor);
+        return await fetchFromAssetService(descriptor.avatarAssetId, auth);
       } catch (error) {
         if (!descriptor.avatarUrl) {
           throw error;
@@ -498,7 +497,9 @@ export function createAvatarCacheRuntime(options: AvatarCacheRuntimeOptions): Av
 
   async function resolveAvatarReference(avatarAssetId?: string | null, avatarUrl?: string | null) {
     const normalizedAvatarUrl = normalizeNonEmpty(avatarUrl);
-    if (normalizedAvatarUrl.startsWith(`${AVATAR_MEDIA_SCHEME}://${AVATAR_MEDIA_HOST}/`)) {
+    if (
+      normalizedAvatarUrl.startsWith(`${AVATAR_MEDIA_SCHEME}://${AVATAR_MEDIA_HOST}/`)
+    ) {
       return normalizedAvatarUrl;
     }
     const cacheScope = buildCacheScope();

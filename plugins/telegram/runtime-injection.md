@@ -18,7 +18,7 @@
   - `send_gate`
   - `message_observer`
   - `checkpoint`
-- 注入脚本运行在独立 fixture 页面里，经 `kt3RuntimeBridge` 回传信号。
+- 注入脚本运行在独立 fixture 页面里，经 `kt4RuntimeBridge` 回传信号。
 - `send_gate` 已通过 IPC 请求宿主并回流到 `conversation pipeline`。
 
 ## 当前未落地

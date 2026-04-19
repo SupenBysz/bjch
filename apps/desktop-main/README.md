@@ -1,8 +1,8 @@
-# @kt3/desktop-main
+# @kt4/desktop-main
 
 ## 项目概述
 
-`@kt3/desktop-main` 是 `kt3-desktop` 的 Electron 主进程最小脚手架，用于验证新宿主能以独立 main 进程承接窗口和基础运行时。
+`@kt4/desktop-main` 是 `kt4-desktop-client` 的 Electron 主进程最小脚手架，用于验证新宿主能以独立 main 进程承接窗口和基础运行时。
 
 ## 当前状态
 
@@ -13,9 +13,9 @@
   - 主窗口统一自绘窗口外壳
     - 主窗口当前统一使用 `frame: false`
   - preload 接入占位
-  - `kt3-auth-service /api/auth/v1/login` 登录运行时
-  - `kt3-entitlement-service /api/desktop/v1/entitlement` 额度快照同步
-  - 本地 `kt3` 会话持久化
+  - `kt4-auth-service /api/auth/v1/login` 登录运行时
+  - `kt4-entitlement-service /api/desktop/v1/entitlement` 额度快照同步
+  - 本地 `kt4` 会话持久化
   - 本地持久化 `SQLite` runtime
     - metadata registry 边界
     - 稳定 `persist:` partition 规则

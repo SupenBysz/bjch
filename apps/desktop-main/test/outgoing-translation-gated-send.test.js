@@ -248,3 +248,27 @@ test('prepareOutgoingMessageWithTranslation reuses prepared preview translation 
   assert.equal(result.translatedText, 'hello from preview');
   assert.equal(result.sendText, 'hello from preview');
 });
+
+test('prepareOutgoingMessageWithTranslation keeps generated event IDs HTTP-header safe for unicode conversations', async () => {
+  const harness = createHarness();
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      accountId: '+852 5345 5977',
+      conversationId: 'whatsapp:技术小组协同',
+      clientMessageId: '客户消息-1'
+    }),
+    ...harness.options
+  });
+
+  const ids = [
+    result.translationId,
+    ...harness.events.map((event) => event.eventId),
+    ...harness.events.map((event) => event.payload.requestId).filter(Boolean)
+  ];
+
+  for (const id of ids) {
+    assert.match(id, /^[\x20-\x7e]+$/);
+    assert.doesNotMatch(id, /技术|客户/);
+  }
+});

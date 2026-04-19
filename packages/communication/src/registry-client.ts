@@ -8,20 +8,29 @@ import type {
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   ResolvedPluginV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import {
   createConfiguredGateway,
   createGetRequest,
   createPostRequest,
+  sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
+import {
+  createKt4ConfiguredGateway,
+  type Kt4ContractMode
+} from './kt4-client';
 
 export interface RegistryClient extends ServiceClient {
   resolve(request: RegistryResolveRequestV1, correlationId: string): Promise<RegistryResolveResponseV1>;
   getPlugin(pluginId: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
   getVersion(pluginId: string, version: string, correlationId: string): Promise<ResolvedPluginV1 | undefined>;
   getArtifact(url: string, correlationId: string): Promise<string>;
+}
+
+export interface RegistryClientOptions extends ServiceClientFactoryOptions {
+  contractMode?: Kt4ContractMode;
 }
 
 interface LegacyRegistryResolveRequest {
@@ -122,6 +131,97 @@ interface LegacyArtifactDescriptor {
 interface LegacyIntegrityMetadata {
   packageSha256?: string;
   signature?: string;
+}
+
+interface Kt4ArtifactDescriptor {
+  kind: ArtifactRefV1['kind'] | string;
+  url: string;
+  checksum: string;
+  signature?: string;
+}
+
+interface Kt4PluginTransportTapRule {
+  ruleId: string;
+  direction: string[];
+  match?: {
+    urlPattern?: string;
+  };
+  capture: {
+    bodyMode: string;
+  };
+}
+
+interface Kt4PluginManifest {
+  schemaVersion: string;
+  pluginId: string;
+  displayName?: string;
+  kind?: string;
+  platform: string;
+  version: string;
+  releaseChannel?: string;
+  runtimeModes?: string[];
+  executionTarget?: string;
+  entry: {
+    runtime: string;
+    styles?: string;
+  };
+  hostCompatibility?: {
+    desktop?: string;
+    pluginApi?: string;
+    electron?: string;
+    os?: string[];
+  };
+  inject?: {
+    when?: string;
+    match?: {
+      origins?: string[];
+      paths?: string[];
+    };
+  };
+  capabilities?: string[];
+  permissions?: {
+    domAccess?: string;
+    network?: string[];
+    storage?: string[];
+    debug?: string[];
+    responsePatch?: boolean;
+  };
+  transportTap?: {
+    enabled: boolean;
+    whitelist: Kt4PluginTransportTapRule[];
+  };
+  activationPolicy?: string;
+  checksums: {
+    runtime: string;
+    styles?: string;
+    assets?: Record<string, string>;
+  };
+}
+
+interface Kt4ResolvedPlugin {
+  pluginId: string;
+  platform: string;
+  version: string;
+  manifest: Kt4PluginManifest;
+  artifacts: Kt4ArtifactDescriptor[];
+  integrity?: {
+    runtime?: string;
+    styles?: string;
+    assets?: Record<string, string>;
+    signature?: string;
+  };
+  activationPolicy?: string;
+  priority?: number;
+  responsePatch?: ResolvedPluginV1['responsePatch'];
+  updateAction?: ResolvedPluginV1['updateAction'] | string;
+}
+
+interface Kt4ResolveResponse {
+  schemaVersion: string;
+  resolvedAt: string;
+  expiresAt?: string;
+  plugins: Kt4ResolvedPlugin[];
+  revokedPlugins?: string[];
 }
 
 const KNOWN_CAPABILITIES = new Set<PluginCapabilityNameV1>([
@@ -314,19 +414,160 @@ function mapResolvedPlugin(plugin: LegacyResolvedPlugin | LegacyPluginVersionDet
   };
 }
 
-export function createRegistryClient(options: ServiceClientFactoryOptions): RegistryClient {
-  const [info, gateway] = createConfiguredGateway('kt3-plugin-registry', options);
+function mapKt4ReleaseChannel(channel?: string): PluginManifestV1['releaseChannel'] {
+  if (channel === 'beta' || channel === 'alpha' || channel === 'debug') {
+    return channel;
+  }
+  return 'stable';
+}
+
+function mapKt4ExecutionTarget(target?: string): PluginExecutionTargetV1 {
+  if (target === 'page-runtime') {
+    return 'page-runtime';
+  }
+  return 'host-runtime';
+}
+
+function mapKt4ActivationPolicy(policy?: string): PluginActivationPolicyV1 {
+  if (policy === 'reloadRequired' || policy === 'lazy') {
+    return policy;
+  }
+  return 'nextSession';
+}
+
+function mapKt4TransportTap(manifest: Kt4PluginManifest): PluginManifestV1['transportTap'] | undefined {
+  if (!manifest.transportTap?.enabled || !manifest.transportTap.whitelist?.length) {
+    return undefined;
+  }
+
+  return {
+    enabled: manifest.transportTap.enabled,
+    whitelist: manifest.transportTap.whitelist.map((rule) => ({
+      ruleId: rule.ruleId,
+      channel: 'fetch',
+      direction: rule.direction.filter(
+        (item): item is 'request' | 'response' | 'open' | 'frame-in' | 'frame-out' | 'close' | 'error' =>
+          item === 'request' ||
+          item === 'response' ||
+          item === 'open' ||
+          item === 'frame-in' ||
+          item === 'frame-out' ||
+          item === 'close' ||
+          item === 'error'
+      ),
+      match: {
+        urlPattern: rule.match?.urlPattern
+      },
+      capture: {
+        bodyMode: rule.capture.bodyMode === 'raw' ? 'raw' : rule.capture.bodyMode === 'none' ? 'none' : 'summary'
+      }
+    }))
+  };
+}
+
+function mapKt4Artifacts(artifacts: Kt4ArtifactDescriptor[]): ArtifactRefV1[] {
+  return artifacts.map((artifact) => ({
+    kind: artifact.kind === 'style' || artifact.kind === 'asset' ? artifact.kind : 'script',
+    url: artifact.url,
+    checksum: artifact.checksum,
+    signature: artifact.signature
+  }));
+}
+
+function mapKt4ResolvedPlugin(plugin: Kt4ResolvedPlugin): ResolvedPluginV1 {
+  const artifacts = mapKt4Artifacts(plugin.artifacts ?? []);
+  const runtimeModes = (plugin.manifest.runtimeModes ?? []).filter(
+    (item): item is 'official' | 'private' => item === 'official' || item === 'private'
+  );
+  const capabilities = (plugin.manifest.capabilities ?? []).filter(
+    (item): item is PluginCapabilityNameV1 => KNOWN_CAPABILITIES.has(item as PluginCapabilityNameV1)
+  );
+  const debugPermissions = (plugin.manifest.permissions?.debug ?? []).filter(
+    (item): item is 'runtime-log' | 'runtime-state' => item === 'runtime-log' || item === 'runtime-state'
+  );
+
+  return {
+    pluginId: plugin.pluginId,
+    platform: plugin.platform,
+    version: plugin.version,
+    manifest: {
+      schemaVersion: '1.0',
+      pluginId: plugin.manifest.pluginId,
+      displayName: plugin.manifest.displayName ?? plugin.pluginId,
+      kind: plugin.manifest.kind === 'common-runtime' ? 'common-runtime' : 'platform-adapter',
+      platform: plugin.manifest.platform,
+      version: plugin.manifest.version,
+      releaseChannel: mapKt4ReleaseChannel(plugin.manifest.releaseChannel),
+      runtimeModes: runtimeModes.length > 0 ? runtimeModes : ['official'],
+      executionTarget: mapKt4ExecutionTarget(plugin.manifest.executionTarget),
+      entry: {
+        runtime: plugin.manifest.entry.runtime,
+        styles: plugin.manifest.entry.styles
+      },
+      hostCompatibility: {
+        desktop: plugin.manifest.hostCompatibility?.desktop ?? '*',
+        pluginApi: plugin.manifest.hostCompatibility?.pluginApi ?? '*',
+        electron: plugin.manifest.hostCompatibility?.electron ?? '*',
+        os: (plugin.manifest.hostCompatibility?.os ?? []).filter(
+          (item): item is 'macos' | 'windows' | 'linux' => item === 'macos' || item === 'windows' || item === 'linux'
+        )
+      },
+      inject: {
+        when: 'dom-ready',
+        match: {
+          origins: plugin.manifest.inject?.match?.origins ?? ['*'],
+          paths: plugin.manifest.inject?.match?.paths ?? ['*']
+        }
+      },
+      capabilities,
+      permissions: {
+        domAccess: 'full',
+        network: ['platform-origin'],
+        storage: ['plugin-cache'],
+        debug: debugPermissions,
+        responsePatch: Boolean(plugin.manifest.permissions?.responsePatch)
+      },
+      transportTap: mapKt4TransportTap(plugin.manifest),
+      activationPolicy: mapKt4ActivationPolicy(plugin.activationPolicy ?? plugin.manifest.activationPolicy),
+      checksums: {
+        runtime: plugin.manifest.checksums.runtime,
+        styles: plugin.manifest.checksums.styles,
+        assets: plugin.manifest.checksums.assets
+      }
+    },
+    artifacts,
+    integrity: plugin.integrity,
+    activationPolicy: mapKt4ActivationPolicy(plugin.activationPolicy ?? plugin.manifest.activationPolicy),
+    priority: plugin.priority,
+    responsePatch: plugin.responsePatch,
+    updateAction:
+      plugin.updateAction === 'install' || plugin.updateAction === 'upgrade' || plugin.updateAction === 'rollback'
+        ? plugin.updateAction
+        : 'none'
+  };
+}
+
+export function createRegistryClient(options: RegistryClientOptions): RegistryClient {
+  const [info, gateway] = createConfiguredGateway('kt4-plugin-registry', options);
+  const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-plugin-service', options);
+  const contractMode = options.contractMode ?? 'kt4';
 
   async function fetchArtifact(url: string, correlationId: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
 
     try {
-      const response = await fetch(new URL(url, info.baseUrl), {
+      const baseUrl = contractMode === 'kt4' ? kt4Info.baseUrl : info.baseUrl;
+      const response = await fetch(new URL(url, baseUrl), {
         method: 'GET',
-        headers: {
-          'X-Correlation-Id': correlationId
-        },
+        headers: sanitizeHttpHeaders({
+          'X-Correlation-Id': correlationId,
+          ...(contractMode === 'kt4'
+            ? {
+                'X-Trace-ID': correlationId
+              }
+            : {})
+        }),
         signal: controller.signal
       });
 
@@ -341,6 +582,9 @@ export function createRegistryClient(options: ServiceClientFactoryOptions): Regi
   }
 
   async function fetchResolvedVersion(pluginId: string, version: string, correlationId: string) {
+    if (contractMode === 'kt4') {
+      return undefined;
+    }
     const response = await gateway.send<never, LegacyPluginVersionDetails>(
       createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}/versions/${version}`, correlationId)
     );
@@ -352,9 +596,28 @@ export function createRegistryClient(options: ServiceClientFactoryOptions): Regi
 
   return {
     info() {
-      return info;
+      return contractMode === 'kt4' ? kt4Info : info;
     },
     async resolve(request, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<RegistryResolveRequestV1, Kt4ResolveResponse>({
+          method: 'POST',
+          endpoint: '/api/v1/plugins/resolve',
+          correlationId,
+          payload: request
+        });
+        if (!response.success || !response.data) {
+          throw new Error(response.error ?? response.code ?? 'kt4_plugin_resolve_failed');
+        }
+        return {
+          schemaVersion: '1.0',
+          resolvedAt: response.data.resolvedAt,
+          expiresAt: response.data.expiresAt,
+          plugins: (response.data.plugins ?? []).map(mapKt4ResolvedPlugin),
+          revokedPlugins: response.data.revokedPlugins ?? []
+        };
+      }
+
       const legacyRequest: LegacyRegistryResolveRequest = {
         desktop: {
           version: request.desktopVersion,
@@ -393,6 +656,11 @@ export function createRegistryClient(options: ServiceClientFactoryOptions): Regi
       };
     },
     async getPlugin(pluginId, correlationId) {
+      if (contractMode === 'kt4') {
+        void pluginId;
+        void correlationId;
+        return undefined;
+      }
       const response = await gateway.send<never, LegacyPluginSummary>(createGetRequest(`/api/plugin-registry/v1/plugins/${pluginId}`, correlationId));
       if (!response.success) {
         throw new Error(response.error ?? 'registry_plugin_fetch_failed');

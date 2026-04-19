@@ -5,14 +5,19 @@ import type {
   DebugSessionCreateRequestV1,
   DebugSessionV1,
   PluginExecutionTargetV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import {
   createConfiguredGateway,
   createGetRequest,
   createPostRequest,
+  sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
+import {
+  createKt4ConfiguredGateway,
+  type Kt4ContractMode
+} from './kt4-client';
 
 export interface PluginControlClient extends ServiceClient {
   createDebugSession(request: DebugSessionCreateRequestV1, correlationId: string): Promise<DebugSessionV1>;
@@ -20,6 +25,10 @@ export interface PluginControlClient extends ServiceClient {
   sendDebugCommand(command: DebugCommandV1, correlationId: string): Promise<DebugCommandResultV1>;
   getDebugOverrideRuntime(sessionId: string, correlationId: string): Promise<string>;
   getDebugOverrideStyles(sessionId: string, correlationId: string): Promise<string | undefined>;
+}
+
+export interface PluginControlClientOptions extends ServiceClientFactoryOptions {
+  contractMode?: Kt4ContractMode;
 }
 
 interface LegacyCreateDebugSessionRequest {
@@ -41,6 +50,36 @@ interface LegacyDebugSession {
   expiresAt?: string;
   lastMessage?: string;
   override?: DebugPluginOverrideV1;
+}
+
+interface Kt4DebugSessionTarget {
+  deviceId: string;
+  pluginId: string;
+  platform?: string;
+  sessionId?: string;
+  workspaceSessionId?: string;
+}
+
+interface Kt4DebugPluginOverride {
+  scope?: string;
+  priority: number;
+  expiresAt: string;
+  manifest: DebugPluginOverrideV1['manifest'];
+  artifacts: DebugPluginOverrideV1['artifacts'];
+  activationPolicy: DebugPluginOverrideV1['activationPolicy'];
+  responsePatch?: DebugPluginOverrideV1['responsePatch'];
+  transportTapOverride?: DebugPluginOverrideV1['transportTapOverride'];
+  reason?: string;
+}
+
+interface Kt4DebugSession {
+  sessionId: string;
+  target: Kt4DebugSessionTarget;
+  status: string;
+  operator: string;
+  startedAt: string;
+  endedAt?: string;
+  override?: Kt4DebugPluginOverride;
 }
 
 function inferPlatformFromPluginId(pluginId: string) {
@@ -79,6 +118,31 @@ function normalizeOverride(override?: DebugPluginOverrideV1): DebugPluginOverrid
         inferExecutionTarget(override.manifest.pluginId, override.manifest.platform)
     }
   };
+}
+
+function normalizeKt4DebugScope(scope?: string): DebugPluginOverrideV1['scope'] {
+  if (scope === 'platform' || scope === 'workspace' || scope === 'session') {
+    return scope;
+  }
+  return 'device';
+}
+
+function normalizeKt4Override(override?: Kt4DebugPluginOverride): DebugPluginOverrideV1 | undefined {
+  if (!override) {
+    return undefined;
+  }
+
+  return normalizeOverride({
+    scope: normalizeKt4DebugScope(override.scope),
+    priority: override.priority,
+    expiresAt: override.expiresAt,
+    manifest: override.manifest,
+    artifacts: override.artifacts,
+    activationPolicy: override.activationPolicy,
+    responsePatch: override.responsePatch,
+    transportTapOverride: override.transportTapOverride,
+    reason: override.reason
+  });
 }
 
 function mapLegacyDebugStatus(status: string): DebugSessionV1['status'] {
@@ -120,21 +184,72 @@ function mapLegacySessionToDebugSession(
   };
 }
 
-export function createPluginControlClient(options: ServiceClientFactoryOptions): PluginControlClient {
-  const [info, gateway] = createConfiguredGateway('kt3-plugin-control-service', options);
+function mapKt4DebugStatus(status: string): DebugSessionV1['status'] {
+  switch (status) {
+    case 'active':
+      return 'active';
+    case 'closed':
+      return 'closed';
+    case 'failed':
+      return 'failed';
+    default:
+      return 'pending';
+  }
+}
+
+function mapKt4SessionToDebugSession(
+  session: Kt4DebugSession,
+  targetOverrides?: Partial<DebugSessionV1['target']>
+): DebugSessionV1 {
+  const normalizedOverride = normalizeKt4Override(session.override);
+  return {
+    sessionId: session.sessionId,
+    target: {
+      deviceId: session.target.deviceId,
+      pluginId: session.target.pluginId,
+      platform:
+        targetOverrides?.platform ??
+        session.target.platform ??
+        normalizedOverride?.manifest.platform ??
+        inferPlatformFromPluginId(normalizedOverride?.manifest.pluginId ?? session.target.pluginId),
+      sessionId: targetOverrides?.sessionId ?? session.target.sessionId,
+      workspaceSessionId: targetOverrides?.workspaceSessionId ?? session.target.workspaceSessionId
+    },
+    status: mapKt4DebugStatus(session.status),
+    operator: session.operator,
+    startedAt: session.startedAt,
+    endedAt: session.endedAt,
+    override: normalizedOverride
+  };
+}
+
+export function createPluginControlClient(options: PluginControlClientOptions): PluginControlClient {
+  const [info, gateway] = createConfiguredGateway('kt4-plugin-control-service', options);
+  const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-plugin-service', options);
+  const contractMode = options.contractMode ?? 'kt4';
 
   async function fetchDebugOverrideAsset(sessionId: string, assetPath: 'runtime.js' | 'styles.css', correlationId: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
 
     try {
+      const assetPathname =
+        contractMode === 'kt4'
+          ? `/api/v1/plugins/debug-sessions/${sessionId}/override/${assetPath}`
+          : `/api/plugin-control/v1/debug-sessions/${sessionId}/override/${assetPath}`;
+      const baseUrl = contractMode === 'kt4' ? kt4Info.baseUrl : info.baseUrl;
       const response = await fetch(
-        new URL(`/api/plugin-control/v1/debug-sessions/${sessionId}/override/${assetPath}`, info.baseUrl),
+        new URL(assetPathname, baseUrl),
         {
           method: 'GET',
-          headers: {
-            'X-Correlation-Id': correlationId
-          },
+          headers: sanitizeHttpHeaders({
+            'X-Correlation-Id': correlationId,
+            ...(contractMode === 'kt4'
+              ? {
+                  'X-Trace-ID': correlationId
+                }
+              : {})
+          }),
           signal: controller.signal
         }
       );
@@ -155,9 +270,22 @@ export function createPluginControlClient(options: ServiceClientFactoryOptions):
 
   return {
     info() {
-      return info;
+      return contractMode === 'kt4' ? kt4Info : info;
     },
     async createDebugSession(request, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<DebugSessionCreateRequestV1, Kt4DebugSession>({
+          method: 'POST',
+          endpoint: '/api/v1/plugins/debug-sessions',
+          correlationId,
+          payload: request
+        });
+        if (!response.success || !response.data) {
+          throw new Error(response.error ?? response.code ?? 'kt4_debug_session_create_failed');
+        }
+        return mapKt4SessionToDebugSession(response.data, request.target);
+      }
+
       const legacyRequest: LegacyCreateDebugSessionRequest = {
         deviceId: request.target.deviceId,
         userId: undefined,
@@ -175,6 +303,21 @@ export function createPluginControlClient(options: ServiceClientFactoryOptions):
       return mapLegacySessionToDebugSession(response.data, request.target);
     },
     async getDebugSession(sessionId, correlationId) {
+      if (contractMode === 'kt4') {
+        const response = await kt4Gateway.send<never, Kt4DebugSession>({
+          method: 'GET',
+          endpoint: `/api/v1/plugins/debug-sessions/${sessionId}`,
+          correlationId
+        });
+        if (!response.success) {
+          if (response.status === 404) {
+            return undefined;
+          }
+          throw new Error(response.error ?? response.code ?? 'kt4_debug_session_fetch_failed');
+        }
+        return response.data ? mapKt4SessionToDebugSession(response.data) : undefined;
+      }
+
       const response = await gateway.send<never, LegacyDebugSession>(
         createGetRequest(`/api/plugin-control/v1/debug-sessions/${sessionId}`, correlationId)
       );
@@ -186,6 +329,22 @@ export function createPluginControlClient(options: ServiceClientFactoryOptions):
     async sendDebugCommand(command, correlationId) {
       if (!command.target.sessionId) {
         throw new Error('debug_command_requires_session_id');
+      }
+
+      if (contractMode === 'kt4') {
+        if (command.command === 'reload-plugin' || command.command === 'reinject-plugin') {
+          return {
+            accepted: true,
+            sessionId: command.target.sessionId,
+            message: 'kt4_debug_session_ready'
+          };
+        }
+
+        return {
+          accepted: false,
+          sessionId: command.target.sessionId,
+          message: 'debug_command_not_supported_by_kt4_plugin_service'
+        };
       }
 
       if (command.command === 'reload-plugin' || command.command === 'reinject-plugin') {

@@ -4,7 +4,7 @@ import type {
   DesktopPlatformPortDialogDraftV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogSubmitArgsV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import { resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   pickRandomUserAgent,
@@ -37,7 +37,7 @@ function resolveTitle(locale: Locale, payload: DesktopPlatformPortDialogPayloadV
 }
 
 export function PlatformPortDialogApp() {
-  const bridge = (window as Window & { kt3Desktop?: PlatformPortDialogBridgeApi }).kt3Desktop;
+  const bridge = (window as Window & { kt4Desktop?: PlatformPortDialogBridgeApi }).kt4Desktop;
   const [payload, setPayload] = useState<DesktopPlatformPortDialogPayloadV1 | null>(null);
   const [draft, setDraft] = useState<DesktopPlatformPortDialogDraftV1 | null>(null);
   const [submitting, setSubmitting] = useState(false);

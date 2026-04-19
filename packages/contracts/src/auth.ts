@@ -1,4 +1,4 @@
-export interface Kt3LoginRequestV1 {
+export interface Kt4LoginRequestV1 {
   username: string;
   password: string;
   deviceId: string;
@@ -7,7 +7,7 @@ export interface Kt3LoginRequestV1 {
   clientBranch: string;
 }
 
-export interface Kt3SessionRecordV1 {
+export interface Kt4SessionRecordV1 {
   sessionId: string;
   userId: string;
   username: string;
@@ -19,15 +19,45 @@ export interface Kt3SessionRecordV1 {
   status: string;
 }
 
-export interface Kt3ExchangeResultV1 {
-  accessToken: string;
-  refreshToken: string;
-  session: Kt3SessionRecordV1;
+export interface Kt4PrivateRuntimeSendGatePolicyV1 {
+  mode: 'assist' | 'warn' | 'strict';
+  requireTranslationBeforeSend: boolean;
+  blockOnHighRisk: boolean;
+  notifyOnRisk: boolean;
 }
 
-export type Kt3LoginResultV1 = Kt3ExchangeResultV1;
+export interface Kt4PrivateRuntimePolicyV1 {
+  sendGate?: Kt4PrivateRuntimeSendGatePolicyV1;
+}
 
-export interface Kt3IntrospectionResultV1 {
+export interface Kt4PrivateRuntimeContextV1 {
+  enabled: boolean;
+  runtimeMode: 'official' | 'private' | string;
+  memberId?: string;
+  tenantId?: string;
+  customerId?: string;
+  customerName?: string;
+  instanceId?: string;
+  mirrorBaseUrl?: string;
+  privacyApiPrefix?: string;
+  eventMirrorPath?: string;
+  riskEvaluatePath?: string;
+  confirmationPathTemplate?: string;
+  policy?: Kt4PrivateRuntimePolicyV1;
+  source: string;
+  expiresAt?: string;
+}
+
+export interface Kt4ExchangeResultV1 {
+  accessToken: string;
+  refreshToken: string;
+  session: Kt4SessionRecordV1;
+  privateRuntime?: Kt4PrivateRuntimeContextV1;
+}
+
+export type Kt4LoginResultV1 = Kt4ExchangeResultV1;
+
+export interface Kt4IntrospectionResultV1 {
   sessionId: string;
   userId: string;
   username: string;
@@ -52,14 +82,15 @@ export interface DesktopAuthSnapshotV1 {
   authBaseUrl: string;
   hasAccessToken: boolean;
   hasRefreshToken: boolean;
-  session?: Kt3SessionRecordV1;
+  session?: Kt4SessionRecordV1;
+  privateRuntime?: Kt4PrivateRuntimeContextV1;
   lastError?: string;
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
 
 export type DesktopLoginNetworkProbeStatusV1 = 'ok' | 'timeout' | 'failed';
-export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt3-auth';
+export type DesktopLoginNetworkProbeIdV1 = 'network' | 'business' | 'kt4-auth';
 
 export interface DesktopLoginNetworkProbeV1 {
   probeId: DesktopLoginNetworkProbeIdV1;

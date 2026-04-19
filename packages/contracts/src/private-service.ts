@@ -27,6 +27,8 @@ export interface PrivateSessionContextV1 {
   tenantSlug: string;
   runtimeMode: 'official' | 'private';
   privateEnabled: boolean;
+  mirrorBaseUrl?: string;
+  privacyApiPrefix?: string;
   privateModePolicy?: PrivateSessionPolicyV1;
 }
 
@@ -57,6 +59,63 @@ export interface PrivateRiskIntentDispatchItemV1 {
 export interface PrivateRiskIntentDispatchBatchV1 {
   deviceId: string;
   intents: PrivateRiskIntentDispatchItemV1[];
+}
+
+export interface PrivateRiskEvaluateHitV1 {
+  id: string;
+  ruleId?: string;
+  ruleName: string;
+  ruleType: string;
+  actionType: string;
+  matchSource: string;
+  matchedText: string;
+  matchedKeywords: string[];
+  severity: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface PrivateRiskEvaluateDecisionV1 {
+  allowed: boolean;
+  mode: SendGateModeV1;
+  action: 'allow' | 'block' | 'warn' | 'review' | 'record';
+  maxSeverity?: string;
+  reasonCode?: string;
+  message?: string;
+}
+
+export interface PrivateRiskEvaluateRequestV1 {
+  evaluationId?: string;
+  memberId?: string;
+  tenantId?: string;
+  deviceId?: string;
+  platform?: string;
+  app?: string;
+  account?: string;
+  accountId?: string;
+  target?: string;
+  conversationId?: string;
+  conversationTitle?: string;
+  direction?: 'incoming' | 'outgoing' | string;
+  eventType?: ConversationEventV1['eventType'] | string;
+  messageId?: string;
+  clientMessageId?: string;
+  sourceText?: string;
+  originalText?: string;
+  messageText?: string;
+  translatedText?: string;
+  translatedTextPreview?: string;
+  summary?: string;
+  occurredAt?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface PrivateRiskEvaluateResultV1 {
+  evaluationId: string;
+  decision: PrivateRiskEvaluateDecisionV1;
+  hits: PrivateRiskEvaluateHitV1[];
+  source: string;
+  evaluatedAt: string;
 }
 
 export interface PrivateNotificationIntentDispatchItemV1 {

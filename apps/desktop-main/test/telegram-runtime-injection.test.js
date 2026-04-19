@@ -196,6 +196,7 @@ test('telegram runtime injection publishes message observation diagnostics and i
     total: 1,
     incomingCount: 1,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 1,
     lastConversationId: 'conversation-1',
     lastMessageId: 'message-1',
@@ -208,6 +209,46 @@ test('telegram runtime injection publishes message observation diagnostics and i
 
   const snapshot = controller.snapshot();
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
+});
+
+test('telegram runtime injection emits deleted message events after observed message', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal());
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'This message was deleted',
+      deleted: true,
+      deletedAt: '2026-04-11T08:01:00.000Z',
+      sourceSignals: ['dom:message-candidate', 'message-state:deleted-placeholder']
+    })
+  );
+  await controller.handleSignal(
+    createMessageObservedSignal({
+      text: 'This message was deleted',
+      deleted: true,
+      deletedAt: '2026-04-11T08:01:00.000Z',
+      sourceSignals: ['dom:message-candidate', 'message-state:deleted-placeholder']
+    })
+  );
+
+  assert.equal(recorder.conversationEvents.length, 2);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.conversationEvents[1].eventType, 'message.deleted');
+  assert.equal(recorder.conversationEvents[1].eventId, 'telegram-runtime:deleted:message-1');
+  assert.equal(recorder.conversationEvents[1].occurredAt, '2026-04-11T08:01:00.000Z');
+  assert.equal(recorder.conversationEvents[1].payload.deleted, true);
+  assert.equal(recorder.conversationEvents[1].payload.isDeleted, true);
+
+  const messageObservation = recorder.debugStates.at(-1).extra.messageObservation;
+  assert.equal(messageObservation.total, 2);
+  assert.equal(messageObservation.deletedCount, 1);
+  assert.equal(messageObservation.duplicateCount, 1);
 });
 
 test('telegram runtime injection records outgoing observed messages without requesting translation', async () => {
@@ -283,7 +324,11 @@ test('telegram runtime injection preserves outgoing translated delivery metadata
     deliveredLang: 'es',
     translationId: 'translation-1',
     translationStatus: 'completed',
-    deliveryStatus: 'sent'
+    deliveryStatus: 'sent',
+    deleted: false,
+    isDeleted: false,
+    deletedAt: undefined,
+    eventType: undefined
   });
 });
 
@@ -363,6 +408,22 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
 });
 
+test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+
+  assert.match(source, /shell\.dataset\.kt4Owned = 'true'/);
+  assert.match(source, /shell\.dataset\.kt4Owned = 'true'/);
+  assert.match(source, /\(tab\.dataset\.kt4PreviewMode \|\| tab\.dataset\.kt4PreviewMode\)/);
+  assert.match(source, /\(option\.dataset\.kt4PreviewSourceMode \|\| option\.dataset\.kt4PreviewSourceMode\)/);
+  assert.match(source, /shell\.dataset\.kt4State = options && options\.state \? options\.state : 'idle'/);
+  assert.match(source, /const currentContext = translationPreviewContext \|\| await resolveTranslationPreviewContext\(shell\)/);
+  assert.match(source, /pill\.textContent = '选择客户语言'/);
+  assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
+  assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
+});
+
 test('telegram artifact wrapper exposes message display translation resolver to page runtime', () => {
   const recorder = createHostApiRecorder();
   const controller = createTelegramRuntimeInjectionController({
@@ -403,7 +464,7 @@ test('telegram artifact wrapper exposes message display translation resolver to 
       },
       preparedArtifacts: {
         preparedAt: '2026-04-12T00:00:00.000Z',
-        runtime: 'KT3Runtime.define({ bootstrap() {} });',
+        runtime: 'KT4Runtime.define({ bootstrap() {} });',
         runtimeBytes: 35
       }
     }
@@ -412,11 +473,19 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   const script = controller.buildInjectionScript();
 
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
+  assert.match(script, /requestAIMessageDisplayRetranslate: \(args\) => bridge\.requestAIMessageDisplayRetranslate\(args\)/);
+  assert.match(
+    script,
+    /requestAIMessageDisplayRetranslateAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIMessageDisplayRetranslateAvailability\(args\)/
+  );
 });
 
 test('desktop main waits for conversation archive hydration before resolving message display translations', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
-  const handlerStart = source.indexOf("'kt3-desktop:runtime-resolve-message-display-translations'");
+  const handlerStart = Math.max(
+    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'"),
+    source.indexOf("'kt4-desktop:runtime-resolve-message-display-translations'")
+  );
   assert.notEqual(handlerStart, -1);
 
   const handlerSnippet = source.slice(handlerStart, handlerStart + 2600);
@@ -425,6 +494,62 @@ test('desktop main waits for conversation archive hydration before resolving mes
   assert.match(handlerSnippet, /await hydrationInFlight\.catch\(\(\) => undefined\)/);
   assert.match(handlerSnippet, /messageDisplayTranslationResolver\.resolve\(\{/);
   assert.match(handlerSnippet, /\}, \{ awaitQueued: true \}\)/);
+});
+
+test('desktop main exposes KT4-native AI message display retranslate handlers through gateway dispatch seam', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  assert.match(source, /async function probeAIMessageDisplayRetranslateAvailability\(/);
+  assert.match(source, /REMOTE_RUNTIME_GATEWAY_PATH/);
+  assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate-availability'/);
+  assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate'/);
+  assert.match(source, /setTimeout\(\(\) => controller\.abort\('timeout'\), 12_000\)/);
+  assert.match(source, /provider:\s*'ai-context'/);
+  assert.match(source, /mode,\s*\n\s*sourceLang:/);
+  assert.match(source, /translationPurpose:\s*'message_display'/);
+  assert.match(source, /requestTranslationWithPipeline\(/);
+});
+
+test('desktop main forces AI message display retranslate through the service instead of stale archive reuse', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const pipelineStart = source.indexOf('async function requestTranslationWithPipeline(');
+  assert.notEqual(pipelineStart, -1);
+  const pipelineSnippet = source.slice(pipelineStart, pipelineStart + 7000);
+
+  assert.match(source, /function shouldBypassConversationArchiveReusableTranslation\(request: TranslationArchiveAwareRequest\)/);
+  assert.match(source, /return request\.provider === 'ai-context'/);
+  assert.match(source, /function isReusableAIContextPlaceholderTranslation\(/);
+  assert.match(pipelineSnippet, /!shouldBypassConversationArchiveReusableTranslation\(request\) && request\.messageId && sourceText/);
+  assert.match(pipelineSnippet, /isReusableAIContextPlaceholderTranslation\(sourceText, reusableTranslation\)/);
+  assert.match(pipelineSnippet, /conversationArchiveReusableTranslationCache\.delete\(reusableTranslationCacheKey\)/);
+  assert.match(
+    pipelineSnippet,
+    /!shouldBypassConversationArchiveReusableTranslation\(request\)[\s\S]*result\.translatedText\?\.trim\(\)/
+  );
+});
+
+test('local telegram runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 320000);
+
+  assert.match(runtimeSnippet, /function getTelegramAIMessageDisplayRetranslateAvailability/);
+  assert.match(runtimeSnippet, /function resolveTelegramAIAvailabilityForAction/);
+  assert.match(runtimeSnippet, /function requestTelegramMessageDisplayRetranslate/);
+  assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslateAvailability\(\{/);
+  assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
+  assert.match(runtimeSnippet, /mode:\s*'translate_with_context'/);
+  assert.match(runtimeSnippet, /ensureMessageDisplayAiButton\(slot, state !== 'skipped'\)/);
+  const requestStart = runtimeSnippet.indexOf('async function requestTelegramMessageDisplayRetranslate(slot)');
+  assert.notEqual(requestStart, -1);
+  const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 4200);
+  assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, true\)/);
+  assert.match(requestSnippet, /const availability = await resolveTelegramAIAvailabilityForAction\(\)/);
+  assert.ok(
+    requestSnippet.indexOf('setTelegramMessageDisplayRetranslatePending(slot, true)') <
+      requestSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
+  );
+  assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, false\)/);
 });
 
 test('local telegram live runtime gates native sends and replays translated text', () => {
@@ -439,7 +564,7 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
   assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
-  assert.match(source, /event\.__kt3OutgoingSendIntercepted/);
+  assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
@@ -485,9 +610,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const nativeMessageStart = source.indexOf('function findTelegramNativeMessageNode(node, bubbleContent) {');
   const bubbleTailStart = source.indexOf('function findTelegramBubbleTailForMessage(node, bubbleContent) {');
   const bubbleActiveStart = source.indexOf('function setMessageDisplayBubbleActive(slot, active) {');
-  const providerBadgeStart = source.indexOf('function ensureTelegramMessageDisplayProviderBadge(slot, provider) {');
-  const retranslatePendingStart = source.indexOf('function setTelegramMessageDisplayRetranslatePending(slot, pending) {');
-  const retranslateRequestStart = source.indexOf('async function requestTelegramMessageDisplayRetranslate(slot) {');
+  const aiButtonStart = source.indexOf('function ensureMessageDisplayAiButton(slot, visible) {');
   const ensureStart = source.indexOf('function ensureMessageDisplayTranslationSlot(node) {');
   const renderStart = source.indexOf('function renderMessageDisplayTranslationSlot(slot, state, text, metadata) {');
   const syncWidthStart = source.indexOf('function syncMessageDisplaySlotWidth(slot, nativeMessage) {');
@@ -514,9 +637,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(nativeMessageStart, -1);
   assert.notEqual(bubbleTailStart, -1);
   assert.notEqual(bubbleActiveStart, -1);
-  assert.notEqual(providerBadgeStart, -1);
-  assert.notEqual(retranslatePendingStart, -1);
-  assert.notEqual(retranslateRequestStart, -1);
+  assert.notEqual(aiButtonStart, -1);
   assert.notEqual(ensureStart, -1);
   assert.notEqual(renderStart, -1);
   assert.notEqual(syncWidthStart, -1);
@@ -544,9 +665,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
   const bubbleTailSnippet = source.slice(bubbleTailStart, bubbleTailStart + 700);
   const bubbleActiveSnippet = source.slice(bubbleActiveStart, bubbleActiveStart + 1200);
-  const providerBadgeSnippet = source.slice(providerBadgeStart, providerBadgeStart + 1800);
-  const retranslatePendingSnippet = source.slice(retranslatePendingStart, retranslatePendingStart + 1300);
-  const retranslateRequestSnippet = source.slice(retranslateRequestStart, retranslateRequestStart + 2400);
+  const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);
   const renderSnippet = source.slice(renderStart, renderStart + 1600);
   const syncWidthSnippet = source.slice(syncWidthStart, syncWidthStart + 700);
@@ -562,7 +681,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const readTextSnippet = source.slice(readTextStart, readTextStart + 1900);
   const readHtmlSnippet = source.slice(readHtmlStart, readHtmlStart + 700);
   const collectTextContentSnippet = source.slice(collectTextContentStart, collectTextContentStart + 1200);
-  const payloadSnippet = source.slice(payloadStart, payloadStart + 2200);
+  const payloadSnippet = source.slice(payloadStart, payloadStart + 2800);
   const emitPayloadSnippet = source.slice(emitPayloadStart, emitPayloadStart + 1300);
   const pendingEchoSnippet = source.slice(pendingEchoStart, pendingEchoStart + 2400);
   const afterObservationSnippet = source.slice(afterObservationStart, afterObservationStart + 1100);
@@ -570,7 +689,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const mutationSnippet = source.slice(mutationStart, mutationStart + 3200);
 
   assert.match(source, /bridge\.resolveMessageDisplayTranslations\(\{/);
-  assert.match(source, /window\.__kt3ForceMessageDisplayTranslationProbe/);
+  assert.match(source, /window\.__kt4ForceMessageDisplayTranslationProbe/);
   assert.match(collectSnippet, /collectLiveMessageCandidateNodes\(\)/);
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
@@ -598,28 +717,23 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(nativeMessageSnippet, /node\.closest\('\.bubble-content'\) === scope/);
   assert.match(nativeMessageSnippet, /node\.closest\('\.message-content-wrapper'\) === scope/);
   assert.match(nativeMessageSnippet, /child\.classList\.contains\('message-content'\)/);
-  assert.match(nativeMessageSnippet, /!isKt3MessageDisplaySlot\(child\)/);
+  assert.match(nativeMessageSnippet, /!isKt4MessageDisplaySlot\(child\)/);
   assert.match(bubbleTailSnippet, /child instanceof SVGElement/);
   assert.match(bubbleTailSnippet, /child\.classList\.contains\('bubble-tail'\)/);
   assert.doesNotMatch(bubbleTailSnippet, /document\.querySelector\('\.bubble-tail'\)/);
-  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayActive', 'true'\)/);
-  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayDirection', slot\.dataset\.kt3Direction\)/);
+  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayActive', 'true'\)/);
+  assert.match(bubbleActiveSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayDirection', slot\.dataset\.kt4Direction\)/);
   assert.match(bubbleActiveSnippet, /tail\.style\.fill = 'rgb\(0, 204, 94\)'/);
-  assert.match(providerBadgeSnippet, /resolveTelegramMessageDisplayProviderDescriptor\(provider\)/);
-  assert.match(providerBadgeSnippet, /data-kt3-message-display-provider/);
-  assert.match(providerBadgeSnippet, /点击重新翻译/);
-  assert.match(providerBadgeSnippet, /requestTelegramMessageDisplayRetranslate\(slot\)/);
-  assert.match(retranslatePendingSnippet, /setElementTextContent\(textNode, '重新翻译中…'\)/);
-  assert.match(retranslateRequestSnippet, /buildLiveMessagePayload\(root, sessionSnapshot, \{/);
-  assert.match(retranslateRequestSnippet, /forceRefresh: true/);
-  assert.match(retranslateRequestSnippet, /applyMessageDisplayTranslationResults\(\[\{/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3Owned', 'true'\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt3MessageDisplayTranslation', 'true'\)/);
+  assert.match(aiButtonSnippet, /className = 'gptBtn'/);
+  assert.match(aiButtonSnippet, /kt4MessageDisplayAi/);
+  assert.match(aiButtonSnippet, /setAttribute\('role', 'button'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt4Owned', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(ensureSnippet, /findTelegramBubbleContentForMessage\(node\)/);
   assert.match(ensureSnippet, /findTelegramNativeMessageNode\(node, bubbleContent\)/);
   assert.match(ensureSnippet, /findTelegramBubbleTailForMessage\(node, bubbleContent\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(bubbleContent, 'kt3MessageDisplayBubble', 'true'\)/);
-  assert.match(ensureSnippet, /setElementDatasetValue\(nativeMessage, 'kt3MessageDisplayNative', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(bubbleContent, 'kt4MessageDisplayBubble', 'true'\)/);
+  assert.match(ensureSnippet, /setElementDatasetValue\(nativeMessage, 'kt4MessageDisplayNative', 'true'\)/);
   assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, tail\)/);
   assert.match(ensureSnippet, /bubbleContent\.insertBefore\(slot, nativeMessage\.nextSibling\)/);
   assert.match(ensureSnippet, /node\.closest\('\.Message\.message-list-item'\)/);
@@ -627,14 +741,13 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.doesNotMatch(ensureSnippet, /createElementNS/);
   assert.doesNotMatch(ensureSnippet, /createElement\('svg'\)/);
   assert.match(renderSnippet, /ensureMessageDisplayTextNode\(slot\)/);
-  assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt3Direction', metadata\.direction\)/);
+  assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt4Direction', metadata\.direction\)/);
   assert.match(renderSnippet, /setElementTextContent\(textNode, text\)/);
   assert.match(renderSnippet, /setMessageDisplayBubbleActive\(slot, state !== 'skipped'\)/);
-  assert.match(source, /ensureTelegramMessageDisplayProviderBadge\(/);
   assert.doesNotMatch(renderSnippet, /slot\.textContent =/);
   assert.match(syncWidthSnippet, /nativeMessage\.getBoundingClientRect\(\)/);
   assert.match(syncWidthSnippet, /window\.getComputedStyle\(nativeMessage\)\.width/);
-  assert.match(syncWidthSnippet, /--kt3-message-display-width/);
+  assert.match(syncWidthSnippet, /--kt4-message-display-width/);
   assert.match(syncCurrentWidthSnippet, /findTelegramBubbleContentForMessage\(slot\)/);
   assert.match(syncCurrentWidthSnippet, /findTelegramNativeMessageNode\(slot, bubbleContent\)/);
   assert.match(renderSnippet, /syncMessageDisplaySlotWidthFromCurrentBubble\(slot\)/);
@@ -658,8 +771,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400, 'pending_retry'\)/);
   assert.match(shouldRequestSnippet, /currentState === 'ready'/);
   assert.match(shouldRequestSnippet, /currentState === 'skipped'/);
-  assert.match(removeIgnoredSnippet, /\[data-kt3-message-display-translation\]/);
-  assert.match(removeIgnoredSnippet, /\.kt3-telegram-message-display-translation/);
+  assert.match(removeIgnoredSnippet, /\[data-kt4-message-display-translation\]/);
+  assert.match(removeIgnoredSnippet, /\.kt4-telegram-message-display-translation/);
   assert.match(collectTextContentSnippet, /\.content-inner \.text-content/);
   assert.match(collectTextContentSnippet, /candidate\.closest\('\.content-inner'\)/);
   assert.match(readTextSnippet, /collectLiveMessageTextContentNodes\(node\)/);
@@ -668,9 +781,15 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(readHtmlSnippet, /collectLiveMessageTextContentNodes\(node\)/);
   assert.match(readHtmlSnippet, /removeLiveMessageIgnoredNodes\(clone\)/);
   assert.match(readHtmlSnippet, /return clone\.innerHTML \|\| ''/);
+  assert.match(source, /function isDeletedMessagePlaceholderText\(value\)/);
+  assert.match(source, /message-state:deleted-placeholder/);
+  assert.match(source, /function scheduleLiveMessageDeletedObservation\(payload\)/);
+  assert.match(source, /message-state:deleted-dom-removal/);
   assert.match(payloadSnippet, /html: readLiveMessageHtml\(node\)/);
+  assert.match(payloadSnippet, /deletedAt: deleted \? new Date\(\)\.toISOString\(\) : undefined/);
   assert.match(payloadSnippet, /consume: !\(options && options\.peekPendingEchoResolution\)/);
   assert.match(emitPayloadSnippet, /emitRuntimeSignal\('message_observed', payload\)\.then/);
+  assert.match(emitPayloadSnippet, /payload\.deleted !== true/);
   assert.match(emitPayloadSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
   assert.match(pendingEchoSnippet, /consume === false/);
   assert.match(pendingEchoSnippet, /if \(consume\) \{/);
@@ -679,25 +798,19 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(fixtureObserveSnippet, /html: typeof readLiveMessageHtml === 'function'/);
   assert.match(fixtureObserveSnippet, /readLiveMessageHtml\(node\)/);
   assert.match(fixtureObserveSnippet, /scheduleMessageDisplayTranslationAfterObservation\(payload\)/);
-  assert.match(mutationSnippet, /isKt3InjectedNode\(record\.target\)/);
+  assert.match(mutationSnippet, /isKt4InjectedNode\(record\.target\)/);
   assert.match(mutationSnippet, /scheduleMessageDisplayTranslationOverlay\(180, 'mutation'\)/);
-  assert.match(source, /\.kt3-telegram-message-display-translation/);
-  assert.match(source, /data-kt3-message-display-translation/);
-  assert.match(source, /data-kt3-message-display-active/);
+  assert.match(source, /\.kt4-telegram-message-display-translation/);
+  assert.match(source, /data-kt4-message-display-translation/);
+  assert.match(source, /data-kt4-message-display-active/);
   assert.match(source, /flex-direction: column !important;/);
-  assert.match(source, /\.message-content-wrapper\[data-kt3-message-display-active="true"\]/);
-  assert.match(source, /data-kt3-message-display-direction="outgoing"/);
-  assert.match(source, /\[data-kt3-message-display-provider="true"\]/);
-  assert.match(source, /left: -28px !important;/);
-  assert.match(source, /width: 20px !important;/);
-  assert.match(source, /height: 20px !important;/);
-  assert.match(source, /opacity: 0.6 !important;/);
-  assert.match(source, /\[data-kt3-direction="incoming"\] \[data-kt3-message-display-provider="true"\]/);
-  assert.match(source, /right: -28px !important;/);
-  assert.match(source, /width: var\(--kt3-message-display-width, auto\) !important;/);
-  assert.match(source, /\[data-kt3-direction="incoming"\]/);
+  assert.match(source, /\.message-content-wrapper\[data-kt4-message-display-active="true"\]/);
+  assert.match(source, /data-kt4-message-display-direction="outgoing"/);
+  assert.match(source, /\.gptBtn\[data-kt4-message-display-ai="true"\]/);
+  assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
+  assert.match(source, /\[data-kt4-direction="incoming"\]/);
   assert.match(source, /margin-right: auto !important;/);
-  assert.match(source, /\[data-kt3-direction="outgoing"\]/);
+  assert.match(source, /\[data-kt4-direction="outgoing"\]/);
   assert.match(source, /margin-left: auto !important;/);
   assert.match(source, /\.bubble-tail/);
   assert.match(source, /rgb\(0, 204, 94\)/);
@@ -809,8 +922,8 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   const prepareSnippet = source.slice(prepareStart, prepareStart + 6200);
   const pendingSnippet = source.slice(pendingStart, pendingStart + 3600);
 
-  assert.match(source, /window\.__kt3ForceOutgoingSendProbe = \(\) =>/);
-  assert.match(source, /window\.__kt3TelegramOutgoingSendDebug/);
+  assert.match(source, /window\.__kt4ForceOutgoingSendProbe = \(\) =>/);
+  assert.match(source, /window\.__kt4TelegramOutgoingSendDebug/);
   assert.match(diagnosticsSnippet, /pendingEchoCount/);
   assert.match(diagnosticsSnippet, /pendingEchoScanCount/);
   assert.match(diagnosticsSnippet, /lastPendingEchoScanSamples/);
@@ -821,9 +934,35 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.match(prepareSnippet, /updateOutgoingSendDiagnostics\(sent \? 'native_replayed' : 'native_replay_unavailable'/);
   assert.match(source, /function setOutgoingReplayGuard\(inputNode\) \{/);
   assert.match(source, /function isAllowedNativeOutgoingReplayText\(sourceText\) \{/);
-  assert.match(source, /window\.__kt3TelegramOutgoingSendReplayGuard = outgoingSendReplayGuard/);
+  assert.match(source, /window\.__kt4TelegramOutgoingSendReplayGuard = outgoingSendReplayGuard/);
   assert.match(source, /outgoingSendReplayGuard\.allowedUntil = Date\.now\(\) \+ 5000/);
   assert.match(source, /outgoingSendReplayGuard\.allowedText/);
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('pending_echo_wait'/);
   assert.match(pendingSnippet, /updateOutgoingSendDiagnostics\('echo_matched'/);
+});
+
+test('telegram list edit button and tag strips keep KT4 canonical markers with KT4 aliases', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(
+    source,
+    /\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\], '\s*\+\s*'\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\]/
+  );
+  assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+
+  assert.match(
+    source,
+    /\.kt4-telegram-conversation-tags\[data-kt4-owned="true"\], \.kt4-telegram-conversation-tags\[data-kt4-owned="true"\]/
+  );
+  assert.match(
+    source,
+    /\.kt4-telegram-header-tags\[data-kt4-owned="true"\], \.kt4-telegram-header-tags\[data-kt4-owned="true"\]/
+  );
+  assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
+  assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
 });

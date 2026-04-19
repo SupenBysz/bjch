@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-这是 `kt3-desktop` 的 WhatsApp 试点插件占位目录，用来冻结 WhatsApp 在新插件体系里的最小 contract、manifest 结构、宿主接缝和 runtime injection 最小切片。
+这是 `kt4-desktop` 的 WhatsApp 试点插件占位目录，用来冻结 WhatsApp 在新插件体系里的最小 contract、manifest 结构、宿主接缝和 runtime injection 最小切片。
 
 ## 当前阶段
 

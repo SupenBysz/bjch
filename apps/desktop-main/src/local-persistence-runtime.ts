@@ -9,11 +9,11 @@ import type {
   DesktopPlatformInstanceStatusV1,
   DesktopPlatformInstanceV1,
   DesktopWorkspacePreferenceSnapshotV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 const STORAGE_VERSION = 3;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
-const PARTITION_PATTERN = 'persist:kt3.<userId>.<platform>.<instanceId>';
+const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
 const MIN_SECONDARY_NAV_WIDTH = 150;
 const MAX_SECONDARY_NAV_WIDTH = 320;
@@ -159,7 +159,7 @@ function normalizeSegment(value: string): string {
 }
 
 export function buildPlatformPartitionKey(userId: string, platform: string, instanceId: string): string {
-  return `persist:kt3.${normalizeSegment(userId)}.${normalizeSegment(platform)}.${normalizeSegment(instanceId)}`;
+  return `persist:kt4.${normalizeSegment(userId)}.${normalizeSegment(platform)}.${normalizeSegment(instanceId)}`;
 }
 
 function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): DesktopLocalPersistenceSnapshotV1 {

@@ -8,7 +8,7 @@
 
 ## 当前阶段目标
 
-本阶段只聚焦 `kt3-desktop` 本地桌面端后端：
+本阶段只聚焦 `kt4-desktop` 本地桌面端后端：
 
 1. 文本消息落本地 SQLite
 2. 原文/译文双存
@@ -149,9 +149,9 @@
 
 当前已验证：
 
-1. `@kt3/contracts` build
-2. `@kt3/desktop-preload` type-check
-3. `@kt3/desktop-main` build
+1. `@kt4/contracts` build
+2. `@kt4/desktop-preload` type-check
+3. `@kt4/desktop-main` build
 4. archive targeted tests 全绿
 
 说明：

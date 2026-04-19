@@ -1,8 +1,8 @@
-# @kt3/desktop-renderer
+# @kt4/desktop-renderer
 
 ## 项目概述
 
-`@kt3/desktop-renderer` 是 `kt3-desktop` 的 React 壳最小脚手架，用于承接新的 renderer shell，而不是从旧 Vue 页面直接迁移。
+`@kt4/desktop-renderer` 是 `kt4-desktop-client` 的 React 壳最小脚手架，用于承接新的 renderer shell，而不是从旧 Vue 页面直接迁移。
 
 ## 当前状态
 

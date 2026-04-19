@@ -2,7 +2,7 @@
 
 ## 目标
 
-定义 `kt3-desktop` 新版插件体系中：
+定义 `kt4-desktop` 新版插件体系中：
 - 传输层探针
 - 异步镜像总线
 - 白名单下发与调试覆盖
@@ -48,13 +48,13 @@ v1 先只支持：
 ### 2. Official whitelist
 
 来自正式插件 `manifest.transportTap`，由：
-- `kt3-plugin-registry`
+- `kt4-plugin-registry`
 随正式版本一起解析并下发
 
 ### 3. Debug whitelist override
 
 来自：
-- `kt3-plugin-control-service`
+- `kt4-plugin-control-service`
 
 要求：
 - 必须带 TTL

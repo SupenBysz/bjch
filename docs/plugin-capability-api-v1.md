@@ -2,7 +2,7 @@
 
 ## 目标
 
-定义 `kt3-desktop` 新版插件运行时允许使用的宿主能力边界。
+定义 `kt4-desktop` 新版插件运行时允许使用的宿主能力边界。
 
 这份文档解决的是：
 - 插件如何与宿主交互
@@ -175,8 +175,8 @@ interface PluginHostApiV1 {
 - 任意 `sendToHostSync`
 - 直接 SQL 读写
 - 任意 `fetch` 外网
-- 直接调用 `kt3-auth-service`
-- 直接调用 `kt3-private-service`
+- 直接调用 `kt4-auth-service`
+- 直接调用 `kt4-private-service`
 - 直接调用 admin/control/registry 内部接口
 - 直接发系统通知
 - 直接改代理策略

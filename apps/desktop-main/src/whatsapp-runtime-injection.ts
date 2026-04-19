@@ -13,10 +13,11 @@ import type {
   RuntimeSendGateRequestV1,
   RuntimeSendGateResultV1,
   TranslationRequestV1,
+  WhatsAppAccountSnapshotV1,
   WhatsAppConversationSnapshotV1,
   WhatsAppMessageSnapshotV1
-} from '@kt3/contracts';
-import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt3/plugin-host';
+} from '@kt4/contracts';
+import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
@@ -149,6 +150,44 @@ function mapWhatsAppAuthState(input: unknown): PluginAuthStateV1 | undefined {
   return undefined;
 }
 
+function readStringRecordField(record: Record<string, unknown> | undefined, key: string) {
+  const value = record?.[key];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+async function upsertWhatsAppAccountIdentity(
+  hostApi: PluginHostApiV1,
+  fallbackAccountId: string,
+  account?: WhatsAppAccountSnapshotV1
+) {
+  if (!account || typeof account !== 'object') {
+    return;
+  }
+  const record = account as unknown as Record<string, unknown>;
+  const accountId = readStringRecordField(record, 'accountId') ?? fallbackAccountId;
+  const phone = readStringRecordField(record, 'phone') ?? readStringRecordField(record, 'uid');
+  const displayName =
+    readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName');
+  const businessName = readStringRecordField(record, 'businessName');
+  if (!phone && !displayName && !businessName) {
+    return;
+  }
+
+  await hostApi.identity.upsert({
+    platform: 'whatsapp',
+    accountId,
+    uid: phone,
+    displayName,
+    fetchedAt: new Date().toISOString(),
+    raw: {
+      source: 'whatsapp-auth-state',
+      phone,
+      businessName,
+      accountId
+    }
+  });
+}
+
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
   return {
     platform: 'whatsapp',
@@ -224,7 +263,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>KT3 WhatsApp Runtime Fixture</title>
+    <title>KT4 WhatsApp Runtime Fixture</title>
     <style>
       body { font-family: sans-serif; margin: 0; padding: 16px; background: #0f172a; color: #e2e8f0; }
       #whatsapp-runtime { display: grid; gap: 12px; }
@@ -272,7 +311,7 @@ function buildFixtureHtml(viewId: string, accountId: string): string {
 
 function buildWhatsAppFixtureBootstrapBody(embeddedTargetJson = 'null') {
   return String.raw`
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${embeddedTargetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -482,7 +521,7 @@ function buildWhatsAppArtifactInjectionScript(
   return `(() => {
   const fallback = () => {${fallbackBody}
   };
-  const bridge = window.kt3RuntimeBridge;
+  const bridge = window.kt4RuntimeBridge;
   const embeddedTarget = ${targetJson};
   if (bridge && !bridge.target && typeof bridge.setTarget === 'function' && embeddedTarget) {
     bridge.setTarget(embeddedTarget);
@@ -497,8 +536,8 @@ function buildWhatsAppArtifactInjectionScript(
   const preparedArtifacts = ${preparedArtifactsJson};
   const runtimeSource = ${runtimeSourceJson};
   const stylesSource = ${stylesSourceJson};
-  window.__kt3WhatsAppArtifactWrapperInstalled = true;
-  window.__kt3WhatsAppArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
+  window.__kt4WhatsAppArtifactWrapperInstalled = true;
+  window.__kt4WhatsAppArtifactPreparedAt = preparedArtifacts && preparedArtifacts.preparedAt ? preparedArtifacts.preparedAt : null;
 
   if (!runtimeSource) {
     fallback();
@@ -506,7 +545,7 @@ function buildWhatsAppArtifactInjectionScript(
   }
 
   if (stylesSource) {
-    const styleId = 'kt3-whatsapp-page-runtime-style';
+    const styleId = 'kt4-whatsapp-page-runtime-style';
     if (!document.getElementById(styleId)) {
       const styleEl = document.createElement('style');
       styleEl.id = styleId;
@@ -518,7 +557,7 @@ function buildWhatsAppArtifactInjectionScript(
   let definedRuntime;
   const module = { exports: {} };
   const exports = module.exports;
-  const KT3Runtime = {
+  const KT4Runtime = {
     define(runtime) {
       definedRuntime = runtime;
     }
@@ -565,6 +604,9 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestSendGate: (args) => bridge.requestSendGate(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
+      requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
+      requestAIMessageDisplayRetranslateAvailability: (args) =>
+        bridge.requestAIMessageDisplayRetranslateAvailability(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       injectComposerText: (args) => bridge.injectComposerText(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
@@ -595,10 +637,12 @@ export function createWhatsAppRuntimeInjectionController(
     kind: 'user'
   };
   const seenMessages = new Set<string>();
+  const deletedMessages = new Set<string>();
   const messageObservationSummary = {
     total: 0,
     incomingCount: 0,
     outgoingCount: 0,
+    deletedCount: 0,
     duplicateCount: 0,
     lastConversationId: undefined as string | undefined,
     lastMessageId: undefined as string | undefined,
@@ -699,16 +743,28 @@ export function createWhatsAppRuntimeInjectionController(
 
   async function emitObservedMessage(message: WhatsAppObservedMessage) {
     const seenKey = `${message.conversationId}:${message.messageId}`;
-    if (seenMessages.has(seenKey)) {
+    const isDeleted = message.deleted === true;
+    if (isDeleted && deletedMessages.has(seenKey)) {
+      messageObservationSummary.duplicateCount += 1;
+      await publishMessageObservationSummary(true);
+      return;
+    }
+    if (!isDeleted && seenMessages.has(seenKey)) {
       messageObservationSummary.duplicateCount += 1;
       await publishMessageObservationSummary(true);
       return;
     }
 
-    seenMessages.add(seenKey);
+    if (isDeleted) {
+      deletedMessages.add(seenKey);
+    } else {
+      seenMessages.add(seenKey);
+    }
     markStage('message_observer');
     messageObservationSummary.total += 1;
-    if (message.direction === 'outgoing') {
+    if (isDeleted) {
+      messageObservationSummary.deletedCount += 1;
+    } else if (message.direction === 'outgoing') {
       messageObservationSummary.outgoingCount += 1;
     } else {
       messageObservationSummary.incomingCount += 1;
@@ -720,16 +776,16 @@ export function createWhatsAppRuntimeInjectionController(
     messageObservationSummary.lastObservedAt = new Date().toISOString();
 
     const event: ConversationEventV1 = {
-      eventId: `whatsapp-runtime:${message.messageId}`,
+      eventId: isDeleted ? `whatsapp-runtime:deleted:${message.messageId}` : `whatsapp-runtime:${message.messageId}`,
       conversationId: message.conversationId,
       platform: 'whatsapp',
       accountId: options.accountId,
-      eventType: message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
+      eventType: isDeleted ? 'message.deleted' : message.direction === 'outgoing' ? 'message.outgoing.sent' : 'message.incoming',
       direction: message.direction,
       messageId: message.messageId,
       clientMessageId: message.clientMessageId,
       seq: nextSeq++,
-      occurredAt: message.sentAt,
+      occurredAt: message.deletedAt ?? message.sentAt,
       payload: {
         text: message.text,
         html: message.html,
@@ -747,14 +803,18 @@ export function createWhatsAppRuntimeInjectionController(
         deliveredLang: message.deliveredLang ?? message.targetLang,
         translationId: message.translationId,
         translationStatus: message.translationStatus,
-        deliveryStatus: message.deliveryStatus
+        deliveryStatus: message.deliveryStatus,
+        deleted: isDeleted,
+        isDeleted: isDeleted,
+        deletedAt: message.deletedAt,
+        eventType: isDeleted ? 'message.deleted' : undefined
       }
     };
 
     await options.hostApi.emitConversationEvent(event);
     await publishMessageObservationSummary(true);
 
-    if (message.direction === 'incoming' && message.text?.trim()) {
+    if (!isDeleted && message.direction === 'incoming' && message.text?.trim()) {
       const translationRequest = {
         requestId: `whatsapp-runtime:translation:${message.messageId}`,
         conversationId: message.conversationId,
@@ -765,7 +825,15 @@ export function createWhatsAppRuntimeInjectionController(
         text: message.text,
         contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：WhatsApp']
       } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      await options.hostApi.requestTranslation(translationRequest);
+      try {
+        await options.hostApi.requestTranslation(translationRequest);
+      } catch (error) {
+        await options.hostApi.log('warn', 'whatsapp incoming translation request failed', {
+          conversationId: message.conversationId,
+          messageId: message.messageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     refreshOverallStatus();
@@ -774,9 +842,9 @@ export function createWhatsAppRuntimeInjectionController(
   return {
     platform: 'whatsapp',
     additionalArguments: [
-      '--kt3-runtime-platform=whatsapp',
-      `--kt3-runtime-view=${options.viewId}`,
-      `--kt3-runtime-account=${options.accountId}`
+      '--kt4-runtime-platform=whatsapp',
+      `--kt4-runtime-view=${options.viewId}`,
+      `--kt4-runtime-account=${options.accountId}`
     ],
     fixtureHtml: buildFixtureHtml(options.viewId, options.accountId),
     buildInjectionScript() {
@@ -817,6 +885,9 @@ export function createWhatsAppRuntimeInjectionController(
             accountId: options.accountId,
             authState: mappedAuthState ?? 'unknown'
           });
+          if (mappedAuthState === 'logged_in') {
+            await upsertWhatsAppAccountIdentity(options.hostApi, options.accountId, signal.payload.account);
+          }
           await publishRuntimeSignalSummary();
           break;
         }

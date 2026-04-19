@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 新版 `telegram-adapter` 第一阶段只读能力的**来源边界**，明确：
+冻结 `kt4-desktop` 新版 `telegram-adapter` 第一阶段只读能力的**来源边界**，明确：
 
 - 哪些能力应长期优先依赖 transport tap / mirror bus
 - 哪些能力必须依赖 DOM probe
@@ -16,7 +16,7 @@
 
 ## 适用范围
 
-只适用于 `kt3-desktop` 新版专用插件体系中的 `telegram-adapter`。
+只适用于 `kt4-desktop` 新版专用插件体系中的 `telegram-adapter`。
 
 当前正式目标页面固定为：
 

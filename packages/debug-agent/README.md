@@ -1,8 +1,8 @@
-# @kt3/debug-agent
+# @kt4/debug-agent
 
 ## 项目概述
 
-`@kt3/debug-agent` 是 `kt3-desktop` 的远程单点调试被控端骨架，后续承接调试会话、命令执行、日志流与诊断快照。
+`@kt4/debug-agent` 是 `kt4-desktop-client` 的远程单点调试被控端骨架，后续承接调试会话、命令执行、日志流与诊断快照。
 
 ## 当前状态
 

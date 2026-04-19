@@ -50,7 +50,7 @@ test('conversation asset processing snapshot ranks actionable items and counts a
   ]);
 
   const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
-    stagingRootPath: '/tmp/kt3-archive-staging'
+    stagingRootPath: '/tmp/kt4-archive-staging'
   });
 
   assert.equal(snapshot.status, 'blocked');
@@ -66,7 +66,7 @@ test('conversation asset processing snapshot ranks actionable items and counts a
   assert.equal(snapshot.items.find((item) => item.assetLocalId === 'asset-done')?.action, 'none');
   assert.equal(
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.plannedLocalStagingPath,
-    '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
+    '/tmp/kt4-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-capture.pdf'
   );
   assert.equal(
     snapshot.items.find((item) => item.assetLocalId === 'asset-capture')?.captureSourceKind,
@@ -83,12 +83,12 @@ test('conversation asset processing snapshot keeps staging_local in capture_loca
 
   await runtime.hydrate([
     createRecord('asset-staging-pending', 'staging_local', {
-      localStagingPath: '/tmp/kt3-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-staging-pending.pdf'
+      localStagingPath: '/tmp/kt4-archive-staging/telegram/telegram_instance-1/telegram_account-1/conversation-1/asset-staging-pending.pdf'
     })
   ]);
 
   const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
-    stagingRootPath: '/tmp/kt3-archive-staging'
+    stagingRootPath: '/tmp/kt4-archive-staging'
   });
 
   assert.equal(snapshot.status, 'ready');
@@ -98,7 +98,7 @@ test('conversation asset processing snapshot keeps staging_local in capture_loca
 });
 
 test('conversation asset processing snapshot advances staging_local to request_upload_authorization after local file exists', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-processing-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-processing-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -144,7 +144,7 @@ test('conversation asset processing snapshot reports unsupported local capture s
   ]);
 
   const snapshot = buildConversationAssetProcessingSnapshot(runtime.snapshot(), {
-    stagingRootPath: '/tmp/kt3-archive-staging'
+    stagingRootPath: '/tmp/kt4-archive-staging'
   });
 
   assert.equal(snapshot.nextItem?.assetLocalId, 'asset-remote-only');

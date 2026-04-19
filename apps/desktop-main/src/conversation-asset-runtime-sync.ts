@@ -1,4 +1,4 @@
-import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt3/contracts';
+import type { ConversationArchiveQueryConversationAttachmentItemV1 } from '@kt4/contracts';
 import type { ConversationAssetRecord } from './conversation-asset-runtime';
 import type { ConversationAssetUploadState } from './conversation-asset-upload';
 
@@ -7,7 +7,13 @@ export type ConversationArchiveAssetUploadStatus = ConversationArchiveQueryConve
 export interface ConversationArchiveAssetUploadRecordPatch {
   assetLocalId: string;
   uploadStatus: ConversationArchiveAssetUploadStatus;
+  resumeStatus?: ConversationAssetUploadState['status'] | null;
+  previousStatus?: ConversationAssetUploadState['previousStatus'] | null;
   localStagingPath?: string | null;
+  uploadSessionId?: string | null;
+  uploadAuthorizationId?: string | null;
+  uploadAuthorizationExpiresAt?: string | null;
+  uploadAuthorizationConsumedAt?: string | null;
   assetServiceAssetId?: string | null;
   objectKey?: string | null;
   uploadedAt?: string | null;
@@ -41,7 +47,13 @@ export function buildConversationArchiveAssetUploadRecordPatch(
   return {
     assetLocalId: record.assetLocalId,
     uploadStatus: mapConversationAssetUploadStateToArchiveUploadStatus(record.uploadState),
+    resumeStatus: record.uploadState.status,
+    previousStatus: record.uploadState.previousStatus ?? null,
     localStagingPath: record.uploadState.localStagingPath ?? undefined,
+    uploadSessionId: record.uploadState.uploadSessionId ?? null,
+    uploadAuthorizationId: record.uploadState.uploadAuthorizationId ?? null,
+    uploadAuthorizationExpiresAt: record.uploadState.uploadAuthorizationExpiresAt ?? null,
+    uploadAuthorizationConsumedAt: record.uploadState.uploadAuthorizationConsumedAt ?? null,
     assetServiceAssetId: record.uploadState.assetServiceAssetId ?? undefined,
     objectKey: record.uploadState.objectKey ?? undefined,
     uploadedAt: record.uploadState.status === 'uploaded' ? record.uploadState.lastTransitionAt ?? undefined : undefined

@@ -5,17 +5,19 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
-  Kt3LoginResultV1,
-  Kt3SessionRecordV1,
-} from '@kt3/contracts';
-import { createAuthClient } from '@kt3/communication';
+  Kt4PrivateRuntimeContextV1,
+  Kt4LoginResultV1,
+  Kt4SessionRecordV1,
+} from '@kt4/contracts';
+import { createAuthClient, type Kt4ContractMode } from '@kt4/communication';
 
 interface PersistedAuthState {
   deviceId: string;
   username?: string;
   accessToken?: string;
   refreshToken?: string;
-  session?: Kt3SessionRecordV1;
+  session?: Kt4SessionRecordV1;
+  privateRuntime?: Kt4PrivateRuntimeContextV1;
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
@@ -30,6 +32,9 @@ interface AuthRuntimeOptions {
   clientMode: 'official' | 'private';
   clientTag: string;
   clientBranch: string;
+  contractMode?: Kt4ContractMode;
+  clientType?: string;
+  clientVersion?: string;
 }
 
 export interface AuthRuntime {
@@ -37,6 +42,7 @@ export interface AuthRuntime {
   restore(): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
 }
 
@@ -54,6 +60,7 @@ function buildSnapshot(
     hasAccessToken: Boolean(state.accessToken),
     hasRefreshToken: Boolean(state.refreshToken),
     session: overrides.session ?? state.session,
+    privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -75,6 +82,10 @@ function shouldClearPersistedAuthStateOnRestoreFailure(error: unknown) {
     'token expired',
     'refresh token expired',
     'refresh token invalid',
+    'auth_invalid_token',
+    'auth_refresh_expired',
+    'auth_session_expired',
+    'auth_invalid_credentials',
     'revoked',
     'unauthorized',
     'forbidden',
@@ -89,7 +100,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     authBaseUrl: options.authBaseUrl,
     clientMode: options.clientMode,
     clientTag: options.clientTag,
-    clientBranch: options.clientBranch
+    clientBranch: options.clientBranch,
+    contractMode: options.contractMode,
+    clientType: options.clientType,
+    clientVersion: options.clientVersion
   });
 
   const persistFile = path.join(app.getPath('userData'), 'state', 'auth-session.json');
@@ -101,13 +115,22 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     await writeFile(persistFile, JSON.stringify(state, null, 2), 'utf8');
   }
 
-  function applyLoginResult(result: Kt3LoginResultV1, username?: string) {
+  async function clearState(reason?: string) {
+    state = {
+      deviceId: state.deviceId
+    };
+    await persist();
+    return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
+  }
+
+  function applyLoginResult(result: Kt4LoginResultV1, username?: string) {
     state = {
       ...state,
       username: username ?? result.session.username,
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
       session: result.session,
+      privateRuntime: result.privateRuntime,
       lastRefreshAt: new Date().toISOString()
     };
   }
@@ -173,7 +196,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             try {
               restored = await restoreWithAccessToken();
             } catch (error) {
-              lastError = error instanceof Error ? error.message : 'kt3_introspect_failed';
+              lastError = error instanceof Error ? error.message : 'kt4_introspect_failed';
             }
           }
 
@@ -181,7 +204,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             try {
               restored = await restoreWithRefreshToken();
             } catch (error) {
-              lastError = error instanceof Error ? error.message : 'kt3_refresh_failed';
+              lastError = error instanceof Error ? error.message : 'kt4_refresh_failed';
             }
           }
 
@@ -239,11 +262,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         }
       }
 
-      state = {
-        deviceId: state.deviceId
-      };
-      await persist();
-      return buildSnapshot(state, options, { status: 'anonymous' });
+      return clearState();
+    },
+    async forceLogout(reason = 'kt4_runtime_session_not_active') {
+      return clearState(reason);
     },
     getAccessToken() {
       return state.accessToken;

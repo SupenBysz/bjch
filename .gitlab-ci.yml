@@ -9,7 +9,7 @@ variables:
 default:
   image: node:${NODE_VERSION}
   cache:
-    key: "kt3-desktop-${CI_COMMIT_REF_SLUG}"
+    key: "kt4-desktop-client-${CI_COMMIT_REF_SLUG}"
     paths:
       - .npm/
   before_script:

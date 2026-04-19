@@ -2,7 +2,7 @@
 
 ## 目标
 
-`kt3-desktop` 需要为后续的翻译增强、上下文查询、客户情绪评估、性格画像和回复风格推荐建立稳定的数据底座。
+`kt4-desktop` 需要为后续的翻译增强、上下文查询、客户情绪评估、性格画像和回复风格推荐建立稳定的数据底座。
 
 本阶段先冻结一套本地会话归档方案，目标是：
 
@@ -13,9 +13,9 @@
 
 ## 硬边界
 
-- `kt3-desktop` 只能调用 `kt3-*` 服务。
+- `kt4-desktop` 只能调用 `kt4-*` 服务。
 - 客户端不得持有长期对象存储/OSS 密钥。
-- 客户端可以在拿到 `kt3-asset-service` 下发的临时上传/下载授权后直连对象存储。
+- 客户端可以在拿到 `kt4-asset-service` 下发的临时上传/下载授权后直连对象存储。
 - 本地归档属于 `desktop-main` 主进程职责，不属于 renderer，不允许放入 `localStorage`。
 - 本阶段不做云同步、跨设备迁移、备份、导出。
 - 本阶段不承诺一次性补齐历史全量聊天记录，只做“运行后持续增量归档”。
@@ -45,9 +45,9 @@
 
 链路：
 
-1. `kt3-desktop -> kt3-asset-service` 申请临时上传/下载授权
-2. `kt3-desktop -> object storage` 直传/直取
-3. `kt3-desktop -> kt3-asset-service` 完成确认或登记
+1. `kt4-desktop -> kt4-asset-service` 申请临时上传/下载授权
+2. `kt4-desktop -> object storage` 直传/直取
+3. `kt4-desktop -> kt4-asset-service` 完成确认或登记
 4. 本地 SQLite 仅保存附件元数据和远端资产引用
 
 ### 3. 实时翻译与历史译文
@@ -258,9 +258,9 @@ SQLite 的职责是：
 
 1. 页面观察到附件消息
 2. 本地先写 `conversation_asset`，状态 `pending_upload`
-3. 向 `kt3-asset-service` 申请临时上传授权
+3. 向 `kt4-asset-service` 申请临时上传授权
 4. 客户端直传对象存储
-5. 上传完成后调用 `kt3-asset-service` 确认或登记
+5. 上传完成后调用 `kt4-asset-service` 确认或登记
 6. 回写：
    - `asset_service_asset_id`
    - `object_key`
@@ -269,7 +269,7 @@ SQLite 的职责是：
 ### 下载
 
 1. 从本地库查附件元数据
-2. 向 `kt3-asset-service` 申请临时下载授权
+2. 向 `kt4-asset-service` 申请临时下载授权
 3. 客户端直连对象存储读取
 
 ## 当前事件基础

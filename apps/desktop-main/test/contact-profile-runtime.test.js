@@ -83,7 +83,7 @@ function createRuntimeHarness(overrides = {}) {
   const client = {
     info() {
       return {
-        serviceName: 'kt3-contact-profile-service',
+        serviceName: 'kt4-contact-profile-service',
         baseUrl: 'http://127.0.0.1:8096'
       };
     },
@@ -296,7 +296,7 @@ test('patchContactTagValues waits for stale cached detail deletion before resolv
     client: {
       async patchContactTagValues() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'intent-note', value: '已询价' }]
         };
       }
@@ -331,7 +331,7 @@ test('patchContactTagValues waits for stale cached detail deletion before resolv
   const result = await pending;
 
   assert.deepEqual(result, {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     values: [{ itemId: 'intent-note', value: '已询价' }]
   });
 });
@@ -362,7 +362,7 @@ test('getServiceCompatibilitySnapshot marks old contact-profile service as incom
 test('getServiceCompatibilitySnapshot marks tag capabilities ready and seeds the tag schema cache', async () => {
   let getTagSchemaCalls = 0;
   const schema = {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     groups: [],
     items: []
   };
@@ -385,9 +385,9 @@ test('getServiceCompatibilitySnapshot marks tag capabilities ready and seeds the
   assert.deepEqual(cachedSchema, schema);
 });
 
-test('resolveConversationListDecorations flattens enabled KT3 tag values even when list toggles are off', async () => {
+test('resolveConversationListDecorations flattens enabled KT4 tag values even when list toggles are off', async () => {
   const schema = {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     groups: [],
     items: [
       {
@@ -476,7 +476,7 @@ test('resolveConversationListDecorations flattens enabled KT3 tag values even wh
       },
       async getContactTagValues() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [
             { itemId: 'lead-stage', value: 'qualified' },
             { itemId: 'intent-note', value: '已询价', color: '#dc2626' },
@@ -524,7 +524,7 @@ test('resolveConversationListDecorations flattens enabled KT3 tag values even wh
 
 test('resolveConversationListDecorations prefers service-provided conversationListText', async () => {
   const schema = {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     groups: [],
     items: [
       {
@@ -551,7 +551,7 @@ test('resolveConversationListDecorations prefers service-provided conversationLi
       },
       async getContactTagValues() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [
             {
               itemId: 'begin-time',
@@ -602,7 +602,7 @@ test('resolveConversationListDecorations includes language and days from profile
       client: {
         async getTagSchema() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             groups: [],
             items: [
               {
@@ -623,7 +623,7 @@ test('resolveConversationListDecorations includes language and days from profile
         },
         async getContactTagValues() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             values: [{ itemId: 'budget-range', value: '22222', color: '#f97316' }]
           };
         }
@@ -679,14 +679,14 @@ test('resolveConversationListDecorations normalizes regional language codes to l
       client: {
         async getTagSchema() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             groups: [],
             items: []
           };
         },
         async getContactTagValues() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             values: []
           };
         }
@@ -778,7 +778,7 @@ test('resolveConversationListDecorations uses persisted field schema colors for 
         },
         async getTagSchema() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             groups: [],
             items: [
               {
@@ -799,7 +799,7 @@ test('resolveConversationListDecorations uses persisted field schema colors for 
         },
         async getContactTagValues() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             values: []
           };
         }
@@ -856,7 +856,7 @@ test('resolveConversationListDecorations keeps language and days when schema ite
       client: {
         async getTagSchema() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             groups: [],
             items: []
           };
@@ -903,7 +903,7 @@ test('resolveConversationListDecorations keeps language and days when schema ite
   }
 });
 
-test('resolveConversationListDecorations projects mapped KT3 profile fields in legacy-compatible order', async () => {
+test('resolveConversationListDecorations projects mapped KT4 profile fields in legacy-compatible order', async () => {
   const originalDateNow = Date.now;
   Date.now = () => Date.parse('2026-04-07T12:00:00.000Z');
 
@@ -912,7 +912,7 @@ test('resolveConversationListDecorations projects mapped KT3 profile fields in l
       client: {
         async getTagSchema() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             groups: [],
             items: [
               {
@@ -971,7 +971,7 @@ test('resolveConversationListDecorations projects mapped KT3 profile fields in l
         },
         async getContactTagValues() {
           return {
-            version: 'kt3-tag-v1',
+            version: 'kt4-tag-v1',
             values: [
               { itemId: 'source-channel', value: '66', color: '#0ea5e9' },
               { itemId: 'intent-note', value: '1', color: '#8b5cf6' },
@@ -1057,7 +1057,7 @@ test('patchContactTagValues invalidates cached conversation list decorations', a
     client: {
       async getTagSchema() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           groups: [],
           items: [
             {
@@ -1083,7 +1083,7 @@ test('patchContactTagValues invalidates cached conversation list decorations', a
       async getContactTagValues() {
         tagValuesCalls += 1;
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [
             {
               itemId: 'intent-note',
@@ -1095,7 +1095,7 @@ test('patchContactTagValues invalidates cached conversation list decorations', a
       },
       async patchContactTagValues() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'intent-note', value: '已加客服', color: '#7c3aed' }]
         };
       }
@@ -1129,7 +1129,7 @@ test('patchContactTagValues invalidates cached conversation list decorations', a
 test('resolveConversationListDecorations falls back to remote list matching when cache has no match', async () => {
   const listCalls = [];
   const schema = {
-    version: 'kt3-tag-v1',
+    version: 'kt4-tag-v1',
     groups: [],
     items: [
       {
@@ -1189,7 +1189,7 @@ test('resolveConversationListDecorations falls back to remote list matching when
         assert.equal(accountId, ACCOUNT.id);
         assert.equal(contactId, 'ct_remote_match');
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'begin-time', value: '第127天', color: '#dc2626' }]
         };
       }
@@ -1233,7 +1233,7 @@ test('resolveConversationListDecorations normalizes Telegram user route ids befo
     client: {
       async getTagSchema() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           groups: [],
           items: [
             {
@@ -1278,7 +1278,7 @@ test('resolveConversationListDecorations normalizes Telegram user route ids befo
         assert.equal(accountId, ACCOUNT.id);
         assert.equal(contactId, 'ct_user_route');
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'intent-note', value: '已加客服', color: '#7c3aed' }]
         };
       }
@@ -1335,7 +1335,7 @@ test('resolveConversationListDecorations matches Telegram channel routes through
     client: {
       async getTagSchema() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           groups: [],
           items: [
             {
@@ -1390,7 +1390,7 @@ test('resolveConversationListDecorations matches Telegram channel routes through
         assert.equal(accountId, ACCOUNT.id);
         assert.equal(contactId, 'ct_channel_route');
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'begin-time', value: '第127天', color: '#dc2626' }]
         };
       }
@@ -1607,7 +1607,7 @@ test('resolveConversationListDecorations shares in-flight list and tag-value loo
     client: {
       async getTagSchema() {
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           groups: [],
           items: [
             {
@@ -1639,7 +1639,7 @@ test('resolveConversationListDecorations shares in-flight list and tag-value loo
         assert.equal(contactId, CONTACT.id);
         await tagValuesLookup.promise;
         return {
-          version: 'kt3-tag-v1',
+          version: 'kt4-tag-v1',
           values: [{ itemId: 'intent-note', value: '已询价', color: '#7c3aed' }]
         };
       }

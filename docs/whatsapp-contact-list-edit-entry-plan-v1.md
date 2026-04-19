@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 中 WhatsApp 左侧客户列表右侧 `编辑` 入口的第一阶段需求、实现边界和实施顺序。
+冻结 `kt4-desktop` 中 WhatsApp 左侧客户列表右侧 `编辑` 入口的第一阶段需求、实现边界和实施顺序。
 
 这份文档只定义：
 
@@ -182,7 +182,7 @@
 工作项：
 
 1. 扩展 `packages/contracts/src/runtime-bridge.ts`
-2. 扩展 `desktop-main` 中 `kt3-desktop:runtime-emit` 的 `contact_profile_focus` 分发
+2. 扩展 `desktop-main` 中 `kt4-desktop:runtime-emit` 的 `contact_profile_focus` 分发
 3. 扩展 preload / renderer 请求类型
 4. 让 Renderer `applyContactProfileFocusContext` 使用请求平台，而不是固定 `telegram`
 
@@ -275,7 +275,7 @@
 
 对应 skill：
 
-- `/Users/supen/.codex/skills/kt3-whatsapp-contact-list-edit-governance/SKILL.md`
+- `/Users/supen/.codex/skills/kt4-whatsapp-contact-list-edit-governance/SKILL.md`
 
 后续继续这个专项时，应优先使用该 skill，并先阅读本文档，避免：
 

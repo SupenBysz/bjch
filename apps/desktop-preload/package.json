@@ -1,14 +1,14 @@
 {
-  "name": "@kt3/desktop-preload",
+  "name": "@kt4/desktop-preload",
   "version": "0.1.0",
   "private": true,
-  "description": "Electron preload scaffold for kt3-desktop",
+  "description": "Electron preload scaffold for kt4-desktop-client",
   "main": "./dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "type-check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kt3/host-core": "0.1.0"
+    "@kt4/host-core": "0.1.0"
   }
 }

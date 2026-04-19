@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ENV_FILE_CANDIDATES = ['.env.local', '.env'] as const;
-const USER_ENV_DIR = path.join(os.homedir(), '.kt3-desktop');
+const USER_ENV_DIR_CANDIDATES = [path.join(os.homedir(), '.kt4-desktop')] as const;
 
 function collectAncestorDirs(startDir: string | undefined, target: string[]) {
   if (!startDir) {
@@ -31,15 +31,17 @@ function buildSearchDirs() {
 }
 
 function resolveEnvFilePath() {
-  const explicitPath = process.env.KT3_DESKTOP_ENV_FILE?.trim();
+  const explicitPath = process.env.KT4_DESKTOP_ENV_FILE?.trim();
   if (explicitPath) {
     return path.resolve(explicitPath);
   }
 
   for (const candidate of ENV_FILE_CANDIDATES) {
-    const userFilePath = path.join(USER_ENV_DIR, candidate);
-    if (fs.existsSync(userFilePath) && fs.statSync(userFilePath).isFile()) {
-      return userFilePath;
+    for (const userEnvDir of USER_ENV_DIR_CANDIDATES) {
+      const userFilePath = path.join(userEnvDir, candidate);
+      if (fs.existsSync(userFilePath) && fs.statSync(userFilePath).isFile()) {
+        return userFilePath;
+      }
     }
   }
 

@@ -15,7 +15,7 @@ const {
 } = require('../dist/conversation-archive-schema.js');
 
 async function createTempUserDataPath() {
-  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt3-archive-append-'));
+  return await fsp.mkdtemp(path.join(os.tmpdir(), 'kt4-archive-append-'));
 }
 
 function openDb(databasePath) {
@@ -1173,9 +1173,40 @@ test('conversation archive runtime queries attachment metadata view alongside co
     assert.equal(uploadQueue.items[0].accountId, 'instance-telegram-assets');
     assert.equal(uploadQueue.items[0].uploadStatus, 'pending_upload');
 
+    const resumedAsset = await runtime.updateAssetUploadRecord({
+      assetLocalId: 'asset-local-1',
+      uploadStatus: 'pending_upload',
+      resumeStatus: 'registering_asset_service',
+      uploadSessionId: 'upload-session-asset-1',
+      uploadAuthorizationId: 'upload-auth-asset-1',
+      uploadAuthorizationExpiresAt: '2026-04-08T10:10:00.000Z',
+      uploadAuthorizationConsumedAt: '2026-04-08T10:00:05.000Z',
+      objectKey: 'objects/conversation-assets/asset.png'
+    });
+
+    assert.equal(resumedAsset?.resumeStatus, 'registering_asset_service');
+    assert.equal(resumedAsset?.uploadSessionId, 'upload-session-asset-1');
+    assert.equal(resumedAsset?.uploadAuthorizationId, 'upload-auth-asset-1');
+    assert.equal(resumedAsset?.uploadAuthorizationConsumedAt, '2026-04-08T10:00:05.000Z');
+
+    const uploadQueueAfterResume = await runtime.queryAssetUploadQueue({
+      limit: 10
+    });
+
+    assert.equal(uploadQueueAfterResume.items.length, 1);
+    assert.equal(uploadQueueAfterResume.items[0].resumeStatus, 'registering_asset_service');
+    assert.equal(uploadQueueAfterResume.items[0].uploadSessionId, 'upload-session-asset-1');
+    assert.equal(uploadQueueAfterResume.items[0].uploadAuthorizationId, 'upload-auth-asset-1');
+
     const uploadedAsset = await runtime.updateAssetUploadRecord({
       assetLocalId: 'asset-local-1',
       uploadStatus: 'uploaded',
+      resumeStatus: 'uploaded',
+      previousStatus: null,
+      uploadSessionId: 'upload-session-asset-1',
+      uploadAuthorizationId: 'upload-auth-asset-1',
+      uploadAuthorizationExpiresAt: '2026-04-08T10:10:00.000Z',
+      uploadAuthorizationConsumedAt: '2026-04-08T10:00:05.000Z',
       assetServiceAssetId: 'asset-service-asset-1',
       objectKey: 'objects/conversation-assets/asset.png',
       downloadUrlSnapshot: 'https://download.invalid/asset.png',
@@ -1183,6 +1214,7 @@ test('conversation archive runtime queries attachment metadata view alongside co
     });
 
     assert.equal(uploadedAsset?.uploadStatus, 'uploaded');
+    assert.equal(uploadedAsset?.resumeStatus, 'uploaded');
     assert.equal(uploadedAsset?.assetServiceAssetId, 'asset-service-asset-1');
     assert.equal(uploadedAsset?.objectKey, 'objects/conversation-assets/asset.png');
 

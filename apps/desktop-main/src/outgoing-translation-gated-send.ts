@@ -7,7 +7,7 @@ import type {
   TranslationProviderIdV1,
   TranslationRequestV1,
   TranslationResultV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
   messageId?: string;
@@ -36,6 +36,34 @@ function defaultNextSeq() {
 
 function normalizeText(input: unknown) {
   return `${input ?? ''}`.trim();
+}
+
+function hashStableText(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function normalizeEventIdSegment(input: unknown, fallback: string) {
+  const normalized = normalizeText(input).replace(/\s+/g, ' ');
+  if (!normalized) {
+    return fallback;
+  }
+  if (/^[A-Za-z0-9._~-]{1,96}$/.test(normalized)) {
+    return normalized;
+  }
+
+  const slug = normalized
+    .replace(/[^\x20-\x7e]+/g, '-')
+    .replace(/[^A-Za-z0-9._~-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+  const hash = hashStableText(normalized);
+  return slug ? `${fallback}-${slug}-${hash}` : `${fallback}-${hash}`;
 }
 
 function normalizeOutgoingLanguageCode(input?: string | null) {
@@ -88,10 +116,10 @@ function resolvePreparedTranslationHint(input: {
 function buildEventBase(request: RuntimeOutgoingPrepareRequestV1) {
   return [
     'outgoing-prepare',
-    request.platform,
-    request.accountId,
-    request.conversationId,
-    request.clientMessageId
+    normalizeEventIdSegment(request.platform, 'platform'),
+    normalizeEventIdSegment(request.accountId, 'account'),
+    normalizeEventIdSegment(request.conversationId, 'conversation'),
+    normalizeEventIdSegment(request.clientMessageId, 'message')
   ].join(':');
 }
 

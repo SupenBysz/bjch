@@ -265,6 +265,12 @@ export interface ConversationArchiveQueryConversationAttachmentItemV1 {
   objectKey?: string | null;
   downloadUrlSnapshot?: string | null;
   uploadStatus: ConversationAssetUploadStatusV1;
+  resumeStatus?: ConversationAssetProcessingStatusV1 | null;
+  previousStatus?: ConversationAssetProcessingStatusV1 | null;
+  uploadSessionId?: string | null;
+  uploadAuthorizationId?: string | null;
+  uploadAuthorizationExpiresAt?: string | null;
+  uploadAuthorizationConsumedAt?: string | null;
   processingStatus?: ConversationAssetProcessingStatusV1 | null;
   processingAction?: ConversationAssetProcessingActionV1 | null;
   processingReason?: string | null;

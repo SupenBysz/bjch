@@ -1,6 +1,6 @@
 # Platform Icons
 
-当前目录用于收集 `kt3-desktop` 登录后工作台使用的社交平台品牌图标。
+当前目录用于收集 `kt4-desktop-client` 登录后工作台使用的社交平台品牌图标。
 
 ## 已收集
 

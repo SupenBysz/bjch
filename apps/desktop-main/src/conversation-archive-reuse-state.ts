@@ -1,4 +1,4 @@
-import type { ConversationTranslationArchiveRecordV1 } from '@kt3/contracts';
+import type { ConversationTranslationArchiveRecordV1 } from '@kt4/contracts';
 import { buildConversationTranslationReuseKey } from './conversation-translation-archive';
 
 export interface ArchiveReusableTranslationCacheKeyInput {

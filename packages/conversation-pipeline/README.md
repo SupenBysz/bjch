@@ -1,8 +1,8 @@
-# @kt3/conversation-pipeline
+# @kt4/conversation-pipeline
 
 ## 项目概述
 
-`@kt3/conversation-pipeline` 是 `kt3-desktop` 的统一会话事件流水线骨架，用于承接消息镜像、翻译、风控、通知和发送拦截的共同事件源。
+`@kt4/conversation-pipeline` 是 `kt4-desktop-client` 的统一会话事件流水线骨架，用于承接消息镜像、翻译、风控、通知和发送拦截的共同事件源。
 
 ## 当前状态
 

@@ -3,7 +3,7 @@ import type {
   ConversationDedupeSnapshotV1,
   ConversationEventV1,
   SendGateDecisionV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 
 export interface ConversationPipelineSnapshot {
   eventCount: number;

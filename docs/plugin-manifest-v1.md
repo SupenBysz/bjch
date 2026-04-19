@@ -2,13 +2,13 @@
 
 ## 目标
 
-定义 `kt3-desktop` 新版专用插件体系的 `manifest` 协议。
+定义 `kt4-desktop` 新版专用插件体系的 `manifest` 协议。
 
 这份文档是 `post-P8` 阶段的正式设计草案，适用于：
-- `kt3-desktop`
-- `kt3-plugin-registry`
-- `kt3-plugin-admin`
-- `kt3-plugin-control-service`
+- `kt4-desktop`
+- `kt4-plugin-registry`
+- `kt4-plugin-admin`
+- `kt4-plugin-control-service`
 
 这份文档不承担：
 - 旧 `kt-desktop` 插件兼容
@@ -19,7 +19,7 @@
 
 ## 硬边界
 
-1. 新版客户端只消费 `kt3-plugin-registry` 的正式解析结果。
+1. 新版客户端只消费 `kt4-plugin-registry` 的正式解析结果。
 2. 新版插件不兼容旧 `plugin.json`。
 3. 新版插件不得直接依赖旧宿主 `sendToHost/sendToHostSync`。
 4. `manifest` 只描述插件包和运行时能力，不描述 admin 内部存储结构。

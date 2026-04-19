@@ -2,7 +2,7 @@ import type {
   ConversationArchiveAttachmentProcessingControlV1,
   ConversationArchiveAttachmentProcessingSummaryV1,
   ConversationArchiveQueryConversationAttachmentItemV1
-} from '@kt3/contracts';
+} from '@kt4/contracts';
 import type { ConversationAssetRuntimeSnapshot } from './conversation-asset-runtime';
 import { buildConversationAssetExecutionPlan } from './conversation-asset-execution-plan';
 import { buildConversationAssetObjectUploadPreparationResult } from './conversation-asset-object-upload-preparation';

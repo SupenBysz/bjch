@@ -67,7 +67,7 @@
 
 当前已落地：
 - `native-design` runtime injection controller
-- preload `kt3RuntimeBridge`
+- preload `kt4RuntimeBridge`
 - hidden Telegram fixture runtime window
 - signal / send gate / log IPC
 - 动态 runtime summary 和 debug-agent 注入状态

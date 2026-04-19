@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-这是 `kt3-desktop` 的 LINE 第三平台试点目录，用来冻结 LINE 在新插件体系里的最小 contract、manifest 结构和宿主接缝。
+这是 `kt4-desktop` 的 LINE 第三平台试点目录，用来冻结 LINE 在新插件体系里的最小 contract、manifest 结构和宿主接缝。
 
 ## 当前阶段
 

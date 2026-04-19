@@ -59,6 +59,8 @@ export interface LocalTranslationPreviewRequestV1 {
   sourceLang: string;
   targetLang: string;
   mode: LocalTranslationPreviewModeV1;
+  provider?: TranslationProviderIdV1;
+  contextMessages?: string[];
 }
 
 export interface LocalTranslationPreviewResultV1 {

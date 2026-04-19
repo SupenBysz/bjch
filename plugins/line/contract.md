@@ -2,7 +2,7 @@
 
 ## 目标
 
-冻结 `kt3-desktop` 的第三个平台试点插件边界，让 LINE 成为 `remaining platforms` 的第一条受控迁移路径。
+冻结 `kt4-desktop` 的第三个平台试点插件边界，让 LINE 成为 `remaining platforms` 的第一条受控迁移路径。
 
 选择 LINE 的原因：
 - 旧 `kt-desktop` 已有 `LineKT-Alpha` 和 preload 适配面
@@ -90,7 +90,7 @@ LINE 插件必须把平台事件映射成统一事件：
 ## 私有化和翻译
 
 LINE 插件不直接：
-- 调 `kt3-private-service`
+- 调 `kt4-private-service`
 - 调 Google 翻译
 
 而是：

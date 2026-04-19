@@ -2,15 +2,15 @@
 
 ## Goal
 
-On top of the validated Telegram composer preview baseline, move `kt3-desktop` from mock preview output to a real translation execution chain that stays entirely inside `kt3-desktop` orchestration.
+On top of the validated Telegram composer preview baseline, move `kt4-desktop` from mock preview output to a real translation execution chain that stays entirely inside `kt4-desktop` orchestration.
 
-This stage does **not** change other repositories. It only changes `kt3-desktop`.
+This stage does **not** change other repositories. It only changes `kt4-desktop`.
 
 ## Research conclusions already frozen
 
-1. `@kt3/translate-node-sdk` does not provide a local translation implementation.
-2. `@kt3/translate-node-sdk` does not provide local-first scheduling or fallback policy.
-3. `kt3-desktop` already owns the correct orchestration seam through `translationOrchestrator`.
+1. `@kt4/translate-node-sdk` does not provide a local translation implementation.
+2. `@kt4/translate-node-sdk` does not provide local-first scheduling or fallback policy.
+3. `kt4-desktop` already owns the correct orchestration seam through `translationOrchestrator`.
 4. The old `kt-desktop` repository is not a source of truth for this work.
 5. Real local translation must be implemented as a desktop-side provider.
 6. Automatic fallback is allowed only from the selected local channel to the remote runtime path.
@@ -31,7 +31,7 @@ This stage does **not** change other repositories. It only changes `kt3-desktop`
 
 ### Out of scope
 
-1. changing any non-`kt3-desktop` repository
+1. changing any non-`kt4-desktop` repository
 2. inventing a new translation service
 3. adding automatic fallback across multiple local providers
 4. persisting preview output
@@ -68,7 +68,7 @@ There is no automatic local-provider-to-local-provider fallback.
 
 ## Architecture decision
 
-### Translation orchestration stays in `kt3-desktop`
+### Translation orchestration stays in `kt4-desktop`
 
 Keep the current layered model:
 
@@ -124,11 +124,11 @@ The old hidden Google Translate UI driver remains in the codebase, but it is not
 
 ### Direction
 
-Add a real remote provider inside `kt3-desktop` that calls the already existing translation runtime/service path.
+Add a real remote provider inside `kt4-desktop` that calls the already existing translation runtime/service path.
 
 ### Current verified gap
 
-As of `2026-04-11`, this stage is not yet activatable from `kt3-desktop` because:
+As of `2026-04-11`, this stage is not yet activatable from `kt4-desktop` because:
 
 1. the verified KT-side remote translation candidate is `kt-translate-gateway`
 2. that gateway's client path is `POST /api/v1/translate`
@@ -152,10 +152,10 @@ As of `2026-04-11`, this stage is not yet activatable from `kt3-desktop` because
    - `X-Timestamp`
    - `X-Nonce`
    - `X-Signature`
-6. `kt3-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
+6. `kt4-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
 7. `POST https://bus3.ktapi.org/api/v1/translate` currently returns `404 page not found`
 
-Therefore `kt3-desktop` must not keep a fake-success remote fallback. Until `bus3.ktapi.org` exposes a verified KT-native route for `POST /api/v1/translate`, `remote-runtime` should remain in an explicit unavailable state.
+Therefore `kt4-desktop` must not keep a fake-success remote fallback. Until `bus3.ktapi.org` exposes a verified KT-native route for `POST /api/v1/translate`, `remote-runtime` should remain in an explicit unavailable state.
 
 ### Constraints
 
@@ -274,7 +274,7 @@ Behavior:
 
 ## Hard guards
 
-1. do not modify non-`kt3-desktop` repositories
+1. do not modify non-`kt4-desktop` repositories
 2. do not bring old `kt-desktop` implementation back as execution truth
 3. do not persist preview output in this stage
 4. do not replace outgoing send payload in this stage

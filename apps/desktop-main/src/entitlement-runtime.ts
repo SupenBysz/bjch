@@ -1,10 +1,12 @@
-import type { Kt3EntitlementSnapshotV1 } from '@kt3/contracts';
-import type { EntitlementClient } from '@kt3/communication';
+import type { DesktopResourceSnapshotV1, Kt4EntitlementSnapshotV1 } from '@kt4/contracts';
+import type { EntitlementClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
+import type { RuntimeIdentityRuntime } from './runtime-identity';
 
 export interface DesktopEntitlementRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';
-  snapshot?: Kt3EntitlementSnapshotV1;
+  resource?: DesktopResourceSnapshotV1;
+  snapshot?: Kt4EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
 }
@@ -18,6 +20,7 @@ export interface EntitlementRuntime {
 interface EntitlementRuntimeOptions {
   client: EntitlementClient;
   authRuntime: AuthRuntime;
+  identityRuntime: RuntimeIdentityRuntime;
 }
 
 export function createEntitlementRuntime(options: EntitlementRuntimeOptions): EntitlementRuntime {
@@ -32,8 +35,14 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
     async sync(correlationId) {
       const authSnapshot = options.authRuntime.snapshot();
       const accessToken = options.authRuntime.getAccessToken();
+      const identitySnapshot = options.identityRuntime.snapshot();
 
-      if (authSnapshot.status !== 'authenticated' || !accessToken) {
+      if (
+        authSnapshot.status !== 'authenticated' ||
+        !accessToken ||
+        identitySnapshot.status !== 'ready' ||
+        !identitySnapshot.identity
+      ) {
         state = {
           status: 'idle'
         };
@@ -41,16 +50,22 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
       }
 
       try {
-        const snapshot = await options.client.getSnapshot(accessToken, authSnapshot.deviceId, correlationId);
+        const result = await options.client.getState(
+          accessToken,
+          authSnapshot.deviceId,
+          correlationId,
+          identitySnapshot.identity
+        );
         state = {
           status: 'ready',
-          snapshot,
+          resource: result.resource,
+          snapshot: result.snapshot,
           lastSyncAt: new Date().toISOString()
         };
       } catch (error) {
         state = {
           status: 'failed',
-          lastError: error instanceof Error ? error.message : 'kt3_entitlement_sync_failed',
+          lastError: error instanceof Error ? error.message : 'desktop_resource_sync_failed',
           lastSyncAt: new Date().toISOString()
         };
       }

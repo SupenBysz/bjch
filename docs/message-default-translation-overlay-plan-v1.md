@@ -6,7 +6,7 @@ Branch: `feat/message-default-translation-overlay`
 
 ## Background
 
-KT3 Desktop already has these foundations:
+KT4 Desktop already has these foundations:
 
 1. Telegram message observation can emit `message.incoming` and `message.outgoing.sent`.
 2. Local SQLite conversation archive stores current message facts and translation facts in `desktop-main`.
@@ -27,16 +27,16 @@ The first Telegram overlay implementation proved the archive/resolver chain but 
 Correct Telegram visual semantics:
 
 1. The native Telegram `.message` remains the top layer.
-2. The KT3-owned display layer is inserted directly below that native `.message`.
-3. For outgoing/self messages, the native top layer is the delivered platform text and the KT3 lower layer is the operator's original/source text.
-4. For incoming/peer messages, the native top layer is the customer original text and the KT3 lower layer is the operator-language translation.
-5. If the native bubble has `.bubble-tail`, the tail moves after the KT3 lower layer and aligns to the bottom of that layer.
-6. If the native bubble has no `.bubble-tail` because it is part of a consecutive message group, KT3 must not create one.
-7. The AI retranslate button is a visual affordance inside the KT3 lower layer for this iteration; the retranslate action is not part of the current implementation scope.
+2. The KT4-owned display layer is inserted directly below that native `.message`.
+3. For outgoing/self messages, the native top layer is the delivered platform text and the KT4 lower layer is the operator's original/source text.
+4. For incoming/peer messages, the native top layer is the customer original text and the KT4 lower layer is the operator-language translation.
+5. If the native bubble has `.bubble-tail`, the tail moves after the KT4 lower layer and aligns to the bottom of that layer.
+6. If the native bubble has no `.bubble-tail` because it is part of a consecutive message group, KT4 must not create one.
+7. The AI retranslate button is a visual affordance inside the KT4 lower layer for this iteration; the retranslate action is not part of the current implementation scope.
 
 ## Outcome
 
-The conversation area should display a KT3-owned translation line for visible messages:
+The conversation area should display a KT4-owned translation line for visible messages:
 
 1. Incoming customer messages keep the platform original text and show an operator-readable translation.
 2. Outgoing operator messages keep the platform delivered text and show the corresponding operator-readable text.
@@ -44,7 +44,7 @@ The conversation area should display a KT3-owned translation line for visible me
 4. Historical translations are reused from local SQLite whenever possible.
 5. Missing display translations are filled asynchronously through the desktop translation orchestrator.
 6. Translation display failure never blocks sending, receiving, or native platform interaction.
-7. If the visible message is already in the operator display language, KT3 must not show a duplicate translation layer.
+7. If the visible message is already in the operator display language, KT4 must not show a duplicate translation layer.
 8. For the first `zh-CN` display target, mixed Chinese plus technical English terms is treated as already operator-readable and must not show a duplicate translation layer.
 9. Telegram visible-message extraction must translate only `.content-inner .text-content` body content; sender names, nicknames, titles, buttons, media controls, and message chrome must not enter translation source text.
 
@@ -79,7 +79,7 @@ For outgoing operator messages:
 1. If archive has original operator `sourceText`, display that text as the operator-readable line.
 2. If archive has no original `sourceText` but has `deliveredText`, translate `deliveredText` into the operator display language.
 3. If neither exists, translate the DOM-observed message text.
-4. For KT3 translation-gated sends, this means a platform bubble like `test test test` can show the original Chinese operator text below it.
+4. For KT4 translation-gated sends, this means a platform bubble like `test test test` can show the original Chinese operator text below it.
 5. The displayed operator-readable line must not rewrite the platform bubble and must not create another outgoing send event.
 
 ## Translation Purpose Model
@@ -158,30 +158,30 @@ Host responsibilities:
 Runtime responsibilities:
 
 1. Observe visible message bubbles.
-2. Attach stable KT3-owned translation containers.
+2. Attach stable KT4-owned translation containers.
 3. Request display translations in batches.
 4. Render ready/pending/failed state.
 5. Avoid duplicate DOM inserts.
 6. Never own archive truth.
-7. Pre-skip obvious same-language visible text and remove any stale KT3 display node for that message.
+7. Pre-skip obvious same-language visible text and remove any stale KT4 display node for that message.
 
 ## DOM Overlay Rules
 
-1. Inject a KT3-owned child node inside the native Telegram `.bubble-content`.
-2. Use a stable marker such as `data-kt3-message-display-translation`.
+1. Inject a KT4-owned child node inside the native Telegram `.bubble-content`.
+2. Use a stable marker such as `data-kt4-message-display-translation`.
 3. Preserve platform layout and pointer behavior.
 4. Keep text compact:
-   - incoming: native top layer is customer original text; KT3 lower layer is the operator-language translation
-   - outgoing: native top layer is the delivered platform text; KT3 lower layer is the operator/source text
+   - incoming: native top layer is customer original text; KT4 lower layer is the operator-language translation
+   - outgoing: native top layer is the delivered platform text; KT4 lower layer is the operator/source text
 5. Do not use the existing composer preview shell.
 6. Do not treat the display overlay as a message node during message observation.
-7. Overlay nodes must be excluded by the current `isKt3InjectedNode` checks.
+7. Overlay nodes must be excluded by the current `isKt4InjectedNode` checks.
 8. Do not select a global first `.bubble-content`; always locate the bubble from the current message candidate node.
-9. Do not change `.bubble-content-wrapper` or `.bubble-content` global display/width semantics just to fit the KT3 layer.
-10. When a native `.bubble-tail` exists, move or render it after the KT3 lower layer and align it to the bottom of the final visible layer.
+9. Do not change `.bubble-content-wrapper` or `.bubble-content` global display/width semantics just to fit the KT4 layer.
+10. When a native `.bubble-tail` exists, move or render it after the KT4 lower layer and align it to the bottom of the final visible layer.
 11. When a native `.bubble-tail` is absent, do not create one. Consecutive Telegram message groups only have a tail on the last message.
 12. Preserve Telegram `.time`, `.time-inner`, sending status, and native message content in the native top layer.
-13. Add the `AI` button only as a non-functional visual affordance inside the KT3 lower layer in this iteration.
+13. Add the `AI` button only as a non-functional visual affordance inside the KT4 lower layer in this iteration.
 
 ## Iteration Plan
 
@@ -236,7 +236,7 @@ Status: completed on `2026-04-12`.
 Implementation notes:
 
 1. `messageDisplayTranslation.resolve` is exposed through the runtime bridge as
-   `kt3-desktop:runtime-resolve-message-display-translations`.
+   `kt4-desktop:runtime-resolve-message-display-translations`.
 2. The resolver stays in `desktop-main` and reads archive current-message facts before deciding display source.
 3. Incoming messages use archived source text first, then observed DOM text.
 4. Outgoing messages return archived operator `sourceText` directly when present.
@@ -247,18 +247,18 @@ Implementation notes:
 9. Source text already matching the target language returns `skipped` and does not call the translator.
 10. Provider results that are equivalent to the source text return `skipped` and are not persisted as display translations.
 11. The runtime IPC waits for queued visible-message display translations to finish, so the UI receives `ready`, `skipped`, or `failed` instead of repeatedly re-queueing stale `pending` slots.
-12. The Telegram runtime delays creating a visible KT3 translation block until the result is `ready` or `failed`; `skipped` results stay invisible so numbers, Chinese text, and same-text provider results do not flash `翻译中...` before disappearing.
+12. The Telegram runtime delays creating a visible KT4 translation block until the result is `ready` or `failed`; `skipped` results stay invisible so numbers, Chinese text, and same-text provider results do not flash `翻译中...` before disappearing.
 13. Telegram runtime reads translation source text only from `.content-inner .text-content`; it strips trailing Telegram meta from that body scope and ignores nicknames outside the content body.
 14. Runtime callers receive `ready`, `pending`, `skipped`, or `failed` item states.
 15. The generic reusable-translation cache now includes translation purpose, and purpose-aware requests pass `translationPurpose` through to archive reuse lookup.
 
 Validation notes:
 
-1. `npm run build -w @kt3/contracts`
-2. `npm run build -w @kt3/desktop-main`
-3. `npm run build -w @kt3/desktop-preload`
+1. `npm run build -w @kt4/contracts`
+2. `npm run build -w @kt4/desktop-main`
+3. `npm run build -w @kt4/desktop-preload`
 4. `node --test apps/desktop-main/test/message-display-translation-resolver.test.js apps/desktop-main/test/conversation-archive-schema-runtime.test.js apps/desktop-main/test/conversation-archive-append.test.js apps/desktop-main/test/conversation-archive-translation.test.js apps/desktop-main/test/outgoing-translation-gated-send.test.js`
-5. `npm test -w @kt3/desktop-main`
+5. `npm test -w @kt4/desktop-main`
 
 ### P3 Telegram Runtime Overlay
 
@@ -269,25 +269,25 @@ Status: completed on `2026-04-12`.
 3. Batch request host display translations.
 4. Render cached translations immediately.
 5. Render pending and failed states without layout jump.
-6. Ensure KT3 overlay nodes are ignored by message observation.
+6. Ensure KT4 overlay nodes are ignored by message observation.
 
 Implementation notes:
 
-1. The local Telegram runtime attaches KT3-owned slots marked with `data-kt3-message-display-translation`.
+1. The local Telegram runtime attaches KT4-owned slots marked with `data-kt4-message-display-translation`.
 2. Visible message candidates are collected from the existing conservative live-message collector and limited to near-viewport bubbles.
-3. Runtime requests are batched through `window.kt3RuntimeBridge.resolveMessageDisplayTranslations(...)`.
+3. Runtime requests are batched through `window.kt4RuntimeBridge.resolveMessageDisplayTranslations(...)`.
 4. Overlay slots render `ready`, `pending`, `failed`, and `skipped` states.
 5. Pending responses schedule a bounded recheck instead of blocking native Telegram interaction.
-6. `readLiveMessageText(...)` and `readLiveMessageHtml(...)` remove KT3 overlay nodes before message observation payloads are built.
-7. Mutation observers skip KT3-injected nodes and do not re-observe overlay DOM as Telegram messages.
+6. `readLiveMessageText(...)` and `readLiveMessageHtml(...)` remove KT4 overlay nodes before message observation payloads are built.
+7. Mutation observers skip KT4-injected nodes and do not re-observe overlay DOM as Telegram messages.
 8. The Telegram artifact wrapper exposes the same resolver bridge to page-runtime plugins.
 9. The first delivery keeps the display target fixed to `zh-CN`.
 
 Validation notes:
 
-1. `npm run build -w @kt3/contracts && npm run build -w @kt3/desktop-preload && npm run build -w @kt3/desktop-main`
+1. `npm run build -w @kt4/contracts && npm run build -w @kt4/desktop-preload && npm run build -w @kt4/desktop-main`
 2. `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/message-display-translation-resolver.test.js apps/desktop-main/test/conversation-archive-append.test.js`
-3. `npm test -w @kt3/desktop-main`
+3. `npm test -w @kt4/desktop-main`
 
 ### P4 New Message Realtime Loop
 
@@ -295,7 +295,7 @@ Status: completed on `2026-04-12`.
 
 1. When incoming messages are observed, request display translation.
 2. When outgoing sent echoes are matched, request display translation.
-3. Reuse `clientMessageId -> messageId` promotion for outgoing KT3 sends.
+3. Reuse `clientMessageId -> messageId` promotion for outgoing KT4 sends.
 4. Do not duplicate translations when a temporary Telegram id is later replaced by a stable id.
 
 Implementation notes:
@@ -309,7 +309,7 @@ Implementation notes:
 
 Validation notes:
 
-1. `npm run build -w @kt3/contracts && npm run build -w @kt3/desktop-preload && npm run build -w @kt3/desktop-main`
+1. `npm run build -w @kt4/contracts && npm run build -w @kt4/desktop-preload && npm run build -w @kt4/desktop-main`
 2. `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/message-display-translation-resolver.test.js apps/desktop-main/test/conversation-archive-append.test.js`
 
 ### P4.5 Telegram Bubble-Native Display Layout
@@ -318,7 +318,7 @@ Status: completed on `2026-04-12`.
 
 Problem:
 
-1. The current overlay logic inserts a KT3 translation row in a visually external way.
+1. The current overlay logic inserts a KT4 translation row in a visually external way.
 2. Long or multi-line messages can look unfriendly because the extra row changes bubble geometry.
 3. Early console prototypes also showed two failure modes that must be avoided:
    - selecting the wrong DOM object by using a global first `.bubble-content`
@@ -328,19 +328,19 @@ Required behavior:
 
 1. For every display-capable Telegram message, locate the bubble from that specific message candidate.
 2. Find the nearest native `.bubble-content` and the current native `.message`.
-3. Insert the KT3 display layer after the native `.message`.
-4. Insert the KT3 display layer before `.bubble-tail` when that tail exists.
-5. Move/preserve `.bubble-tail` after the KT3 layer only when the native bubble already has one.
+3. Insert the KT4 display layer after the native `.message`.
+4. Insert the KT4 display layer before `.bubble-tail` when that tail exists.
+5. Move/preserve `.bubble-tail` after the KT4 layer only when the native bubble already has one.
 6. Do not create a new `.bubble-tail` for consecutive grouped messages that do not have a tail.
 7. The native Telegram message remains the top visual layer for both incoming and outgoing messages.
-8. The KT3 layer remains the lower visual layer for both incoming and outgoing messages.
+8. The KT4 layer remains the lower visual layer for both incoming and outgoing messages.
 9. Outgoing/self semantics:
    - native top layer: delivered platform text
-   - KT3 lower layer: operator/source text
+   - KT4 lower layer: operator/source text
 10. Incoming/peer semantics:
    - native top layer: customer original text
-   - KT3 lower layer: translated operator-language text
-11. Add an `AI` button inside the KT3 lower layer as a visual-only affordance.
+   - KT4 lower layer: translated operator-language text
+11. Add an `AI` button inside the KT4 lower layer as a visual-only affordance.
 12. Keep archive/resolver/send behavior unchanged.
 
 Implementation plan:
@@ -351,35 +351,35 @@ Implementation plan:
    - `findTelegramBubbleTailForMessage(node)`
 2. Rewrite `ensureMessageDisplayTranslationSlot(node)` to mount inside the current bubble only.
 3. Split display slot rendering from slot placement so future plugin variants can reuse the placement rule.
-4. Replace external helper-row CSS with bubble-native `.message.kt3-message-display` CSS.
-5. Ensure `readLiveMessageText(...)` and `readLiveMessageHtml(...)` still remove the KT3 lower layer before archiving.
-6. Ensure mutation observers still skip KT3-injected nodes.
+4. Replace external helper-row CSS with bubble-native `.message.kt4-message-display` CSS.
+5. Ensure `readLiveMessageText(...)` and `readLiveMessageHtml(...)` still remove the KT4 lower layer before archiving.
+6. Ensure mutation observers still skip KT4-injected nodes.
 7. Add tests for:
    - no global `.bubble-content` selection
-   - outgoing native layer remains above KT3 source layer
-   - incoming native layer remains above KT3 translated layer
-   - native `.bubble-tail` is preserved and placed after KT3 when present
+   - outgoing native layer remains above KT4 source layer
+   - incoming native layer remains above KT4 translated layer
+   - native `.bubble-tail` is preserved and placed after KT4 when present
    - no `.bubble-tail` is created when absent
    - `.time` and sending status stay inside the native top layer
-   - long text wraps inside the KT3 lower layer
+   - long text wraps inside the KT4 lower layer
 
 Implementation notes:
 
 1. `findTelegramBubbleContentForMessage(...)`, `findTelegramNativeMessageNode(...)`, and `findTelegramBubbleTailForMessage(...)` now locate placement targets from the current message candidate instead of using global Telegram DOM selection.
-2. `ensureMessageDisplayTranslationSlot(...)` mounts the KT3-owned lower layer inside the same native `.bubble-content`.
-3. Existing duplicate KT3 display slots inside the same bubble are removed before mounting the active slot.
+2. `ensureMessageDisplayTranslationSlot(...)` mounts the KT4-owned lower layer inside the same native `.bubble-content`.
+3. Existing duplicate KT4 display slots inside the same bubble are removed before mounting the active slot.
 4. The native Telegram `.message` is marked as the preserved top layer, and its `.time`, `.time-inner`, sending status, and message text remain untouched.
-5. When a native `.bubble-tail` exists, the KT3 layer is inserted before that existing tail and the active bubble state aligns the tail to the bottom of the KT3 lower layer.
-6. When no native `.bubble-tail` exists, KT3 does not create one, preserving Telegram consecutive-message grouping.
-7. The KT3 lower layer uses `.message.kt3-message-display` styling with wrapping text, green translation background, and a visual-only `AI` affordance.
+5. When a native `.bubble-tail` exists, the KT4 layer is inserted before that existing tail and the active bubble state aligns the tail to the bottom of the KT4 lower layer.
+6. When no native `.bubble-tail` exists, KT4 does not create one, preserving Telegram consecutive-message grouping.
+7. The KT4 lower layer uses `.message.kt4-message-display` styling with wrapping text, green translation background, and a visual-only `AI` affordance.
 8. Rendering now updates a dedicated text child instead of rewriting the whole slot, so the AI button and structural markers survive state changes.
 9. Archive, resolver, outgoing send, and translation persistence behavior are unchanged by this visual correction.
 
 Validation notes:
 
-1. `npm run build -w @kt3/desktop-main`
+1. `npm run build -w @kt4/desktop-main`
 2. `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/message-display-translation-resolver.test.js`
-3. `npm test -w @kt3/desktop-main`
+3. `npm test -w @kt4/desktop-main`
 
 ### P5 Conversation Open Reuse
 
@@ -401,7 +401,7 @@ Implementation notes:
 
 Validation notes:
 
-1. `npm run build -w @kt3/desktop-main`
+1. `npm run build -w @kt4/desktop-main`
 2. `node --test apps/desktop-main/test/telegram-runtime-injection.test.js apps/desktop-main/test/message-display-translation-resolver.test.js`
 
 ### P6 Diagnostics And Tests
@@ -423,13 +423,13 @@ Diagnostics:
 Required tests:
 
 1. Incoming message gets display translation.
-2. Outgoing KT3 translated send displays archived operator source text.
+2. Outgoing KT4 translated send displays archived operator source text.
 3. Outgoing message without archived source translates delivered/observed text.
 4. Display translation does not update delivered-text fields.
 5. Overlay nodes are not re-observed as messages.
 6. Duplicate DOM scans do not create duplicate overlay nodes.
 7. Startup baseline does not translate all visible history as new messages.
-8. Bubble-native layout keeps native message above KT3 display layer.
+8. Bubble-native layout keeps native message above KT4 display layer.
 9. Tail handling follows Telegram grouping: preserve/move existing tail, never create a tail for grouped messages without one.
 10. The AI button is rendered as a visual affordance without invoking retranslation behavior.
 
@@ -452,7 +452,7 @@ Out of current iteration unless explicitly reopened:
 4. Display translations persist locally and are reused after reopening the conversation.
 5. No full-history backfill is triggered.
 6. No duplicate overlay nodes appear after repeated scans or mutations.
-7. Telegram native message remains the top layer and KT3 display content remains the lower layer.
+7. Telegram native message remains the top layer and KT4 display content remains the lower layer.
 8. Bubble tails stay aligned to the final lower layer only when Telegram originally renders a tail.
 9. Tests cover archive purpose separation, resolver behavior, Telegram overlay DOM guards, and bubble-native layout rules.
 
@@ -461,7 +461,7 @@ Out of current iteration unless explicitly reopened:
 When resuming this branch:
 
 1. Read this file first.
-2. Read `/Users/supen/.codex/skills/kt3-desktop-conversation-archive-governance/references/message-default-translation-overlay-2026-04-12.md`.
+2. Read `/Users/supen/.codex/skills/kt4-desktop-conversation-archive-governance/references/message-default-translation-overlay-2026-04-12.md`.
 3. Keep archive authority in `desktop-main`.
 4. Keep Telegram as the only platform until this iteration is stable.
 5. Do not touch outgoing send policy unless a bug directly blocks display translation.

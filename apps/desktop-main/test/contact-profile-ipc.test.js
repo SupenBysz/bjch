@@ -54,23 +54,23 @@ test('registerContactProfileIpcHandlers wires all contact-profile channels', () 
   assert.deepEqual(
     [...ipcMain.handlers.keys()].sort(),
     [
-      'kt3-desktop:contact-profile-create-contact',
-      'kt3-desktop:contact-profile-find-cached-match',
-      'kt3-desktop:contact-profile-get-account',
-      'kt3-desktop:contact-profile-get-contact',
-      'kt3-desktop:contact-profile-get-contact-tag-values',
-      'kt3-desktop:contact-profile-get-field-schemas',
-      'kt3-desktop:contact-profile-get-sync-status',
-      'kt3-desktop:contact-profile-get-tag-schema',
-      'kt3-desktop:contact-profile-hydrate-list-items',
-      'kt3-desktop:contact-profile-list-contacts',
-      'kt3-desktop:contact-profile-patch-contact-tag-values',
-      'kt3-desktop:contact-profile-resolve-observed-conversation',
-      'kt3-desktop:contact-profile-trigger-legacy-import',
-      'kt3-desktop:contact-profile-update-contact',
-      'kt3-desktop:contact-profile-upsert-account',
-      'kt3-desktop:contact-profile-upsert-field-schemas',
-      'kt3-desktop:contact-profile-upsert-tag-schema'
+      'kt4-desktop:contact-profile-create-contact',
+      'kt4-desktop:contact-profile-find-cached-match',
+      'kt4-desktop:contact-profile-get-account',
+      'kt4-desktop:contact-profile-get-contact',
+      'kt4-desktop:contact-profile-get-contact-tag-values',
+      'kt4-desktop:contact-profile-get-field-schemas',
+      'kt4-desktop:contact-profile-get-sync-status',
+      'kt4-desktop:contact-profile-get-tag-schema',
+      'kt4-desktop:contact-profile-hydrate-list-items',
+      'kt4-desktop:contact-profile-list-contacts',
+      'kt4-desktop:contact-profile-patch-contact-tag-values',
+      'kt4-desktop:contact-profile-resolve-observed-conversation',
+      'kt4-desktop:contact-profile-trigger-legacy-import',
+      'kt4-desktop:contact-profile-update-contact',
+      'kt4-desktop:contact-profile-upsert-account',
+      'kt4-desktop:contact-profile-upsert-field-schemas',
+      'kt4-desktop:contact-profile-upsert-tag-schema'
     ]
   );
 });
@@ -80,7 +80,7 @@ test('create-contact IPC handler delegates payload to contactProfileRuntime', as
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-create-contact');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-create-contact');
   assert.equal(typeof handler, 'function');
 
   const payload = {
@@ -101,7 +101,7 @@ test('find-cached-match IPC handler delegates lookup request to contactProfileRu
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-find-cached-match');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-find-cached-match');
   assert.equal(typeof handler, 'function');
 
   const args = {
@@ -122,7 +122,7 @@ test('resolve-observed-conversation IPC handler delegates lookup request to cont
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-resolve-observed-conversation');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-resolve-observed-conversation');
   assert.equal(typeof handler, 'function');
 
   const args = {
@@ -144,14 +144,14 @@ test('get-tag-schema IPC handler delegates schema lookup to contactProfileRuntim
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-get-tag-schema');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-get-tag-schema');
   assert.equal(typeof handler, 'function');
 
-  const result = await handler({}, { version: 'kt3-tag-v1' });
+  const result = await handler({}, { version: 'kt4-tag-v1' });
 
   assert.deepEqual(result, {
     kind: 'tag-schema',
-    version: 'kt3-tag-v1'
+    version: 'kt4-tag-v1'
   });
 });
 
@@ -160,7 +160,7 @@ test('upsert-field-schemas IPC handler delegates payload to contactProfileRuntim
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-upsert-field-schemas');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-upsert-field-schemas');
   assert.equal(typeof handler, 'function');
 
   const payload = {
@@ -180,7 +180,7 @@ test('patch-contact-tag-values IPC handler delegates payload to contactProfileRu
   const runtime = createRuntimeStub();
   registerContactProfileIpcHandlers(ipcMain, runtime);
 
-  const handler = ipcMain.handlers.get('kt3-desktop:contact-profile-patch-contact-tag-values');
+  const handler = ipcMain.handlers.get('kt4-desktop:contact-profile-patch-contact-tag-values');
   assert.equal(typeof handler, 'function');
 
   const payload = {

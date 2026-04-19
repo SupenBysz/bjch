@@ -69,7 +69,7 @@ export function LanguagePickerApp() {
   const locale = resolveLocale(params.get('locale'));
   const field = resolveField(params.get('field'));
   const selectedValue = params.get('selected') ?? '';
-  const bridge = (window as Window & { kt3Desktop?: LanguagePickerBridgeApi }).kt3Desktop;
+  const bridge = (window as Window & { kt4Desktop?: LanguagePickerBridgeApi }).kt4Desktop;
   const [query, setQuery] = useState('');
 
   const title =

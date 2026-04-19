@@ -42,7 +42,7 @@ function createAttachmentItem(assetLocalId, overrides = {}) {
 }
 
 test('buildConversationAssetUploadPreparationResult includes only authorization-ready candidates and reports local file readiness', async (t) => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-upload-preparation-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-upload-preparation-'));
   t.after(async () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
@@ -103,7 +103,7 @@ test('buildConversationAssetUploadPreparationResult includes only authorization-
 });
 
 test('buildConversationAssetUploadPreparationResult reports missing authorization identity separately', async () => {
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt3-asset-upload-preparation-missing-identity-'));
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'kt4-asset-upload-preparation-missing-identity-'));
   const readyPath = path.join(tempRoot, 'ready.png');
   await fs.writeFile(readyPath, 'binary');
 

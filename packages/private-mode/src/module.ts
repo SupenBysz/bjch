@@ -1,6 +1,7 @@
-import type { ConversationEventV1, PrivateSessionContextV1, SendGateDecisionV1 } from '@kt3/contracts';
+import type { ConversationEventV1, PrivateSessionContextV1, SendGateDecisionV1 } from '@kt4/contracts';
 import type {
   PrivateMirrorIntentV1,
+  PrivateModePersistedStateV1,
   PrivateNotificationIntentV1,
   PrivatePolicySourceV1,
   PrivateRiskIntentV1,
@@ -10,10 +11,22 @@ import type {
   PrivateServiceContextStateV1
 } from './models';
 
+export interface PrivateModeFlushResult {
+  attempted: number;
+  sent: number;
+  failed: number;
+  recovered: number;
+  recoverable: number;
+  pending: number;
+  lastError?: string;
+}
+
 export interface PrivateModeSnapshot {
   runtimeMode: PrivateRuntimeModeV1;
   sendGatePolicy: PrivateSendGatePolicyV1;
   policySource: PrivatePolicySourceV1;
+  durableOutboxEnabled: boolean;
+  loadedFromPersistence: boolean;
   mirrorIntentCount: number;
   mirrorSentCount: number;
   mirrorFailedCount: number;
@@ -23,6 +36,15 @@ export interface PrivateModeSnapshot {
   notificationIntentCount: number;
   notificationSentCount: number;
   notificationFailedCount: number;
+  pendingIntentCount: number;
+  recoverableIntentCount: number;
+  strictBlockCount: number;
+  lastStrictDecisionAt?: string;
+  lastDispatchFlushAt?: string;
+  lastRecoveryAt?: string;
+  lastRecoveryError?: string;
+  lastPersistedAt?: string;
+  lastPersistenceError?: string;
   serviceContext?: PrivateServiceContextStateV1;
   serviceContextLastError?: string;
   lastMirrorIntent?: PrivateMirrorIntentV1;
@@ -34,6 +56,7 @@ export interface PrivateModeSnapshot {
 export interface PrivateModeModule {
   ingest(event: ConversationEventV1): Promise<void>;
   decideSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
+  flushPending(): Promise<PrivateModeFlushResult>;
   applyServiceContext(context: PrivateSessionContextV1): Promise<void>;
   recordServiceContextError(message: string): Promise<void>;
   snapshot(): Promise<PrivateModeSnapshot>;
@@ -42,9 +65,17 @@ export interface PrivateModeModule {
 export interface PrivateModeModuleOptions {
   runtimeMode: PrivateRuntimeModeV1;
   sendGatePolicy: PrivateSendGatePolicyV1;
-  onMirrorIntentQueued?: (intent: PrivateMirrorIntentV1) => Promise<void> | void;
-  onRiskIntentQueued?: (intent: PrivateRiskIntentV1) => Promise<void> | void;
-  onNotificationIntentQueued?: (intent: PrivateNotificationIntentV1) => Promise<void> | void;
+  initialState?: PrivateModePersistedStateV1;
+  mirrorConversationEvents?: boolean;
+  onPersistState?: (state: PrivateModePersistedStateV1) => Promise<void> | void;
+  onMirrorIntentQueued?: (intent: PrivateMirrorIntentV1) => Promise<PrivateDispatchConfirmation | void> | PrivateDispatchConfirmation | void;
+  onRiskIntentQueued?: (intent: PrivateRiskIntentV1) => Promise<PrivateDispatchConfirmation | void> | PrivateDispatchConfirmation | void;
+  onNotificationIntentQueued?: (intent: PrivateNotificationIntentV1) => Promise<PrivateDispatchConfirmation | void> | PrivateDispatchConfirmation | void;
+}
+
+export interface PrivateDispatchConfirmation {
+  confirmationId: string;
+  confirmedAt: string;
 }
 
 const MIRRORABLE_EVENT_TYPES = new Set<ConversationEventV1['eventType']>([
@@ -63,12 +94,27 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
   let runtimeMode = options.runtimeMode;
   let sendGatePolicy = options.sendGatePolicy;
   let policySource: PrivatePolicySourceV1 = 'local-default';
+  let durableOutboxEnabled = Boolean(options.onPersistState);
+  let loadedFromPersistence = false;
   let serviceContext: PrivateServiceContextStateV1 | undefined;
   let serviceContextLastError: string | undefined;
   let lastBlockedReason: string | undefined;
+  let strictBlockCount = 0;
+  let lastStrictDecisionAt: string | undefined;
+  let lastDispatchFlushAt: string | undefined;
+  let lastRecoveryAt: string | undefined;
+  let lastRecoveryError: string | undefined;
+  let lastPersistedAt: string | undefined;
+  let lastPersistenceError: string | undefined;
+  let inflightFlush: Promise<PrivateModeFlushResult> | null = null;
+  let inflightPersist: Promise<void> | null = null;
 
   function createIntentId(prefix: string, eventId: string) {
     return `${prefix}:${eventId}`;
+  }
+
+  function isoNow() {
+    return new Date().toISOString();
   }
 
   function normalizeRiskSeverity(raw: unknown): PrivateRiskSeverityV1 | undefined {
@@ -81,6 +127,8 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
   function buildDecision(reasonCode: string, message: string): SendGateDecisionV1 {
     lastBlockedReason = reasonCode;
     if (sendGatePolicy.mode === 'strict') {
+      strictBlockCount += 1;
+      lastStrictDecisionAt = isoNow();
       return {
         allowed: false,
         mode: sendGatePolicy.mode,
@@ -101,36 +149,257 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
     return context.privateEnabled && context.runtimeMode === 'private' ? 'private' : 'official';
   }
 
-  async function dispatchMirrorIntent(intent: PrivateMirrorIntentV1) {
-    try {
-      await options.onMirrorIntentQueued?.(intent);
-      intent.status = 'sent';
-      intent.lastError = undefined;
-    } catch (error) {
-      intent.status = 'failed';
-      intent.lastError = error instanceof Error ? error.message : 'mirror_dispatch_failed';
+  function clonePersistedState(state: PrivateModePersistedStateV1): PrivateModePersistedStateV1 {
+    return JSON.parse(JSON.stringify(state)) as PrivateModePersistedStateV1;
+  }
+
+  function buildPersistedState(): PrivateModePersistedStateV1 {
+    return clonePersistedState({
+      version: 1,
+      runtimeMode,
+      sendGatePolicy,
+      policySource,
+      mirrorIntents,
+      riskIntents,
+      notificationIntents,
+      strictBlockCount,
+      lastStrictDecisionAt,
+      lastDispatchFlushAt,
+      lastRecoveryAt,
+      lastRecoveryError,
+      serviceContext,
+      serviceContextLastError,
+      lastBlockedReason
+    });
+  }
+
+  function hydratePersistedState(state?: PrivateModePersistedStateV1) {
+    if (!state || state.version !== 1) {
+      return;
     }
+
+    loadedFromPersistence = true;
+    runtimeMode = state.runtimeMode;
+    sendGatePolicy = state.sendGatePolicy;
+    policySource = state.policySource;
+    mirrorIntents.push(...clonePersistedState(state).mirrorIntents);
+    riskIntents.push(...clonePersistedState(state).riskIntents);
+    notificationIntents.push(...clonePersistedState(state).notificationIntents);
+    strictBlockCount = state.strictBlockCount;
+    lastStrictDecisionAt = state.lastStrictDecisionAt;
+    lastDispatchFlushAt = state.lastDispatchFlushAt;
+    lastRecoveryAt = state.lastRecoveryAt;
+    lastRecoveryError = state.lastRecoveryError;
+    serviceContext = state.serviceContext;
+    serviceContextLastError = state.serviceContextLastError;
+    lastBlockedReason = state.lastBlockedReason;
+  }
+
+  async function persistStateSnapshot() {
+    if (!options.onPersistState) {
+      return;
+    }
+
+    const state = buildPersistedState();
+    inflightPersist = (inflightPersist ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(async () => {
+        try {
+          await options.onPersistState?.(state);
+          lastPersistedAt = isoNow();
+          lastPersistenceError = undefined;
+        } catch (error) {
+          lastPersistenceError = error instanceof Error ? error.message : 'private_mode_persist_failed';
+        }
+      });
+
+    await inflightPersist;
+  }
+
+  hydratePersistedState(options.initialState);
+
+  function countPending(intents: Array<{ status: 'queued' | 'sent' | 'failed' }>) {
+    return intents.filter((intent) => {
+      const candidate = intent as { status: 'queued' | 'sent' | 'failed'; confirmedAt?: string };
+      return !candidate.confirmedAt && (candidate.status === 'queued' || candidate.status === 'sent');
+    }).length;
+  }
+
+  function countRecoverable(intents: Array<{ status: 'queued' | 'sent' | 'failed'; recoverable?: boolean }>) {
+    return intents.filter((intent) => intent.status === 'failed' && intent.recoverable).length;
+  }
+
+  function markAttempt(intent: {
+    attemptCount?: number;
+    lastAttemptAt?: string;
+    recoverable?: boolean;
+  }) {
+    intent.attemptCount = (intent.attemptCount ?? 0) + 1;
+    intent.lastAttemptAt = isoNow();
+    intent.recoverable = false;
+  }
+
+  function markDispatchSuccess(intent: {
+    status: 'queued' | 'sent' | 'failed';
+    confirmationId?: string;
+    confirmedAt?: string;
+    lastError?: string;
+    lastSuccessAt?: string;
+    lastRecoveredAt?: string;
+    recoverable?: boolean;
+    attemptCount?: number;
+  }, confirmation?: PrivateDispatchConfirmation) {
+    if (!confirmation?.confirmationId || !confirmation.confirmedAt) {
+      markDispatchFailure(intent, new Error('private_confirmation_missing'), 'private_confirmation_missing');
+      return;
+    }
+
+    intent.status = 'sent';
+    intent.confirmationId = confirmation.confirmationId;
+    intent.confirmedAt = confirmation.confirmedAt;
+    intent.lastError = undefined;
+    intent.lastSuccessAt = confirmation.confirmedAt;
+    intent.recoverable = false;
+    if ((intent.attemptCount ?? 0) > 1) {
+      intent.lastRecoveredAt = intent.lastSuccessAt;
+      lastRecoveryAt = intent.lastSuccessAt;
+    }
+  }
+
+  function markDispatchFailure(
+    intent: {
+      status: 'queued' | 'sent' | 'failed';
+      lastError?: string;
+      lastFailureAt?: string;
+      recoverable?: boolean;
+    },
+    error: unknown,
+    fallbackCode: string
+  ) {
+    intent.status = 'failed';
+    intent.lastError = error instanceof Error ? error.message : fallbackCode;
+    intent.lastFailureAt = isoNow();
+    intent.recoverable = true;
+    lastRecoveryError = intent.lastError;
+  }
+
+  async function dispatchMirrorIntent(intent: PrivateMirrorIntentV1) {
+    markAttempt(intent);
+    try {
+      const confirmation = (await options.onMirrorIntentQueued?.(intent)) ?? undefined;
+      markDispatchSuccess(intent, confirmation);
+    } catch (error) {
+      markDispatchFailure(intent, error, 'mirror_dispatch_failed');
+    }
+    await persistStateSnapshot();
   }
 
   async function dispatchRiskIntent(intent: PrivateRiskIntentV1) {
+    markAttempt(intent);
     try {
-      await options.onRiskIntentQueued?.(intent);
-      intent.status = 'sent';
-      intent.lastError = undefined;
+      const confirmation = (await options.onRiskIntentQueued?.(intent)) ?? undefined;
+      markDispatchSuccess(intent, confirmation);
     } catch (error) {
-      intent.status = 'failed';
-      intent.lastError = error instanceof Error ? error.message : 'risk_dispatch_failed';
+      markDispatchFailure(intent, error, 'risk_dispatch_failed');
     }
+    await persistStateSnapshot();
   }
 
   async function dispatchNotificationIntent(intent: PrivateNotificationIntentV1) {
+    markAttempt(intent);
     try {
-      await options.onNotificationIntentQueued?.(intent);
-      intent.status = 'sent';
-      intent.lastError = undefined;
+      const confirmation = (await options.onNotificationIntentQueued?.(intent)) ?? undefined;
+      markDispatchSuccess(intent, confirmation);
     } catch (error) {
-      intent.status = 'failed';
-      intent.lastError = error instanceof Error ? error.message : 'notification_dispatch_failed';
+      markDispatchFailure(intent, error, 'notification_dispatch_failed');
+    }
+    await persistStateSnapshot();
+  }
+
+  async function flushPendingIntents(): Promise<PrivateModeFlushResult> {
+    if (runtimeMode !== 'private') {
+      await persistStateSnapshot();
+      return {
+        attempted: 0,
+        sent: 0,
+        failed: 0,
+        recovered: 0,
+        recoverable: 0,
+        pending: countPending(mirrorIntents) + countPending(riskIntents) + countPending(notificationIntents)
+      };
+    }
+
+    if (inflightFlush) {
+      return inflightFlush;
+    }
+
+    inflightFlush = (async () => {
+      const result: PrivateModeFlushResult = {
+        attempted: 0,
+        sent: 0,
+        failed: 0,
+        recovered: 0,
+        recoverable: 0,
+        pending: 0
+      };
+
+      const runDispatch = async <
+        T extends {
+          status: 'queued' | 'sent' | 'failed';
+          recoverable?: boolean;
+          attemptCount?: number;
+          lastError?: string;
+        }
+      >(
+        intents: T[],
+        dispatcher: (intent: T) => Promise<void>
+      ) => {
+        for (const intent of intents) {
+          const candidate = intent as { status: 'queued' | 'sent' | 'failed'; recoverable?: boolean; confirmedAt?: string };
+          if (candidate.confirmedAt) {
+            continue;
+          }
+          if (
+            candidate.status !== 'queued' &&
+            candidate.status !== 'sent' &&
+            !(candidate.status === 'failed' && candidate.recoverable)
+          ) {
+            continue;
+          }
+
+          const recovering = candidate.status === 'failed' && candidate.recoverable;
+          result.attempted += 1;
+          await dispatcher(intent);
+
+          if ((intent as { status: 'queued' | 'sent' | 'failed' }).status === 'sent') {
+            result.sent += 1;
+            if (recovering) {
+              result.recovered += 1;
+            }
+            continue;
+          }
+
+          result.failed += 1;
+          result.lastError = result.lastError ?? intent.lastError;
+        }
+      };
+
+      await runDispatch(mirrorIntents, dispatchMirrorIntent);
+      await runDispatch(riskIntents, dispatchRiskIntent);
+      await runDispatch(notificationIntents, dispatchNotificationIntent);
+
+      result.recoverable =
+        countRecoverable(mirrorIntents) + countRecoverable(riskIntents) + countRecoverable(notificationIntents);
+      result.pending = countPending(mirrorIntents) + countPending(riskIntents) + countPending(notificationIntents);
+      lastDispatchFlushAt = isoNow();
+      await persistStateSnapshot();
+      return result;
+    })();
+
+    try {
+      return await inflightFlush;
+    } finally {
+      inflightFlush = null;
     }
   }
 
@@ -151,6 +420,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       status: 'queued'
     };
     riskIntents.push(riskIntent);
+    await persistStateSnapshot();
     await dispatchRiskIntent(riskIntent);
 
     if (notify && sendGatePolicy.notifyOnRisk) {
@@ -163,6 +433,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         status: 'queued'
       };
       notificationIntents.push(notificationIntent);
+      await persistStateSnapshot();
       await dispatchNotificationIntent(notificationIntent);
     }
   }
@@ -184,7 +455,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         return;
       }
 
-      if (MIRRORABLE_EVENT_TYPES.has(event.eventType)) {
+      if ((options.mirrorConversationEvents ?? true) && MIRRORABLE_EVENT_TYPES.has(event.eventType)) {
         const mirrorIntent: PrivateMirrorIntentV1 = {
           intentId: createIntentId('mirror', event.eventId),
           eventId: event.eventId,
@@ -196,6 +467,7 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
           status: 'queued'
         };
         mirrorIntents.push(mirrorIntent);
+        await persistStateSnapshot();
         await dispatchMirrorIntent(mirrorIntent);
       }
 
@@ -241,8 +513,10 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
             status: 'queued'
           };
           notificationIntents.push(notificationIntent);
+          await persistStateSnapshot();
           await dispatchNotificationIntent(notificationIntent);
         }
+        await persistStateSnapshot();
         return decision;
       }
 
@@ -261,10 +535,14 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       }
 
       lastBlockedReason = undefined;
+      await persistStateSnapshot();
       return {
         allowed: true,
         mode: sendGatePolicy.mode
       };
+    },
+    async flushPending() {
+      return flushPendingIntents();
     },
     async applyServiceContext(context) {
       runtimeMode = resolveRuntimeModeFromContext(context);
@@ -281,16 +559,21 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
       serviceContextLastError = undefined;
       if (runtimeMode !== 'private') {
         lastBlockedReason = undefined;
+        lastRecoveryError = undefined;
       }
+      await persistStateSnapshot();
     },
     async recordServiceContextError(message) {
       serviceContextLastError = message;
+      await persistStateSnapshot();
     },
     async snapshot() {
       return {
         runtimeMode,
         sendGatePolicy,
         policySource,
+        durableOutboxEnabled,
+        loadedFromPersistence,
         mirrorIntentCount: mirrorIntents.length,
         mirrorSentCount: mirrorIntents.filter((intent) => intent.status === 'sent').length,
         mirrorFailedCount: mirrorIntents.filter((intent) => intent.status === 'failed').length,
@@ -300,6 +583,16 @@ export function createPrivateModeModuleSkeleton(options: PrivateModeModuleOption
         notificationIntentCount: notificationIntents.length,
         notificationSentCount: notificationIntents.filter((intent) => intent.status === 'sent').length,
         notificationFailedCount: notificationIntents.filter((intent) => intent.status === 'failed').length,
+        pendingIntentCount: countPending(mirrorIntents) + countPending(riskIntents) + countPending(notificationIntents),
+        recoverableIntentCount:
+          countRecoverable(mirrorIntents) + countRecoverable(riskIntents) + countRecoverable(notificationIntents),
+        strictBlockCount,
+        lastStrictDecisionAt,
+        lastDispatchFlushAt,
+        lastRecoveryAt,
+        lastRecoveryError,
+        lastPersistedAt,
+        lastPersistenceError,
         serviceContext,
         serviceContextLastError,
         lastMirrorIntent: mirrorIntents.at(-1),
