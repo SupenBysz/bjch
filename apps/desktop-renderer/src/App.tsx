@@ -791,7 +791,15 @@ async function copyTextToClipboard(text: string) {
 type TagCenterWorkspaceTab = 'groups' | 'fields' | 'legacy';
 type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
-type SettingsSection = 'network' | 'appearance' | 'notifications' | 'shortcuts';
+type SettingsSection =
+  | 'general'
+  | 'network'
+  | 'translation'
+  | 'notifications'
+  | 'shortcuts'
+  | 'account'
+  | 'about'
+  | 'engineering';
 type TeamSection = 'member' | 'owner' | 'admin';
 type SecondaryNavMode = 'fixed' | 'floating';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -821,6 +829,7 @@ const LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
 const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
 const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
+const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
 
 declare global {
   interface Window {
@@ -2156,11 +2165,15 @@ function PlatformGlyph({
   );
 }
 
-const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string }> = [
+const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; engineeringOnly?: boolean }> = [
+  { id: 'general', zh: '通用设置', en: 'General' },
   { id: 'network', zh: '网络与代理', en: 'Network & Proxy' },
-  { id: 'appearance', zh: '外观与语言', en: 'Appearance & Locale' },
+  { id: 'translation', zh: '翻译设置', en: 'Translation' },
   { id: 'notifications', zh: '通知与声音', en: 'Notifications & Audio' },
-  { id: 'shortcuts', zh: '快捷键', en: 'Shortcuts' }
+  { id: 'shortcuts', zh: '快捷键', en: 'Shortcuts' },
+  { id: 'account', zh: '账号与安全', en: 'Account & Security' },
+  { id: 'about', zh: '关于客户端', en: 'About' },
+  { id: 'engineering', zh: '工程调试', en: 'Engineering Debug', engineeringOnly: true }
 ];
 
 const TEAM_NAV: Array<{ id: TeamSection; zh: string; en: string }> = [
@@ -3608,7 +3621,7 @@ export function App() {
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
-  const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('network');
+  const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
   const [teamItems, setTeamItems] = useState<DesktopTeamSummaryV1[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
@@ -3661,6 +3674,9 @@ export function App() {
     }
     return navigator.language.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
   });
+  const [engineeringModePreference, setEngineeringModePreference] = useState(() => {
+    return readLocalStorageWithLegacyFallback(ENGINEERING_MODE_STORAGE_KEY) === '1';
+  });
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
@@ -3680,6 +3696,12 @@ export function App() {
     summary?.options.mode === 'development' ||
     summary?.options.mode === 'test' ||
     import.meta.env.DEV;
+  const isEngineeringModeAvailable = isDevelopmentOrDebugMode;
+  const isEngineeringModeEnabled = isEngineeringModeAvailable && engineeringModePreference;
+  const effectiveSelectedSettingsSection =
+    selectedSettingsSection === 'engineering' && !isEngineeringModeEnabled
+      ? 'general'
+      : selectedSettingsSection;
   const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
 
   const clearTagCenterLivePreviewTimer = () => {
@@ -3987,6 +4009,16 @@ export function App() {
   useEffect(() => {
     writeLocalStorageWithLegacyMirror(LOCALE_STORAGE_KEY, locale, LEGACY_LOCALE_STORAGE_KEY);
   }, [locale]);
+
+  useEffect(() => {
+    writeLocalStorageWithLegacyMirror(ENGINEERING_MODE_STORAGE_KEY, engineeringModePreference ? '1' : '0');
+  }, [engineeringModePreference]);
+
+  useEffect(() => {
+    if (!isEngineeringModeEnabled && selectedSettingsSection === 'engineering') {
+      setSelectedSettingsSection('general');
+    }
+  }, [isEngineeringModeEnabled, selectedSettingsSection]);
 
   async function handleOpenUiLanguagePicker() {
     if (!bridge) {
@@ -5708,8 +5740,9 @@ export function App() {
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
     `${selectedRuntimePlatformLabel}${locale === 'zh-CN' ? ' 端口' : ' Port'}`;
+  const visibleSettingsNav = SETTINGS_NAV.filter((item) => !item.engineeringOnly || isEngineeringModeEnabled);
   const currentSettingsLabel =
-    SETTINGS_NAV.find((item) => item.id === selectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+    SETTINGS_NAV.find((item) => item.id === effectiveSelectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentUserLabel =
     USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
@@ -9019,10 +9052,10 @@ export function App() {
             {modeToggle}
           </Group>
           <Stack gap="xs">
-            {SETTINGS_NAV.map((item) => (
+            {visibleSettingsNav.map((item) => (
               <NavLink
                 key={item.id}
-                active={selectedSettingsSection === item.id}
+                active={effectiveSelectedSettingsSection === item.id}
                 label={item[locale === 'zh-CN' ? 'zh' : 'en']}
                 onClick={() => {
                   openSettingsWorkspace();
@@ -9274,39 +9307,43 @@ export function App() {
           </Box>
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
-              <ActionIcon
-                size={42}
-                variant="subtle"
-                color="gray"
-                aria-label={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
-                title={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
-                onClick={() => void windowBridge?.toggleDevTools()}
-              >
-                <IconBug size={24} stroke={1.45} />
-              </ActionIcon>
+              {isEngineeringModeEnabled ? (
+                <>
+                  <ActionIcon
+                    size={42}
+                    variant="subtle"
+                    color="gray"
+                    aria-label={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
+                    title={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
+                    onClick={() => void windowBridge?.toggleDevTools()}
+                  >
+                    <IconBug size={24} stroke={1.45} />
+                  </ActionIcon>
 
-              <Indicator
-                inline
-                disabled={!networkLogEntries.some((entry) => isNetworkLogFailed(entry))}
-                size={8}
-                offset={5}
-                color="red"
-              >
-                <ActionIcon
-                  size={42}
-                  variant="subtle"
-                  color="gray"
-                  aria-label={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
-                  title={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
-                  onClick={() => {
-                    void bridge.openNetworkLogWindow({ locale }).catch(() => {
-                      setIsNetworkLogOpen(true);
-                    });
-                  }}
-                >
-                  <IconActivity size={24} stroke={1.45} />
-                </ActionIcon>
-              </Indicator>
+                  <Indicator
+                    inline
+                    disabled={!networkLogEntries.some((entry) => isNetworkLogFailed(entry))}
+                    size={8}
+                    offset={5}
+                    color="red"
+                  >
+                    <ActionIcon
+                      size={42}
+                      variant="subtle"
+                      color="gray"
+                      aria-label={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
+                      title={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
+                      onClick={() => {
+                        void bridge.openNetworkLogWindow({ locale }).catch(() => {
+                          setIsNetworkLogOpen(true);
+                        });
+                      }}
+                    >
+                      <IconActivity size={24} stroke={1.45} />
+                    </ActionIcon>
+                  </Indicator>
+                </>
+              ) : null}
 
               <ActionIcon
                 size={42}
@@ -11540,32 +11577,278 @@ export function App() {
                           />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
-                              ? '这里承载客户端全局设置，不进入平台内设置，也不展示监管和私有化管理。'
-                              : 'This workspace holds client-wide settings only, not platform-internal settings or supervision views.'}
+                              ? '管理客户端体验、网络、翻译、通知和账号安全。工程诊断只在工程模式下显示。'
+                              : 'Manage client experience, network, translation, notifications, and account security. Engineering diagnostics are shown only in engineering mode.'}
                           </Text>
                         </Paper>
                         <Paper withBorder p="lg" style={{ flex: 1 }}>
                           <Stack gap="lg">
                             <Box>
-                              <Text fw={700}>{currentSettingsLabel}</Text>
-                              <Text c="dimmed" mt="sm">
-                                {selectedSettingsSection === 'network'
-                                  ? locale === 'zh-CN'
-                                    ? '网络与代理设置会落在这里。'
-                                    : 'Network and proxy settings will live here.'
-                                  : selectedSettingsSection === 'appearance'
-                                    ? locale === 'zh-CN'
-                                      ? '外观与语言设置会落在这里。'
-                                      : 'Appearance and locale settings will live here.'
-                                    : selectedSettingsSection === 'notifications'
+                              <Group justify="space-between" align="flex-start">
+                                <Box>
+                                  <Text fw={700}>{currentSettingsLabel}</Text>
+                                  <Text c="dimmed" mt="sm">
+                                    {effectiveSelectedSettingsSection === 'general'
                                       ? locale === 'zh-CN'
-                                        ? '通知与声音设置会落在这里。'
-                                        : 'Notification and audio settings will live here.'
-                                      : locale === 'zh-CN'
-                                        ? '快捷键设置会落在这里。'
-                                        : 'Shortcut settings will live here.'}
-                              </Text>
+                                        ? '调整界面语言、导航方式和工作区显示比例。'
+                                        : 'Adjust interface language, navigation style, and workspace zoom.'
+                                      : effectiveSelectedSettingsSection === 'network'
+                                        ? locale === 'zh-CN'
+                                          ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
+                                          : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
+                                        : effectiveSelectedSettingsSection === 'translation'
+                                          ? locale === 'zh-CN'
+                                            ? '查看当前翻译通道和发送前译文预览策略。'
+                                            : 'Review translation provider and pre-send preview behavior.'
+                                          : effectiveSelectedSettingsSection === 'notifications'
+                                            ? locale === 'zh-CN'
+                                              ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
+                                              : 'Control client sound alerts; business notifications follow each social platform.'
+                                            : effectiveSelectedSettingsSection === 'shortcuts'
+                                              ? locale === 'zh-CN'
+                                                ? '查看常用输入、缩放和窗口操作快捷方式。'
+                                                : 'Review common input, zoom, and window shortcuts.'
+                                              : effectiveSelectedSettingsSection === 'account'
+                                                ? locale === 'zh-CN'
+                                                  ? '查看当前登录状态，并执行退出登录等安全操作。'
+                                                  : 'View current sign-in status and perform account security actions.'
+                                                : effectiveSelectedSettingsSection === 'about'
+                                                  ? locale === 'zh-CN'
+                                                    ? '查看版本、网络状态和工程模式开关。'
+                                                    : 'View version, network status, and engineering mode controls.'
+                                                  : locale === 'zh-CN'
+                                                    ? '工程诊断入口，仅用于排查插件、运行时和网络请求问题。'
+                                                    : 'Engineering diagnostics for plugin, runtime, and network request investigation.'}
+                                  </Text>
+                                </Box>
+                                {isEngineeringModeEnabled ? (
+                                  <Badge color="blue" variant="light">
+                                    {locale === 'zh-CN' ? '工程模式' : 'Engineering'}
+                                  </Badge>
+                                ) : null}
+                              </Group>
                             </Box>
+                            {effectiveSelectedSettingsSection === 'general' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `当前：${locale === 'zh-CN' ? '简体中文' : 'English'}`
+                                        : `Current: ${locale === 'zh-CN' ? 'Simplified Chinese' : 'English'}`}
+                                    </Text>
+                                    <Button size="xs" variant="light" onClick={() => void handleOpenUiLanguagePicker()}>
+                                      {locale === 'zh-CN' ? '修改语言' : 'Change Language'}
+                                    </Button>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '二级导航' : 'Secondary Navigation'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {secondaryNavMode === 'fixed'
+                                        ? locale === 'zh-CN'
+                                          ? '当前固定在左侧，适合长时间管理。'
+                                          : 'Pinned on the left for long management sessions.'
+                                        : locale === 'zh-CN'
+                                          ? '当前悬浮显示，适合更大的内容空间。'
+                                          : 'Floating mode gives more room to the workspace.'}
+                                    </Text>
+                                    <Button size="xs" variant="light" onClick={handleToggleSecondaryNavMode}>
+                                      {secondaryNavMode === 'fixed'
+                                        ? locale === 'zh-CN'
+                                          ? '切换为悬浮'
+                                          : 'Switch To Floating'
+                                        : locale === 'zh-CN'
+                                          ? '固定到左侧'
+                                          : 'Pin To Left'}
+                                    </Button>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `当前显示比例：${Math.round(workspaceZoomFactor * 100)}%`
+                                        : `Current scale: ${Math.round(workspaceZoomFactor * 100)}%`}
+                                    </Text>
+                                    <Group gap="xs">
+                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>
+                                        -
+                                      </Button>
+                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
+                                        {locale === 'zh-CN' ? '恢复默认' : 'Reset'}
+                                      </Button>
+                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>
+                                        +
+                                      </Button>
+                                    </Group>
+                                  </Stack>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'network' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '代理设置' : 'Proxy Settings'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
+                                    </Text>
+                                    <Button size="xs" variant="light" onClick={() => setIsProxyModalOpen(true)}>
+                                      {locale === 'zh-CN' ? '配置代理' : 'Configure Proxy'}
+                                    </Button>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `网络延时：${networkStatusDisplay.text}`
+                                        : `Network latency: ${networkStatusDisplay.text}`}
+                                    </Text>
+                                    {isEngineeringModeEnabled ? (
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        onClick={() => {
+                                          void bridge.openNetworkLogWindow({ locale }).catch(() => {
+                                            setIsNetworkLogOpen(true);
+                                          });
+                                        }}
+                                      >
+                                        {locale === 'zh-CN' ? '查看网络请求日志' : 'Open Network Logs'}
+                                      </Button>
+                                    ) : null}
+                                  </Stack>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'translation' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '默认翻译通道' : 'Default Provider'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {summary?.translation?.defaultProvider ?? '-'}
+                                    </Text>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
+                                        : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
+                                    </Text>
+                                  </Stack>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'notifications' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Group justify="space-between" align="center">
+                                    <Box>
+                                      <Text fw={700}>{locale === 'zh-CN' ? '声音提醒' : 'Sound Alerts'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {isMuted
+                                          ? locale === 'zh-CN'
+                                            ? '当前已静音。'
+                                            : 'Muted currently.'
+                                          : locale === 'zh-CN'
+                                            ? '当前允许客户端声音提醒。'
+                                            : 'Client sound alerts are enabled.'}
+                                      </Text>
+                                    </Box>
+                                    <Switch checked={!isMuted} onChange={(event) => setIsMuted(!event.currentTarget.checked)} />
+                                  </Group>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'shortcuts' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '输入操作' : 'Input'}</Text>
+                                    <Text size="sm" c="dimmed">Enter：{locale === 'zh-CN' ? '发送消息' : 'Send message'}</Text>
+                                    <Text size="sm" c="dimmed">Shift + Enter：{locale === 'zh-CN' ? '换行' : 'New line'}</Text>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + +：{locale === 'zh-CN' ? '放大' : 'Zoom in'}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + -：{locale === 'zh-CN' ? '缩小' : 'Zoom out'}</Text>
+                                  </Stack>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'account' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
+                                    <Text size="sm" c="dimmed">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
+                                    <Text size="sm" c="dimmed">{locale === 'zh-CN' ? `登录状态：${auth?.status ?? '-'}` : `Status: ${auth?.status ?? '-'}`}</Text>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '安全操作' : 'Security'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? '退出登录前会弹出确认，避免误操作。'
+                                        : 'Sign-out requires confirmation to prevent accidental operation.'}
+                                    </Text>
+                                    <Button size="xs" color="red" variant="light" onClick={() => setIsLogoutConfirmOpen(true)}>
+                                      {workspaceCopy.logout}
+                                    </Button>
+                                  </Stack>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'about' ? (
+                              <SimpleGrid cols={2} spacing="md">
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}
+                                    </Text>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Group justify="space-between" align="center">
+                                    <Box>
+                                      <Text fw={700}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {isEngineeringModeAvailable
+                                          ? locale === 'zh-CN'
+                                            ? '开启后显示调试工具、网络日志和运行时诊断。'
+                                            : 'Shows debug tools, network logs, and runtime diagnostics.'
+                                          : locale === 'zh-CN'
+                                            ? '当前构建未开放工程模式。'
+                                            : 'Engineering mode is unavailable in this build.'}
+                                      </Text>
+                                    </Box>
+                                    <Switch
+                                      checked={isEngineeringModeEnabled}
+                                      disabled={!isEngineeringModeAvailable}
+                                      onChange={(event) => setEngineeringModePreference(event.currentTarget.checked)}
+                                    />
+                                  </Group>
+                                </Card>
+                              </SimpleGrid>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'engineering' && isEngineeringModeEnabled ? (
                             <Card withBorder className="plugin-debug-card">
                               <Stack gap="md">
                                 <Box>
@@ -12670,6 +12953,7 @@ export function App() {
                                 </Box>
                               </Stack>
                             </Card>
+                            ) : null}
                           </Stack>
                         </Paper>
                       </>
@@ -13614,19 +13898,65 @@ export function App() {
                   {selectedSection === 'settings' ? (
                     <>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '当前设置分组' : 'Current Setting Group'}</Text>
-                        <Text size="sm" mt="sm">
-                          {currentSettingsLabel}
-                        </Text>
+                        <Text fw={700}>{locale === 'zh-CN' ? '设置概览' : 'Settings Overview'}</Text>
+                        <Stack gap="xs" mt="sm">
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '当前页面' : 'Current Page'}
+                            </Text>
+                            <Text size="sm">{currentSettingsLabel}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '网络状态' : 'Network'}
+                            </Text>
+                            <Text size="sm">{networkStatusDisplay.text}</Text>
+                          </Group>
+                          <Group justify="space-between">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '版本' : 'Version'}
+                            </Text>
+                            <Text size="sm">{diagnostics?.appVersion ?? bridge.version}</Text>
+                          </Group>
+                        </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '说明' : 'Notes'}</Text>
-                        <Text size="sm" c="dimmed" mt="sm">
-                          {locale === 'zh-CN'
-                            ? '设置只承载客户端全局配置，例如网络与代理、外观与语言、通知与声音、快捷键。'
-                            : 'Settings only contain client-wide configuration such as network, appearance, notifications, and shortcuts.'}
-                        </Text>
+                        <Group justify="space-between" align="center">
+                          <Box>
+                            <Text fw={700}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
+                            <Text size="sm" c="dimmed" mt={4}>
+                              {isEngineeringModeEnabled
+                                ? locale === 'zh-CN'
+                                  ? '调试工具已显示。'
+                                  : 'Debug tools are visible.'
+                                : locale === 'zh-CN'
+                                  ? '普通用户视图，不显示内部运行信息。'
+                                  : 'User view. Internal runtime details are hidden.'}
+                            </Text>
+                          </Box>
+                          <Badge color={isEngineeringModeEnabled ? 'blue' : 'gray'} variant="light">
+                            {isEngineeringModeEnabled
+                              ? locale === 'zh-CN'
+                                ? '已开启'
+                                : 'On'
+                              : locale === 'zh-CN'
+                                ? '关闭'
+                                : 'Off'}
+                          </Badge>
+                        </Group>
                       </Card>
+                      {isEngineeringModeEnabled ? (
+                        <Card withBorder>
+                          <Text fw={700}>{locale === 'zh-CN' ? '工程诊断' : 'Engineering Diagnostics'}</Text>
+                          <Stack gap={6} mt="sm">
+                            <Text size="sm" c="dimmed">
+                              {workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}
+                            </Text>
+                            <Text size="sm" c="dimmed">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
+                            <Text size="sm" c="dimmed">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
+                          </Stack>
+                        </Card>
+                      ) : null}
                     </>
                   ) : null}
 
