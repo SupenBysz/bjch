@@ -431,6 +431,14 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /\[data-kt4-message-display-host="true"], \[data-kt4-message-display-host="true"]/);
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
+  assert.match(source, /if \(state === 'skipped'\) \{/);
+  assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4State', 'kt4State', 'skipped'\)/);
+  assert.match(source, /slot\.hidden = true;/);
+  assert.match(source, /slot\.style\.display = 'none';/);
+  assert.match(source, /if \(state === 'pending'\) \{/);
+  assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4State', 'kt4State', 'pending'\)/);
+  assert.match(source, /slot\.hidden = false;/);
+  assert.match(source, /slot\.style\.removeProperty\('display'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
 });
 

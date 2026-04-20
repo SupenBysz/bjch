@@ -81,10 +81,12 @@ function mapKt4SessionRecord(
 export function createAuthClient(options: AuthClientOptions): AuthClient {
   const authGateway = createCommunicationGatewaySkeleton({
     baseUrl: options.authBaseUrl,
+    serviceName: 'kt4-auth-service',
     defaultHeaders: options.defaultHeaders
   });
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.authBaseUrl,
+    serviceName: 'kt4-auth-service',
     defaultHeaders: options.defaultHeaders
   });
   const contractMode = options.contractMode ?? 'kt4';

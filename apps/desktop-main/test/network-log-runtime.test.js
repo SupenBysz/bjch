@@ -1,0 +1,116 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const { createNetworkLogRuntime } = require('../dist/network-log-runtime.js');
+
+test('network log runtime preserves raw headers and url query secrets', () => {
+  const runtime = createNetworkLogRuntime({ capacity: 2 });
+  runtime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    method: 'GET',
+    url: 'https://bus4.ktcp.cc/api/v1/auth/session?token=secret&keyword=ok',
+    startedAt: '2026-04-20T00:00:00.000Z',
+    requestHeaders: {
+      Authorization: 'Bearer secret',
+      Accept: 'application/json'
+    },
+    redacted: false
+  });
+
+  const [entry] = runtime.snapshot().entries;
+  assert.equal(entry.redacted, false);
+  assert.match(entry.url, /token=secret/);
+  assert.equal(entry.requestHeaders.Authorization, 'Bearer secret');
+  assert.equal(entry.requestHeaders.Accept, 'application/json');
+});
+
+test('network log runtime caps entries and supports pause', () => {
+  const runtime = createNetworkLogRuntime({ capacity: 2 });
+  runtime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    method: 'GET',
+    url: 'https://bus4.ktcp.cc/one',
+    startedAt: '2026-04-20T00:00:00.000Z',
+    redacted: true
+  });
+  runtime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    method: 'GET',
+    url: 'https://bus4.ktcp.cc/two',
+    startedAt: '2026-04-20T00:00:01.000Z',
+    redacted: true
+  });
+  runtime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    method: 'GET',
+    url: 'https://bus4.ktcp.cc/three',
+    startedAt: '2026-04-20T00:00:02.000Z',
+    redacted: true
+  });
+
+  assert.deepEqual(
+    runtime.snapshot().entries.map((entry) => entry.url),
+    ['https://bus4.ktcp.cc/two', 'https://bus4.ktcp.cc/three']
+  );
+  assert.equal(runtime.snapshot().droppedCount, 1);
+
+  runtime.setEnabled(false);
+  runtime.append({
+    channel: 'host',
+    source: 'host.fetch',
+    method: 'GET',
+    url: 'https://bus4.ktcp.cc/four',
+    startedAt: '2026-04-20T00:00:03.000Z',
+    redacted: true
+  });
+  assert.equal(runtime.snapshot().entries.length, 2);
+});
+
+test('host fetch hook records response preview without consuming business response', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ success: true, accessToken: 'secret-token' }), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': 'corr-1'
+      }
+    });
+
+  try {
+    const runtime = createNetworkLogRuntime({ capacity: 10 });
+    runtime.installHostFetchHook();
+
+    const response = await fetch('https://bus4.ktcp.cc/api/v1/auth/login?token=secret', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer secret',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ username: 'member-demo', password: 'secret-password' })
+    });
+
+    assert.deepEqual(await response.json(), {
+      success: true,
+      accessToken: 'secret-token'
+    });
+
+    const [entry] = runtime.snapshot().entries;
+    assert.equal(entry.source, 'host.fetch');
+    assert.equal(entry.status, 200);
+    assert.equal(entry.correlationId, 'corr-1');
+    assert.equal(entry.redacted, false);
+    assert.equal(entry.requestHeaders.authorization, 'Bearer secret');
+    assert.match(entry.url, /token=secret/);
+    assert.match(entry.requestBodyPreview, /"password":"secret-password"/);
+    assert.match(entry.responseBodyPreview, /"accessToken":"secret-token"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

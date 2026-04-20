@@ -1,3 +1,9 @@
+import {
+  emitCommunicationNetworkLog,
+  headersToRecord,
+  markNetworkLogSkipHostFetch
+} from './network-log';
+
 export interface RequestContext {
   correlationId: string;
   timeoutMs: number;
@@ -26,6 +32,7 @@ export interface CommunicationGateway {
 export interface CommunicationGatewayOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
+  serviceName?: string;
 }
 
 interface StandardResponseEnvelope<TData = unknown> {
@@ -95,21 +102,41 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), request.context.timeoutMs);
+      const method = request.method ?? 'POST';
+      const url = buildUrl(options.baseUrl, request.endpoint, request.query);
+      const headers = sanitizeHttpHeaders({
+        'Content-Type': 'application/json',
+        'X-Correlation-Id': request.context.correlationId,
+        ...(options.defaultHeaders ?? {}),
+        ...(request.headers ?? {})
+      });
+      const body = request.payload === undefined || method === 'GET' ? undefined : JSON.stringify(request.payload);
+      const startedAt = Date.now();
 
       try {
-        const response = await fetch(buildUrl(options.baseUrl, request.endpoint, request.query), {
-          method: request.method ?? 'POST',
-          headers: sanitizeHttpHeaders({
-            'Content-Type': 'application/json',
-            'X-Correlation-Id': request.context.correlationId,
-            ...(options.defaultHeaders ?? {}),
-            ...(request.headers ?? {})
-          }),
-          body: request.payload === undefined || request.method === 'GET' ? undefined : JSON.stringify(request.payload),
+        const response = await fetch(url, markNetworkLogSkipHostFetch({
+          method,
+          headers,
+          body,
           signal: controller.signal
-        });
+        }));
 
         const text = await response.text();
+        emitCommunicationNetworkLog({
+          serviceName: options.serviceName,
+          method,
+          url: url.toString(),
+          startedAt,
+          endedAt: Date.now(),
+          status: response.status,
+          ok: response.ok,
+          requestHeaders: headers,
+          responseHeaders: headersToRecord(response.headers),
+          requestBody: request.payload,
+          responseBodyText: text,
+          traceId: response.headers.get('x-trace-id') ?? response.headers.get('x-request-id') ?? undefined,
+          correlationId: response.headers.get('x-correlation-id') ?? request.context.correlationId
+        });
         const contentType = response.headers.get('content-type') ?? '';
         const looksLikeJSON = contentType.includes('application/json') || /^[\[{]/.test(text.trim());
         const parsed = text && looksLikeJSON ? (JSON.parse(text) as StandardResponseEnvelope<TResponse> | TResponse) : undefined;
@@ -132,6 +159,17 @@ export function createCommunicationGatewaySkeleton(options?: CommunicationGatewa
           error: response.ok ? undefined : text || `${response.status} ${response.statusText}`.trim()
         };
       } catch (error) {
+        emitCommunicationNetworkLog({
+          serviceName: options.serviceName,
+          method,
+          url: url.toString(),
+          startedAt,
+          endedAt: Date.now(),
+          requestHeaders: headers,
+          requestBody: request.payload,
+          error: error instanceof Error ? error.message : 'request_failed',
+          correlationId: request.context.correlationId
+        });
         return {
           success: false,
           error: error instanceof Error ? error.message : 'request_failed'
@@ -187,5 +225,5 @@ export interface ServiceClientFactoryOptions {
 }
 
 export function createConfiguredGateway(serviceName: string, options: ServiceClientFactoryOptions): [ServiceClientInfo, CommunicationGateway] {
-  return [createServiceClientInfo(serviceName, options.baseUrl), createCommunicationGatewaySkeleton(options)];
+  return [createServiceClientInfo(serviceName, options.baseUrl), createCommunicationGatewaySkeleton({ ...options, serviceName })];
 }

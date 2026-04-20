@@ -143,6 +143,7 @@ export function createAssetClient(options: AssetClientOptions): AssetClient {
   const [info, gateway] = createConfiguredGateway('kt4-asset-service', options);
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
+    serviceName: 'kt4-asset-service',
     defaultHeaders: options.defaultHeaders
   });
   const kt4Info = {

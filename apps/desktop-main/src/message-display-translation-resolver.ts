@@ -174,6 +174,29 @@ function buildInFlightKey(input: {
   ].join('::');
 }
 
+const SETTLED_NOOP_RESULT_TTL_MS = 10 * 60 * 1000;
+
+function buildSettledNoopKey(input: {
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  provider: string;
+  sourceText: string;
+  targetLang: string;
+  mode: TranslationModeV1;
+}) {
+  return [
+    'message_display_noop',
+    input.platform,
+    input.accountId,
+    input.conversationId,
+    input.provider,
+    buildConversationTranslationSourceTextHash(input.sourceText),
+    input.targetLang,
+    input.mode
+  ].join('::');
+}
+
 function buildTranslationRequestId(input: {
   platform: string;
   accountId: string;
@@ -286,6 +309,10 @@ export function createMessageDisplayTranslationResolver(
   const defaultMode = normalizeMode(options.defaultMode);
   const logger = options.logger ?? console;
   const inFlight = new Map<string, Promise<RuntimeMessageDisplayTranslationResultItemV1>>();
+  const settledNoopResults = new Map<string, {
+    expiresAt: number;
+    item: RuntimeMessageDisplayTranslationResultItemV1;
+  }>();
   const queue: Array<() => void> = [];
   let activeCount = 0;
 
@@ -313,6 +340,31 @@ export function createMessageDisplayTranslationResolver(
         return;
       }
       queue.push(run);
+    });
+  }
+
+  function getSettledNoopResult(key: string) {
+    const entry = settledNoopResults.get(key);
+    if (!entry) {
+      return null;
+    }
+    if (entry.expiresAt <= Date.now()) {
+      settledNoopResults.delete(key);
+      return null;
+    }
+    return { ...entry.item };
+  }
+
+  function rememberSettledNoopResult(
+    key: string,
+    item: RuntimeMessageDisplayTranslationResultItemV1
+  ) {
+    if (item.status !== 'skipped' || item.reasonCode !== 'same_language_or_same_text') {
+      return;
+    }
+    settledNoopResults.set(key, {
+      expiresAt: Date.now() + SETTLED_NOOP_RESULT_TTL_MS,
+      item: { ...item }
     });
   }
 
@@ -527,6 +579,36 @@ export function createMessageDisplayTranslationResolver(
       };
     }
 
+    const inFlightKey = buildInFlightKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      messageId: source.messageId,
+      clientMessageId: source.clientMessageId,
+      sourceText: source.sourceText,
+      targetLang,
+      mode
+    });
+    const provider = resolveProvider();
+    const settledNoopKey = buildSettledNoopKey({
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      provider,
+      sourceText: source.sourceText,
+      targetLang,
+      mode
+    });
+
+    const settledNoop = item.forceRefresh === true ? null : getSettledNoopResult(settledNoopKey);
+    if (settledNoop) {
+      return {
+        ...settledNoop,
+        messageId: source.messageId,
+        clientMessageId: source.clientMessageId
+      };
+    }
+
     const cached = await options.archiveRuntime.findReusableTranslation({
       platform: request.platform,
       accountId: request.accountId,
@@ -573,16 +655,6 @@ export function createMessageDisplayTranslationResolver(
       };
     }
 
-    const inFlightKey = buildInFlightKey({
-      platform: request.platform,
-      accountId: request.accountId,
-      conversationId: request.conversationId,
-      messageId: source.messageId,
-      clientMessageId: source.clientMessageId,
-      sourceText: source.sourceText,
-      targetLang,
-      mode
-    });
     const existing = inFlight.get(inFlightKey);
     if (existing) {
       if (awaitQueued) {
@@ -604,8 +676,11 @@ export function createMessageDisplayTranslationResolver(
       source,
       targetLang,
       mode,
-      provider: resolveProvider(),
+      provider,
       forceRefresh: item.forceRefresh === true
+    }).then((result) => {
+      rememberSettledNoopResult(settledNoopKey, result);
+      return result;
     })).finally(() => {
       inFlight.delete(inFlightKey);
     });
@@ -620,7 +695,7 @@ export function createMessageDisplayTranslationResolver(
       status: 'pending',
       sourceText: source.sourceText,
       targetLang,
-      provider: resolveProvider(),
+      provider,
       reasonCode: 'translation_queued'
     };
   }

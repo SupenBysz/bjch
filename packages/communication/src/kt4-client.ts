@@ -1,4 +1,9 @@
 import { createServiceClientInfo, sanitizeHttpHeaders, type ServiceClientInfo } from './client';
+import {
+  emitCommunicationNetworkLog,
+  headersToRecord,
+  markNetworkLogSkipHostFetch
+} from './network-log';
 
 export type Kt4ContractMode = 'kt4';
 
@@ -11,6 +16,7 @@ export interface Kt4IdentityProjection {
 export interface Kt4GatewayOptions {
   baseUrl: string;
   defaultHeaders?: Record<string, string>;
+  serviceName?: string;
 }
 
 export interface Kt4RequestEnvelope<TPayload = unknown> {
@@ -148,28 +154,59 @@ export function createKt4Gateway(options: Kt4GatewayOptions): Kt4Gateway {
     async send<TPayload, TResponse>(request: Kt4RequestEnvelope<TPayload>): Promise<Kt4ResponseEnvelope<TResponse>> {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), request.timeoutMs ?? 10_000);
+      const method = request.method ?? 'POST';
+      const url = buildUrl(options.baseUrl, request.endpoint, request.query);
+      const headers = sanitizeHttpHeaders({
+        'Content-Type': 'application/json',
+        'X-Trace-ID': request.correlationId,
+        'X-Correlation-Id': request.correlationId,
+        ...(options.defaultHeaders ?? {}),
+        ...(request.headers ?? {})
+      });
+      const body = request.payload === undefined || method === 'GET' ? undefined : JSON.stringify(request.payload);
+      const startedAt = Date.now();
 
       try {
-        const response = await fetch(buildUrl(options.baseUrl, request.endpoint, request.query), {
-          method: request.method ?? 'POST',
-          headers: sanitizeHttpHeaders({
-            'Content-Type': 'application/json',
-            'X-Trace-ID': request.correlationId,
-            'X-Correlation-Id': request.correlationId,
-            ...(options.defaultHeaders ?? {}),
-            ...(request.headers ?? {})
-          }),
-          body: request.payload === undefined || request.method === 'GET' ? undefined : JSON.stringify(request.payload),
+        const response = await fetch(url, markNetworkLogSkipHostFetch({
+          method,
+          headers,
+          body,
           signal: controller.signal
-        });
+        }));
 
         const text = await response.text();
+        emitCommunicationNetworkLog({
+          serviceName: options.serviceName,
+          method,
+          url: url.toString(),
+          startedAt,
+          endedAt: Date.now(),
+          status: response.status,
+          ok: response.ok,
+          requestHeaders: headers,
+          responseHeaders: headersToRecord(response.headers),
+          requestBody: request.payload,
+          responseBodyText: text,
+          traceId: response.headers.get('x-trace-id') ?? response.headers.get('x-request-id') ?? undefined,
+          correlationId: response.headers.get('x-correlation-id') ?? request.correlationId
+        });
         const contentType = response.headers.get('content-type') ?? '';
         const looksLikeJSON = contentType.includes('application/json') || /^[\[{]/.test(text.trim());
         const parsed = text && looksLikeJSON ? ((JSON.parse(text) as Kt4ServerEnvelope<TResponse> | TResponse)) : undefined;
 
         return normalizeServerEnvelope<TResponse>(response, text, parsed);
       } catch (error) {
+        emitCommunicationNetworkLog({
+          serviceName: options.serviceName,
+          method,
+          url: url.toString(),
+          startedAt,
+          endedAt: Date.now(),
+          requestHeaders: headers,
+          requestBody: request.payload,
+          error: error instanceof Error ? error.message : 'request_failed',
+          correlationId: request.correlationId
+        });
         return {
           success: false,
           error: error instanceof Error ? error.message : 'request_failed'
@@ -182,5 +219,5 @@ export function createKt4Gateway(options: Kt4GatewayOptions): Kt4Gateway {
 }
 
 export function createKt4ConfiguredGateway(serviceName: string, options: Kt4GatewayOptions): [ServiceClientInfo, Kt4Gateway] {
-  return [createServiceClientInfo(serviceName, options.baseUrl), createKt4Gateway(options)];
+  return [createServiceClientInfo(serviceName, options.baseUrl), createKt4Gateway({ ...options, serviceName })];
 }

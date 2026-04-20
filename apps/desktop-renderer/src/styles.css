@@ -4675,12 +4675,12 @@ select {
     grid-template-columns: 1fr;
   }
 
-  .topbar,
-  .session-card,
-  .login-pane {
-    flex-direction: column;
-    align-items: flex-start;
-  }
+.topbar,
+.session-card,
+.login-pane {
+  flex-direction: column;
+  align-items: flex-start;
+}
 
   .login-layout,
   .summary-grid,
@@ -4718,5 +4718,152 @@ select {
   .primary-button,
   .secondary-button-ghost {
     width: 100%;
+  }
+}
+
+.network-log-modal__grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.95fr) minmax(420px, 1.05fr);
+  gap: 14px;
+}
+
+.network-log-modal__list {
+  border: 1px solid var(--mantine-color-gray-3);
+  border-radius: 12px;
+  padding: 8px;
+}
+
+.network-log-row {
+  display: block;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--mantine-color-gray-0);
+}
+
+.network-log-row:hover,
+.network-log-row[data-selected='true'] {
+  border-color: var(--mantine-color-blue-4);
+  background: var(--mantine-color-blue-0);
+}
+
+.network-log-row[data-failed='true'] {
+  background: var(--mantine-color-red-0);
+}
+
+.network-log-row[data-failed='true'][data-selected='true'],
+.network-log-row[data-failed='true']:hover {
+  border-color: var(--mantine-color-red-4);
+}
+
+.network-log-modal__detail {
+  min-width: 0;
+  padding: 12px;
+}
+
+.network-log-modal__detail-toolbar {
+  border-bottom: 1px solid var(--mantine-color-gray-2);
+  padding-bottom: 10px;
+}
+
+.network-log-modal__tabs {
+  min-width: 0;
+}
+
+.network-log-modal__tabs .mantine-Tabs-list {
+  flex-wrap: wrap;
+}
+
+.network-log-modal__kv {
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-gray-2);
+  border-radius: 10px;
+}
+
+.network-log-modal__kv-row {
+  min-height: 34px;
+  border-bottom: 1px solid var(--mantine-color-gray-2);
+  padding: 8px 10px;
+}
+
+.network-log-modal__kv-row:last-child {
+  border-bottom: 0;
+}
+
+.network-log-modal__kv-label {
+  width: 120px;
+  flex: 0 0 120px;
+  color: var(--mantine-color-gray-6);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.network-log-modal__kv-value {
+  min-width: 0;
+  flex: 1;
+  color: var(--mantine-color-dark-7);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.network-log-modal__code-block {
+  margin: 0;
+  border: 1px solid var(--mantine-color-gray-2);
+  border-radius: 10px;
+  background: var(--mantine-color-gray-0);
+  padding: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.network-log-window {
+  min-height: 100vh;
+  background: var(--mantine-color-gray-0);
+  padding: 20px;
+}
+
+.network-log-window__grid {
+  height: calc(100vh - 190px);
+  min-height: 480px;
+}
+
+.network-log-window__list,
+.network-log-window__detail {
+  height: 100%;
+}
+
+.network-log-window__detail-scroll {
+  height: calc(100vh - 330px);
+  min-height: 320px;
+}
+
+@media (max-width: 980px) {
+  .network-log-modal__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .network-log-modal__kv-label {
+    width: 92px;
+    flex-basis: 92px;
+  }
+
+  .network-log-window__grid {
+    height: auto;
+  }
+
+  .network-log-window__list,
+  .network-log-window__detail {
+    height: auto;
+  }
+
+  .network-log-window__detail-scroll {
+    height: 420px;
   }
 }

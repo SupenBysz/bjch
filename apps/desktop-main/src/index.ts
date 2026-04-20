@@ -21,6 +21,7 @@ import {
   createRegistryClient,
   createRuntimeControlClient,
   sanitizeHttpHeaders,
+  setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
   type PrivateServiceClient
 } from '@kt4/communication';
@@ -183,6 +184,7 @@ import { createPluginResolutionRuntime } from './plugin-resolution-runtime';
 import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjectionController } from './telegram-runtime-injection';
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 import { loadDesktopEnv } from './dotenv';
+import { createNetworkLogRuntime } from './network-log-runtime';
 
 loadDesktopEnv();
 
@@ -233,6 +235,22 @@ function sendCompatChannel(target: WebContents, channel: string, ...args: unknow
 }
 
 installCompatHandleAliases(ipcMain);
+
+const networkLogRuntime = createNetworkLogRuntime({
+  onEntry(entry) {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) {
+        sendCompatChannel(window.webContents, 'kt4-desktop:network-log-entry', entry);
+      }
+    }
+  }
+});
+
+networkLogRuntime.installHostFetchHook();
+networkLogRuntime.installNetFetchHook(net);
+setCommunicationNetworkLogObserver((entry) => {
+  networkLogRuntime.append(entry);
+});
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -439,6 +457,11 @@ interface AnnouncementsPanelWindowHandle {
 }
 
 interface RegisterAccountWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+}
+
+interface NetworkLogWindowHandle {
   window: BrowserWindow;
   locale: 'zh-CN' | 'en-US';
 }
@@ -1857,6 +1880,7 @@ let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
+let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -7862,6 +7886,21 @@ function closeRegisterAccountWindow() {
   }
 }
 
+function closeNetworkLogWindow() {
+  const currentHandle = networkLogWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (networkLogWindowHandle === currentHandle) {
+    networkLogWindowHandle = null;
+  }
+}
+
 function resizeAnnouncementsPanelWindow(height: number) {
   const currentHandle = announcementsPanelWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -8165,6 +8204,82 @@ async function openRegisterAccountWindow(
       registerAccountWindowHandle = null;
     }
     console.error('[register-account] failed to load register window', error);
+  });
+}
+
+async function openNetworkLogWindow(
+  args: { locale: 'zh-CN' | 'en-US' },
+  parentWindow?: BrowserWindow | null
+) {
+  if (networkLogWindowHandle && !networkLogWindowHandle.window.isDestroyed()) {
+    networkLogWindowHandle.window.show();
+    networkLogWindowHandle.window.focus();
+    return;
+  }
+
+  closeNetworkLogWindow();
+
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  const parentBounds = resolvedParent && !resolvedParent.isDestroyed() ? resolvedParent.getBounds() : null;
+  const width = 1180;
+  const height = 760;
+  const x = parentBounds ? Math.round(parentBounds.x + (parentBounds.width - width) / 2) : undefined;
+  const y = parentBounds ? Math.round(parentBounds.y + (parentBounds.height - height) / 2) : undefined;
+
+  const networkLogWindow = new BrowserWindow({
+    show: false,
+    frame: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: false,
+    alwaysOnTop: false,
+    focusable: true,
+    width,
+    height,
+    minWidth: 980,
+    minHeight: 620,
+    x,
+    y,
+    backgroundColor: '#f8f9fb',
+    title: args.locale === 'zh-CN' ? '网络请求日志' : 'Network Request Logs',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: false
+    }
+  });
+
+  const handle: NetworkLogWindowHandle = {
+    window: networkLogWindow,
+    locale: args.locale
+  };
+  networkLogWindowHandle = handle;
+
+  networkLogWindow.on('closed', () => {
+    if (networkLogWindowHandle === handle) {
+      networkLogWindowHandle = null;
+    }
+  });
+
+  networkLogWindow.once('ready-to-show', () => {
+    networkLogWindow.show();
+    networkLogWindow.focus();
+  });
+
+  void loadRendererWindow(networkLogWindow, {
+    modal: 'network-log',
+    locale: args.locale
+  }).catch((error) => {
+    if (!networkLogWindow.isDestroyed()) {
+      networkLogWindow.destroy();
+    }
+    if (networkLogWindowHandle === handle) {
+      networkLogWindowHandle = null;
+    }
+    console.error('[network-log-window] failed to load network log window', error);
   });
 }
 
@@ -9188,6 +9303,23 @@ ipcMain.handle('kt4-desktop:get-runtime-summary', async (): Promise<HostRuntimeS
   };
 });
 
+ipcMain.handle('kt4-desktop:network-log-list', async () => networkLogRuntime.snapshot());
+
+ipcMain.handle('kt4-desktop:network-log-clear', async () => networkLogRuntime.clear());
+
+ipcMain.handle('kt4-desktop:network-log-set-enabled', async (_event, args: { enabled: boolean }) =>
+  networkLogRuntime.setEnabled(Boolean(args?.enabled))
+);
+
+ipcMain.handle('kt4-desktop:network-log-open-window', async (event, args: { locale?: 'zh-CN' | 'en-US' } | undefined) => {
+  await openNetworkLogWindow(
+    {
+      locale: args?.locale === 'en-US' ? 'en-US' : 'zh-CN'
+    },
+    BrowserWindow.fromWebContents(event.sender)
+  );
+});
+
 ipcMain.handle(
   'kt4-desktop:force-workspace-runtime-probe',
   async (
@@ -10132,6 +10264,7 @@ configureDevRemoteDebugging();
 
 app.whenReady().then(async () => {
   configureGeolocationPermissions();
+  networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
   await conversationArchiveRuntime.init();
   const restoredAuth = await authRuntime.restore();

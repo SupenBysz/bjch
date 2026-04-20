@@ -864,6 +864,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(probeSnippet, /scheduleMessageDisplayTranslationOverlay\(220, 'probe'\)/);
   assert.match(applySnippet, /item\.status === 'ready'/);
   assert.match(applySnippet, /item\.status === 'failed'/);
+  assert.match(applySnippet, /const slot = resolveMessageDisplayTranslationRecordSlot\(record\)/);
+  assert.match(applySnippet, /renderMessageDisplayTranslationSlot\(slot, 'skipped', ''/);
   assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400, 'pending_retry'\)/);
   assert.match(shouldRequestSnippet, /currentState === 'ready'/);
   assert.match(shouldRequestSnippet, /currentState === 'skipped'/);

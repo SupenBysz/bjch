@@ -157,10 +157,12 @@ function mapResourceTruthToKt4Snapshot(resource: DesktopResourceSnapshotV1): Kt4
 export function createEntitlementClient(options: EntitlementClientOptions): EntitlementClient {
   const gateway = createCommunicationGatewaySkeleton({
     baseUrl: options.baseUrl,
+    serviceName: 'kt4-resource-service',
     defaultHeaders: options.defaultHeaders
   });
   const kt4Gateway = createKt4Gateway({
     baseUrl: options.baseUrl,
+    serviceName: 'kt4-resource-service',
     defaultHeaders: options.defaultHeaders
   });
   const contractMode = options.contractMode ?? 'kt4';

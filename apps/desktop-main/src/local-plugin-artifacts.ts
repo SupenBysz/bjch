@@ -8389,8 +8389,9 @@ KT4Runtime.define({
           continue;
         }
         if (item.status === 'skipped') {
-          if (record.slot instanceof HTMLElement) {
-            renderMessageDisplayTranslationSlot(record.slot, 'skipped', '', {
+          const slot = resolveMessageDisplayTranslationRecordSlot(record);
+          if (slot instanceof HTMLElement) {
+            renderMessageDisplayTranslationSlot(slot, 'skipped', '', {
               fingerprint: record.fingerprint,
               requestedAt: Date.now(),
               reasonCode: item.reasonCode || 'skipped',
@@ -15154,13 +15155,64 @@ KT4Runtime.define({
         return;
       }
       if (state === 'skipped') {
-        removeWhatsAppMessageDisplayTranslationSlot(root);
+        const slot = ensureWhatsAppMessageDisplayTranslationSlot(root);
+        if (!(slot instanceof HTMLElement)) {
+          return;
+        }
+        writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', 'skipped');
+        if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
+        }
+        if (metadata && typeof metadata.fingerprint === 'string') {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
+        }
+        if (metadata && typeof metadata.requestedAt === 'number') {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4RequestedAt', 'kt4RequestedAt', String(metadata.requestedAt));
+        }
+        if (metadata && typeof metadata.reasonCode === 'string') {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', metadata.reasonCode);
+        } else {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', 'skipped');
+        }
+        if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
+        }
+        const textNode = ensureWhatsAppMessageDisplayTextNode(slot, findWhatsAppNativeMessageTextBlock(root));
+        if (textNode instanceof HTMLElement) {
+          textNode.textContent = '';
+        }
+        slot.hidden = true;
+        slot.style.display = 'none';
         return;
       }
       if (state === 'pending') {
-        const existing = findWhatsAppMessageDisplaySlot(root);
-        if (existing instanceof HTMLElement && existing.dataset.kt4DisplayFingerprint !== (metadata && metadata.fingerprint)) {
-          existing.remove();
+        let slot = findWhatsAppMessageDisplaySlot(root);
+        if (slot instanceof HTMLElement && slot.dataset.kt4DisplayFingerprint !== (metadata && metadata.fingerprint)) {
+          slot.remove();
+          slot = null;
+        }
+        if (!(slot instanceof HTMLElement)) {
+          slot = ensureWhatsAppMessageDisplayTranslationSlot(root);
+        }
+        if (slot instanceof HTMLElement) {
+          writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', 'pending');
+          if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+            writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
+          }
+          if (metadata && typeof metadata.fingerprint === 'string') {
+            writeWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
+          }
+          if (metadata && typeof metadata.requestedAt === 'number') {
+            writeWhatsAppCompatDatasetValue(slot, 'kt4RequestedAt', 'kt4RequestedAt', String(metadata.requestedAt));
+          }
+          if (metadata && typeof metadata.reasonCode === 'string') {
+            writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', metadata.reasonCode);
+          }
+          if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+            writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
+          }
+          slot.hidden = true;
+          slot.style.display = 'none';
         }
         return;
       }
@@ -15168,6 +15220,8 @@ KT4Runtime.define({
       if (!(slot instanceof HTMLElement)) {
         return;
       }
+      slot.hidden = false;
+      slot.style.removeProperty('display');
       const textNode = ensureWhatsAppMessageDisplayTextNode(slot, findWhatsAppNativeMessageTextBlock(root));
       if (!(textNode instanceof HTMLElement)) {
         return;

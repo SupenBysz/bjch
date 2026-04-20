@@ -24,6 +24,7 @@ import {
   ScrollArea,
   SimpleGrid,
   Stack,
+  Switch,
   Tabs,
   Text,
   TextInput,
@@ -38,6 +39,7 @@ import type {
   HostPluginResolutionSnapshot
 } from '@kt4/host-core';
 import {
+  IconActivity,
   IconBell,
   IconBug,
   IconBrandChrome,
@@ -101,6 +103,9 @@ import type {
   DesktopTeamMemberV1,
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
+  NetworkLogChannelV1,
+  NetworkLogEntryV1,
+  NetworkLogSnapshotV1,
   PatchContactTagValuesRequestV1,
   PluginAuthStateV1,
   UpdateContactProfileRequestV1,
@@ -344,6 +349,11 @@ type DesktopBridgeApi = {
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
+  getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
+  clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
+  setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
+  openNetworkLogWindow(args: { locale: Locale }): Promise<void>;
+  onNetworkLogEntry(listener: (entry: NetworkLogEntryV1) => void): () => void;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -408,6 +418,376 @@ type HomeWorkspaceTab = {
 };
 type WorkspaceSection = 'home' | 'platform' | 'user' | 'settings' | 'teams';
 type PlatformAsideTab = 'contactTags' | 'platformInfo' | 'quickActions';
+type NetworkLogFilter = 'host' | 'webcontents' | 'failed' | 'kt4' | 'private' | 'translation' | 'plugin';
+type NetworkLogDetailTab = 'overview' | 'request' | 'response' | 'trace' | 'raw';
+
+type NetworkLogDetailRow = {
+  label: string;
+  value?: string | number | boolean | null;
+};
+
+const NETWORK_LOG_FILTERS: Array<{ id: NetworkLogFilter; zh: string; en: string }> = [
+  { id: 'host', zh: 'Host 宿主', en: 'Host' },
+  { id: 'webcontents', zh: '页面侧', en: 'WebContents' },
+  { id: 'failed', zh: '失败请求', en: 'Failed' },
+  { id: 'kt4', zh: 'KT4 服务', en: 'KT4 Services' },
+  { id: 'private', zh: '私有化', en: 'Private' },
+  { id: 'translation', zh: '翻译', en: 'Translation' },
+  { id: 'plugin', zh: '插件', en: 'Plugin' }
+];
+
+const NETWORK_LOG_DETAIL_TABS: Array<{ id: NetworkLogDetailTab; zh: string; en: string }> = [
+  { id: 'overview', zh: '概览', en: 'Overview' },
+  { id: 'request', zh: '请求', en: 'Request' },
+  { id: 'response', zh: '响应', en: 'Response' },
+  { id: 'trace', zh: '链路', en: 'Trace' },
+  { id: 'raw', zh: '原始', en: 'Raw JSON' }
+];
+
+const NETWORK_LOG_REDACTED_VALUE = '[redacted]';
+const NETWORK_LOG_SENSITIVE_KEY_PATTERN =
+  /(authorization|cookie|token|password|secret|apikey|api-key|api_key|accessToken|refreshToken|set-cookie)/i;
+
+function appendNetworkLogEntry(snapshot: NetworkLogSnapshotV1 | null, entry: NetworkLogEntryV1): NetworkLogSnapshotV1 {
+  const currentEntries = snapshot?.entries ?? [];
+  const existingIndex = currentEntries.findIndex((item) => item.id === entry.id);
+  const mergedEntries =
+    existingIndex >= 0
+      ? currentEntries.map((item) => (item.id === entry.id ? entry : item))
+      : [...currentEntries, entry].slice(-((snapshot?.capacity ?? 1000)));
+
+  return {
+    enabled: snapshot?.enabled ?? true,
+    capacity: snapshot?.capacity ?? 1000,
+    droppedCount: snapshot?.droppedCount ?? 0,
+    total: mergedEntries.length,
+    updatedAt: entry.endedAt ?? entry.startedAt,
+    entries: mergedEntries
+  };
+}
+
+function resolveNetworkLogChannelLabel(channel: NetworkLogChannelV1, locale: Locale) {
+  if (channel === 'host') {
+    return locale === 'zh-CN' ? 'Host' : 'Host';
+  }
+  return locale === 'zh-CN' ? '页面' : 'Web';
+}
+
+function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) {
+  const labels: Record<NetworkLogEntryV1['source'], string> = {
+    'host.fetch': locale === 'zh-CN' ? 'Host fetch' : 'Host fetch',
+    'host.netFetch': locale === 'zh-CN' ? 'Host net.fetch' : 'Host net.fetch',
+    'host.kt4Gateway': locale === 'zh-CN' ? 'KT4 Gateway' : 'KT4 Gateway',
+    'host.translationProvider': locale === 'zh-CN' ? '翻译服务' : 'Translation',
+    'host.privateRuntime': locale === 'zh-CN' ? '私有化' : 'Private',
+    'host.pluginRuntime': locale === 'zh-CN' ? '插件服务' : 'Plugin',
+    'webcontents.session': locale === 'zh-CN' ? '页面 Session' : 'Web Session',
+    'webcontents.cdp': locale === 'zh-CN' ? '页面 CDP' : 'Web CDP'
+  };
+  return entry.serviceName ? `${labels[entry.source]} · ${entry.serviceName}` : labels[entry.source];
+}
+
+function isNetworkLogFailed(entry: NetworkLogEntryV1) {
+  return Boolean(entry.error || entry.ok === false || (entry.status !== undefined && entry.status >= 400));
+}
+
+function matchesNetworkLogFilter(entry: NetworkLogEntryV1, filter: NetworkLogFilter) {
+  if (filter === 'host') {
+    return entry.channel === 'host';
+  }
+  if (filter === 'webcontents') {
+    return entry.channel === 'webcontents';
+  }
+  if (filter === 'failed') {
+    return isNetworkLogFailed(entry);
+  }
+  if (filter === 'kt4') {
+    return entry.source === 'host.kt4Gateway' || Boolean(entry.serviceName?.startsWith('kt4-'));
+  }
+  if (filter === 'private') {
+    return entry.source === 'host.privateRuntime' || entry.url.includes('/api/v1/privacy/');
+  }
+  if (filter === 'translation') {
+    return entry.source === 'host.translationProvider' || entry.url.includes('/api/v1/translations/');
+  }
+  return entry.source === 'host.pluginRuntime' || entry.url.includes('/api/v1/plugin');
+}
+
+function formatNetworkLogTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function isNetworkLogSensitiveKey(key: string) {
+  return NETWORK_LOG_SENSITIVE_KEY_PATTERN.test(key);
+}
+
+function redactNetworkLogUrl(value: string) {
+  try {
+    const url = new URL(value);
+    url.searchParams.forEach((_paramValue, key) => {
+      if (isNetworkLogSensitiveKey(key)) {
+        url.searchParams.set(key, NETWORK_LOG_REDACTED_VALUE);
+      }
+    });
+    return url.toString();
+  } catch {
+    return value.replace(
+      /((?:token|password|secret|apiKey|api_key|api-key|accessToken|refreshToken)=)[^&\s]+/gi,
+      `$1${NETWORK_LOG_REDACTED_VALUE}`
+    );
+  }
+}
+
+function redactNetworkLogHeaders(headers?: Record<string, string>) {
+  if (!headers) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [
+      key,
+      isNetworkLogSensitiveKey(key) ? NETWORK_LOG_REDACTED_VALUE : `${value}`
+    ])
+  );
+}
+
+function redactNetworkLogJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactNetworkLogJsonValue(item));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        isNetworkLogSensitiveKey(key) ? NETWORK_LOG_REDACTED_VALUE : redactNetworkLogJsonValue(item)
+      ])
+    );
+  }
+  return value;
+}
+
+function redactNetworkLogText(value: string) {
+  return value
+    .replace(
+      /("(?:authorization|cookie|token|password|secret|apiKey|api_key|api-key|accessToken|refreshToken|set-cookie)"\s*:\s*")([^"]*)(")/gi,
+      `$1${NETWORK_LOG_REDACTED_VALUE}$3`
+    )
+    .replace(
+      /((?:token|password|secret|apiKey|api_key|api-key|accessToken|refreshToken)=)[^&\s]+/gi,
+      `$1${NETWORK_LOG_REDACTED_VALUE}`
+    );
+}
+
+function formatNetworkLogPreview(value: string | undefined, locale: Locale) {
+  if (!value) {
+    return locale === 'zh-CN' ? '无内容' : 'No content';
+  }
+  const trimmed = value.trim();
+  if (/^[\[{]/.test(trimmed)) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return value;
+    }
+  }
+  return value;
+}
+
+function redactNetworkLogPreview(value: string | undefined) {
+  if (!value) {
+    return value;
+  }
+  const trimmed = value.trim();
+  if (/^[\[{]/.test(trimmed)) {
+    try {
+      return JSON.stringify(redactNetworkLogJsonValue(JSON.parse(trimmed)), null, 2);
+    } catch {
+      return redactNetworkLogText(value);
+    }
+  }
+  return redactNetworkLogText(value);
+}
+
+function redactNetworkLogEntry(entry: NetworkLogEntryV1): NetworkLogEntryV1 {
+  return {
+    ...entry,
+    url: redactNetworkLogUrl(entry.url),
+    requestHeaders: redactNetworkLogHeaders(entry.requestHeaders),
+    responseHeaders: redactNetworkLogHeaders(entry.responseHeaders),
+    requestBodyPreview: redactNetworkLogPreview(entry.requestBodyPreview),
+    responseBodyPreview: redactNetworkLogPreview(entry.responseBodyPreview),
+    redacted: true
+  };
+}
+
+function formatNetworkLogJson(value: unknown) {
+  return JSON.stringify(value ?? {}, null, 2);
+}
+
+function formatNetworkLogValue(value: NetworkLogDetailRow['value'], locale: Locale) {
+  if (value === undefined || value === null || value === '') {
+    return locale === 'zh-CN' ? '无' : 'None';
+  }
+  return String(value);
+}
+
+function parseNetworkLogUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return {
+      href: url.toString(),
+      origin: url.origin,
+      path: `${url.pathname}${url.hash}`,
+      query: Array.from(url.searchParams.entries()).map(([key, itemValue]) => ({ key, value: itemValue }))
+    };
+  } catch {
+    return {
+      href: value,
+      origin: '',
+      path: value,
+      query: [] as Array<{ key: string; value: string }>
+    };
+  }
+}
+
+function buildNetworkLogOverviewRows(entry: NetworkLogEntryV1, locale: Locale): NetworkLogDetailRow[] {
+  return [
+    { label: locale === 'zh-CN' ? '来源' : 'Source', value: resolveNetworkLogSourceLabel(entry, locale) },
+    { label: locale === 'zh-CN' ? '通道' : 'Channel', value: resolveNetworkLogChannelLabel(entry.channel, locale) },
+    { label: locale === 'zh-CN' ? '方法' : 'Method', value: entry.method },
+    { label: locale === 'zh-CN' ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
+    { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: entry.ok },
+    { label: locale === 'zh-CN' ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+    { label: locale === 'zh-CN' ? '开始时间' : 'Started At', value: entry.startedAt },
+    { label: locale === 'zh-CN' ? '结束时间' : 'Ended At', value: entry.endedAt },
+    { label: locale === 'zh-CN' ? '错误' : 'Error', value: entry.error }
+  ];
+}
+
+function buildNetworkLogTraceRows(entry: NetworkLogEntryV1, locale: Locale): NetworkLogDetailRow[] {
+  return [
+    { label: 'id', value: entry.id },
+    { label: 'sequence', value: entry.sequence },
+    { label: 'traceId', value: entry.traceId },
+    { label: 'correlationId', value: entry.correlationId },
+    { label: locale === 'zh-CN' ? '服务' : 'Service', value: entry.serviceName },
+    { label: locale === 'zh-CN' ? '平台' : 'Platform', value: entry.platform },
+    { label: locale === 'zh-CN' ? '当前展示' : 'Current View', value: entry.redacted ? (locale === 'zh-CN' ? '已脱敏' : 'Redacted') : locale === 'zh-CN' ? '原始' : 'Raw' }
+  ];
+}
+
+function buildNetworkLogDetailJson(entry: NetworkLogEntryV1 | null, locale: Locale) {
+  if (!entry) {
+    return locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details';
+  }
+
+  return JSON.stringify(
+    {
+      source: resolveNetworkLogSourceLabel(entry, locale),
+      channel: entry.channel,
+      method: entry.method,
+      url: entry.url,
+      status: entry.status,
+      ok: entry.ok,
+      durationMs: entry.durationMs,
+      startedAt: entry.startedAt,
+      endedAt: entry.endedAt,
+      traceId: entry.traceId,
+      correlationId: entry.correlationId,
+      error: entry.error,
+      requestHeaders: entry.requestHeaders,
+      requestBodyPreview: entry.requestBodyPreview,
+      responseHeaders: entry.responseHeaders,
+      responseBodyPreview: entry.responseBodyPreview,
+      redacted: entry.redacted
+    },
+    null,
+    2
+  );
+}
+
+function buildNetworkLogRowsText(rows: NetworkLogDetailRow[], locale: Locale) {
+  return rows.map((row) => `${row.label}: ${formatNetworkLogValue(row.value, locale)}`).join('\n');
+}
+
+function buildNetworkLogDetailCopyText(tab: NetworkLogDetailTab, entry: NetworkLogEntryV1 | null, locale: Locale) {
+  if (!entry) {
+    return '';
+  }
+  if (tab === 'overview') {
+    return buildNetworkLogRowsText(buildNetworkLogOverviewRows(entry, locale), locale);
+  }
+  if (tab === 'request') {
+    const parsedUrl = parseNetworkLogUrl(entry.url);
+    return [
+      buildNetworkLogRowsText(
+        [
+          { label: locale === 'zh-CN' ? '方法' : 'Method', value: entry.method },
+          { label: 'URL', value: parsedUrl.href },
+          { label: 'Origin', value: parsedUrl.origin },
+          { label: locale === 'zh-CN' ? '路径' : 'Path', value: parsedUrl.path }
+        ],
+        locale
+      ),
+      '',
+      locale === 'zh-CN' ? 'Query 参数:' : 'Query Params:',
+      parsedUrl.query.length > 0
+        ? parsedUrl.query.map((item) => `${item.key}: ${item.value}`).join('\n')
+        : locale === 'zh-CN'
+          ? '无'
+          : 'None',
+      '',
+      locale === 'zh-CN' ? '请求头:' : 'Request Headers:',
+      formatNetworkLogJson(entry.requestHeaders),
+      '',
+      locale === 'zh-CN' ? '请求体 Preview:' : 'Request Body Preview:',
+      formatNetworkLogPreview(entry.requestBodyPreview, locale)
+    ].join('\n');
+  }
+  if (tab === 'response') {
+    return [
+      buildNetworkLogRowsText(
+        [
+          { label: locale === 'zh-CN' ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
+          { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: entry.ok },
+          { label: locale === 'zh-CN' ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+          { label: locale === 'zh-CN' ? '错误' : 'Error', value: entry.error }
+        ],
+        locale
+      ),
+      '',
+      locale === 'zh-CN' ? '响应头:' : 'Response Headers:',
+      formatNetworkLogJson(entry.responseHeaders),
+      '',
+      locale === 'zh-CN' ? '响应体 Preview:' : 'Response Body Preview:',
+      formatNetworkLogPreview(entry.responseBodyPreview, locale)
+    ].join('\n');
+  }
+  if (tab === 'trace') {
+    return buildNetworkLogRowsText(buildNetworkLogTraceRows(entry, locale), locale);
+  }
+  return buildNetworkLogDetailJson(entry, locale);
+}
+
+async function copyTextToClipboard(text: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand('copy');
+  document.body.removeChild(textarea);
+}
 type TagCenterWorkspaceTab = 'groups' | 'fields' | 'legacy';
 type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
@@ -3126,6 +3506,13 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [appMessage, setAppMessage] = useState<AppMessageState | null>(null);
   const [isProxyModalOpen, setIsProxyModalOpen] = useState(false);
+  const [isNetworkLogOpen, setIsNetworkLogOpen] = useState(false);
+  const [networkLogSnapshot, setNetworkLogSnapshot] = useState<NetworkLogSnapshotV1 | null>(null);
+  const [networkLogFilter, setNetworkLogFilter] = useState<NetworkLogFilter>('host');
+  const [networkLogSearch, setNetworkLogSearch] = useState('');
+  const [selectedNetworkLogId, setSelectedNetworkLogId] = useState<string | null>(null);
+  const [networkLogActiveTab, setNetworkLogActiveTab] = useState<NetworkLogDetailTab>('overview');
+  const [networkLogRedactionEnabled, setNetworkLogRedactionEnabled] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
   const [homeWorkspaceTabs, setHomeWorkspaceTabs] = useState<HomeWorkspaceTab[]>(() => [HOME_WORKSPACE_DEFAULT_TAB]);
@@ -3871,6 +4258,32 @@ export function App() {
       unsubscribe?.();
     };
   }, [windowBridge]);
+
+  useEffect(() => {
+    if (!bridge) {
+      return;
+    }
+
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void bridge.getNetworkLogSnapshot().then((snapshot) => {
+      if (active) {
+        setNetworkLogSnapshot(snapshot);
+      }
+    });
+
+    unsubscribe = bridge.onNetworkLogEntry((entry) => {
+      if (active) {
+        setNetworkLogSnapshot((current) => appendNetworkLogEntry(current, entry));
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [bridge]);
 
   useEffect(() => {
     let active = true;
@@ -5130,6 +5543,49 @@ export function App() {
 
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
   const selectedRuntimePlatformLabel = resolvePlatformLabel(selectedPlatform);
+  const networkLogEntries = networkLogSnapshot?.entries ?? [];
+  const networkLogSearchKeyword = networkLogSearch.trim().toLowerCase();
+  const filteredNetworkLogEntries = networkLogEntries
+    .filter((entry) => matchesNetworkLogFilter(entry, networkLogFilter))
+    .filter((entry) => {
+      if (!networkLogSearchKeyword) {
+        return true;
+      }
+      return [
+        entry.method,
+        entry.url,
+        entry.serviceName,
+        entry.status === undefined ? undefined : String(entry.status),
+        entry.error,
+        entry.traceId,
+        entry.correlationId
+      ]
+        .filter(Boolean)
+        .some((value) => `${value}`.toLowerCase().includes(networkLogSearchKeyword));
+    })
+    .slice()
+    .reverse();
+  const selectedNetworkLogEntry =
+    filteredNetworkLogEntries.find((entry) => entry.id === selectedNetworkLogId) ??
+    filteredNetworkLogEntries[0] ??
+    null;
+  const visibleNetworkLogEntry =
+    networkLogRedactionEnabled && selectedNetworkLogEntry ? redactNetworkLogEntry(selectedNetworkLogEntry) : selectedNetworkLogEntry;
+  const visibleNetworkLogUrl = visibleNetworkLogEntry ? parseNetworkLogUrl(visibleNetworkLogEntry.url) : null;
+  const visibleNetworkLogOverviewRows = visibleNetworkLogEntry ? buildNetworkLogOverviewRows(visibleNetworkLogEntry, locale) : [];
+  const visibleNetworkLogTraceRows = visibleNetworkLogEntry ? buildNetworkLogTraceRows(visibleNetworkLogEntry, locale) : [];
+  const handleCopyNetworkLogDetail = async () => {
+    const text = buildNetworkLogDetailCopyText(networkLogActiveTab, visibleNetworkLogEntry, locale);
+    if (!text) {
+      return;
+    }
+    try {
+      await copyTextToClipboard(text);
+      showAppMessage(locale === 'zh-CN' ? '网络日志已复制' : 'Network log copied', 'success');
+    } catch {
+      showAppMessage(locale === 'zh-CN' ? '复制网络日志失败' : 'Failed to copy network log', 'error');
+    }
+  };
   const coveredPlatforms = summary?.debug.runtimeInjectionDiagnostics?.coveredPlatforms ?? [];
   const missingPlatforms = summary?.debug.runtimeInjectionDiagnostics?.missingPlatforms ?? [];
   const platformCountMap = new Map<string, number>();
@@ -8828,6 +9284,29 @@ export function App() {
               >
                 <IconBug size={24} stroke={1.45} />
               </ActionIcon>
+
+              <Indicator
+                inline
+                disabled={!networkLogEntries.some((entry) => isNetworkLogFailed(entry))}
+                size={8}
+                offset={5}
+                color="red"
+              >
+                <ActionIcon
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
+                  title={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
+                  onClick={() => {
+                    void bridge.openNetworkLogWindow({ locale }).catch(() => {
+                      setIsNetworkLogOpen(true);
+                    });
+                  }}
+                >
+                  <IconActivity size={24} stroke={1.45} />
+                </ActionIcon>
+              </Indicator>
 
               <ActionIcon
                 size={42}
@@ -13318,6 +13797,338 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <Modal
+        opened={isNetworkLogOpen}
+        onClose={() => setIsNetworkLogOpen(false)}
+        title={locale === 'zh-CN' ? '网络请求日志' : 'Network Request Logs'}
+        size="92vw"
+        centered
+        className="network-log-modal"
+      >
+        <Stack gap="md">
+          <Group justify="space-between" align="center" gap="sm">
+            <Group gap={6} wrap="wrap">
+              {NETWORK_LOG_FILTERS.map((item) => (
+                <Button
+                  key={item.id}
+                  size="xs"
+                  variant={networkLogFilter === item.id ? 'filled' : 'light'}
+                  onClick={() => {
+                    setNetworkLogFilter(item.id);
+                    setSelectedNetworkLogId(null);
+                  }}
+                >
+                  {locale === 'zh-CN' ? item.zh : item.en}
+                </Button>
+              ))}
+            </Group>
+            <Group gap="xs" wrap="nowrap">
+              <Badge color={networkLogSnapshot?.enabled === false ? 'gray' : 'blue'} variant="light">
+                {networkLogSnapshot?.enabled === false
+                  ? locale === 'zh-CN'
+                    ? '已暂停'
+                    : 'Paused'
+                  : locale === 'zh-CN'
+                    ? '记录中'
+                    : 'Recording'}
+              </Badge>
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => {
+                  void bridge.setNetworkLogEnabled({ enabled: !(networkLogSnapshot?.enabled ?? true) }).then(setNetworkLogSnapshot);
+                }}
+              >
+                {networkLogSnapshot?.enabled === false
+                  ? locale === 'zh-CN'
+                    ? '继续'
+                    : 'Resume'
+                  : locale === 'zh-CN'
+                    ? '暂停'
+                    : 'Pause'}
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => {
+                  void bridge.getNetworkLogSnapshot().then(setNetworkLogSnapshot);
+                }}
+              >
+                {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+              </Button>
+              <Button
+                size="xs"
+                color="red"
+                variant="light"
+                onClick={() => {
+                  setSelectedNetworkLogId(null);
+                  void bridge.clearNetworkLogs().then(setNetworkLogSnapshot);
+                }}
+              >
+                {locale === 'zh-CN' ? '清空' : 'Clear'}
+              </Button>
+            </Group>
+          </Group>
+
+          <TextInput
+            value={networkLogSearch}
+            onChange={(event) => setNetworkLogSearch(event.currentTarget.value)}
+            placeholder={locale === 'zh-CN' ? '搜索 URL / 服务 / 状态 / traceId / correlationId' : 'Search URL / service / status / traceId / correlationId'}
+          />
+
+          <Box className="network-log-modal__grid">
+            <ScrollArea className="network-log-modal__list" h={460}>
+              <Stack gap={6}>
+                {filteredNetworkLogEntries.length > 0 ? (
+                  filteredNetworkLogEntries.map((entry) => (
+                    <UnstyledButton
+                      key={entry.id}
+                      className="network-log-row"
+                      data-selected={selectedNetworkLogEntry?.id === entry.id ? 'true' : undefined}
+                      data-failed={isNetworkLogFailed(entry) ? 'true' : undefined}
+                      onClick={() => setSelectedNetworkLogId(entry.id)}
+                    >
+                      <Group justify="space-between" wrap="nowrap" align="flex-start">
+                        <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+                          <Group gap={6} wrap="nowrap">
+                            <Badge size="xs" color={entry.channel === 'host' ? 'blue' : 'gray'} variant="light">
+                              {resolveNetworkLogChannelLabel(entry.channel, locale)}
+                            </Badge>
+                            <Badge size="xs" color={isNetworkLogFailed(entry) ? 'red' : 'green'} variant="light">
+                              {entry.status ?? (entry.error ? 'ERR' : '-')}
+                            </Badge>
+                            <Text size="xs" c="dimmed">
+                              {formatNetworkLogTime(entry.startedAt)}
+                            </Text>
+                          </Group>
+                          <Text size="sm" fw={700} truncate>
+                            {entry.method} {resolveNetworkLogSourceLabel(entry, locale)}
+                          </Text>
+                          <Text size="xs" c="dimmed" truncate>
+                            {entry.url}
+                          </Text>
+                          {entry.error ? (
+                            <Text size="xs" c="red" truncate>
+                              {entry.error}
+                            </Text>
+                          ) : null}
+                        </Stack>
+                        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                          {entry.durationMs ?? '-'} ms
+                        </Text>
+                      </Group>
+                    </UnstyledButton>
+                  ))
+                ) : (
+                  <Paper withBorder p="md">
+                    <Text size="sm" c="dimmed">
+                      {locale === 'zh-CN' ? '暂无符合条件的网络日志' : 'No matching network logs'}
+                    </Text>
+                  </Paper>
+                )}
+              </Stack>
+            </ScrollArea>
+
+            <Paper withBorder className="network-log-modal__detail">
+              <Group justify="space-between" align="center" mb="sm" className="network-log-modal__detail-toolbar">
+                <Switch
+                  size="sm"
+                  checked={networkLogRedactionEnabled}
+                  onChange={(event) => setNetworkLogRedactionEnabled(event.currentTarget.checked)}
+                  label={locale === 'zh-CN' ? '脱敏' : 'Redact'}
+                  description={locale === 'zh-CN' ? '展示和复制同步隐藏敏感字段' : 'Hide sensitive fields in view and copy'}
+                />
+                <Button size="xs" variant="filled" disabled={!visibleNetworkLogEntry} onClick={() => void handleCopyNetworkLogDetail()}>
+                  {locale === 'zh-CN' ? '复制' : 'Copy'}
+                </Button>
+              </Group>
+
+              <Tabs
+                value={networkLogActiveTab}
+                onChange={(value) => setNetworkLogActiveTab((value as NetworkLogDetailTab | null) ?? 'overview')}
+                className="network-log-modal__tabs"
+              >
+                <Tabs.List>
+                  {NETWORK_LOG_DETAIL_TABS.map((item) => (
+                    <Tabs.Tab key={item.id} value={item.id}>
+                      {locale === 'zh-CN' ? item.zh : item.en}
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+
+                <Tabs.Panel value="overview" pt="sm">
+                  <ScrollArea h={350}>
+                    {visibleNetworkLogEntry ? (
+                      <Stack gap={0} className="network-log-modal__kv">
+                        {visibleNetworkLogOverviewRows.map((row) => (
+                          <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
+                            <Text className="network-log-modal__kv-label">{row.label}</Text>
+                            <Text className="network-log-modal__kv-value">{formatNetworkLogValue(row.value, locale)}</Text>
+                          </Group>
+                        ))}
+                      </Stack>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      </Text>
+                    )}
+                  </ScrollArea>
+                </Tabs.Panel>
+
+                <Tabs.Panel value="request" pt="sm">
+                  <ScrollArea h={350}>
+                    {visibleNetworkLogEntry && visibleNetworkLogUrl ? (
+                      <Stack gap="sm">
+                        <Stack gap={0} className="network-log-modal__kv">
+                          {[
+                            { label: locale === 'zh-CN' ? '方法' : 'Method', value: visibleNetworkLogEntry.method },
+                            { label: 'URL', value: visibleNetworkLogUrl.href },
+                            { label: 'Origin', value: visibleNetworkLogUrl.origin },
+                            { label: locale === 'zh-CN' ? '路径' : 'Path', value: visibleNetworkLogUrl.path }
+                          ].map((row) => (
+                            <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
+                              <Text className="network-log-modal__kv-label">{row.label}</Text>
+                              <Text className="network-log-modal__kv-value">{formatNetworkLogValue(row.value, locale)}</Text>
+                            </Group>
+                          ))}
+                        </Stack>
+                        <Box>
+                          <Text size="xs" fw={700} mb={6}>
+                            {locale === 'zh-CN' ? 'Query 参数' : 'Query Params'}
+                          </Text>
+                          {visibleNetworkLogUrl.query.length > 0 ? (
+                            <Stack gap={0} className="network-log-modal__kv">
+                              {visibleNetworkLogUrl.query.map((item) => (
+                                <Group key={`${item.key}:${item.value}`} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
+                                  <Text className="network-log-modal__kv-label">{item.key}</Text>
+                                  <Text className="network-log-modal__kv-value">{item.value}</Text>
+                                </Group>
+                              ))}
+                            </Stack>
+                          ) : (
+                            <Text size="xs" c="dimmed">
+                              {locale === 'zh-CN' ? '无 Query 参数' : 'No query params'}
+                            </Text>
+                          )}
+                        </Box>
+                        <Box>
+                          <Text size="xs" fw={700} mb={6}>
+                            {locale === 'zh-CN' ? '请求头' : 'Request Headers'}
+                          </Text>
+                          <pre className="network-log-modal__code-block">
+                            {formatNetworkLogJson(visibleNetworkLogEntry.requestHeaders)}
+                          </pre>
+                        </Box>
+                        <Box>
+                          <Group gap={6} mb={6}>
+                            <Text size="xs" fw={700}>
+                              {locale === 'zh-CN' ? '请求体 Preview' : 'Request Body Preview'}
+                            </Text>
+                            {visibleNetworkLogEntry.requestBodyTruncated ? (
+                              <Badge size="xs" color="yellow" variant="light">
+                                {locale === 'zh-CN' ? '已截断' : 'Truncated'}
+                              </Badge>
+                            ) : null}
+                          </Group>
+                          <pre className="network-log-modal__code-block">
+                            {formatNetworkLogPreview(visibleNetworkLogEntry.requestBodyPreview, locale)}
+                          </pre>
+                        </Box>
+                      </Stack>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      </Text>
+                    )}
+                  </ScrollArea>
+                </Tabs.Panel>
+
+                <Tabs.Panel value="response" pt="sm">
+                  <ScrollArea h={350}>
+                    {visibleNetworkLogEntry ? (
+                      <Stack gap="sm">
+                        <Stack gap={0} className="network-log-modal__kv">
+                          {[
+                            { label: locale === 'zh-CN' ? '状态' : 'Status', value: visibleNetworkLogEntry.status ?? (visibleNetworkLogEntry.error ? 'ERR' : '-') },
+                            { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: visibleNetworkLogEntry.ok },
+                            {
+                              label: locale === 'zh-CN' ? '耗时' : 'Duration',
+                              value:
+                                visibleNetworkLogEntry.durationMs === undefined
+                                  ? undefined
+                                  : `${visibleNetworkLogEntry.durationMs} ms`
+                            },
+                            { label: locale === 'zh-CN' ? '错误' : 'Error', value: visibleNetworkLogEntry.error }
+                          ].map((row) => (
+                            <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
+                              <Text className="network-log-modal__kv-label">{row.label}</Text>
+                              <Text className="network-log-modal__kv-value">{formatNetworkLogValue(row.value, locale)}</Text>
+                            </Group>
+                          ))}
+                        </Stack>
+                        <Box>
+                          <Text size="xs" fw={700} mb={6}>
+                            {locale === 'zh-CN' ? '响应头' : 'Response Headers'}
+                          </Text>
+                          <pre className="network-log-modal__code-block">
+                            {formatNetworkLogJson(visibleNetworkLogEntry.responseHeaders)}
+                          </pre>
+                        </Box>
+                        <Box>
+                          <Group gap={6} mb={6}>
+                            <Text size="xs" fw={700}>
+                              {locale === 'zh-CN' ? '响应体 Preview' : 'Response Body Preview'}
+                            </Text>
+                            {visibleNetworkLogEntry.responseBodyTruncated ? (
+                              <Badge size="xs" color="yellow" variant="light">
+                                {locale === 'zh-CN' ? '已截断' : 'Truncated'}
+                              </Badge>
+                            ) : null}
+                          </Group>
+                          <pre className="network-log-modal__code-block">
+                            {formatNetworkLogPreview(visibleNetworkLogEntry.responseBodyPreview, locale)}
+                          </pre>
+                        </Box>
+                      </Stack>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      </Text>
+                    )}
+                  </ScrollArea>
+                </Tabs.Panel>
+
+                <Tabs.Panel value="trace" pt="sm">
+                  <ScrollArea h={350}>
+                    {visibleNetworkLogEntry ? (
+                      <Stack gap={0} className="network-log-modal__kv">
+                        {visibleNetworkLogTraceRows.map((row) => (
+                          <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
+                            <Text className="network-log-modal__kv-label">{row.label}</Text>
+                            <Text className="network-log-modal__kv-value">{formatNetworkLogValue(row.value, locale)}</Text>
+                          </Group>
+                        ))}
+                      </Stack>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                      </Text>
+                    )}
+                  </ScrollArea>
+                </Tabs.Panel>
+
+                <Tabs.Panel value="raw" pt="sm">
+                  <ScrollArea h={350}>
+                    <pre className="network-log-modal__code-block">
+                      {buildNetworkLogDetailJson(visibleNetworkLogEntry, locale)}
+                    </pre>
+                  </ScrollArea>
+                </Tabs.Panel>
+              </Tabs>
+            </Paper>
+          </Box>
+        </Stack>
+      </Modal>
       <Modal
         opened={isLogoutConfirmOpen}
         onClose={() => {

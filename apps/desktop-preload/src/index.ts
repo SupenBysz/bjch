@@ -28,6 +28,8 @@ import type {
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  NetworkLogEntryV1,
+  NetworkLogSnapshotV1,
   PatchContactTagValuesRequestV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
@@ -678,6 +680,11 @@ export interface DesktopBridgeApi {
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
+  getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
+  clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
+  setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
+  openNetworkLogWindow(args: { locale: 'zh-CN' | 'en-US' }): Promise<void>;
+  onNetworkLogEntry(listener: (entry: NetworkLogEntryV1) => void): () => void;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 }
 
@@ -1046,6 +1053,24 @@ const bridgeApi: DesktopBridgeApi = {
       listener(request);
     };
     return onDesktopChannel('contact-profile-focus-requested', handler);
+  },
+  async getNetworkLogSnapshot() {
+    return invokeDesktopChannel('network-log-list');
+  },
+  async clearNetworkLogs() {
+    return invokeDesktopChannel('network-log-clear');
+  },
+  async setNetworkLogEnabled(args) {
+    return invokeDesktopChannel('network-log-set-enabled', args);
+  },
+  async openNetworkLogWindow(args) {
+    return invokeDesktopChannel('network-log-open-window', args);
+  },
+  onNetworkLogEntry(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, entry: NetworkLogEntryV1) => {
+      listener(entry);
+    };
+    return onDesktopChannel('network-log-entry', handler);
   },
   async getRuntimeSummary() {
     return invokeDesktopChannel('get-runtime-summary');

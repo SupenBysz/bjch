@@ -455,6 +455,28 @@ test('message display resolver skips provider results that equal the source text
     assert.equal(result.items[0].reasonCode, 'same_language_or_same_text');
     assert.equal(translateCalls.length, 1);
 
+    const second = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-12T01:20:02.000Z',
+      conversationId: 'conversation-display-resolver-same-skip',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: [
+        {
+          messageId: 'incoming-message-same-1',
+          direction: 'incoming',
+          observedText: 'hello customer'
+        }
+      ]
+    }, { awaitQueued: true });
+
+    assert.equal(second.summary.skippedCount, 1);
+    assert.equal(second.items[0].status, 'skipped');
+    assert.equal(second.items[0].reasonCode, 'same_language_or_same_text');
+    assert.equal(translateCalls.length, 1);
+
     const db = new DatabaseSync(databasePath);
     try {
       const row = db.prepare(`
