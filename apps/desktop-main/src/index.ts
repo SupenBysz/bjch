@@ -8712,20 +8712,6 @@ async function selectConversationTranslationPreviewLanguage(input: {
 }): Promise<ConversationTranslationPreviewLanguageSelectionResultV1> {
   const currentContext = await resolveConversationTranslationPreviewContextForRuntime(input.request);
 
-  if (
-    !currentContext.matchedContactId &&
-    !buildConversationTranslationPreviewCreateContactPayload({ request: input.request })
-  ) {
-    return {
-      changed: false,
-      context: {
-        ...currentContext,
-        enabled: Boolean(currentContext.targetLang),
-        disabledReason: currentContext.targetLang ? null : currentContext.disabledReason ?? 'contact_not_matched'
-      }
-    };
-  }
-
   const selectedValue = await openLanguagePickerWindow(
     {
       locale: input.request.locale === 'en-US' ? 'en-US' : 'zh-CN',
