@@ -2,6 +2,7 @@ export type DesktopTeamRoleV1 = 'owner' | 'admin' | 'member';
 
 export interface DesktopTeamSummaryV1 {
   id: string;
+  institutionId: string;
   name: string;
   status: string;
   ownerUserId: string;
@@ -14,6 +15,7 @@ export interface DesktopTeamSummaryV1 {
 }
 
 export interface DesktopTeamMemberV1 {
+  institutionId: string;
   teamId: string;
   userId: string;
   username: string;
