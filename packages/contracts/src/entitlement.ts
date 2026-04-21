@@ -4,6 +4,8 @@ export interface Kt4EntitlementPrimaryDisplayV1 {
   label: string;
 }
 
+export type Kt4ConsumptionModeCodeV1 = 'character' | 'port' | 'day';
+
 export interface DesktopResourceSummaryV1 {
   memberId: string;
   resourceMode: string;
@@ -41,6 +43,17 @@ export interface Kt4EntitlementSnapshotV1 {
   isLocked: boolean;
   effectiveUntil: string | null;
   primaryDisplay: Kt4EntitlementPrimaryDisplayV1;
+}
+
+export interface DesktopConsumptionModePolicyV1 {
+  institutionId: string;
+  availableModes: Kt4ConsumptionModeCodeV1[];
+  defaultMode: Kt4ConsumptionModeCodeV1;
+  memberCanSwitch: boolean;
+  selectedMode?: Kt4ConsumptionModeCodeV1;
+  effectiveMode: Kt4ConsumptionModeCodeV1;
+  editable: boolean;
+  lockedReason?: string;
 }
 
 export interface Kt4TranslationCheckRequestV1 {

@@ -14,6 +14,7 @@ import {
   createAuthClient,
   createAssetClient,
   createContactProfileClient,
+  createConsumptionModeClient,
   createEntitlementClient,
   buildKt4PrivateEventMirrorPayload,
   createPluginControlClient,
@@ -53,6 +54,7 @@ import type {
   ContactProfileSyncStatusV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopPlatformInstanceV1,
@@ -66,6 +68,7 @@ import type {
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
   DebugSessionV1,
+  Kt4ConsumptionModeCodeV1,
   PluginHostApiV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
@@ -121,6 +124,7 @@ import {
 import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
+import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime, type ConversationPrivateSyncOutboxItem } from './conversation-archive-runtime';
 import {
@@ -527,6 +531,10 @@ const authBaseUrl =
   resolveKt4ServiceBaseUrl(process.env.KT4_AUTH_SERVICE_URL, process.env.KT4_AUTH_BASE_URL);
 const orgBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ORG_SERVICE_URL);
 const entitlementBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RESOURCE_SERVICE_URL);
+const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
+  process.env.KT4_BILLING_SERVICE_URL,
+  process.env.KT4_BILLING_BASE_URL
+);
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
 const runtimeControlBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RUNTIME_CONTROL_SERVICE_URL);
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
@@ -567,6 +575,10 @@ const authClient = createAuthClient({
 const entitlementClient = createEntitlementClient({
   baseUrl: entitlementBaseUrl,
   contractMode: 'kt4'
+});
+
+const consumptionModeClient = createConsumptionModeClient({
+  baseUrl: billingServiceBaseUrl
 });
 
 const pluginControlClient = createPluginControlClient({
@@ -762,6 +774,11 @@ const runtimeIdentityRuntime = createRuntimeIdentityRuntime({
 });
 const entitlementRuntime = createEntitlementRuntime({
   client: entitlementClient,
+  authRuntime,
+  identityRuntime: runtimeIdentityRuntime
+});
+const consumptionModeRuntime = createConsumptionModeRuntime({
+  client: consumptionModeClient,
   authRuntime,
   identityRuntime: runtimeIdentityRuntime
 });
@@ -3522,6 +3539,7 @@ async function hydrateAuthenticatedDesktopState(
 
   await runtimeIdentityRuntime.sync(`desktop-${phase}-identity`);
   await entitlementRuntime.sync(`desktop-entitlement-${phase}`);
+  await consumptionModeRuntime.sync(`desktop-consumption-mode-${phase}`);
   await syncPrivateServiceContext(true);
   runtimeControlRuntime.start();
   await runtimeControlRuntime.sync(`desktop-runtime-control-${phase}`);
@@ -3542,6 +3560,7 @@ async function clearSignedInDesktopState() {
   await localPersistenceRuntime.clear();
   await resetPrivateServiceContext();
   entitlementRuntime.clear();
+  consumptionModeRuntime.clear();
   conversationAssetRuntime.clear();
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
 }
@@ -9349,6 +9368,32 @@ ipcMain.handle(
 ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
   return authRuntime.snapshot();
 });
+
+ipcMain.handle('kt4-desktop:get-my-consumption-mode-policy', async (): Promise<DesktopConsumptionModePolicyV1 | null> => {
+  const snapshot = consumptionModeRuntime.snapshot();
+  if (snapshot.status === 'ready' && snapshot.policy) {
+    return snapshot.policy;
+  }
+  const refreshed = await consumptionModeRuntime.sync(buildCorrelationId('desktop-consumption-mode-policy'));
+  return refreshed.policy ?? null;
+});
+
+ipcMain.handle(
+  'kt4-desktop:switch-my-consumption-mode',
+  async (
+    _event,
+    args: {
+      selectedMode: Kt4ConsumptionModeCodeV1;
+    }
+  ): Promise<DesktopConsumptionModePolicyV1 | null> => {
+    const refreshed = await consumptionModeRuntime.switchMode(
+      args.selectedMode,
+      buildCorrelationId('desktop-consumption-mode-switch')
+    );
+    await entitlementRuntime.sync('desktop-entitlement-after-mode-switch');
+    return refreshed.policy ?? null;
+  }
+);
 
 ipcMain.handle('kt4-desktop:list-my-teams', async (): Promise<DesktopTeamSummaryV1[]> => {
   return listMyTeams();

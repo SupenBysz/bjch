@@ -25,9 +25,11 @@ import type {
   ContactTagSchemaV1,
   ContactTagValuesResponseV1,
   DebugSessionV1,
+  DesktopConsumptionModePolicyV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogSubmitArgsV1,
+  Kt4ConsumptionModeCodeV1,
   NetworkLogEntryV1,
   NetworkLogSnapshotV1,
   PatchContactTagValuesRequestV1,
@@ -500,6 +502,10 @@ export interface DesktopBridgeApi {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
+  switchMyConsumptionMode(args: {
+    selectedMode: Kt4ConsumptionModeCodeV1;
+  }): Promise<DesktopConsumptionModePolicyV1 | null>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -849,6 +855,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async logout() {
     return invokeDesktopChannel('auth-logout');
+  },
+  async getMyConsumptionModePolicy() {
+    return invokeDesktopChannel('get-my-consumption-mode-policy');
+  },
+  async switchMyConsumptionMode(args) {
+    return invokeDesktopChannel('switch-my-consumption-mode', args);
   },
   async listMyTeams() {
     return invokeDesktopChannel('list-my-teams');

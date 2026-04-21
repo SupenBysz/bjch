@@ -91,6 +91,7 @@ import type {
   ConversationArchiveRuntimeSnapshotV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
+  DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformPortDialogPayloadV1,
@@ -103,6 +104,7 @@ import type {
   DesktopTeamMemberV1,
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
+  Kt4ConsumptionModeCodeV1,
   NetworkLogChannelV1,
   NetworkLogEntryV1,
   NetworkLogSnapshotV1,
@@ -198,6 +200,10 @@ type DesktopBridgeApi = {
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
+  getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
+  switchMyConsumptionMode(args: {
+    selectedMode: Kt4ConsumptionModeCodeV1;
+  }): Promise<DesktopConsumptionModePolicyV1 | null>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
@@ -3474,6 +3480,43 @@ function buildRuntimeProbeKey(input: {
   return `${platform}:${instanceId}`;
 }
 
+function resolveConsumptionModeCodeFromSnapshot(consumeMode?: number | null): Kt4ConsumptionModeCodeV1 | null {
+  switch (consumeMode) {
+    case 1:
+      return 'day';
+    case 2:
+      return 'character';
+    case 3:
+      return 'port';
+    default:
+      return null;
+  }
+}
+
+function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | undefined, locale: Locale) {
+  switch (mode) {
+    case 'day':
+      return locale === 'zh-CN' ? '按天' : 'By day';
+    case 'character':
+      return locale === 'zh-CN' ? '按字符' : 'By characters';
+    case 'port':
+      return locale === 'zh-CN' ? '按端口' : 'By ports';
+    default:
+      return '-';
+  }
+}
+
+function formatConsumptionModeLockedReason(reason: string | undefined, locale: Locale) {
+  switch (reason) {
+    case 'locked_by_institution':
+      return locale === 'zh-CN' ? '机构已锁定消费模式' : 'Locked by institution';
+    case 'single_mode_only':
+      return locale === 'zh-CN' ? '当前机构只开放了 1 种消费模式' : 'Single mode only';
+    default:
+      return locale === 'zh-CN' ? '当前不可切换' : 'Switching unavailable';
+  }
+}
+
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
 const CONTACT_PROFILE_CANDIDATE_OVERSCAN = 2;
 const CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT = 6;
@@ -3488,6 +3531,8 @@ export function App() {
   const windowBridge = window.kt4Window;
   const [auth, setAuth] = useState<DesktopAuthSnapshotV1 | null>(null);
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
+  const [consumptionModePolicy, setConsumptionModePolicy] = useState<DesktopConsumptionModePolicyV1 | null>(null);
+  const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
@@ -4351,6 +4396,36 @@ export function App() {
     };
   }, [bridge, isAuthenticated]);
 
+  useEffect(() => {
+    let active = true;
+
+    async function loadConsumptionModePolicy() {
+      if (!bridge || auth?.status !== 'authenticated') {
+        if (active) {
+          setConsumptionModePolicy(null);
+        }
+        return;
+      }
+
+      try {
+        const policy = await bridge.getMyConsumptionModePolicy();
+        if (active) {
+          setConsumptionModePolicy(policy);
+        }
+      } catch {
+        if (active) {
+          setConsumptionModePolicy(null);
+        }
+      }
+    }
+
+    void loadConsumptionModePolicy();
+
+    return () => {
+      active = false;
+    };
+  }, [bridge, auth?.status, auth?.userId]);
+
   function handleSaveProxy() {
     writeLocalStorageWithLegacyMirror(
       LOGIN_PROXY_STORAGE_KEY,
@@ -4427,6 +4502,34 @@ export function App() {
     } finally {
       setSubmitting(false);
       setQuickLoginKey(null);
+    }
+  }
+
+  async function handleSwitchConsumptionMode(selectedMode: Kt4ConsumptionModeCodeV1) {
+    if (!bridge) {
+      showAppError('preload bridge unavailable');
+      return;
+    }
+
+    setConsumptionModeActionState('switching');
+    clearAppError();
+    try {
+      const [policy, runtimeSummary] = await Promise.all([
+        bridge.switchMyConsumptionMode({ selectedMode }),
+        bridge.getRuntimeSummary()
+      ]);
+      setConsumptionModePolicy(policy);
+      setSummary(runtimeSummary);
+      showAppMessage(
+        locale === 'zh-CN'
+          ? `消费模式已切换为${formatConsumptionModeLabel(selectedMode, locale)}`
+          : `Consumption mode switched to ${formatConsumptionModeLabel(selectedMode, locale)}`,
+        'success'
+      );
+    } catch (error) {
+      showAppError(error instanceof Error ? error.message : 'consumption mode switch failed');
+    } finally {
+      setConsumptionModeActionState('idle');
     }
   }
 
@@ -5765,20 +5868,18 @@ export function App() {
   const entitlementSnapshot = entitlementState?.snapshot;
   const pluginResolution = pluginResolutionSnapshot ?? summary?.pluginResolution ?? null;
   const pluginExecution = summary?.pluginExecution ?? null;
-  const entitlementModeLabel =
-    entitlementSnapshot?.consumeMode === 1
-      ? locale === 'zh-CN'
-        ? '按天'
-        : 'By day'
-      : entitlementSnapshot?.consumeMode === 2
-        ? locale === 'zh-CN'
-          ? '按字符'
-          : 'By characters'
-        : entitlementSnapshot?.consumeMode === 3
-          ? locale === 'zh-CN'
-            ? '按端口'
-            : 'By ports'
-          : '-';
+  const effectiveConsumptionMode =
+    consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
+  const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
+  const consumptionModeOptionsLabel =
+    (
+      consumptionModePolicy?.availableModes?.map((mode: Kt4ConsumptionModeCodeV1) =>
+        formatConsumptionModeLabel(mode, locale)
+      ) ?? []
+    ).join(' / ') || '-';
+  const consumptionModeLockedReason = consumptionModePolicy?.editable
+    ? null
+    : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale);
   const entitlementPrimaryLabel = entitlementSnapshot?.primaryDisplay.label ?? '-';
   const entitlementPrimaryValue = entitlementSnapshot?.primaryDisplay.value ?? '-';
   const networkProbe =
@@ -13789,12 +13890,53 @@ export function App() {
                             </Text>
                             <Text size="sm">{entitlementModeLabel}</Text>
                           </Group>
+                          <Group justify="space-between" align="flex-start">
+                            <Text size="sm" c="dimmed">
+                              {locale === 'zh-CN' ? '可用模式' : 'Available Modes'}
+                            </Text>
+                            <Box style={{ maxWidth: '60%', textAlign: 'right' }}>
+                              <Text size="sm">{consumptionModeOptionsLabel}</Text>
+                              {consumptionModeLockedReason ? (
+                                <Text size="xs" c="dimmed" mt={4}>
+                                  {consumptionModeLockedReason}
+                                </Text>
+                              ) : null}
+                            </Box>
+                          </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
                               {entitlementPrimaryLabel}
                             </Text>
                             <Text size="sm">{entitlementPrimaryValue}</Text>
                           </Group>
+                          {consumptionModePolicy?.availableModes?.length ? (
+                            <Stack gap={6} mt="xs">
+                              <Text size="xs" c="dimmed">
+                                {locale === 'zh-CN' ? '切换消费模式' : 'Switch Consumption Mode'}
+                              </Text>
+                              <Group gap="xs">
+                                {consumptionModePolicy.availableModes.map((mode: Kt4ConsumptionModeCodeV1) => {
+                                  const active = consumptionModePolicy.effectiveMode === mode;
+                                  return (
+                                    <Button
+                                      key={mode}
+                                      size="xs"
+                                      variant={active ? 'filled' : 'light'}
+                                      disabled={!consumptionModePolicy.editable || consumptionModeActionState === 'switching'}
+                                      loading={consumptionModeActionState === 'switching' && active}
+                                      onClick={() => {
+                                        if (!active) {
+                                          void handleSwitchConsumptionMode(mode);
+                                        }
+                                      }}
+                                    >
+                                      {formatConsumptionModeLabel(mode, locale)}
+                                    </Button>
+                                  );
+                                })}
+                              </Group>
+                            </Stack>
+                          ) : null}
                         </Stack>
                       </Card>
                       <Card withBorder>
