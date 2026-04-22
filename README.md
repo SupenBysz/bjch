@@ -96,7 +96,7 @@ scripts/     本地调试与构建脚本
 
 ## 本地开发
 
-1. 默认后端入口使用 `KT4_BACKEND_BASE_URL=https://bus4.ktcp.cc`。
+1. 默认后端入口必须通过本地 `.env.local` 或环境变量显式提供 `KT4_BACKEND_BASE_URL`。
 2. 安装依赖：`npm install`
 3. 运行校验：`npm run verify:desktop-shell`
 4. 启动桌面壳：`npm run start:desktop-shell`
@@ -107,3 +107,4 @@ scripts/     本地调试与构建脚本
 
 - [docs/local-development.md](docs/local-development.md)
 - [docs/development-plan.md](docs/development-plan.md)
+- [docs/device-runtime-env-init.md](docs/device-runtime-env-init.md)

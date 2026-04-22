@@ -29,7 +29,7 @@
 当前业务后端 canonical 入口优先使用：
 
 ```bash
-KT4_BACKEND_BASE_URL=https://bus4.ktcp.cc
+KT4_BACKEND_BASE_URL=https://<business-backend-base-url>
 ```
 
 如需显式 debug override，再按服务单独覆盖：
@@ -50,9 +50,11 @@ KT4_RUNTIME_MODE=
 
 说明：
 
-- `KT4_BACKEND_BASE_URL` 是当前业务后端统一 host，默认目标应为 `https://bus4.ktcp.cc`。
+- `KT4_BACKEND_BASE_URL` 是当前业务后端统一 host，必须通过本地 `.env.local` 或环境变量显式提供。
 - `KT4_*_SERVICE_URL` 只用于显式 debug override，不再建议把 `localhost` 当成客户端业务默认入口。
 - 当前正式方向仍是：桌面客户端最终只消费 `kt4-*` 服务，且默认走统一公网入口。
+- 设备域相关的真实调试、测试、发布地址不写入仓库；如需预置设备域入口，只允许写入 `.env.local` 或 `~/.kt4-desktop/.env.local`。
+- 设备域初始化约束见 [device-runtime-env-init.md](device-runtime-env-init.md)。
 
 ## 常用命令
 

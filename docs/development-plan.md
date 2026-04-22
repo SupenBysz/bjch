@@ -58,7 +58,7 @@
 
 本仓在 R32 中负责桌面客户端入口：
 
-- 登录后通过 `bus4.ktcp.cc` 拉取自己的团队。
+- 登录后通过 `<business-backend-domain>` 拉取自己的团队。
 - 创建团队、查看成员、添加成员、设置/取消管理员。
 - 根据服务端返回的团队角色隐藏不可操作按钮。
 - 不直连服务内网端口，不本地伪造团队权限成功。
@@ -1300,7 +1300,7 @@
    - 当前固定 backlog 已收口；后续若继续，只应重新发起新的候选重评
 118. `R28 bus4 unified backend cutover planning accepted`：已新增 [kt4-r28-bus4-unified-backend-cutover-planning-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r28-bus4-unified-backend-cutover-planning-v1.md:1)，当前已冻结新的环境接入切片：
    - 当前目标：
-     - 将 KT4 客户端业务后端默认入口统一到 `https://bus4.ktcp.cc`
+     - 将 KT4 客户端业务后端默认入口统一到 `https://<business-backend-domain>`
      - 去掉业务路径上的隐式 `localhost / 127.0.0.1:*` 默认值
      - 去掉业务路径上的 `KT4_*` 服务地址 fallback
    - 当前明确保留：
@@ -1316,18 +1316,18 @@
      - `docs/local-development.md`
      - `scripts/dev-desktop-debug.sh`
    - 当前唯一外部阻断：
-     - 开发机本地 `ktcp.cc` split-DNS 污染
+     - 开发机本地 `<domain-suffix>` split-DNS 污染
    - 当前下一步只进入：
      - `R28-S1 bus4 unified backend cutover implementation`
-119. `R28-S1 bus4 unified backend cutover implementation accepted`：已新增 [kt4-r28-s1-bus4-unified-backend-cutover-implementation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r28-s1-bus4-unified-backend-cutover-implementation-v1.md:1)，当前客户端默认业务后端入口已切到 `https://bus4.ktcp.cc`：
+119. `R28-S1 bus4 unified backend cutover implementation accepted`：已新增 [kt4-r28-s1-bus4-unified-backend-cutover-implementation-v1.md](/Volumes/AiWorkSpace/KT/nkt/docs/kt4-r28-s1-bus4-unified-backend-cutover-implementation-v1.md:1)，当前客户端默认业务后端入口已切到 `https://<business-backend-domain>`：
    - 当前已完成：
      - `KT4_BACKEND_BASE_URL` 成为统一后端 host override
-     - 未设置 `KT4_BACKEND_BASE_URL` 时默认使用 `https://bus4.ktcp.cc`
+     - 未设置 `KT4_BACKEND_BASE_URL` 时默认使用 `https://<business-backend-domain>`
      - `KT4_*_SERVICE_URL` 继续仅作为显式 debug override
      - 活跃业务服务 base URL 选择已移除 `KT4_*` 服务地址 fallback
      - 活跃业务服务 base URL 选择已移除隐式 `127.0.0.1:180xx` 默认值
      - env 文件加载已移除 `.kt4-desktop` 与 `KT4_DESKTOP_ENV_FILE` fallback
-     - 本机 `~/.kt4-desktop/.env.local` 已收口到 `KT4_BACKEND_BASE_URL=https://bus4.ktcp.cc`
+     - 本机 `~/.kt4-desktop/.env.local` 已收口到 `KT4_BACKEND_BASE_URL=https://<business-backend-domain>`
    - 当前保留：
      - Vite renderer dev host
      - CDP remote debugging
@@ -1339,7 +1339,7 @@
    - 当前结果：
      - `desktop-main: 183 pass / 0 fail`
    - 当前外部注意事项：
-     - 这台开发 Mac 仍存在 `/etc/resolver/ktcp.cc` split-DNS 污染，可能影响本机直接访问 `bus4.ktcp.cc`
+     - 这台开发 Mac 仍存在 `/etc/resolver/<domain-suffix>` split-DNS 污染，可能影响本机直接访问 `<business-backend-domain>`
      - 客户端代码和本机 KT4 env 已不再要求客户机器修改 DNS 或调用原始后端 IP
 
 ## 约束

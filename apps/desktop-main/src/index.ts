@@ -515,7 +515,7 @@ function normalizeConfiguredBaseUrl(value: string | undefined | null) {
 
 const kt4BackendBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL) ??
-  'https://bus4.ktcp.cc';
+  'https://backend.example.invalid';
 
 function resolveKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
   for (const candidate of candidates) {

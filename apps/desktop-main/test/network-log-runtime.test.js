@@ -11,7 +11,7 @@ test('network log runtime preserves raw headers and url query secrets', () => {
     channel: 'host',
     source: 'host.fetch',
     method: 'GET',
-    url: 'https://bus4.ktcp.cc/api/v1/auth/session?token=secret&keyword=ok',
+    url: 'https://backend.example.invalid/api/v1/auth/session?token=secret&keyword=ok',
     startedAt: '2026-04-20T00:00:00.000Z',
     requestHeaders: {
       Authorization: 'Bearer secret',
@@ -33,7 +33,7 @@ test('network log runtime caps entries and supports pause', () => {
     channel: 'host',
     source: 'host.fetch',
     method: 'GET',
-    url: 'https://bus4.ktcp.cc/one',
+    url: 'https://backend.example.invalid/one',
     startedAt: '2026-04-20T00:00:00.000Z',
     redacted: true
   });
@@ -41,7 +41,7 @@ test('network log runtime caps entries and supports pause', () => {
     channel: 'host',
     source: 'host.fetch',
     method: 'GET',
-    url: 'https://bus4.ktcp.cc/two',
+    url: 'https://backend.example.invalid/two',
     startedAt: '2026-04-20T00:00:01.000Z',
     redacted: true
   });
@@ -49,14 +49,14 @@ test('network log runtime caps entries and supports pause', () => {
     channel: 'host',
     source: 'host.fetch',
     method: 'GET',
-    url: 'https://bus4.ktcp.cc/three',
+    url: 'https://backend.example.invalid/three',
     startedAt: '2026-04-20T00:00:02.000Z',
     redacted: true
   });
 
   assert.deepEqual(
     runtime.snapshot().entries.map((entry) => entry.url),
-    ['https://bus4.ktcp.cc/two', 'https://bus4.ktcp.cc/three']
+    ['https://backend.example.invalid/two', 'https://backend.example.invalid/three']
   );
   assert.equal(runtime.snapshot().droppedCount, 1);
 
@@ -65,7 +65,7 @@ test('network log runtime caps entries and supports pause', () => {
     channel: 'host',
     source: 'host.fetch',
     method: 'GET',
-    url: 'https://bus4.ktcp.cc/four',
+    url: 'https://backend.example.invalid/four',
     startedAt: '2026-04-20T00:00:03.000Z',
     redacted: true
   });
@@ -87,7 +87,7 @@ test('host fetch hook records response preview without consuming business respon
     const runtime = createNetworkLogRuntime({ capacity: 10 });
     runtime.installHostFetchHook();
 
-    const response = await fetch('https://bus4.ktcp.cc/api/v1/auth/login?token=secret', {
+    const response = await fetch('https://backend.example.invalid/api/v1/auth/login?token=secret', {
       method: 'POST',
       headers: {
         Authorization: 'Bearer secret',
