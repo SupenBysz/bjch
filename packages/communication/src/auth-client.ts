@@ -1,4 +1,5 @@
 import type {
+  Kt4DeviceTokenExchangeResultV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
   Kt4LoginRequestV1,
@@ -23,6 +24,7 @@ export interface AuthClient extends ServiceClient {
   login(request: Kt4LoginRequestV1, correlationId: string): Promise<Kt4LoginResultV1>;
   introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4IntrospectionResultV1>;
   refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
+  exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   revoke(accessToken: string, correlationId: string): Promise<void>;
 }
 
@@ -57,6 +59,17 @@ interface Kt4IntrospectResult {
   active: boolean;
   user?: Kt4UserView;
   session?: Kt4SessionView;
+  token_type?: string;
+}
+
+interface Kt4DeviceTokenResult {
+  token_type: string;
+  token: string;
+  audience: string;
+  scope: string[];
+  device_id: string;
+  expires_at: string;
+  expires_in: number;
 }
 
 function mapKt4SessionRecord(
@@ -245,6 +258,38 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       }
 
       return response.data;
+    },
+    async exchangeDeviceToken(accessToken, deviceId, correlationId) {
+      const response = await kt4Gateway.send<
+        { device_id: string; client_type: string },
+        Kt4DeviceTokenResult
+      >({
+        method: 'POST',
+        endpoint: '/api/v1/auth/device-token',
+        correlationId,
+        payload: {
+          device_id: deviceId,
+          client_type: options.clientType ?? 'desktop'
+        },
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'X-KTC-Device-Id': deviceId
+        }
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_device_token_exchange_failed');
+      }
+
+      return {
+        tokenType: response.data.token_type,
+        deviceToken: response.data.token,
+        audience: response.data.audience,
+        scope: response.data.scope ?? [],
+        deviceId: response.data.device_id,
+        expiresAt: response.data.expires_at,
+        expiresIn: response.data.expires_in
+      };
     },
     async revoke(accessToken, correlationId) {
       if (contractMode === 'kt4') {

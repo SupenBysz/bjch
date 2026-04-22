@@ -15,6 +15,8 @@ interface PersistedAuthState {
   deviceId: string;
   username?: string;
   accessToken?: string;
+  deviceToken?: string;
+  deviceTokenExpiresAt?: string;
   refreshToken?: string;
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
@@ -44,6 +46,7 @@ export interface AuthRuntime {
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
+  getDeviceToken(): string | undefined;
 }
 
 function buildSnapshot(
@@ -58,6 +61,7 @@ function buildSnapshot(
     userId: overrides.userId ?? state.session?.userId,
     authBaseUrl: options.authBaseUrl,
     hasAccessToken: Boolean(state.accessToken),
+    hasDeviceToken: Boolean(state.deviceToken),
     hasRefreshToken: Boolean(state.refreshToken),
     session: overrides.session ?? state.session,
     privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
@@ -128,10 +132,33 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       ...state,
       username: username ?? result.session.username,
       accessToken: result.accessToken,
+      deviceToken: undefined,
+      deviceTokenExpiresAt: undefined,
       refreshToken: result.refreshToken,
       session: result.session,
       privateRuntime: result.privateRuntime,
       lastRefreshAt: new Date().toISOString()
+    };
+  }
+
+  async function refreshDeviceToken() {
+    if (!state.accessToken || !state.deviceId) {
+      state = {
+        ...state,
+        deviceToken: undefined,
+        deviceTokenExpiresAt: undefined
+      };
+      return;
+    }
+    const result = await authClient.exchangeDeviceToken(
+      state.accessToken,
+      state.deviceId,
+      'desktop-auth-device-token'
+    );
+    state = {
+      ...state,
+      deviceToken: result.deviceToken,
+      deviceTokenExpiresAt: result.expiresAt
     };
   }
 
@@ -219,6 +246,15 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
             return buildSnapshot(state, options, lastError ? { status: 'failed', lastError } : { status: 'anonymous' });
           }
 
+          try {
+            await refreshDeviceToken();
+          } catch (error) {
+            return buildSnapshot(state, options, {
+              status: 'authenticated',
+              lastError: error instanceof Error ? error.message : 'kt4_device_token_exchange_failed'
+            });
+          }
+
           await persist();
           return buildSnapshot(state, options, { status: 'authenticated' });
         } finally {
@@ -243,6 +279,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         );
 
         applyLoginResult(result, args.username);
+        await refreshDeviceToken();
         state.lastLoginAt = new Date().toISOString();
         await persist();
         return buildSnapshot(state, options, { status: 'authenticated' });
@@ -269,6 +306,9 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     getAccessToken() {
       return state.accessToken;
+    },
+    getDeviceToken() {
+      return state.deviceToken;
     }
   };
 }

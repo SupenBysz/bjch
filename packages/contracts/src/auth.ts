@@ -55,6 +55,16 @@ export interface Kt4ExchangeResultV1 {
   privateRuntime?: Kt4PrivateRuntimeContextV1;
 }
 
+export interface Kt4DeviceTokenExchangeResultV1 {
+  tokenType: string;
+  deviceToken: string;
+  audience: string;
+  scope: string[];
+  deviceId: string;
+  expiresAt: string;
+  expiresIn: number;
+}
+
 export type Kt4LoginResultV1 = Kt4ExchangeResultV1;
 
 export interface Kt4IntrospectionResultV1 {
@@ -81,6 +91,7 @@ export interface DesktopAuthSnapshotV1 {
   userId?: string;
   authBaseUrl: string;
   hasAccessToken: boolean;
+  hasDeviceToken: boolean;
   hasRefreshToken: boolean;
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
