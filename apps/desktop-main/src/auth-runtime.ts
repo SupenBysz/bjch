@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
+  Kt4BrandProfileV1,
   Kt4PrivateRuntimeContextV1,
   Kt4LoginResultV1,
   Kt4SessionRecordV1,
@@ -20,6 +21,7 @@ interface PersistedAuthState {
   refreshToken?: string;
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
+  brand?: Kt4BrandProfileV1;
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
@@ -66,6 +68,7 @@ function buildSnapshot(
     hasRefreshToken: Boolean(state.refreshToken),
     session: overrides.session ?? state.session,
     privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
+    brand: overrides.brand ?? state.brand,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -123,7 +126,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
 
   async function clearState(reason?: string) {
     state = {
-      deviceId: state.deviceId
+      deviceId: state.deviceId,
+      brand: state.brand
     };
     await persist();
     return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
@@ -139,6 +143,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       refreshToken: result.refreshToken,
       session: result.session,
       privateRuntime: result.privateRuntime,
+      brand: result.brand ?? state.brand,
       lastRefreshAt: new Date().toISOString()
     };
   }
@@ -230,6 +235,14 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     }
     const result = await authClient.introspect(state.accessToken, state.deviceId, 'desktop-auth-introspect');
     applyIntrospectionResult(result);
+    try {
+      state = {
+        ...state,
+        brand: await authClient.getBrandProfile(state.accessToken, 'desktop-auth-brand-profile')
+      };
+    } catch {
+      // keep restore available even when brand lookup is temporarily unavailable
+    }
     return true;
   }
 

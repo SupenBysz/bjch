@@ -48,11 +48,31 @@ export interface Kt4PrivateRuntimeContextV1 {
   expiresAt?: string;
 }
 
+export interface Kt4BrandProfileV1 {
+  scopeType?: string;
+  institutionId?: string;
+  institutionName?: string;
+  adminTitle: string;
+  adminSubtitle?: string;
+  clientTitle: string;
+  clientSubtitle?: string;
+  logoAssetId?: string;
+  logoUrl?: string;
+  status?: string;
+  remark?: string;
+  createdBy?: string;
+  updatedBy?: string;
+  source?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Kt4ExchangeResultV1 {
   accessToken: string;
   refreshToken: string;
   session: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
+  brand?: Kt4BrandProfileV1;
 }
 
 export interface Kt4DeviceTokenExchangeResultV1 {
@@ -95,6 +115,7 @@ export interface DesktopAuthSnapshotV1 {
   hasRefreshToken: boolean;
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
+  brand?: Kt4BrandProfileV1;
   lastError?: string;
   lastLoginAt?: string;
   lastRefreshAt?: string;

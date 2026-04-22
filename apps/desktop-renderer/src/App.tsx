@@ -91,6 +91,7 @@ import type {
   ConversationArchiveRuntimeSnapshotV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
+  Kt4BrandProfileV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
@@ -1199,6 +1200,19 @@ type AppMessageState = {
   tone: AppMessageTone;
   text: string;
 };
+
+function resolveDesktopBrandProfile(
+  locale: Locale,
+  snapshot: DesktopAuthSnapshotV1 | null | undefined
+): Kt4BrandProfileV1 {
+  return {
+    adminTitle: 'KT4 Admin Host',
+    adminSubtitle: locale === 'zh-CN' ? '平台管理后台' : 'Admin Console',
+    clientTitle: 'KT4 Desktop Client',
+    clientSubtitle: locale === 'zh-CN' ? '桌面客户端' : 'Desktop Client',
+    ...(snapshot?.brand ?? {})
+  };
+}
 
 function isContactTagValueItemType(itemType: ContactTagItemTypeV1) {
   return itemType !== 'divider';
@@ -3726,6 +3740,7 @@ export function App() {
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
   const workspaceCopy = WORKBENCH_COPY[locale];
+  const effectiveBrand = resolveDesktopBrandProfile(locale, auth);
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -3748,6 +3763,10 @@ export function App() {
       ? 'general'
       : selectedSettingsSection;
   const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
+
+  useEffect(() => {
+    document.title = effectiveBrand.clientTitle;
+  }, [effectiveBrand.clientTitle]);
 
   const clearTagCenterLivePreviewTimer = () => {
     if (tagCenterLivePreviewTimerRef.current) {
@@ -9227,9 +9246,12 @@ export function App() {
           </div>
           <aside className="login-stage__aside window-no-drag">
             <div>
+              {effectiveBrand.logoUrl ? (
+                <img className="login-stage__brand-logo" src={effectiveBrand.logoUrl} alt={effectiveBrand.clientTitle} />
+              ) : null}
               <p className="eyebrow login-stage__eyebrow">{copy.eyebrow}</p>
-              <h1>{copy.title}</h1>
-              <p className="muted login-stage__lead">{copy.lead}</p>
+              <h1>{effectiveBrand.clientTitle}</h1>
+              <p className="muted login-stage__lead">{effectiveBrand.clientSubtitle || copy.lead}</p>
             </div>
 
             <div className="login-stage__chips">
@@ -9495,26 +9517,39 @@ export function App() {
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>
             <Group gap={12} wrap="nowrap">
-              <Box
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 11,
-                  background: 'var(--mantine-color-blue-light)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--mantine-color-blue-6)',
-                  flexShrink: 0
-                }}
-              >
-                <IconSparkles size={24} stroke={1.8} />
-              </Box>
-              <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
-                {locale === 'zh-CN'
-                  ? '控天AI智能拓客'
-                  : 'Kontian AI Smart Growth'}
-              </Text>
+              {effectiveBrand.logoUrl ? (
+                <img
+                  className="workspace-branding__logo"
+                  src={effectiveBrand.logoUrl}
+                  alt={effectiveBrand.clientTitle}
+                />
+              ) : (
+                <Box
+                  style={{
+                    width: 46,
+                    height: 46,
+                    borderRadius: 11,
+                    background: 'var(--mantine-color-blue-light)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--mantine-color-blue-6)',
+                    flexShrink: 0
+                  }}
+                >
+                  <IconSparkles size={24} stroke={1.8} />
+                </Box>
+              )}
+              <Stack gap={2}>
+                <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
+                  {effectiveBrand.clientTitle}
+                </Text>
+                {effectiveBrand.clientSubtitle ? (
+                  <Text size="sm" c="dimmed">
+                    {effectiveBrand.clientSubtitle}
+                  </Text>
+                ) : null}
+              </Stack>
             </Group>
           </Box>
         </Box>
@@ -14608,13 +14643,19 @@ export function App() {
             setIsLogoutConfirmOpen(false);
           }
         }}
-        title={workspaceCopy.logoutConfirmTitle}
+        title={
+          locale === 'zh-CN'
+            ? `确认退出 ${effectiveBrand.clientTitle}？`
+            : `Log out of ${effectiveBrand.clientTitle}?`
+        }
         centered
         withCloseButton={!isLogoutSubmitting}
       >
         <Stack gap="md">
           <Text size="sm" c="dimmed">
-            {workspaceCopy.logoutConfirmDetail}
+            {locale === 'zh-CN'
+              ? `退出后会清理当前登录状态，并返回 ${effectiveBrand.clientTitle} 登录页。`
+              : `This will clear the current session and return to the ${effectiveBrand.clientTitle} sign-in page.`}
           </Text>
           <Group justify="flex-end" gap="sm">
             <Button

@@ -1,4 +1,5 @@
 import type {
+  Kt4BrandProfileV1,
   Kt4DeviceTokenExchangeResultV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
@@ -24,6 +25,7 @@ export interface AuthClient extends ServiceClient {
   login(request: Kt4LoginRequestV1, correlationId: string): Promise<Kt4LoginResultV1>;
   introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4IntrospectionResultV1>;
   refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
+  getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   revoke(accessToken: string, correlationId: string): Promise<void>;
 }
@@ -53,6 +55,7 @@ interface Kt4AuthResult {
   session: Kt4SessionView;
   tokens: Kt4TokenPair;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
+  brand?: Kt4BrandProfileV1;
 }
 
 interface Kt4IntrospectResult {
@@ -148,7 +151,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
             options
           ),
-          privateRuntime: response.data.privateRuntime
+          privateRuntime: response.data.privateRuntime,
+          brand: response.data.brand
         };
       }
 
@@ -239,7 +243,8 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             response.data.tokens.access_expires_at ?? response.data.session.access_expires_at,
             options
           ),
-          privateRuntime: response.data.privateRuntime
+          privateRuntime: response.data.privateRuntime,
+          brand: response.data.brand
         };
       }
 
@@ -255,6 +260,22 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'kt4_refresh_failed');
+      }
+
+      return response.data;
+    },
+    async getBrandProfile(accessToken, correlationId) {
+      const response = await kt4Gateway.send<never, Kt4BrandProfileV1>({
+        method: 'GET',
+        endpoint: '/api/v1/auth/brand-profile',
+        correlationId,
+        headers: {
+          Authorization: `Bearer ${accessToken}`
+        }
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_brand_profile_failed');
       }
 
       return response.data;

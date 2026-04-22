@@ -68,6 +68,7 @@ import type {
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
   DebugSessionV1,
+  Kt4BrandProfileV1,
   Kt4ConsumptionModeCodeV1,
   PluginHostApiV1,
   RegistryResolveRequestV1,
@@ -192,7 +193,8 @@ import { createNetworkLogRuntime } from './network-log-runtime';
 
 loadDesktopEnv();
 
-const APP_DISPLAY_NAME = '控天AI智能拓客';
+const DEFAULT_APP_DISPLAY_NAME = 'KT4 Desktop Client';
+const DEFAULT_APP_SUBTITLE = '桌面客户端';
 const APP_VERSION = '3.6.0';
 const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
@@ -347,7 +349,7 @@ function createArchiveReusableTranslationFromOpenConversationItem(
   };
 }
 
-app.setName(APP_DISPLAY_NAME);
+app.setName(DEFAULT_APP_DISPLAY_NAME);
 
 function configureGeolocationPermissions() {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
@@ -488,7 +490,7 @@ function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
 
 const runtimeContext: HostRuntimeContext = {
   identity: {
-    appName: APP_DISPLAY_NAME,
+    appName: DEFAULT_APP_DISPLAY_NAME,
     appVersion: APP_VERSION,
     deviceId: 'bootstrap-device'
   },
@@ -654,6 +656,32 @@ const authRuntime = createAuthRuntime({
   clientType: 'desktop-client',
   clientVersion: APP_VERSION
 });
+
+function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | undefined): Kt4BrandProfileV1 {
+  return {
+    adminTitle: 'KT4 Admin Host',
+    adminSubtitle: '平台管理后台',
+    clientTitle: DEFAULT_APP_DISPLAY_NAME,
+    clientSubtitle: DEFAULT_APP_SUBTITLE,
+    ...(snapshot?.brand ?? {})
+  };
+}
+
+function resolveDesktopAppTitle(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
+  return `${resolveDesktopBrandProfile(snapshot).clientTitle}`.trim() || DEFAULT_APP_DISPLAY_NAME;
+}
+
+function syncDesktopBrandPresentation(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
+  const appTitle = resolveDesktopAppTitle(snapshot);
+  app.setName(appTitle);
+  runtimeContext.identity.appName = appTitle;
+
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.setTitle(appTitle);
+    }
+  }
+}
 
 const runtimeControlClient = createDeviceRuntimeClient({
   baseUrl: deviceServiceBaseUrl,
@@ -1377,7 +1405,7 @@ async function measureLoginDiagnostics() {
   ]);
 
   return {
-    appName: APP_DISPLAY_NAME,
+    appName: resolveDesktopAppTitle(authRuntime.snapshot()),
     appVersion: APP_VERSION,
     probes,
     measuredAt: new Date().toISOString()
@@ -3571,7 +3599,8 @@ async function clearSignedInDesktopState() {
 }
 
 async function handleForcedLogout(reason: string) {
-  await authRuntime.forceLogout(reason);
+  const snapshot = await authRuntime.forceLogout(reason);
+  syncDesktopBrandPresentation(snapshot);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
 }
@@ -6303,7 +6332,7 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
     show: false,
     width: 480,
     height: 720,
-    title: APP_DISPLAY_NAME,
+    title: resolveDesktopAppTitle(),
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -7573,7 +7602,7 @@ function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
     resizable: Boolean(authRuntime.snapshot().status === 'authenticated'),
     maximizable: Boolean(authRuntime.snapshot().status === 'authenticated'),
     fullscreenable: Boolean(authRuntime.snapshot().status === 'authenticated'),
-    title: APP_DISPLAY_NAME,
+    title: resolveDesktopAppTitle(),
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
     webPreferences: {
@@ -7825,9 +7854,9 @@ async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
       defaultId: 1,
       cancelId: 0,
       noLink: true,
-      title: APP_DISPLAY_NAME,
-      message: '确认退出控天AI智能拓客？',
-      detail: '当前已登录，退出后会关闭聊天作业端。'
+      title: resolveDesktopAppTitle(authSnapshot),
+      message: `确认退出${resolveDesktopAppTitle(authSnapshot)}？`,
+      detail: '当前已登录，退出后会关闭桌面客户端。'
     });
 
     if (response === 1) {
@@ -7987,7 +8016,7 @@ async function openLanguagePickerWindow(
       maximizable: false,
       minimizable: false,
       fullscreenable: false,
-      title: APP_DISPLAY_NAME,
+      title: resolveDesktopAppTitle(),
       webPreferences: {
         preload: resolvePreloadEntry(),
         contextIsolation: true,
@@ -8097,7 +8126,7 @@ async function openAnnouncementsPanelWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: APP_DISPLAY_NAME,
+    title: resolveDesktopAppTitle(),
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -8190,7 +8219,7 @@ async function openRegisterAccountWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: APP_DISPLAY_NAME,
+    title: resolveDesktopAppTitle(),
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -8338,7 +8367,7 @@ async function openPlatformPortDialogWindow(
       maximizable: false,
       minimizable: false,
       fullscreenable: false,
-      title: APP_DISPLAY_NAME,
+      title: resolveDesktopAppTitle(),
       webPreferences: {
         preload: resolvePreloadEntry(),
         contextIsolation: true,
@@ -9687,7 +9716,7 @@ ipcMain.handle(
       defaultId: 2,
       cancelId: 0,
       noLink: true,
-      title: APP_DISPLAY_NAME,
+      title: resolveDesktopAppTitle(),
       message: isZh ? '有未保存的附加信息修改' : 'Unsaved customer profile changes',
       detail: isZh
         ? `当前附加信息表单还有未保存修改。切换到「${targetTitle}」前，先决定是否保存当前修改。`
@@ -10203,6 +10232,7 @@ ipcMain.handle(
     }
   ): Promise<DesktopAuthSnapshotV1> => {
     const snapshot = await authRuntime.login(args);
+    syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
       await hydrateAuthenticatedDesktopState(snapshot, 'login');
     } else {
@@ -10226,6 +10256,7 @@ ipcMain.handle(
 
 ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
+  syncDesktopBrandPresentation(snapshot);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
   return snapshot;
@@ -10318,6 +10349,7 @@ app.whenReady().then(async () => {
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
   await conversationArchiveRuntime.init();
   const restoredAuth = await authRuntime.restore();
+  syncDesktopBrandPresentation(restoredAuth);
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
   if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
     await hydrateAuthenticatedDesktopState(restoredAuth, 'restore');
