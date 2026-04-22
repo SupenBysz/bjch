@@ -1,5 +1,5 @@
 import type { AuthRuntime } from './auth-runtime';
-import type { RuntimeControlClient } from '@kt4/communication';
+import type { DeviceRuntimeClient } from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
   status: 'idle' | 'ready' | 'failed';
@@ -20,7 +20,7 @@ export interface RuntimeControlRuntime {
 }
 
 interface RuntimeControlRuntimeOptions {
-  client: RuntimeControlClient;
+  client: DeviceRuntimeClient;
   authRuntime: AuthRuntime;
   clientVersion: string;
   platform: string;

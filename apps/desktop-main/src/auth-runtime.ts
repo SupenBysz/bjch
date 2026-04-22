@@ -47,6 +47,7 @@ export interface AuthRuntime {
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
   getDeviceToken(): string | undefined;
+  ensureDeviceToken(): Promise<string | undefined>;
 }
 
 function buildSnapshot(
@@ -113,6 +114,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   const persistFile = path.join(app.getPath('userData'), 'state', 'auth-session.json');
   let state: PersistedAuthState = loadInitialState(persistFile);
   let inflightRestore: Promise<DesktopAuthSnapshotV1> | null = null;
+  let inflightDeviceTokenRefresh: Promise<string | undefined> | null = null;
 
   async function persist() {
     await mkdir(path.dirname(persistFile), { recursive: true });
@@ -160,6 +162,41 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       deviceToken: result.deviceToken,
       deviceTokenExpiresAt: result.expiresAt
     };
+  }
+
+  function shouldRefreshDeviceToken() {
+    if (!state.deviceToken || !state.deviceTokenExpiresAt) {
+      return true;
+    }
+
+    const expiresAt = Date.parse(state.deviceTokenExpiresAt);
+    if (Number.isNaN(expiresAt)) {
+      return true;
+    }
+
+    return expiresAt <= Date.now() + 60_000;
+  }
+
+  async function ensureDeviceTokenValue() {
+    if (!state.accessToken || !state.deviceId) {
+      return undefined;
+    }
+    if (!shouldRefreshDeviceToken()) {
+      return state.deviceToken;
+    }
+    if (inflightDeviceTokenRefresh) {
+      return inflightDeviceTokenRefresh;
+    }
+
+    inflightDeviceTokenRefresh = (async () => {
+      await refreshDeviceToken();
+      await persist()
+      return state.deviceToken;
+    })().finally(() => {
+      inflightDeviceTokenRefresh = null;
+    });
+
+    return inflightDeviceTokenRefresh;
   }
 
   function applyIntrospectionResult(result: {
@@ -309,6 +346,9 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     getDeviceToken() {
       return state.deviceToken;
+    },
+    async ensureDeviceToken() {
+      return ensureDeviceTokenValue();
     }
   };
 }

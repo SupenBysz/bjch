@@ -20,7 +20,7 @@ import {
   createPluginControlClient,
   createPrivateServiceClient,
   createRegistryClient,
-  createRuntimeControlClient,
+  createDeviceRuntimeClient,
   sanitizeHttpHeaders,
   setCommunicationNetworkLogObserver,
   type AssetServiceAuthContext,
@@ -536,7 +536,11 @@ const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_BILLING_BASE_URL
 );
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
-const runtimeControlBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RUNTIME_CONTROL_SERVICE_URL);
+const deviceServiceBaseUrl = resolveKt4ServiceBaseUrl(
+  process.env.KT4_DEVICE_SERVICE_URL,
+  process.env.KT4_DEVICE_BASE_URL,
+  process.env.KT4_RUNTIME_CONTROL_SERVICE_URL
+);
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
 const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
 const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CONTACT_PROFILE_SERVICE_URL);
@@ -641,10 +645,6 @@ const privateServiceClient: PrivateServiceClient = {
   }
 };
 
-const runtimeControlClient = createRuntimeControlClient({
-  baseUrl: runtimeControlBaseUrl
-});
-
 const authRuntime = createAuthRuntime({
   authBaseUrl,
   clientMode: runtimeContext.options.runtimeMode,
@@ -653,6 +653,11 @@ const authRuntime = createAuthRuntime({
   contractMode: 'kt4',
   clientType: 'desktop-client',
   clientVersion: APP_VERSION
+});
+
+const runtimeControlClient = createDeviceRuntimeClient({
+  baseUrl: deviceServiceBaseUrl,
+  getDeviceToken: () => authRuntime.ensureDeviceToken()
 });
 
 interface Kt4ApiEnvelope<T> {

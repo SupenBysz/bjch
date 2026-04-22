@@ -1,0 +1,175 @@
+import { createServiceClientInfo, sanitizeHttpHeaders, type ServiceClient } from './client';
+import {
+  emitCommunicationNetworkLog,
+  headersToRecord,
+  markNetworkLogSkipHostFetch
+} from './network-log';
+
+export interface DeviceRuntimeHeartbeatRequest {
+  sessionId: string;
+  userId: string;
+  username: string;
+  clientId: string;
+  clientType: string;
+  deviceId: string;
+  clientVersion: string;
+  platform: string;
+}
+
+export interface DeviceRuntimeSessionView {
+  id: string;
+  user_id: string;
+  username: string;
+  client_id: string;
+  client_type: string;
+  device_id: string;
+  client_version: string;
+  platform: string;
+  status: string;
+  first_seen_at: string;
+  last_heartbeat_at: string;
+  expires_at: string;
+  kicked_at?: string;
+  kick_reason?: string;
+}
+
+export interface DeviceRuntimeHeartbeatResult {
+  user_id: string;
+  username: string;
+  online_count: number;
+  session: DeviceRuntimeSessionView;
+  as_of: string;
+}
+
+export interface DeviceRuntimeUserClientsResult {
+  user_id: string;
+  username?: string;
+  online_count: number;
+  clients: DeviceRuntimeSessionView[];
+  as_of: string;
+}
+
+export interface DeviceRuntimeClient extends ServiceClient {
+  heartbeat(request: DeviceRuntimeHeartbeatRequest, correlationId: string): Promise<DeviceRuntimeHeartbeatResult>;
+  listUserClients(userId: string, correlationId: string): Promise<DeviceRuntimeUserClientsResult>;
+}
+
+export interface DeviceRuntimeClientOptions {
+  baseUrl: string;
+  getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+}
+
+interface Kt4Envelope<T> {
+  code?: string;
+  message?: string;
+  data?: T;
+}
+
+function buildUrl(baseUrl: string, endpoint: string) {
+  return new URL(endpoint, baseUrl);
+}
+
+async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
+  baseUrl: string;
+  endpoint: string;
+  method: 'GET' | 'POST';
+  correlationId: string;
+  payload?: TPayload;
+  getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+}): Promise<TResponse> {
+  const token = args.getDeviceToken ? await args.getDeviceToken() : undefined;
+  if (!token) {
+    throw new Error('kt4_device_token_missing');
+  }
+
+  const url = buildUrl(args.baseUrl, args.endpoint);
+  const headers = sanitizeHttpHeaders({
+    'Content-Type': 'application/json',
+    'X-Trace-ID': args.correlationId,
+    'X-Correlation-Id': args.correlationId,
+    Authorization: `Bearer ${token}`
+  });
+  const startedAt = Date.now();
+  const body = args.method === 'GET' || args.payload === undefined ? undefined : JSON.stringify(args.payload);
+
+  const response = await fetch(url, markNetworkLogSkipHostFetch({
+    method: args.method,
+    headers,
+    body
+  }));
+  const text = await response.text();
+  emitCommunicationNetworkLog({
+    serviceName: 'kt4-device-service',
+    method: args.method,
+    url: url.toString(),
+    startedAt,
+    endedAt: Date.now(),
+    status: response.status,
+    ok: response.ok,
+    requestHeaders: headers,
+    responseHeaders: headersToRecord(response.headers),
+    requestBody: args.payload,
+    responseBodyText: text,
+    traceId: response.headers.get('x-trace-id') ?? response.headers.get('x-request-id') ?? undefined,
+    correlationId: response.headers.get('x-correlation-id') ?? args.correlationId
+  });
+
+  let parsed: Kt4Envelope<TResponse> | undefined;
+  if (text.trim()) {
+    parsed = JSON.parse(text) as Kt4Envelope<TResponse>;
+  }
+  if (!response.ok || !parsed?.data) {
+    throw new Error(parsed?.message ?? parsed?.code ?? `${response.status} ${response.statusText}`.trim());
+  }
+  return parsed.data;
+}
+
+export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): DeviceRuntimeClient {
+  const info = createServiceClientInfo('kt4-device-service', options.baseUrl);
+
+  return {
+    info() {
+      return info;
+    },
+    async heartbeat(request, correlationId) {
+      return sendDeviceRuntimeRequest<
+        {
+          session_id: string;
+          user_id: string;
+          username: string;
+          client_id: string;
+          client_type: string;
+          device_id: string;
+          client_version: string;
+          platform: string;
+        },
+        DeviceRuntimeHeartbeatResult
+      >({
+        baseUrl: options.baseUrl,
+        endpoint: '/api/v1/device/runtime/sessions/heartbeat',
+        method: 'POST',
+        correlationId,
+        payload: {
+          session_id: request.sessionId,
+          user_id: request.userId,
+          username: request.username,
+          client_id: request.clientId,
+          client_type: request.clientType,
+          device_id: request.deviceId,
+          client_version: request.clientVersion,
+          platform: request.platform
+        },
+        getDeviceToken: options.getDeviceToken
+      });
+    },
+    async listUserClients(userId, correlationId) {
+      return sendDeviceRuntimeRequest<never, DeviceRuntimeUserClientsResult>({
+        baseUrl: options.baseUrl,
+        endpoint: `/api/v1/device/runtime/users/${encodeURIComponent(userId)}/clients`,
+        method: 'GET',
+        correlationId,
+        getDeviceToken: options.getDeviceToken
+      });
+    }
+  };
+}

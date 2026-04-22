@@ -3,6 +3,7 @@ export * from './kt4-client';
 export * from './network-log';
 export * from './auth-client';
 export * from './consumption-mode-client';
+export * from './device-runtime-client';
 export * from './entitlement-client';
 export * from './runtime-control-client';
 export * from './registry-client';
