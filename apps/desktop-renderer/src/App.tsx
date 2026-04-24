@@ -115,17 +115,17 @@ import type {
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
-import facebookIcon from './assets/platform-icons/facebook.svg?raw';
-import googleVoiceIcon from './assets/platform-icons/google-voice.svg?raw';
+import facebookIcon from './assets/platform-icons/figma/facebook.png';
+import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
 import homeIcon from './assets/platform-icons/home.svg?raw';
-import instagramIcon from './assets/platform-icons/instagram.svg?raw';
-import lineIcon from './assets/platform-icons/line.svg?raw';
-import messengerIcon from './assets/platform-icons/messenger.svg?raw';
-import skypeIcon from './assets/platform-icons/skype.svg?raw';
-import telegramCnIcon from './assets/platform-icons/telegram-cn.svg?raw';
-import telegramIcon from './assets/platform-icons/telegram.svg?raw';
-import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
-import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
+import instagramIcon from './assets/platform-icons/figma/instagram.png';
+import lineIcon from './assets/platform-icons/figma/line.png';
+import messengerIcon from './assets/platform-icons/figma/messenger.png';
+import skypeIcon from './assets/platform-icons/figma/skype.png';
+import telegramCnIcon from './assets/platform-icons/figma/telegram-cn.png';
+import telegramIcon from './assets/platform-icons/figma/telegram.png';
+import tiktokIcon from './assets/platform-icons/figma/tiktok.png';
+import whatsappIcon from './assets/platform-icons/figma/whatsapp.png';
 import loginAccountIcon from './assets/login/login-account-icon.svg';
 import loginPageBgDark from './assets/login/login-bg.jpg';
 import loginPageBgLight from './assets/login/login-bg-l.jpg';
@@ -2006,7 +2006,15 @@ type SupportedPlatform = {
   label: string;
   icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
   brandAsset?: string;
+  brandAssetFit?: PlatformIconAssetFit;
   brandColor?: string;
+};
+
+type PlatformIconAssetFit = {
+  offsetX?: number;
+  offsetY?: number;
+  radius?: number;
+  scale?: number;
 };
 
 const TAG_CENTER_DEFAULT_COLOR = '#94a3b8';
@@ -2251,20 +2259,105 @@ function buildTagCenterSaveFeedback(
   return null;
 }
 
+const PLATFORM_ICON_DESIGN_SIZE = 54;
+
+const FIGMA_PLATFORM_ICON_FITS = {
+  whatsapp: { offsetX: -0.96, offsetY: -0.96, scale: 55.929 / PLATFORM_ICON_DESIGN_SIZE },
+  facebook: { offsetX: -2.61, offsetY: -2.61, scale: 1.0968 },
+  messenger: { scale: 1 },
+  telegram: { offsetX: -2.47, offsetY: -2.47, scale: 58.948 / PLATFORM_ICON_DESIGN_SIZE },
+  'telegram-cn': { offsetX: -2.47, offsetY: -2.47, scale: 58.948 / PLATFORM_ICON_DESIGN_SIZE },
+  line: { offsetX: -1.67, offsetY: -1.67, scale: 57.331 / PLATFORM_ICON_DESIGN_SIZE },
+  tiktok: { offsetX: -1.94, offsetY: -1.94, scale: 1.0719 },
+  'google-voice': { scale: 1 },
+  instagram: { offsetX: -1.45, offsetY: -1.45, scale: 56.906 / PLATFORM_ICON_DESIGN_SIZE },
+  skype: { offsetX: -2.23, offsetY: -2.23, scale: 58.459 / PLATFORM_ICON_DESIGN_SIZE }
+} satisfies Record<string, PlatformIconAssetFit>;
+
 const SUPPORTED_PLATFORMS: SupportedPlatform[] = [
   { id: 'chatgpt', label: 'ChatGPT', icon: IconBrain, brandAsset: chatgptIcon, brandColor: '#333333' },
-  { id: 'whatsapp', label: 'WhatsApp', icon: IconBrandWhatsapp, brandAsset: whatsappIcon, brandColor: '#25D366' },
-  { id: 'facebook', label: 'FaceBook', icon: IconBrandFacebook, brandAsset: facebookIcon, brandColor: '#1877F2' },
-  { id: 'messenger', label: 'Messenger', icon: IconBrandMessenger, brandAsset: messengerIcon, brandColor: '#0084FF' },
-  { id: 'telegram', label: 'Telegram', icon: IconBrandTelegram, brandAsset: telegramIcon, brandColor: '#2AABEE' },
-  { id: 'telegram-cn', label: '电报中文版', icon: IconBrandTelegram, brandAsset: telegramCnIcon, brandColor: '#2AABEE' },
-  { id: 'line', label: 'Line', icon: IconBrandLine, brandAsset: lineIcon, brandColor: '#06C755' },
-  { id: 'tiktok', label: 'Tiktok', icon: IconBrandTiktok, brandAsset: tiktokIcon, brandColor: '#252F3F' },
-  { id: 'google-voice', label: 'Google Voice', icon: IconPhone, brandAsset: googleVoiceIcon, brandColor: '#34A853' },
-  { id: 'instagram', label: 'Instagram', icon: IconBrandInstagram, brandAsset: instagramIcon, brandColor: '#EF3C3C' },
+  {
+    id: 'whatsapp',
+    label: 'WhatsApp',
+    icon: IconBrandWhatsapp,
+    brandAsset: whatsappIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.whatsapp,
+    brandColor: '#25D366'
+  },
+  {
+    id: 'facebook',
+    label: 'FaceBook',
+    icon: IconBrandFacebook,
+    brandAsset: facebookIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.facebook,
+    brandColor: '#1877F2'
+  },
+  {
+    id: 'messenger',
+    label: 'Messenger',
+    icon: IconBrandMessenger,
+    brandAsset: messengerIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.messenger,
+    brandColor: '#0084FF'
+  },
+  {
+    id: 'telegram',
+    label: 'Telegram',
+    icon: IconBrandTelegram,
+    brandAsset: telegramIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.telegram,
+    brandColor: '#2AABEE'
+  },
+  {
+    id: 'telegram-cn',
+    label: '电报中文版',
+    icon: IconBrandTelegram,
+    brandAsset: telegramCnIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS['telegram-cn'],
+    brandColor: '#2AABEE'
+  },
+  {
+    id: 'line',
+    label: 'Line',
+    icon: IconBrandLine,
+    brandAsset: lineIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.line,
+    brandColor: '#06C755'
+  },
+  {
+    id: 'tiktok',
+    label: 'Tiktok',
+    icon: IconBrandTiktok,
+    brandAsset: tiktokIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.tiktok,
+    brandColor: '#252F3F'
+  },
+  {
+    id: 'google-voice',
+    label: 'Google Voice',
+    icon: IconPhone,
+    brandAsset: googleVoiceIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS['google-voice'],
+    brandColor: '#34A853'
+  },
+  {
+    id: 'instagram',
+    label: 'Instagram',
+    icon: IconBrandInstagram,
+    brandAsset: instagramIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.instagram,
+    brandColor: '#EF3C3C'
+  },
   { id: 'custom', label: 'Custom', icon: IconBrandChrome },
   { id: 'ip-check', label: 'IP检测', icon: IconSparkles },
-  { id: 'skype', label: 'Skype', icon: IconSparkles, brandAsset: skypeIcon, brandColor: '#1B92D0' },
+  {
+    id: 'skype',
+    label: 'Skype',
+    icon: IconSparkles,
+    brandAsset: skypeIcon,
+    brandAssetFit: FIGMA_PLATFORM_ICON_FITS.skype,
+    brandColor: '#1B92D0'
+  },
   { id: 'group-create', label: '创建分组', icon: IconSparkles }
 ] as const;
 
@@ -2274,6 +2367,7 @@ const TOOL_PLATFORM_IDS = new Set(['chatgpt', 'custom', 'ip-check', 'group-creat
 function PlatformGlyph({
   label,
   asset,
+  assetFit,
   Icon,
   size,
   muted = false,
@@ -2283,6 +2377,7 @@ function PlatformGlyph({
 }: {
   label: string;
   asset?: string;
+  assetFit?: PlatformIconAssetFit;
   Icon?: SupportedPlatform['icon'];
   size: number;
   muted?: boolean;
@@ -2328,6 +2423,49 @@ function PlatformGlyph({
   }
 
   if (asset) {
+    const normalizedAsset = asset.trimStart();
+    const isSvgMarkup = normalizedAsset.startsWith('<svg');
+    const assetScale = assetFit?.scale ?? 1;
+    const sizeRatio = size / PLATFORM_ICON_DESIGN_SIZE;
+    const assetRadius = assetFit?.radius ?? Math.max(4, (10 * size) / PLATFORM_ICON_DESIGN_SIZE);
+
+    if (!isSvgMarkup) {
+      return (
+        <Box
+          aria-hidden="true"
+          style={{
+            width: size,
+            height: size,
+            display: 'block',
+            lineHeight: 0,
+            opacity: muted ? 0.72 : 1,
+            overflow: 'hidden',
+            position: 'relative',
+            borderRadius: assetRadius,
+            transform: `scale(${scale})`,
+            transformOrigin: 'center center'
+          }}
+        >
+          <img
+            alt=""
+            draggable={false}
+            src={asset}
+            style={{
+              position: 'absolute',
+              left: (assetFit?.offsetX ?? 0) * sizeRatio,
+              top: (assetFit?.offsetY ?? 0) * sizeRatio,
+              width: size * assetScale,
+              height: size * assetScale,
+              maxWidth: 'none',
+              objectFit: 'cover',
+              pointerEvents: 'none',
+              userSelect: 'none'
+            }}
+          />
+        </Box>
+      );
+    }
+
     return (
       <Box
         aria-hidden="true"
@@ -8950,6 +9088,7 @@ export function App() {
             <PlatformGlyph
               label={identityPlatform.label}
               asset={identityPlatform.brandAsset}
+              assetFit={identityPlatform.brandAssetFit}
               Icon={identityPlatform.icon}
               size={32}
               active={false}
@@ -8969,6 +9108,7 @@ export function App() {
             <PlatformGlyph
               label={identityPlatform.label}
               asset={identityPlatform.brandAsset}
+              assetFit={identityPlatform.brandAssetFit}
               Icon={identityPlatform.icon}
               size={32}
               active
@@ -9044,6 +9184,7 @@ export function App() {
       <PlatformGlyph
         label={args.platformLabel}
         asset={supportedPlatformMap.get(args.platformId)?.brandAsset}
+        assetFit={supportedPlatformMap.get(args.platformId)?.brandAssetFit}
         Icon={supportedPlatformMap.get(args.platformId)?.icon}
         size={args.size}
       />
@@ -10119,6 +10260,7 @@ export function App() {
                           <PlatformGlyph
                             label={platform.label}
                             asset={platform.brandAsset}
+                            assetFit={platform.brandAssetFit}
                             Icon={platform.icon}
                             size={28}
                             active={active}
@@ -10183,6 +10325,7 @@ export function App() {
                           <PlatformGlyph
                             label={platform.label}
                             asset={platform.brandAsset}
+                            assetFit={platform.brandAssetFit}
                             Icon={platform.icon}
                             size={40}
                             active={active}
@@ -12099,31 +12242,81 @@ export function App() {
                                           }
                                         }}
                                       >
-                                        <button
-                                          className="home-platform-matrix__add"
-                                          type="button"
-                                          aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
-                                          onClick={(event) => {
-                                            event.preventDefault();
-                                            event.stopPropagation();
-                                            openCreatePlatformPortDialog(platform.id);
-                                          }}
-                                        >
-                                          <IconPlus size={14} stroke={2.2} />
-                                        </button>
-                                        <Box className="home-platform-matrix__icon">
-                                          <PlatformGlyph
-                                            label={platform.label}
-                                            asset={platform.brandAsset}
-                                            Icon={platform.icon}
-                                            size={30}
-                                            active={platform.count > 0}
-                                            accentColor={platform.brandColor ?? navAccentColor}
-                                            scale={1.04}
-                                          />
-                                        </Box>
-                                        <Text className="home-platform-matrix__label">{platform.label}</Text>
-                                        {badgeCount > 0 ? <Text className="home-platform-matrix__badge">+{badgeCount}</Text> : null}
+                                        <div className="home-platform-matrix__header">
+                                          <Text className="home-platform-matrix__label">{platform.label}</Text>
+                                          {badgeCount > 0 ? <Text className="home-platform-matrix__badge">+{badgeCount}</Text> : null}
+                                        </div>
+                                        <div className="home-platform-matrix__stage">
+                                          <div className="home-platform-matrix__primary">
+                                            <Box
+                                              className="home-platform-matrix__icon"
+                                              data-brand-kind={platform.brandAssetFit ? 'figma' : platform.brandAsset ? 'asset' : 'fallback'}
+                                            >
+                                              <PlatformGlyph
+                                                label={platform.label}
+                                                asset={platform.brandAsset}
+                                                assetFit={platform.brandAssetFit}
+                                                Icon={platform.icon}
+                                                size={PLATFORM_ICON_DESIGN_SIZE}
+                                                active={platform.count > 0}
+                                                accentColor={platform.brandColor ?? navAccentColor}
+                                                scale={1}
+                                              />
+                                            </Box>
+                                          </div>
+                                          <div className="home-platform-matrix__actions">
+                                            <button
+                                              className="home-platform-matrix__action home-platform-matrix__action--home"
+                                              type="button"
+                                              aria-label={
+                                                locale === 'zh-CN'
+                                                  ? `打开 ${platform.label} 平台主页`
+                                                  : `Open ${platform.label} platform home`
+                                              }
+                                              onClick={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                openPlatformWorkspace(platform.id);
+                                              }}
+                                            >
+                                              <span
+                                                className="home-platform-matrix__action-shell"
+                                                data-brand-kind={platform.brandAssetFit ? 'figma' : platform.brandAsset ? 'asset' : 'fallback'}
+                                              >
+                                                <PlatformGlyph
+                                                  label={platform.label}
+                                                  asset={platform.brandAsset}
+                                                  assetFit={platform.brandAssetFit}
+                                                  Icon={platform.icon}
+                                                  size={PLATFORM_ICON_DESIGN_SIZE}
+                                                  active={platform.count > 0}
+                                                  accentColor={platform.brandColor ?? navAccentColor}
+                                                  scale={1}
+                                                />
+                                              </span>
+                                              <span className="home-platform-matrix__action-label">
+                                                {locale === 'zh-CN' ? '平台主页' : 'Platform'}
+                                              </span>
+                                            </button>
+                                            <button
+                                              className="home-platform-matrix__action home-platform-matrix__action--add"
+                                              type="button"
+                                              aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                              onClick={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                openCreatePlatformPortDialog(platform.id);
+                                              }}
+                                            >
+                                              <span className="home-platform-matrix__action-shell home-platform-matrix__action-shell--add">
+                                                <IconPlus size={26} stroke={2.1} />
+                                              </span>
+                                              <span className="home-platform-matrix__action-label">
+                                                {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                                              </span>
+                                            </button>
+                                          </div>
+                                        </div>
                                       </Box>
                                     );
                                   })}

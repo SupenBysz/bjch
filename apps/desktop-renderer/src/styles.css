@@ -1494,7 +1494,7 @@ select {
 
 .platform-home__card {
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 16px;
   transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
 }
 
@@ -5143,6 +5143,8 @@ select {
 
 .workspace-shell-frame[data-home-scene='true'] {
   --kt4-workspace-statusbar-height: 40px;
+  --home-nav-selected-height: 40px;
+  --home-tab-button-height: var(--home-nav-selected-height);
   grid-template-rows: 60px minmax(0, 1fr);
   --home-nav-shell-bg: #050505;
   --home-right-shell-bg: rgba(39, 38, 37, 0.6);
@@ -5175,8 +5177,12 @@ select {
   --home-status-border: rgba(255, 255, 255, 0.06);
   --home-tab-fg: #ffffff;
   --home-tab-active-fg: #000000;
-  --home-tab-active-bg: center / 120px 45px no-repeat url('./assets/home/home-tab-active.png');
+  --home-tab-active-bg: center / 120px var(--home-tab-button-height) no-repeat url('./assets/home/home-tab-active.png');
   --home-tab-close-bg: rgba(0, 0, 0, 0.08);
+  --platform-entry-motion-fast: 120ms;
+  --platform-entry-motion: 180ms;
+  --platform-entry-motion-slow: 220ms;
+  --platform-entry-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .workspace-shell-frame[data-home-scene='true'][data-workspace-theme='light'] {
@@ -5683,22 +5689,42 @@ select {
 }
 
 .workspace-shell-frame[data-home-scene='true'] .workspace-center-pane {
-  padding: 14px 18px 14px;
+  padding: 0;
+  overflow: hidden;
 }
 
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-shell {
-  gap: 10px;
+  position: relative;
+  gap: 0;
+  overflow: hidden;
 }
 
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tabs-bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  flex: none;
+  width: 100%;
   margin: 0;
-  height: 45px;
-  min-height: 45px;
-  max-height: 45px;
+  height: 64px;
+  min-height: 64px;
+  max-height: 64px;
+  padding: 15px 18px 9px;
+  box-sizing: border-box;
   border: 0;
-  background: transparent;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.015);
   box-shadow: none;
   overflow: visible;
+  backdrop-filter: blur(20px) saturate(1.55);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+}
+
+.workspace-shell-frame[data-home-scene='true'][data-workspace-theme='dark'] .home-workspace-tabs-bar {
+  background: rgba(0, 0, 0, 0.015);
+  box-shadow: none;
 }
 
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tabs-root,
@@ -5710,9 +5736,9 @@ select {
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tab,
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tab__content,
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tab__close-slot {
-  height: 45px;
-  min-height: 45px;
-  max-height: 45px;
+  height: var(--home-tab-button-height);
+  min-height: var(--home-tab-button-height);
+  max-height: var(--home-tab-button-height);
 }
 
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tabs {
@@ -5725,7 +5751,7 @@ select {
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-tab-indicator {
   top: 0;
   bottom: auto;
-  height: 45px;
+  height: var(--home-tab-button-height);
   border-radius: 10px;
   background: var(--home-tab-active-bg);
   opacity: 0;
@@ -5844,7 +5870,13 @@ select {
 }
 
 .workspace-shell-frame[data-home-scene='true'] .home-workspace-panel {
-  padding-top: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 78px 18px 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .home-dashboard {
@@ -5857,8 +5889,8 @@ select {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 214px;
   gap: 20px;
-  min-height: 255px;
-  padding: 27px 30px 22px;
+  min-height: 235px;
+  padding: 24px 30px 19px;
   border-radius: 16px;
   border: 1px solid var(--home-border);
   background: var(--home-hero-surface);
@@ -6008,30 +6040,33 @@ select {
 }
 
 .home-platform-matrix {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
-  border-radius: 18px;
+  border-radius: 24px;
   border: 1px solid var(--home-border);
   background: var(--home-surface);
+  background-clip: padding-box;
   box-shadow: var(--home-shadow);
-  min-height: 233px;
-  padding: 16px 20px 14px;
+  min-height: 260px;
+  padding: 18px 20px;
   overflow: hidden;
 }
 
 .workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-platform-matrix {
-  border: 0;
+  border: 1px solid transparent;
   background:
-    center / 100% 100% no-repeat
-    url("./assets/home/home-platform-dark.svg");
-  box-shadow: none;
+    linear-gradient(161deg, #3d3610 0%, #121111 42%) padding-box,
+    linear-gradient(165deg, #b59b54 0%, #141414 100%) border-box;
+  box-shadow: 0 4px 20px rgba(198, 173, 133, 0.25);
 }
 
 .home-platform-matrix__column {
   min-width: 0;
   display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(112px, 1fr));
   border-left: 1px solid var(--home-divider);
 }
 
@@ -6042,63 +6077,107 @@ select {
 .home-platform-matrix__item {
   position: relative;
   min-width: 0;
-  padding: 10px 18px 10px 18px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
+  min-height: 0;
+  padding: 0 14px;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
   text-align: left;
   cursor: pointer;
-  transition: background 140ms ease, transform 140ms ease;
+  transition:
+    transform var(--platform-entry-motion) var(--platform-entry-ease);
 }
 
 .home-platform-matrix__item[data-row='bottom'] {
-  padding-top: 14px;
+  padding-top: 0;
+  border-top: 1px solid var(--home-divider);
 }
 
 .home-platform-matrix__item:hover,
 .home-platform-matrix__item:focus-visible {
-  background: var(--home-nav-hover-bg);
   transform: translateY(-1px);
   outline: none;
 }
 
-.home-platform-matrix__add {
+.home-platform-matrix__header {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--home-border);
-  border-radius: 50%;
-  background: var(--home-pill-bg);
-  color: var(--home-text-muted);
+  top: 10px;
+  left: 14px;
+  right: 14px;
+  z-index: 4;
+  width: auto;
+  min-height: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-platform-matrix__stage {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  width: min(154px, 100%);
+  height: auto;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-platform-matrix__primary {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.home-platform-matrix__add:hover {
-  background: var(--home-toolbar-hover);
-  color: var(--home-text);
-  border-color: color-mix(in srgb, var(--home-accent) 44%, transparent);
+  transition:
+    opacity 160ms ease,
+    filter var(--platform-entry-motion) ease,
+    transform var(--platform-entry-motion-slow) var(--platform-entry-ease);
 }
 
 .home-platform-matrix__icon {
   width: 54px;
   height: 54px;
-  border-radius: 14px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+  transform-origin: center;
+  transition:
+    box-shadow var(--platform-entry-motion-fast) ease,
+    transform var(--platform-entry-motion-slow) var(--platform-entry-ease);
+}
+
+.home-platform-matrix__icon[data-brand-kind='fallback'] {
+  border-radius: 16px;
   background: color-mix(in srgb, var(--home-pill-bg) 82%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--home-border) 70%, transparent);
 }
 
+.home-platform-matrix__icon[data-brand-kind='figma'] {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--home-text) 7%, transparent),
+    0 0 14px color-mix(in srgb, var(--home-text) 7%, transparent),
+    0 8px 18px rgba(0, 0, 0, 0.08);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-platform-matrix__icon[data-brand-kind='figma'] {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 16px rgba(255, 255, 255, 0.1),
+    0 8px 20px rgba(0, 0, 0, 0.24);
+}
+
 .home-platform-matrix__label {
   min-width: 0;
+  flex: 1 1 auto;
   font-size: 14px;
   line-height: 1.2;
   font-weight: 700;
@@ -6109,9 +6188,8 @@ select {
 }
 
 .home-platform-matrix__badge {
-  position: absolute;
-  top: 10px;
-  left: 78px;
+  position: static;
+  flex: 0 0 auto;
   min-width: 24px;
   height: 16px;
   padding: 0 6px;
@@ -6124,6 +6202,183 @@ select {
   font-size: 10px;
   line-height: 1;
   font-weight: 800;
+}
+
+.home-platform-matrix__item:hover .home-platform-matrix__primary,
+.home-platform-matrix__item:focus-visible .home-platform-matrix__primary,
+.home-platform-matrix__item:focus-within .home-platform-matrix__primary {
+  opacity: 0;
+  filter: none;
+  transform: scale(0.58);
+}
+
+.home-platform-matrix__item:hover .home-platform-matrix__icon,
+.home-platform-matrix__item:focus-visible .home-platform-matrix__icon,
+.home-platform-matrix__item:focus-within .home-platform-matrix__icon {
+  transform: scale(1.02);
+}
+
+.home-platform-matrix__actions {
+  position: absolute;
+  inset: 0 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease;
+}
+
+.home-platform-matrix__item:hover .home-platform-matrix__actions,
+.home-platform-matrix__item:focus-visible .home-platform-matrix__actions,
+.home-platform-matrix__item:focus-within .home-platform-matrix__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.home-platform-matrix__action {
+  min-width: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--home-text);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transform: translateX(16px) scale(0.88);
+  transition:
+    color var(--platform-entry-motion-fast) ease,
+    transform var(--platform-entry-motion) var(--platform-entry-ease);
+}
+
+.home-platform-matrix__action--add {
+  transform: translateX(-16px) scale(0.88);
+}
+
+.home-platform-matrix__item:hover .home-platform-matrix__action,
+.home-platform-matrix__item:focus-visible .home-platform-matrix__action,
+.home-platform-matrix__item:focus-within .home-platform-matrix__action {
+  transform: translateX(0) scale(1);
+}
+
+.home-platform-matrix__action:focus-visible {
+  outline: none;
+}
+
+.home-platform-matrix__action-shell {
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: transparent;
+  color: var(--home-text);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background var(--platform-entry-motion-fast) ease,
+    box-shadow var(--platform-entry-motion-fast) ease,
+    color var(--platform-entry-motion-fast) ease,
+    transform var(--platform-entry-motion) var(--platform-entry-ease);
+}
+
+.home-platform-matrix__action-shell[data-brand-kind='fallback'] {
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--home-pill-bg) 78%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-border) 80%, transparent),
+    0 8px 18px color-mix(in srgb, var(--home-accent) 10%, transparent);
+}
+
+.home-platform-matrix__action-shell[data-brand-kind='figma'] {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--home-text) 7%, transparent),
+    0 0 14px color-mix(in srgb, var(--home-text) 7%, transparent),
+    0 8px 18px rgba(0, 0, 0, 0.08);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-platform-matrix__action-shell[data-brand-kind='figma'] {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 16px rgba(255, 255, 255, 0.1),
+    0 8px 20px rgba(0, 0, 0, 0.24);
+}
+
+.home-platform-matrix__action-shell--add {
+  border-radius: 16px;
+  overflow: visible;
+  background: color-mix(in srgb, var(--home-accent) 18%, var(--home-pill-bg));
+  color: var(--home-accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-border) 80%, transparent),
+    0 8px 18px color-mix(in srgb, var(--home-accent) 10%, transparent);
+}
+
+.home-platform-matrix__action:hover .home-platform-matrix__action-shell,
+.home-platform-matrix__action:focus-visible .home-platform-matrix__action-shell {
+  color: var(--home-text);
+  transform: translateY(-1px) scale(1.03);
+}
+
+.home-platform-matrix__action:hover .home-platform-matrix__action-shell[data-brand-kind='fallback'],
+.home-platform-matrix__action:focus-visible .home-platform-matrix__action-shell[data-brand-kind='fallback'],
+.home-platform-matrix__action:hover .home-platform-matrix__action-shell--add,
+.home-platform-matrix__action:focus-visible .home-platform-matrix__action-shell--add {
+  background: var(--home-toolbar-hover);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-accent) 42%, transparent),
+    0 10px 20px color-mix(in srgb, var(--home-accent) 16%, transparent);
+}
+
+.home-platform-matrix__action-label {
+  max-width: 60px;
+  color: var(--home-text-muted);
+  font-size: 11px;
+  line-height: 1.15;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--platform-entry-motion-fast) ease;
+}
+
+.home-platform-matrix__action:hover .home-platform-matrix__action-label,
+.home-platform-matrix__action:focus-visible .home-platform-matrix__action-label {
+  color: var(--home-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-platform-matrix__item,
+  .home-platform-matrix__primary,
+  .home-platform-matrix__icon,
+  .home-platform-matrix__actions,
+  .home-platform-matrix__action,
+  .home-platform-matrix__action-shell,
+  .home-platform-matrix__action-label {
+    transition: none;
+  }
+
+  .home-platform-matrix__item:hover,
+  .home-platform-matrix__item:focus-visible,
+  .home-platform-matrix__item:hover .home-platform-matrix__primary,
+  .home-platform-matrix__item:focus-visible .home-platform-matrix__primary,
+  .home-platform-matrix__item:focus-within .home-platform-matrix__primary,
+  .home-platform-matrix__item:hover .home-platform-matrix__icon,
+  .home-platform-matrix__item:focus-visible .home-platform-matrix__icon,
+  .home-platform-matrix__item:focus-within .home-platform-matrix__icon,
+  .home-platform-matrix__action,
+  .home-platform-matrix__action-shell {
+    transform: none;
+    filter: none;
+  }
 }
 
 .home-tool-grid {
