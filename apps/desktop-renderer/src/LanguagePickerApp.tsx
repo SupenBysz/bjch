@@ -5,6 +5,7 @@ import {
   resolvePortLanguageFlag,
   resolvePortLanguageLabel
 } from './components/shared/port-language';
+import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
 
 type Locale = 'zh-CN' | 'en-US';
 type LanguagePickerField = 'account' | 'customer' | 'ui';
@@ -69,6 +70,7 @@ export function LanguagePickerApp() {
   const locale = resolveLocale(params.get('locale'));
   const field = resolveField(params.get('field'));
   const selectedValue = params.get('selected') ?? '';
+  const theme = resolveWindowThemeFromLocation();
   const bridge = (window as Window & { kt4Desktop?: LanguagePickerBridgeApi }).kt4Desktop;
   const [query, setQuery] = useState('');
 
@@ -121,7 +123,7 @@ export function LanguagePickerApp() {
   }, [bridge]);
 
   return (
-    <div className="language-picker-shell">
+    <ThemedWindowShell className="language-picker-shell" kind="language-picker" theme={theme}>
       <div className="language-picker-window">
         <header className="language-picker-window__header window-drag-region">
           <div className="language-picker-window__heading">
@@ -191,6 +193,6 @@ export function LanguagePickerApp() {
           )}
         </div>
       </div>
-    </div>
+    </ThemedWindowShell>
   );
 }

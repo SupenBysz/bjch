@@ -195,11 +195,13 @@ loadDesktopEnv();
 
 const DEFAULT_APP_DISPLAY_NAME = 'KT4 Desktop Client';
 const DEFAULT_APP_SUBTITLE = '桌面客户端';
-const APP_VERSION = '3.6.0';
+const APP_VERSION = '4.0.0';
 const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const WINDOW_CHANNEL_PREFIX = 'kt4-window:';
 const LEGACY_WINDOW_CHANNEL_PREFIX = 'kt4-window:';
+
+type DesktopWindowTheme = 'light' | 'dark';
 
 function resolveCanonicalCompatChannel(channel: string) {
   if (channel.startsWith(LEGACY_DESKTOP_CHANNEL_PREFIX)) {
@@ -540,6 +542,8 @@ const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
 const deviceServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_DEVICE_SERVICE_URL,
+  process.env.KT4_DEVICE_RUNTIME_BASE_URL,
+  process.env.KT4_DEVICE_RUNTIME_PUBLIC_BASE_URL,
   process.env.KT4_DEVICE_BASE_URL,
   process.env.KT4_RUNTIME_CONTROL_SERVICE_URL
 );
@@ -6109,6 +6113,100 @@ async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<st
   await targetWindow.loadFile(resolveRendererEntry());
 }
 
+function resolveDesktopWindowTheme(value: string | null | undefined): DesktopWindowTheme {
+  return value === 'light' ? 'light' : 'dark';
+}
+
+function buildThemedRendererQuery(query: Record<string, string>, theme?: DesktopWindowTheme): Record<string, string> {
+  return theme
+    ? {
+        ...query,
+        theme
+      }
+    : query;
+}
+
+interface ThemedChildWindowOptions {
+  parent?: BrowserWindow | null;
+  modal?: boolean;
+  width: number;
+  height: number;
+  minWidth?: number;
+  minHeight?: number;
+  x?: number;
+  y?: number;
+  resizable?: boolean;
+  movable?: boolean;
+  skipTaskbar?: boolean;
+  alwaysOnTop?: boolean;
+  focusable?: boolean;
+  frame?: boolean;
+  transparent?: boolean;
+  roundedCorners?: boolean;
+  hasShadow?: boolean;
+  backgroundColor?: string;
+  maximizable?: boolean;
+  minimizable?: boolean;
+  fullscreenable?: boolean;
+  autoHideMenuBar?: boolean;
+  webviewTag?: boolean;
+  title?: string;
+}
+
+function createThemedChildWindow(options: ThemedChildWindowOptions): BrowserWindow {
+  const transparent = options.transparent ?? true;
+
+  return new BrowserWindow({
+    parent: options.parent && !options.parent.isDestroyed() ? options.parent : undefined,
+    modal: options.modal ?? false,
+    show: false,
+    frame: options.frame ?? false,
+    transparent,
+    roundedCorners: options.roundedCorners ?? true,
+    hasShadow: options.hasShadow ?? true,
+    resizable: options.resizable ?? false,
+    movable: options.movable ?? true,
+    skipTaskbar: options.skipTaskbar ?? true,
+    alwaysOnTop: options.alwaysOnTop ?? false,
+    focusable: options.focusable ?? true,
+    width: options.width,
+    height: options.height,
+    minWidth: options.minWidth ?? options.width,
+    minHeight: options.minHeight ?? options.height,
+    x: options.x,
+    y: options.y,
+    backgroundColor: options.backgroundColor ?? (transparent ? '#00000000' : '#ffffff'),
+    maximizable: options.maximizable ?? false,
+    minimizable: options.minimizable ?? false,
+    fullscreenable: options.fullscreenable ?? false,
+    title: options.title ?? resolveDesktopAppTitle(),
+    autoHideMenuBar: options.autoHideMenuBar,
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: options.webviewTag ?? false
+    }
+  });
+}
+
+function centerChildWindowInParent(childWindow: BrowserWindow, parentWindow: BrowserWindow, padding = 12) {
+  if (childWindow.isDestroyed() || parentWindow.isDestroyed()) {
+    return;
+  }
+
+  const parentBounds = parentWindow.getBounds();
+  const childBounds = childWindow.getBounds();
+  const x = Math.round(parentBounds.x + (parentBounds.width - childBounds.width) / 2);
+  const y = Math.round(parentBounds.y + (parentBounds.height - childBounds.height) / 2);
+  childWindow.setBounds({
+    ...childBounds,
+    x: Math.max(parentBounds.x + padding, x),
+    y: Math.max(parentBounds.y + padding, y)
+  });
+}
+
 function createFixtureUrl(html: string): string {
   return `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`;
 }
@@ -7575,10 +7673,10 @@ function emitPrimaryWindowState(window: BrowserWindow) {
 }
 
 const LOGIN_WINDOW_SIZE = {
-  width: 960,
-  height: 360,
-  minWidth: 960,
-  minHeight: 360
+  width: 1280,
+  height: 720,
+  minWidth: 1180,
+  minHeight: 680
 } as const;
 
 const WORKSPACE_WINDOW_SIZE = {
@@ -7977,6 +8075,7 @@ async function openLanguagePickerWindow(
     locale: 'zh-CN' | 'en-US';
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
+    theme?: DesktopWindowTheme;
   },
   parentWindow?: BrowserWindow | null,
   options?: {
@@ -7994,36 +8093,21 @@ async function openLanguagePickerWindow(
 
   const isUiLanguagePicker = args.field === 'ui';
   const presentation = options?.presentation === 'window' ? 'window' : 'modal';
+  const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
 
   return new Promise<string | null>((resolve) => {
-    const modalWindow = new BrowserWindow({
+    const modalWindow = createThemedChildWindow({
       parent: resolvedParent,
       modal: presentation === 'modal',
-      show: false,
       frame: false,
       transparent: true,
-      roundedCorners: false,
-      hasShadow: false,
       resizable: true,
       skipTaskbar: presentation === 'window',
       alwaysOnTop: presentation === 'window',
-      focusable: true,
       width: isUiLanguagePicker ? 760 : 980,
       height: isUiLanguagePicker ? 460 : 640,
       minWidth: isUiLanguagePicker ? 680 : 820,
-      minHeight: isUiLanguagePicker ? 380 : 520,
-      backgroundColor: '#00000000',
-      maximizable: false,
-      minimizable: false,
-      fullscreenable: false,
-      title: resolveDesktopAppTitle(),
-      webPreferences: {
-        preload: resolvePreloadEntry(),
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: false,
-        webviewTag: false
-      }
+      minHeight: isUiLanguagePicker ? 380 : 520
     });
 
     const handle: LanguagePickerWindowHandle = {
@@ -8045,26 +8129,18 @@ async function openLanguagePickerWindow(
 
     modalWindow.once('ready-to-show', () => {
       if (presentation === 'window') {
-        const parentBounds = resolvedParent.getBounds();
-        const childBounds = modalWindow.getBounds();
-        const x = Math.round(parentBounds.x + (parentBounds.width - childBounds.width) / 2);
-        const y = Math.round(parentBounds.y + (parentBounds.height - childBounds.height) / 2);
-        modalWindow.setBounds({
-          ...childBounds,
-          x: Math.max(parentBounds.x, x),
-          y: Math.max(parentBounds.y, y)
-        });
+        centerChildWindowInParent(modalWindow, resolvedParent, 0);
       }
       modalWindow.show();
       modalWindow.focus();
     });
 
-    void loadRendererWindow(modalWindow, {
+    void loadRendererWindow(modalWindow, buildThemedRendererQuery({
       modal: 'language-picker',
       locale: args.locale,
       field: args.field,
       selected: args.selectedValue?.trim() ?? ''
-    }).catch((error) => {
+    }, theme)).catch((error) => {
       if (!handle.settled) {
         handle.settled = true;
         resolve(null);
@@ -8081,7 +8157,7 @@ async function openLanguagePickerWindow(
 }
 
 async function openAnnouncementsPanelWindow(
-  args: { locale: 'zh-CN' | 'en-US' },
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -8104,6 +8180,7 @@ async function openAnnouncementsPanelWindow(
   const marginTop = 72;
   const x = Math.max(parentBounds.x + 12, parentBounds.x + parentBounds.width - panelWidth - marginRight);
   const y = parentBounds.y + marginTop;
+  const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
 
   const panelWindow = new BrowserWindow({
     parent: resolvedParent,
@@ -8161,10 +8238,10 @@ async function openAnnouncementsPanelWindow(
     }
   });
 
-  void loadRendererWindow(panelWindow, {
+  void loadRendererWindow(panelWindow, buildThemedRendererQuery({
     modal: 'announcements-panel',
     locale: args.locale
-  }).catch((error) => {
+  }, theme)).catch((error) => {
     if (!panelWindow.isDestroyed()) {
       panelWindow.destroy();
     }
@@ -8176,7 +8253,7 @@ async function openAnnouncementsPanelWindow(
 }
 
 async function openRegisterAccountWindow(
-  args: { locale: 'zh-CN' | 'en-US' },
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -8195,6 +8272,7 @@ async function openRegisterAccountWindow(
   const height = 660;
   const x = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
   const y = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
+  const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
 
   const registerWindow = new BrowserWindow({
     parent: resolvedParent,
@@ -8246,10 +8324,10 @@ async function openRegisterAccountWindow(
     registerWindow.focus();
   });
 
-  void loadRendererWindow(registerWindow, {
+  void loadRendererWindow(registerWindow, buildThemedRendererQuery({
     modal: 'register-account',
     locale: args.locale
-  }).catch((error) => {
+  }, theme)).catch((error) => {
     if (!registerWindow.isDestroyed()) {
       registerWindow.destroy();
     }
@@ -8337,7 +8415,7 @@ async function openNetworkLogWindow(
 }
 
 async function openPlatformPortDialogWindow(
-  payload: DesktopPlatformPortDialogPayloadV1,
+  payload: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -8350,14 +8428,13 @@ async function openPlatformPortDialogWindow(
   }
 
   return new Promise<DesktopPlatformPortDialogResultV1 | null>((resolve) => {
+    const theme = payload.theme ? resolveDesktopWindowTheme(payload.theme) : undefined;
     const modalWindow = new BrowserWindow({
       parent: resolvedParent,
       modal: true,
       show: false,
       frame: false,
       transparent: true,
-      roundedCorners: false,
-      hasShadow: false,
       resizable: true,
       width: 920,
       height: 760,
@@ -8400,9 +8477,9 @@ async function openPlatformPortDialogWindow(
       modalWindow.focus();
     });
 
-    void loadRendererWindow(modalWindow, {
+    void loadRendererWindow(modalWindow, buildThemedRendererQuery({
       modal: 'platform-port-dialog'
-    }).catch((error) => {
+    }, theme)).catch((error) => {
       if (!handle.settled) {
         handle.settled = true;
         resolve(null);
@@ -9783,6 +9860,7 @@ ipcMain.handle(
       locale: 'zh-CN' | 'en-US';
       field: 'account' | 'customer' | 'ui';
       selectedValue?: string | null;
+      theme?: DesktopWindowTheme;
     }
   ) => {
     return openLanguagePickerWindow(args, BrowserWindow.fromWebContents(event.sender));
@@ -9795,6 +9873,7 @@ ipcMain.handle(
     event,
     args: {
       locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
     }
   ) => {
     await openAnnouncementsPanelWindow(args, BrowserWindow.fromWebContents(event.sender));
@@ -9807,6 +9886,7 @@ ipcMain.handle(
     event,
     args: {
       locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
     }
   ) => {
     await openRegisterAccountWindow(args, BrowserWindow.fromWebContents(event.sender));
@@ -9819,7 +9899,7 @@ ipcMain.handle('kt4-desktop:resize-announcements-panel', async (_event, args: { 
 
 ipcMain.handle(
   'kt4-desktop:open-platform-port-dialog',
-  async (event, args: DesktopPlatformPortDialogPayloadV1) => {
+  async (event, args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }) => {
     return openPlatformPortDialogWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );

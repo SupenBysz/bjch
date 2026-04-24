@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { IconBell } from '@tabler/icons-react';
 import { ANNOUNCEMENTS, type AnnouncementLocale } from './components/shared/announcements';
+import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
 
 interface AnnouncementPanelBridgeApi {
   resizeAnnouncementsPanel(args: {
@@ -17,6 +18,7 @@ export function AnnouncementPanelApp() {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
+  const theme = resolveWindowThemeFromLocation();
   const items = ANNOUNCEMENTS[locale];
   const title = locale === 'zh-CN' ? '平台通知' : 'Announcements';
   const subtitle = locale === 'zh-CN' ? '当前平台与工作台公告' : 'Current platform and workspace updates';
@@ -60,7 +62,7 @@ export function AnnouncementPanelApp() {
   }, [bridge, items.length, locale, subtitle, title]);
 
   return (
-    <div ref={shellRef} className="announcement-panel-shell">
+    <ThemedWindowShell ref={shellRef} className="announcement-panel-shell" kind="announcements-panel" theme={theme}>
       <div className="announcement-panel-window">
         <header className="announcement-panel-window__header">
           <div className="announcement-panel-window__heading">
@@ -80,6 +82,6 @@ export function AnnouncementPanelApp() {
           ))}
         </div>
       </div>
-    </div>
+    </ThemedWindowShell>
   );
 }

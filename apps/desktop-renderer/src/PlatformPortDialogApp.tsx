@@ -14,6 +14,11 @@ import {
   resolveAutoRecognizedGeo,
   type Locale
 } from './components/shared/platform-port-dialog';
+import {
+  ThemedWindowShell,
+  resolveWindowThemeFromLocation,
+  type DesktopWindowTheme
+} from './components/shared/window-appearance';
 
 type PlatformPortDialogBridgeApi = {
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
@@ -23,6 +28,7 @@ type PlatformPortDialogBridgeApi = {
     locale: Locale;
     field: 'account' | 'customer';
     selectedValue?: string | null;
+    theme?: DesktopWindowTheme;
   }): Promise<string | null>;
 };
 
@@ -43,6 +49,7 @@ export function PlatformPortDialogApp() {
   const [submitting, setSubmitting] = useState(false);
   const [autoDetectingGeo, setAutoDetectingGeo] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const theme = resolveWindowThemeFromLocation();
 
   const locale = payload?.locale ?? 'zh-CN';
 
@@ -104,7 +111,8 @@ export function PlatformPortDialogApp() {
     const nextValue = await bridge.openLanguagePicker({
       locale,
       field,
-      selectedValue: field === 'account' ? draft.accountLanguage : draft.customerLanguage
+      selectedValue: field === 'account' ? draft.accountLanguage : draft.customerLanguage,
+      theme
     });
 
     if (nextValue === null) {
@@ -166,7 +174,7 @@ export function PlatformPortDialogApp() {
 
   if (!payload || !draft) {
     return (
-      <div className="platform-port-dialog-shell">
+      <ThemedWindowShell className="platform-port-dialog-shell" kind="platform-port-dialog" theme={theme}>
         <section className="platform-port-window">
           <div className="platform-port-window__header window-drag-region">
             <div className="platform-port-window__heading">
@@ -180,12 +188,12 @@ export function PlatformPortDialogApp() {
             {error ? <p className="error-message error-message--compact">{error}</p> : null}
           </div>
         </section>
-      </div>
+      </ThemedWindowShell>
     );
   }
 
   return (
-    <div className="platform-port-dialog-shell">
+    <ThemedWindowShell className="platform-port-dialog-shell" kind="platform-port-dialog" theme={theme}>
       <section className="platform-port-window" role="dialog" aria-modal="true" aria-label={title}>
         <div className="platform-port-window__header platform-port-window__header--draggable window-drag-region">
           <div className="platform-port-window__heading">
@@ -385,6 +393,6 @@ export function PlatformPortDialogApp() {
           </button>
         </div>
       </section>
-    </div>
+    </ThemedWindowShell>
   );
 }

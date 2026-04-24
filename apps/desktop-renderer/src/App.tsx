@@ -126,6 +126,52 @@ import telegramCnIcon from './assets/platform-icons/telegram-cn.svg?raw';
 import telegramIcon from './assets/platform-icons/telegram.svg?raw';
 import tiktokIcon from './assets/platform-icons/tiktok.svg?raw';
 import whatsappIcon from './assets/platform-icons/whatsapp.svg?raw';
+import loginAccountIcon from './assets/login/login-account-icon.svg';
+import loginPageBgDark from './assets/login/login-bg.jpg';
+import loginPageBgLight from './assets/login/login-bg-l.jpg';
+import loginCardFrame from './assets/login/login-card-frame.svg';
+import loginCardFrameLight from './assets/login/login-card-frame-light.svg';
+import loginDarkLanguageIcon from './assets/login/login-dark-language-icon.svg';
+import loginDarkSettingsIcon from './assets/login/login-dark-settings-icon.svg';
+import loginDarkSunIcon from './assets/login/login-dark-sun-icon.svg';
+import loginDarkToolBg from './assets/login/login-dark-tool-bg.svg';
+import loginDividerVertical from './assets/login/login-divider-vertical.svg';
+import loginBrandLayer1 from './assets/login/logo/logo-part-1.svg';
+import loginBrandLayer2 from './assets/login/logo/logo-part-2.svg';
+import loginBrandLayer3 from './assets/login/logo/logo-part-3.svg';
+import loginBrandLayer4 from './assets/login/logo/logo-part-4.svg';
+import loginBrandLayer5 from './assets/login/logo/logo-part-5.svg';
+import loginBrandLayer6 from './assets/login/logo/logo-part-6.svg';
+import loginBrandLayer7 from './assets/login/logo/logo-part-7.svg';
+import loginBrandLayer8 from './assets/login/logo/logo-part-8.svg';
+import loginBrandLayer9 from './assets/login/logo/logo-part-9.svg';
+import loginBrandLayer10 from './assets/login/logo/logo-part-10.svg';
+import loginLightLanguageIcon from './assets/login/login-light-language-icon.svg';
+import loginLightMoonIcon from './assets/login/login-light-moon-icon.svg';
+import loginLightSettingsIcon from './assets/login/login-light-settings-icon.svg';
+import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
+import loginPasswordIcon from './assets/login/login-password-icon.svg';
+import homeHeroIcon from './assets/home/home-hero-icon.png';
+import homeHeroLogo from './assets/home/home-hero-logo.svg';
+import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
+import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
+import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
+import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitlement.svg';
+import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
+import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
+import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
+import homeTopLogoLayer1 from './assets/home/top-logo/part-1.svg';
+import homeTopLogoLayer2 from './assets/home/top-logo/part-2.svg';
+import homeTopLogoLayer3 from './assets/home/top-logo/part-3.svg';
+import homeTopLogoLayer4 from './assets/home/top-logo/part-4.svg';
+import homeTopLogoLayer5 from './assets/home/top-logo/part-5.svg';
+import homeTopLogoLayer6 from './assets/home/top-logo/part-6.svg';
+import homeTopLogoLayer7 from './assets/home/top-logo/part-7.svg';
+import homeTopLogoLayer8 from './assets/home/top-logo/part-8.svg';
+import homeTopLogoLayer9 from './assets/home/top-logo/part-9.svg';
+import homeTopLogoLayer10 from './assets/home/top-logo/part-10.svg';
+import loginWindowClose from './assets/login/login-window-close.svg';
+import loginWindowToggle from './assets/login/login-window-toggle.svg';
 import { ANNOUNCEMENTS } from './components/shared/announcements';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
@@ -136,6 +182,7 @@ import {
   resolveDefaultPortDraft,
   type Locale
 } from './components/shared/platform-port-dialog';
+import type { DesktopWindowTheme } from './components/shared/window-appearance';
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -216,14 +263,15 @@ type DesktopBridgeApi = {
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceSection(section: WorkspaceSection): Promise<DesktopLocalPersistenceSnapshotV1>;
-  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
+  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
     locale: Locale;
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
+    theme?: DesktopWindowTheme;
   }): Promise<string | null>;
-  openRegisterAccountWindow(args: { locale: Locale }): Promise<void>;
-  openAnnouncementsPanel(args: { locale: Locale }): Promise<void>;
+  openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
   createPlatformInstance(args: {
@@ -825,6 +873,25 @@ const HOME_WORKSPACE_DEFAULT_TAB: HomeWorkspaceTab = {
   tool: null,
   closable: false
 };
+const HOME_WORKSPACE_BASE_TABS: HomeWorkspaceTab[] = [HOME_WORKSPACE_DEFAULT_TAB];
+const HOME_SCENE_PRIMARY_PLATFORM_IDS = ['whatsapp', 'facebook', 'telegram'] as const;
+const HOME_SCENE_PLATFORM_COLUMNS = [
+  ['whatsapp', 'line'],
+  ['facebook', 'tiktok'],
+  ['messenger', 'google-voice'],
+  ['telegram', 'instagram'],
+  ['telegram-cn', 'skype']
+] as const;
+const HOME_SCENE_PLATFORM_BADGE_FALLBACK_IDS = new Set<string>([
+  'whatsapp',
+  'line',
+  'facebook',
+  'tiktok',
+  'messenger',
+  'google-voice',
+  'telegram',
+  'telegram-cn'
+]);
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -837,6 +904,68 @@ const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
 const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
+const COLOR_MODE_STORAGE_KEY = 'kt4-desktop-color-mode';
+const LOGIN_BRAND_LAYERS = [
+  { src: loginBrandLayer1, className: 'login-stage__brand-layer login-stage__brand-layer--1' },
+  { src: loginBrandLayer2, className: 'login-stage__brand-layer login-stage__brand-layer--2' },
+  { src: loginBrandLayer3, className: 'login-stage__brand-layer login-stage__brand-layer--3' },
+  { src: loginBrandLayer4, className: 'login-stage__brand-layer login-stage__brand-layer--4' },
+  { src: loginBrandLayer5, className: 'login-stage__brand-layer login-stage__brand-layer--5' },
+  { src: loginBrandLayer6, className: 'login-stage__brand-layer login-stage__brand-layer--6' },
+  { src: loginBrandLayer7, className: 'login-stage__brand-layer login-stage__brand-layer--7' },
+  { src: loginBrandLayer8, className: 'login-stage__brand-layer login-stage__brand-layer--8' },
+  { src: loginBrandLayer9, className: 'login-stage__brand-layer login-stage__brand-layer--9' },
+  { src: loginBrandLayer10, className: 'login-stage__brand-layer login-stage__brand-layer--10' }
+] as const;
+const HOME_TOP_LOGO_LAYERS = [
+  { src: homeTopLogoLayer1, className: 'workspace-branding__home-layer workspace-branding__home-layer--1' },
+  { src: homeTopLogoLayer2, className: 'workspace-branding__home-layer workspace-branding__home-layer--2' },
+  { src: homeTopLogoLayer3, className: 'workspace-branding__home-layer workspace-branding__home-layer--3' },
+  { src: homeTopLogoLayer4, className: 'workspace-branding__home-layer workspace-branding__home-layer--4' },
+  { src: homeTopLogoLayer5, className: 'workspace-branding__home-layer workspace-branding__home-layer--5' },
+  { src: homeTopLogoLayer6, className: 'workspace-branding__home-layer workspace-branding__home-layer--6' },
+  { src: homeTopLogoLayer7, className: 'workspace-branding__home-layer workspace-branding__home-layer--7' },
+  { src: homeTopLogoLayer8, className: 'workspace-branding__home-layer workspace-branding__home-layer--8' },
+  { src: homeTopLogoLayer9, className: 'workspace-branding__home-layer workspace-branding__home-layer--9' },
+  { src: homeTopLogoLayer10, className: 'workspace-branding__home-layer workspace-branding__home-layer--10' }
+] as const;
+
+const LOGIN_TOOL_VISUALS = {
+  dark: {
+    language: {
+      bg: loginDarkToolBg,
+      icon: loginDarkLanguageIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--language-dark'
+    },
+    theme: {
+      bg: loginDarkToolBg,
+      icon: loginDarkSunIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--theme-dark'
+    },
+    settings: {
+      bg: loginDarkToolBg,
+      icon: loginDarkSettingsIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--settings-dark'
+    }
+  },
+  light: {
+    language: {
+      bg: loginLightToolBg,
+      icon: loginLightLanguageIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--language-light'
+    },
+    theme: {
+      bg: loginLightToolBg,
+      icon: loginLightMoonIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--theme-light'
+    },
+    settings: {
+      bg: loginLightToolBg,
+      icon: loginLightSettingsIcon,
+      iconClassName: 'login-form__tool-button-visual-icon--settings-light'
+    }
+  }
+} as const;
 
 declare global {
   interface Window {
@@ -857,8 +986,6 @@ const LOGIN_COPY: Record<
     eyebrow: string;
     title: string;
     lead: string;
-    chipAccount: string;
-    chipSession: string;
     username: string;
     password: string;
     usernamePlaceholder: string;
@@ -919,10 +1046,8 @@ const LOGIN_COPY: Record<
 > = {
   'zh-CN': {
     eyebrow: '业务作业端',
-    title: '欢迎登陆',
+    title: '欢迎登录',
     lead: '控天AI智能拓客系统，聚焦社交平台客户沟通、自动翻译、推荐回复、接粉获客与自动化作业，帮助业务团队更高效地持续跟进客户。',
-    chipAccount: '业务账号',
-    chipSession: '多语言支持',
     username: '账号',
     password: '密码',
     usernamePlaceholder: '请输入账号',
@@ -982,10 +1107,8 @@ const LOGIN_COPY: Record<
   },
   'en-US': {
     eyebrow: 'Business Workspace',
-    title: 'Welcome',
+    title: 'Welcome to log in',
     lead: 'Kontian AI Smart Growth focuses on social customer communication, auto translation, reply suggestions, lead generation, and automation to help teams follow up customers more efficiently.',
-    chipAccount: 'Business Account',
-    chipSession: 'Multilingual Ready',
     username: 'Username',
     password: 'Password',
     usernamePlaceholder: 'Enter username',
@@ -1056,6 +1179,57 @@ const DEBUG_QUICK_LOGIN_ACCOUNTS = [
     enHint: 'Client user · Team/private/platform testing'
   }
 ];
+
+const DEFAULT_DEBUG_LOGIN_ACCOUNT = DEBUG_QUICK_LOGIN_ACCOUNTS[0] ?? null;
+
+const LOGIN_SCENE_COPY: Record<
+  Locale,
+  {
+    title: string;
+    leadLines: string[];
+    username: string;
+    password: string;
+    usernamePlaceholder: string;
+    passwordPlaceholder: string;
+    submit: string;
+    reset: string;
+    register: string;
+    version: string;
+  }
+> = {
+  'zh-CN': {
+    title: '欢迎登录',
+    leadLines: [
+      '保金出海，聚焦社交平台客户沟通、自动翻译、推荐回复、接粉获客、客户运营与自动化作业，',
+      '帮助业务团队更高效、持续地跟进客户。',
+      ''
+    ],
+    username: '账号',
+    password: '密码',
+    usernamePlaceholder: '请输入账号',
+    passwordPlaceholder: '请输入密码',
+    submit: '登录',
+    reset: '清空',
+    register: '注册',
+    version: '版本'
+  },
+  'en-US': {
+    title: 'Welcome to log in',
+    leadLines: [
+      'Baojin Overseas, Focusing on Customer Communication on Social Platforms',
+      'Connectivity, automatic translation, recommended replies, follower acquisition, customer engagement, and automation',
+      'The assignment aims to assist the business team in more efficiently and continuously following up with clients,'
+    ],
+    username: 'account',
+    password: 'password',
+    usernamePlaceholder: 'Please enter your account',
+    passwordPlaceholder: 'Please enter the password',
+    submit: 'Login',
+    reset: 'Clear',
+    register: 'Register',
+    version: 'Version'
+  }
+};
 
 const WORKBENCH_COPY: Record<
   Locale,
@@ -3587,7 +3761,7 @@ export function App() {
   const [networkLogRedactionEnabled, setNetworkLogRedactionEnabled] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
-  const [homeWorkspaceTabs, setHomeWorkspaceTabs] = useState<HomeWorkspaceTab[]>(() => [HOME_WORKSPACE_DEFAULT_TAB]);
+  const [homeWorkspaceTabs, setHomeWorkspaceTabs] = useState<HomeWorkspaceTab[]>(() => HOME_WORKSPACE_BASE_TABS);
   const [activeHomeWorkspaceTabId, setActiveHomeWorkspaceTabId] = useState<HomeWorkspaceTabID>(
     HOME_WORKSPACE_DEFAULT_TAB_ID
   );
@@ -3705,7 +3879,10 @@ export function App() {
   });
   const [firstLoginAt, setFirstLoginAt] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
-  const [colorMode, setColorMode] = useState<'light' | 'dark'>('light');
+  const [colorMode, setColorMode] = useState<'light' | 'dark'>(() => {
+    const persisted = readLocalStorageWithLegacyFallback(COLOR_MODE_STORAGE_KEY);
+    return persisted === 'light' ? 'light' : 'dark';
+  });
   const floatingNavCloseTimerRef = useRef<number | null>(null);
   const appMessageTimerRef = useRef<number | null>(null);
   const secondaryNavResizeCleanupRef = useRef<(() => void) | null>(null);
@@ -3739,6 +3916,18 @@ export function App() {
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
+  const loginSceneCopy = LOGIN_SCENE_COPY[locale];
+  const loginSceneThemeToggleLabel =
+    colorMode === 'light'
+      ? locale === 'zh-CN'
+        ? '切换暗色登录'
+        : 'Switch to dark login'
+      : locale === 'zh-CN'
+        ? '切换亮色登录'
+        : 'Switch to light login';
+  const loginSceneBackgroundSrc = colorMode === 'light' ? loginPageBgLight : loginPageBgDark;
+  const loginSceneCardFrameSrc = colorMode === 'light' ? loginCardFrameLight : loginCardFrame;
+  const loginSceneToolVisuals = colorMode === 'light' ? LOGIN_TOOL_VISUALS.light : LOGIN_TOOL_VISUALS.dark;
   const workspaceCopy = WORKBENCH_COPY[locale];
   const effectiveBrand = resolveDesktopBrandProfile(locale, auth);
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
@@ -3758,15 +3947,40 @@ export function App() {
     import.meta.env.DEV;
   const isEngineeringModeAvailable = isDevelopmentOrDebugMode;
   const isEngineeringModeEnabled = isEngineeringModeAvailable && engineeringModePreference;
+  const shouldAutofillDebugCredentials =
+    !isAuthenticated && (isDevelopmentOrDebugMode || isEngineeringModeEnabled);
   const effectiveSelectedSettingsSection =
     selectedSettingsSection === 'engineering' && !isEngineeringModeEnabled
       ? 'general'
       : selectedSettingsSection;
   const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
+  const didAutofillDebugCredentialsRef = useRef(false);
 
   useEffect(() => {
     document.title = effectiveBrand.clientTitle;
   }, [effectiveBrand.clientTitle]);
+
+  useEffect(() => {
+    if (!shouldAutofillDebugCredentials || !DEFAULT_DEBUG_LOGIN_ACCOUNT) {
+      didAutofillDebugCredentialsRef.current = false;
+      return;
+    }
+    if (didAutofillDebugCredentialsRef.current) {
+      return;
+    }
+
+    const canAutofillUsername =
+      username.trim().length === 0 || username === DEFAULT_DEBUG_LOGIN_ACCOUNT.username;
+    const canAutofillPassword =
+      password.length === 0 || password === DEFAULT_DEBUG_LOGIN_ACCOUNT.password;
+    if (!canAutofillUsername || !canAutofillPassword) {
+      return;
+    }
+
+    setUsername(DEFAULT_DEBUG_LOGIN_ACCOUNT.username);
+    setPassword(DEFAULT_DEBUG_LOGIN_ACCOUNT.password);
+    didAutofillDebugCredentialsRef.current = true;
+  }, [password, shouldAutofillDebugCredentials, username]);
 
   const clearTagCenterLivePreviewTimer = () => {
     if (tagCenterLivePreviewTimerRef.current) {
@@ -3886,10 +4100,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!error && auth?.lastError) {
+    if (!error && auth?.lastError && auth.status !== 'authenticated') {
       showAppMessage(auth.lastError, 'error');
     }
-  }, [auth?.lastError, error]);
+  }, [auth?.lastError, auth?.status, error]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -4079,6 +4293,10 @@ export function App() {
   }, [engineeringModePreference]);
 
   useEffect(() => {
+    writeLocalStorageWithLegacyMirror(COLOR_MODE_STORAGE_KEY, colorMode);
+  }, [colorMode]);
+
+  useEffect(() => {
     if (!isEngineeringModeEnabled && selectedSettingsSection === 'engineering') {
       setSelectedSettingsSection('general');
     }
@@ -4092,7 +4310,8 @@ export function App() {
     const nextLocale = await bridge.openLanguagePicker({
       locale,
       field: 'ui',
-      selectedValue: locale
+      selectedValue: locale,
+      theme: colorMode
     });
 
     if (nextLocale === 'zh-CN' || nextLocale === 'en-US') {
@@ -4445,6 +4664,25 @@ export function App() {
     };
   }, [bridge, auth?.status, auth?.userId]);
 
+  useEffect(() => {
+    if (!isProxyModalOpen) {
+      return undefined;
+    }
+
+    function handleProxyModalKeydown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.preventDefault();
+      setIsProxyModalOpen(false);
+    }
+
+    window.addEventListener('keydown', handleProxyModalKeydown);
+    return () => {
+      window.removeEventListener('keydown', handleProxyModalKeydown);
+    };
+  }, [isProxyModalOpen]);
+
   function handleSaveProxy() {
     writeLocalStorageWithLegacyMirror(
       LOGIN_PROXY_STORAGE_KEY,
@@ -4470,7 +4708,7 @@ export function App() {
             : latency <= 420
               ? copy.normal
               : copy.slow;
-      return `${copy.network}${quality} (${latency}ms)`;
+      return `${copy.network}${quality}(${latency}ms)`;
     }
 
     if (probes.some((entry) => entry.status === 'timeout')) {
@@ -4568,7 +4806,7 @@ export function App() {
       return;
     }
 
-    void bridge.openRegisterAccountWindow({ locale });
+    void bridge.openRegisterAccountWindow({ locale, theme: colorMode });
   }
 
   async function handleLogout() {
@@ -4582,6 +4820,12 @@ export function App() {
     setPluginDebugSessionId('');
     setPluginActionError(null);
     setPluginActionResult(null);
+    if ((isDevelopmentOrDebugMode || isEngineeringModeEnabled) && DEFAULT_DEBUG_LOGIN_ACCOUNT) {
+      setUsername(DEFAULT_DEBUG_LOGIN_ACCOUNT.username);
+      setPassword(DEFAULT_DEBUG_LOGIN_ACCOUNT.password);
+      didAutofillDebugCredentialsRef.current = true;
+      return;
+    }
     setPassword('');
   }
 
@@ -4879,8 +5123,9 @@ export function App() {
     }
 
     const nextIndex = (platformInstanceMap.get(dialog.platformId)?.length ?? 0) + 1;
-    const payload: DesktopPlatformPortDialogPayloadV1 = {
+    const payload: DesktopPlatformPortDialogPayloadV1 & { theme: DesktopWindowTheme } = {
       locale,
+      theme: colorMode,
       dialog,
       platformLabel: resolvePlatformLabel(dialog.platformId),
       draft: instance ? mapInstanceToPortDraft(instance) : resolveDefaultPortDraft(dialog.platformId, resolvePlatformLabel(dialog.platformId), nextIndex)
@@ -4971,7 +5216,7 @@ export function App() {
     }
 
     const nextTabs = homeWorkspaceTabs.filter((tab) => tab.id !== tabId);
-    setHomeWorkspaceTabs(nextTabs.length ? nextTabs : [HOME_WORKSPACE_DEFAULT_TAB]);
+    setHomeWorkspaceTabs(nextTabs.length ? nextTabs : HOME_WORKSPACE_BASE_TABS);
 
     if (activeHomeWorkspaceTabId === tabId) {
       const closedIndex = homeWorkspaceTabs.findIndex((tab) => tab.id === tabId);
@@ -5858,6 +6103,10 @@ export function App() {
   const primaryPlatformNav = homePlatformCards.filter(
     (platform) => platform.count > 0 || (selectedSection === 'platform' && platform.id === selectedPlatform)
   );
+  const homeScenePrimaryPlatformNav = HOME_SCENE_PRIMARY_PLATFORM_IDS.flatMap((platformId) => {
+    const platform = homePlatformCards.find((candidate) => candidate.id === platformId);
+    return platform ? [platform] : [];
+  });
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
@@ -5890,15 +6139,6 @@ export function App() {
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
-  const consumptionModeOptionsLabel =
-    (
-      consumptionModePolicy?.availableModes?.map((mode: Kt4ConsumptionModeCodeV1) =>
-        formatConsumptionModeLabel(mode, locale)
-      ) ?? []
-    ).join(' / ') || '-';
-  const consumptionModeLockedReason = consumptionModePolicy?.editable
-    ? null
-    : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale);
   const entitlementPrimaryLabel = entitlementSnapshot?.primaryDisplay.label ?? '-';
   const entitlementPrimaryValue = entitlementSnapshot?.primaryDisplay.value ?? '-';
   const networkProbe =
@@ -6068,9 +6308,10 @@ export function App() {
           ? locale === 'zh-CN'
             ? '设置'
             : 'Settings'
-          : locale === 'zh-CN'
+        : locale === 'zh-CN'
             ? '团队'
             : 'Teams';
+  const isHomeScene = selectedSection === 'home';
   const navAccentColor = '#228be6';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
@@ -6345,6 +6586,54 @@ export function App() {
       }
     }
   ];
+  const homeSocialPlatformCardMap = new Map(homeSocialPlatformCards.map((platform) => [platform.id, platform] as const));
+  const homePlatformColumns = HOME_SCENE_PLATFORM_COLUMNS.map((column) =>
+    column.flatMap((platformId) => {
+      const platform = homeSocialPlatformCardMap.get(platformId);
+      return platform ? [platform] : [];
+    })
+  ).filter((column) => column.length > 0);
+  const homeOverviewRows = [
+    {
+      id: 'account',
+      label: locale === 'zh-CN' ? '当前账号' : 'Current Account',
+      value: auth?.username ?? summary?.auth?.username ?? '-',
+      iconSrc: homeOverviewIconAccount
+    },
+    {
+      id: 'team',
+      label: locale === 'zh-CN' ? '当前团队' : 'Current Team',
+      value: selectedTeam?.name ?? '-',
+      iconSrc: homeOverviewIconTeam
+    },
+    {
+      id: 'platforms',
+      label: locale === 'zh-CN' ? '已开通平台' : 'Opened Platforms',
+      value: String(registeredPlatforms.length),
+      iconSrc: homeOverviewIconPlatforms
+    },
+    {
+      id: 'mode',
+      label: locale === 'zh-CN' ? '消费模式' : 'Consume Mode',
+      value: entitlementModeLabel,
+      iconSrc: homeOverviewIconMode
+    },
+    {
+      id: 'entitlement',
+      label: entitlementPrimaryLabel,
+      value: entitlementPrimaryValue,
+      iconSrc: homeOverviewIconEntitlement
+    }
+  ];
+  const homeAnnouncementItems = ANNOUNCEMENTS[locale].slice(0, 1);
+  const homeSceneTitle =
+    locale === 'zh-CN' ? `今天是不断变富有的第${wealthJourneyDay}天` : `Today is day ${wealthJourneyDay} of getting wealthier`;
+  const homeSceneRestoreHint =
+    locale === 'zh-CN'
+      ? '正在恢复本地平台端口与一级菜单...'
+      : 'Restoring local platform ports and primary navigation...';
+  const homeSceneInjectionValue =
+    selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending;
 
   useLayoutEffect(() => {
     const listNode = homeWorkspaceTabsListRef.current;
@@ -6398,7 +6687,7 @@ export function App() {
       resizeObserver?.disconnect();
       window.removeEventListener('resize', updateIndicator);
     };
-  }, [activeHomeWorkspaceTabId, homeWorkspaceTabs]);
+  }, [activeHomeWorkspaceTabId, homeWorkspaceTabs, selectedSection]);
   const selectedWorkbenchCard =
     homeWorkbenchCards.find((card) => card.tool === selectedWorkbenchTool) ?? null;
   const contactsToolTotalPages = Math.max(
@@ -7674,7 +7963,8 @@ export function App() {
     const nextValue = await bridge.openLanguagePicker({
       locale,
       field: 'customer',
-      selectedValue: contactProfileDraftCore.language || undefined
+      selectedValue: contactProfileDraftCore.language || undefined,
+      theme: colorMode
     });
 
     if (nextValue === null) {
@@ -9232,7 +9522,7 @@ export function App() {
 
   if (!isAuthenticated) {
     return (
-      <main className="screen-shell login-shell window-drag-region">
+      <main className="screen-shell login-shell window-drag-region" data-login-theme={colorMode}>
         <section className="login-stage">
           {appMessage ? (
             <div className="app-message-layer window-no-drag" role="presentation">
@@ -9241,85 +9531,161 @@ export function App() {
               </div>
             </div>
           ) : null}
-          <div className="login-window-controls window-no-drag">
-            <WindowControlButtons windowBridge={windowBridge} windowState={windowState} allowMaximize={false} />
-          </div>
-          <aside className="login-stage__aside window-no-drag">
-            <div>
-              {effectiveBrand.logoUrl ? (
-                <img className="login-stage__brand-logo" src={effectiveBrand.logoUrl} alt={effectiveBrand.clientTitle} />
-              ) : null}
-              <p className="eyebrow login-stage__eyebrow">{copy.eyebrow}</p>
-              <h1>{effectiveBrand.clientTitle}</h1>
-              <p className="muted login-stage__lead">{effectiveBrand.clientSubtitle || copy.lead}</p>
-            </div>
-
-            <div className="login-stage__chips">
-              <span className="status-pill status-pill-blue">{copy.chipAccount}</span>
-              <span className="status-pill status-pill-amber">{copy.chipSession}</span>
-            </div>
-
-              <div className="login-stage__meta">
-                <div className="network-indicator">
-                  <span className="network-indicator__value">{resolveNetworkText()}</span>
-                </div>
-                <span className="login-version">
-                  {copy.version} {diagnostics?.appVersion ?? bridge.version}
-                </span>
+          <div className="login-stage__scene">
+            <div className="login-stage__canvas">
+              <div className="login-stage__background" aria-hidden="true">
+                <img className="login-stage__background-image" src={loginSceneBackgroundSrc} alt="" />
+                <div className="login-stage__background-overlay" />
               </div>
-          </aside>
+              <div className="login-stage__drag-surface" aria-hidden="true" />
 
-          <section className="login-pane">
-            <form className="login-form window-no-drag" onSubmit={handleLogin}>
-              <div className="login-form__toolbar">
-                <Group gap="xs" wrap="nowrap">
-                  <ActionIcon
-                    variant="subtle"
-                    color="gray"
-                    size={36}
+	              <div className="login-window-controls">
+	                <button
+	                  type="button"
+	                  className="login-window-control login-window-control--minimize window-no-drag"
+	                  aria-label="Minimize window"
+	                  onClick={() => void windowBridge?.minimize()}
+	                >
+                  <span className="login-window-control__minimize-line" aria-hidden="true" />
+                </button>
+	                <button
+	                  type="button"
+	                  className="login-window-control login-window-control--toggle window-no-drag"
+	                  aria-label={windowState?.isMaximized ? 'Restore window' : 'Maximize window'}
+	                  disabled={windowState?.isMaximizable === false}
+	                  onClick={() => void windowBridge?.toggleMaximize()}
+                >
+                  <img className="login-window-control__icon" src={loginWindowToggle} alt="" aria-hidden="true" />
+                </button>
+	                <button
+	                  type="button"
+	                  className="login-window-control login-window-control--close window-no-drag"
+	                  aria-label="Close window"
+	                  onClick={() => void windowBridge?.close()}
+	                >
+                  <img className="login-window-control__icon" src={loginWindowClose} alt="" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="login-stage__brand" aria-label="BJCH">
+                {LOGIN_BRAND_LAYERS.map((layer) => (
+                  <img key={layer.className} className={layer.className} src={layer.src} alt="" aria-hidden="true" />
+                ))}
+              </div>
+              <h1 className="login-stage__headline">{loginSceneCopy.title}</h1>
+              <div className="login-stage__lead">
+                {loginSceneCopy.leadLines.map((line, index) => (
+                  <p key={`${index}:${line}`}>{line}</p>
+                ))}
+              </div>
+
+              <div className="login-stage__card-frame" aria-hidden="true">
+                <img className="login-stage__card-frame-image" src={loginSceneCardFrameSrc} alt="" />
+              </div>
+
+              <form className="login-form" onSubmit={handleLogin}>
+                <div className="login-form__tools window-no-drag">
+                  <button
+                    className="login-form__tool-button login-form__tool-button--language"
+                    type="button"
                     aria-label={copy.languageMenu}
                     title={copy.languageMenu}
                     onClick={() => void handleOpenUiLanguagePicker()}
                   >
-                    <IconLanguage size={18} />
-                  </ActionIcon>
-                  <button className="settings-icon-button" type="button" onClick={() => setIsProxyModalOpen(true)} aria-label={copy.proxySettings}>
-                    <span aria-hidden="true">⚙</span>
+                    <span className="login-form__tool-button-visual" aria-hidden="true">
+                      <img
+                        className="login-form__tool-button-visual-bg"
+                        src={loginSceneToolVisuals.language.bg}
+                        alt=""
+                      />
+                      <span className={loginSceneToolVisuals.language.iconClassName}>
+                        <img className="login-form__tool-button-visual-icon" src={loginSceneToolVisuals.language.icon} alt="" />
+                      </span>
+                    </span>
                   </button>
-                </Group>
-              </div>
+                  <button
+                    className="login-form__tool-button login-form__tool-button--theme"
+                    type="button"
+                    aria-label={loginSceneThemeToggleLabel}
+                    title={loginSceneThemeToggleLabel}
+                    onClick={() => setColorMode((value) => (value === 'light' ? 'dark' : 'light'))}
+                  >
+                    <span className="login-form__tool-button-visual" aria-hidden="true">
+                      <img className="login-form__tool-button-visual-bg" src={loginSceneToolVisuals.theme.bg} alt="" />
+                      <span className={loginSceneToolVisuals.theme.iconClassName}>
+                        <img className="login-form__tool-button-visual-icon" src={loginSceneToolVisuals.theme.icon} alt="" />
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    className="login-form__tool-button login-form__tool-button--settings"
+                    type="button"
+                    aria-label={copy.proxySettings}
+                    title={copy.proxySettings}
+                    onClick={() => setIsProxyModalOpen(true)}
+                  >
+                    <span className="login-form__tool-button-visual" aria-hidden="true">
+                      <img
+                        className="login-form__tool-button-visual-bg"
+                        src={loginSceneToolVisuals.settings.bg}
+                        alt=""
+                      />
+                      <span className={loginSceneToolVisuals.settings.iconClassName}>
+                        <img className="login-form__tool-button-visual-icon" src={loginSceneToolVisuals.settings.icon} alt="" />
+                      </span>
+                    </span>
+                  </button>
+                </div>
 
-              <label className="field">
-                <span>{copy.username}</span>
-                <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder={copy.usernamePlaceholder} />
-              </label>
-              <label className="field">
-                <span>{copy.password}</span>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder={copy.passwordPlaceholder}
-                />
-              </label>
+                <label className="login-form__field login-form__field--account window-no-drag">
+                  <span className="login-form__field-label">
+                    <img className="login-form__field-icon" src={loginAccountIcon} alt="" aria-hidden="true" />
+                    {loginSceneCopy.username}
+                  </span>
+                  <input
+                    className="login-form__field-input"
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    placeholder={loginSceneCopy.usernamePlaceholder}
+                    autoComplete="username"
+                  />
+                </label>
+                <label className="login-form__field login-form__field--password window-no-drag">
+                  <span className="login-form__field-label">
+                    <img className="login-form__field-icon" src={loginPasswordIcon} alt="" aria-hidden="true" />
+                    {loginSceneCopy.password}
+                  </span>
+                  <input
+                    className="login-form__field-input"
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder={loginSceneCopy.passwordPlaceholder}
+                    autoComplete="current-password"
+                  />
+                </label>
 
-              <div className="login-form__actions">
-                <button className="primary-button" type="submit" disabled={submitting}>
-                  {submitting ? copy.submitting : copy.submit}
-                </button>
-                <button className="secondary-button secondary-button-ghost" type="button" onClick={handleReset}>
-                  {copy.reset}
-                </button>
-                <div className="login-form__account-actions">
+                <div className="login-form__actions window-no-drag">
+                  <button className="login-submit-button" type="submit" disabled={submitting}>
+                    {submitting ? copy.submitting : loginSceneCopy.submit}
+                  </button>
+                  <button className="login-reset-button" type="button" onClick={handleReset}>
+                    {loginSceneCopy.reset}
+                  </button>
+                </div>
+                <div className="login-form__account-actions window-no-drag">
                   <button className="login-register-text-button" type="button" onClick={handleOpenRegisterModal}>
-                    {copy.register}
+                    {loginSceneCopy.register}
                   </button>
-                  {shouldShowDebugQuickLogin
-                    ? DEBUG_QUICK_LOGIN_ACCOUNTS.map((account) => {
-                        const isLoading = submitting && quickLoginKey === account.key;
-                        return (
+                </div>
+                {shouldShowDebugQuickLogin ? (
+                  <div className="login-form__debug-actions window-no-drag">
+                    {DEBUG_QUICK_LOGIN_ACCOUNTS.map((account) => {
+                      const isLoading = submitting && quickLoginKey === account.key;
+                      return (
+                        <div key={account.key} className="login-form__account-debug-item">
+                          <img className="login-form__account-divider" src={loginDividerVertical} alt="" aria-hidden="true" />
                           <button
-                            key={account.key}
                             className="login-debug-account-link"
                             type="button"
                             title={locale === 'zh-CN' ? account.zhHint : account.enHint}
@@ -9328,20 +9694,52 @@ export function App() {
                           >
                             {isLoading ? (locale === 'zh-CN' ? `${account.username} 登录中…` : `${account.username} signing in…`) : account.username}
                           </button>
-                        );
-                      })
-                    : null}
-                </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </form>
+
+              <div className="login-stage__footer">
+                <span className="login-stage__footer-network">{resolveNetworkText()}</span>
+                <img className="login-stage__footer-divider" src={loginDividerVertical} alt="" aria-hidden="true" />
+                <span className="login-stage__footer-version">
+                  {loginSceneCopy.version} {diagnostics?.appVersion ?? bridge.version}
+                </span>
               </div>
-            </form>
-          </section>
+            </div>
+          </div>
         </section>
 
         {isProxyModalOpen ? (
-          <div className="modal-backdrop" role="presentation" onClick={() => setIsProxyModalOpen(false)}>
-            <section className="modal-card" role="dialog" aria-modal="true" aria-label={copy.proxySettings} onClick={(event) => event.stopPropagation()}>
+          <div
+            className="modal-backdrop window-no-drag"
+            role="presentation"
+            onClick={(event) => {
+              if (event.target !== event.currentTarget) {
+                return;
+              }
+              setIsProxyModalOpen(false);
+            }}
+          >
+            <section
+              className="modal-card window-no-drag"
+              role="dialog"
+              aria-modal="true"
+              aria-label={copy.proxySettings}
+              onClick={(event) => event.stopPropagation()}
+            >
               <div className="modal-card__header">
                 <h2>{copy.proxySettings}</h2>
+                <button
+                  className="modal-card__close"
+                  type="button"
+                  aria-label={locale === 'zh-CN' ? '关闭代理设置' : 'Close proxy settings'}
+                  onClick={() => setIsProxyModalOpen(false)}
+                >
+                  <IconX size={18} stroke={2} />
+                </button>
               </div>
               <div className="modal-card__body">
                 <label className="switch-field">
@@ -9423,7 +9821,12 @@ export function App() {
 
   return (
     <main className="screen-shell workspace-screen-shell">
-      <Box className="workspace-shell workspace-shell-frame" style={{ width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}>
+      <Box
+        className="workspace-shell workspace-shell-frame"
+        data-home-scene={isHomeScene ? 'true' : 'false'}
+        data-workspace-theme={colorMode}
+        style={{ width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}
+      >
         <Box className="workspace-top-shell window-drag-region workspace-header">
           <Box className="workspace-window-controls window-no-drag">
             <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
@@ -9497,7 +9900,7 @@ export function App() {
                   color="gray"
                   aria-label={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
                   title={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
-                  onClick={() => void bridge?.openAnnouncementsPanel({ locale })}
+                  onClick={() => void bridge?.openAnnouncementsPanel({ locale, theme: colorMode })}
                 >
                   <IconBell size={26} stroke={1.35} />
                 </ActionIcon>
@@ -9516,41 +9919,49 @@ export function App() {
             </Group>
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>
-            <Group gap={12} wrap="nowrap">
-              {effectiveBrand.logoUrl ? (
-                <img
-                  className="workspace-branding__logo"
-                  src={effectiveBrand.logoUrl}
-                  alt={effectiveBrand.clientTitle}
-                />
-              ) : (
-                <Box
-                  style={{
-                    width: 46,
-                    height: 46,
-                    borderRadius: 11,
-                    background: 'var(--mantine-color-blue-light)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--mantine-color-blue-6)',
-                    flexShrink: 0
-                  }}
-                >
-                  <IconSparkles size={24} stroke={1.8} />
-                </Box>
-              )}
-              <Stack gap={2}>
-                <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
-                  {effectiveBrand.clientTitle}
-                </Text>
-                {effectiveBrand.clientSubtitle ? (
-                  <Text size="sm" c="dimmed">
-                    {effectiveBrand.clientSubtitle}
+            {isHomeScene ? (
+              <span className="workspace-branding__logo workspace-branding__logo--home" aria-label="BJCH" role="img">
+                {HOME_TOP_LOGO_LAYERS.map((layer) => (
+                  <img key={layer.className} className={layer.className} src={layer.src} alt="" aria-hidden="true" />
+                ))}
+              </span>
+            ) : (
+              <Group gap={12} wrap="nowrap">
+                {effectiveBrand.logoUrl ? (
+                  <img
+                    className="workspace-branding__logo"
+                    src={effectiveBrand.logoUrl}
+                    alt={effectiveBrand.clientTitle}
+                  />
+                ) : (
+                  <Box
+                    style={{
+                      width: 46,
+                      height: 46,
+                      borderRadius: 11,
+                      background: 'var(--mantine-color-blue-light)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--mantine-color-blue-6)',
+                      flexShrink: 0
+                    }}
+                  >
+                    <IconSparkles size={24} stroke={1.8} />
+                  </Box>
+                )}
+                <Stack gap={2}>
+                  <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
+                    {effectiveBrand.clientTitle}
                   </Text>
-                ) : null}
-              </Stack>
-            </Group>
+                  {effectiveBrand.clientSubtitle ? (
+                    <Text size="sm" c="dimmed">
+                      {effectiveBrand.clientSubtitle}
+                    </Text>
+                  ) : null}
+                </Stack>
+              </Group>
+            )}
           </Box>
         </Box>
 
@@ -9559,7 +9970,9 @@ export function App() {
             className="workspace-content-main"
             style={{
               gridTemplateColumns:
-                selectedSection === 'platform'
+                isHomeScene
+                  ? '164px minmax(0, 1fr) 387px'
+                  : selectedSection === 'platform'
                   ? '80px minmax(0, 1fr) 52px'
                   : '80px minmax(0, 1fr) 320px'
             }}
@@ -9569,21 +9982,68 @@ export function App() {
               onMouseEnter={secondaryNavMode === 'floating' ? clearFloatingNavCloseTimer : undefined}
               onMouseLeave={secondaryNavMode === 'floating' ? scheduleFloatingNavClose : undefined}
             >
-            <Stack gap="xs" align="center" className="workspace-primary-nav__top">
-              <Tooltip label={locale === 'zh-CN' ? '首页' : 'Home'} position="right">
-                <ActionIcon
-                  size={56}
-                  radius="md"
-                  variant="transparent"
-                  style={navActionStyles(selectedSection === 'home')}
+            <Stack gap={isHomeScene ? 10 : 'xs'} align={isHomeScene ? 'stretch' : 'center'} className="workspace-primary-nav__top">
+              {isHomeScene ? (
+                <UnstyledButton
+                  className="home-primary-nav-action"
+                  data-active={selectedSection === 'home' ? 'true' : 'false'}
                   onMouseDown={(event) => {
                     if (event.button !== 0) {
                       return;
                     }
                     event.preventDefault();
-                        triggerPrimaryNavPointerIntent('primary:home', () => {
-                          openHomeWorkspace();
-                        });
+                    triggerPrimaryNavPointerIntent('primary:home', () => {
+                      openHomeWorkspace();
+                    });
+                  }}
+                  onClick={() => {
+                    if (consumePrimaryNavClickIntent('primary:home')) {
+                      return;
+                    }
+                    openHomeWorkspace();
+                  }}
+                >
+                  <span
+                    className={`home-primary-nav-action__icon${
+                      selectedSection === 'home' ? ' home-primary-nav-action__icon--home-active' : ''
+                    }`}
+                  >
+                    {selectedSection === 'home' ? (
+                      <img
+                        alt=""
+                        aria-hidden="true"
+                        className="home-primary-nav-action__icon-image"
+                        src={homeNavActiveHomeIcon}
+                      />
+                    ) : (
+                      <PlatformGlyph
+                        label={locale === 'zh-CN' ? '首页' : 'Home'}
+                        asset={homeIcon}
+                        Icon={IconHome2}
+                        size={28}
+                        active={false}
+                        accentColor={navAccentColor}
+                        scale={1.06}
+                      />
+                    )}
+                  </span>
+                  <span className="home-primary-nav-action__label">{locale === 'zh-CN' ? '首页' : 'Home'}</span>
+                  {selectedSection === 'home' ? <span aria-hidden="true" className="home-primary-nav-action__highlight" /> : null}
+                </UnstyledButton>
+              ) : (
+                <ActionIcon
+                  size={56}
+                  radius="md"
+                  variant="transparent"
+                  style={navActionStyles(false)}
+                  onMouseDown={(event) => {
+                    if (event.button !== 0) {
+                      return;
+                    }
+                    event.preventDefault();
+                    triggerPrimaryNavPointerIntent('primary:home', () => {
+                      openHomeWorkspace();
+                    });
                   }}
                   onClick={() => {
                     if (consumePrimaryNavClickIntent('primary:home')) {
@@ -9602,7 +10062,7 @@ export function App() {
                     scale={1.14}
                   />
                 </ActionIcon>
-              </Tooltip>
+              )}
 
               {isLocalPersistenceRestoring ? (
                 <Text size="xs" c="dimmed" ta="center" className="workspace-primary-nav__restore-hint">
@@ -9610,36 +10070,42 @@ export function App() {
                 </Text>
               ) : null}
 
-              {primaryPlatformNav.map((platform) => {
+              {(isHomeScene ? homeScenePrimaryPlatformNav : primaryPlatformNav).map((platform) => {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
                 return (
                   <Box key={platform.id}>
-                    <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
-                      <ActionIcon
-                        className="workspace-platform-nav-action"
+                    {isHomeScene ? (
+                      <UnstyledButton
+                        className="home-primary-nav-action"
                         data-active={active ? 'true' : 'false'}
-                        size={56}
-                        radius="md"
-                        variant="transparent"
-                        style={{
-                          ...platformNavActionStyles(active, platform.brandColor ?? navAccentColor),
-                          ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
-                          ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
+                        style={{ ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor } as CSSProperties}
+                        onMouseEnter={() => {
+                          if (secondaryNavMode === 'floating') {
+                            if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
+                              return;
+                            }
+                            openFloatingNav('platform', { platformId: platform.id, pinned: false });
+                          }
                         }}
-                      onMouseEnter={() => {
-                        if (secondaryNavMode === 'floating') {
-                          if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
+                        onMouseDown={(event) => {
+                          if (event.button !== 0) {
                             return;
                           }
-                          openFloatingNav('platform', { platformId: platform.id, pinned: false });
-                        }
-                      }}
-                      onMouseDown={(event) => {
-                        if (event.button !== 0) {
-                          return;
-                        }
-                        event.preventDefault();
-                        triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
+                          event.preventDefault();
+                          triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
+                            if (secondaryNavMode === 'floating') {
+                              markManualWorkspaceSelection();
+                              openFloatingNav('platform', { platformId: platform.id, pinned: true });
+                            } else {
+                              openPlatformWorkspace(platform.id);
+                              setFloatingNav(null);
+                            }
+                          });
+                        }}
+                        onClick={() => {
+                          if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                            return;
+                          }
                           if (secondaryNavMode === 'floating') {
                             markManualWorkspaceSelection();
                             openFloatingNav('platform', { platformId: platform.id, pinned: true });
@@ -9647,42 +10113,95 @@ export function App() {
                             openPlatformWorkspace(platform.id);
                             setFloatingNav(null);
                           }
-                        });
-                      }}
-                      onClick={() => {
-                        if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
-                          return;
-                        }
-                        if (secondaryNavMode === 'floating') {
-                          markManualWorkspaceSelection();
-                          openFloatingNav('platform', { platformId: platform.id, pinned: true });
-                        } else {
-                          openPlatformWorkspace(platform.id);
-                            setFloatingNav(null);
-                          }
                         }}
                       >
-                        <PlatformGlyph
-                          label={platform.label}
-                          asset={platform.brandAsset}
-                          Icon={platform.icon}
-                          size={40}
-                          active={active}
-                          accentColor={navAccentColor}
-                          scale={1.12}
-                        />
-                      </ActionIcon>
-                    </Indicator>
+                        <span className="home-primary-nav-action__icon">
+                          <PlatformGlyph
+                            label={platform.label}
+                            asset={platform.brandAsset}
+                            Icon={platform.icon}
+                            size={28}
+                            active={active}
+                            accentColor={platform.brandColor ?? navAccentColor}
+                            scale={1.06}
+                          />
+                        </span>
+                        <span className="home-primary-nav-action__label">{platform.label}</span>
+                        {platform.count > 0 ? (
+                          <span className="home-primary-nav-action__badge">+{platform.count}</span>
+                        ) : null}
+                      </UnstyledButton>
+                    ) : (
+                      <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
+                        <ActionIcon
+                          className="workspace-platform-nav-action"
+                          data-active={active ? 'true' : 'false'}
+                          size={56}
+                          radius="md"
+                          variant="transparent"
+                          style={{
+                            ...platformNavActionStyles(active, platform.brandColor ?? navAccentColor),
+                            ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
+                            ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
+                          }}
+                          onMouseEnter={() => {
+                            if (secondaryNavMode === 'floating') {
+                              if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
+                                return;
+                              }
+                              openFloatingNav('platform', { platformId: platform.id, pinned: false });
+                            }
+                          }}
+                          onMouseDown={(event) => {
+                            if (event.button !== 0) {
+                              return;
+                            }
+                            event.preventDefault();
+                            triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
+                              if (secondaryNavMode === 'floating') {
+                                markManualWorkspaceSelection();
+                                openFloatingNav('platform', { platformId: platform.id, pinned: true });
+                              } else {
+                                openPlatformWorkspace(platform.id);
+                                setFloatingNav(null);
+                              }
+                            });
+                          }}
+                          onClick={() => {
+                            if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                              return;
+                            }
+                            if (secondaryNavMode === 'floating') {
+                              markManualWorkspaceSelection();
+                              openFloatingNav('platform', { platformId: platform.id, pinned: true });
+                            } else {
+                              openPlatformWorkspace(platform.id);
+                              setFloatingNav(null);
+                            }
+                          }}
+                        >
+                          <PlatformGlyph
+                            label={platform.label}
+                            asset={platform.brandAsset}
+                            Icon={platform.icon}
+                            size={40}
+                            active={active}
+                            accentColor={navAccentColor}
+                            scale={1.12}
+                          />
+                        </ActionIcon>
+                      </Indicator>
+                    )}
                   </Box>
                 );
               })}
             </Stack>
 
-            <Stack gap={6} align="stretch" className="workspace-primary-nav__bottom">
+            <Stack gap={isHomeScene ? 8 : 6} align="stretch" className="workspace-primary-nav__bottom">
               <UnstyledButton
-                className="workspace-nav-text-action"
+                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'user' ? 'true' : 'false'}
-                style={navTextActionStyles(selectedSection === 'user')}
+                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'user')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'user') {
@@ -9717,13 +10236,22 @@ export function App() {
                   }
                 }}
               >
-                {locale === 'zh-CN' ? '我的' : 'User'}
+                {isHomeScene ? (
+                  <>
+                    <span className="home-secondary-nav-action__icon">
+                      <IconUserCircle size={18} stroke={1.7} />
+                    </span>
+                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '我的' : 'User'}</span>
+                  </>
+                ) : (
+                  locale === 'zh-CN' ? '我的' : 'User'
+                )}
               </UnstyledButton>
 
               <UnstyledButton
-                className="workspace-nav-text-action"
+                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'settings' ? 'true' : 'false'}
-                style={navTextActionStyles(selectedSection === 'settings')}
+                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'settings')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'settings') {
@@ -9758,13 +10286,22 @@ export function App() {
                   }
                 }}
               >
-                {locale === 'zh-CN' ? '设置' : 'Setting'}
+                {isHomeScene ? (
+                  <>
+                    <span className="home-secondary-nav-action__icon">
+                      <IconSettings size={18} stroke={1.7} />
+                    </span>
+                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '设置' : 'Setting'}</span>
+                  </>
+                ) : (
+                  locale === 'zh-CN' ? '设置' : 'Setting'
+                )}
               </UnstyledButton>
 
               <UnstyledButton
-                className="workspace-nav-text-action"
+                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'teams' ? 'true' : 'false'}
-                style={navTextActionStyles(selectedSection === 'teams')}
+                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'teams')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'teams') {
@@ -9799,7 +10336,16 @@ export function App() {
                   }
                 }}
               >
-                {locale === 'zh-CN' ? '团队' : 'Team'}
+                {isHomeScene ? (
+                  <>
+                    <span className="home-secondary-nav-action__icon">
+                      <IconUsersGroup size={18} stroke={1.7} />
+                    </span>
+                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '团队' : 'Team'}</span>
+                  </>
+                ) : (
+                  locale === 'zh-CN' ? '团队' : 'Team'
+                )}
               </UnstyledButton>
             </Stack>
             </Box>
@@ -10053,7 +10599,11 @@ export function App() {
                               role="tablist"
                               aria-label={locale === 'zh-CN' ? '首页工作区页签' : 'Home workspace tabs'}
                             >
-                              <Box className="home-workspace-tabs" ref={homeWorkspaceTabsListRef}>
+                              <Box
+                                className="home-workspace-tabs"
+                                data-indicator-ready={homeWorkspaceTabIndicator.ready ? 'true' : 'false'}
+                                ref={homeWorkspaceTabsListRef}
+                              >
                                 <Box
                                   className="home-workspace-tab-indicator"
                                   data-ready={homeWorkspaceTabIndicator.ready ? 'true' : 'false'}
@@ -10088,14 +10638,6 @@ export function App() {
                                         }}
                                       >
                                         <span className="home-workspace-tab__content">
-                                          <span
-                                            className="home-workspace-tab__icon"
-                                            style={{
-                                              color: tab.accentColor
-                                            }}
-                                          >
-                                            <tab.Icon size={15} stroke={1.8} />
-                                          </span>
                                           <span className="home-workspace-tab__label">{tab.label}</span>
                                         </span>
                                       </UnstyledButton>
@@ -11492,172 +12034,127 @@ export function App() {
                         </Box>
                       ) : (
                       <>
-                        <Box className="home-hero">
-                          <Text className="home-hero__title">
-                            {locale === 'zh-CN'
-                              ? `今天是不断变富有的第${wealthJourneyDay}天`
-                              : `Today is day ${wealthJourneyDay} of getting wealthier`}
-                          </Text>
-                          <Divider className="home-hero__divider" />
-                          <Box className="home-hero__meta">
-                            <Box className="home-hero__primary">
-                              <Text className="home-hero__primary-label">{entitlementPrimaryLabel}</Text>
-                              <Text className="home-hero__primary-value">{entitlementPrimaryValue}</Text>
-                            </Box>
-                            <Group gap="sm" className="home-hero__metrics" wrap="nowrap">
-                              {homeHeaderMetrics.map((metric) => (
-                                <Box key={metric.id} className="home-hero__metric">
-                                  <Text className="home-hero__metric-value">{metric.value}</Text>
-                                  <Text className="home-hero__metric-label">{metric.label}</Text>
+                        <Box className="home-dashboard">
+                          <Box className="home-scene-hero-card">
+                            <Box className="home-scene-hero-card__copy">
+                              <Group gap="md" wrap="nowrap" align="center" className="home-scene-hero-card__headline">
+                                <Box className="home-scene-hero-card__headline-icon" aria-hidden="true">
+                                  <img src={homeHeroIcon} alt="" />
                                 </Box>
-                              ))}
-                            </Group>
+                                <Text className="home-scene-hero-card__title">{homeSceneTitle}</Text>
+                              </Group>
+                              <Box className="home-scene-hero-card__metrics">
+                                <Box className="home-scene-hero-card__metric home-scene-hero-card__metric--primary">
+                                  <Text className="home-scene-hero-card__metric-label">{entitlementPrimaryLabel}</Text>
+                                  <Text className="home-scene-hero-card__metric-value">{entitlementPrimaryValue}</Text>
+                                </Box>
+                                {homeHeaderMetrics.map((metric) => (
+                                  <Box key={metric.id} className="home-scene-hero-card__metric">
+                                    <Text className="home-scene-hero-card__metric-label">{metric.label}</Text>
+                                    <Text className="home-scene-hero-card__metric-value">{metric.value}</Text>
+                                  </Box>
+                                ))}
+                              </Box>
+                            </Box>
+                            <Box className="home-scene-hero-card__brand" aria-hidden="true">
+                              <img src={homeHeroLogo} alt="" />
+                            </Box>
                           </Box>
-                        </Box>
 
-                        <Box className="home-section">
-                          <MobileSectionTitle className="mobile-section-title--section" title={workspaceCopy.platformLabel} />
-                          <Divider className="home-section__divider" />
-                          {isLocalPersistenceRestoring ? (
-                            <Text size="sm" c="dimmed" className="home-section__restore-hint">
-                              {locale === 'zh-CN'
-                                ? '正在恢复本地平台端口与一级菜单...'
-                                : 'Restoring local platform ports and primary navigation...'}
-                            </Text>
-                          ) : null}
-                          <SimpleGrid cols={5} spacing={10}>
-                            {homeSocialPlatformCards.map((platform) => (
-                              <Card
-                                key={platform.id}
-                                padding={10}
-                                className="home-platform-card"
-                                style={{ cursor: 'pointer' }}
-                                onClick={() => {
-                                  openPlatformWorkspace(platform.id);
-                                }}
-                              >
-                                <Group justify="space-between" align="flex-start">
-                                  <Text fw={700} className="home-platform-card__title">
-                                    {platform.label}
-                                  </Text>
-                                  {platform.count > 0 ? <Badge variant="outline">{platform.count}</Badge> : null}
-                                </Group>
-                                <Group justify="center" py={4}>
-                                  <div className="home-platform-card__split-stage">
-                                    <div className="home-platform-card__primary">
+                          <Box className="home-scene-section">
+                            <Group justify="space-between" align="flex-end" wrap="nowrap" className="home-scene-section__header">
+                              <Text className="home-scene-section__title">{workspaceCopy.platformLabel}</Text>
+                              {isLocalPersistenceRestoring ? (
+                                <Text className="home-scene-section__hint">{homeSceneRestoreHint}</Text>
+                              ) : null}
+                            </Group>
+                            <Box className="home-platform-matrix">
+                              {homePlatformColumns.map((column, columnIndex) => (
+                                <Box
+                                  key={column.map((platform) => platform.id).join(':')}
+                                  className="home-platform-matrix__column"
+                                  data-first-column={columnIndex === 0 ? 'true' : 'false'}
+                                >
+                                  {column.map((platform, itemIndex) => {
+                                    const badgeCount =
+                                      platform.count > 0
+                                        ? platform.count
+                                        : HOME_SCENE_PLATFORM_BADGE_FALLBACK_IDS.has(platform.id)
+                                          ? 2
+                                          : 0;
+                                    return (
                                       <Box
-                                        className="home-platform-card__icon-shell"
-                                        style={{
-                                          width: 56,
-                                          height: 56,
-                                          borderRadius: '50%',
-                                          background: 'var(--mantine-color-gray-0)',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          boxShadow: 'inset 0 0 0 1px var(--mantine-color-gray-2)'
-                                        }}
-                                      >
-                                        <PlatformGlyph
-                                          label={platform.label}
-                                          asset={platform.brandAsset}
-                                          Icon={platform.icon}
-                                          size={36}
-                                        />
-                                      </Box>
-                                    </div>
-                                    <div className="home-platform-card__actions">
-                                      <button
-                                        className="home-platform-card__action home-platform-card__action--home"
-                                        type="button"
-                                        onClick={(event) => {
-                                          event.stopPropagation();
+                                        key={platform.id}
+                                        role="button"
+                                        tabIndex={0}
+                                        className="home-platform-matrix__item"
+                                        data-row={itemIndex === 0 ? 'top' : 'bottom'}
+                                        onClick={() => {
                                           openPlatformWorkspace(platform.id);
                                         }}
+                                        onKeyDown={(event) => {
+                                          if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            openPlatformWorkspace(platform.id);
+                                          }
+                                        }}
                                       >
-                                        <span className="home-platform-card__action-shell">
+                                        <button
+                                          className="home-platform-matrix__add"
+                                          type="button"
+                                          aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                          onClick={(event) => {
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            openCreatePlatformPortDialog(platform.id);
+                                          }}
+                                        >
+                                          <IconPlus size={14} stroke={2.2} />
+                                        </button>
+                                        <Box className="home-platform-matrix__icon">
                                           <PlatformGlyph
                                             label={platform.label}
                                             asset={platform.brandAsset}
                                             Icon={platform.icon}
-                                            size={36}
+                                            size={30}
+                                            active={platform.count > 0}
+                                            accentColor={platform.brandColor ?? navAccentColor}
+                                            scale={1.04}
                                           />
-                                        </span>
-                                        <span className="home-platform-card__action-label">
-                                          {locale === 'zh-CN' ? '平台主页' : 'Platform'}
-                                        </span>
-                                      </button>
-                                      <button
-                                        className="home-platform-card__action home-platform-card__action--add"
-                                        type="button"
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          openCreatePlatformPortDialog(platform.id);
-                                        }}
-                                        >
-                                          <span className="home-platform-card__action-shell home-platform-card__action-shell--add">
-                                          <IconPlus size={28} stroke={2.05} />
-                                        </span>
-                                        <span className="home-platform-card__action-label">
-                                          {locale === 'zh-CN' ? '新增端口' : 'Add port'}
-                                        </span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                </Group>
-                              </Card>
-                            ))}
-                          </SimpleGrid>
-                        </Box>
+                                        </Box>
+                                        <Text className="home-platform-matrix__label">{platform.label}</Text>
+                                        {badgeCount > 0 ? <Text className="home-platform-matrix__badge">+{badgeCount}</Text> : null}
+                                      </Box>
+                                    );
+                                  })}
+                                </Box>
+                              ))}
+                            </Box>
+                          </Box>
 
-                        <Box className="home-section">
-                          <MobileSectionTitle
-                            className="mobile-section-title--section"
-                            icon={<IconSparkles size={16} stroke={1.6} />}
-                            title={workspaceCopy.toolsLabel}
-                          />
-                          <Divider className="home-section__divider" />
-                          <SimpleGrid cols={4} spacing={10}>
-                            {homeWorkbenchCards.map((card) => (
-                              <Card
-                                key={card.tool}
-                                padding={10}
-                                className="home-workbench-card"
-                                onClick={() => {
-                                  openWorkbenchTool(card.tool);
-                                }}
-                              >
-                                <Stack gap="sm" h="100%" justify="space-between">
-                                  <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                    <Badge
-                                      variant="light"
-                                      style={{
-                                        background: `${card.accentColor}18`,
-                                        color: card.accentColor
-                                      }}
-                                    >
-                                      {card.badge}
-                                    </Badge>
-                                    <Box
-                                      className="home-workbench-card__icon-shell"
-                                      style={{
-                                        color: card.accentColor,
-                                        background: `${card.accentColor}10`
-                                      }}
-                                    >
-                                      <card.Icon size={22} stroke={1.85} />
-                                    </Box>
-                                  </Group>
-                                  <Box
-                                    className="home-workbench-card__copy"
-                                  >
-                                    <Text className="home-workbench-card__title">{card.label}</Text>
-                                    <Text className="home-workbench-card__lead">{card.lead}</Text>
+                          <Box className="home-scene-section">
+                            <Text className="home-scene-section__title">{workspaceCopy.toolsLabel}</Text>
+                            <Box className="home-tool-grid">
+                              {homeWorkbenchCards.map((card) => (
+                                <UnstyledButton
+                                  key={card.tool}
+                                  type="button"
+                                  className="home-tool-card"
+                                  style={{ ['--home-tool-accent' as string]: card.accentColor } as CSSProperties}
+                                  onClick={() => {
+                                    openWorkbenchTool(card.tool);
+                                  }}
+                                >
+                                  <Box className="home-tool-card__badge">{card.badge}</Box>
+                                  <Box className="home-tool-card__icon">
+                                    <card.Icon size={22} stroke={1.85} />
                                   </Box>
-                                </Stack>
-                              </Card>
-                            ))}
-                          </SimpleGrid>
+                                  <Text className="home-tool-card__title">{card.label}</Text>
+                                  <Text className="home-tool-card__lead">{card.lead}</Text>
+                                </UnstyledButton>
+                              ))}
+                            </Box>
+                          </Box>
                         </Box>
                       </>
                           )}
@@ -11770,9 +12267,7 @@ export function App() {
                                   <Stack gap="xs">
                                     <Text fw={700}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
-                                        ? `当前：${locale === 'zh-CN' ? '简体中文' : 'English'}`
-                                        : `Current: ${locale === 'zh-CN' ? 'Simplified Chinese' : 'English'}`}
+                                      {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
                                     </Text>
                                     <Button size="xs" variant="light" onClick={() => void handleOpenUiLanguagePicker()}>
                                       {locale === 'zh-CN' ? '修改语言' : 'Change Language'}
@@ -13343,6 +13838,7 @@ export function App() {
 
             <Box
               className="workspace-aside-shell"
+              data-home-scene={isHomeScene ? 'true' : 'false'}
               data-platform-collapsed={selectedSection === 'platform' && !isPlatformAsideExpanded ? 'true' : 'false'}
               style={
                 selectedSection === 'platform'
@@ -13357,7 +13853,7 @@ export function App() {
                       top: 0,
                       right: 0,
                       bottom: 0,
-                      width: 320
+                      width: isHomeScene ? 387 : 320
                     }
               }
             >
@@ -13894,133 +14390,90 @@ export function App() {
                     <Stack gap="sm">
                   {selectedSection === 'home' ? (
                     <>
-                      <Card withBorder>
-                        <MobileSectionTitle
-                          className="mobile-section-title--card"
-                          icon={<IconUserCircle size={16} stroke={1.55} />}
-                          title={locale === 'zh-CN' ? '今日概览' : 'Today Overview'}
-                        />
-                        <Stack gap="xs" mt="sm">
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前账号' : 'Current Account'}
-                            </Text>
-                            <Text size="sm">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前团队' : 'Current Team'}
-                            </Text>
-                            <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '已开通平台' : 'Opened Platforms'}
-                            </Text>
-                            <Text size="sm">{registeredPlatforms.length}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '消费模式' : 'Consume Mode'}
-                            </Text>
-                            <Text size="sm">{entitlementModeLabel}</Text>
-                          </Group>
-                          <Group justify="space-between" align="flex-start">
-                            <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '可用模式' : 'Available Modes'}
-                            </Text>
-                            <Box style={{ maxWidth: '60%', textAlign: 'right' }}>
-                              <Text size="sm">{consumptionModeOptionsLabel}</Text>
-                              {consumptionModeLockedReason ? (
-                                <Text size="xs" c="dimmed" mt={4}>
-                                  {consumptionModeLockedReason}
-                                </Text>
-                              ) : null}
-                            </Box>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
-                              {entitlementPrimaryLabel}
-                            </Text>
-                            <Text size="sm">{entitlementPrimaryValue}</Text>
-                          </Group>
-                          {consumptionModePolicy?.availableModes?.length ? (
-                            <Stack gap={6} mt="xs">
-                              <Text size="xs" c="dimmed">
-                                {locale === 'zh-CN' ? '切换消费模式' : 'Switch Consumption Mode'}
-                              </Text>
-                              <Group gap="xs">
-                                {consumptionModePolicy.availableModes.map((mode: Kt4ConsumptionModeCodeV1) => {
-                                  const active = consumptionModePolicy.effectiveMode === mode;
-                                  return (
-                                    <Button
-                                      key={mode}
-                                      size="xs"
-                                      variant={active ? 'filled' : 'light'}
-                                      disabled={!consumptionModePolicy.editable || consumptionModeActionState === 'switching'}
-                                      loading={consumptionModeActionState === 'switching' && active}
-                                      onClick={() => {
-                                        if (!active) {
-                                          void handleSwitchConsumptionMode(mode);
-                                        }
-                                      }}
-                                    >
-                                      {formatConsumptionModeLabel(mode, locale)}
-                                    </Button>
-                                  );
-                                })}
-                              </Group>
-                            </Stack>
-                          ) : null}
+                      <Box className="home-aside-card home-aside-card--overview">
+                        <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
+                          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+                          <Box className="home-aside-card__avatar" aria-hidden="true">
+                            <img src={homeOverviewAvatar} alt="" />
+                          </Box>
+                        </Group>
+                        <Stack gap={10} className="home-overview-list">
+                          {homeOverviewRows.map((row) => (
+                            <Group key={row.id} justify="space-between" align="flex-start" wrap="nowrap" className="home-overview-row">
+                              <Box className="home-overview-row__label-group">
+                                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                                <Text className="home-overview-row__label">{row.label}</Text>
+                              </Box>
+                              <Text className="home-overview-row__value">{row.value}</Text>
+                            </Group>
+                          ))}
                         </Stack>
-                      </Card>
-                      <Card withBorder>
-                        <MobileSectionTitle
-                          className="mobile-section-title--card"
-                          icon={<IconBell size={16} stroke={1.55} />}
-                          title={locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}
-                        />
-                        <Stack gap={6} mt="sm">
-                          {ANNOUNCEMENTS[locale].map((item) => (
-                            <Text key={item} size="sm">
+                        {consumptionModePolicy && consumptionModePolicy.availableModes.length > 1 ? (
+                          <Box className="home-overview-mode-switch">
+                            <Text className="home-overview-mode-switch__label">
+                              {locale === 'zh-CN' ? '切换消费模式' : 'Switch Consumption Mode'}
+                            </Text>
+                            <Group gap={8} wrap="wrap">
+                              {consumptionModePolicy.availableModes.map((mode: Kt4ConsumptionModeCodeV1) => {
+                                const active = consumptionModePolicy.effectiveMode === mode;
+                                return (
+                                  <UnstyledButton
+                                    key={mode}
+                                    type="button"
+                                    className="home-overview-mode-switch__button"
+                                    data-active={active ? 'true' : 'false'}
+                                    disabled={!consumptionModePolicy.editable || consumptionModeActionState === 'switching'}
+                                    onClick={() => {
+                                      if (!active) {
+                                        void handleSwitchConsumptionMode(mode);
+                                      }
+                                    }}
+                                  >
+                                    {formatConsumptionModeLabel(mode, locale)}
+                                  </UnstyledButton>
+                                );
+                              })}
+                            </Group>
+                          </Box>
+                        ) : null}
+                      </Box>
+                      <Box className="home-aside-card home-aside-card--announcements">
+                        <Group justify="space-between" align="center" wrap="nowrap" className="home-aside-card__header">
+                          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}</Text>
+                          <Box className="home-aside-card__icon">
+                            <IconBell size={16} stroke={1.55} />
+                          </Box>
+                        </Group>
+                        <Stack gap={8} className="home-announcement-list">
+                          {homeAnnouncementItems.map((item) => (
+                            <Text key={item} className="home-announcement-list__item">
                               {item}
                             </Text>
                           ))}
                         </Stack>
-                      </Card>
-                      <Card withBorder>
-                        <MobileSectionTitle
-                          className="mobile-section-title--card"
-                          icon={<IconSparkles size={16} stroke={1.55} />}
-                          title={locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}
-                        />
-                        <SimpleGrid cols={2} spacing="xs" mt="sm">
+                      </Box>
+                      <Box className="home-aside-card home-aside-card--quick">
+                        <Text className="home-aside-card__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
+                        <Box className="home-quick-entry-grid">
                           {homeQuickEntryItems.map((item) => (
                             <UnstyledButton
                               key={item.id}
                               type="button"
-                              className="home-quick-entry-button"
+                              className="home-quick-entry-pill"
+                              style={{ ['--home-quick-entry-accent' as string]: item.accentColor } as CSSProperties}
                               onClick={item.onClick}
                             >
-                              <Group gap="sm" wrap="nowrap" align="flex-start">
-                                <Box
-                                  className="home-quick-entry-button__icon"
-                                  style={{
-                                    color: item.accentColor,
-                                    background: `${item.accentColor}12`
-                                  }}
-                                >
-                                  <item.Icon size={18} stroke={1.85} />
-                                </Box>
-                                <Box className="home-quick-entry-button__copy">
-                                  <Text className="home-quick-entry-button__label">{item.label}</Text>
-                                  <Text className="home-quick-entry-button__lead">{item.lead}</Text>
-                                </Box>
-                              </Group>
+                              <Box className="home-quick-entry-pill__icon">
+                                <item.Icon size={16} stroke={1.95} />
+                              </Box>
+                              <Box className="home-quick-entry-pill__copy">
+                                <Text className="home-quick-entry-pill__label">{item.label}</Text>
+                                <Text className="home-quick-entry-pill__lead">{item.lead}</Text>
+                              </Box>
                             </UnstyledButton>
                           ))}
-                        </SimpleGrid>
-                      </Card>
+                        </Box>
+                      </Box>
                     </>
                   ) : null}
 
@@ -14265,7 +14718,7 @@ export function App() {
                   <Text className="workspace-statusbar__item" size="sm">
                     <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
                     <Text span className="workspace-statusbar__value">
-                      {selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending}
+                      {selectedSection === 'platform' ? coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending : homeSceneInjectionValue}
                     </Text>
                   </Text>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>

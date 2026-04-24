@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { IconX } from '@tabler/icons-react';
+import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
 
 type Locale = 'zh-CN' | 'en-US';
 
@@ -97,6 +98,7 @@ function createEmptyRegisterDraft(): RegisterDraft {
 export function RegisterAccountWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
+  const theme = resolveWindowThemeFromLocation();
   const copy = REGISTER_COPY[locale];
   const bridge = (window as Window & { kt4Desktop?: RegisterAccountBridgeApi }).kt4Desktop;
   const [draft, setDraft] = useState<RegisterDraft>(() => createEmptyRegisterDraft());
@@ -139,7 +141,7 @@ export function RegisterAccountWindowApp() {
   }
 
   return (
-    <div className="register-account-window-shell">
+    <ThemedWindowShell className="register-account-window-shell" kind="register-account" theme={theme}>
       <section className="register-account-window" role="dialog" aria-modal="true" aria-label={copy.title}>
         <header className="register-account-window__header window-drag-region">
           <div className="register-account-window__heading">
@@ -214,6 +216,6 @@ export function RegisterAccountWindowApp() {
           </footer>
         </form>
       </section>
-    </div>
+    </ThemedWindowShell>
   );
 }

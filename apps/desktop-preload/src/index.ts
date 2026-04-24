@@ -68,6 +68,8 @@ import type {
   RuntimeSendGateResultV1
 } from '@kt4/contracts';
 
+type DesktopWindowTheme = 'light' | 'dark';
+
 interface ContactProfileCachedMatchRequest {
   accountId: string;
   peerId?: string;
@@ -541,17 +543,20 @@ export interface DesktopBridgeApi {
     locale: 'zh-CN' | 'en-US';
     field: 'account' | 'customer' | 'ui';
     selectedValue?: string | null;
+    theme?: DesktopWindowTheme;
   }): Promise<string | null>;
   openRegisterAccountWindow(args: {
     locale: 'zh-CN' | 'en-US';
+    theme?: DesktopWindowTheme;
   }): Promise<void>;
   openAnnouncementsPanel(args: {
     locale: 'zh-CN' | 'en-US';
+    theme?: DesktopWindowTheme;
   }): Promise<void>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
-  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1): Promise<DesktopPlatformPortDialogResultV1 | null>;
+  openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
   submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
   cancelPlatformPortDialog(): Promise<void>;
@@ -840,7 +845,7 @@ function onWindowChannel(name: string, handler: (event: Electron.IpcRendererEven
 }
 
 const bridgeApi: DesktopBridgeApi = {
-  version: '3.6.0',
+  version: '4.0.0',
   ping() {
     return 'kt4-desktop-preload-ok';
   },
