@@ -7993,8 +7993,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  backface-visibility: visible;
-  transform: rotateY(180deg);
 }
 
 .announcement-detail-window__heading h1 {
@@ -8049,14 +8047,14 @@ textarea.kt4-themed-field__input {
 
 .announcement-detail-window__watermark {
   position: absolute;
-  right: -42px;
-  bottom: -58px;
+  right: 0;
+  bottom: 0;
   z-index: 0;
   width: 256px;
   height: 256px;
   pointer-events: none;
   opacity: 0.2;
-  transform: rotate(45deg);
+  transform: rotate(25deg);
   transform-origin: 50% 50%;
 }
 
@@ -8065,7 +8063,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: rotateY(180deg);
 }
 
 .announcement-detail-window__summary,
@@ -8229,8 +8226,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  backface-visibility: visible;
-  transform: rotateY(180deg);
 }
 
 .announcement-center-window__title h1 {
@@ -8506,14 +8501,14 @@ textarea.kt4-themed-field__input {
 
 .announcement-content__watermark {
   position: absolute;
-  right: -42px;
-  bottom: -58px;
+  right: 0;
+  bottom: 0;
   z-index: 0;
   width: 256px;
   height: 256px;
   pointer-events: none;
   opacity: 0.2;
-  transform: rotate(45deg);
+  transform: rotate(25deg);
   transform-origin: 50% 50%;
 }
 
@@ -8522,7 +8517,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: rotateY(180deg);
 }
 
 .announcement-content[data-variant='modal'] {
@@ -8588,8 +8582,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  backface-visibility: visible;
-  transform: rotateY(180deg);
 }
 
 .announcement-content__heading h2 {

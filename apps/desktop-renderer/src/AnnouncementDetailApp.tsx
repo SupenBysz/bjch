@@ -5,7 +5,8 @@ import type {
   ClientAnnouncementV1
 } from '@kt4/contracts';
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
-import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
+import announcementIcon from './assets/home/home-announcement-icon.png';
+import announcementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
 
 interface AnnouncementDetailBridgeApi {
   getAnnouncement(args: { announcementId: string; locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementV1 | null>;
@@ -180,7 +181,7 @@ export function AnnouncementDetailApp() {
           <div className="announcement-detail-window__heading">
             <div className="announcement-detail-window__eyebrow">
               <span className="announcement-detail-window__title-icon" aria-hidden="true">
-                <img src={homeAnnouncementIcon} alt="" />
+                <img src={announcementIcon} alt="" />
               </span>
               <span>{item ? severityTitle(item, locale) : locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}</span>
             </div>
@@ -195,7 +196,7 @@ export function AnnouncementDetailApp() {
         <main className="announcement-detail-window__body kt4-themed-scrollbar">
           {item ? (
             <span className="announcement-detail-window__watermark" aria-hidden="true">
-              <img src={homeAnnouncementIcon} alt="" />
+              <img src={announcementIconFlipped} alt="" />
             </span>
           ) : null}
           {loading ? (

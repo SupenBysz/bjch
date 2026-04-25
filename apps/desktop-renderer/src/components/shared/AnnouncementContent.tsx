@@ -1,6 +1,7 @@
 import { IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
 import type { AnnouncementLocaleV1, ClientAnnouncementV1 } from '@kt4/contracts';
-import homeAnnouncementIcon from '../../assets/home/home-announcement-icon.png';
+import announcementIcon from '../../assets/home/home-announcement-icon.png';
+import announcementIconFlipped from '../../assets/home/home-announcement-icon-flipped.png';
 
 export type AnnouncementContentVariant = 'center' | 'modal' | 'detail';
 
@@ -127,12 +128,12 @@ export function AnnouncementContent({
       data-unread={item.readAt ? 'false' : 'true'}
     >
       <span className="announcement-content__watermark" aria-hidden="true">
-        <img src={homeAnnouncementIcon} alt="" />
+        <img src={announcementIconFlipped} alt="" />
       </span>
       <div className="announcement-content__heading">
         <div className="announcement-content__eyebrow">
           <span className="announcement-content__title-icon" aria-hidden="true">
-            <img src={homeAnnouncementIcon} alt="" />
+            <img src={announcementIcon} alt="" />
           </span>
           <span>{announcementSeverityTitle(item, locale)}</span>
           {item.pinned ? <span className="announcement-content__pill">{locale === 'zh-CN' ? '置顶' : 'Pinned'}</span> : null}

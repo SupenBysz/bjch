@@ -12,7 +12,6 @@ import {
   formatAnnouncementDate,
   isSafeAnnouncementUrl
 } from './components/shared/AnnouncementContent';
-import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 
 interface AnnouncementListBridgeApi {
   getAnnouncementsSnapshot(args: { locale: AnnouncementLocaleV1; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
@@ -195,9 +194,6 @@ export function AnnouncementListApp() {
         <header className="announcement-center-window__header window-drag-region">
           <div className="announcement-center-window__heading">
             <div className="announcement-center-window__title">
-              <span className="announcement-center-window__title-icon" aria-hidden="true">
-                <img src={homeAnnouncementIcon} alt="" />
-              </span>
               <h1>{title}</h1>
               {snapshot?.unreadCount ? <span className="announcement-center-window__count">{snapshot.unreadCount}</span> : null}
             </div>
