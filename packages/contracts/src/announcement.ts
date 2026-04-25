@@ -46,8 +46,10 @@ export interface ClientAnnouncementListRequestV1 {
 export interface ClientAnnouncementListResponseV1 {
   items: ClientAnnouncementV1[];
   unreadCount: number;
+  total?: number;
   serverTime?: string;
   nextPollAfterSec?: number;
+  nextPollAfterSeconds?: number;
 }
 
 export interface ClientAnnouncementReadRequestV1 {

@@ -114,11 +114,82 @@ function normalizeSeverity(value: unknown): AnnouncementSeverityV1 {
     : 'info';
 }
 
-function normalizePlacements(value: unknown): AnnouncementPlacementV1[] {
-  const rawValues = Array.isArray(value) ? value : [];
-  const placements = rawValues.filter((entry): entry is AnnouncementPlacementV1 =>
-    typeof entry === 'string' && PLACEMENTS.has(entry as AnnouncementPlacementV1)
-  );
+function normalizeAnnouncementTypeToken(value: unknown) {
+  return normalizeText(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function normalizePlacementToken(value: unknown): AnnouncementPlacementV1 | null {
+  const token = normalizeAnnouncementTypeToken(value);
+  if (!token) {
+    return null;
+  }
+  if (token === 'home' || token === 'homepage' || token === 'homecard') {
+    return 'home_card';
+  }
+  if (token === 'panel' || token === 'list' || token === 'center' || token === 'announcementcenter') {
+    return 'panel';
+  }
+  if (token === 'modal' || token === 'popup' || token === 'dialog' || token === 'defaultmodal' || token === 'defaultpopup') {
+    return 'modal';
+  }
+  return null;
+}
+
+function collectPlacementValues(value: unknown): unknown[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => collectPlacementValues(entry));
+  }
+  if (typeof value === 'string') {
+    return value.split(',').map((entry) => entry.trim()).filter(Boolean);
+  }
+  return value === undefined || value === null ? [] : [value];
+}
+
+function hasDefaultModalIntent(record: Record<string, unknown>) {
+  const fields = [
+    'type',
+    'announcementType',
+    'announcement_type',
+    'displayType',
+    'display_type',
+    'presentation',
+    'presentationType',
+    'presentation_type',
+    'popupType',
+    'popup_type',
+    'modalType',
+    'modal_type',
+    'showType',
+    'show_type'
+  ];
+
+  return fields.some((field) => {
+    const token = normalizeAnnouncementTypeToken(record[field]);
+    if (!token) {
+      return false;
+    }
+    if (token === 'modal' || token === 'popup' || token === 'dialog' || token === 'defaultmodal' || token === 'defaultpopup') {
+      return true;
+    }
+    return token === 'default' && (field.toLowerCase().includes('modal') || field.toLowerCase().includes('popup'));
+  });
+}
+
+function normalizePlacements(record: Record<string, unknown>): AnnouncementPlacementV1[] {
+  const values = [
+    ...collectPlacementValues(record.placements),
+    ...collectPlacementValues(record.placement),
+    ...collectPlacementValues(record.displayPlacement),
+    ...collectPlacementValues(record.display_placement)
+  ];
+  const placements = values
+    .map((entry) => normalizePlacementToken(entry))
+    .filter((entry): entry is AnnouncementPlacementV1 => Boolean(entry));
+
+  if (hasDefaultModalIntent(record)) {
+    placements.push('modal');
+  }
+
   return placements.length > 0 ? Array.from(new Set(placements)) : ['panel'];
 }
 
@@ -126,8 +197,27 @@ function normalizeNumber(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+function normalizeOptionalNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 function normalizeBoolean(value: unknown, fallback = false) {
-  return typeof value === 'boolean' ? value : fallback;
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'number') {
+    return value === 1;
+  }
+  if (typeof value === 'string') {
+    const token = value.trim().toLowerCase();
+    if (token === 'true' || token === '1' || token === 'yes') {
+      return true;
+    }
+    if (token === 'false' || token === '0' || token === 'no') {
+      return false;
+    }
+  }
+  return fallback;
 }
 
 function normalizeIso(value: unknown, fallback: string) {
@@ -157,7 +247,7 @@ function normalizeAction(value: unknown): ClientAnnouncementV1['action'] {
 
   const record = value as Record<string, unknown>;
   const type = normalizeText(record.type);
-  if (type === 'internal_route') {
+  if (type === 'internal_route' || type === 'route' || (!type && normalizeText(record.route))) {
     const route = normalizeText(record.route);
     return SAFE_INTERNAL_ROUTES.has(route)
       ? {
@@ -167,7 +257,7 @@ function normalizeAction(value: unknown): ClientAnnouncementV1['action'] {
         }
       : { type: 'none' };
   }
-  if (type === 'external_url') {
+  if (type === 'external_url' || type === 'url' || (!type && normalizeText(record.url))) {
     const url = normalizeText(record.url);
     return isHttpsUrl(url)
       ? {
@@ -198,25 +288,43 @@ function normalizeAnnouncement(value: unknown, fallbackLocale: AnnouncementLocal
     return null;
   }
 
-  const publishedAt = normalizeIso(record.publishedAt, nowIso());
+  const publishedAt = normalizeIso(record.publishedAt ?? record.createdAt ?? record.created_at, nowIso());
+  const updatedAt = normalizeIso(record.updatedAt ?? record.updated_at, publishedAt);
+  const readAtSource = record.readAt ?? record.read_at;
+  const dismissedAtSource = record.dismissedAt ?? record.dismissed_at;
+  const readAt = normalizeText(readAtSource)
+    ? normalizeIso(readAtSource, updatedAt)
+    : normalizeBoolean(record.read)
+      ? updatedAt
+      : undefined;
+  const dismissedAt = normalizeText(dismissedAtSource)
+    ? normalizeIso(dismissedAtSource, updatedAt)
+    : normalizeBoolean(record.dismissed)
+      ? updatedAt
+      : undefined;
+  const explicitModalOnFirstSeen =
+    record.modalOnFirstSeen ??
+    record.modal_on_first_seen ??
+    record.showModalOnFirstSeen ??
+    record.show_modal_on_first_seen;
   return {
     id,
     version: Math.max(1, Math.round(normalizeNumber(record.version, 1))),
     severity: normalizeSeverity(record.severity),
-    placements: normalizePlacements(record.placements),
+    placements: normalizePlacements(record),
     title: normalizeText(record.title) || normalizeText(record.summary) || id,
     summary: normalizeText(record.summary),
     body: normalizeText(record.body),
     locale: normalizeLocale(record.locale ?? fallbackLocale),
     priority: normalizeNumber(record.priority, 0),
     pinned: normalizeBoolean(record.pinned),
-    modalOnFirstSeen: normalizeBoolean(record.modalOnFirstSeen),
-    startsAt: normalizeIso(record.startsAt, publishedAt),
-    endsAt: normalizeText(record.endsAt) ? normalizeIso(record.endsAt, publishedAt) : undefined,
+    modalOnFirstSeen: normalizeBoolean(explicitModalOnFirstSeen, hasDefaultModalIntent(record)),
+    startsAt: normalizeIso(record.startsAt ?? record.starts_at, publishedAt),
+    endsAt: normalizeText(record.endsAt ?? record.ends_at) ? normalizeIso(record.endsAt ?? record.ends_at, publishedAt) : undefined,
     publishedAt,
-    updatedAt: normalizeIso(record.updatedAt, publishedAt),
-    readAt: normalizeText(record.readAt) ? normalizeIso(record.readAt, publishedAt) : undefined,
-    dismissedAt: normalizeText(record.dismissedAt) ? normalizeIso(record.dismissedAt, publishedAt) : undefined,
+    updatedAt,
+    readAt,
+    dismissedAt,
     action: normalizeAction(record.action),
     tags: normalizeTags(record.tags)
   };
@@ -456,7 +564,7 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       items: normalizedItems,
       unreadCount: normalizeNumber(response.unreadCount, 0),
       serverTime: response.serverTime,
-      nextPollAfterSec: response.nextPollAfterSec,
+      nextPollAfterSec: normalizeOptionalNumber(response.nextPollAfterSec ?? response.nextPollAfterSeconds),
       fetchedAt
     };
     await persistCache();
@@ -468,7 +576,7 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       items: normalizedItems,
       states: state.states,
       serverTime: response.serverTime,
-      nextPollAfterSec: response.nextPollAfterSec,
+      nextPollAfterSec: normalizeOptionalNumber(response.nextPollAfterSec ?? response.nextPollAfterSeconds),
       fetchedAt
     });
   }

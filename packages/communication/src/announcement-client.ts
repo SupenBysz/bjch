@@ -118,6 +118,15 @@ function ensureAnnouncementOk(response: Kt4ResponseEnvelope<unknown>, fallbackMe
   }
 }
 
+function normalizeAnnouncementListResponse(response: ClientAnnouncementListResponseV1): ClientAnnouncementListResponseV1 {
+  return {
+    ...response,
+    items: Array.isArray(response.items) ? response.items : [],
+    unreadCount: typeof response.unreadCount === 'number' && Number.isFinite(response.unreadCount) ? response.unreadCount : 0,
+    nextPollAfterSec: response.nextPollAfterSec ?? response.nextPollAfterSeconds
+  };
+}
+
 export function createAnnouncementClient(options: AnnouncementClientOptions): AnnouncementClient {
   const [info, gateway] = createKt4ConfiguredGateway(ANNOUNCEMENT_SERVICE_NAME, {
     baseUrl: options.baseUrl,
@@ -157,23 +166,23 @@ export function createAnnouncementClient(options: AnnouncementClientOptions): An
         },
         correlationId
       });
-      return ensureAnnouncementData<ClientAnnouncementListResponseV1>(response, 'announcement_list_failed');
+      return normalizeAnnouncementListResponse(
+        ensureAnnouncementData<ClientAnnouncementListResponseV1>(response, 'announcement_list_failed')
+      );
     },
-    async markRead(announcementId, payload, auth, correlationId) {
-      const response = await send<ClientAnnouncementReadRequestV1, unknown>({
+    async markRead(announcementId, _payload, auth, correlationId) {
+      const response = await send<never, unknown>({
         method: 'POST',
         endpoint: `${ANNOUNCEMENT_API_PREFIX}/${encodeURIComponent(announcementId)}/read`,
-        payload,
         auth,
         correlationId
       });
       ensureAnnouncementOk(response, 'announcement_mark_read_failed');
     },
-    async dismiss(announcementId, payload, auth, correlationId) {
-      const response = await send<ClientAnnouncementDismissRequestV1, unknown>({
+    async dismiss(announcementId, _payload, auth, correlationId) {
+      const response = await send<never, unknown>({
         method: 'POST',
         endpoint: `${ANNOUNCEMENT_API_PREFIX}/${encodeURIComponent(announcementId)}/dismiss`,
-        payload,
         auth,
         correlationId
       });

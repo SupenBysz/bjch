@@ -566,6 +566,7 @@ const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CO
 const quickPhraseServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_QUICK_PHRASE_SERVICE_URL);
 const announcementConfiguredBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_SERVICE_URL) ??
+  normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_BASE_URL) ??
   normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL);
 const announcementServiceBaseUrl = announcementConfiguredBaseUrl ?? kt4BackendBaseUrl;
 const announcementServiceConfigured = Boolean(announcementConfiguredBaseUrl);

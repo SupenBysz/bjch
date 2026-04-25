@@ -180,10 +180,10 @@ import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
 import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
 import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
 import homeToolIconAutomation from './assets/home/tool-icons/automation.png';
-import homeToolIconContacts from './assets/home/tool-icons/contacts.png';
+import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
-import homeToolIconSettings from './assets/home/tool-icons/settings.png';
-import homeToolIconTagCenter from './assets/home/tool-icons/tag-center.png';
+import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
+import homeToolIconTagCenter from './assets/home/tool-icons/tag-center.svg';
 import homeTopLogoLayer1 from './assets/home/top-logo/part-1.svg';
 import homeTopLogoLayer2 from './assets/home/top-logo/part-2.svg';
 import homeTopLogoLayer3 from './assets/home/top-logo/part-3.svg';
@@ -1368,7 +1368,7 @@ const WORKBENCH_COPY: Record<
     tools: {
       'lead-gen': '接粉获客',
       automation: '自动化',
-      contacts: '联系人',
+      contacts: '客户管理',
       'tag-center': '标签中心',
       'quick-phrase': '快捷话术',
       settings: '设置'
@@ -6870,7 +6870,7 @@ export function App() {
           tool: 'quick-phrase' as const,
           label: workspaceCopy.tools['quick-phrase'],
           lead: quickPhraseEntryLead,
-          accentColor: '#14b8a6',
+          accentColor: '#d49a3d',
           iconSrc: homeToolIconQuickPhrase,
           badge: quickPhraseCapabilityLabel,
           disabled: quickPhraseEntryDisabled
@@ -6892,8 +6892,8 @@ export function App() {
       label: workspaceCopy.tools.settings,
       lead:
         locale === 'zh-CN'
-          ? '客户端设置仍保留独立区，这里先提供统一工具入口。'
-          : 'Client settings stay separate while this card provides a unified tool entry.',
+          ? '偏好设置仍保留独立区，这里先提供统一工具入口。'
+          : 'Preferences stay separate while this card provides a unified tool entry.',
       accentColor: '#475569',
       iconSrc: homeToolIconSettings,
       badge: locale === 'zh-CN' ? '客户端' : 'Client'
@@ -6915,16 +6915,6 @@ export function App() {
   });
   const homeQuickEntryItems = [
     {
-      id: 'recent-platform',
-      label: locale === 'zh-CN' ? '最近平台' : 'Recent Platform',
-      lead: selectedRuntimePlatformLabel,
-      Icon: IconHome2,
-      accentColor: '#2563eb',
-      onClick: () => {
-        openPlatformWorkspace(selectedPlatform);
-      }
-    },
-    {
       id: 'contacts',
       label: workspaceCopy.tools.contacts,
       lead:
@@ -6933,7 +6923,7 @@ export function App() {
             ? '统一浏览联系人'
             : 'Browse contacts'
           : selectedContactsToolDisplayName,
-      Icon: IconUsersGroup,
+      iconSrc: homeToolIconContacts,
       accentColor: '#228be6',
       onClick: () => {
         openWorkbenchTool('contacts');
@@ -6943,7 +6933,7 @@ export function App() {
       id: 'tag-center',
       label: workspaceCopy.tools['tag-center'],
       lead: locale === 'zh-CN' ? '管理标签分组与提示' : 'Manage grouped tag fields',
-      Icon: IconPinned,
+      iconSrc: homeToolIconTagCenter,
       accentColor: '#7c3aed',
       onClick: () => {
         openWorkbenchTool('tag-center');
@@ -6954,8 +6944,8 @@ export function App() {
           id: 'quick-phrase',
           label: workspaceCopy.tools['quick-phrase'],
           lead: quickPhraseCapabilityLabel,
-          Icon: IconSparkles,
-          accentColor: '#14b8a6',
+          iconSrc: homeToolIconQuickPhrase,
+          accentColor: '#d49a3d',
           disabled: quickPhraseEntryDisabled,
           onClick: () => {
             openWorkbenchTool('quick-phrase');
@@ -6964,9 +6954,9 @@ export function App() {
       : []),
     {
       id: 'settings',
-      label: locale === 'zh-CN' ? '客户端设置' : 'Client Settings',
+      label: locale === 'zh-CN' ? '偏好设置' : 'Preferences',
       lead: currentSettingsLabel,
-      Icon: IconSettings,
+      iconSrc: homeToolIconSettings,
       accentColor: '#475569',
       onClick: () => {
         openSettingsWorkspace();
@@ -9893,7 +9883,7 @@ export function App() {
           })}
           <Group justify="space-between" align="center">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-              {locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
+              {locale === 'zh-CN' ? '偏好设置' : 'Preferences'}
             </Text>
             {modeToggle}
           </Group>
@@ -12658,38 +12648,6 @@ export function App() {
                             </Box>
                           </Box>
 
-                          <Box className="home-scene-section">
-                            <Text className="home-scene-section__title">{workspaceCopy.toolsLabel}</Text>
-                            <Box className="home-tool-grid">
-                              {homeWorkbenchCards.map((card) => (
-                                <UnstyledButton
-                                  key={card.tool}
-                                  type="button"
-                                  className="home-tool-card"
-                                  data-disabled={card.disabled ? 'true' : 'false'}
-                                  disabled={card.disabled}
-                                  style={{ ['--home-tool-accent' as string]: card.accentColor } as CSSProperties}
-                                  onClick={() => {
-                                    if (card.disabled) {
-                                      return;
-                                    }
-                                    openWorkbenchTool(card.tool);
-                                  }}
-                                >
-                                  <Box className="home-tool-card__header">
-                                    <Box className="home-tool-card__icon" aria-hidden="true">
-                                      <img src={card.iconSrc} alt="" />
-                                    </Box>
-                                    <Box className="home-tool-card__heading">
-                                      <Text className="home-tool-card__title">{card.label}</Text>
-                                      <Text className="home-tool-card__badge">{card.badge}</Text>
-                                    </Box>
-                                  </Box>
-                                  <Text className="home-tool-card__lead">{card.lead}</Text>
-                                </UnstyledButton>
-                              ))}
-                            </Box>
-                          </Box>
                         </Box>
                       </>
                           )}
@@ -12741,7 +12699,7 @@ export function App() {
                           <MobileSectionTitle
                             className="mobile-section-title--page"
                             icon={<IconSettings size={18} stroke={1.55} />}
-                            title={locale === 'zh-CN' ? '客户端设置' : 'Client Settings'}
+                            title={locale === 'zh-CN' ? '偏好设置' : 'Preferences'}
                           />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
@@ -15001,14 +14959,14 @@ export function App() {
                           </Box>
                         ) : null}
                       </Box>
-                      <Box className="home-aside-card home-aside-card--quick">
-                        <Text className="home-aside-card__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
+                      <Box className="home-aside-section home-aside-section--quick">
+                        <Text className="home-aside-section__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
                         <Box className="home-quick-entry-grid">
                           {homeQuickEntryItems.map((item) => (
                             <UnstyledButton
                               key={item.id}
                               type="button"
-                              className="home-quick-entry-pill"
+                              className="home-quick-entry-item"
                               data-disabled={item.disabled ? 'true' : 'false'}
                               disabled={item.disabled}
                               style={{ ['--home-quick-entry-accent' as string]: item.accentColor } as CSSProperties}
@@ -15019,13 +14977,10 @@ export function App() {
                                 item.onClick();
                               }}
                             >
-                              <Box className="home-quick-entry-pill__icon">
-                                <item.Icon size={16} stroke={1.95} />
+                              <Box className="home-quick-entry-item__icon" aria-hidden="true">
+                                <img src={item.iconSrc} alt="" />
                               </Box>
-                              <Box className="home-quick-entry-pill__copy">
-                                <Text className="home-quick-entry-pill__label">{item.label}</Text>
-                                <Text className="home-quick-entry-pill__lead">{item.lead}</Text>
-                              </Box>
+                              <Text className="home-quick-entry-item__label">{item.label}</Text>
                             </UnstyledButton>
                           ))}
                         </Box>
