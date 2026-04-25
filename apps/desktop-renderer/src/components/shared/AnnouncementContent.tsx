@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
 import type { AnnouncementLocaleV1, ClientAnnouncementV1 } from '@kt4/contracts';
+import homeAnnouncementIcon from '../../assets/home/home-announcement-icon.png';
 
 export type AnnouncementContentVariant = 'center' | 'modal' | 'detail';
 
@@ -109,9 +110,14 @@ export function AnnouncementContent({
     );
   }
 
-  const body = item.body || item.summary || item.title;
+  const summaryText = item.summary.trim();
+  const bodyText = item.body.trim();
+  const displaySummary = summaryText && bodyText && summaryText !== bodyText ? summaryText : '';
+  const displayBody = bodyText || summaryText || item.title;
   const hasAction = Boolean(item.action && item.action.type !== 'none' && onAction);
   const dateLabel = formatAnnouncementDate(item.publishedAt, locale);
+  const summaryLabel = locale === 'zh-CN' ? '摘要' : 'Summary';
+  const bodyLabel = locale === 'zh-CN' ? '正文' : 'Details';
 
   return (
     <section
@@ -120,6 +126,9 @@ export function AnnouncementContent({
       data-severity={item.severity}
       data-unread={item.readAt ? 'false' : 'true'}
     >
+      <span className="announcement-content__watermark" aria-hidden="true">
+        <img src={homeAnnouncementIcon} alt="" />
+      </span>
       <div className="announcement-content__heading">
         <div className="announcement-content__eyebrow">
           {item.severity === 'critical' ? <IconAlertTriangle size={15} stroke={1.9} /> : <IconBell size={15} stroke={1.9} />}
@@ -134,9 +143,17 @@ export function AnnouncementContent({
         </div>
       </div>
 
-      {item.summary ? <p className="announcement-content__summary">{item.summary}</p> : null}
+      {displaySummary ? (
+        <section className="announcement-content__summary" aria-label={summaryLabel}>
+          <span className="announcement-content__section-label">{summaryLabel}</span>
+          <p>{displaySummary}</p>
+        </section>
+      ) : null}
 
-      <p className="announcement-content__body">{body}</p>
+      <article className="announcement-content__body" aria-label={bodyLabel}>
+        {displaySummary ? <span className="announcement-content__section-label">{bodyLabel}</span> : null}
+        <p>{displayBody}</p>
+      </article>
 
       {onDismiss || hasAction ? (
         <footer className="announcement-content__footer">

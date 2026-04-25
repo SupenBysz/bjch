@@ -78,19 +78,12 @@ interface AnnouncementCacheFile {
 const CACHE_RELATIVE_PATH = path.join('state', 'announcements-cache.json');
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const FAILURE_BACKOFF_MS = 60 * 1000;
 const DEFAULT_LIMIT = 20;
 const ALL_PLACEMENTS: AnnouncementPlacementV1[] = ['home_card', 'panel', 'modal'];
 const SEVERITIES = new Set<AnnouncementSeverityV1>(['info', 'success', 'warning', 'critical']);
 const PLACEMENTS = new Set<AnnouncementPlacementV1>(ALL_PLACEMENTS);
 const SAFE_INTERNAL_ROUTES = new Set(['quick-phrases']);
-
-const STATIC_ANNOUNCEMENTS: Record<AnnouncementLocaleV1, string[]> = {
-  'zh-CN': ['平台接入统一从本地配置的业务后端入口进入', '登录后的中间区域保留原生社交平台 Web 布局'],
-  'en-US': [
-    'Platform access now enters through the configured business backend endpoint',
-    'The center workspace preserves native social web layouts'
-  ]
-};
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
@@ -330,28 +323,6 @@ function normalizeAnnouncement(value: unknown, fallbackLocale: AnnouncementLocal
   };
 }
 
-function createStaticAnnouncements(locale: AnnouncementLocaleV1): ClientAnnouncementV1[] {
-  const publishedAt = '2026-04-25T00:00:00.000Z';
-  return STATIC_ANNOUNCEMENTS[locale].map((text, index) => ({
-    id: `static-${locale.toLowerCase()}-${index + 1}`,
-    version: 1,
-    severity: 'info',
-    placements: ['home_card', 'panel'],
-    title: text,
-    summary: text,
-    body: text,
-    locale,
-    priority: 10 - index,
-    pinned: index === 0,
-    modalOnFirstSeen: false,
-    startsAt: publishedAt,
-    publishedAt,
-    updatedAt: publishedAt,
-    action: { type: 'none' },
-    tags: ['static']
-  }));
-}
-
 function isAnnouncementCurrentlyVisible(item: ClientAnnouncementV1, at = Date.now()) {
   const startsAt = Date.parse(item.startsAt);
   const endsAt = item.endsAt ? Date.parse(item.endsAt) : Number.POSITIVE_INFINITY;
@@ -407,6 +378,24 @@ function isAuthError(error: unknown) {
   const status = error instanceof AnnouncementClientError ? error.status : undefined;
   const text = normalizeErrorMessage(error).toLowerCase();
   return status === 401 || text.includes('unauthorized') || text.includes('auth_required') || text.includes('invalid_token');
+}
+
+function isAnnouncementOptionalUnavailable(error: unknown) {
+  const status = error instanceof AnnouncementClientError ? error.status : undefined;
+  const text = normalizeErrorMessage(error).toLowerCase();
+  if (status === 403 || status === 404 || status === 503) {
+    return true;
+  }
+  return [
+    'announcement_not_found',
+    'announcement_service_unavailable',
+    'announcement_org_context_missing',
+    'announcement_auth_upstream_unavailable',
+    'announcement_org_upstream_unavailable',
+    'cloudflare',
+    'owner_action_required',
+    'browser_signature_banned'
+  ].some((token) => text.includes(token));
 }
 
 function buildListCacheKey(userId: string, locale: AnnouncementLocaleV1) {
@@ -472,6 +461,8 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
   const listeners = new Set<(snapshot: ClientAnnouncementSnapshotV1) => void>();
   let cache: AnnouncementCacheFile | null = null;
   let inflightFetch: Promise<ClientAnnouncementSnapshotV1> | null = null;
+  let lastFailureAt = 0;
+  let lastFailureSnapshot: ClientAnnouncementSnapshotV1 | null = null;
 
   async function ensureCache() {
     if (cache) {
@@ -514,7 +505,7 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       source: 'static',
       locale,
       userId,
-      items: createStaticAnnouncements(locale),
+      items: [],
       states: cache?.states ?? {},
       fetchedAt: nowIso(),
       lastError
@@ -548,7 +539,8 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       {
         locale,
         placement: ALL_PLACEMENTS,
-        limit: DEFAULT_LIMIT
+        limit: DEFAULT_LIMIT,
+        offset: 0
       },
       auth,
       buildCorrelationId('announcement-list')
@@ -568,6 +560,8 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       fetchedAt
     };
     await persistCache();
+    lastFailureAt = 0;
+    lastFailureSnapshot = null;
     return buildSnapshotFromItems({
       status: 'ready',
       source: 'service',
@@ -623,6 +617,10 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
       }
     }
 
+    if (!args.forceRefresh && lastFailureSnapshot?.locale === locale && Date.now() - lastFailureAt < FAILURE_BACKOFF_MS) {
+      return lastFailureSnapshot;
+    }
+
     try {
       const serviceSnapshot = await fetchServiceSnapshot(locale);
       emitSnapshot(serviceSnapshot);
@@ -630,8 +628,12 @@ export function createAnnouncementRuntime(options: AnnouncementRuntimeOptions): 
     } catch (error) {
       const message = normalizeErrorMessage(error);
       const fallbackStatus: ClientAnnouncementSnapshotStatusV1 = isAuthError(error) ? 'unauthenticated' : 'degraded';
-      const fallback = await snapshotFromCache(locale, fallbackStatus, message);
-      return fallback ?? buildStaticSnapshot(locale, fallbackStatus, message);
+      const shouldHideError = isAnnouncementOptionalUnavailable(error);
+      const fallback = await snapshotFromCache(locale, fallbackStatus, shouldHideError ? undefined : message);
+      const fallbackSnapshot = fallback ?? buildStaticSnapshot(locale, fallbackStatus, shouldHideError ? undefined : message);
+      lastFailureAt = Date.now();
+      lastFailureSnapshot = fallbackSnapshot;
+      return fallbackSnapshot;
     }
   }
 

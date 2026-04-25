@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { IconBell, IconCircleCheck, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react';
+import { IconCircleCheck, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react';
 import type {
   AnnouncementLocaleV1,
   ClientAnnouncementSnapshotV1,
@@ -12,6 +12,7 @@ import {
   formatAnnouncementDate,
   isSafeAnnouncementUrl
 } from './components/shared/AnnouncementContent';
+import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 
 interface AnnouncementListBridgeApi {
   getAnnouncementsSnapshot(args: { locale: AnnouncementLocaleV1; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
@@ -177,13 +178,16 @@ export function AnnouncementListApp() {
     { id: 'unread', label: locale === 'zh-CN' ? '未读' : 'Unread', count: unreadItems.length },
     { id: 'important', label: locale === 'zh-CN' ? '重要' : 'Important', count: importantItems.length }
   ];
-  const statusText = snapshot?.lastError
-    ? locale === 'zh-CN' ? '服务不可达，正在展示缓存或本地公告' : 'Service unavailable, showing cached or local announcements'
-    : snapshot?.source === 'cache'
-      ? locale === 'zh-CN' ? '缓存公告' : 'Cached announcements'
-      : snapshot?.source === 'static'
-        ? locale === 'zh-CN' ? '本地公告' : 'Local announcements'
+  const statusText = snapshot?.source === 'cache'
+    ? locale === 'zh-CN' ? '缓存公告' : 'Cached announcements'
+    : snapshot?.source === 'static'
+      ? locale === 'zh-CN' ? '本地公告' : 'Local announcements'
+      : snapshot?.lastError
+        ? locale === 'zh-CN' ? '同步失败' : 'Sync failed'
         : locale === 'zh-CN' ? '已同步' : 'Synced';
+  const statusTone = snapshot?.source === 'cache' || snapshot?.source === 'static'
+    ? 'ready'
+    : snapshot?.status ?? 'ready';
 
   return (
     <ThemedWindowShell className="announcement-center-shell" kind="announcement-center" theme={theme}>
@@ -191,7 +195,9 @@ export function AnnouncementListApp() {
         <header className="announcement-center-window__header window-drag-region">
           <div className="announcement-center-window__heading">
             <div className="announcement-center-window__title">
-              <IconBell size={18} stroke={1.8} />
+              <span className="announcement-center-window__title-icon" aria-hidden="true">
+                <img src={homeAnnouncementIcon} alt="" />
+              </span>
               <h1>{title}</h1>
               {snapshot?.unreadCount ? <span className="announcement-center-window__count">{snapshot.unreadCount}</span> : null}
             </div>
@@ -234,7 +240,7 @@ export function AnnouncementListApp() {
               </button>
             ))}
           </div>
-          <span className="announcement-center-window__status" data-status={snapshot?.status ?? 'ready'}>{statusText}</span>
+          <span className="announcement-center-window__status" data-status={statusTone}>{statusText}</span>
         </div>
 
         <main className="announcement-center-window__content">

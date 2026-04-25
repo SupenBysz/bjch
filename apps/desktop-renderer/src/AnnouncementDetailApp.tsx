@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { IconAlertTriangle, IconBell, IconExternalLink, IconLoader2, IconX } from '@tabler/icons-react';
+import { IconExternalLink, IconLoader2, IconX } from '@tabler/icons-react';
 import type {
   AnnouncementLocaleV1,
   ClientAnnouncementV1
 } from '@kt4/contracts';
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
+import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 
 interface AnnouncementDetailBridgeApi {
   getAnnouncement(args: { announcementId: string; locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementV1 | null>;
@@ -164,8 +165,13 @@ export function AnnouncementDetailApp() {
     }
   }
 
-  const body = item?.body || item?.summary || item?.title || '';
+  const summaryText = item?.summary.trim() ?? '';
+  const bodyText = item?.body.trim() ?? '';
+  const displaySummary = summaryText && bodyText && summaryText !== bodyText ? summaryText : '';
+  const displayBody = bodyText || summaryText || item?.title || '';
   const actionLabel = item?.action?.label || (locale === 'zh-CN' ? '查看详情' : 'Open');
+  const summaryLabel = locale === 'zh-CN' ? '摘要' : 'Summary';
+  const bodyLabel = locale === 'zh-CN' ? '正文' : 'Details';
 
   return (
     <ThemedWindowShell ref={shellRef} className="announcement-detail-shell" kind="announcement-detail" theme={theme as DesktopWindowTheme}>
@@ -173,7 +179,9 @@ export function AnnouncementDetailApp() {
         <header className="announcement-detail-window__header">
           <div className="announcement-detail-window__heading">
             <div className="announcement-detail-window__eyebrow">
-              {item?.severity === 'critical' ? <IconAlertTriangle size={15} stroke={1.9} /> : <IconBell size={15} stroke={1.9} />}
+              <span className="announcement-detail-window__title-icon" aria-hidden="true">
+                <img src={homeAnnouncementIcon} alt="" />
+              </span>
               <span>{item ? severityTitle(item, locale) : locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}</span>
             </div>
             <h1>{item?.title ?? (locale === 'zh-CN' ? '公告详情' : 'Announcement detail')}</h1>
@@ -185,6 +193,11 @@ export function AnnouncementDetailApp() {
         </header>
 
         <main className="announcement-detail-window__body kt4-themed-scrollbar">
+          {item ? (
+            <span className="announcement-detail-window__watermark" aria-hidden="true">
+              <img src={homeAnnouncementIcon} alt="" />
+            </span>
+          ) : null}
           {loading ? (
             <div className="announcement-detail-window__state">
               <IconLoader2 size={16} stroke={1.8} />
@@ -192,8 +205,16 @@ export function AnnouncementDetailApp() {
             </div>
           ) : item ? (
             <>
-              {item.summary ? <p className="announcement-detail-window__summary">{item.summary}</p> : null}
-              <p className="announcement-detail-window__content">{body}</p>
+              {displaySummary ? (
+                <section className="announcement-detail-window__summary" aria-label={summaryLabel}>
+                  <span className="announcement-detail-window__section-label">{summaryLabel}</span>
+                  <p>{displaySummary}</p>
+                </section>
+              ) : null}
+              <article className="announcement-detail-window__content" aria-label={bodyLabel}>
+                {displaySummary ? <span className="announcement-detail-window__section-label">{bodyLabel}</span> : null}
+                <p>{displayBody}</p>
+              </article>
             </>
           ) : (
             <div className="announcement-detail-window__state">

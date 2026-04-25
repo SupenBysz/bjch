@@ -69,7 +69,8 @@ const ANNOUNCEMENT_API_PREFIX = '/api/v1/client/announcements';
 
 function buildAnnouncementAuthHeaders(auth: AnnouncementAuthContext) {
   const headers: Record<string, string> = {
-    'X-KT4-Client-Type': 'desktop-client'
+    Accept: 'application/json',
+    'X-KT4-Client-Type': 'desktop'
   };
 
   if (auth.accessToken) {
@@ -158,7 +159,8 @@ export function createAnnouncementClient(options: AnnouncementClientOptions): An
         query: {
           locale: args.locale,
           placement: normalizePlacementQuery(args.placement),
-          limit: args.limit
+          limit: args.limit,
+          offset: args.offset
         },
         auth: {
           ...auth,

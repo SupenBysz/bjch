@@ -41,6 +41,7 @@ export interface ClientAnnouncementListRequestV1 {
   locale: AnnouncementLocaleV1;
   placement?: AnnouncementPlacementV1[];
   limit?: number;
+  offset?: number;
 }
 
 export interface ClientAnnouncementListResponseV1 {

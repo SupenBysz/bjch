@@ -196,7 +196,6 @@ import homeTopLogoLayer9 from './assets/home/top-logo/part-9.svg';
 import homeTopLogoLayer10 from './assets/home/top-logo/part-10.svg';
 import loginWindowClose from './assets/login/login-window-close.svg';
 import loginWindowToggle from './assets/login/login-window-toggle.svg';
-import { ANNOUNCEMENTS } from './components/shared/announcements';
 import { AnnouncementContent, isSafeAnnouncementUrl } from './components/shared/AnnouncementContent';
 import { ThemedModal } from './components/shared/themed-mantine';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
@@ -7005,7 +7004,7 @@ export function App() {
   const homeOverviewPrimaryRows = homeOverviewRows.slice(0, 2);
   const homeOverviewMetricRows = homeOverviewRows.slice(2);
   const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
-  const homeAnnouncementFallbackText = ANNOUNCEMENTS[locale][0] ?? (locale === 'zh-CN' ? '暂无公告' : 'No announcements');
+  const homeAnnouncementFallbackText = locale === 'zh-CN' ? '暂无公告' : 'No announcements';
   const homeAnnouncementDisplayText = homeAnnouncementItem
     ? homeAnnouncementItem.summary || homeAnnouncementItem.title
     : announcementSnapshot
