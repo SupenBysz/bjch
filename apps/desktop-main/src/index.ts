@@ -16,6 +16,8 @@ import {
   createContactProfileClient,
   createConsumptionModeClient,
   createEntitlementClient,
+  createQuickPhraseClient,
+  createAnnouncementClient,
   buildKt4PrivateEventMirrorPayload,
   createPluginControlClient,
   createPrivateServiceClient,
@@ -106,6 +108,7 @@ import type {
   UpdateContactProfileResponseV1,
   TelegramConversationSnapshotV1
 } from '@kt4/contracts';
+import type { QuickPhraseCapabilityStatusV1 } from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -124,6 +127,10 @@ import {
 } from './contact-profile-cache-runtime';
 import { registerContactProfileIpcHandlers } from './contact-profile-ipc';
 import { createContactProfileRuntime } from './contact-profile-runtime';
+import { registerQuickPhraseIpcHandlers } from './quick-phrase-ipc';
+import { createQuickPhraseRuntime } from './quick-phrase-runtime';
+import { registerAnnouncementIpcHandlers } from './announcement-ipc';
+import { createAnnouncementRuntime } from './announcement-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -464,6 +471,12 @@ interface AnnouncementsPanelWindowHandle {
   locale: 'zh-CN' | 'en-US';
 }
 
+interface AnnouncementDetailWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+  announcementId: string;
+}
+
 interface RegisterAccountWindowHandle {
   window: BrowserWindow;
   locale: 'zh-CN' | 'en-US';
@@ -550,6 +563,13 @@ const deviceServiceBaseUrl = resolveKt4ServiceBaseUrl(
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
 const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
 const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CONTACT_PROFILE_SERVICE_URL);
+const quickPhraseServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_QUICK_PHRASE_SERVICE_URL);
+const announcementConfiguredBaseUrl =
+  normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_SERVICE_URL) ??
+  normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL);
+const announcementServiceBaseUrl = announcementConfiguredBaseUrl ?? kt4BackendBaseUrl;
+const announcementServiceConfigured = Boolean(announcementConfiguredBaseUrl);
+const announcementPollIntervalMs = Number(process.env.KT4_ANNOUNCEMENT_POLL_INTERVAL_MS);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
@@ -604,6 +624,14 @@ const assetClient = createAssetClient({
 const contactProfileClient = createContactProfileClient({
   baseUrl: contactProfileServiceBaseUrl,
   contractMode: 'kt4'
+});
+
+const quickPhraseClient = createQuickPhraseClient({
+  baseUrl: quickPhraseServiceBaseUrl
+});
+
+const announcementClient = createAnnouncementClient({
+  baseUrl: announcementServiceBaseUrl
 });
 
 const privateServiceClients = new Map<string, PrivateServiceClient>();
@@ -831,6 +859,20 @@ const contactProfileRuntime = createContactProfileRuntime({
   authRuntime,
   avatarCacheRuntime,
   cacheRuntime: contactProfileCacheRuntime
+});
+const quickPhraseRuntime = createQuickPhraseRuntime({
+  client: quickPhraseClient,
+  authRuntime,
+  identityRuntime: runtimeIdentityRuntime,
+  initialStatus: process.env.KT4_QUICK_PHRASE_CAPABILITY_STATUS as QuickPhraseCapabilityStatusV1 | undefined,
+  disabledReason: process.env.KT4_QUICK_PHRASE_CAPABILITY_REASON
+});
+const announcementRuntime = createAnnouncementRuntime({
+  client: announcementClient,
+  authRuntime,
+  clientVersion: APP_VERSION,
+  serviceConfigured: announcementServiceConfigured,
+  pollIntervalMs: Number.isFinite(announcementPollIntervalMs) ? announcementPollIntervalMs : undefined
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
@@ -1933,6 +1975,7 @@ let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
+let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
@@ -8022,6 +8065,21 @@ function closeAnnouncementsPanelWindow() {
   }
 }
 
+function closeAnnouncementDetailWindow() {
+  const currentHandle = announcementDetailWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (announcementDetailWindowHandle === currentHandle) {
+    announcementDetailWindowHandle = null;
+  }
+}
+
 function closeRegisterAccountWindow() {
   const currentHandle = registerAccountWindowHandle;
   if (!currentHandle) {
@@ -8058,7 +8116,25 @@ function resizeAnnouncementsPanelWindow(height: number) {
     return;
   }
 
-  const nextHeight = Math.max(120, Math.min(520, Math.ceil(height)));
+  const nextHeight = Math.max(160, Math.min(620, Math.ceil(height)));
+  const currentBounds = currentHandle.window.getBounds();
+  if (currentBounds.height === nextHeight) {
+    return;
+  }
+
+  currentHandle.window.setBounds({
+    ...currentBounds,
+    height: nextHeight
+  });
+}
+
+function resizeAnnouncementDetailWindow(height: number) {
+  const currentHandle = announcementDetailWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  const nextHeight = Math.max(220, Math.min(620, Math.ceil(height)));
   const currentBounds = currentHandle.window.getBounds();
   if (currentBounds.height === nextHeight) {
     return;
@@ -8166,23 +8242,101 @@ async function openAnnouncementsPanelWindow(
   }
 
   if (announcementsPanelWindowHandle) {
-    const sameLocale = announcementsPanelWindowHandle.locale === args.locale;
-    closeAnnouncementsPanelWindow();
-    if (sameLocale) {
+    if (announcementsPanelWindowHandle.locale === args.locale && !announcementsPanelWindowHandle.window.isDestroyed()) {
+      announcementsPanelWindowHandle.window.show();
+      announcementsPanelWindowHandle.window.focus();
       return;
     }
+    closeAnnouncementsPanelWindow();
   }
 
-  const panelWidth = 320;
-  const panelHeight = 240;
+  const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const panelWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 920,
+    height: 680,
+    minWidth: 820,
+    minHeight: 560,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: resolveDesktopAppTitle()
+  });
+
+  const handle: AnnouncementsPanelWindowHandle = {
+    window: panelWindow,
+    locale: args.locale
+  };
+  announcementsPanelWindowHandle = handle;
+
+  panelWindow.on('closed', () => {
+    if (announcementsPanelWindowHandle === handle) {
+      announcementsPanelWindowHandle = null;
+    }
+  });
+
+  panelWindow.once('ready-to-show', () => {
+    if (!panelWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(panelWindow, resolvedParent, 0);
+      panelWindow.show();
+      panelWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(panelWindow, buildThemedRendererQuery({
+    modal: 'announcements-list',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!panelWindow.isDestroyed()) {
+      panelWindow.destroy();
+    }
+    if (announcementsPanelWindowHandle === handle) {
+      announcementsPanelWindowHandle = null;
+    }
+    console.error('[announcements-panel] failed to load panel window', error);
+  });
+}
+
+async function openAnnouncementDetailWindow(
+  args: { announcementId: string; locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (announcementDetailWindowHandle) {
+    const sameAnnouncement =
+      announcementDetailWindowHandle.announcementId === args.announcementId &&
+      announcementDetailWindowHandle.locale === args.locale;
+    if (sameAnnouncement && !announcementDetailWindowHandle.window.isDestroyed()) {
+      announcementDetailWindowHandle.window.show();
+      announcementDetailWindowHandle.window.focus();
+      return;
+    }
+    closeAnnouncementDetailWindow();
+  }
+
+  const detailWidth = 420;
+  const detailHeight = 360;
   const parentBounds = resolvedParent.getBounds();
-  const marginRight = 86;
-  const marginTop = 72;
-  const x = Math.max(parentBounds.x + 12, parentBounds.x + parentBounds.width - panelWidth - marginRight);
-  const y = parentBounds.y + marginTop;
+  const x = Math.max(parentBounds.x + 16, Math.round(parentBounds.x + (parentBounds.width - detailWidth) / 2));
+  const y = Math.max(parentBounds.y + 48, Math.round(parentBounds.y + (parentBounds.height - detailHeight) / 2));
   const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
 
-  const panelWindow = new BrowserWindow({
+  const detailWindow = new BrowserWindow({
     parent: resolvedParent,
     modal: false,
     show: false,
@@ -8195,8 +8349,8 @@ async function openAnnouncementsPanelWindow(
     skipTaskbar: true,
     alwaysOnTop: true,
     focusable: true,
-    width: panelWidth,
-    height: panelHeight,
+    width: detailWidth,
+    height: detailHeight,
     x,
     y,
     backgroundColor: '#00000000',
@@ -8213,43 +8367,54 @@ async function openAnnouncementsPanelWindow(
     }
   });
 
-  const handle: AnnouncementsPanelWindowHandle = {
-    window: panelWindow,
-    locale: args.locale
+  const handle: AnnouncementDetailWindowHandle = {
+    window: detailWindow,
+    locale: args.locale,
+    announcementId: args.announcementId
   };
-  announcementsPanelWindowHandle = handle;
+  announcementDetailWindowHandle = handle;
 
-  panelWindow.on('blur', () => {
-    if (!panelWindow.isDestroyed()) {
-      panelWindow.close();
+  detailWindow.on('closed', () => {
+    if (announcementDetailWindowHandle === handle) {
+      announcementDetailWindowHandle = null;
     }
   });
 
-  panelWindow.on('closed', () => {
-    if (announcementsPanelWindowHandle === handle) {
-      announcementsPanelWindowHandle = null;
+  detailWindow.webContents.once('did-finish-load', () => {
+    if (!detailWindow.isDestroyed()) {
+      detailWindow.show();
+      detailWindow.focus();
     }
   });
 
-  panelWindow.webContents.once('did-finish-load', () => {
-    if (!panelWindow.isDestroyed()) {
-      panelWindow.show();
-      panelWindow.focus();
-    }
-  });
-
-  void loadRendererWindow(panelWindow, buildThemedRendererQuery({
-    modal: 'announcements-panel',
-    locale: args.locale
+  void loadRendererWindow(detailWindow, buildThemedRendererQuery({
+    modal: 'announcement-detail',
+    locale: args.locale,
+    announcementId: args.announcementId
   }, theme)).catch((error) => {
-    if (!panelWindow.isDestroyed()) {
-      panelWindow.destroy();
+    if (!detailWindow.isDestroyed()) {
+      detailWindow.destroy();
     }
-    if (announcementsPanelWindowHandle === handle) {
-      announcementsPanelWindowHandle = null;
+    if (announcementDetailWindowHandle === handle) {
+      announcementDetailWindowHandle = null;
     }
-    console.error('[announcements-panel] failed to load panel window', error);
+    console.error('[announcement-detail] failed to load detail window', error);
   });
+}
+
+async function openFirstModalAnnouncementWindow(
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const item = await announcementRuntime.consumeFirstModal({ locale: args.locale });
+  if (!item) {
+    return false;
+  }
+  await openAnnouncementDetailWindow(
+    { announcementId: item.id, locale: args.locale, theme: args.theme },
+    parentWindow
+  );
+  return true;
 }
 
 async function openRegisterAccountWindow(
@@ -9770,6 +9935,22 @@ ipcMain.handle(
 );
 
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
+registerQuickPhraseIpcHandlers(ipcMain, quickPhraseRuntime);
+registerAnnouncementIpcHandlers(ipcMain, announcementRuntime);
+announcementRuntime.onSnapshotChanged((snapshot) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendCompatChannel(window.webContents, 'kt4-desktop:announcement-snapshot-changed', snapshot);
+    }
+  }
+});
+quickPhraseRuntime.onCapabilityChanged((snapshot) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendCompatChannel(window.webContents, 'kt4-desktop:quick-phrase-capability-changed', snapshot);
+    }
+  }
+});
 
 ipcMain.handle(
   'kt4-desktop:contact-profile-confirm-context-switch',
@@ -9881,6 +10062,46 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-announcements-list',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openAnnouncementsPanelWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-announcement-detail',
+  async (
+    event,
+    args: {
+      announcementId: string;
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openAnnouncementDetailWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-announcement-first-modal',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    return openFirstModalAnnouncementWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-register-account-window',
   async (
     event,
@@ -9895,6 +10116,14 @@ ipcMain.handle(
 
 ipcMain.handle('kt4-desktop:resize-announcements-panel', async (_event, args: { height: number }) => {
   resizeAnnouncementsPanelWindow(args.height);
+});
+
+ipcMain.handle('kt4-desktop:resize-announcements-list', async (_event, args: { height: number }) => {
+  resizeAnnouncementsPanelWindow(args.height);
+});
+
+ipcMain.handle('kt4-desktop:resize-announcement-detail', async (_event, args: { height: number }) => {
+  resizeAnnouncementDetailWindow(args.height);
 });
 
 ipcMain.handle(

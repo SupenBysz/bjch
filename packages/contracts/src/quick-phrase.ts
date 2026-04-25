@@ -1,0 +1,171 @@
+export type QuickPhraseCapabilityStatusV1 =
+  | 'enabled'
+  | 'disabled'
+  | 'read_only'
+  | 'degraded'
+  | 'uninstalled';
+
+export interface QuickPhraseCapabilitySnapshotV1 {
+  module: 'quick-phrase';
+  status: QuickPhraseCapabilityStatusV1;
+  enabled: boolean;
+  readOnly: boolean;
+  apiBase?: string;
+  version?: string;
+  reason?: string;
+  retryable: boolean;
+  updatedAt: string;
+}
+
+export interface QuickPhraseOwnerV1 {
+  userId: string;
+  orgId: string;
+  teamId: string;
+  employeeId: string;
+}
+
+export interface QuickPhraseCategoryV1 {
+  id: string;
+  owner: QuickPhraseOwnerV1;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QuickPhraseStatusV1 = 'enabled' | 'disabled';
+
+export interface QuickPhraseV1 {
+  id: string;
+  owner: QuickPhraseOwnerV1;
+  categoryId?: string;
+  categoryName?: string;
+  title: string;
+  content: string;
+  tags: string[];
+  platformScope: string[];
+  variables: string[];
+  status: QuickPhraseStatusV1;
+  sortOrder: number;
+  usedCount: number;
+  lastUsedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuickPhraseListRequestV1 {
+  q?: string;
+  categoryId?: string;
+  status?: QuickPhraseStatusV1;
+  platform?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface QuickPhraseListResponseV1 {
+  items: QuickPhraseV1[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface QuickPhraseCategoryListResponseV1 {
+  items: QuickPhraseCategoryV1[];
+}
+
+export interface CreateQuickPhraseCategoryRequestV1 {
+  name: string;
+  sortOrder?: number;
+}
+
+export interface UpdateQuickPhraseCategoryRequestV1 {
+  name?: string;
+  sortOrder?: number;
+}
+
+export interface DeleteQuickPhraseCategoryResponseV1 {
+  id: string;
+}
+
+export interface CreateQuickPhraseRequestV1 {
+  categoryId?: string | null;
+  title: string;
+  content: string;
+  tags?: string[];
+  platformScope?: string[];
+  variables?: string[];
+  status?: QuickPhraseStatusV1;
+  sortOrder?: number;
+}
+
+export interface UpdateQuickPhraseRequestV1 {
+  categoryId?: string | null;
+  title?: string;
+  content?: string;
+  tags?: string[];
+  platformScope?: string[];
+  variables?: string[];
+  status?: QuickPhraseStatusV1;
+  sortOrder?: number;
+}
+
+export interface DeleteQuickPhraseResponseV1 {
+  id: string;
+}
+
+export interface ReorderQuickPhrasesRequestV1 {
+  phraseIds: string[];
+}
+
+export interface ReorderQuickPhrasesResponseV1 {
+  items: QuickPhraseV1[];
+}
+
+export type QuickPhraseImportRowStatusV1 = 'valid' | 'duplicate' | 'error' | 'committed';
+
+export interface QuickPhraseImportRowInputV1 {
+  categoryName?: string;
+  title: string;
+  content: string;
+  tags?: string[];
+  platformScope?: string[];
+  variables?: string[];
+  status?: QuickPhraseStatusV1;
+}
+
+export interface QuickPhraseImportPreviewRequestV1 {
+  rows: QuickPhraseImportRowInputV1[];
+}
+
+export interface QuickPhraseImportSummaryV1 {
+  totalRows: number;
+  validRows: number;
+  duplicateRows: number;
+  errorRows: number;
+}
+
+export interface QuickPhraseImportPreviewRowV1 {
+  line: number;
+  status: QuickPhraseImportRowStatusV1;
+  reason?: string;
+  phrase?: Partial<QuickPhraseV1> | QuickPhraseImportRowInputV1;
+  owner?: Partial<QuickPhraseOwnerV1>;
+}
+
+export interface QuickPhraseImportPreviewV1 {
+  id: string;
+  status: 'previewed' | 'committed';
+  summary: QuickPhraseImportSummaryV1;
+  rows: QuickPhraseImportPreviewRowV1[];
+  createdAt: string;
+}
+
+export interface QuickPhraseExportResultV1 {
+  generatedAt: string;
+  items: QuickPhraseV1[];
+  total: number;
+}
+
+export interface QuickPhraseCapabilityChangedEventV1 {
+  snapshot: QuickPhraseCapabilitySnapshotV1;
+}

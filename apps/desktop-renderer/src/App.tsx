@@ -84,6 +84,11 @@ import type {
   ContactTagOptionV1,
   ContactTagSchemaV1,
   ContactTagValuesResponseV1,
+  AnnouncementOpenSourceV1,
+  ClientAnnouncementSnapshotV1,
+  ClientAnnouncementV1,
+  CreateQuickPhraseCategoryRequestV1,
+  CreateQuickPhraseRequestV1,
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationArchiveQueryConversationContextInputV1,
@@ -111,8 +116,21 @@ import type {
   NetworkLogSnapshotV1,
   PatchContactTagValuesRequestV1,
   PluginAuthStateV1,
+  QuickPhraseCapabilitySnapshotV1,
+  QuickPhraseCategoryListResponseV1,
+  QuickPhraseCategoryV1,
+  QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewRequestV1,
+  QuickPhraseImportPreviewV1,
+  QuickPhraseListRequestV1,
+  QuickPhraseListResponseV1,
+  QuickPhraseV1,
+  ReorderQuickPhrasesRequestV1,
+  ReorderQuickPhrasesResponseV1,
   UpdateContactProfileRequestV1,
-  UpdateContactProfileResponseV1
+  UpdateContactProfileResponseV1,
+  UpdateQuickPhraseCategoryRequestV1,
+  UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
@@ -153,6 +171,7 @@ import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
 import loginPasswordIcon from './assets/login/login-password-icon.svg';
 import homeHeroIcon from './assets/home/home-hero-icon.png';
 import homeHeroLogo from './assets/home/home-hero-logo.svg';
+import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
 import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
@@ -160,6 +179,11 @@ import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitl
 import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
 import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
 import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
+import homeToolIconAutomation from './assets/home/tool-icons/automation.png';
+import homeToolIconContacts from './assets/home/tool-icons/contacts.png';
+import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
+import homeToolIconSettings from './assets/home/tool-icons/settings.png';
+import homeToolIconTagCenter from './assets/home/tool-icons/tag-center.png';
 import homeTopLogoLayer1 from './assets/home/top-logo/part-1.svg';
 import homeTopLogoLayer2 from './assets/home/top-logo/part-2.svg';
 import homeTopLogoLayer3 from './assets/home/top-logo/part-3.svg';
@@ -173,8 +197,11 @@ import homeTopLogoLayer10 from './assets/home/top-logo/part-10.svg';
 import loginWindowClose from './assets/login/login-window-close.svg';
 import loginWindowToggle from './assets/login/login-window-toggle.svg';
 import { ANNOUNCEMENTS } from './components/shared/announcements';
+import { AnnouncementContent, isSafeAnnouncementUrl } from './components/shared/AnnouncementContent';
+import { ThemedModal } from './components/shared/themed-mantine';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
+import { QuickPhraseWorkspace } from './QuickPhraseWorkspace';
 import { PORT_LANGUAGE_OPTIONS, resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   mapInstanceToPortDraft,
@@ -183,6 +210,7 @@ import {
   type Locale
 } from './components/shared/platform-port-dialog';
 import type { DesktopWindowTheme } from './components/shared/window-appearance';
+import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -272,6 +300,25 @@ type DesktopBridgeApi = {
   }): Promise<string | null>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAnnouncementDetail(args: { announcementId: string; locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAnnouncementFirstModal(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<boolean>;
+  consumeFirstModalAnnouncement(args: { locale: Locale }): Promise<ClientAnnouncementV1 | null>;
+  getAnnouncementsSnapshot(args: { locale: Locale; forceRefresh?: boolean }): Promise<ClientAnnouncementSnapshotV1>;
+  refreshAnnouncements(args: { locale: Locale }): Promise<ClientAnnouncementSnapshotV1>;
+  markAnnouncementRead(args: {
+    announcementId: string;
+    version: number;
+    locale: Locale;
+    source: 'home_card' | 'panel' | 'modal' | 'list' | 'detail';
+  }): Promise<ClientAnnouncementSnapshotV1>;
+  dismissAnnouncement(args: {
+    announcementId: string;
+    version: number;
+    locale: Locale;
+    source: 'home_card' | 'panel' | 'modal' | 'list' | 'detail';
+  }): Promise<ClientAnnouncementSnapshotV1>;
+  onAnnouncementSnapshotChanged(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
   createPlatformInstance(args: {
@@ -375,6 +422,29 @@ type DesktopBridgeApi = {
   }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
+  listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
+  createQuickPhraseCategory(args: { payload: CreateQuickPhraseCategoryRequestV1 }): Promise<QuickPhraseCategoryV1>;
+  updateQuickPhraseCategory(args: {
+    categoryId: string;
+    payload: UpdateQuickPhraseCategoryRequestV1;
+  }): Promise<QuickPhraseCategoryV1>;
+  deleteQuickPhraseCategory(args: { categoryId: string }): Promise<{ id: string }>;
+  listQuickPhrases(args: QuickPhraseListRequestV1): Promise<QuickPhraseListResponseV1>;
+  createQuickPhrase(args: { payload: CreateQuickPhraseRequestV1 }): Promise<QuickPhraseV1>;
+  updateQuickPhrase(args: {
+    phraseId: string;
+    payload: UpdateQuickPhraseRequestV1;
+  }): Promise<QuickPhraseV1>;
+  deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
+  markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
+  exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
+  onQuickPhraseCapabilityChanged(
+    listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
+  ): () => void;
   confirmContactProfileContextSwitch(args: {
     locale: Locale;
     targetTitle: string;
@@ -464,7 +534,7 @@ type LoginProxyConfig = {
   password: string;
 };
 
-type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'settings';
+type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'quick-phrase' | 'settings';
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
   id: HomeWorkspaceTabID;
@@ -1300,6 +1370,7 @@ const WORKBENCH_COPY: Record<
       automation: '自动化',
       contacts: '联系人',
       'tag-center': '标签中心',
+      'quick-phrase': '快捷话术',
       settings: '设置'
     },
     suggestionItems: ['标准欢迎语', '报价跟进回复', '催促确认话术'],
@@ -1341,6 +1412,7 @@ const WORKBENCH_COPY: Record<
       automation: 'Automation',
       contacts: 'Contacts',
       'tag-center': 'Tag Center',
+      'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
     },
     suggestionItems: ['Welcome opener', 'Pricing follow-up', 'Confirmation prompt'],
@@ -3973,6 +4045,8 @@ export function App() {
   const [contactsToolDetailError, setContactsToolDetailError] = useState<string | null>(null);
   const [contactsToolImporting, setContactsToolImporting] = useState(false);
   const [contactsToolImportError, setContactsToolImportError] = useState<string | null>(null);
+  const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
+  const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
   const [contactsToolViewport, setContactsToolViewport] = useState({
     start: 0,
     count: CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT
@@ -4048,6 +4122,11 @@ export function App() {
     }
     return navigator.language.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
   });
+  const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
+  const [announcementModalItem, setAnnouncementModalItem] = useState<ClientAnnouncementV1 | null>(null);
+  const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
+  const announcementFirstModalKeyRef = useRef<string | null>(null);
+  const announcementModalReadKeyRef = useRef<string | null>(null);
   const [engineeringModePreference, setEngineeringModePreference] = useState(() => {
     return readLocalStorageWithLegacyFallback(ENGINEERING_MODE_STORAGE_KEY) === '1';
   });
@@ -4457,6 +4536,42 @@ export function App() {
     }
   }
 
+
+  function openAnnouncementContentModal(item: ClientAnnouncementV1, source: AnnouncementOpenSourceV1) {
+    setAnnouncementModalItem(item);
+    setAnnouncementModalSource(source);
+  }
+
+  function closeAnnouncementContentModal() {
+    setAnnouncementModalItem(null);
+  }
+
+  function handleAnnouncementModalAction(item: ClientAnnouncementV1) {
+    if (!item.action || item.action.type === 'none') {
+      return;
+    }
+    if (item.action.type === 'external_url' && isSafeAnnouncementUrl(item.action.url)) {
+      window.open(item.action.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (item.action.type === 'internal_route' && item.action.route === 'quick-phrases') {
+      openWorkbenchTool('quick-phrase');
+      closeAnnouncementContentModal();
+    }
+  }
+
+  function handleAnnouncementModalDismiss(item: ClientAnnouncementV1) {
+    void bridge?.dismissAnnouncement({
+      announcementId: item.id,
+      version: item.version,
+      locale,
+      source: announcementModalSource
+    }).then((nextSnapshot) => {
+      setAnnouncementSnapshot(nextSnapshot);
+      closeAnnouncementContentModal();
+    });
+  }
+
   async function inspectConversationArchiveReadback(request: ConversationArchiveDebugReadbackRequest) {
     if (!bridge) {
       return;
@@ -4685,6 +4800,72 @@ export function App() {
 
     setFirstLoginAt(persisted);
   }, [auth, isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge?.getAnnouncementsSnapshot) {
+      return;
+    }
+
+    let cancelled = false;
+    bridge.getAnnouncementsSnapshot({ locale })
+      .then((snapshot) => {
+        if (!cancelled) {
+          setAnnouncementSnapshot(snapshot);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAnnouncementSnapshot(null);
+        }
+      });
+
+    const unsubscribe = bridge.onAnnouncementSnapshotChanged?.((snapshot) => {
+      if (snapshot.locale === locale) {
+        setAnnouncementSnapshot(snapshot);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [auth?.userId, bridge, isAuthenticated, locale]);
+
+  useEffect(() => {
+    if (!bridge?.consumeFirstModalAnnouncement || !isAuthenticated || !auth?.userId) {
+      return;
+    }
+
+    const modalKey = `${auth.userId}:${locale}`;
+    if (announcementFirstModalKeyRef.current === modalKey) {
+      return;
+    }
+    announcementFirstModalKeyRef.current = modalKey;
+    void bridge.consumeFirstModalAnnouncement({ locale }).then((item) => {
+      if (item) {
+        openAnnouncementContentModal(item, 'modal');
+      }
+    });
+  }, [auth?.userId, bridge, isAuthenticated, locale]);
+
+  useEffect(() => {
+    if (!bridge || !announcementModalItem || announcementModalItem.readAt) {
+      return;
+    }
+    const readKey = `${announcementModalItem.id}:${announcementModalItem.version}`;
+    if (announcementModalReadKeyRef.current === readKey) {
+      return;
+    }
+    announcementModalReadKeyRef.current = readKey;
+    void bridge.markAnnouncementRead({
+      announcementId: announcementModalItem.id,
+      version: announcementModalItem.version,
+      locale,
+      source: announcementModalSource
+    }).then((nextSnapshot) => {
+      setAnnouncementSnapshot(nextSnapshot);
+    });
+  }, [announcementModalItem, announcementModalSource, bridge, locale]);
 
   useEffect(() => {
     if (!windowBridge) {
@@ -5367,6 +5548,13 @@ export function App() {
   }
 
   function openWorkbenchTool(tool: WorkbenchTool) {
+    if (
+      tool === 'quick-phrase' &&
+      (quickPhraseCapability?.status === 'disabled' || quickPhraseCapability?.status === 'uninstalled')
+    ) {
+      return;
+    }
+
     const tabId = buildHomeWorkspaceToolTabId(tool);
     setHomeWorkspaceTabs((current) =>
       current.some((tab) => tab.id === tabId)
@@ -6606,13 +6794,51 @@ export function App() {
   const selectedContactsToolUid = selectedContactsToolInstance?.cachedUid ?? '';
   const selectedContactsToolAvatarUrl = selectedContactsToolInstance?.cachedAvatarUrl ?? undefined;
   const selectedContactsToolAccountId = selectedContactsToolEntry?.accountId ?? null;
+  const quickPhraseCapabilityStatus = quickPhraseCapability?.status ?? 'enabled';
+  const quickPhraseCapabilityLabel =
+    quickPhraseCapabilityStatus === 'read_only'
+      ? locale === 'zh-CN'
+        ? '只读'
+        : 'Read only'
+      : quickPhraseCapabilityStatus === 'degraded'
+        ? locale === 'zh-CN'
+          ? '缓存'
+          : 'Cached'
+        : quickPhraseCapabilityStatus === 'disabled'
+          ? locale === 'zh-CN'
+            ? '已停用'
+            : 'Disabled'
+          : quickPhraseCapabilityStatus === 'uninstalled'
+            ? locale === 'zh-CN'
+              ? '未安装'
+              : 'Uninstalled'
+            : locale === 'zh-CN'
+              ? '可用'
+              : 'Enabled';
+  const quickPhraseEntryVisible = isQuickPhraseVisible(quickPhraseCapability);
+  const quickPhraseEntryDisabled =
+    quickPhraseCapabilityStatus === 'disabled' || quickPhraseCapabilityStatus === 'uninstalled';
+  const quickPhraseEntryLead = quickPhraseCapabilityError
+    ? quickPhraseCapabilityError
+    : quickPhraseCapabilityStatus === 'degraded'
+      ? locale === 'zh-CN'
+        ? '服务暂不可用，正在使用缓存视图。'
+        : 'Service unavailable; using cached view.'
+      : quickPhraseCapabilityStatus === 'read_only'
+        ? locale === 'zh-CN'
+          ? '查看和导出个人话术库，写操作已禁用。'
+          : 'View and export personal phrases; writes are disabled.'
+        : locale === 'zh-CN'
+          ? '管理个人快捷话术、分类、导入导出和平台范围。'
+          : 'Manage personal phrases, categories, imports, exports, and platform scope.';
   const homeWorkbenchCards: Array<{
     tool: WorkbenchTool;
     label: string;
     lead: string;
     accentColor: string;
-    Icon: ComponentType<{ size?: number; stroke?: number }>;
+    iconSrc: string;
     badge: string;
+    disabled?: boolean;
   }> = [
     {
       tool: 'contacts' as const,
@@ -6620,9 +6846,9 @@ export function App() {
       lead:
         locale === 'zh-CN'
           ? '统一浏览各端口联系人，并继续通过 kt4-contact-profile-service 读取档案。'
-          : 'Browse contacts across ports through kt4-contact-profile-service.',
+      : 'Browse contacts across ports through kt4-contact-profile-service.',
       accentColor: '#228be6',
-      Icon: IconUsersGroup,
+      iconSrc: homeToolIconContacts,
       badge: locale === 'zh-CN' ? `${contactsToolInstances.length} 个账号` : `${contactsToolInstances.length} accounts`
     },
     {
@@ -6633,12 +6859,23 @@ export function App() {
           ? '管理标签分组、分割线、占位提示和旧版降级投影。'
           : 'Manage grouped tag fields, dividers, placeholders, and legacy projection.',
       accentColor: '#7c3aed',
-      Icon: IconPinned,
+      iconSrc: homeToolIconTagCenter,
       badge:
         locale === 'zh-CN'
           ? `${contactTagPreviewValueItems.length} 个字段`
           : `${contactTagPreviewValueItems.length} fields`
     },
+    ...(quickPhraseEntryVisible
+      ? [{
+          tool: 'quick-phrase' as const,
+          label: workspaceCopy.tools['quick-phrase'],
+          lead: quickPhraseEntryLead,
+          accentColor: '#14b8a6',
+          iconSrc: homeToolIconQuickPhrase,
+          badge: quickPhraseCapabilityLabel,
+          disabled: quickPhraseEntryDisabled
+        }]
+      : []),
     {
       tool: 'automation' as const,
       label: workspaceCopy.tools.automation,
@@ -6647,7 +6884,7 @@ export function App() {
           ? '自动化和标签表单联动会放到这里，当前先预留工作台。'
           : 'Automation and tag-form linkage will land here later.',
       accentColor: '#0f766e',
-      Icon: IconSparkles,
+      iconSrc: homeToolIconAutomation,
       badge: locale === 'zh-CN' ? '规划中' : 'Planned'
     },
     {
@@ -6658,7 +6895,7 @@ export function App() {
           ? '客户端设置仍保留独立区，这里先提供统一工具入口。'
           : 'Client settings stay separate while this card provides a unified tool entry.',
       accentColor: '#475569',
-      Icon: IconSettings,
+      iconSrc: homeToolIconSettings,
       badge: locale === 'zh-CN' ? '客户端' : 'Client'
     }
   ];
@@ -6673,8 +6910,7 @@ export function App() {
         (locale === 'zh-CN'
           ? '平台入口、工具入口和快捷操作会固定留在这个默认页签里。'
           : 'Platform entries, tool entries, and quick actions stay pinned in this default tab.'),
-      accentColor: card?.accentColor ?? '#2563eb',
-      Icon: card?.Icon ?? IconHome2
+      accentColor: card?.accentColor ?? '#2563eb'
     };
   });
   const homeQuickEntryItems = [
@@ -6713,6 +6949,19 @@ export function App() {
         openWorkbenchTool('tag-center');
       }
     },
+    ...(quickPhraseEntryVisible
+      ? [{
+          id: 'quick-phrase',
+          label: workspaceCopy.tools['quick-phrase'],
+          lead: quickPhraseCapabilityLabel,
+          Icon: IconSparkles,
+          accentColor: '#14b8a6',
+          disabled: quickPhraseEntryDisabled,
+          onClick: () => {
+            openWorkbenchTool('quick-phrase');
+          }
+        }]
+      : []),
     {
       id: 'settings',
       label: locale === 'zh-CN' ? '客户端设置' : 'Client Settings',
@@ -6763,7 +7012,15 @@ export function App() {
       iconSrc: homeOverviewIconEntitlement
     }
   ];
-  const homeAnnouncementItems = ANNOUNCEMENTS[locale].slice(0, 1);
+  const homeOverviewPrimaryRows = homeOverviewRows.slice(0, 2);
+  const homeOverviewMetricRows = homeOverviewRows.slice(2);
+  const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
+  const homeAnnouncementFallbackText = ANNOUNCEMENTS[locale][0] ?? (locale === 'zh-CN' ? '暂无公告' : 'No announcements');
+  const homeAnnouncementDisplayText = homeAnnouncementItem
+    ? homeAnnouncementItem.summary || homeAnnouncementItem.title
+    : announcementSnapshot
+      ? locale === 'zh-CN' ? '暂无公告' : 'No announcements'
+      : homeAnnouncementFallbackText;
   const homeSceneTitle =
     locale === 'zh-CN' ? `今天是不断变富有的第${wealthJourneyDay}天` : `Today is day ${wealthJourneyDay} of getting wealthier`;
   const homeSceneRestoreHint =
@@ -8039,6 +8296,44 @@ export function App() {
       applyContactProfileFocusContext(request);
     });
   }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
+
+  useEffect(() => {
+    if (!bridge || !isAuthenticated || typeof bridge.getQuickPhraseCapability !== 'function') {
+      setQuickPhraseCapability(null);
+      return;
+    }
+
+    let active = true;
+    quickPhraseClient
+      .getCapability()
+      .then((snapshot) => {
+        if (active) {
+          setQuickPhraseCapability(snapshot);
+          setQuickPhraseCapabilityError(null);
+        }
+      })
+      .catch((capabilityError) => {
+        if (active) {
+          setQuickPhraseCapabilityError(normalizeDesktopBridgeError(capabilityError));
+        }
+      });
+
+    if (typeof bridge.onQuickPhraseCapabilityChanged !== 'function') {
+      return () => {
+        active = false;
+      };
+    }
+
+    const off = quickPhraseClient.onCapabilityChanged((snapshot) => {
+      setQuickPhraseCapability(snapshot);
+      setQuickPhraseCapabilityError(null);
+    });
+
+    return () => {
+      active = false;
+      off();
+    };
+  }, [bridge, isAuthenticated]);
 
   useEffect(() => {
     if (!effectiveContactProfileFocusRequest && selectedPlatformAsideTab === 'contactTags') {
@@ -10041,7 +10336,7 @@ export function App() {
                   color="gray"
                   aria-label={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
                   title={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
-                  onClick={() => void bridge?.openAnnouncementsPanel({ locale, theme: colorMode })}
+                  onClick={() => void bridge?.openAnnouncementsList({ locale, theme: colorMode })}
                 >
                   <IconBell size={26} stroke={1.35} />
                 </ActionIcon>
@@ -10812,7 +11107,7 @@ export function App() {
                             </Box>
                           </ScrollArea>
                         </Paper>
-                        <Box className="home-workspace-panel">
+                        <Box className="home-workspace-panel kt4-themed-scrollbar">
                           {selectedWorkbenchTool === 'contacts' ? (
                         <Box className="contacts-tool-workspace">
                           <Paper withBorder p="lg">
@@ -12154,6 +12449,13 @@ export function App() {
                             ) : null}
                           </Tabs>
                         </Box>
+                      ) : selectedWorkbenchTool === 'quick-phrase' ? (
+                        <QuickPhraseWorkspace
+                          locale={locale}
+                          platform={selectedPlatform}
+                          capability={quickPhraseCapability}
+                          theme={colorMode}
+                        />
                       ) : selectedWorkbenchTool ? (
                         <Box className="workbench-placeholder-shell">
                           <Paper withBorder p="lg">
@@ -12201,6 +12503,37 @@ export function App() {
                             </Box>
                             <Box className="home-scene-hero-card__brand" aria-hidden="true">
                               <img src={homeHeroLogo} alt="" />
+                            </Box>
+                          </Box>
+
+                          <Box
+                            className="home-announcement-card"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              if (homeAnnouncementItem) {
+                                openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
+                              } else {
+                                void bridge?.openAnnouncementsList({ locale, theme: colorMode });
+                              }
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                if (homeAnnouncementItem) {
+                                  openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
+                                } else {
+                                  void bridge?.openAnnouncementsList({ locale, theme: colorMode });
+                                }
+                              }
+                            }}
+                          >
+                            <Text className="home-announcement-card__label">{locale === 'zh-CN' ? '公告：' : 'Notice:'}</Text>
+                            <Text className="home-announcement-card__content" title={homeAnnouncementDisplayText}>
+                              {homeAnnouncementDisplayText}
+                            </Text>
+                            <Box className="home-announcement-card__icon" aria-hidden="true">
+                              <img src={homeAnnouncementIcon} alt="" />
                             </Box>
                           </Box>
 
@@ -12333,16 +12666,25 @@ export function App() {
                                   key={card.tool}
                                   type="button"
                                   className="home-tool-card"
+                                  data-disabled={card.disabled ? 'true' : 'false'}
+                                  disabled={card.disabled}
                                   style={{ ['--home-tool-accent' as string]: card.accentColor } as CSSProperties}
                                   onClick={() => {
+                                    if (card.disabled) {
+                                      return;
+                                    }
                                     openWorkbenchTool(card.tool);
                                   }}
                                 >
-                                  <Box className="home-tool-card__badge">{card.badge}</Box>
-                                  <Box className="home-tool-card__icon">
-                                    <card.Icon size={22} stroke={1.85} />
+                                  <Box className="home-tool-card__header">
+                                    <Box className="home-tool-card__icon" aria-hidden="true">
+                                      <img src={card.iconSrc} alt="" />
+                                    </Box>
+                                    <Box className="home-tool-card__heading">
+                                      <Text className="home-tool-card__title">{card.label}</Text>
+                                      <Text className="home-tool-card__badge">{card.badge}</Text>
+                                    </Box>
                                   </Box>
-                                  <Text className="home-tool-card__title">{card.label}</Text>
                                   <Text className="home-tool-card__lead">{card.lead}</Text>
                                 </UnstyledButton>
                               ))}
@@ -14584,23 +14926,52 @@ export function App() {
                   {selectedSection === 'home' ? (
                     <>
                       <Box className="home-aside-card home-aside-card--overview">
-                        <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
-                          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
-                          <Box className="home-aside-card__avatar" aria-hidden="true">
-                            <img src={homeOverviewAvatar} alt="" />
-                          </Box>
-                        </Group>
-                        <Stack gap={10} className="home-overview-list">
-                          {homeOverviewRows.map((row) => (
-                            <Group key={row.id} justify="space-between" align="flex-start" wrap="nowrap" className="home-overview-row">
-                              <Box className="home-overview-row__label-group">
-                                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
-                                <Text className="home-overview-row__label">{row.label}</Text>
-                              </Box>
-                              <Text className="home-overview-row__value">{row.value}</Text>
-                            </Group>
-                          ))}
-                        </Stack>
+                        <Box className="home-overview-card__primary">
+                          <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
+                            <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+                            <Box className="home-aside-card__avatar" aria-hidden="true">
+                              <img src={homeOverviewAvatar} alt="" />
+                            </Box>
+                          </Group>
+                          <Stack gap={0} className="home-overview-list home-overview-list--primary">
+                            {homeOverviewPrimaryRows.map((row) => (
+                              <Group
+                                key={row.id}
+                                justify="space-between"
+                                align="flex-start"
+                                wrap="nowrap"
+                                className="home-overview-row"
+                                data-overview-row={row.id}
+                              >
+                                <Box className="home-overview-row__label-group">
+                                  <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                                  <Text className="home-overview-row__label">{row.label}</Text>
+                                </Box>
+                                <Text className="home-overview-row__value">{row.value}</Text>
+                              </Group>
+                            ))}
+                          </Stack>
+                        </Box>
+                        <Box className="home-overview-card__metrics">
+                          <Stack gap={0} className="home-overview-list home-overview-list--metrics">
+                            {homeOverviewMetricRows.map((row) => (
+                              <Group
+                                key={row.id}
+                                justify="space-between"
+                                align="flex-start"
+                                wrap="nowrap"
+                                className="home-overview-row"
+                                data-overview-row={row.id}
+                              >
+                                <Box className="home-overview-row__label-group">
+                                  <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                                  <Text className="home-overview-row__label">{row.label}</Text>
+                                </Box>
+                                <Text className="home-overview-row__value">{row.value}</Text>
+                              </Group>
+                            ))}
+                          </Stack>
+                        </Box>
                         {consumptionModePolicy && consumptionModePolicy.availableModes.length > 1 ? (
                           <Box className="home-overview-mode-switch">
                             <Text className="home-overview-mode-switch__label">
@@ -14630,21 +15001,6 @@ export function App() {
                           </Box>
                         ) : null}
                       </Box>
-                      <Box className="home-aside-card home-aside-card--announcements">
-                        <Group justify="space-between" align="center" wrap="nowrap" className="home-aside-card__header">
-                          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '平台通知 / 公告' : 'Announcements'}</Text>
-                          <Box className="home-aside-card__icon">
-                            <IconBell size={16} stroke={1.55} />
-                          </Box>
-                        </Group>
-                        <Stack gap={8} className="home-announcement-list">
-                          {homeAnnouncementItems.map((item) => (
-                            <Text key={item} className="home-announcement-list__item">
-                              {item}
-                            </Text>
-                          ))}
-                        </Stack>
-                      </Box>
                       <Box className="home-aside-card home-aside-card--quick">
                         <Text className="home-aside-card__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
                         <Box className="home-quick-entry-grid">
@@ -14653,8 +15009,15 @@ export function App() {
                               key={item.id}
                               type="button"
                               className="home-quick-entry-pill"
+                              data-disabled={item.disabled ? 'true' : 'false'}
+                              disabled={item.disabled}
                               style={{ ['--home-quick-entry-accent' as string]: item.accentColor } as CSSProperties}
-                              onClick={item.onClick}
+                              onClick={() => {
+                                if (item.disabled) {
+                                  return;
+                                }
+                                item.onClick();
+                              }}
                             >
                               <Box className="home-quick-entry-pill__icon">
                                 <item.Icon size={16} stroke={1.95} />
@@ -14950,6 +15313,24 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <ThemedModal
+        theme={colorMode}
+        opened={Boolean(announcementModalItem)}
+        onClose={closeAnnouncementContentModal}
+        title={locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}
+        size="lg"
+        centered
+      >
+        <AnnouncementContent
+          item={announcementModalItem}
+          locale={locale}
+          variant="modal"
+          emptyTitle={locale === 'zh-CN' ? '公告不存在或已过期' : 'Announcement unavailable'}
+          emptyDescription={locale === 'zh-CN' ? '可以从顶部公告中心查看其它公告。' : 'Open the announcement center for other announcements.'}
+          onDismiss={handleAnnouncementModalDismiss}
+          onAction={handleAnnouncementModalAction}
+        />
+      </ThemedModal>
       <Modal
         opened={isNetworkLogOpen}
         onClose={() => setIsNetworkLogOpen(false)}

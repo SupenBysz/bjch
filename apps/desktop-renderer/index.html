@@ -4,6 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KT4 Desktop Client</title>
+    <style>
+      html[data-kt4-bootstrap-theme='dark'],
+      html[data-kt4-bootstrap-theme='dark'] body,
+      html[data-kt4-bootstrap-theme='dark'] #root {
+        color-scheme: dark;
+        background: #171717;
+      }
+
+      html[data-kt4-bootstrap-theme='light'],
+      html[data-kt4-bootstrap-theme='light'] body,
+      html[data-kt4-bootstrap-theme='light'] #root {
+        color-scheme: light;
+        background: #fff9ec;
+      }
+    </style>
+    <script>
+      (() => {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          if (!params.get('modal')) {
+            return;
+          }
+          const queryTheme = params.get('theme');
+          const storageTheme = window.localStorage.getItem('kt4-desktop-color-mode');
+          const theme = queryTheme === 'light' || queryTheme === 'dark'
+            ? queryTheme
+            : storageTheme === 'light'
+              ? 'light'
+              : 'dark';
+          document.documentElement.setAttribute('data-kt4-bootstrap-theme', theme);
+        } catch {
+          document.documentElement.setAttribute('data-kt4-bootstrap-theme', 'dark');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

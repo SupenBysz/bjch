@@ -24,6 +24,10 @@ import type {
   ContactProfileSyncStatusV1,
   ContactTagSchemaV1,
   ContactTagValuesResponseV1,
+  AnnouncementLocaleV1,
+  AnnouncementOpenSourceV1,
+  ClientAnnouncementSnapshotV1,
+  ClientAnnouncementV1,
   DebugSessionV1,
   DesktopConsumptionModePolicyV1,
   DesktopPlatformPortDialogPayloadV1,
@@ -33,10 +37,25 @@ import type {
   NetworkLogEntryV1,
   NetworkLogSnapshotV1,
   PatchContactTagValuesRequestV1,
+  CreateQuickPhraseCategoryRequestV1,
+  CreateQuickPhraseRequestV1,
+  QuickPhraseCapabilitySnapshotV1,
+  QuickPhraseCategoryListResponseV1,
+  QuickPhraseCategoryV1,
+  QuickPhraseExportResultV1,
+  QuickPhraseImportPreviewRequestV1,
+  QuickPhraseImportPreviewV1,
+  QuickPhraseListRequestV1,
+  QuickPhraseListResponseV1,
+  QuickPhraseV1,
+  ReorderQuickPhrasesRequestV1,
+  ReorderQuickPhrasesResponseV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
+  UpdateQuickPhraseCategoryRequestV1,
+  UpdateQuickPhraseRequestV1,
   UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
@@ -553,9 +572,55 @@ export interface DesktopBridgeApi {
     locale: 'zh-CN' | 'en-US';
     theme?: DesktopWindowTheme;
   }): Promise<void>;
+  openAnnouncementsList(args: {
+    locale: AnnouncementLocaleV1;
+    theme?: DesktopWindowTheme;
+  }): Promise<void>;
+  openAnnouncementDetail(args: {
+    announcementId: string;
+    locale: AnnouncementLocaleV1;
+    theme?: DesktopWindowTheme;
+  }): Promise<void>;
+  openAnnouncementFirstModal(args: {
+    locale: AnnouncementLocaleV1;
+    theme?: DesktopWindowTheme;
+  }): Promise<boolean>;
+  consumeFirstModalAnnouncement(args: {
+    locale: AnnouncementLocaleV1;
+  }): Promise<ClientAnnouncementV1 | null>;
+  getAnnouncementsSnapshot(args: {
+    locale: AnnouncementLocaleV1;
+    forceRefresh?: boolean;
+  }): Promise<ClientAnnouncementSnapshotV1>;
+  refreshAnnouncements(args: { locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementSnapshotV1>;
+  getAnnouncement(args: {
+    announcementId: string;
+    locale: AnnouncementLocaleV1;
+  }): Promise<ClientAnnouncementV1 | null>;
+  markAnnouncementRead(args: {
+    announcementId: string;
+    version: number;
+    locale: AnnouncementLocaleV1;
+    source: AnnouncementOpenSourceV1;
+  }): Promise<ClientAnnouncementSnapshotV1>;
+  dismissAnnouncement(args: {
+    announcementId: string;
+    version: number;
+    locale: AnnouncementLocaleV1;
+    source: AnnouncementOpenSourceV1;
+  }): Promise<ClientAnnouncementSnapshotV1>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
+  resizeAnnouncementsList(args: {
+    height: number;
+  }): Promise<void>;
+  resizeAnnouncementDetail(args: {
+    height: number;
+  }): Promise<void>;
+  onAnnouncementSnapshotChanged(
+    listener: (snapshot: ClientAnnouncementSnapshotV1) => void
+  ): () => void;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
   submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
@@ -676,6 +741,29 @@ export interface DesktopBridgeApi {
   }): Promise<ContactTagValuesResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
+  getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
+  listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
+  createQuickPhraseCategory(args: { payload: CreateQuickPhraseCategoryRequestV1 }): Promise<QuickPhraseCategoryV1>;
+  updateQuickPhraseCategory(args: {
+    categoryId: string;
+    payload: UpdateQuickPhraseCategoryRequestV1;
+  }): Promise<QuickPhraseCategoryV1>;
+  deleteQuickPhraseCategory(args: { categoryId: string }): Promise<{ id: string }>;
+  listQuickPhrases(args: QuickPhraseListRequestV1): Promise<QuickPhraseListResponseV1>;
+  createQuickPhrase(args: { payload: CreateQuickPhraseRequestV1 }): Promise<QuickPhraseV1>;
+  updateQuickPhrase(args: {
+    phraseId: string;
+    payload: UpdateQuickPhraseRequestV1;
+  }): Promise<QuickPhraseV1>;
+  deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
+  reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
+  markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
+  commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
+  exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
+  onQuickPhraseCapabilityChanged(
+    listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
+  ): () => void;
   confirmContactProfileContextSwitch(args: {
     locale: 'zh-CN' | 'en-US';
     targetTitle: string;
@@ -936,8 +1024,41 @@ const bridgeApi: DesktopBridgeApi = {
   async openAnnouncementsPanel(args) {
     await invokeDesktopChannel('open-announcements-panel', args);
   },
+  async openAnnouncementsList(args) {
+    await invokeDesktopChannel('open-announcements-list', args);
+  },
+  async openAnnouncementDetail(args) {
+    await invokeDesktopChannel('open-announcement-detail', args);
+  },
+  async openAnnouncementFirstModal(args) {
+    return invokeDesktopChannel('open-announcement-first-modal', args);
+  },
+  async consumeFirstModalAnnouncement(args) {
+    return invokeDesktopChannel('announcement-consume-first-modal', args);
+  },
+  async getAnnouncementsSnapshot(args) {
+    return invokeDesktopChannel('announcement-get-snapshot', args);
+  },
+  async refreshAnnouncements(args) {
+    return invokeDesktopChannel('announcement-refresh', args);
+  },
+  async getAnnouncement(args) {
+    return invokeDesktopChannel('announcement-get', args);
+  },
+  async markAnnouncementRead(args) {
+    return invokeDesktopChannel('announcement-mark-read', args);
+  },
+  async dismissAnnouncement(args) {
+    return invokeDesktopChannel('announcement-dismiss', args);
+  },
   async resizeAnnouncementsPanel(args) {
     await invokeDesktopChannel('resize-announcements-panel', args);
+  },
+  async resizeAnnouncementsList(args) {
+    await invokeDesktopChannel('resize-announcements-list', args);
+  },
+  async resizeAnnouncementDetail(args) {
+    await invokeDesktopChannel('resize-announcement-detail', args);
   },
   async openPlatformPortDialog(args) {
     return invokeDesktopChannel('open-platform-port-dialog', args);
@@ -1052,6 +1173,66 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async triggerContactProfileLegacyImport(args) {
     return invokeDesktopChannel('contact-profile-trigger-legacy-import', args);
+  },
+  async getQuickPhraseCapability(args) {
+    return invokeDesktopChannel('quick-phrase-get-capability', args);
+  },
+  async listQuickPhraseCategories() {
+    return invokeDesktopChannel('quick-phrase-list-categories');
+  },
+  async createQuickPhraseCategory(args) {
+    return invokeDesktopChannel('quick-phrase-create-category', args);
+  },
+  async updateQuickPhraseCategory(args) {
+    return invokeDesktopChannel('quick-phrase-update-category', args);
+  },
+  async deleteQuickPhraseCategory(args) {
+    return invokeDesktopChannel('quick-phrase-delete-category', args);
+  },
+  async listQuickPhrases(args) {
+    return invokeDesktopChannel('quick-phrase-list', args);
+  },
+  async createQuickPhrase(args) {
+    return invokeDesktopChannel('quick-phrase-create', args);
+  },
+  async updateQuickPhrase(args) {
+    return invokeDesktopChannel('quick-phrase-update', args);
+  },
+  async deleteQuickPhrase(args) {
+    return invokeDesktopChannel('quick-phrase-delete', args);
+  },
+  async reorderQuickPhrases(args) {
+    return invokeDesktopChannel('quick-phrase-reorder', args);
+  },
+  async markQuickPhraseUsage(args) {
+    return invokeDesktopChannel('quick-phrase-mark-usage', args);
+  },
+  async previewQuickPhraseImport(args) {
+    return invokeDesktopChannel('quick-phrase-import-preview', args);
+  },
+  async commitQuickPhraseImport(args) {
+    return invokeDesktopChannel('quick-phrase-import-commit', args);
+  },
+  async exportQuickPhrases() {
+    return invokeDesktopChannel('quick-phrase-export');
+  },
+  onAnnouncementSnapshotChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      snapshot: ClientAnnouncementSnapshotV1
+    ) => {
+      listener(snapshot);
+    };
+    return onDesktopChannel('announcement-snapshot-changed', handler);
+  },
+  onQuickPhraseCapabilityChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      snapshot: QuickPhraseCapabilitySnapshotV1
+    ) => {
+      listener(snapshot);
+    };
+    return onDesktopChannel('quick-phrase-capability-changed', handler);
   },
   async confirmContactProfileContextSwitch(args) {
     return invokeDesktopChannel('contact-profile-confirm-context-switch', args);

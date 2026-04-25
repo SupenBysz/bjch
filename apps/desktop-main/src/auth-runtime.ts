@@ -299,6 +299,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           try {
             await refreshDeviceToken();
           } catch (error) {
+            await persist();
             return buildSnapshot(state, options, {
               status: 'authenticated',
               lastError: error instanceof Error ? error.message : 'kt4_device_token_exchange_failed'
@@ -329,8 +330,17 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         );
 
         applyLoginResult(result, args.username);
-        await refreshDeviceToken();
         state.lastLoginAt = new Date().toISOString();
+        try {
+          await refreshDeviceToken();
+        } catch (error) {
+          await persist();
+          return buildSnapshot(state, options, {
+            status: 'authenticated',
+            lastError: error instanceof Error ? error.message : 'kt4_device_token_exchange_failed'
+          });
+        }
+
         await persist();
         return buildSnapshot(state, options, { status: 'authenticated' });
       } catch (error) {
