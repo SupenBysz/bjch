@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
+import { IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
 import type { AnnouncementLocaleV1, ClientAnnouncementV1 } from '@kt4/contracts';
 import homeAnnouncementIcon from '../../assets/home/home-announcement-icon.png';
 
@@ -131,7 +131,9 @@ export function AnnouncementContent({
       </span>
       <div className="announcement-content__heading">
         <div className="announcement-content__eyebrow">
-          {item.severity === 'critical' ? <IconAlertTriangle size={15} stroke={1.9} /> : <IconBell size={15} stroke={1.9} />}
+          <span className="announcement-content__title-icon" aria-hidden="true">
+            <img src={homeAnnouncementIcon} alt="" />
+          </span>
           <span>{announcementSeverityTitle(item, locale)}</span>
           {item.pinned ? <span className="announcement-content__pill">{locale === 'zh-CN' ? '置顶' : 'Pinned'}</span> : null}
           {!item.readAt ? <span className="announcement-content__pill announcement-content__pill--unread">{locale === 'zh-CN' ? '未读' : 'Unread'}</span> : null}

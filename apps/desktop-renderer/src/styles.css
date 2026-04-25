@@ -8055,7 +8055,7 @@ textarea.kt4-themed-field__input {
   width: 256px;
   height: 256px;
   pointer-events: none;
-  opacity: 0.12;
+  opacity: 0.2;
   transform: rotate(45deg);
   transform-origin: 50% 50%;
 }
@@ -8065,7 +8065,7 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: none;
+  transform: rotateY(0deg);
 }
 
 .announcement-detail-window__summary,
@@ -8512,7 +8512,7 @@ textarea.kt4-themed-field__input {
   width: 256px;
   height: 256px;
   pointer-events: none;
-  opacity: 0.12;
+  opacity: 0.2;
   transform: rotate(45deg);
   transform-origin: 50% 50%;
 }
@@ -8522,7 +8522,7 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: none;
+  transform: rotateY(0deg);
 }
 
 .announcement-content[data-variant='modal'] {
@@ -8571,6 +8571,25 @@ textarea.kt4-themed-field__input {
 
 .announcement-content[data-severity='critical'] .announcement-content__eyebrow {
   color: #ff6b6b;
+}
+
+.announcement-content__title-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.announcement-content__title-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  backface-visibility: visible;
+  transform: rotateY(180deg);
 }
 
 .announcement-content__heading h2 {
