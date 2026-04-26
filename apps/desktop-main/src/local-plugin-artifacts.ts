@@ -10240,6 +10240,9 @@ KT4Runtime.define({
     let translationPreviewForwardCache = null;
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
+    let accountProfileProbeInFlight = false;
+    let accountProfileProbeAttempts = 0;
+    let accountProfileProbeLastAt = 0;
     if (typeof messageDisplayTranslationState.requestCount !== 'number') {
       messageDisplayTranslationState.requestCount = 0;
     }
@@ -10822,11 +10825,619 @@ KT4Runtime.define({
       };
     }
 
+    function getWhatsAppVisibleRect(node) {
+      if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+        return null;
+      }
+      const rect = node.getBoundingClientRect();
+      if (
+        rect.right <= 0 ||
+        rect.bottom <= 0 ||
+        rect.left >= window.innerWidth ||
+        rect.top >= window.innerHeight
+      ) {
+        return null;
+      }
+      return rect;
+    }
+
+    function isWhatsAppBlockedProfileIdentityText(value) {
+      const text = normalizeText(value);
+      if (!text) {
+        return true;
+      }
+      const lower = text.toLowerCase();
+      const blocked = [
+        'about',
+        'account',
+        'avatar',
+        'business',
+        'click to edit',
+        'edit',
+        'emoji',
+        'name',
+        'online',
+        'phone',
+        'photo',
+        'profile',
+        'status',
+        'whatsapp',
+        'your name',
+        '个人资料',
+        '头像',
+        '您的名字',
+        '您的姓名',
+        '名称',
+        '名字',
+        '姓名',
+        '电话',
+        '电话号码',
+        '编辑',
+        '关于',
+        '状态',
+        '账号'
+      ];
+      if (blocked.includes(lower)) {
+        return true;
+      }
+      if (
+        /^(your name|about|profile|account|status)$/i.test(text) ||
+        /^this is not your username or pin/i.test(text) ||
+        /^这不是你的用户名或 pin/i.test(text)
+      ) {
+        return true;
+      }
+      if (/^\+?\d[\d\s().-]{4,}$/.test(text) || normalizeWhatsAppAccountPhone(text)) {
+        return true;
+      }
+      return false;
+    }
+
+    function isWhatsAppPlausibleProfileDisplayName(value) {
+      const text = normalizeText(value);
+      if (!text || text.length > 80 || isWhatsAppBlockedProfileIdentityText(text)) {
+        return false;
+      }
+      if (/^(last seen|message yourself|type a message|search|settings)$/i.test(text)) {
+        return false;
+      }
+      return true;
+    }
+
+    function isWhatsAppPlausibleStoredDisplayName(value) {
+      const text = normalizeText(value);
+      if (!isWhatsAppPlausibleProfileDisplayName(text)) {
+        return false;
+      }
+      const lower = text.toLowerCase();
+      if (
+        lower === 'true' ||
+        lower === 'false' ||
+        lower === 'null' ||
+        lower === 'undefined' ||
+        /^https?:\/\//i.test(text) ||
+        /^[a-z]{2,3}(-[a-z0-9]{2,8})+$/i.test(text) ||
+        /^[a-z0-9+/=]{12,}$/i.test(text) ||
+        /^[{}[\]",:.\d\s-]+$/.test(text)
+      ) {
+        return false;
+      }
+      return /[\p{L}\p{N}]/u.test(text);
+    }
+
+    function readWhatsAppLocalStorageDisplayNameCandidate() {
+      try {
+        if (!window.localStorage) {
+          return null;
+        }
+        const candidates = [];
+        for (let index = 0; index < window.localStorage.length; index += 1) {
+          const key = window.localStorage.key(index);
+          if (!key) {
+            continue;
+          }
+          const raw = window.localStorage.getItem(key);
+          if (!raw) {
+            continue;
+          }
+          const values = [];
+          try {
+            const parsed = JSON.parse(raw);
+            if (typeof parsed === 'string') {
+              values.push(parsed);
+            }
+          } catch (_) {
+            values.push(raw);
+          }
+          values.push(raw);
+          for (const value of values) {
+            const displayName = normalizeText(value);
+            if (!isWhatsAppPlausibleStoredDisplayName(displayName)) {
+              continue;
+            }
+            const lowerKey = key.toLowerCase();
+            candidates.push({
+              displayName,
+              source: 'localStorage:' + key,
+              score:
+                (/push|name|profile|me|own|user/.test(lowerKey) ? 500 : 0) +
+                (/\s/.test(displayName) ? 120 : 0) +
+                Math.max(0, 80 - displayName.length)
+            });
+          }
+        }
+        candidates.sort((a, b) => b.score - a.score);
+        return candidates[0] || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function collectWhatsAppProfilePanelRoots() {
+      const selectors = [
+        '[data-testid="drawer-left"]',
+        '[data-testid="drawer-right"]',
+        '[data-testid*="profile"][role="dialog"]',
+        '[aria-label*="Profile"]',
+        '[aria-label*="profile"]',
+        '[aria-label*="个人资料"]',
+        '[aria-label*="个人信息"]',
+        '[role="dialog"]'
+      ];
+      const roots = [];
+      const seen = new Set();
+      function addRoot(node) {
+        if (!(node instanceof HTMLElement) || seen.has(node) || !getWhatsAppVisibleRect(node)) {
+          return;
+        }
+        seen.add(node);
+        roots.push(node);
+      }
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach(addRoot);
+      });
+      return roots.filter((root) => {
+        if (root.closest('#main')) {
+          return false;
+        }
+        const marker = normalizeText(
+          [
+            root.getAttribute('aria-label') || '',
+            root.getAttribute('title') || '',
+            root.getAttribute('data-testid') || ''
+          ].join(' ')
+        ).toLowerCase();
+        const text = normalizeText(root.textContent || '').toLowerCase();
+        return (
+          /profile|personal|个人资料|个人信息/.test(marker) ||
+          /profile|personal|个人资料|个人信息/.test(text) ||
+          (/drawer/.test(marker) && /(^|\s)(name|about)(\s|$)|名称|名字|关于|状态/.test(text))
+        );
+      });
+    }
+
+    function readWhatsAppProfileIdentityTextFromElement(node) {
+      if (!(node instanceof HTMLElement) || !isElementVisible(node) || isKt4OwnedNode(node)) {
+        return '';
+      }
+      const candidates = [];
+      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+        candidates.push(node.value);
+      }
+      if (node.isContentEditable) {
+        candidates.push(node.textContent || '');
+      }
+      candidates.push(node.getAttribute('title') || '');
+      candidates.push(node.getAttribute('aria-label') || '');
+      const directText = Array.from(node.childNodes)
+        .filter((child) => child.nodeType === Node.TEXT_NODE)
+        .map((child) => child.textContent || '')
+        .join(' ');
+      candidates.push(directText);
+      if (node.children.length <= 2) {
+        candidates.push(node.textContent || '');
+      }
+      for (const candidate of candidates) {
+        const text = normalizeText(candidate);
+        if (isWhatsAppPlausibleProfileDisplayName(text)) {
+          return text;
+        }
+      }
+      return '';
+    }
+
+    function collectWhatsAppProfileTextEntries(root) {
+      if (!(root instanceof HTMLElement)) {
+        return [];
+      }
+      const selectors = [
+        'input',
+        'textarea',
+        '[contenteditable="true"]',
+        'span[dir="auto"]',
+        'div[dir="auto"]',
+        'span[title]',
+        'div[title]',
+        '[aria-label]'
+      ];
+      const entries = [];
+      const seen = new Set();
+      selectors.forEach((selector) => {
+        root.querySelectorAll(selector).forEach((node) => {
+          if (!(node instanceof HTMLElement) || seen.has(node) || !isElementVisible(node) || isKt4OwnedNode(node)) {
+            return;
+          }
+          seen.add(node);
+          const values = [];
+          if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+            values.push(node.value);
+          }
+          values.push(node.getAttribute('title') || '');
+          values.push(node.getAttribute('aria-label') || '');
+          values.push(node.textContent || '');
+          for (const value of values) {
+            const text = normalizeText(value);
+            if (!text) {
+              continue;
+            }
+            const rect = node.getBoundingClientRect();
+            entries.push({
+              node,
+              text,
+              top: rect.top,
+              left: rect.left,
+              width: rect.width,
+              height: rect.height
+            });
+          }
+        });
+      });
+      return entries;
+    }
+
+    function isWhatsAppProfileNameLabelText(value) {
+      const text = normalizeText(value).toLowerCase();
+      return text === 'name' || text === 'your name' || text === '姓名' || text === '名字' || text === '您的名字' || text === '您的姓名';
+    }
+
+    function readWhatsAppProfileLabeledDisplayName(root) {
+      const entries = collectWhatsAppProfileTextEntries(root);
+      const labels = entries.filter((entry) => isWhatsAppProfileNameLabelText(entry.text));
+      for (const label of labels) {
+        const candidates = entries
+          .filter((entry) => {
+            if (entry.node === label.node || isWhatsAppProfileNameLabelText(entry.text)) {
+              return false;
+            }
+            if (!isWhatsAppPlausibleProfileDisplayName(entry.text)) {
+              return false;
+            }
+            const verticalDistance = entry.top - label.top;
+            return verticalDistance >= -6 && verticalDistance <= 120 && Math.abs(entry.left - label.left) <= 220;
+          })
+          .sort((a, b) => Math.abs(a.top - label.top) - Math.abs(b.top - label.top));
+        if (candidates[0]) {
+          return candidates[0].text;
+        }
+      }
+      return '';
+    }
+
+    function readWhatsAppProfilePhone(root) {
+      const entries = collectWhatsAppProfileTextEntries(root);
+      for (const entry of entries) {
+        const phone = normalizeWhatsAppAccountPhone(entry.text);
+        if (phone) {
+          return phone;
+        }
+      }
+      return '';
+    }
+
+    function readWhatsAppProfilePanelIdentityCandidate() {
+      const roots = collectWhatsAppProfilePanelRoots();
+      const selectors = [
+        'input[aria-label*="Name"]',
+        'input[aria-label*="name"]',
+        'input[aria-label*="名称"]',
+        'input[aria-label*="名字"]',
+        'textarea[aria-label*="Name"]',
+        'textarea[aria-label*="名称"]',
+        '[contenteditable="true"][role="textbox"]',
+        '[contenteditable="true"]',
+        '[data-testid*="profile-name"]',
+        '[data-testid*="profile-name"] [dir="auto"]',
+        '[data-testid*="pushname"]',
+        '[data-testid*="pushname"] [dir="auto"]',
+        '[data-testid*="name"]',
+        '[data-testid*="name"] [dir="auto"]',
+        '[data-testid*="profile"] [title]',
+        '[data-testid*="profile"] [dir="auto"]',
+        'span[title]',
+        'span[dir="auto"]',
+        'div[dir="auto"]',
+        'h1',
+        'h2'
+      ];
+      for (const root of roots) {
+        const labeledDisplayName = readWhatsAppProfileLabeledDisplayName(root);
+        if (labeledDisplayName) {
+          return {
+            displayName: labeledDisplayName,
+            phone: readWhatsAppProfilePhone(root),
+            source: 'profile-home'
+          };
+        }
+        for (const selector of selectors) {
+          const nodes = Array.from(root.querySelectorAll(selector));
+          for (const node of nodes) {
+            const displayName = readWhatsAppProfileIdentityTextFromElement(node);
+            if (displayName) {
+              return {
+                displayName,
+                phone: readWhatsAppProfilePhone(root),
+                source: 'profile-panel'
+              };
+            }
+          }
+        }
+        const phone = readWhatsAppProfilePhone(root);
+        if (phone) {
+          return {
+            phone,
+            source: 'profile-panel'
+          };
+        }
+      }
+      return null;
+    }
+
+    function dispatchWhatsAppElementClick(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      try {
+        node.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+        node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+        node.click();
+        return true;
+      } catch (_) {
+        try {
+          node.click();
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+    }
+
+    function findWhatsAppAccountProfileTrigger() {
+      const selectors = [
+        'button[aria-label*="Profile"]',
+        'button[aria-label*="profile"]',
+        'button[aria-label*="个人资料"]',
+        '[role="button"][aria-label*="Profile"]',
+        '[role="button"][aria-label*="profile"]',
+        '[role="button"][aria-label*="个人资料"]',
+        '[title*="Profile"]',
+        '[title*="profile"]',
+        '[title*="个人资料"]',
+        '[data-testid*="profile"]',
+        '[data-testid*="avatar"]',
+        '[data-testid*="default-user"]',
+        '[data-icon*="default-user"]',
+        'button',
+        '[role="button"]',
+        '[tabindex="0"]'
+      ];
+      const candidates = [];
+      const seen = new Set();
+      function addCandidate(node) {
+        if (!(node instanceof HTMLElement) || seen.has(node) || isKt4OwnedNode(node)) {
+          return;
+        }
+        const clickable = node.closest('button, [role="button"], [tabindex="0"]') || node;
+        if (!(clickable instanceof HTMLElement) || seen.has(clickable) || isKt4OwnedNode(clickable)) {
+          return;
+        }
+        seen.add(clickable);
+        candidates.push(clickable);
+      }
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach(addCandidate);
+      });
+      const leftRailLimit = Math.max(96, Math.min(180, Math.round(window.innerWidth * 0.18)));
+      const scored = candidates
+        .map((node) => {
+          const rect = getWhatsAppVisibleRect(node);
+          if (!rect || rect.width > 120 || rect.height > 120) {
+            return { node, score: -1 };
+          }
+          const centerX = rect.left + rect.width / 2;
+          const centerY = rect.top + rect.height / 2;
+          if (centerX > leftRailLimit || centerY < window.innerHeight * 0.42) {
+            return { node, score: -1 };
+          }
+          const descriptor = normalizeText(
+            [
+              node.getAttribute('aria-label') || '',
+              node.getAttribute('title') || '',
+              node.getAttribute('data-testid') || '',
+              node.innerText || '',
+              node.querySelector('[data-icon]')?.getAttribute('data-icon') || ''
+            ].join(' ')
+          ).toLowerCase();
+          let score = centerY + Math.max(0, leftRailLimit - centerX) * 2;
+          if (/profile|avatar|user|photo|me|个人资料|头像|用户/.test(descriptor)) {
+            score += 700;
+          }
+          if (/settings|设置/.test(descriptor)) {
+            score += 120;
+          }
+          if (node.querySelector('img, canvas')) {
+            score += 260;
+          }
+          if (node.querySelector('[data-icon*="default-user"], [data-icon*="profile"]')) {
+            score += 220;
+          }
+          if (rect.width <= 72 && rect.height <= 72) {
+            score += 80;
+          }
+          return { node, score };
+        })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score);
+      return scored[0] ? scored[0].node : null;
+    }
+
+    function findWhatsAppPersonalProfileHomeTrigger() {
+      const candidates = [];
+      const seen = new Set();
+      document.querySelectorAll('button, [role="button"], [tabindex="0"], a').forEach((node) => {
+        if (!(node instanceof HTMLElement) || seen.has(node) || isKt4OwnedNode(node)) {
+          return;
+        }
+        const clickable = node.closest('button, [role="button"], [tabindex="0"], a') || node;
+        if (!(clickable instanceof HTMLElement) || seen.has(clickable) || !getWhatsAppVisibleRect(clickable)) {
+          return;
+        }
+        seen.add(clickable);
+        const rect = clickable.getBoundingClientRect();
+        if (rect.left > Math.min(540, window.innerWidth * 0.6) || clickable.closest('#main')) {
+          return;
+        }
+        const descriptor = normalizeText(
+          [
+            clickable.getAttribute('aria-label') || '',
+            clickable.getAttribute('title') || '',
+            clickable.getAttribute('data-testid') || '',
+            clickable.innerText || clickable.textContent || ''
+          ].join(' ')
+        );
+        const lower = descriptor.toLowerCase();
+        if (!/(个人主页|个人资料|个人信息|profile|my profile|view profile)/.test(lower)) {
+          return;
+        }
+        if (/(settings|privacy|logout|notifications|chats|设置|隐私|退出|通知|聊天)/.test(lower)) {
+          return;
+        }
+        candidates.push({
+          node: clickable,
+          score:
+            (/个人主页|个人资料|个人信息|my profile|view profile/.test(lower) ? 1000 : 0) +
+            (clickable.querySelector('img, canvas') ? 120 : 0) +
+            Math.max(0, 500 - rect.top)
+        });
+      });
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates[0] ? candidates[0].node : null;
+    }
+
+    function openWhatsAppPersonalProfileHome() {
+      const trigger = findWhatsAppPersonalProfileHomeTrigger();
+      if (!trigger) {
+        return false;
+      }
+      return dispatchWhatsAppElementClick(trigger);
+    }
+
+    function closeWhatsAppAccountProfilePanel() {
+      const roots = collectWhatsAppProfilePanelRoots();
+      const selectors = [
+        'button[aria-label*="Back"]',
+        'button[aria-label*="back"]',
+        'button[aria-label*="Close"]',
+        'button[aria-label*="close"]',
+        'button[aria-label*="返回"]',
+        'button[aria-label*="关闭"]',
+        '[role="button"][aria-label*="Back"]',
+        '[role="button"][aria-label*="Close"]',
+        '[role="button"][aria-label*="返回"]',
+        '[role="button"][aria-label*="关闭"]',
+        '[data-icon="back"]',
+        '[data-icon="x"]'
+      ];
+      for (const root of roots) {
+        for (const selector of selectors) {
+          const node = root.querySelector(selector);
+          const clickable = node instanceof HTMLElement
+            ? node.closest('button, [role="button"], [tabindex="0"]') || node
+            : null;
+          if (clickable instanceof HTMLElement && getWhatsAppVisibleRect(clickable)) {
+            if (dispatchWhatsAppElementClick(clickable)) {
+              return true;
+            }
+          }
+        }
+      }
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      } catch (_) {
+        // Escape is a best-effort fallback when WhatsApp changes drawer controls.
+      }
+      return false;
+    }
+
+    function scheduleWhatsAppAccountProfileProbe(account) {
+      if (account && (account.displayName || account.businessName)) {
+        accountProfileProbeInFlight = false;
+        return;
+      }
+      if (accountProfileProbeInFlight || accountProfileProbeAttempts >= 2) {
+        return;
+      }
+      const elapsed = Date.now() - accountProfileProbeLastAt;
+      if (elapsed >= 0 && elapsed < 8000) {
+        return;
+      }
+      const trigger = findWhatsAppAccountProfileTrigger();
+      if (!trigger) {
+        return;
+      }
+      accountProfileProbeInFlight = true;
+      accountProfileProbeAttempts += 1;
+      accountProfileProbeLastAt = Date.now();
+      if (!dispatchWhatsAppElementClick(trigger)) {
+        accountProfileProbeInFlight = false;
+        return;
+      }
+      window.setTimeout(() => {
+        scheduleProbe('account_profile_probe_opened');
+      }, 360);
+      window.setTimeout(() => {
+        if (openWhatsAppPersonalProfileHome()) {
+          scheduleProbe('account_profile_home_opened');
+        }
+      }, 720);
+      window.setTimeout(() => {
+        scheduleProbe('account_profile_probe_content');
+      }, 1400);
+      window.setTimeout(() => {
+        scheduleProbe('account_profile_probe_late_content');
+      }, 2600);
+      window.setTimeout(() => {
+        closeWhatsAppAccountProfilePanel();
+        accountProfileProbeInFlight = false;
+        scheduleProbe('account_profile_probe_closed');
+      }, 4200);
+    }
+
     function readWhatsAppAccountSnapshot() {
       const storeIdentity = readWhatsAppStoreIdentityCandidate();
+      const profileIdentity = readWhatsAppProfilePanelIdentityCandidate();
       const storageIdentity = readWhatsAppLocalStorageIdentityCandidate();
-      const phone = (storeIdentity && storeIdentity.phone) || (storageIdentity && storageIdentity.phone) || '';
-      const displayName = storeIdentity && storeIdentity.displayName ? storeIdentity.displayName : '';
+      const storageDisplayNameIdentity = readWhatsAppLocalStorageDisplayNameCandidate();
+      const phone =
+        (storeIdentity && storeIdentity.phone) ||
+        (profileIdentity && profileIdentity.phone) ||
+        (storageIdentity && storageIdentity.phone) ||
+        '';
+      const displayName =
+        (storeIdentity && storeIdentity.displayName) ||
+        (profileIdentity && profileIdentity.displayName) ||
+        (storageDisplayNameIdentity && storageDisplayNameIdentity.displayName) ||
+        '';
       const businessName = storeIdentity && storeIdentity.businessName ? storeIdentity.businessName : '';
       const account = {
         accountId: target.accountId
@@ -10845,6 +11456,10 @@ KT4Runtime.define({
           ...account,
           source: storeIdentity && (storeIdentity.displayName || storeIdentity.phone)
             ? storeIdentity.source
+            : profileIdentity && profileIdentity.displayName
+              ? profileIdentity.source
+            : storageDisplayNameIdentity && storageDisplayNameIdentity.displayName
+              ? storageDisplayNameIdentity.source
             : storageIdentity && storageIdentity.source
         };
       }
@@ -15604,6 +16219,9 @@ KT4Runtime.define({
     async function emitAuthState() {
       const authState = resolveAuthState();
       const account = authState === 'logged_in' ? readWhatsAppAccountSnapshot() : undefined;
+      if (authState === 'logged_in') {
+        scheduleWhatsAppAccountProfileProbe(account);
+      }
       const fingerprint = [
         authState,
         account && account.displayName ? account.displayName : '',

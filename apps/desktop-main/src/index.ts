@@ -1,6 +1,7 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   HostPluginExecutionIssueSnapshot,
@@ -4527,6 +4528,83 @@ function scheduleCurrentUserAvatarCacheMaintenance(userId?: string | null) {
   });
 }
 
+function isPlausibleWhatsAppPersistedDisplayName(value: string) {
+  const text = value.trim().replace(/\s+/g, ' ');
+  if (!text || text.length > 80) {
+    return false;
+  }
+  const lower = text.toLowerCase();
+  if (
+    lower === 'true' ||
+    lower === 'false' ||
+    lower === 'null' ||
+    lower === 'undefined' ||
+    /^(name|your name|profile|about|status|phone|whatsapp)$/.test(lower) ||
+    /^(姓名|名字|个人资料|关于|状态|电话)$/.test(text) ||
+    /^https?:\/\//i.test(text) ||
+    /^[a-z]{2,3}(-[a-z0-9]{2,8})+$/i.test(text) ||
+    /^[a-z0-9+/=]{12,}$/i.test(text) ||
+    /^[{}[\]",:.\d\s-]+$/.test(text) ||
+    /^\+?\d[\d\s().-]{4,}$/.test(text)
+  ) {
+    return false;
+  }
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
+async function readWhatsAppPersistedDisplayNameFallback(instance: DesktopPlatformInstanceV1) {
+  if (instance.platform !== 'whatsapp' || !instance.partitionKey.startsWith('persist:')) {
+    return undefined;
+  }
+
+  const partitionDir = path.join(app.getPath('userData'), 'Partitions', instance.partitionKey.replace(/^persist:/, ''));
+  const roots = [
+    path.join(partitionDir, 'Local Storage', 'leveldb'),
+    path.join(partitionDir, 'IndexedDB')
+  ];
+  const candidates: Array<{ displayName: string; score: number }> = [];
+
+  for (const root of roots) {
+    let entries: string[] = [];
+    try {
+      entries = await readdir(root);
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries.slice(0, 120)) {
+      if (!/\.(log|ldb)$/i.test(entry)) {
+        continue;
+      }
+      const filePath = path.join(root, entry);
+      let text = '';
+      try {
+        text = (await readFile(filePath)).toString('utf8');
+      } catch {
+        continue;
+      }
+
+      const quotedMatches = text.matchAll(/"([^"\\]{2,80})"/g);
+      for (const match of quotedMatches) {
+        const displayName = match[1]?.trim().replace(/\s+/g, ' ');
+        if (!displayName || !isPlausibleWhatsAppPersistedDisplayName(displayName)) {
+          continue;
+        }
+        candidates.push({
+          displayName,
+          score:
+            (root.includes('Local Storage') ? 600 : 0) +
+            (/\s/.test(displayName) ? 160 : 0) +
+            Math.max(0, 80 - displayName.length)
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.displayName;
+}
+
 async function persistObservedPlatformIdentity(
   binding: PilotHostBinding,
   input: {
@@ -4555,9 +4633,13 @@ async function persistObservedPlatformIdentity(
   }
 
   const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
-  const nextDisplayName =
+  const observedDisplayName =
     input.displayName?.trim() ||
     (typeof raw?.username === 'string' && raw.username.trim() ? raw.username.trim() : undefined);
+  const fallbackDisplayName = observedDisplayName
+    ? undefined
+    : await readWhatsAppPersistedDisplayNameFallback(instance);
+  const nextDisplayName = observedDisplayName || fallbackDisplayName;
   const nextUid =
     input.uid?.trim() ||
     (typeof raw?.username === 'string' && raw.username.trim()

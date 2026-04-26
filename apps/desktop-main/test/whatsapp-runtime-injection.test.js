@@ -292,10 +292,21 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 40000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function readWhatsAppAccountSnapshot/);
   assert.match(runtimeSnippet, /function ensureWhatsAppStoreIdentityAccess/);
+  assert.match(runtimeSnippet, /function readWhatsAppProfilePanelIdentityCandidate/);
+  assert.match(runtimeSnippet, /function findWhatsAppAccountProfileTrigger/);
+  assert.match(runtimeSnippet, /function findWhatsAppPersonalProfileHomeTrigger/);
+  assert.match(runtimeSnippet, /function readWhatsAppProfileLabeledDisplayName/);
+  assert.match(runtimeSnippet, /function readWhatsAppLocalStorageDisplayNameCandidate/);
+  assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
+  assert.match(runtimeSnippet, /account_profile_probe_opened/);
+  assert.match(runtimeSnippet, /account_profile_home_opened/);
+  assert.match(runtimeSnippet, /account_profile_probe_late_content/);
+  assert.match(runtimeSnippet, /span\[dir="auto"\]/);
   assert.match(runtimeSnippet, /window\.Store/);
   assert.match(runtimeSnippet, /Conn/);
   assert.match(runtimeSnippet, /pushname/);
@@ -350,7 +361,7 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
@@ -377,7 +388,7 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function refreshWhatsAppConversationDecorations/);
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
@@ -397,7 +408,7 @@ test('local whatsapp runtime renders active conversation header tags as an absol
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 140000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function findWhatsAppConversationHeaderTagStripHost/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationHeaderTagStrip/);
@@ -446,7 +457,7 @@ test('local whatsapp runtime wires AI message-display retranslate actions onto t
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 220000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function getWhatsAppAIMessageDisplayRetranslateAvailability/);
   assert.match(runtimeSnippet, /function resolveWhatsAppAIAvailabilityForAction/);
@@ -511,7 +522,7 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 90000);
+  const runtimeSnippet = source.slice(runtimeStart);
 
   assert.match(runtimeSnippet, /function findWhatsAppTranslationPreviewFooterHost\(/);
   assert.match(runtimeSnippet, /function ensureWhatsAppTranslationPreviewShell\(footer\)/);
