@@ -927,6 +927,7 @@ type SettingsSection =
 type TeamSection = 'member' | 'owner' | 'admin';
 type SecondaryNavMode = 'fixed' | 'floating';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
+const INNER_SECONDARY_NAV_WIDTH = 388;
 const MIN_SECONDARY_NAV_WIDTH = 150;
 const MAX_SECONDARY_NAV_WIDTH = 320;
 const COLLAPSED_PLATFORM_ASIDE_WIDTH = 52;
@@ -6172,7 +6173,11 @@ export function App() {
     }
 
     const floatingNavOffsetWidth =
-      selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav ? secondaryNavWidth : 0;
+      selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav
+        ? floatingNav.section === 'platform'
+          ? INNER_SECONDARY_NAV_WIDTH
+          : secondaryNavWidth
+        : 0;
     const platformAsideOverlayWidth =
       selectedSection === 'platform' && isPlatformAsideExpanded
         ? Math.max(0, platformAsideWidth - COLLAPSED_PLATFORM_ASIDE_WIDTH)
@@ -6637,6 +6642,9 @@ export function App() {
             ? '团队'
             : 'Teams';
   const isHomeScene = selectedSection === 'home';
+  const isInnerScene = selectedSection === 'platform';
+  const isWideNavScene = isHomeScene || isInnerScene;
+  const effectiveSecondaryNavWidth = isInnerScene ? INNER_SECONDARY_NAV_WIDTH : secondaryNavWidth;
   const navAccentColor = '#228be6';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
@@ -9760,7 +9768,7 @@ export function App() {
                             identityUid: identityDisplay.avatarUid,
                             accountId: instance.instanceId,
                             loggedIn: effectiveStatus === 'authenticated',
-                            size: 44
+                            size: 70
                           })}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
@@ -10249,6 +10257,7 @@ export function App() {
       <Box
         className="workspace-shell workspace-shell-frame"
         data-home-scene={isHomeScene ? 'true' : 'false'}
+        data-inner-scene={isInnerScene ? 'true' : 'false'}
         data-workspace-theme={colorMode}
         style={{ width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}
       >
@@ -10344,7 +10353,7 @@ export function App() {
             </Group>
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>
-            {isHomeScene ? (
+            {isWideNavScene ? (
               <span className="workspace-branding__logo workspace-branding__logo--home" aria-label="BJCH" role="img">
                 {HOME_TOP_LOGO_LAYERS.map((layer) => (
                   <img key={layer.className} className={layer.className} src={layer.src} alt="" aria-hidden="true" />
@@ -10397,9 +10406,9 @@ export function App() {
               gridTemplateColumns:
                 isHomeScene
                   ? '164px minmax(0, 1fr) 387px'
-                  : selectedSection === 'platform'
-                  ? '80px minmax(0, 1fr) 52px'
-                  : '80px minmax(0, 1fr) 320px'
+                  : isInnerScene
+                    ? '164px minmax(0, 1fr) 52px'
+                    : '80px minmax(0, 1fr) 320px'
             }}
           >
             <Box
@@ -10407,8 +10416,8 @@ export function App() {
               onMouseEnter={secondaryNavMode === 'floating' ? clearFloatingNavCloseTimer : undefined}
               onMouseLeave={secondaryNavMode === 'floating' ? scheduleFloatingNavClose : undefined}
             >
-            <Stack gap={isHomeScene ? 10 : 'xs'} align={isHomeScene ? 'stretch' : 'center'} className="workspace-primary-nav__top">
-              {isHomeScene ? (
+            <Stack gap={isWideNavScene ? 10 : 'xs'} align={isWideNavScene ? 'stretch' : 'center'} className="workspace-primary-nav__top">
+              {isWideNavScene ? (
                 <UnstyledButton
                   className="home-primary-nav-action"
                   data-active={selectedSection === 'home' ? 'true' : 'false'}
@@ -10499,7 +10508,7 @@ export function App() {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
                 return (
                   <Box key={platform.id}>
-                    {isHomeScene ? (
+                    {isWideNavScene ? (
                       <UnstyledButton
                         className="home-primary-nav-action"
                         data-active={active ? 'true' : 'false'}
@@ -10624,11 +10633,11 @@ export function App() {
               })}
             </Stack>
 
-            <Stack gap={isHomeScene ? 8 : 6} align="stretch" className="workspace-primary-nav__bottom">
+            <Stack gap={isWideNavScene ? 8 : 6} align="stretch" className="workspace-primary-nav__bottom">
               <UnstyledButton
-                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
+                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'user' ? 'true' : 'false'}
-                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'user')}
+                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'user')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'user') {
@@ -10663,7 +10672,7 @@ export function App() {
                   }
                 }}
               >
-                {isHomeScene ? (
+                {isWideNavScene ? (
                   <>
                     <span className="home-secondary-nav-action__icon">
                       <IconUserCircle size={18} stroke={1.7} />
@@ -10676,9 +10685,9 @@ export function App() {
               </UnstyledButton>
 
               <UnstyledButton
-                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
+                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'settings' ? 'true' : 'false'}
-                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'settings')}
+                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'settings')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'settings') {
@@ -10713,7 +10722,7 @@ export function App() {
                   }
                 }}
               >
-                {isHomeScene ? (
+                {isWideNavScene ? (
                   <>
                     <span className="home-secondary-nav-action__icon">
                       <IconSettings size={18} stroke={1.7} />
@@ -10726,9 +10735,9 @@ export function App() {
               </UnstyledButton>
 
               <UnstyledButton
-                className={`workspace-nav-text-action${isHomeScene ? ' home-secondary-nav-action' : ''}`}
+                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
                 data-active={selectedSection === 'teams' ? 'true' : 'false'}
-                style={isHomeScene ? undefined : navTextActionStyles(selectedSection === 'teams')}
+                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'teams')}
                 onMouseEnter={() => {
                   if (secondaryNavMode === 'floating') {
                     if (floatingNav?.pinned && floatingNav.section === 'teams') {
@@ -10763,7 +10772,7 @@ export function App() {
                   }
                 }}
               >
-                {isHomeScene ? (
+                {isWideNavScene ? (
                   <>
                     <span className="home-secondary-nav-action__icon">
                       <IconUsersGroup size={18} stroke={1.7} />
@@ -10780,7 +10789,7 @@ export function App() {
               {secondaryNavMode === 'floating' && floatingNav ? (
                 <Box
                   className="workspace-floating-secondary-nav"
-                  style={{ width: secondaryNavWidth }}
+                  style={{ width: floatingNav.section === 'platform' ? INNER_SECONDARY_NAV_WIDTH : secondaryNavWidth }}
                   onMouseEnter={clearFloatingNavCloseTimer}
                   onMouseLeave={() => {
                     if (floatingNav.pinned) {
@@ -10793,30 +10802,10 @@ export function App() {
                     {renderSecondaryNavContent(floatingNav.section, {
                       platformId: floatingNav.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : undefined,
                       closeOnSelect: true,
-                      showModeToggle: true
+                      showModeToggle: floatingNav.section !== 'platform'
                     })}
                   </Box>
-                  <Box
-                    className="workspace-secondary-nav-resize-handle"
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
-                    onMouseDown={handleSecondaryNavResizeMouseDown}
-                  />
-                </Box>
-              ) : null}
-              <Box
-                className="workspace-middle-shell"
-                style={{
-                  gridTemplateColumns: showFixedSecondaryNav ? `${secondaryNavWidth}px minmax(0, 1fr)` : 'minmax(0, 1fr)'
-                }}
-              >
-                {showFixedSecondaryNav ? (
-                  <Box className="workspace-secondary-nav workspace-secondary-nav--resizable" p="sm">
-                    {renderSecondaryNavContent(selectedSection as SecondaryNavSection, {
-                      platformId: selectedSection === 'platform' ? selectedPlatform : undefined,
-                      showModeToggle: true
-                    })}
+                  {floatingNav.section !== 'platform' ? (
                     <Box
                       className="workspace-secondary-nav-resize-handle"
                       role="separator"
@@ -10824,6 +10813,30 @@ export function App() {
                       aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
                       onMouseDown={handleSecondaryNavResizeMouseDown}
                     />
+                  ) : null}
+                </Box>
+              ) : null}
+              <Box
+                className="workspace-middle-shell"
+                style={{
+                  gridTemplateColumns: showFixedSecondaryNav ? `${effectiveSecondaryNavWidth}px minmax(0, 1fr)` : 'minmax(0, 1fr)'
+                }}
+              >
+                {showFixedSecondaryNav ? (
+                  <Box className="workspace-secondary-nav workspace-secondary-nav--resizable" p="sm">
+                    {renderSecondaryNavContent(selectedSection as SecondaryNavSection, {
+                      platformId: selectedSection === 'platform' ? selectedPlatform : undefined,
+                      showModeToggle: selectedSection !== 'platform'
+                    })}
+                    {selectedSection !== 'platform' ? (
+                      <Box
+                        className="workspace-secondary-nav-resize-handle"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                        onMouseDown={handleSecondaryNavResizeMouseDown}
+                      />
+                    ) : null}
                   </Box>
                 ) : null}
                 <Box
@@ -10891,7 +10904,7 @@ export function App() {
                                     <Badge variant="light">{instances.length}</Badge>
                                   </Group>
                                   {instances.length ? (
-                                    <SimpleGrid cols={3} spacing="sm">
+                                    <SimpleGrid cols={3} spacing="sm" className="platform-home__card-grid">
                                       {instances.map((instance) => {
                                         const isLoggedIn = isLoggedInPlatformInstance(instance);
                                         const isExpired = isExpiredPlatformInstance(instance);
@@ -10944,7 +10957,7 @@ export function App() {
                                                     identityUid,
                                                     accountId: instance.instanceId,
                                                     loggedIn: isLoggedIn,
-                                                    size: 30
+                                                    size: 70
                                                   })}
                                                 </Box>
                                                 <Box className="platform-home__card-copy">
