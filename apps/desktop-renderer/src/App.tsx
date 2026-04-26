@@ -42,6 +42,7 @@ import {
   IconActivity,
   IconBell,
   IconBug,
+  IconChevronDown,
   IconBrandChrome,
   IconBrandFacebook,
   IconBrandInstagram,
@@ -927,7 +928,6 @@ type SettingsSection =
 type TeamSection = 'member' | 'owner' | 'admin';
 type SecondaryNavMode = 'fixed' | 'floating';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
-const INNER_SECONDARY_NAV_WIDTH = 388;
 const MIN_SECONDARY_NAV_WIDTH = 150;
 const MAX_SECONDARY_NAV_WIDTH = 320;
 const COLLAPSED_PLATFORM_ASIDE_WIDTH = 52;
@@ -944,7 +944,6 @@ const HOME_WORKSPACE_DEFAULT_TAB: HomeWorkspaceTab = {
   closable: false
 };
 const HOME_WORKSPACE_BASE_TABS: HomeWorkspaceTab[] = [HOME_WORKSPACE_DEFAULT_TAB];
-const HOME_SCENE_PRIMARY_PLATFORM_IDS = ['whatsapp', 'facebook', 'telegram'] as const;
 const HOME_SCENE_PLATFORM_COLUMNS = [
   ['whatsapp', 'line'],
   ['facebook', 'tiktok'],
@@ -4065,6 +4064,7 @@ export function App() {
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [expandedPrimaryPlatformMap, setExpandedPrimaryPlatformMap] = useState<Record<string, boolean>>({});
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
   const [selectedTeamSection, setSelectedTeamSection] = useState<TeamSection>('member');
@@ -5518,6 +5518,27 @@ export function App() {
     setSelectedPlatform(platformId);
     setSelectedInstanceId(nextInstanceId);
     setSelectedSection('platform');
+    setExpandedPrimaryPlatformMap((current) => ({ ...current, [platformId]: true }));
+    void persistWorkspaceSection('platform');
+  }
+
+  function openPlatformHomeFromPrimary(platformId: string) {
+    markManualWorkspaceSelection();
+    setSelectedPlatform(platformId);
+    setSelectedInstanceId(null);
+    setSelectedSection('platform');
+    setFloatingNav(null);
+    setExpandedPrimaryPlatformMap((current) => ({ ...current, [platformId]: true }));
+    void persistWorkspaceSection('platform');
+  }
+
+  function openPlatformInstanceFromPrimary(instance: DesktopPlatformInstanceV1) {
+    markManualWorkspaceSelection();
+    setSelectedPlatform(instance.platform);
+    setSelectedInstanceId(instance.instanceId);
+    setSelectedSection('platform');
+    setFloatingNav(null);
+    setExpandedPrimaryPlatformMap((current) => ({ ...current, [instance.platform]: true }));
     void persistWorkspaceSection('platform');
   }
 
@@ -6173,10 +6194,8 @@ export function App() {
     }
 
     const floatingNavOffsetWidth =
-      selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav
-        ? floatingNav.section === 'platform'
-          ? INNER_SECONDARY_NAV_WIDTH
-          : secondaryNavWidth
+      selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav && floatingNav.section !== 'platform'
+        ? secondaryNavWidth
         : 0;
     const platformAsideOverlayWidth =
       selectedSection === 'platform' && isPlatformAsideExpanded
@@ -6431,12 +6450,11 @@ export function App() {
   const contactTagServiceGuardColor = isContactTagServiceIncompatible ? 'orange' : isContactTagServiceUnavailable ? 'red' : null;
   const isTagCenterSaveBlocked = !bridge || !isAuthenticated || isContactTagServiceIncompatible || isContactTagServiceUnavailable;
   const primaryPlatformNav = homePlatformCards.filter(
-    (platform) => platform.count > 0 || (selectedSection === 'platform' && platform.id === selectedPlatform)
+    (platform) =>
+      platform.count > 0 ||
+      expandedPrimaryPlatformMap[platform.id] ||
+      (selectedSection === 'platform' && platform.id === selectedPlatform)
   );
-  const homeScenePrimaryPlatformNav = HOME_SCENE_PRIMARY_PLATFORM_IDS.flatMap((platformId) => {
-    const platform = homePlatformCards.find((candidate) => candidate.id === platformId);
-    return platform ? [platform] : [];
-  });
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
@@ -6620,9 +6638,7 @@ export function App() {
         ? '未设置'
         : 'Not set'
       : summary.proxy.mode;
-  const showFixedSecondaryNav = selectedSection !== 'home' && secondaryNavMode === 'fixed';
-  const floatingPlatformId = floatingNav?.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : selectedPlatform;
-  const floatingPlatformLabel = resolvePlatformLabel(floatingPlatformId);
+  const showFixedSecondaryNav = selectedSection !== 'home' && selectedSection !== 'platform' && secondaryNavMode === 'fixed';
   const currentMainLabel =
     selectedSection === 'home'
       ? locale === 'zh-CN'
@@ -6644,7 +6660,7 @@ export function App() {
   const isHomeScene = selectedSection === 'home';
   const isInnerScene = selectedSection === 'platform';
   const isWideNavScene = isHomeScene || isInnerScene;
-  const effectiveSecondaryNavWidth = isInnerScene ? INNER_SECONDARY_NAV_WIDTH : secondaryNavWidth;
+  const effectiveSecondaryNavWidth = secondaryNavWidth;
   const navAccentColor = '#228be6';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
@@ -9447,11 +9463,25 @@ export function App() {
     identityUid?: string | null;
     accountId?: string | null;
     loggedIn?: boolean;
+    preferPlatformGlyphFallback?: boolean;
     size: number;
   }) => {
     const normalizedAvatarUrl = normalizeIdentityAvatarUrl(args.avatarUrl);
     if (normalizedAvatarUrl) {
       return <img src={normalizedAvatarUrl} alt={args.platformLabel} className="platform-identity-avatar__image" />;
+    }
+
+    const platformConfig = supportedPlatformMap.get(args.platformId);
+    if (args.preferPlatformGlyphFallback) {
+      return (
+        <PlatformGlyph
+          label={args.platformLabel}
+          asset={platformConfig?.brandAsset}
+          assetFit={platformConfig?.brandAssetFit}
+          Icon={platformConfig?.icon}
+          size={args.size}
+        />
+      );
     }
 
     const avatarLetters =
@@ -9475,9 +9505,9 @@ export function App() {
     return (
       <PlatformGlyph
         label={args.platformLabel}
-        asset={supportedPlatformMap.get(args.platformId)?.brandAsset}
-        assetFit={supportedPlatformMap.get(args.platformId)?.brandAssetFit}
-        Icon={supportedPlatformMap.get(args.platformId)?.icon}
+        asset={platformConfig?.brandAsset}
+        assetFit={platformConfig?.brandAssetFit}
+        Icon={platformConfig?.icon}
         size={args.size}
       />
     );
@@ -10407,7 +10437,7 @@ export function App() {
                 isHomeScene
                   ? '164px minmax(0, 1fr) 387px'
                   : isInnerScene
-                    ? '164px minmax(0, 1fr) 52px'
+                    ? '192px minmax(0, 1fr) 52px'
                     : '80px minmax(0, 1fr) 320px'
             }}
           >
@@ -10504,132 +10534,265 @@ export function App() {
                 </Text>
               ) : null}
 
-              {(isHomeScene ? homeScenePrimaryPlatformNav : primaryPlatformNav).map((platform) => {
+              {primaryPlatformNav.map((platform) => {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
-                return (
-                  <Box key={platform.id}>
-                    {isWideNavScene ? (
-                      <UnstyledButton
-                        className="home-primary-nav-action"
-                        data-active={active ? 'true' : 'false'}
-                        style={{ ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor } as CSSProperties}
-                        onMouseEnter={() => {
-                          if (secondaryNavMode === 'floating') {
-                            if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
-                              return;
-                            }
-                            openFloatingNav('platform', { platformId: platform.id, pinned: false });
-                          }
-                        }}
-                        onMouseDown={(event) => {
-                          if (event.button !== 0) {
-                            return;
-                          }
+                const platformInstances = (platformInstanceMap.get(platform.id) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+                const hasPlatformInstances = platformInstances.length > 0;
+                const isPlatformBranchExpanded = expandedPrimaryPlatformMap[platform.id] ?? active;
+                const handleOpenPlatformHome = () => {
+                  openPlatformHomeFromPrimary(platform.id);
+                };
+                const handleTogglePlatformBranch = () => {
+                  setExpandedPrimaryPlatformMap((current) => ({
+                    ...current,
+                    [platform.id]: !(current[platform.id] ?? active)
+                  }));
+                };
+                const platformBranch = isWideNavScene ? (
+                  <Box
+                    className="workspace-primary-platform-branch"
+                    data-active={active ? 'true' : 'false'}
+                    data-expanded={isPlatformBranchExpanded ? 'true' : 'false'}
+                  >
+                    <UnstyledButton
+                      className="home-primary-nav-action workspace-primary-platform-action"
+                      data-active={active ? 'true' : 'false'}
+                      aria-expanded={hasPlatformInstances ? isPlatformBranchExpanded : undefined}
+                      style={{ ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor } as CSSProperties}
+                      onMouseDown={(event) => {
+                        if (event.button !== 0) {
+                          return;
+                        }
+                        event.preventDefault();
+                        triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, handleOpenPlatformHome);
+                      }}
+                      onClick={() => {
+                        if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                          return;
+                        }
+                        handleOpenPlatformHome();
+                      }}
+                    >
+                      <span className="home-primary-nav-action__icon">
+                        <PlatformGlyph
+                          label={platform.label}
+                          asset={platform.brandAsset}
+                          assetFit={platform.brandAssetFit}
+                          Icon={platform.icon}
+                          size={28}
+                          active={active}
+                          accentColor={platform.brandColor ?? navAccentColor}
+                          scale={1.06}
+                        />
+                      </span>
+                      <span className="home-primary-nav-action__label">{platform.label}</span>
+                    </UnstyledButton>
+                    {hasPlatformInstances ? (
+                      <ActionIcon
+                        className="workspace-primary-platform-toggle"
+                        data-expanded={isPlatformBranchExpanded ? 'true' : 'false'}
+                        size={24}
+                        radius="xl"
+                        variant="transparent"
+                        aria-label={
+                          isPlatformBranchExpanded
+                            ? locale === 'zh-CN'
+                              ? `收起 ${platform.label} 端口`
+                              : `Collapse ${platform.label} ports`
+                            : locale === 'zh-CN'
+                              ? `展开 ${platform.label} 端口`
+                              : `Expand ${platform.label} ports`
+                        }
+                        onClick={(event) => {
                           event.preventDefault();
-                          triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
-                            if (secondaryNavMode === 'floating') {
-                              markManualWorkspaceSelection();
-                              openFloatingNav('platform', { platformId: platform.id, pinned: true });
-                            } else {
-                              openPlatformWorkspace(platform.id);
-                              setFloatingNav(null);
-                            }
-                          });
-                        }}
-                        onClick={() => {
-                          if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
-                            return;
-                          }
-                          if (secondaryNavMode === 'floating') {
-                            markManualWorkspaceSelection();
-                            openFloatingNav('platform', { platformId: platform.id, pinned: true });
-                          } else {
-                            openPlatformWorkspace(platform.id);
-                            setFloatingNav(null);
-                          }
+                          event.stopPropagation();
+                          handleTogglePlatformBranch();
                         }}
                       >
-                        <span className="home-primary-nav-action__icon">
-                          <PlatformGlyph
-                            label={platform.label}
-                            asset={platform.brandAsset}
-                            assetFit={platform.brandAssetFit}
-                            Icon={platform.icon}
-                            size={28}
-                            active={active}
-                            accentColor={platform.brandColor ?? navAccentColor}
-                            scale={1.06}
-                          />
-                        </span>
-                        <span className="home-primary-nav-action__label">{platform.label}</span>
-                        {platform.count > 0 ? (
-                          <span className="home-primary-nav-action__badge">+{platform.count}</span>
-                        ) : null}
-                      </UnstyledButton>
-                    ) : (
-                      <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
-                        <ActionIcon
-                          className="workspace-platform-nav-action"
-                          data-active={active ? 'true' : 'false'}
-                          size={56}
-                          radius="md"
-                          variant="transparent"
-                          style={{
-                            ...platformNavActionStyles(active, platform.brandColor ?? navAccentColor),
-                            ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
-                            ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
-                          }}
-                          onMouseEnter={() => {
-                            if (secondaryNavMode === 'floating') {
-                              if (floatingNav?.pinned && floatingNav.section === 'platform' && floatingNav.platformId === platform.id) {
-                                return;
-                              }
-                              openFloatingNav('platform', { platformId: platform.id, pinned: false });
-                            }
-                          }}
-                          onMouseDown={(event) => {
-                            if (event.button !== 0) {
-                              return;
-                            }
-                            event.preventDefault();
-                            triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, () => {
-                              if (secondaryNavMode === 'floating') {
-                                markManualWorkspaceSelection();
-                                openFloatingNav('platform', { platformId: platform.id, pinned: true });
-                              } else {
-                                openPlatformWorkspace(platform.id);
-                                setFloatingNav(null);
-                              }
-                            });
-                          }}
-                          onClick={() => {
-                            if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
-                              return;
-                            }
-                            if (secondaryNavMode === 'floating') {
-                              markManualWorkspaceSelection();
-                              openFloatingNav('platform', { platformId: platform.id, pinned: true });
-                            } else {
-                              openPlatformWorkspace(platform.id);
-                              setFloatingNav(null);
-                            }
-                          }}
-                        >
-                          <PlatformGlyph
-                            label={platform.label}
-                            asset={platform.brandAsset}
-                            assetFit={platform.brandAssetFit}
-                            Icon={platform.icon}
-                            size={40}
-                            active={active}
-                            accentColor={navAccentColor}
-                            scale={1.12}
-                          />
-                        </ActionIcon>
-                      </Indicator>
-                    )}
+                        <IconChevronDown size={14} stroke={2} />
+                      </ActionIcon>
+                    ) : null}
+                    {hasPlatformInstances && isPlatformBranchExpanded ? (
+                      <Box className="workspace-primary-platform-children">
+                        {platformInstances.map((instance) => {
+                          const childActive = active && selectedInstanceId === instance.instanceId;
+                          const observedState =
+                            childActive
+                              ? summary?.pluginObserved?.platforms.find(
+                                  (platformState) =>
+                                    platformState.targetPlatform === platform.id &&
+                                    (!platformState.accountId || platformState.accountId === instance.instanceId)
+                                ) ?? null
+                              : null;
+                          const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                          const isDimmed = effectiveStatus !== 'authenticated';
+                          const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+                          const selectInstance = () => {
+                            openPlatformInstanceFromPrimary(instance);
+                          };
+
+                          return (
+                            <Box
+                              key={instance.instanceId}
+                              role="button"
+                              tabIndex={0}
+                              className="workspace-primary-platform-child"
+                              data-active={childActive ? 'true' : 'false'}
+                              data-dimmed={isDimmed ? 'true' : 'false'}
+                              title={identityDisplay.title}
+                              onClick={selectInstance}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  selectInstance();
+                                }
+                              }}
+                            >
+                              <span className="workspace-primary-platform-child__icon">
+                                {renderPlatformInstanceAvatarContent({
+                                  platformId: platform.id,
+                                  platformLabel: platform.label,
+                                  avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                  identityName: identityDisplay.avatarName,
+                                  identityUid: identityDisplay.avatarUid,
+                                  accountId: instance.instanceId,
+                                  loggedIn: effectiveStatus === 'authenticated',
+                                  preferPlatformGlyphFallback: true,
+                                  size: 30
+                                })}
+                              </span>
+                              <span className="workspace-primary-platform-child__copy">
+                                <span className="workspace-primary-platform-child__title">{identityDisplay.title}</span>
+                                <span className="workspace-primary-platform-child__subtitle">{identityDisplay.subtitle}</span>
+                              </span>
+                              <span className="workspace-primary-platform-child__actions">
+                                <ActionIcon
+                                  size={18}
+                                  radius={5}
+                                  variant="subtle"
+                                  color="blue"
+                                  title={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                                  aria-label={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    void refreshPlatformInstanceView(instance);
+                                  }}
+                                >
+                                  <IconRefresh size={11} stroke={1.8} />
+                                </ActionIcon>
+                                <ActionIcon
+                                  size={18}
+                                  radius={5}
+                                  variant="subtle"
+                                  color="gray"
+                                  title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                  aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    openEditPlatformPortDialog(instance);
+                                  }}
+                                >
+                                  <IconSettings size={11} stroke={1.8} />
+                                </ActionIcon>
+                                <ActionIcon
+                                  size={18}
+                                  radius={5}
+                                  variant="subtle"
+                                  color="red"
+                                  title={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                                  aria-label={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    void releasePlatformInstanceToHomepage(instance);
+                                  }}
+                                >
+                                  <IconTrash size={11} stroke={1.8} />
+                                </ActionIcon>
+                              </span>
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    ) : null}
                   </Box>
+                ) : isHomeScene ? (
+                  <UnstyledButton
+                    className="home-primary-nav-action"
+                    data-active={active ? 'true' : 'false'}
+                    style={{ ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor } as CSSProperties}
+                    onMouseDown={(event) => {
+                      if (event.button !== 0) {
+                        return;
+                      }
+                      event.preventDefault();
+                      triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, handleOpenPlatformHome);
+                    }}
+                    onClick={() => {
+                      if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                        return;
+                      }
+                      handleOpenPlatformHome();
+                    }}
+                  >
+                    <span className="home-primary-nav-action__icon">
+                      <PlatformGlyph
+                        label={platform.label}
+                        asset={platform.brandAsset}
+                        assetFit={platform.brandAssetFit}
+                        Icon={platform.icon}
+                        size={28}
+                        active={active}
+                        accentColor={platform.brandColor ?? navAccentColor}
+                        scale={1.06}
+                      />
+                    </span>
+                    <span className="home-primary-nav-action__label">{platform.label}</span>
+                  </UnstyledButton>
+                ) : (
+                  <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
+                    <ActionIcon
+                      className="workspace-platform-nav-action"
+                      data-active={active ? 'true' : 'false'}
+                      size={56}
+                      radius="md"
+                      variant="transparent"
+                      style={{
+                        ...platformNavActionStyles(active, platform.brandColor ?? navAccentColor),
+                        ['--platform-nav-accent' as string]: platform.brandColor ?? navAccentColor,
+                        ['--platform-nav-hover' as string]: hexToRgba(platform.brandColor ?? navAccentColor, 0.14)
+                      }}
+                      onMouseDown={(event) => {
+                        if (event.button !== 0) {
+                          return;
+                        }
+                        event.preventDefault();
+                        triggerPrimaryNavPointerIntent(`primary:platform:${platform.id}`, handleOpenPlatformHome);
+                      }}
+                      onClick={() => {
+                        if (consumePrimaryNavClickIntent(`primary:platform:${platform.id}`)) {
+                          return;
+                        }
+                        handleOpenPlatformHome();
+                      }}
+                    >
+                      <PlatformGlyph
+                        label={platform.label}
+                        asset={platform.brandAsset}
+                        assetFit={platform.brandAssetFit}
+                        Icon={platform.icon}
+                        size={40}
+                        active={active}
+                        accentColor={navAccentColor}
+                        scale={1.12}
+                      />
+                    </ActionIcon>
+                  </Indicator>
                 );
+
+                return <Box key={platform.id}>{platformBranch}</Box>;
               })}
             </Stack>
 
@@ -10786,10 +10949,10 @@ export function App() {
             </Stack>
             </Box>
             <Box className="workspace-center-shell">
-              {secondaryNavMode === 'floating' && floatingNav ? (
+              {secondaryNavMode === 'floating' && floatingNav && floatingNav.section !== 'platform' ? (
                 <Box
                   className="workspace-floating-secondary-nav"
-                  style={{ width: floatingNav.section === 'platform' ? INNER_SECONDARY_NAV_WIDTH : secondaryNavWidth }}
+                  style={{ width: secondaryNavWidth }}
                   onMouseEnter={clearFloatingNavCloseTimer}
                   onMouseLeave={() => {
                     if (floatingNav.pinned) {
@@ -10800,20 +10963,17 @@ export function App() {
                 >
                   <Box className="workspace-secondary-nav" p="sm">
                     {renderSecondaryNavContent(floatingNav.section, {
-                      platformId: floatingNav.section === 'platform' ? floatingNav.platformId ?? selectedPlatform : undefined,
                       closeOnSelect: true,
-                      showModeToggle: floatingNav.section !== 'platform'
+                      showModeToggle: true
                     })}
                   </Box>
-                  {floatingNav.section !== 'platform' ? (
-                    <Box
-                      className="workspace-secondary-nav-resize-handle"
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
-                      onMouseDown={handleSecondaryNavResizeMouseDown}
-                    />
-                  ) : null}
+                  <Box
+                    className="workspace-secondary-nav-resize-handle"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                    onMouseDown={handleSecondaryNavResizeMouseDown}
+                  />
                 </Box>
               ) : null}
               <Box
@@ -10825,18 +10985,15 @@ export function App() {
                 {showFixedSecondaryNav ? (
                   <Box className="workspace-secondary-nav workspace-secondary-nav--resizable" p="sm">
                     {renderSecondaryNavContent(selectedSection as SecondaryNavSection, {
-                      platformId: selectedSection === 'platform' ? selectedPlatform : undefined,
-                      showModeToggle: selectedSection !== 'platform'
+                      showModeToggle: true
                     })}
-                    {selectedSection !== 'platform' ? (
-                      <Box
-                        className="workspace-secondary-nav-resize-handle"
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
-                        onMouseDown={handleSecondaryNavResizeMouseDown}
-                      />
-                    ) : null}
+                    <Box
+                      className="workspace-secondary-nav-resize-handle"
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                      onMouseDown={handleSecondaryNavResizeMouseDown}
+                    />
                   </Box>
                 ) : null}
                 <Box
