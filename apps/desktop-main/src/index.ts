@@ -7,6 +7,7 @@ import type {
   HostPluginExecutionIssueSnapshot,
   HostPluginExecutionPlatformSnapshot,
   HostPluginExecutionSnapshot,
+  HostPluginObservedIdentitySnapshot,
   HostPluginObservedPlatformSnapshot,
   HostRuntimeSnapshot
 } from '@kt4/host-core';
@@ -4647,13 +4648,20 @@ async function persistObservedPlatformIdentity(
       : typeof raw?.phone === 'string' && raw.phone.trim()
         ? raw.phone.trim()
         : undefined);
-  const nextAvatarUrl = (await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)) ?? null;
+  const hasAvatarInput = typeof input.avatarUrl === 'string' && input.avatarUrl.trim().length > 0;
+  const nextAvatarUrl = hasAvatarInput
+    ? (await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)) ?? null
+    : undefined;
 
-  if (!nextDisplayName && !nextUid && !nextAvatarUrl) {
+  if (!nextDisplayName && !nextUid && nextAvatarUrl === undefined) {
     return;
   }
 
-  const nextFingerprint = [nextDisplayName ?? '', nextUid ?? '', nextAvatarUrl ?? ''].join('|');
+  const nextFingerprint = [
+    nextDisplayName ?? instance.cachedDisplayName ?? '',
+    nextUid ?? instance.cachedUid ?? '',
+    nextAvatarUrl ?? instance.cachedAvatarUrl ?? ''
+  ].join('|');
   const fingerprintKey = `${authSnapshot.userId}:${instanceId}`;
   if (persistedPlatformIdentityFingerprints.get(fingerprintKey) === nextFingerprint) {
     return;
@@ -5075,17 +5083,20 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
         const localizedAvatarUrl = await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl);
+        const identityPatch: HostPluginObservedIdentitySnapshot = {
+          accountId: input.accountId,
+          uid: input.uid,
+          displayName: input.displayName,
+          fetchedAt: input.fetchedAt,
+          username: typeof raw?.username === 'string' ? raw.username : undefined,
+          phone: typeof raw?.phone === 'string' ? raw.phone : undefined
+        };
+        if (localizedAvatarUrl) {
+          identityPatch.avatarUrl = localizedAvatarUrl;
+        }
         mergeObservedPlatformState(binding.platform, {
           accountId: input.accountId,
-          identity: {
-            accountId: input.accountId,
-            uid: input.uid,
-            displayName: input.displayName,
-            avatarUrl: localizedAvatarUrl,
-            fetchedAt: input.fetchedAt,
-            username: typeof raw?.username === 'string' ? raw.username : undefined,
-            phone: typeof raw?.phone === 'string' ? raw.phone : undefined
-          },
+          identity: identityPatch,
           identityObservation: {
             source: raw?.source === 'transport-signal' ? 'transport' : 'runtime',
             confidence: typeof raw?.confidence === 'number' ? raw.confidence : undefined,

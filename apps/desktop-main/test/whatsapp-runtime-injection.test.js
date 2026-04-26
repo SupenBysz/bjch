@@ -300,14 +300,24 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function findWhatsAppAccountProfileTrigger/);
   assert.match(runtimeSnippet, /function findWhatsAppPersonalProfileHomeTrigger/);
   assert.match(runtimeSnippet, /function readWhatsAppProfileLabeledDisplayName/);
+  assert.match(runtimeSnippet, /function createWhatsAppAccountProfileProbeRestoreContext/);
+  assert.match(runtimeSnippet, /function restoreWhatsAppAccountProfileProbePanel/);
   assert.match(runtimeSnippet, /function readWhatsAppLocalStorageDisplayNameCandidate/);
   assert.match(runtimeSnippet, /function readWhatsAppPrimaryUnreadCount/);
   assert.match(runtimeSnippet, /function readWhatsAppUnreadCountFromElement/);
+  assert.match(runtimeSnippet, /function emitWhatsAppUnreadCountState/);
+  assert.match(runtimeSnippet, /function scheduleWhatsAppUnreadCountProbe/);
+  assert.match(runtimeSnippet, /characterData: true/);
+  assert.match(runtimeSnippet, /unread_interval/);
+  assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
+  assert.match(runtimeSnippet, /function scheduleWhatsAppAvatarBlobResolution/);
+  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS/);
   assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
   assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
   assert.match(runtimeSnippet, /account_profile_home_opened/);
   assert.match(runtimeSnippet, /account_profile_probe_late_content/);
+  assert.match(runtimeSnippet, /account_profile_probe_restored/);
   assert.match(runtimeSnippet, /span\[dir="auto"\]/);
   assert.match(runtimeSnippet, /window\.Store/);
   assert.match(runtimeSnippet, /Conn/);
@@ -339,6 +349,7 @@ test('whatsapp runtime injection persists account identity from auth state', asy
         accountId: 'whatsapp-account-1',
         displayName: '客户运营号',
         phone: '85253455977',
+        avatarUrl: 'https://example.test/avatar.png',
         unreadCount: 7
       }
     }
@@ -350,11 +361,13 @@ test('whatsapp runtime injection persists account identity from auth state', asy
     accountId: 'whatsapp-account-1',
     uid: '85253455977',
     displayName: '客户运营号',
+    avatarUrl: 'https://example.test/avatar.png',
     fetchedAt: recorder.identityUpdates[0].fetchedAt,
     raw: {
       source: 'whatsapp-auth-state',
       phone: '85253455977',
       businessName: undefined,
+      avatarUrl: 'https://example.test/avatar.png',
       accountId: 'whatsapp-account-1'
     }
   });

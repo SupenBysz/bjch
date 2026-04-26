@@ -4164,6 +4164,7 @@ export function App() {
     import.meta.env.DEV;
   const isEngineeringModeAvailable = isDevelopmentOrDebugMode;
   const isEngineeringModeEnabled = isEngineeringModeAvailable && engineeringModePreference;
+  const shouldShowTopBarDebugControls = isDevelopmentOrDebugMode || isEngineeringModeEnabled;
   const shouldAutofillDebugCredentials =
     !isAuthenticated && (isDevelopmentOrDebugMode || isEngineeringModeEnabled);
   const effectiveSelectedSettingsSection =
@@ -10316,7 +10317,7 @@ export function App() {
           </Box>
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
-              {isEngineeringModeEnabled ? (
+              {shouldShowTopBarDebugControls ? (
                 <>
                   <ActionIcon
                     size={42}
@@ -10663,7 +10664,14 @@ export function App() {
                                 }
                               }}
                             >
-                              <span className="workspace-primary-platform-child__icon">
+                              <span
+                                className="workspace-primary-platform-child__icon"
+                                style={
+                                  {
+                                    '--platform-avatar-border': platform.brandColor ?? navAccentColor
+                                  } as React.CSSProperties
+                                }
+                              >
                                 {renderPlatformInstanceAvatarContent({
                                   platformId: platform.id,
                                   platformLabel: platform.label,
@@ -10673,7 +10681,7 @@ export function App() {
                                   accountId: instance.instanceId,
                                   loggedIn: effectiveStatus === 'authenticated',
                                   preferPlatformGlyphFallback: true,
-                                  size: 30
+                                  size: 35
                                 })}
                                 {renderUnreadCountBadge(unreadCount, 'primary-child')}
                               </span>

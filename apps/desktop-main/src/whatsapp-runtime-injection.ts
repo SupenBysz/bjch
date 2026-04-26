@@ -174,7 +174,8 @@ async function upsertWhatsAppAccountIdentity(
   const displayName =
     readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName');
   const businessName = readStringRecordField(record, 'businessName');
-  if (!phone && !displayName && !businessName) {
+  const avatarUrl = readStringRecordField(record, 'avatarUrl');
+  if (!phone && !displayName && !businessName && !avatarUrl) {
     return;
   }
 
@@ -183,11 +184,13 @@ async function upsertWhatsAppAccountIdentity(
     accountId,
     uid: phone,
     displayName,
+    avatarUrl,
     fetchedAt: new Date().toISOString(),
     raw: {
       source: 'whatsapp-auth-state',
       phone,
       businessName,
+      avatarUrl,
       accountId
     }
   });

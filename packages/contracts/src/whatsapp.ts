@@ -7,6 +7,9 @@ export interface WhatsAppAccountSnapshotV1 {
   phone?: string;
   displayName?: string;
   businessName?: string;
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
   unreadCount?: number;
 }
 
