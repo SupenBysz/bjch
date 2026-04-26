@@ -11,7 +11,9 @@ import {
   PORT_PROXY_OPTIONS,
   PORT_TIMEZONE_GROUPS,
   PORT_TIMEZONE_VALUE_SET,
+  PORT_USER_AGENT_PRESETS,
   resolveAutoRecognizedGeo,
+  resolvePresetUserAgent,
   type Locale
 } from './components/shared/platform-port-dialog';
 import {
@@ -287,13 +289,27 @@ export function PlatformPortDialogApp() {
                       onChange={(event) => setDraft((current) => (current ? { ...current, userAgent: event.target.value } : current))}
                       placeholder={locale === 'zh-CN' ? '请输入 UA 头' : 'Enter a user agent'}
                     />
-                    <button
-                      className="secondary-button secondary-button-ghost field-inline-button"
-                      type="button"
-                      onClick={() => setDraft((current) => (current ? { ...current, userAgent: pickRandomUserAgent(current.userAgent) } : current))}
-                    >
-                      {locale === 'zh-CN' ? '随机' : 'Random'}
-                    </button>
+                    <div className="platform-port-form__ua-actions" aria-label={locale === 'zh-CN' ? 'UA 组合' : 'User-Agent presets'}>
+                      {PORT_USER_AGENT_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          className="secondary-button secondary-button-ghost field-inline-button platform-port-form__ua-preset"
+                          type="button"
+                          onClick={() =>
+                            setDraft((current) => (current ? { ...current, userAgent: resolvePresetUserAgent(preset.id) } : current))
+                          }
+                        >
+                          {preset[locale === 'zh-CN' ? 'zh' : 'en']}
+                        </button>
+                      ))}
+                      <button
+                        className="secondary-button secondary-button-ghost field-inline-button platform-port-form__ua-preset"
+                        type="button"
+                        onClick={() => setDraft((current) => (current ? { ...current, userAgent: pickRandomUserAgent(current.userAgent) } : current))}
+                      >
+                        {locale === 'zh-CN' ? '随机' : 'Random'}
+                      </button>
+                    </div>
                   </div>
                 </label>
 

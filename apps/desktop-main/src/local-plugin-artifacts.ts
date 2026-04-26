@@ -10,6 +10,717 @@ function createPreparedArtifacts(runtime: string, styles?: string): PluginPrepar
   };
 }
 
+const contactProfileInjectedPanelRuntime = String.raw`
+    function createKt4ContactProfileInjectedPanel(options) {
+      const bridge = options && options.bridge;
+      const document = options && options.document;
+      const window = options && options.window;
+      const fallbackFocus = options && options.fallbackFocus;
+      const locale = options && options.locale === 'en-US' ? 'en-US' : 'zh-CN';
+      const panelId = 'kt4-contact-profile-injected-panel-root';
+      const styleId = 'kt4-contact-profile-injected-panel-style';
+      const labels = locale === 'zh-CN'
+        ? {
+            title: '客户附加信息',
+            createHint: '当前客户还未建档，保存后会自动创建客户档案。',
+            loading: '正在加载客户资料...',
+            empty: '暂无可编辑字段',
+            save: '保存',
+            reset: '重置',
+            cancel: '取消',
+            saved: '已保存',
+            failed: '保存失败',
+            loadFailed: '加载失败',
+            profile: '资料信息',
+            tags: '标签信息',
+            select: '请选择'
+          }
+        : {
+            title: 'Customer Extra Info',
+            createHint: 'This customer is not profiled yet. Saving will create a profile.',
+            loading: 'Loading customer profile...',
+            empty: 'No editable fields',
+            save: 'Save',
+            reset: 'Reset',
+            cancel: 'Cancel',
+            saved: 'Saved',
+            failed: 'Save failed',
+            loadFailed: 'Load failed',
+            profile: 'Profile',
+            tags: 'Tags',
+            select: 'Select'
+          };
+      const fieldSections = [
+        {
+          id: 'basic',
+          label: locale === 'zh-CN' ? '基础资料' : 'Basic Info',
+          fields: ['language', 'remarkName', 'remarkAge', 'remarkBirthday', 'remarkIncome', 'remarkProfession', 'remarkLike', 'remarkLocation', 'remarkNationality']
+        },
+        {
+          id: 'status',
+          label: locale === 'zh-CN' ? '关系与状态' : 'Status',
+          fields: ['beginTime', 'remarkMaritalStatus', 'remarkIsCut', 'remarkIsCertified', 'remarkCutCount', 'remarkIntention']
+        },
+        {
+          id: 'transaction',
+          label: locale === 'zh-CN' ? '交易信息' : 'Transaction',
+          fields: ['remarkTransactionAccount', 'remarkVirtualPlatform', 'remarkRechargeAmount']
+        },
+        {
+          id: 'remark',
+          label: locale === 'zh-CN' ? '其他备注' : 'Other Remark',
+          fields: ['otherRemark']
+        }
+      ];
+      const fieldLabels = {
+        language: locale === 'zh-CN' ? '语种' : 'Language',
+        remarkName: locale === 'zh-CN' ? '姓名' : 'Name',
+        remarkAge: locale === 'zh-CN' ? '年龄' : 'Age',
+        remarkBirthday: locale === 'zh-CN' ? '生日' : 'Birthday',
+        remarkIncome: locale === 'zh-CN' ? '收入' : 'Income',
+        remarkProfession: locale === 'zh-CN' ? '职业' : 'Profession',
+        remarkLike: locale === 'zh-CN' ? '爱好' : 'Hobby',
+        remarkLocation: locale === 'zh-CN' ? '所在地' : 'Location',
+        remarkNationality: locale === 'zh-CN' ? '国籍' : 'Nationality',
+        beginTime: locale === 'zh-CN' ? '开始时间' : 'Start time',
+        remarkMaritalStatus: locale === 'zh-CN' ? '婚姻状态' : 'Marital status',
+        remarkIsCut: locale === 'zh-CN' ? '是否已购' : 'Purchased',
+        remarkIsCertified: locale === 'zh-CN' ? '是否认证' : 'Certification',
+        remarkCutCount: locale === 'zh-CN' ? '购买次数' : 'Purchase count',
+        remarkIntention: locale === 'zh-CN' ? '意向度' : 'Intent Score',
+        remarkTransactionAccount: locale === 'zh-CN' ? '交易账号' : 'Trading account',
+        remarkVirtualPlatform: locale === 'zh-CN' ? '平台' : 'Platform',
+        remarkRechargeAmount: locale === 'zh-CN' ? '购买金额' : 'Purchase amount',
+        otherRemark: locale === 'zh-CN' ? '其他备注' : 'Other remark'
+      };
+      let state = null;
+
+      function normalizePanelText(value) {
+        return typeof value === 'string' ? value.replace(/\u200e/g, '').replace(/\s+/g, ' ').trim() : '';
+      }
+
+      function escapePanelHtml(value) {
+        return String(value == null ? '' : value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function stablePanelSerialize(value) {
+        if (value === null || typeof value !== 'object') {
+          return JSON.stringify(value);
+        }
+        if (Array.isArray(value)) {
+          return '[' + value.map((entry) => stablePanelSerialize(entry)).join(',') + ']';
+        }
+        return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + stablePanelSerialize(value[key])).join(',') + '}';
+      }
+
+      function normalizePanelDateValue(value) {
+        const text = normalizePanelText(value);
+        if (!text) {
+          return '';
+        }
+        const parsed = new Date(text);
+        if (Number.isNaN(parsed.getTime())) {
+          return text;
+        }
+        return [
+          parsed.getFullYear(),
+          String(parsed.getMonth() + 1).padStart(2, '0'),
+          String(parsed.getDate()).padStart(2, '0')
+        ].join('-');
+      }
+
+      function getFieldMeta(fieldKey) {
+        if (fieldKey === 'remarkMaritalStatus') {
+          return {
+            type: 'select',
+            options: [
+              { value: '0', label: locale === 'zh-CN' ? '未婚' : 'Unmarried' },
+              { value: '1', label: locale === 'zh-CN' ? '已婚' : 'Married' },
+              { value: '2', label: locale === 'zh-CN' ? '离异' : 'Divorced' }
+            ]
+          };
+        }
+        if (fieldKey === 'remarkIsCut') {
+          return {
+            type: 'select',
+            options: [
+              { value: '0', label: locale === 'zh-CN' ? '未买' : 'Not purchased' },
+              { value: '1', label: locale === 'zh-CN' ? '已买' : 'Purchased' }
+            ]
+          };
+        }
+        if (fieldKey === 'remarkIsCertified') {
+          return {
+            type: 'select',
+            options: [
+              { value: '0', label: locale === 'zh-CN' ? '未认证' : 'Not certified' },
+              { value: '1', label: locale === 'zh-CN' ? '已认证' : 'Certified' }
+            ]
+          };
+        }
+        if (fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
+          return { type: 'date' };
+        }
+        if (fieldKey === 'otherRemark') {
+          return { type: 'textarea' };
+        }
+        return { type: 'text' };
+      }
+
+      let panelThemeListenerInstalled = false;
+
+      function normalizePanelTheme(value) {
+        return value === 'light' ? 'light' : 'dark';
+      }
+
+      function resolvePanelTheme() {
+        const htmlTheme = document && document.documentElement
+          ? document.documentElement.getAttribute('data-kt4-desktop-theme')
+          : '';
+        const bodyTheme = document && document.body
+          ? document.body.getAttribute('data-kt4-desktop-theme')
+          : '';
+        return normalizePanelTheme(
+          (window && (window.__kt4DesktopTheme || window.__kt4WorkspaceTheme)) || htmlTheme || bodyTheme
+        );
+      }
+
+      function applyPanelTheme(value) {
+        const theme = normalizePanelTheme(value || resolvePanelTheme());
+        if (window) {
+          window.__kt4DesktopTheme = theme;
+          window.__kt4WorkspaceTheme = theme;
+        }
+        if (document && document.documentElement) {
+          document.documentElement.setAttribute('data-kt4-desktop-theme', theme);
+        }
+        if (document && document.body) {
+          document.body.setAttribute('data-kt4-desktop-theme', theme);
+        }
+        const root = document && document.getElementById(panelId);
+        if (root) {
+          root.dataset.kt4Theme = theme;
+        }
+        return theme;
+      }
+
+      function installPanelThemeListener() {
+        if (panelThemeListenerInstalled) {
+          return;
+        }
+        panelThemeListenerInstalled = true;
+        if (window) {
+          window.__kt4SetDesktopTheme = applyPanelTheme;
+          window.addEventListener('kt4-desktop-theme-change', function(event) {
+            applyPanelTheme(event && event.detail && event.detail.theme);
+          });
+        }
+        if (document) {
+          document.addEventListener('kt4-desktop-theme-change', function(event) {
+            applyPanelTheme(event && event.detail && event.detail.theme);
+          });
+        }
+      }
+
+      function ensurePanelStyle() {
+        if (!document || document.getElementById(styleId)) {
+          return;
+        }
+        const style = document.createElement('style');
+        style.id = styleId;
+        style.textContent = [
+          '.kt4-contact-profile-panel-root{position:fixed;inset:0;z-index:2147483646;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}',
+          '.kt4-contact-profile-panel{position:absolute;top:0;right:0;bottom:0;width:min(342px,calc(100vw - 58px));box-sizing:border-box;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
+          '.kt4-contact-profile-panel[data-repaint="true"]{animation:none;}',
+          '@keyframes kt4ContactProfilePanelIn{from{transform:translateX(104%);}to{transform:translateX(0);}}',
+          '.kt4-contact-profile-panel__rail{position:absolute;left:-46px;top:92px;width:46px;padding:8px 5px;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;align-items:center;border-radius:18px 0 0 18px;background:rgba(20,24,31,.88);border:1px solid rgba(255,255,255,.12);border-right:none;box-shadow:-12px 12px 30px rgba(0,0,0,.24);backdrop-filter:blur(14px);}',
+          '.kt4-contact-profile-panel__rail-button{width:32px;height:32px;border:0;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:#f7f9fc;background:transparent;cursor:pointer;transition:background-color 140ms ease,color 140ms ease,opacity 140ms ease,transform 140ms ease;}',
+          '.kt4-contact-profile-panel__rail-button:hover:not(:disabled){background:rgba(255,255,255,.13);transform:translateX(-1px);}',
+          '.kt4-contact-profile-panel__rail-button:disabled{opacity:.32;cursor:not-allowed;}',
+          '.kt4-contact-profile-panel__rail-button[data-action="save"]{color:#5ee6a8;}',
+          '.kt4-contact-profile-panel__rail-button[data-action="reset"]{color:#f3c86b;}',
+          '.kt4-contact-profile-panel__rail-button[data-action="cancel"]{color:#f08f8f;}',
+          '.kt4-contact-profile-panel__rail-button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
+          '.kt4-contact-profile-panel__shell{height:100%;display:flex;flex-direction:column;min-width:0;}',
+          '.kt4-contact-profile-panel__header{padding:20px 18px 13px;border-bottom:1px solid rgba(255,255,255,.09);}',
+          '.kt4-contact-profile-panel__eyebrow{font-size:12px;color:rgba(226,232,240,.58);margin-bottom:5px;}',
+          '.kt4-contact-profile-panel__title{font-size:18px;line-height:1.25;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+          '.kt4-contact-profile-panel__subtitle{margin-top:5px;font-size:12px;color:rgba(226,232,240,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+          '.kt4-contact-profile-panel__body{flex:1;min-height:0;overflow:auto;padding:14px 14px 22px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.44) transparent;}',
+          '.kt4-contact-profile-panel__body::-webkit-scrollbar{width:8px;}',
+          '.kt4-contact-profile-panel__body::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px;border:2px solid transparent;background-clip:content-box;}',
+          '.kt4-contact-profile-panel__note{font-size:12px;line-height:1.55;color:rgba(226,232,240,.64);padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:12px;}',
+          '.kt4-contact-profile-panel__note[data-tone="error"]{color:#ffc6c6;border-color:rgba(248,113,113,.24);background:rgba(127,29,29,.22);}',
+          '.kt4-contact-profile-panel__note[data-tone="success"]{color:#bdf7d8;border-color:rgba(94,230,168,.22);background:rgba(20,83,45,.18);}',
+          '.kt4-contact-profile-panel__section{margin-top:14px;}',
+          '.kt4-contact-profile-panel__section-title{font-size:13px;font-weight:700;color:rgba(255,255,255,.88);margin:0 0 8px;}',
+          '.kt4-contact-profile-panel__field{position:relative;display:grid;grid-template-columns:84px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px;padding:8px 9px;border:1px solid rgba(255,255,255,.08);border-radius:13px;background:rgba(255,255,255,.045);}',
+          '.kt4-contact-profile-panel__field[data-multiline="true"]{align-items:start;}',
+          '.kt4-contact-profile-panel__label{font-size:12px;color:rgba(226,232,240,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+          '.kt4-contact-profile-panel__input,.kt4-contact-profile-panel__select,.kt4-contact-profile-panel__textarea{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px;line-height:1.35;min-width:0;text-align:right;}',
+          '.kt4-contact-profile-panel__input[type="date"]{color-scheme:dark;}',
+          '.kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator{opacity:.72;filter:invert(1) brightness(1.2);cursor:pointer;}',
+          '.kt4-contact-profile-panel__textarea{text-align:left;}',
+          '.kt4-contact-profile-panel__textarea{resize:vertical;min-height:66px;}',
+          '.kt4-contact-profile-panel__select option{color:#111827;background:#fff;}',
+          '.kt4-contact-profile-panel__tag-options{display:flex;flex-wrap:wrap;gap:6px;}',
+          '.kt4-contact-profile-panel__tag-option{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.12);font-size:12px;color:rgba(255,255,255,.78);}',
+          '.kt4-contact-profile-panel__tag-option input{accent-color:#d5a84f;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color:#1f2937;background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(246,248,251,.94));border-left-color:rgba(15,23,42,.1);box-shadow:-18px 0 42px rgba(31,41,55,.14);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color-scheme:light;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail{background:rgba(255,255,255,.9);border-color:rgba(15,23,42,.1);box-shadow:-10px 12px 28px rgba(31,41,55,.12);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail-button{color:#334155;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail-button[data-action="save"]{color:#35a96f;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail-button[data-action="reset"]{color:#b88721;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail-button[data-action="cancel"]{color:#c75050;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail-button:hover:not(:disabled){background:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__header{border-bottom-color:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__title{color:#111827;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__eyebrow,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__subtitle,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__label{color:rgba(51,65,85,.62);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__note{color:rgba(51,65,85,.72);background:rgba(255,255,255,.58);border-color:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__section-title{color:rgba(15,23,42,.86);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea{color:#111827;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]{color-scheme:light;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator{opacity:.58;filter:none;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__tag-option{color:rgba(15,23,42,.76);border-color:rgba(15,23,42,.12);}'
+        ].join('');
+        document.head.appendChild(style);
+      }
+
+      function ensurePanelRoot() {
+        installPanelThemeListener();
+        ensurePanelStyle();
+        let root = document.getElementById(panelId);
+        if (!root) {
+          root = document.createElement('div');
+          root.id = panelId;
+          root.className = 'kt4-contact-profile-panel-root';
+          document.body.appendChild(root);
+        }
+        root.dataset.kt4Theme = resolvePanelTheme();
+        return root;
+      }
+
+      function closePanel() {
+        const root = document && document.getElementById(panelId);
+        if (root) {
+          root.remove();
+        }
+        state = null;
+      }
+
+      function normalizeConversation(input) {
+        const conversationId = normalizePanelText(input && input.conversationId);
+        const peerId = normalizePanelText((input && (input.peerId || input.chatId)) || conversationId);
+        return {
+          conversationId,
+          peerId,
+          title: normalizePanelText(input && input.title) || peerId || conversationId,
+          kind: normalizePanelText(input && input.kind) || 'user',
+          avatarUrl: normalizePanelText(input && input.avatarUrl) || undefined,
+          avatarInitials: normalizePanelText(input && input.avatarInitials) || undefined,
+          avatarColor: normalizePanelText(input && input.avatarColor) || undefined
+        };
+      }
+
+      function buildDraftProfileCore(detail, conversation) {
+        const profileCore = detail && detail.profileCore && typeof detail.profileCore === 'object' ? detail.profileCore : {};
+        const draft = {};
+        fieldSections.forEach((section) => {
+          section.fields.forEach((fieldKey) => {
+            const meta = getFieldMeta(fieldKey);
+            draft[fieldKey] = meta.type === 'date'
+              ? normalizePanelDateValue(profileCore[fieldKey])
+              : normalizePanelText(profileCore[fieldKey]);
+          });
+        });
+        if (!detail && conversation) {
+          draft.displayName = conversation.title || conversation.peerId || conversation.conversationId;
+          draft.remarkName = draft.remarkName || draft.displayName;
+          draft.peerId = conversation.peerId || '';
+          draft.conversationId = conversation.conversationId || '';
+          draft.kind = conversation.kind || 'user';
+        }
+        return draft;
+      }
+
+      function buildDraftTagValues(tagValues) {
+        const draft = {};
+        const values = tagValues && Array.isArray(tagValues.values) ? tagValues.values : [];
+        values.forEach((entry) => {
+          if (!entry || !entry.itemId) {
+            return;
+          }
+          draft[entry.itemId] = {
+            itemId: entry.itemId,
+            value: normalizePanelText(entry.value),
+            values: Array.isArray(entry.values) ? entry.values.map(normalizePanelText).filter(Boolean) : [],
+            color: normalizePanelText(entry.color)
+          };
+        });
+        return draft;
+      }
+
+      function applyLoadResult(result, statusMessage) {
+        const conversation = normalizeConversation((result && result.conversation) || (state && state.conversation) || {});
+        state = {
+          loading: false,
+          saving: false,
+          error: '',
+          statusMessage: statusMessage || '',
+          conversation,
+          matchedContactId: result && result.matchedContact ? result.matchedContact.id : '',
+          detail: result && result.detail ? result.detail : null,
+          fieldSchemas: result && result.fieldSchemas ? result.fieldSchemas : null,
+          tagSchema: result && result.tagSchema ? result.tagSchema : null,
+          tagValues: result && result.tagValues ? result.tagValues : null,
+          profileDraft: buildDraftProfileCore(result && result.detail ? result.detail : null, conversation),
+          tagDraft: buildDraftTagValues(result && result.tagValues ? result.tagValues : null)
+        };
+        state.initialSignature = buildCurrentSignature();
+      }
+
+      function buildCurrentSignature() {
+        return stablePanelSerialize({
+          profileDraft: state ? state.profileDraft : {},
+          tagDraft: state ? state.tagDraft : {}
+        });
+      }
+
+      function isDirty() {
+        return Boolean(state && !state.loading && state.initialSignature !== buildCurrentSignature());
+      }
+
+      function getEnabledTagItems() {
+        const schema = state && state.tagSchema;
+        return schema && Array.isArray(schema.items)
+          ? schema.items.filter((item) => item && item.isEnabled !== false && item.itemType !== 'divider')
+          : [];
+      }
+
+      function buildTagValueChanges() {
+        return getEnabledTagItems().map((item) => {
+          const draft = state.tagDraft[item.id] || { itemId: item.id };
+          if (item.itemType === 'multi_select') {
+            return {
+              itemId: item.id,
+              values: Array.isArray(draft.values) ? draft.values : [],
+              color: normalizePanelText(draft.color) || undefined
+            };
+          }
+          return {
+            itemId: item.id,
+            value: normalizePanelText(draft.value),
+            color: normalizePanelText(draft.color) || undefined
+          };
+        });
+      }
+
+      function renderIcon(name) {
+        if (name === 'save') {
+          return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+        }
+        if (name === 'reset') {
+          return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5"/><path d="M5.6 12A7 7 0 1 0 8 6.7L4 12"/></svg>';
+        }
+        return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      }
+
+      function renderProfileField(fieldKey) {
+        const meta = getFieldMeta(fieldKey);
+        const value = normalizePanelText(state.profileDraft[fieldKey]);
+        const label = fieldLabels[fieldKey] || fieldKey;
+        const common = 'data-profile-field="' + escapePanelHtml(fieldKey) + '"';
+        if (meta.type === 'select') {
+          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><select class="kt4-contact-profile-panel__select" ' + common + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + meta.options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label) + '</option>').join('') + '</select></div>';
+        }
+        if (meta.type === 'textarea') {
+          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><textarea class="kt4-contact-profile-panel__textarea" rows="3" ' + common + '>' + escapePanelHtml(value) + '</textarea></div>';
+        }
+        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + ' /></div>';
+      }
+
+      function renderProfileSections() {
+        return fieldSections.map((section) => {
+          const fields = section.fields.map(renderProfileField).join('');
+          return '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(section.label) + '</h3>' + fields + '</section>';
+        }).join('');
+      }
+
+      function renderTagItem(item) {
+        const draft = state.tagDraft[item.id] || { itemId: item.id, value: '', values: [] };
+        const common = 'data-tag-field="' + escapePanelHtml(item.id) + '"';
+        const label = normalizePanelText(item.label) || item.key || item.id;
+        if (item.itemType === 'single_select') {
+          const options = Array.isArray(item.options) ? item.options.filter((option) => option && option.isEnabled !== false) : [];
+          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><select class="kt4-contact-profile-panel__select" ' + common + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === draft.value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>';
+        }
+        if (item.itemType === 'multi_select') {
+          const selected = new Set(Array.isArray(draft.values) ? draft.values : []);
+          const options = Array.isArray(item.options) ? item.options.filter((option) => option && option.isEnabled !== false) : [];
+          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('') + '</div></div>';
+        }
+        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><input class="kt4-contact-profile-panel__input" type="' + (item.itemType === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(draft.value || '') + '" ' + common + ' /></div>';
+      }
+
+      function renderTagSections() {
+        const schema = state.tagSchema;
+        const items = getEnabledTagItems();
+        if (!schema || items.length <= 0) {
+          return '';
+        }
+        const groups = Array.isArray(schema.groups)
+          ? schema.groups.filter((group) => group && group.isEnabled !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+          : [];
+        const used = new Set();
+        let html = '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(labels.tags) + '</h3>';
+        groups.forEach((group) => {
+          const groupItems = items.filter((item) => item.groupId === group.id).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+          if (groupItems.length <= 0) {
+            return;
+          }
+          html += '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(group.label || group.key || labels.tags) + '</h3>' + groupItems.map((item) => {
+            used.add(item.id);
+            return renderTagItem(item);
+          }).join('') + '</section>';
+        });
+        const ungrouped = items.filter((item) => !used.has(item.id)).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        html += ungrouped.map(renderTagItem).join('');
+        html += '</section>';
+        return html;
+      }
+
+      function bindPanelEvents(root) {
+        const saveButton = root.querySelector('[data-action="save"]');
+        const resetButton = root.querySelector('[data-action="reset"]');
+        const cancelButton = root.querySelector('[data-action="cancel"]');
+        if (saveButton) {
+          saveButton.addEventListener('click', () => {
+            void savePanel();
+          });
+        }
+        if (resetButton) {
+          resetButton.addEventListener('click', () => {
+            if (!state || state.loading || state.saving) {
+              return;
+            }
+            const current = state;
+            applyLoadResult({
+              conversation: current.conversation,
+              matchedContact: current.detail ? current.detail.contact : null,
+              detail: current.detail,
+              fieldSchemas: current.fieldSchemas,
+              tagSchema: current.tagSchema,
+              tagValues: current.tagValues
+            }, '');
+            renderPanel();
+          });
+        }
+        if (cancelButton) {
+          cancelButton.addEventListener('click', closePanel);
+        }
+        root.querySelectorAll('[data-profile-field]').forEach((input) => {
+          input.addEventListener('input', () => {
+            if (!state) {
+              return;
+            }
+            state.profileDraft[input.getAttribute('data-profile-field')] = input.value;
+            syncPanelActionState(root);
+          });
+          input.addEventListener('change', () => {
+            if (!state) {
+              return;
+            }
+            state.profileDraft[input.getAttribute('data-profile-field')] = input.value;
+            syncPanelActionState(root);
+          });
+        });
+        root.querySelectorAll('[data-tag-field]').forEach((input) => {
+          input.addEventListener('input', () => {
+            if (!state) {
+              return;
+            }
+            const itemId = input.getAttribute('data-tag-field');
+            state.tagDraft[itemId] = {
+              ...(state.tagDraft[itemId] || { itemId }),
+              itemId,
+              value: input.value
+            };
+            syncPanelActionState(root);
+          });
+          input.addEventListener('change', () => {
+            if (!state) {
+              return;
+            }
+            const itemId = input.getAttribute('data-tag-field');
+            state.tagDraft[itemId] = {
+              ...(state.tagDraft[itemId] || { itemId }),
+              itemId,
+              value: input.value
+            };
+            syncPanelActionState(root);
+          });
+        });
+        root.querySelectorAll('[data-tag-multi]').forEach((container) => {
+          container.addEventListener('change', () => {
+            if (!state) {
+              return;
+            }
+            const itemId = container.getAttribute('data-tag-multi');
+            const values = Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((input) => input.value).filter(Boolean);
+            state.tagDraft[itemId] = {
+              ...(state.tagDraft[itemId] || { itemId }),
+              itemId,
+              values
+            };
+            syncPanelActionState(root);
+          });
+        });
+      }
+
+      function syncPanelActionState(root) {
+        if (!root || !state) {
+          return;
+        }
+        const dirty = isDirty();
+        const saveButton = root.querySelector('[data-action="save"]');
+        const resetButton = root.querySelector('[data-action="reset"]');
+        if (saveButton) {
+          saveButton.disabled = !dirty || state.loading || state.saving;
+        }
+        if (resetButton) {
+          resetButton.disabled = !dirty || state.loading || state.saving;
+        }
+      }
+
+      function renderPanel() {
+        if (!state) {
+          return;
+        }
+        const root = ensurePanelRoot();
+        const isRepaint = root.dataset.kt4Rendered === 'true';
+        const dirty = isDirty();
+        const title = state.conversation && state.conversation.title ? state.conversation.title : labels.title;
+        const subtitle = state.conversation ? [state.conversation.peerId, state.conversation.conversationId].filter(Boolean).join(' / ') : '';
+        const statusNote = state.error
+          ? '<div class="kt4-contact-profile-panel__note" data-tone="error">' + escapePanelHtml(state.error) + '</div>'
+          : state.statusMessage
+            ? '<div class="kt4-contact-profile-panel__note" data-tone="success">' + escapePanelHtml(state.statusMessage) + '</div>'
+            : '';
+        const createNote = state.loading || state.error || state.detail
+          ? ''
+          : '<div class="kt4-contact-profile-panel__note">' + escapePanelHtml(labels.createHint) + '</div>';
+        const body = state.loading
+          ? '<div class="kt4-contact-profile-panel__note">' + escapePanelHtml(labels.loading) + '</div>'
+          : state.error
+            ? statusNote
+            : statusNote + createNote + renderTagSections() + renderProfileSections();
+        root.innerHTML =
+          '<aside class="kt4-contact-profile-panel" data-repaint="' + (isRepaint ? 'true' : 'false') + '" role="dialog" aria-label="' + escapePanelHtml(labels.title) + '">' +
+            '<div class="kt4-contact-profile-panel__rail">' +
+              '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="save" title="' + escapePanelHtml(labels.save) + '" aria-label="' + escapePanelHtml(labels.save) + '"' + (!dirty || state.loading || state.saving ? ' disabled' : '') + '>' + renderIcon('save') + '</button>' +
+              '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="reset" title="' + escapePanelHtml(labels.reset) + '" aria-label="' + escapePanelHtml(labels.reset) + '"' + (!dirty || state.loading || state.saving ? ' disabled' : '') + '>' + renderIcon('reset') + '</button>' +
+              '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="cancel" title="' + escapePanelHtml(labels.cancel) + '" aria-label="' + escapePanelHtml(labels.cancel) + '">' + renderIcon('cancel') + '</button>' +
+            '</div>' +
+            '<div class="kt4-contact-profile-panel__shell">' +
+              '<header class="kt4-contact-profile-panel__header"><div class="kt4-contact-profile-panel__eyebrow">' + escapePanelHtml(labels.title) + '</div><div class="kt4-contact-profile-panel__title">' + escapePanelHtml(title) + '</div><div class="kt4-contact-profile-panel__subtitle">' + escapePanelHtml(subtitle) + '</div></header>' +
+              '<div class="kt4-contact-profile-panel__body">' + body + '</div>' +
+            '</div>' +
+          '</aside>';
+        root.dataset.kt4Rendered = 'true';
+        bindPanelEvents(root);
+      }
+
+      async function savePanel() {
+        if (!state || state.loading || state.saving || !isDirty()) {
+          return;
+        }
+        if (!bridge || typeof bridge.saveContactProfilePanel !== 'function') {
+          state.error = 'bridge.saveContactProfilePanel unavailable';
+          renderPanel();
+          return;
+        }
+        state.saving = true;
+        state.error = '';
+        state.statusMessage = '';
+        renderPanel();
+        try {
+          const result = await bridge.saveContactProfilePanel({
+            conversation: state.conversation,
+            contactId: state.detail && state.detail.contact ? state.detail.contact.id : undefined,
+            profileCore: state.profileDraft,
+            tagValueChanges: buildTagValueChanges()
+          });
+          applyLoadResult(result, labels.saved);
+        } catch (error) {
+          state.saving = false;
+          state.error = labels.failed + ': ' + (error && error.message ? error.message : String(error));
+        }
+        renderPanel();
+      }
+
+      async function openPanel(input) {
+        const conversation = normalizeConversation(input || {});
+        const matchedContactId = normalizePanelText(input && input.matchedContactId);
+        if (!conversation.conversationId || !conversation.title) {
+          if (typeof fallbackFocus === 'function') {
+            fallbackFocus(input);
+          }
+          return;
+        }
+        state = {
+          loading: true,
+          saving: false,
+          error: '',
+          statusMessage: '',
+          conversation,
+          matchedContactId,
+          detail: null,
+          fieldSchemas: null,
+          tagSchema: null,
+          tagValues: null,
+          profileDraft: {},
+          tagDraft: {},
+          initialSignature: ''
+        };
+        renderPanel();
+        if (!bridge || typeof bridge.loadContactProfilePanel !== 'function') {
+          state.loading = false;
+          state.error = 'bridge.loadContactProfilePanel unavailable';
+          renderPanel();
+          if (typeof fallbackFocus === 'function') {
+            fallbackFocus(input);
+          }
+          return;
+        }
+        try {
+          const result = await bridge.loadContactProfilePanel({
+            conversation,
+            matchedContactId
+          });
+          applyLoadResult(result, '');
+        } catch (error) {
+          state.loading = false;
+          state.error = labels.loadFailed + ': ' + (error && error.message ? error.message : String(error));
+        }
+        renderPanel();
+      }
+
+      installPanelThemeListener();
+
+      return {
+        open: openPanel,
+        close: closePanel
+      };
+    }
+`;
+
 const commonRuntimeCoreRuntime = String.raw`
 KT4Runtime.define({
   async bootstrap(args) {
@@ -494,6 +1205,17 @@ KT4Runtime.define({
       } catch (_error) {
       }
     }
+
+${contactProfileInjectedPanelRuntime}
+    const contactProfileInjectedPanel = createKt4ContactProfileInjectedPanel({
+      bridge,
+      document,
+      window,
+      locale: 'zh-CN',
+      fallbackFocus: (payload) => {
+        void emitRuntimeSignal('contact_profile_focus', payload || {});
+      }
+    });
 
     function parseConversationChipHexColor(color) {
       const normalized = typeof color === 'string' ? color.trim() : '';
@@ -1546,6 +2268,7 @@ KT4Runtime.define({
           }
         }
       });
+      rowHost.classList.remove('kt4-telegram-conversation-edit-row');
     }
 
     function clearStaleConversationEditButtons(rows) {
@@ -1578,6 +2301,10 @@ KT4Runtime.define({
           )
         ) {
           mount.classList.remove('kt4-telegram-conversation-edit-button-mount');
+          const rowHost = mount.closest('.ListItem.Chat');
+          if (rowHost instanceof HTMLElement) {
+            rowHost.classList.remove('kt4-telegram-conversation-edit-row');
+          }
         }
       });
     }
@@ -1603,6 +2330,7 @@ KT4Runtime.define({
         return;
       }
       mount.classList.add('kt4-telegram-conversation-edit-button-mount');
+      rowHost.classList.add('kt4-telegram-conversation-edit-row');
 
       const rowId = getConversationListRowNodeId(rowHost);
       const existingButtons = Array.from(
@@ -1648,7 +2376,7 @@ KT4Runtime.define({
           if (!conversationId || !title) {
             return;
           }
-          void emitRuntimeSignal('contact_profile_focus', {
+          void contactProfileInjectedPanel.open({
             conversationId,
             peerId,
             title,
@@ -9242,10 +9970,12 @@ const telegramAdapterStyles = String.raw`
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 0;
   min-width: 0;
+  max-width: 0;
   height: auto;
-  margin-left: 10px;
-  padding: 2px 8px;
+  margin-left: 0;
+  padding: 2px 0;
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -9255,9 +9985,23 @@ const telegramAdapterStyles = String.raw`
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  flex: 0 0 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, max-width 120ms ease;
+}
+
+.kt4-telegram-conversation-edit-row:hover .kt4-telegram-conversation-edit-button,
+.kt4-telegram-conversation-edit-row:focus-within .kt4-telegram-conversation-edit-button {
+  width: auto;
+  max-width: 64px;
+  margin-left: 10px;
+  padding: 2px 8px;
+  opacity: 1;
+  overflow: visible;
   pointer-events: auto;
   flex: 0 0 auto;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .kt4-telegram-conversation-edit-button:hover {
@@ -9267,6 +10011,14 @@ const telegramAdapterStyles = String.raw`
 
 .kt4-telegram-conversation-edit-button:focus-visible {
   outline: none;
+  width: auto;
+  max-width: 64px;
+  margin-left: 10px;
+  padding: 2px 8px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+  flex: 0 0 auto;
   background: rgba(148, 163, 184, 0.22);
   color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }
@@ -10244,6 +10996,7 @@ KT4Runtime.define({
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
     let accountProfileProbeInFlight = false;
+    let accountProfileProbeRestoreScheduled = false;
     let accountProfileProbeAttempts = 0;
     let accountProfileProbeLastAt = 0;
     let accountProfileProbeLastCompletedAt = 0;
@@ -10488,6 +11241,17 @@ KT4Runtime.define({
     async function emit(type, payload) {
       await bridge.emit(type, payload);
     }
+
+${contactProfileInjectedPanelRuntime}
+    const contactProfileInjectedPanel = createKt4ContactProfileInjectedPanel({
+      bridge,
+      document,
+      window,
+      locale: 'zh-CN',
+      fallbackFocus: (payload) => {
+        void emit('contact_profile_focus', payload || {});
+      }
+    });
 
     function countPendingOutgoingSentEchoes() {
       prunePendingOutgoingSentEchoes(Date.now());
@@ -11627,14 +12391,29 @@ KT4Runtime.define({
     function finishWhatsAppAccountProfileProbeRestore(context, reason) {
       restoreWhatsAppAccountProfileProbeFocus(context);
       accountProfileProbeInFlight = false;
+      accountProfileProbeRestoreScheduled = false;
       accountProfileProbeLastCompletedAt = Date.now();
       scheduleProbe(reason || 'account_profile_probe_restored');
+    }
+
+    function returnWhatsAppAccountProfileProbeToConversationList(context, reason) {
+      const chatsButton = findWhatsAppPrimaryChatsButton();
+      if (chatsButton && dispatchWhatsAppElementClick(chatsButton)) {
+        window.setTimeout(() => {
+          finishWhatsAppAccountProfileProbeRestore(context, reason || 'account_profile_probe_chats_restored');
+        }, 260);
+        return true;
+      }
+      return false;
     }
 
     function restoreWhatsAppAccountProfileProbePanel(context, attempt) {
       const openedProfileRoots = collectWhatsAppProfilePanelRoots();
       if (openedProfileRoots.length <= 0) {
         finishWhatsAppAccountProfileProbeRestore(context, 'account_profile_probe_restored');
+        return;
+      }
+      if (returnWhatsAppAccountProfileProbeToConversationList(context, 'account_profile_probe_chats_restored')) {
         return;
       }
       if (attempt >= 6) {
@@ -11669,6 +12448,16 @@ KT4Runtime.define({
       const hasPhone = !!normalizeText(account.phone || '');
       const hasAvatar = !!(normalizeText(account.avatarUrl || '') || normalizeText(account.avatarInitials || ''));
       return hasName && hasPhone && hasAvatar;
+    }
+
+    function isWhatsAppAccountProfileReadyForListRestore(account) {
+      if (!account || typeof account !== 'object') {
+        return false;
+      }
+      const hasName = !!(normalizeText(account.displayName || '') || normalizeText(account.businessName || ''));
+      const hasPhone = !!normalizeText(account.phone || '');
+      const hasAvatar = !!(normalizeText(account.avatarUrl || '') || normalizeText(account.avatarInitials || ''));
+      return isWhatsAppAccountProfileComplete(account) || (hasName && (hasPhone || hasAvatar));
     }
 
     function scheduleWhatsAppAccountProfileProbe(account) {
@@ -11709,6 +12498,7 @@ KT4Runtime.define({
       }
       const restoreContext = createWhatsAppAccountProfileProbeRestoreContext();
       accountProfileProbeInFlight = true;
+      accountProfileProbeRestoreScheduled = false;
       accountProfileProbeAttempts += 1;
       accountProfileProbeLastAt = Date.now();
       if (!dispatchWhatsAppElementClick(trigger)) {
@@ -11730,8 +12520,34 @@ KT4Runtime.define({
         scheduleProbe('account_profile_probe_late_content');
       }, 2600);
       window.setTimeout(() => {
+        if (!accountProfileProbeInFlight) {
+          return;
+        }
         restoreWhatsAppAccountProfileProbePanel(restoreContext, 0);
       }, 4200);
+    }
+
+    function scheduleWhatsAppAccountProfileProbeConversationListRestore(account, source) {
+      if (
+        !accountProfileProbeInFlight ||
+        accountProfileProbeRestoreScheduled ||
+        !isWhatsAppAccountProfileReadyForListRestore(account)
+      ) {
+        return;
+      }
+      accountProfileProbeRestoreScheduled = true;
+      window.setTimeout(() => {
+        if (!accountProfileProbeInFlight) {
+          return;
+        }
+        if (returnWhatsAppAccountProfileProbeToConversationList(
+          null,
+          source || 'account_profile_probe_chats_restored'
+        )) {
+          return;
+        }
+        restoreWhatsAppAccountProfileProbePanel(null, 0);
+      }, 180);
     }
 
     function readWhatsAppAccountSnapshot() {
@@ -11805,6 +12621,12 @@ KT4Runtime.define({
             : storageIdentity && storageIdentity.source
         };
       }
+      scheduleWhatsAppAccountProfileProbeConversationListRestore(
+        account,
+        profileIdentity && (profileIdentity.displayName || profileIdentity.phone || profileIdentity.avatarUrl || profileIdentity.avatarInitials)
+          ? 'account_profile_probe_profile_identity_restored'
+          : 'account_profile_probe_chats_restored'
+      );
       return account;
     }
 
@@ -11998,6 +12820,76 @@ KT4Runtime.define({
       candidates.sort((a, b) => b.score - a.score);
       const exact = candidates.find((candidate) => typeof candidate.count === 'number');
       return exact && typeof exact.count === 'number' ? exact.count : 0;
+    }
+
+    function findWhatsAppPrimaryChatsButton() {
+      const candidates = [];
+      const seen = new Set();
+      const selectors = [
+        'button[aria-label*="Chats"]',
+        'button[aria-label*="chats"]',
+        'button[aria-label*="聊天"]',
+        '[role="button"][aria-label*="Chats"]',
+        '[role="button"][aria-label*="chats"]',
+        '[role="button"][aria-label*="聊天"]',
+        '[data-testid*="chat"]',
+        '[data-icon*="chat"]',
+        'nav button',
+        'nav [role="button"]',
+        'button',
+        '[role="button"]'
+      ];
+      function addCandidate(node) {
+        if (!(node instanceof HTMLElement) || seen.has(node) || isKt4OwnedNode(node)) {
+          return;
+        }
+        const clickable = node.closest('button, [role="button"], [tabindex="0"]') || node;
+        if (!(clickable instanceof HTMLElement) || seen.has(clickable) || !isElementVisible(clickable)) {
+          return;
+        }
+        const rect = clickable.getBoundingClientRect();
+        const leftLimit = Math.max(96, Math.min(150, window.innerWidth * 0.16));
+        const topLimit = Math.max(150, window.innerHeight * 0.28);
+        if (
+          rect.left < -2 ||
+          rect.top < -2 ||
+          rect.left > leftLimit ||
+          rect.top > topLimit ||
+          rect.width > 112 ||
+          rect.height > 112
+        ) {
+          return;
+        }
+        seen.add(clickable);
+        const descriptor = normalizeText(
+          [
+            clickable.getAttribute('aria-label') || '',
+            clickable.getAttribute('title') || '',
+            clickable.getAttribute('data-testid') || '',
+            clickable.querySelector('[data-icon]')?.getAttribute('data-icon') || '',
+            clickable.textContent || ''
+          ].join(' ')
+        ).toLowerCase();
+        let score =
+          (/chat|chats|message|聊天|消息/.test(descriptor) ? 1200 : 0) +
+          Math.max(0, 260 - rect.top) +
+          Math.max(0, 160 - rect.left);
+        if (clickable.querySelector('[data-icon*="chat"]')) {
+          score += 520;
+        }
+        if (/unread|未读|未讀/.test(descriptor)) {
+          score += 180;
+        }
+        if (/profile|avatar|status|settings|call|community|channel|archive|个人|头像|状态|设置|通话|社群|频道|归档/.test(descriptor)) {
+          score -= 1200;
+        }
+        candidates.push({ node: clickable, score });
+      }
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach(addCandidate);
+      });
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates[0] && candidates[0].score > 0 ? candidates[0].node : null;
     }
 
     function readConversationSnapshot() {
@@ -13889,6 +14781,7 @@ KT4Runtime.define({
       if (keepMountHost instanceof HTMLElement) {
         keepMountHost.classList.add('kt4-whatsapp-conversation-edit-button-host');
       }
+      rowHost.classList.add('kt4-whatsapp-conversation-edit-row');
     }
 
     function cleanupWhatsAppConversationRowTagSlots(rowHost, keepSlot) {
@@ -13919,6 +14812,11 @@ KT4Runtime.define({
           node.classList.remove('kt4-whatsapp-conversation-edit-button-host');
         }
       });
+      document.querySelectorAll('.kt4-whatsapp-conversation-edit-row').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt4-whatsapp-conversation-edit-row');
+        }
+      });
     }
 
     function removeWhatsAppConversationEditButton(node) {
@@ -13940,6 +14838,7 @@ KT4Runtime.define({
       if (mountHost instanceof HTMLElement) {
         mountHost.classList.remove('kt4-whatsapp-conversation-edit-button-host');
       }
+      rowHost.classList.remove('kt4-whatsapp-conversation-edit-row');
     }
 
     function clearStaleWhatsAppConversationEditButtons(rows) {
@@ -13968,6 +14867,7 @@ KT4Runtime.define({
             getOwnedWhatsAppConversationEditButtons(mountHost).length === 0
           ) {
             mountHost.classList.remove('kt4-whatsapp-conversation-edit-button-host');
+            rowHost.classList.remove('kt4-whatsapp-conversation-edit-row');
           }
         }
       });
@@ -14041,8 +14941,9 @@ KT4Runtime.define({
           if (!conversationId || !chatId || !title) {
             return;
           }
-          void emit('contact_profile_focus', {
+          void contactProfileInjectedPanel.open({
             conversationId,
+            peerId: chatId,
             chatId,
             title,
             kind: normalizeText(button.dataset.kt4Kind || '') || 'user',
@@ -17302,11 +18203,13 @@ const whatsappAdapterStyles = String.raw`
   inset-block-start: auto;
   transform: none;
   z-index: auto;
-  margin-left: 10px;
-  margin-top: 3px;
+  margin-left: 0;
+  margin-top: 0;
+  width: 0;
   min-width: 0;
+  max-width: 0;
   height: auto;
-  padding: 2px 8px;
+  padding: 2px 0;
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -17317,9 +18220,24 @@ const whatsappAdapterStyles = String.raw`
   box-shadow: none;
   white-space: nowrap;
   cursor: pointer;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  flex: 0 0 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, max-width 120ms ease;
+}
+
+.kt4-whatsapp-conversation-edit-row:hover .kt4-whatsapp-conversation-edit-button,
+.kt4-whatsapp-conversation-edit-row:focus-within .kt4-whatsapp-conversation-edit-button {
+  width: auto;
+  max-width: 64px;
+  margin-left: 10px;
+  margin-top: 3px;
+  padding: 2px 8px;
+  opacity: 1;
+  overflow: visible;
   pointer-events: auto;
   flex: 0 0 auto;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .kt4-whatsapp-conversation-edit-button:hover {
@@ -17329,6 +18247,15 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-conversation-edit-button:focus-visible {
   outline: none;
+  width: auto;
+  max-width: 64px;
+  margin-left: 10px;
+  margin-top: 3px;
+  padding: 2px 8px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+  flex: 0 0 auto;
   background: rgba(148, 163, 184, 0.22);
   color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }

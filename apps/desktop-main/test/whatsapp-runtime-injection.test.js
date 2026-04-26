@@ -213,6 +213,8 @@ KT4Runtime.define({
   assert.ok(script.includes('selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args)'));
   assert.ok(script.includes('requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args)'));
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
+  assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
+  assert.match(script, /saveContactProfilePanel: \(args\) => bridge\.saveContactProfilePanel\(args\)/);
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
   assert.match(script, /injectComposerText: \(args\) => bridge\.injectComposerText\(args\)/);
@@ -299,6 +301,9 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function readWhatsAppProfilePanelIdentityCandidate/);
   assert.match(runtimeSnippet, /function findWhatsAppAccountProfileTrigger/);
   assert.match(runtimeSnippet, /function findWhatsAppPersonalProfileHomeTrigger/);
+  assert.match(runtimeSnippet, /function findWhatsAppPrimaryChatsButton/);
+  assert.match(runtimeSnippet, /function returnWhatsAppAccountProfileProbeToConversationList/);
+  assert.match(runtimeSnippet, /function isWhatsAppAccountProfileReadyForListRestore/);
   assert.match(runtimeSnippet, /function readWhatsAppProfileLabeledDisplayName/);
   assert.match(runtimeSnippet, /function createWhatsAppAccountProfileProbeRestoreContext/);
   assert.match(runtimeSnippet, /function restoreWhatsAppAccountProfileProbePanel/);
@@ -317,7 +322,8 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
   assert.match(runtimeSnippet, /account_profile_home_opened/);
   assert.match(runtimeSnippet, /account_profile_probe_late_content/);
-  assert.match(runtimeSnippet, /account_profile_probe_restored/);
+  assert.match(runtimeSnippet, /account_profile_probe_chats_restored/);
+  assert.match(runtimeSnippet, /account_profile_probe_profile_identity_restored/);
   assert.match(runtimeSnippet, /span\[dir="auto"\]/);
   assert.match(runtimeSnippet, /window\.Store/);
   assert.match(runtimeSnippet, /Conn/);
@@ -385,7 +391,10 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /function clearStaleWhatsAppConversationEditButtons/);
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowOwnedButtons/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
-  assert.match(source, /void emit\('contact_profile_focus', \{/);
+  assert.match(source, /createKt4ContactProfileInjectedPanel/);
+  assert.match(source, /contactProfileInjectedPanel\.open\(\{/);
+  assert.match(source, /saveContactProfilePanel/);
+  assert.match(source, /kt4-contact-profile-panel__rail/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);

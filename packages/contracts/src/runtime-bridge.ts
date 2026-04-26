@@ -3,7 +3,13 @@ import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
 import type { TranslationLocalProviderIdV1, TranslationModeV1, TranslationProviderIdV1 } from './translation';
 import type {
   ContactConversationListDecorationsResponseV1,
-  ContactConversationListLookupV1
+  ContactConversationListLookupV1,
+  ContactProfileDetailV1,
+  ContactProfileFieldSchemaSetV1,
+  ContactProfileListItemV1,
+  ContactTagSchemaV1,
+  ContactTagValuesResponseV1,
+  PatchContactTagValueChangeV1
 } from './contact-profile';
 import type { TelegramAccountSnapshotV1, TelegramAuthStateV1, TelegramConversationSnapshotV1, TelegramMessageSnapshotV1 } from './telegram';
 import type {
@@ -392,3 +398,41 @@ export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBrid
 }
 
 export type RuntimeConversationListDecorationsResultV1 = ContactConversationListDecorationsResponseV1;
+
+export interface RuntimeContactProfilePanelConversationV1 {
+  conversationId: string;
+  peerId?: string;
+  title: string;
+  kind?: string;
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+}
+
+export interface RuntimeContactProfilePanelLoadRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversation: RuntimeContactProfilePanelConversationV1;
+  matchedContactId?: string | null;
+}
+
+export interface RuntimeContactProfilePanelLoadResultV1 {
+  accountId: string;
+  conversation: RuntimeContactProfilePanelConversationV1;
+  matchedContact: ContactProfileListItemV1 | null;
+  detail: ContactProfileDetailV1 | null;
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null;
+  tagSchema: ContactTagSchemaV1 | null;
+  tagValues: ContactTagValuesResponseV1 | null;
+}
+
+export interface RuntimeContactProfilePanelSaveRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  conversation: RuntimeContactProfilePanelConversationV1;
+  contactId?: string | null;
+  profileCore: Record<string, unknown>;
+  tagValueChanges?: PatchContactTagValueChangeV1[];
+}
+
+export interface RuntimeContactProfilePanelSaveResultV1 extends RuntimeContactProfilePanelLoadResultV1 {
+  saved: boolean;
+}

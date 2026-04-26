@@ -4460,20 +4460,18 @@ textarea.kt4-themed-field__input {
   padding: 2px;
   background: transparent;
   box-sizing: border-box;
+  color: var(--kt4-window-text);
 }
 
 .platform-port-window {
   height: calc(100vh - 4px);
   display: flex;
   flex-direction: column;
-  background: #f5f7fb;
-  border: 0;
-  border-radius: 6px;
-  clip-path: inset(0 round 6px);
-  box-shadow:
-    0 16px 40px rgba(15, 23, 42, 0.18),
-    0 2px 8px rgba(15, 23, 42, 0.08),
-    inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+  background: var(--kt4-window-bg);
+  border: 1px solid var(--kt4-window-border);
+  border-radius: var(--kt4-window-radius);
+  clip-path: inset(0 round var(--kt4-window-radius));
+  box-shadow: var(--kt4-window-shadow);
   overflow: hidden;
 }
 
@@ -4482,9 +4480,9 @@ textarea.kt4-themed-field__input {
   align-items: flex-start;
   justify-content: space-between;
   gap: 18px;
-  padding: 10px 12px 8px;
-  border-bottom: 1px solid #dde3ec;
-  background: linear-gradient(180deg, #ffffff 0%, #f9fbfe 100%);
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--kt4-window-divider);
+  background: var(--kt4-window-header-bg);
 }
 
 .platform-port-window__header--draggable {
@@ -4501,14 +4499,14 @@ textarea.kt4-themed-field__input {
   font-size: 17px;
   line-height: 1.15;
   font-weight: 800;
-  color: var(--fluent-text);
+  color: var(--kt4-window-text);
 }
 
 .platform-port-window__heading p {
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--fluent-text-muted);
+  color: var(--kt4-window-text-muted);
 }
 
 .platform-port-window__close {
@@ -4519,10 +4517,10 @@ textarea.kt4-themed-field__input {
   justify-content: center;
   appearance: none;
   -webkit-appearance: none;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--kt4-window-border);
   border-radius: 6px;
-  background: #ffffff;
-  color: var(--fluent-text-muted);
+  background: var(--kt4-window-surface);
+  color: var(--kt4-window-text-muted);
   cursor: pointer;
   flex-shrink: 0;
   outline: none;
@@ -4535,9 +4533,9 @@ textarea.kt4-themed-field__input {
 }
 
 .platform-port-window__close:hover {
-  background: rgba(15, 108, 189, 0.08);
-  border-color: rgba(15, 108, 189, 0.22);
-  color: var(--fluent-accent);
+  background: var(--kt4-window-accent-soft);
+  border-color: var(--kt4-window-accent-border);
+  color: var(--kt4-window-accent);
   transform: translateY(-1px);
 }
 
@@ -4545,18 +4543,32 @@ textarea.kt4-themed-field__input {
 .platform-port-window__close:focus-visible {
   outline: none;
   box-shadow: none;
-  border-color: rgba(15, 23, 42, 0.12);
+  border-color: var(--kt4-window-accent-border);
 }
 
 .platform-port-window__body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 10px 12px;
+  padding: 14px 16px 16px;
   display: grid;
   align-content: start;
-  gap: 12px;
-  background: #f5f7fb;
+  gap: 0;
+  background: var(--kt4-window-bg);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--kt4-window-accent) 42%, transparent) transparent;
+}
+
+.platform-port-window__body::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.platform-port-window__body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kt4-window-accent) 34%, transparent);
+  background-clip: content-box;
 }
 
 .platform-port-window__loading,
@@ -4564,7 +4576,7 @@ textarea.kt4-themed-field__input {
   margin: 0;
   font-size: 14px;
   line-height: 1.6;
-  color: var(--fluent-text-muted);
+  color: var(--kt4-window-text-muted);
 }
 
 .platform-port-window__message {
@@ -4575,10 +4587,10 @@ textarea.kt4-themed-field__input {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 8px 12px 10px;
-  border-top: 1px solid #dde3ec;
-  background: linear-gradient(180deg, #fbfcfe 0%, #f2f5f9 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--kt4-window-divider);
+  background: color-mix(in srgb, var(--kt4-window-bg) 86%, var(--kt4-window-surface));
+  box-shadow: none;
 }
 
 .platform-port-window__footer .primary-button,
@@ -4589,57 +4601,55 @@ textarea.kt4-themed-field__input {
 
 .platform-port-form {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .platform-port-form__section {
   display: grid;
   gap: 10px;
-  padding: 10px 12px 12px;
-  border: 1px solid #dde3ec;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .platform-port-form__section + .platform-port-form__section {
-  padding-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--kt4-window-divider) 64%, transparent);
 }
 
 .platform-port-form__section-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #edf1f6;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .platform-port-form__section-head h2 {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: #314256;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--kt4-window-accent);
 }
 
 .platform-port-form__section-head::after {
-  content: '';
-  height: 1px;
-  flex: 1 1 auto;
-  background: linear-gradient(90deg, rgba(49, 66, 86, 0.18) 0%, rgba(49, 66, 86, 0) 100%);
+  display: none;
 }
 
 .platform-port-form__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px 14px;
   align-items: start;
 }
 
 .platform-port-form__field {
   margin-top: 0;
-  gap: 6px;
+  gap: 5px;
 }
 
 .platform-port-form__field-head {
@@ -4658,13 +4668,13 @@ textarea.kt4-themed-field__input {
 .platform-port-form__field span {
   font-size: 13px;
   font-weight: 700;
-  color: #425466;
+  color: var(--kt4-window-text-muted);
 }
 
 .platform-port-form__field-meta {
   font-size: 11px;
   font-weight: 700;
-  color: #6b7a8c;
+  color: var(--kt4-window-text-subtle);
 }
 
 .platform-port-form__field input,
@@ -4672,6 +4682,9 @@ textarea.kt4-themed-field__input {
 .platform-port-form__field textarea,
 .platform-port-form__field .field-menu-trigger {
   font-size: 14px;
+  border-color: var(--kt4-window-field-border);
+  background: var(--kt4-window-field-bg);
+  color: var(--kt4-window-text);
 }
 
 .platform-port-form__field input,
@@ -4687,14 +4700,51 @@ textarea.kt4-themed-field__input {
   resize: none;
 }
 
+.platform-port-form__field input::placeholder,
+.platform-port-form__field textarea::placeholder {
+  color: var(--kt4-window-text-subtle);
+}
+
+.platform-port-form__field input:focus,
+.platform-port-form__field select:focus,
+.platform-port-form__field textarea:focus,
+.platform-port-form__field .field-menu-trigger:focus-visible {
+  border-color: var(--kt4-window-accent-border);
+  background: var(--kt4-window-field-bg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt4-window-accent) 16%, transparent);
+}
+
+.platform-port-form__field select option,
+.platform-port-form__field select optgroup {
+  background: var(--kt4-window-surface);
+  color: var(--kt4-window-text);
+}
+
 .platform-port-form__color-input {
   width: 64px !important;
   min-width: 64px;
   height: 38px;
   border-radius: 6px !important;
-  padding: 2px;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: #fff;
+  padding: 3px !important;
+  border: 1px solid var(--kt4-window-field-border);
+  background: var(--kt4-window-field-bg);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.platform-port-form__color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+  border-radius: 4px;
+}
+
+.platform-port-form__color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+.platform-port-form__color-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 4px;
 }
 
 .platform-port-form__field--ua {
@@ -4715,11 +4765,29 @@ textarea.kt4-themed-field__input {
   flex: 1 1 auto;
 }
 
+.platform-port-form__ua-actions {
+  width: 214px;
+  flex: 0 0 214px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+.platform-port-form__field .platform-port-form__ua-preset {
+  min-width: 0;
+  min-height: 32px;
+  width: 100%;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .platform-port-form__inline-control--geo > input {
   flex: 1 1 auto;
 }
 
-.platform-port-form__inline-control--ua > .field-inline-button,
 .platform-port-form__inline-control--geo > .field-inline-button {
   flex: 0 0 96px;
 }
@@ -4734,6 +4802,38 @@ textarea.kt4-themed-field__input {
 .platform-port-form__field .field-inline-button {
   min-width: 96px;
   min-height: 40px;
+}
+
+.platform-port-window .primary-button {
+  background: var(--kt4-window-accent);
+  color: var(--kt4-window-bg);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.platform-port-window .primary-button:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.platform-port-window .secondary-button {
+  background: var(--kt4-window-surface-soft);
+  color: var(--kt4-window-text-muted);
+  border: 1px solid var(--kt4-window-border);
+}
+
+.platform-port-window .secondary-button:hover,
+.platform-port-window .secondary-button:focus-visible {
+  background: var(--kt4-window-accent-soft);
+  color: var(--kt4-window-accent);
+  border-color: var(--kt4-window-accent-border);
+  outline: none;
+}
+
+.platform-port-window .error-message {
+  border-color: color-mix(in srgb, #f87171 42%, transparent);
+  background: color-mix(in srgb, #f87171 14%, var(--kt4-window-surface));
+  color: color-mix(in srgb, #f87171 72%, var(--kt4-window-text));
 }
 
 @media (max-width: 700px) {
@@ -4757,6 +4857,15 @@ textarea.kt4-themed-field__input {
     grid-template-columns: 1fr;
   }
 
+  .platform-port-form__inline-control--ua {
+    flex-direction: column;
+  }
+
+  .platform-port-form__ua-actions {
+    width: 100%;
+    flex-basis: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .language-picker-window__toolbar {
@@ -7099,8 +7208,15 @@ textarea.kt4-themed-field__input {
   height: 100%;
 }
 
+.workspace-shell-frame[data-home-scene='true'] .workspace-aside-shell .mantine-ScrollArea-viewport {
+  overflow-x: hidden !important;
+}
+
 .workspace-shell-frame[data-home-scene='true'] .workspace-aside-shell .mantine-ScrollArea-viewport > div {
   min-height: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 .home-aside-section {

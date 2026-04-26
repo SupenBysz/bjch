@@ -491,6 +491,7 @@ type DesktopBridgeApi = {
       height: number;
     } | null;
   }): Promise<void>;
+  setWorkspaceRuntimeTheme(args: { theme: DesktopWindowTheme }): Promise<void>;
   getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
 };
 
@@ -4515,6 +4516,13 @@ export function App() {
   }, [colorMode]);
 
   useEffect(() => {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+    void bridge.setWorkspaceRuntimeTheme({ theme: colorMode });
+  }, [bridge, colorMode, isAuthenticated]);
+
+  useEffect(() => {
     if (!isEngineeringModeEnabled && selectedSettingsSection === 'engineering') {
       setSelectedSettingsSection('general');
     }
@@ -7059,6 +7067,7 @@ export function App() {
   const homeOverviewPrimaryRows = homeOverviewRows.slice(0, 2);
   const homeOverviewMetricRows = homeOverviewRows.slice(2);
   const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
+  const announcementUnreadCount = normalizeUnreadCount(announcementSnapshot?.unreadCount);
   const homeAnnouncementFallbackText = locale === 'zh-CN' ? '暂无公告' : 'No announcements';
   const homeAnnouncementDisplayText = homeAnnouncementItem
     ? homeAnnouncementItem.summary || homeAnnouncementItem.title
@@ -10377,7 +10386,7 @@ export function App() {
                 <IconLanguage size={26} stroke={1.35} />
               </ActionIcon>
 
-              <Indicator inline processing size={8} offset={5} color="blue">
+              <Indicator inline processing={announcementUnreadCount > 0} disabled={announcementUnreadCount <= 0} size={8} offset={5} color="blue">
                 <ActionIcon
                   size={42}
                   variant="subtle"

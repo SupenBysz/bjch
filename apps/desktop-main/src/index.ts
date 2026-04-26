@@ -79,6 +79,10 @@ import type {
   RegistryResolveResponseV1,
   ResolvedPluginV1,
   RuntimeBridgeLogSignalV1,
+  RuntimeContactProfilePanelLoadRequestV1,
+  RuntimeContactProfilePanelLoadResultV1,
+  RuntimeContactProfilePanelSaveRequestV1,
+  RuntimeContactProfilePanelSaveResultV1,
   RuntimeConversationListDecorationsRequestV1,
   RuntimeConversationListDecorationsResultV1,
   RuntimeComposerTextInjectionRequestV1,
@@ -1957,6 +1961,7 @@ const workspaceBrowserResetAttempts = new Set<string>();
 const workspaceBrowserPlatformErrorRecoveryAttempts = new Set<string>();
 const workspaceBrowserBrokenLoginRecoveryAttempts = new Map<string, number>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
+let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 let latestWorkspaceBrowserStateRequestId = 0;
 let latestWorkspaceBrowserDesiredState:
   | {
@@ -1974,6 +1979,67 @@ const workspaceBrowserRuntimeValidationTimers = new Map<string, NodeJS.Timeout[]
 const workspaceBrowserRuntimeValidationRetryCounts = new Map<string, number>();
 const workspaceTelegramIdentityProbeTimers = new Map<string, NodeJS.Timeout[]>();
 const workspaceTelegramConversationProbeTimers = new Map<string, NodeJS.Timeout[]>();
+
+function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
+  const serializedTheme = JSON.stringify(theme);
+  return `(() => {
+    try {
+      const theme = ${serializedTheme};
+      const applyTheme = () => {
+        window.__kt4DesktopTheme = theme;
+        window.__kt4WorkspaceTheme = theme;
+        if (document && document.documentElement) {
+          document.documentElement.setAttribute('data-kt4-desktop-theme', theme);
+        }
+        if (document && document.body) {
+          document.body.setAttribute('data-kt4-desktop-theme', theme);
+        }
+        if (typeof window.__kt4SetDesktopTheme === 'function') {
+          window.__kt4SetDesktopTheme(theme);
+        }
+        if (typeof CustomEvent === 'function') {
+          const event = new CustomEvent('kt4-desktop-theme-change', { detail: { theme } });
+          document.dispatchEvent(event);
+          window.dispatchEvent(new CustomEvent('kt4-desktop-theme-change', { detail: { theme } }));
+        }
+      };
+      applyTheme();
+      if (document && document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyTheme, { once: true });
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  })()`;
+}
+
+async function applyWorkspaceRuntimeThemeToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme
+) {
+  if (handle.view.webContents.isDestroyed()) {
+    return;
+  }
+
+  try {
+    await handle.view.webContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(theme), true);
+  } catch (error) {
+    console.warn('[workspace-browser] apply runtime theme failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      theme,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function applyWorkspaceRuntimeThemeToWorkspaceViews(theme: DesktopWindowTheme = workspaceRuntimeTheme) {
+  await Promise.all(
+    Array.from(workspaceBrowserViewHandles.values()).map((handle) => applyWorkspaceRuntimeThemeToHandle(handle, theme))
+  );
+}
+
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
@@ -6432,6 +6498,183 @@ function buildContactProfileScopedAccountId(platform: string, accountId: string)
   return `${normalizedPlatform}:${normalizedAccountId}`;
 }
 
+function normalizeRuntimeContactProfilePanelText(value: unknown) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function normalizeRuntimeContactProfilePanelConversation(
+  conversation: RuntimeContactProfilePanelLoadRequestV1['conversation']
+): RuntimeContactProfilePanelLoadRequestV1['conversation'] {
+  const conversationId = normalizeRuntimeContactProfilePanelText(conversation?.conversationId);
+  const peerId =
+    normalizeRuntimeContactProfilePanelText(conversation?.peerId) ||
+    conversationId;
+  return {
+    conversationId,
+    peerId,
+    title: normalizeRuntimeContactProfilePanelText(conversation?.title) || peerId || conversationId,
+    kind: normalizeRuntimeContactProfilePanelText(conversation?.kind) || 'user',
+    avatarUrl: normalizeRuntimeContactProfilePanelText(conversation?.avatarUrl) || undefined,
+    avatarInitials: normalizeRuntimeContactProfilePanelText(conversation?.avatarInitials) || undefined,
+    avatarColor: normalizeRuntimeContactProfilePanelText(conversation?.avatarColor) || undefined
+  };
+}
+
+function normalizeRuntimeContactProfilePanelProfileCore(profileCore: Record<string, unknown> | null | undefined) {
+  const normalized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(profileCore ?? {})) {
+    if (!key.trim()) {
+      continue;
+    }
+    normalized[key] = typeof value === 'string' ? value.trim() : value;
+  }
+  return normalized;
+}
+
+function buildRuntimeContactProfilePanelCreatePayload(
+  conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'],
+  profileCore: Record<string, unknown>
+): CreateContactProfileRequestV1 | null {
+  const targetUid = normalizeRuntimeContactProfilePanelText(conversation.peerId) ||
+    normalizeRuntimeContactProfilePanelText(conversation.conversationId);
+  if (!targetUid) {
+    return null;
+  }
+  const title = normalizeRuntimeContactProfilePanelText(conversation.title) || targetUid;
+  const nextProfileCore = {
+    ...profileCore,
+    displayName: normalizeRuntimeContactProfilePanelText(profileCore.displayName) || title,
+    remarkName: normalizeRuntimeContactProfilePanelText(profileCore.remarkName) || title,
+    peerId: normalizeRuntimeContactProfilePanelText(conversation.peerId),
+    conversationId: normalizeRuntimeContactProfilePanelText(conversation.conversationId),
+    kind: normalizeRuntimeContactProfilePanelText(conversation.kind) || 'user'
+  };
+  return {
+    targetUid,
+    displayName: normalizeRuntimeContactProfilePanelText(nextProfileCore.displayName) || targetUid,
+    avatarUrl: normalizeRuntimeContactProfilePanelText(conversation.avatarUrl) || undefined,
+    remarkName: normalizeRuntimeContactProfilePanelText(nextProfileCore.remarkName),
+    tags: [],
+    profileCore: nextProfileCore,
+    profileExtensions: {}
+  };
+}
+
+function buildRuntimeContactProfilePanelUpdatePayload(
+  detail: ContactProfileDetailV1,
+  profileCore: Record<string, unknown>
+): UpdateContactProfileRequestV1 {
+  const nextProfileCore = {
+    ...(detail.profileCore ?? {}),
+    ...profileCore
+  };
+  return {
+    avatarUrl: detail.contact.avatarUrl,
+    avatarAssetId: detail.contact.avatarAssetId,
+    remarkName: normalizeRuntimeContactProfilePanelText(nextProfileCore.remarkName) ||
+      normalizeRuntimeContactProfilePanelText(detail.contact.remarkName),
+    tags: detail.contact.tags ?? [],
+    profileCore: nextProfileCore,
+    profileExtensions: detail.profileExtensions ?? {}
+  };
+}
+
+async function loadRuntimeContactProfilePanel(
+  request: RuntimeContactProfilePanelLoadRequestV1
+): Promise<RuntimeContactProfilePanelLoadResultV1> {
+  const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
+  const conversation = normalizeRuntimeContactProfilePanelConversation(request.conversation);
+  const matchedContactId = normalizeRuntimeContactProfilePanelText(request.matchedContactId);
+
+  const [fieldSchemas, tagSchema] = await Promise.all([
+    contactProfileRuntime.getFieldSchemas().catch(() => null),
+    contactProfileRuntime.getTagSchema().catch(() => null)
+  ]);
+
+  let detail: ContactProfileDetailV1 | null = null;
+  let matchedContact: ContactProfileListItemV1 | null = null;
+
+  if (matchedContactId) {
+    detail = await contactProfileRuntime.getContactProfile(accountId, matchedContactId);
+    matchedContact = detail.contact;
+  } else {
+    const resolved = await contactProfileRuntime.resolveObservedConversation({
+      accountId,
+      peerId: conversation.peerId,
+      conversationId: conversation.conversationId,
+      title: conversation.title
+    });
+    detail = resolved.detail ?? null;
+    matchedContact = resolved.matched ?? null;
+  }
+
+  const tagValues = detail
+    ? await contactProfileRuntime.getContactTagValues(accountId, detail.contact.id).catch(() => null)
+    : null;
+
+  return {
+    accountId,
+    conversation,
+    matchedContact,
+    detail,
+    fieldSchemas,
+    tagSchema,
+    tagValues
+  };
+}
+
+async function saveRuntimeContactProfilePanel(
+  request: RuntimeContactProfilePanelSaveRequestV1
+): Promise<RuntimeContactProfilePanelSaveResultV1> {
+  const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
+  const conversation = normalizeRuntimeContactProfilePanelConversation(request.conversation);
+  const contactId = normalizeRuntimeContactProfilePanelText(request.contactId);
+  const profileCore = normalizeRuntimeContactProfilePanelProfileCore(request.profileCore);
+
+  let savedDetail: ContactProfileDetailV1;
+  if (contactId) {
+    const currentDetail = await contactProfileRuntime.getContactProfile(accountId, contactId);
+    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileCore);
+    const updated = await contactProfileRuntime.updateContactProfile(accountId, contactId, updatePayload);
+    savedDetail = updated.profile;
+  } else {
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileCore);
+    if (!createPayload) {
+      throw new Error('contact_profile_panel_missing_target_uid');
+    }
+    const created = await contactProfileRuntime.createContactProfile(accountId, createPayload);
+    savedDetail = created.profile;
+  }
+
+  const tagValueChanges = Array.isArray(request.tagValueChanges) ? request.tagValueChanges : [];
+  if (tagValueChanges.length > 0) {
+    await contactProfileRuntime.patchContactTagValues(accountId, savedDetail.contact.id, {
+      changes: tagValueChanges
+    });
+  }
+
+  await refreshWorkspaceConversationDecorations(request.platform, request.accountId);
+  setTimeout(() => {
+    void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
+      console.warn('[runtime-contact-profile-panel] delayed decoration refresh failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  }, 240);
+
+  const loaded = await loadRuntimeContactProfilePanel({
+    ...request,
+    conversation,
+    matchedContactId: savedDetail.contact.id
+  });
+  return {
+    ...loaded,
+    saved: true
+  };
+}
+
 function createRuntimeWindowBinding(instance: DesktopPlatformInstanceV1): RuntimeWindowBinding {
   if (!isRuntimePlatform(instance.platform)) {
     throw new Error(`unsupported_runtime_platform:${instance.platform}`);
@@ -7417,6 +7660,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   view.webContents.on('did-finish-load', () => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     view.webContents.focus();
+    void applyWorkspaceRuntimeThemeToHandle(handle);
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
@@ -7435,12 +7679,14 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
   view.webContents.on('dom-ready', () => {
     void applyWorkspaceAutofix(view, binding);
+    void applyWorkspaceRuntimeThemeToHandle(handle);
     maybeInjectWorkspacePageRuntime(handle);
   });
   view.webContents.on('did-stop-loading', () => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
     view.webContents.focus();
     void applyWorkspaceAutofix(view, binding);
+    void applyWorkspaceRuntimeThemeToHandle(handle);
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 180, 620]);
     maybeInjectWorkspacePageRuntime(handle);
     scheduleWorkspaceTelegramIdentityProbe(handle);
@@ -7474,6 +7720,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
 
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
+  void applyWorkspaceRuntimeThemeToHandle(handle);
 
   return handle;
 }
@@ -7553,6 +7800,7 @@ async function syncWorkspaceBrowserView(args: {
     navigateWorkspaceBrowserView(nextHandle, binding);
   } else {
     maybeInjectWorkspacePageRuntime(nextHandle);
+    void applyWorkspaceRuntimeThemeToHandle(nextHandle);
   }
   scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
@@ -9398,6 +9646,34 @@ ipcMain.handle(
   }
 );
 
+ipcMain.handle(
+  'kt4-desktop:runtime-contact-profile-panel-load',
+  async (
+    _event,
+    request: RuntimeContactProfilePanelLoadRequestV1
+  ): Promise<RuntimeContactProfilePanelLoadResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
+      throw new Error('runtime controller not found');
+    }
+    return loadRuntimeContactProfilePanel(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-contact-profile-panel-save',
+  async (
+    _event,
+    request: RuntimeContactProfilePanelSaveRequestV1
+  ): Promise<RuntimeContactProfilePanelSaveResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
+      throw new Error('runtime controller not found');
+    }
+    return saveRuntimeContactProfilePanel(request);
+  }
+);
+
 ipcMain.handle('kt4-desktop:runtime-request-send-gate', async (_event, request: RuntimeSendGateRequestV1) => {
   const controller = resolveRuntimeInjectionController(request);
   if (!controller) {
@@ -10568,6 +10844,14 @@ ipcMain.handle(
       platform: args.platform,
       instanceId: args.instanceId
     });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:set-workspace-runtime-theme',
+  async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
+    workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
+    await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );
 

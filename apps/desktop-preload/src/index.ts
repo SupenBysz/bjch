@@ -76,6 +76,10 @@ import type {
   RuntimeAIMessageDisplayRetranslateRequestV1,
   RuntimeAIMessageDisplayRetranslateResultV1,
   RuntimeConversationListDecorationsResultV1,
+  RuntimeContactProfilePanelLoadRequestV1,
+  RuntimeContactProfilePanelLoadResultV1,
+  RuntimeContactProfilePanelSaveRequestV1,
+  RuntimeContactProfilePanelSaveResultV1,
   RuntimeBridgeLogSignalV1,
   RuntimeBridgeTargetMetaV1,
   RuntimeComposerTextInjectionResultV1,
@@ -674,6 +678,7 @@ export interface DesktopBridgeApi {
       height: number;
     } | null;
   }): Promise<void>;
+  setWorkspaceRuntimeTheme(args: { theme: DesktopWindowTheme }): Promise<void>;
   resolvePluginRegistry(args?: {
     correlationId?: string;
     overrides?: Partial<RegistryResolveRequestV1>;
@@ -825,6 +830,16 @@ export interface RuntimeBridgeApi {
   requestConversationListDecorations(args: {
     rows: ContactConversationListLookupV1[];
   }): Promise<RuntimeConversationListDecorationsResultV1>;
+  loadContactProfilePanel(
+    args: Omit<RuntimeContactProfilePanelLoadRequestV1, 'platform' | 'viewId' | 'accountId' | 'occurredAt'> & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeContactProfilePanelLoadResultV1>;
+  saveContactProfilePanel(
+    args: Omit<RuntimeContactProfilePanelSaveRequestV1, 'platform' | 'viewId' | 'accountId' | 'occurredAt'> & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeContactProfilePanelSaveResultV1>;
   requestSendGate(args: {
     conversationId: string;
     text: string;
@@ -1105,6 +1120,9 @@ const bridgeApi: DesktopBridgeApi = {
   async setWorkspaceBrowserState(args) {
     await invokeDesktopChannel('set-workspace-browser-state', args);
   },
+  async setWorkspaceRuntimeTheme(args) {
+    await invokeDesktopChannel('set-workspace-runtime-theme', args);
+  },
   async resolvePluginRegistry(args) {
     return invokeDesktopChannel('plugin-resolve-official', args);
   },
@@ -1348,6 +1366,28 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
       rows: Array.isArray(args?.rows) ? args.rows : []
+    });
+  },
+  async loadContactProfilePanel(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-contact-profile-panel-load', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async saveContactProfilePanel(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-contact-profile-panel-save', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
     });
   },
   async requestSendGate(args) {

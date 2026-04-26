@@ -112,6 +112,23 @@ export const PORT_SOURCE_URLS: Record<string, string> = {
 };
 
 const MANAGED_BROWSER_USER_AGENT_FALLBACK_CHROME_MAJOR = 140;
+type PortUserAgentBrowser = 'chrome' | 'edge';
+type PortUserAgentSystem = 'windows' | 'macos' | 'linux';
+
+export type PortUserAgentPreset = {
+  id: string;
+  browser: PortUserAgentBrowser;
+  system: PortUserAgentSystem;
+  zh: string;
+  en: string;
+};
+
+export const PORT_USER_AGENT_PRESETS: PortUserAgentPreset[] = [
+  { id: 'windows-chrome', browser: 'chrome', system: 'windows', zh: 'Win Chrome', en: 'Win Chrome' },
+  { id: 'macos-chrome', browser: 'chrome', system: 'macos', zh: 'Mac Chrome', en: 'Mac Chrome' },
+  { id: 'windows-edge', browser: 'edge', system: 'windows', zh: 'Win Edge', en: 'Win Edge' },
+  { id: 'linux-chrome', browser: 'chrome', system: 'linux', zh: 'Linux Chrome', en: 'Linux Chrome' }
+];
 
 function resolveManagedBrowserChromeMajorVersion() {
   const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
@@ -124,15 +141,30 @@ function resolveManagedBrowserChromeMajorVersion() {
 }
 
 function buildManagedBrowserUserAgents(chromeMajor = resolveManagedBrowserChromeMajorVersion()) {
-  const version = `${chromeMajor}.0.0.0`;
-  return [
-    `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
-    `Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`,
-    `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36 Edg/${version}`
-  ];
+  return PORT_USER_AGENT_PRESETS.map((preset) => buildManagedBrowserUserAgent(preset, chromeMajor));
 }
 
 const SAMPLE_USER_AGENTS = buildManagedBrowserUserAgents();
+
+export function buildManagedBrowserUserAgent(
+  preset: Pick<PortUserAgentPreset, 'browser' | 'system'>,
+  chromeMajor = resolveManagedBrowserChromeMajorVersion()
+) {
+  const version = `${chromeMajor}.0.0.0`;
+  const systemToken =
+    preset.system === 'windows'
+      ? 'Windows NT 10.0; Win64; x64'
+      : preset.system === 'macos'
+        ? 'Macintosh; Intel Mac OS X 14_4'
+        : 'X11; Linux x86_64';
+  const browserToken = preset.browser === 'edge' ? `Chrome/${version} Safari/537.36 Edg/${version}` : `Chrome/${version} Safari/537.36`;
+  return `Mozilla/5.0 (${systemToken}) AppleWebKit/537.36 (KHTML, like Gecko) ${browserToken}`;
+}
+
+export function resolvePresetUserAgent(presetId: string) {
+  const preset = PORT_USER_AGENT_PRESETS.find((item) => item.id === presetId) ?? PORT_USER_AGENT_PRESETS[0];
+  return buildManagedBrowserUserAgent(preset);
+}
 
 export function resolveDefaultPortName(platformLabel: string, nextIndex: number) {
   return nextIndex <= 1 ? platformLabel : `${platformLabel} ${nextIndex}`;
@@ -146,8 +178,8 @@ export function resolveDefaultPortDraft(
   return {
     displayName: resolveDefaultPortName(platformLabel, nextIndex),
     remarkColor: PORT_REMARK_COLORS[0],
-    accountLanguage: '',
-    customerLanguage: '',
+    accountLanguage: 'zh-CN',
+    customerLanguage: 'en-US',
     sourceUrl: PORT_SOURCE_URLS[platformId] ?? '',
     proxyMode: 'direct',
     userAgent: SAMPLE_USER_AGENTS[0],

@@ -611,6 +611,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
+      loadContactProfilePanel: (args) => bridge.loadContactProfilePanel(args),
+      saveContactProfilePanel: (args) => bridge.saveContactProfilePanel(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
       requestAIMessageDisplayRetranslateAvailability: (args) =>
