@@ -71,6 +71,7 @@ import type {
   DesktopTeamDetailV1,
   DesktopTeamMemberAddRequestV1,
   DesktopTeamMemberV1,
+  DesktopTeamOverviewV1,
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
   DebugSessionV1,
@@ -826,11 +827,29 @@ async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
   return result.items;
 }
 
+async function getMyTeamOverview(): Promise<DesktopTeamOverviewV1> {
+  return sendTeamGatewayRequest<DesktopTeamOverviewV1>({
+    endpoint: '/api/v1/org/my/team-overview'
+  });
+}
+
 async function createMyTeam(request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> {
+  const payload: DesktopTeamCreateRequestV1 = {
+    name: request.name
+  };
+  if (request.parentTeamId) {
+    payload.parentTeamId = request.parentTeamId;
+  }
   return sendTeamGatewayRequest<DesktopTeamDetailV1>({
     method: 'POST',
     endpoint: '/api/v1/org/my/teams',
-    payload: request
+    payload
+  });
+}
+
+async function getMyTeamDetail(teamId: string): Promise<DesktopTeamDetailV1> {
+  return sendTeamGatewayRequest<DesktopTeamDetailV1>({
+    endpoint: `/api/v1/org/my/teams/${encodeURIComponent(teamId)}`
   });
 }
 
@@ -842,15 +861,25 @@ async function listMyTeamMembers(teamId: string): Promise<DesktopTeamMemberV1[]>
 }
 
 async function addMyTeamMember(request: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1> {
+  const payload: {
+    username: string;
+    displayName?: string;
+    initialPassword?: string;
+    teamRole: DesktopTeamRoleV1;
+  } = {
+    username: request.username,
+    teamRole: request.teamRole ?? 'member'
+  };
+  if (request.displayName) {
+    payload.displayName = request.displayName;
+  }
+  if (request.initialPassword) {
+    payload.initialPassword = request.initialPassword;
+  }
   return sendTeamGatewayRequest<DesktopTeamMemberV1>({
     method: 'POST',
     endpoint: `/api/v1/org/my/teams/${encodeURIComponent(request.teamId)}/members`,
-    payload: {
-      username: request.username,
-      displayName: request.displayName ?? '',
-      initialPassword: request.initialPassword,
-      teamRole: request.teamRole ?? 'member'
-    }
+    payload
   });
 }
 
@@ -10153,10 +10182,21 @@ ipcMain.handle('kt4-desktop:list-my-teams', async (): Promise<DesktopTeamSummary
   return listMyTeams();
 });
 
+ipcMain.handle('kt4-desktop:get-my-team-overview', async (): Promise<DesktopTeamOverviewV1> => {
+  return getMyTeamOverview();
+});
+
 ipcMain.handle(
   'kt4-desktop:create-my-team',
   async (_event, request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> => {
     return createMyTeam(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-my-team-detail',
+  async (_event, args: { teamId: string }): Promise<DesktopTeamDetailV1> => {
+    return getMyTeamDetail(args.teamId);
   }
 );
 

@@ -1,8 +1,11 @@
 export type DesktopTeamRoleV1 = 'owner' | 'admin' | 'member';
+export type DesktopTeamTypeV1 = 'company' | 'department' | 'group';
 
 export interface DesktopTeamSummaryV1 {
   id: string;
   institutionId: string;
+  parentTeamId?: string;
+  teamType: DesktopTeamTypeV1;
   name: string;
   status: string;
   ownerUserId: string;
@@ -34,14 +37,22 @@ export interface DesktopTeamDetailV1 {
   members?: DesktopTeamMemberV1[];
 }
 
+export interface DesktopTeamOverviewV1 {
+  joinedTeams: DesktopTeamSummaryV1[];
+  createdTeams: DesktopTeamSummaryV1[];
+  ownerTeams: DesktopTeamSummaryV1[];
+  manageableTeams: DesktopTeamSummaryV1[];
+}
+
 export interface DesktopTeamCreateRequestV1 {
   name: string;
+  parentTeamId?: string;
 }
 
 export interface DesktopTeamMemberAddRequestV1 {
   teamId: string;
   username: string;
   displayName?: string;
-  initialPassword: string;
+  initialPassword?: string;
   teamRole?: DesktopTeamRoleV1;
 }

@@ -72,6 +72,7 @@ import type {
   DesktopTeamDetailV1,
   DesktopTeamMemberAddRequestV1,
   DesktopTeamMemberV1,
+  DesktopTeamOverviewV1,
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
@@ -535,7 +536,9 @@ export interface DesktopBridgeApi {
     selectedMode: Kt4ConsumptionModeCodeV1;
   }): Promise<DesktopConsumptionModePolicyV1 | null>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
+  getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
+  getMyTeamDetail(args: { teamId: string }): Promise<DesktopTeamDetailV1>;
   listMyTeamMembers(args: { teamId: string }): Promise<DesktopTeamMemberV1[]>;
   addMyTeamMember(args: DesktopTeamMemberAddRequestV1): Promise<DesktopTeamMemberV1>;
   setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
@@ -984,8 +987,14 @@ const bridgeApi: DesktopBridgeApi = {
   async listMyTeams() {
     return invokeDesktopChannel('list-my-teams');
   },
+  async getMyTeamOverview() {
+    return invokeDesktopChannel('get-my-team-overview');
+  },
   async createMyTeam(args) {
     return invokeDesktopChannel('create-my-team', args);
+  },
+  async getMyTeamDetail(args) {
+    return invokeDesktopChannel('get-my-team-detail', args);
   },
   async listMyTeamMembers(args) {
     return invokeDesktopChannel('list-my-team-members', args);
