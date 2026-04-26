@@ -11442,6 +11442,7 @@ KT4Runtime.define({
       const account = {
         accountId: target.accountId
       };
+      const unreadCount = readWhatsAppPrimaryUnreadCount();
       if (phone) {
         account.phone = phone;
       }
@@ -11451,6 +11452,7 @@ KT4Runtime.define({
       if (businessName) {
         account.businessName = businessName;
       }
+      account.unreadCount = unreadCount;
       if (phone || displayName || businessName) {
         window.__kt4WhatsAppAccountIdentity = {
           ...account,
@@ -11522,6 +11524,142 @@ KT4Runtime.define({
       return null;
     }
 
+    function normalizeWhatsAppUnreadCountValue(value) {
+      const text = normalizeText(value).replace(/[,，]/g, '');
+      if (!text) {
+        return null;
+      }
+      const plusMatch = text.match(/(\d{1,5})\s*\+/);
+      if (plusMatch) {
+        return Number.parseInt(plusMatch[1], 10);
+      }
+      const unreadLike = /unread|未读|未讀|未读消息|未讀訊息/i.test(text);
+      const plainNumber = text.match(/^\d{1,5}$/);
+      if (plainNumber) {
+        return Number.parseInt(plainNumber[0], 10);
+      }
+      if (unreadLike) {
+        const numberMatch = text.match(/\d{1,5}/);
+        if (numberMatch) {
+          return Number.parseInt(numberMatch[0], 10);
+        }
+      }
+      return null;
+    }
+
+    function readWhatsAppUnreadCountFromElement(node) {
+      if (!(node instanceof HTMLElement) || !isElementVisible(node) || isKt4OwnedNode(node)) {
+        return null;
+      }
+      const sources = [
+        node.getAttribute('aria-label') || '',
+        node.getAttribute('title') || '',
+        node.getAttribute('data-testid') || '',
+        node.textContent || ''
+      ];
+      const badgeSelectors = [
+        '[aria-label*="unread"]',
+        '[aria-label*="Unread"]',
+        '[aria-label*="未读"]',
+        '[aria-label*="未讀"]',
+        '[title*="unread"]',
+        '[title*="Unread"]',
+        '[title*="未读"]',
+        '[title*="未讀"]',
+        '[data-testid*="unread"]',
+        '[class*="unread"]',
+        '[class*="badge"]',
+        '[class*="counter"]',
+        'span',
+        'div'
+      ];
+      badgeSelectors.forEach((selector) => {
+        node.querySelectorAll(selector).forEach((child) => {
+          if (!(child instanceof HTMLElement) || !isElementVisible(child)) {
+            return;
+          }
+          sources.push(
+            child.getAttribute('aria-label') || '',
+            child.getAttribute('title') || '',
+            child.textContent || ''
+          );
+        });
+      });
+      for (const source of sources) {
+        const count = normalizeWhatsAppUnreadCountValue(source);
+        if (typeof count === 'number' && Number.isFinite(count)) {
+          return Math.max(0, count);
+        }
+      }
+      return null;
+    }
+
+    function readWhatsAppPrimaryUnreadCount() {
+      const candidates = [];
+      const seen = new Set();
+      const selectors = [
+        'nav button',
+        'nav [role="button"]',
+        'button[aria-label*="Chats"]',
+        'button[aria-label*="chats"]',
+        'button[aria-label*="聊天"]',
+        '[role="button"][aria-label*="Chats"]',
+        '[role="button"][aria-label*="chats"]',
+        '[role="button"][aria-label*="聊天"]',
+        '[data-testid*="chat"]',
+        '[data-icon="chat"]',
+        '[data-icon="chats"]',
+        'button',
+        '[role="button"]'
+      ];
+      function addCandidate(node) {
+        if (!(node instanceof HTMLElement) || seen.has(node) || isKt4OwnedNode(node)) {
+          return;
+        }
+        const clickable = node.closest('button, [role="button"], [tabindex="0"]') || node;
+        if (!(clickable instanceof HTMLElement) || seen.has(clickable) || !isElementVisible(clickable)) {
+          return;
+        }
+        const rect = clickable.getBoundingClientRect();
+        if (
+          rect.left < -2 ||
+          rect.top < -2 ||
+          rect.left > Math.max(96, Math.min(150, window.innerWidth * 0.16)) ||
+          rect.top > Math.max(150, window.innerHeight * 0.28) ||
+          rect.width > 96 ||
+          rect.height > 96
+        ) {
+          return;
+        }
+        seen.add(clickable);
+        const descriptor = normalizeText(
+          [
+            clickable.getAttribute('aria-label') || '',
+            clickable.getAttribute('title') || '',
+            clickable.getAttribute('data-testid') || '',
+            clickable.querySelector('[data-icon]')?.getAttribute('data-icon') || '',
+            clickable.textContent || ''
+          ].join(' ')
+        ).toLowerCase();
+        const count = readWhatsAppUnreadCountFromElement(clickable);
+        candidates.push({
+          node: clickable,
+          count: typeof count === 'number' ? count : null,
+          score:
+            (/chat|chats|message|unread|聊天|消息|未读|未讀/.test(descriptor) ? 1000 : 0) +
+            (typeof count === 'number' ? 320 : 0) +
+            Math.max(0, 220 - rect.top) +
+            Math.max(0, 140 - rect.left)
+        });
+      }
+      selectors.forEach((selector) => {
+        document.querySelectorAll(selector).forEach(addCandidate);
+      });
+      candidates.sort((a, b) => b.score - a.score);
+      const exact = candidates.find((candidate) => typeof candidate.count === 'number');
+      return exact && typeof exact.count === 'number' ? exact.count : 0;
+    }
+
     function readConversationSnapshot() {
       const titleElement = findConversationTitleElement();
       const selectedConversation = findSelectedConversationElement();
@@ -11551,7 +11689,8 @@ KT4Runtime.define({
         conversationId: 'whatsapp:' + chatId,
         chatId,
         title,
-        kind
+        kind,
+        unreadCount: readWhatsAppPrimaryUnreadCount()
       };
     }
 
@@ -16226,7 +16365,8 @@ KT4Runtime.define({
         authState,
         account && account.displayName ? account.displayName : '',
         account && account.businessName ? account.businessName : '',
-        account && account.phone ? account.phone : ''
+        account && account.phone ? account.phone : '',
+        account && typeof account.unreadCount === 'number' ? String(account.unreadCount) : ''
       ].join('|');
       if (fingerprint === lastAuthFingerprint) {
         return authState;

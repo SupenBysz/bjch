@@ -6344,6 +6344,36 @@ export function App() {
     ...platform,
     count: platformCountMap.get(platform.id) ?? 0
   }));
+  const normalizeUnreadCount = (value?: number | null) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  const formatUnreadCount = (count: number) => (count > 99 ? '99+' : String(count));
+  const observedPlatformStateByInstance = new Map<string, ObservedPluginPlatformState>();
+  for (const platformState of summary?.pluginObserved?.platforms ?? []) {
+    if (!platformState.accountId) {
+      continue;
+    }
+    observedPlatformStateByInstance.set(`${platformState.targetPlatform}:${platformState.accountId}`, platformState);
+  }
+  const resolveObservedPlatformInstanceState = (platformId: string, instanceId: string) =>
+    observedPlatformStateByInstance.get(`${platformId}:${instanceId}`) ?? null;
+  const resolvePlatformInstanceUnreadCount = (platformId: string, instanceId: string) =>
+    normalizeUnreadCount(resolveObservedPlatformInstanceState(platformId, instanceId)?.unreadCount);
+  const platformUnreadCountMap = new Map<string, number>();
+  for (const [platformId, instances] of platformInstanceMap.entries()) {
+    platformUnreadCountMap.set(
+      platformId,
+      instances
+        .filter(shouldShowPlatformInstanceInSecondaryNav)
+        .reduce((total, instance) => total + resolvePlatformInstanceUnreadCount(platformId, instance.instanceId), 0)
+    );
+  }
+  const renderUnreadCountBadge = (
+    count: number,
+    variant: 'primary' | 'primary-child' | 'secondary'
+  ) =>
+    count > 0 ? (
+      <span className={`workspace-unread-badge workspace-unread-badge--${variant}`}>{formatUnreadCount(count)}</span>
+    ) : null;
   const homeSocialPlatformCards = homePlatformCards.filter((platform) => !TOOL_PLATFORM_IDS.has(platform.id));
   const contactTagPreviewSchema = normalizeContactTagSchemaDraft(
     contactTagSchema ?? buildContactTagPreviewSchema(locale),
@@ -9717,16 +9747,6 @@ export function App() {
           : rememberedInstanceId && platformInstances.some((instance) => instance.instanceId === rememberedInstanceId)
             ? rememberedInstanceId
             : null;
-      const effectiveSelectedInstance =
-        platformInstances.find((instance) => instance.instanceId === effectiveSelectedInstanceId) ?? null;
-      const effectiveObservedPlatformState =
-        summary?.pluginObserved?.platforms.find(
-          (platformState) =>
-            platformState.targetPlatform === platformId &&
-            (!effectiveSelectedInstance ||
-              !platformState.accountId ||
-              platformState.accountId === effectiveSelectedInstance.instanceId)
-        ) ?? null;
       const isPlatformHomeActive =
         selectedSection === 'platform' && selectedPlatform === platformId && selectedInstanceId === null;
       const secondaryIdentityTitle = platformLabel;
@@ -9764,10 +9784,8 @@ export function App() {
             <Stack gap="xs">
               {platformInstances.map((instance) => {
                 const isActive = effectiveSelectedInstanceId === instance.instanceId;
-                const observedState =
-                  isActive && effectiveObservedPlatformState?.accountId === instance.instanceId
-                    ? effectiveObservedPlatformState
-                    : null;
+                const observedState = resolveObservedPlatformInstanceState(platformId, instance.instanceId);
+                const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
                 const effectiveStatus =
                   mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                 const isDimmed = effectiveStatus !== 'authenticated';
@@ -9800,6 +9818,7 @@ export function App() {
                             loggedIn: effectiveStatus === 'authenticated',
                             size: 70
                           })}
+                          {renderUnreadCountBadge(unreadCount, 'secondary')}
                         </Box>
                         <Box className="workspace-port-nav-item__copy">
                           <Text className="workspace-port-nav-item__label">{identityDisplay.title}</Text>
@@ -10538,6 +10557,7 @@ export function App() {
                 const active = selectedSection === 'platform' && selectedPlatform === platform.id;
                 const platformInstances = (platformInstanceMap.get(platform.id) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
                 const hasPlatformInstances = platformInstances.length > 0;
+                const platformUnreadCount = platformUnreadCountMap.get(platform.id) ?? 0;
                 const isPlatformBranchExpanded = expandedPrimaryPlatformMap[platform.id] ?? active;
                 const handleOpenPlatformHome = () => {
                   openPlatformHomeFromPrimary(platform.id);
@@ -10584,6 +10604,7 @@ export function App() {
                           accentColor={platform.brandColor ?? navAccentColor}
                           scale={1.06}
                         />
+                        {renderUnreadCountBadge(platformUnreadCount, 'primary')}
                       </span>
                       <span className="home-primary-nav-action__label">{platform.label}</span>
                     </UnstyledButton>
@@ -10616,14 +10637,8 @@ export function App() {
                       <Box className="workspace-primary-platform-children">
                         {platformInstances.map((instance) => {
                           const childActive = active && selectedInstanceId === instance.instanceId;
-                          const observedState =
-                            childActive
-                              ? summary?.pluginObserved?.platforms.find(
-                                  (platformState) =>
-                                    platformState.targetPlatform === platform.id &&
-                                    (!platformState.accountId || platformState.accountId === instance.instanceId)
-                                ) ?? null
-                              : null;
+                          const observedState = resolveObservedPlatformInstanceState(platform.id, instance.instanceId);
+                          const unreadCount = normalizeUnreadCount(observedState?.unreadCount);
                           const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
                           const isDimmed = effectiveStatus !== 'authenticated';
                           const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
@@ -10660,6 +10675,7 @@ export function App() {
                                   preferPlatformGlyphFallback: true,
                                   size: 30
                                 })}
+                                {renderUnreadCountBadge(unreadCount, 'primary-child')}
                               </span>
                               <span className="workspace-primary-platform-child__copy">
                                 <span className="workspace-primary-platform-child__title">{identityDisplay.title}</span>
@@ -10748,11 +10764,12 @@ export function App() {
                         accentColor={platform.brandColor ?? navAccentColor}
                         scale={1.06}
                       />
+                      {renderUnreadCountBadge(platformUnreadCount, 'primary')}
                     </span>
                     <span className="home-primary-nav-action__label">{platform.label}</span>
                   </UnstyledButton>
                 ) : (
-                  <Indicator label={platform.count} size={16} disabled={platform.count <= 0}>
+                  <Indicator label={formatUnreadCount(platformUnreadCount)} size={16} disabled={platformUnreadCount <= 0}>
                     <ActionIcon
                       className="workspace-platform-nav-action"
                       data-active={active ? 'true' : 'false'}

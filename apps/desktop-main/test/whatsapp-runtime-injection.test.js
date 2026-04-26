@@ -301,6 +301,8 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function findWhatsAppPersonalProfileHomeTrigger/);
   assert.match(runtimeSnippet, /function readWhatsAppProfileLabeledDisplayName/);
   assert.match(runtimeSnippet, /function readWhatsAppLocalStorageDisplayNameCandidate/);
+  assert.match(runtimeSnippet, /function readWhatsAppPrimaryUnreadCount/);
+  assert.match(runtimeSnippet, /function readWhatsAppUnreadCountFromElement/);
   assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
   assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
@@ -336,7 +338,8 @@ test('whatsapp runtime injection persists account identity from auth state', asy
       account: {
         accountId: 'whatsapp-account-1',
         displayName: '客户运营号',
-        phone: '85253455977'
+        phone: '85253455977',
+        unreadCount: 7
       }
     }
   });
@@ -355,6 +358,7 @@ test('whatsapp runtime injection persists account identity from auth state', asy
       accountId: 'whatsapp-account-1'
     }
   });
+  assert.equal(recorder.sessionUpdates.at(-1).unreadCount, 7);
 });
 
 test('local whatsapp runtime injects right-side contact edit buttons for supported list rows', () => {
@@ -702,7 +706,8 @@ test('whatsapp runtime injection publishes runtime signal diagnostics for auth s
       conversationId: 'whatsapp:chat-1',
       chatId: 'chat-1',
       title: 'Chat One',
-      kind: 'user'
+      kind: 'user',
+      unreadCount: 3
     }
   });
   await controller.handleSignal({
@@ -732,6 +737,7 @@ test('whatsapp runtime injection publishes runtime signal diagnostics for auth s
     lastOccurredAt: '2026-04-14T09:02:00.000Z',
     pageRuntimeArtifact: true
   });
+  assert.equal(recorder.sessionUpdates.find((update) => update.conversationId === 'whatsapp:chat-1')?.unreadCount, 3);
 });
 
 test('whatsapp runtime injection publishes outgoing send diagnostics summary', async () => {

@@ -155,6 +155,11 @@ function readStringRecordField(record: Record<string, unknown> | undefined, key:
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+function readNumberRecordField(record: Record<string, unknown> | undefined, key: string) {
+  const value = record?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : undefined;
+}
+
 async function upsertWhatsAppAccountIdentity(
   hostApi: PluginHostApiV1,
   fallbackAccountId: string,
@@ -878,12 +883,18 @@ export function createWhatsAppRuntimeInjectionController(
         case 'auth_state': {
           markStage('auth_detect');
           const mappedAuthState = mapWhatsAppAuthState(signal.payload.authState);
+          const accountRecord =
+            signal.payload.account && typeof signal.payload.account === 'object'
+              ? (signal.payload.account as unknown as Record<string, unknown>)
+              : undefined;
           runtimeSignalSummary.authState = signal.payload.authState;
           runtimeSignalSummary.lastSignalType = signal.type;
           runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
+          const unreadCount = readNumberRecordField(accountRecord, 'unreadCount');
           await options.hostApi.session.updateState({
             accountId: options.accountId,
-            authState: mappedAuthState ?? 'unknown'
+            authState: mappedAuthState ?? 'unknown',
+            ...(typeof unreadCount === 'number' ? { unreadCount } : {})
           });
           if (mappedAuthState === 'logged_in') {
             await upsertWhatsAppAccountIdentity(options.hostApi, options.accountId, signal.payload.account);
@@ -903,6 +914,7 @@ export function createWhatsAppRuntimeInjectionController(
             accountId: options.accountId,
             conversationId: signal.payload.conversationId,
             activeConversationId: signal.payload.conversationId,
+            unreadCount: signal.payload.unreadCount,
             extra: {
               sessionSignalType: 'session_snapshot',
               peerId: typeof signal.payload.chatId === 'string' ? signal.payload.chatId : '',

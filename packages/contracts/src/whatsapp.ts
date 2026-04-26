@@ -7,6 +7,7 @@ export interface WhatsAppAccountSnapshotV1 {
   phone?: string;
   displayName?: string;
   businessName?: string;
+  unreadCount?: number;
 }
 
 export interface WhatsAppConversationSnapshotV1 {
