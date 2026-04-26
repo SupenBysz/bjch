@@ -473,6 +473,11 @@ interface PlatformPortDialogWindowHandle {
   settled: boolean;
 }
 
+interface LoginProxySettingsWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+}
+
 interface AnnouncementsPanelWindowHandle {
   window: BrowserWindow;
   locale: 'zh-CN' | 'en-US';
@@ -2066,6 +2071,7 @@ async function applyWorkspaceRuntimeThemeToWorkspaceViews(theme: DesktopWindowTh
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
+let loginProxySettingsWindowHandle: LoginProxySettingsWindowHandle | null = null;
 let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null;
 let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
@@ -8415,6 +8421,21 @@ function settlePlatformPortDialogWindow(value: DesktopPlatformPortDialogResultV1
   }
 }
 
+function closeLoginProxySettingsWindow() {
+  const currentHandle = loginProxySettingsWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (loginProxySettingsWindowHandle === currentHandle) {
+    loginProxySettingsWindowHandle = null;
+  }
+}
+
 function closeAnnouncementsPanelWindow() {
   const currentHandle = announcementsPanelWindowHandle;
   if (!currentHandle) {
@@ -8594,6 +8615,85 @@ async function openLanguagePickerWindow(
       }
       console.error('[language-picker] failed to load modal window', error);
     });
+  });
+}
+
+async function openLoginProxySettingsWindow(
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  if (loginProxySettingsWindowHandle) {
+    if (
+      loginProxySettingsWindowHandle.locale === args.locale &&
+      !loginProxySettingsWindowHandle.window.isDestroyed()
+    ) {
+      loginProxySettingsWindowHandle.window.show();
+      loginProxySettingsWindowHandle.window.focus();
+      return;
+    }
+    closeLoginProxySettingsWindow();
+  }
+
+  const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const proxyWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 560,
+    height: 500,
+    minWidth: 520,
+    minHeight: 460,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: resolveDesktopAppTitle()
+  });
+
+  const handle: LoginProxySettingsWindowHandle = {
+    window: proxyWindow,
+    locale: args.locale
+  };
+  loginProxySettingsWindowHandle = handle;
+
+  proxyWindow.on('closed', () => {
+    if (loginProxySettingsWindowHandle === handle) {
+      loginProxySettingsWindowHandle = null;
+    }
+  });
+
+  proxyWindow.once('ready-to-show', () => {
+    if (!proxyWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(proxyWindow, resolvedParent, 0);
+      proxyWindow.show();
+      proxyWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(proxyWindow, buildThemedRendererQuery({
+    modal: 'login-proxy-settings',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!proxyWindow.isDestroyed()) {
+      proxyWindow.destroy();
+    }
+    if (loginProxySettingsWindowHandle === handle) {
+      loginProxySettingsWindowHandle = null;
+    }
+    console.error('[login-proxy-settings] failed to load proxy settings window', error);
   });
 }
 
@@ -10438,6 +10538,19 @@ ipcMain.handle(
     }
   ) => {
     return openLanguagePickerWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-login-proxy-settings-window',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openLoginProxySettingsWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );
 

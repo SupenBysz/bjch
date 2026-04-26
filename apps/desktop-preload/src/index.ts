@@ -568,6 +568,10 @@ export interface DesktopBridgeApi {
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
+  openLoginProxySettingsWindow(args: {
+    locale: 'zh-CN' | 'en-US';
+    theme?: DesktopWindowTheme;
+  }): Promise<void>;
   openRegisterAccountWindow(args: {
     locale: 'zh-CN' | 'en-US';
     theme?: DesktopWindowTheme;
@@ -1032,6 +1036,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openLanguagePicker(args) {
     return invokeDesktopChannel('open-language-picker', args);
+  },
+  async openLoginProxySettingsWindow(args) {
+    await invokeDesktopChannel('open-login-proxy-settings-window', args);
   },
   async openRegisterAccountWindow(args) {
     await invokeDesktopChannel('open-register-account-window', args);

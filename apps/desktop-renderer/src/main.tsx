@@ -9,6 +9,7 @@ import { AnnouncementDetailApp } from './AnnouncementDetailApp';
 import { LanguagePickerApp } from './LanguagePickerApp';
 import { NetworkLogWindowApp } from './NetworkLogWindowApp';
 import { PlatformPortDialogApp } from './PlatformPortDialogApp';
+import { ProxySettingsWindowApp } from './ProxySettingsWindowApp';
 import { RegisterAccountWindowApp } from './RegisterAccountWindowApp';
 import './styles.css';
 
@@ -20,6 +21,7 @@ const isAnnouncementDetailModal = modalKind === 'announcement-detail';
 const isLanguagePickerModal = params.get('modal') === 'language-picker';
 const isNetworkLogWindow = params.get('modal') === 'network-log';
 const isPlatformPortDialogModal = params.get('modal') === 'platform-port-dialog';
+const isProxySettingsWindow = params.get('modal') === 'login-proxy-settings';
 const isRegisterAccountWindow = params.get('modal') === 'register-account';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -37,6 +39,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <NetworkLogWindowApp />
       ) : isPlatformPortDialogModal ? (
         <PlatformPortDialogApp />
+      ) : isProxySettingsWindow ? (
+        <ProxySettingsWindowApp />
       ) : isRegisterAccountWindow ? (
         <RegisterAccountWindowApp />
       ) : (

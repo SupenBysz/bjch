@@ -298,6 +298,7 @@ type DesktopBridgeApi = {
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
+  openLoginProxySettingsWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openRegisterAccountWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsPanel(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openAnnouncementsList(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
@@ -526,15 +527,6 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
     gapFillInFlightCount?: number;
   };
 };
-type LoginProxyConfig = {
-  enabled: boolean;
-  protocol: 'http' | 'https' | 'socks5';
-  host: string;
-  port: string;
-  username: string;
-  password: string;
-};
-
 type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'quick-phrase' | 'settings';
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
@@ -969,8 +961,6 @@ type FloatingSecondaryNavState = {
 };
 const FIRST_LOGIN_AT_KEY_PREFIX = 'kt4-desktop-first-login-at:';
 const LEGACY_FIRST_LOGIN_AT_KEY_PREFIX = 'kt4-desktop-first-login-at:';
-const LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
-const LEGACY_LOGIN_PROXY_STORAGE_KEY = 'kt4-desktop-login-proxy';
 const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
@@ -2620,54 +2610,6 @@ function writeLocalStorageWithLegacyMirror(primaryKey: string, value: string, le
   }
 }
 
-function loadProxyConfig(): LoginProxyConfig {
-  if (typeof window === 'undefined') {
-    return {
-      enabled: false,
-      protocol: 'http',
-      host: '',
-      port: '',
-      username: '',
-      password: ''
-    };
-  }
-
-  try {
-    const raw = readLocalStorageWithLegacyFallback(LOGIN_PROXY_STORAGE_KEY, LEGACY_LOGIN_PROXY_STORAGE_KEY);
-    if (!raw) {
-      return {
-        enabled: false,
-        protocol: 'http',
-        host: '',
-        port: '',
-        username: '',
-        password: ''
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<LoginProxyConfig>;
-    return {
-      enabled: parsed.enabled ?? false,
-      protocol:
-        parsed.protocol === 'https' || parsed.protocol === 'socks5' || parsed.protocol === 'http'
-          ? parsed.protocol
-          : 'http',
-      host: parsed.host ?? '',
-      port: parsed.port ?? '',
-      username: parsed.username ?? '',
-      password: parsed.password ?? ''
-    };
-  } catch {
-    return {
-      enabled: false,
-      protocol: 'http',
-      host: '',
-      port: '',
-      username: '',
-      password: ''
-    };
-  }
-}
-
 function StatusBadge({ status }: { status?: DesktopAuthSnapshotV1['status'] }) {
   return <span className={`auth-status auth-status-${status ?? 'anonymous'}`}>{status ?? 'anonymous'}</span>;
 }
@@ -3961,7 +3903,6 @@ export function App() {
   const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appMessage, setAppMessage] = useState<AppMessageState | null>(null);
-  const [isProxyModalOpen, setIsProxyModalOpen] = useState(false);
   const [isNetworkLogOpen, setIsNetworkLogOpen] = useState(false);
   const [networkLogSnapshot, setNetworkLogSnapshot] = useState<NetworkLogSnapshotV1 | null>(null);
   const [networkLogFilter, setNetworkLogFilter] = useState<NetworkLogFilter>('host');
@@ -3969,7 +3910,6 @@ export function App() {
   const [selectedNetworkLogId, setSelectedNetworkLogId] = useState<string | null>(null);
   const [networkLogActiveTab, setNetworkLogActiveTab] = useState<NetworkLogDetailTab>('overview');
   const [networkLogRedactionEnabled, setNetworkLogRedactionEnabled] = useState(false);
-  const [proxyDraft, setProxyDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [selectedSection, setSelectedSection] = useState<WorkspaceSection>('home');
   const [homeWorkspaceTabs, setHomeWorkspaceTabs] = useState<HomeWorkspaceTab[]>(() => HOME_WORKSPACE_BASE_TABS);
   const [activeHomeWorkspaceTabId, setActiveHomeWorkspaceTabId] = useState<HomeWorkspaceTabID>(
@@ -4991,34 +4931,6 @@ export function App() {
       active = false;
     };
   }, [bridge, auth?.status, auth?.userId]);
-
-  useEffect(() => {
-    if (!isProxyModalOpen) {
-      return undefined;
-    }
-
-    function handleProxyModalKeydown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') {
-        return;
-      }
-      event.preventDefault();
-      setIsProxyModalOpen(false);
-    }
-
-    window.addEventListener('keydown', handleProxyModalKeydown);
-    return () => {
-      window.removeEventListener('keydown', handleProxyModalKeydown);
-    };
-  }, [isProxyModalOpen]);
-
-  function handleSaveProxy() {
-    writeLocalStorageWithLegacyMirror(
-      LOGIN_PROXY_STORAGE_KEY,
-      JSON.stringify(proxyDraft),
-      LEGACY_LOGIN_PROXY_STORAGE_KEY
-    );
-    setIsProxyModalOpen(false);
-  }
 
   function resolveNetworkText() {
     const probes = diagnostics?.probes ?? [];
@@ -10114,7 +10026,7 @@ export function App() {
                     type="button"
                     aria-label={copy.proxySettings}
                     title={copy.proxySettings}
-                    onClick={() => setIsProxyModalOpen(true)}
+                    onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}
                   >
                     <span className="login-form__tool-button-visual" aria-hidden="true">
                       <img
@@ -10204,109 +10116,6 @@ export function App() {
           </div>
         </section>
 
-        {isProxyModalOpen ? (
-          <div
-            className="modal-backdrop window-no-drag"
-            role="presentation"
-            onClick={(event) => {
-              if (event.target !== event.currentTarget) {
-                return;
-              }
-              setIsProxyModalOpen(false);
-            }}
-          >
-            <section
-              className="modal-card window-no-drag"
-              role="dialog"
-              aria-modal="true"
-              aria-label={copy.proxySettings}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <div className="modal-card__header">
-                <h2>{copy.proxySettings}</h2>
-                <button
-                  className="modal-card__close"
-                  type="button"
-                  aria-label={locale === 'zh-CN' ? '关闭代理设置' : 'Close proxy settings'}
-                  onClick={() => setIsProxyModalOpen(false)}
-                >
-                  <IconX size={18} stroke={2} />
-                </button>
-              </div>
-              <div className="modal-card__body">
-                <label className="switch-field">
-                  <input
-                    type="checkbox"
-                    checked={proxyDraft.enabled}
-                    onChange={(event) => setProxyDraft((current) => ({ ...current, enabled: event.target.checked }))}
-                  />
-                  <span>{copy.proxyEnabled}</span>
-                </label>
-                <div className="modal-grid">
-                  <label className="field">
-                    <span>{copy.proxyProtocol}</span>
-                    <select
-                      value={proxyDraft.protocol}
-                      onChange={(event) =>
-                        setProxyDraft((current) => ({
-                          ...current,
-                          protocol: event.target.value as LoginProxyConfig['protocol']
-                        }))
-                      }
-                    >
-                      <option value="http">HTTP</option>
-                      <option value="https">HTTPS</option>
-                      <option value="socks5">SOCKS5</option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>{copy.proxyPort}</span>
-                    <input
-                      value={proxyDraft.port}
-                      onChange={(event) => setProxyDraft((current) => ({ ...current, port: event.target.value }))}
-                      placeholder="7890"
-                    />
-                  </label>
-                </div>
-                <label className="field">
-                  <span>{copy.proxyHost}</span>
-                  <input
-                    value={proxyDraft.host}
-                    onChange={(event) => setProxyDraft((current) => ({ ...current, host: event.target.value }))}
-                    placeholder={locale === 'zh-CN' ? '请输入代理地址' : 'Enter proxy host'}
-                  />
-                </label>
-                <div className="modal-grid">
-                  <label className="field">
-                    <span>{copy.proxyUsername}</span>
-                    <input
-                      value={proxyDraft.username}
-                      onChange={(event) => setProxyDraft((current) => ({ ...current, username: event.target.value }))}
-                      placeholder={locale === 'zh-CN' ? '可选' : 'Optional'}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{copy.proxyPassword}</span>
-                    <input
-                      type="password"
-                      value={proxyDraft.password}
-                      onChange={(event) => setProxyDraft((current) => ({ ...current, password: event.target.value }))}
-                      placeholder={locale === 'zh-CN' ? '可选' : 'Optional'}
-                    />
-                  </label>
-                </div>
-              </div>
-              <div className="modal-card__actions">
-                <button className="secondary-button secondary-button-ghost" type="button" onClick={() => setIsProxyModalOpen(false)}>
-                  {copy.cancel}
-                </button>
-                <button className="primary-button" type="button" onClick={handleSaveProxy}>
-                  {copy.save}
-                </button>
-              </div>
-            </section>
-          </div>
-        ) : null}
       </main>
     );
   }
@@ -13024,7 +12833,7 @@ export function App() {
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
                                     </Text>
-                                    <Button size="xs" variant="light" onClick={() => setIsProxyModalOpen(true)}>
+                                    <Button size="xs" variant="light" onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}>
                                       {locale === 'zh-CN' ? '配置代理' : 'Configure Proxy'}
                                     </Button>
                                   </Stack>
