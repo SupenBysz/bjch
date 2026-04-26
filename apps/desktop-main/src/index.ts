@@ -1,6 +1,7 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -503,10 +504,32 @@ function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
   if (process.env.NODE_ENV === 'development') {
     return 'development';
   }
+  if (isRunningPackagedAppFromGitWorkspace()) {
+    return 'development';
+  }
   if (process.env.NODE_ENV === 'production' || app.isPackaged) {
     return 'production';
   }
   return 'development';
+}
+
+function isRunningPackagedAppFromGitWorkspace() {
+  if (!app.isPackaged) {
+    return false;
+  }
+
+  let currentDir = app.getAppPath();
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (existsSync(path.join(currentDir, '.git'))) {
+      return true;
+    }
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      return false;
+    }
+    currentDir = parentDir;
+  }
+  return false;
 }
 
 const runtimeContext: HostRuntimeContext = {

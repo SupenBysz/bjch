@@ -477,6 +477,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /slot\.hidden = false;/);
   assert.match(source, /slot\.style\.removeProperty\('display'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
+  assert.match(source, /min-width: 200px !important;/);
 });
 
 test('local whatsapp runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {

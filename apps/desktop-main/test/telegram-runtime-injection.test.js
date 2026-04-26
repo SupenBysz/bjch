@@ -911,6 +911,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(source, /right: -28px !important;/);
   assert.match(source, /\[data-kt4-message-display-ai-action="true"\]/);
   assert.match(source, /width: var\(--kt4-message-display-width, auto\) !important;/);
+  assert.match(source, /min-width: 200px !important;/);
   assert.match(source, /z-index: 1 !important;/);
   assert.match(source, /\[data-kt4-direction="incoming"\]/);
   assert.match(source, /margin-right: auto !important;/);

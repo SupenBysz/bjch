@@ -10421,6 +10421,7 @@ const telegramAdapterStyles = String.raw`
   display: block !important;
   width: var(--kt4-message-display-width, auto) !important;
   max-width: var(--kt4-message-display-width, 100%) !important;
+  min-width: 200px !important;
   min-height: 34px !important;
   margin: 0 !important;
   padding: 8px 48px 8px 12px !important;
@@ -17967,7 +17968,7 @@ const whatsappAdapterStyles = String.raw`
 .kt4-whatsapp-message-display-translation > [data-kt4-message-display-host="true"] {
   display: block !important;
   position: relative !important;
-  min-width: 0;
+  min-width: 200px !important;
   width: 100% !important;
   max-width: 100% !important;
   margin: 0 !important;

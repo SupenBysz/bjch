@@ -3377,6 +3377,7 @@ select {
 }
 
 .native-stage__message {
+  min-width: 200px;
   max-width: 420px;
   display: grid;
   gap: 6px;
