@@ -57,6 +57,7 @@ import type {
   ContactProfileListItemV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
   DesktopConsumptionModePolicyV1,
@@ -111,7 +112,6 @@ import type {
   PluginRuntimeStateSnapshotV1,
   PluginTransportTapConfigV1,
   PluginTransportTapRuleV1,
-  UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1,
   TelegramConversationSnapshotV1
 } from '@kt4/contracts';
@@ -6549,9 +6549,9 @@ function normalizeRuntimeContactProfilePanelConversation(
   };
 }
 
-function normalizeRuntimeContactProfilePanelProfileCore(profileCore: Record<string, unknown> | null | undefined) {
+function normalizeRuntimeContactProfilePanelProfileData(profileData: Record<string, unknown> | null | undefined) {
   const normalized: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(profileCore ?? {})) {
+  for (const [key, value] of Object.entries(profileData ?? {})) {
     if (!key.trim()) {
       continue;
     }
@@ -6562,7 +6562,7 @@ function normalizeRuntimeContactProfilePanelProfileCore(profileCore: Record<stri
 
 function buildRuntimeContactProfilePanelCreatePayload(
   conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'],
-  profileCore: Record<string, unknown>
+  profileData: Record<string, unknown>
 ): CreateContactProfileRequestV1 | null {
   const targetUid = normalizeRuntimeContactProfilePanelText(conversation.peerId) ||
     normalizeRuntimeContactProfilePanelText(conversation.conversationId);
@@ -6570,41 +6570,31 @@ function buildRuntimeContactProfilePanelCreatePayload(
     return null;
   }
   const title = normalizeRuntimeContactProfilePanelText(conversation.title) || targetUid;
-  const nextProfileCore = {
-    ...profileCore,
-    displayName: normalizeRuntimeContactProfilePanelText(profileCore.displayName) || title,
-    remarkName: normalizeRuntimeContactProfilePanelText(profileCore.remarkName) || title,
+  const nextProfileData = {
+    ...profileData,
+    name: normalizeRuntimeContactProfilePanelText(profileData.name) || title,
     peerId: normalizeRuntimeContactProfilePanelText(conversation.peerId),
     conversationId: normalizeRuntimeContactProfilePanelText(conversation.conversationId),
     kind: normalizeRuntimeContactProfilePanelText(conversation.kind) || 'user'
   };
   return {
     targetUid,
-    displayName: normalizeRuntimeContactProfilePanelText(nextProfileCore.displayName) || targetUid,
+    displayName: normalizeRuntimeContactProfilePanelText(nextProfileData.name) || targetUid,
     avatarUrl: normalizeRuntimeContactProfilePanelText(conversation.avatarUrl) || undefined,
-    remarkName: normalizeRuntimeContactProfilePanelText(nextProfileCore.remarkName),
-    tags: [],
-    profileCore: nextProfileCore,
-    profileExtensions: {}
+    profileData: nextProfileData
   };
 }
 
 function buildRuntimeContactProfilePanelUpdatePayload(
   detail: ContactProfileDetailV1,
-  profileCore: Record<string, unknown>
-): UpdateContactProfileRequestV1 {
-  const nextProfileCore = {
-    ...(detail.profileCore ?? {}),
-    ...profileCore
+  profileData: Record<string, unknown>
+): PatchContactProfileRequestV1 {
+  const nextProfileData = {
+    ...(detail.profileData ?? {}),
+    ...profileData
   };
   return {
-    avatarUrl: detail.contact.avatarUrl,
-    avatarAssetId: detail.contact.avatarAssetId,
-    remarkName: normalizeRuntimeContactProfilePanelText(nextProfileCore.remarkName) ||
-      normalizeRuntimeContactProfilePanelText(detail.contact.remarkName),
-    tags: detail.contact.tags ?? [],
-    profileCore: nextProfileCore,
-    profileExtensions: detail.profileExtensions ?? {}
+    profileData: nextProfileData
   };
 }
 
@@ -6615,10 +6605,9 @@ async function loadRuntimeContactProfilePanel(
   const conversation = normalizeRuntimeContactProfilePanelConversation(request.conversation);
   const matchedContactId = normalizeRuntimeContactProfilePanelText(request.matchedContactId);
 
-  const [fieldSchemas, tagSchema] = await Promise.all([
-    contactProfileRuntime.getFieldSchemas().catch(() => null),
-    contactProfileRuntime.getTagSchema().catch(() => null)
-  ]);
+  const schemas = await contactProfileRuntime.getEffectiveSchemas().catch(() => null);
+  const fieldSchemas = schemas?.fieldSchema ?? null;
+  const tagSchema = schemas?.tagSchema ?? null;
 
   let detail: ContactProfileDetailV1 | null = null;
   let matchedContact: ContactProfileListItemV1 | null = null;
@@ -6637,9 +6626,11 @@ async function loadRuntimeContactProfilePanel(
     matchedContact = resolved.matched ?? null;
   }
 
-  const tagValues = detail
-    ? await contactProfileRuntime.getContactTagValues(accountId, detail.contact.id).catch(() => null)
-    : null;
+  const tagValues = detail?.tagValues
+    ? { version: detail.tagSchemaVersion, values: detail.tagValues }
+    : detail
+      ? await contactProfileRuntime.getContactTags(accountId, detail.contact.id).catch(() => null)
+      : null;
 
   return {
     accountId,
@@ -6658,16 +6649,16 @@ async function saveRuntimeContactProfilePanel(
   const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
   const conversation = normalizeRuntimeContactProfilePanelConversation(request.conversation);
   const contactId = normalizeRuntimeContactProfilePanelText(request.contactId);
-  const profileCore = normalizeRuntimeContactProfilePanelProfileCore(request.profileCore);
+  const profileData = normalizeRuntimeContactProfilePanelProfileData(request.profileData);
 
   let savedDetail: ContactProfileDetailV1;
   if (contactId) {
     const currentDetail = await contactProfileRuntime.getContactProfile(accountId, contactId);
-    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileCore);
-    const updated = await contactProfileRuntime.updateContactProfile(accountId, contactId, updatePayload);
+    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileData);
+    const updated = await contactProfileRuntime.patchContactProfile(accountId, contactId, updatePayload);
     savedDetail = updated.profile;
   } else {
-    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileCore);
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileData);
     if (!createPayload) {
       throw new Error('contact_profile_panel_missing_target_uid');
     }
@@ -6675,10 +6666,10 @@ async function saveRuntimeContactProfilePanel(
     savedDetail = created.profile;
   }
 
-  const tagValueChanges = Array.isArray(request.tagValueChanges) ? request.tagValueChanges : [];
-  if (tagValueChanges.length > 0) {
-    await contactProfileRuntime.patchContactTagValues(accountId, savedDetail.contact.id, {
-      changes: tagValueChanges
+  const tagChanges = Array.isArray(request.tagChanges) ? request.tagChanges : [];
+  if (tagChanges.length > 0) {
+    await contactProfileRuntime.patchContactTags(accountId, savedDetail.contact.id, {
+      changes: tagChanges
     });
   }
 
@@ -9383,8 +9374,8 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     }
     const updatedTargetLang =
       normalizePreviewLanguageCode(
-        typeof created.profile.profileCore?.language === 'string'
-          ? created.profile.profileCore.language
+        typeof created.profile.profileData?.language === 'string'
+          ? created.profile.profileData.language
           : nextTargetLang
       ) ?? nextTargetLang;
     const updatedTargetLangLabel = resolvePreviewLanguageLabel(updatedTargetLang);
@@ -9461,19 +9452,13 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
 
   const updated = await (async () => {
     const detail = await contactProfileRuntime.getContactProfile(scopedAccountId, matchedContactId);
-    const nextProfileCore: Record<string, unknown> = {
-      ...(detail.profileCore ?? {}),
+    const nextProfileData: Record<string, unknown> = {
+      ...(detail.profileData ?? {}),
       language: nextTargetLang
     };
-    const nextRemarkName = String(
-      nextProfileCore.remarkName ?? detail.contact.remarkName ?? detail.contact.displayName ?? ''
-    ).trim();
 
-    return contactProfileRuntime.updateContactProfile(scopedAccountId, matchedContactId, {
-      remarkName: nextRemarkName,
-      tags: detail.contact.tags ?? [],
-      profileCore: nextProfileCore,
-      profileExtensions: detail.profileExtensions ?? {}
+    return contactProfileRuntime.patchContactProfile(scopedAccountId, matchedContactId, {
+      profileData: nextProfileData
     });
   })().catch((error) => {
     if (!languageOverrideFallback) {
@@ -9504,8 +9489,8 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
 
   const updatedTargetLang =
     normalizePreviewLanguageCode(
-      typeof updated.profile.profileCore?.language === 'string'
-        ? updated.profile.profileCore.language
+      typeof updated.profile.profileData?.language === 'string'
+        ? updated.profile.profileData.language
         : nextTargetLang
     ) ?? nextTargetLang;
   const updatedTargetLangLabel = resolvePreviewLanguageLabel(updatedTargetLang);

@@ -61,24 +61,20 @@ export function buildConversationTranslationPreviewCreateContactPayload(input: {
   }
 
   const displayName = title || targetUid;
-  const nextProfileCore: Record<string, unknown> = {
-    displayName,
-    remarkName: displayName,
+  const profileData: Record<string, unknown> = {
+    name: displayName,
     peerId,
     conversationId
   };
   const nextTargetLang = normalizePreviewLanguageCode(input.targetLang) ?? `${input.targetLang ?? ''}`.trim();
   if (nextTargetLang) {
-    nextProfileCore.language = nextTargetLang;
+    profileData.language = nextTargetLang;
   }
 
   return {
     targetUid,
     displayName,
-    remarkName: displayName,
-    tags: [],
-    profileCore: nextProfileCore,
-    profileExtensions: {}
+    profileData
   };
 }
 
@@ -146,8 +142,8 @@ export async function resolveConversationTranslationPreviewContext(input: {
   });
 
   const targetLangRaw =
-    typeof resolved.detail?.profileCore?.language === 'string'
-      ? resolved.detail.profileCore.language
+    typeof resolved.detail?.profileData?.language === 'string'
+      ? resolved.detail.profileData.language
       : null;
   const targetLang = normalizePreviewLanguageCode(targetLangRaw);
   const targetLangLabel = resolvePreviewLanguageLabel(targetLang);

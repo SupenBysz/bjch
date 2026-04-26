@@ -3,15 +3,18 @@ import type {
   ContactProfileAccountSnapshotV1,
   ContactProfileAccountV1,
   ContactProfileDetailV1,
+  ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaSetV1,
+  ContactProfileImportSnapshotRequestV1,
+  ContactProfileImportSnapshotResponseV1,
   ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagsResponseV1,
   ContactTagSchemaV1,
-  ContactTagValuesResponseV1,
-  PatchContactTagValuesRequestV1,
-  UpdateContactProfileRequestV1,
+  PatchContactProfileRequestV1,
+  PatchContactTagsRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
 import type {
@@ -62,6 +65,17 @@ export function registerContactProfileIpcHandlers(
     'kt4-desktop:contact-profile-get-account',
     async (_event, args: { accountId: string }): Promise<ContactProfileAccountV1> => {
       return contactProfileRuntime.getAccount(args.accountId);
+    }
+  );
+
+  registerCompatHandle(
+    ipcMain,
+    'kt4-desktop:contact-profile-import-snapshot',
+    async (
+      _event,
+      args: { accountId: string; payload: ContactProfileImportSnapshotRequestV1 }
+    ): Promise<ContactProfileImportSnapshotResponseV1> => {
+      return contactProfileRuntime.importContactSnapshot(args.accountId, args.payload);
     }
   );
 
@@ -134,16 +148,24 @@ export function registerContactProfileIpcHandlers(
 
   registerCompatHandle(
     ipcMain,
-    'kt4-desktop:contact-profile-update-contact',
+    'kt4-desktop:contact-profile-patch-contact-profile',
     async (
       _event,
       args: {
         accountId: string;
         contactId: string;
-        payload: UpdateContactProfileRequestV1;
+        payload: PatchContactProfileRequestV1;
       }
     ): Promise<UpdateContactProfileResponseV1> => {
-      return contactProfileRuntime.updateContactProfile(args.accountId, args.contactId, args.payload);
+      return contactProfileRuntime.patchContactProfile(args.accountId, args.contactId, args.payload);
+    }
+  );
+
+  registerCompatHandle(
+    ipcMain,
+    'kt4-desktop:contact-profile-get-effective-schemas',
+    async (): Promise<ContactProfileEffectiveSchemasV1> => {
+      return contactProfileRuntime.getEffectiveSchemas();
     }
   );
 
@@ -181,24 +203,24 @@ export function registerContactProfileIpcHandlers(
 
   registerCompatHandle(
     ipcMain,
-    'kt4-desktop:contact-profile-get-contact-tag-values',
-    async (_event, args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1> => {
-      return contactProfileRuntime.getContactTagValues(args.accountId, args.contactId);
+    'kt4-desktop:contact-profile-get-contact-tags',
+    async (_event, args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1> => {
+      return contactProfileRuntime.getContactTags(args.accountId, args.contactId);
     }
   );
 
   registerCompatHandle(
     ipcMain,
-    'kt4-desktop:contact-profile-patch-contact-tag-values',
+    'kt4-desktop:contact-profile-patch-contact-tags',
     async (
       _event,
       args: {
         accountId: string;
         contactId: string;
-        payload: PatchContactTagValuesRequestV1;
+        payload: PatchContactTagsRequestV1;
       }
-    ): Promise<ContactTagValuesResponseV1> => {
-      return contactProfileRuntime.patchContactTagValues(args.accountId, args.contactId, args.payload);
+    ): Promise<ContactTagsResponseV1> => {
+      return contactProfileRuntime.patchContactTags(args.accountId, args.contactId, args.payload);
     }
   );
 
@@ -210,11 +232,4 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
-    ipcMain,
-    'kt4-desktop:contact-profile-trigger-legacy-import',
-    async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
-      return contactProfileRuntime.triggerLegacyImport(args.accountId);
-    }
-  );
 }

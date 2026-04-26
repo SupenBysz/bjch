@@ -4,11 +4,12 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
   ContactProfileDetailV1,
-  ContactProfileListItemV1
+  ContactProfileListItemV1,
+  ContactTagValueV1
 } from '@kt4/contracts';
 import type { AuthRuntime } from './auth-runtime';
 
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 const CACHE_RELATIVE_PATH = path.join('state', 'contact-profile-cache.sqlite');
 
 interface ContactProfileCacheRuntimeOptions {
@@ -22,16 +23,15 @@ interface ContactProfileCacheRow {
   target_uid: string;
   display_name: string;
   normalized_display_name: string;
-  remark_name?: string | null;
-  normalized_remark_name?: string | null;
   avatar_url?: string | null;
   avatar_asset_id?: string | null;
-  tags_json: string;
+  profile_summary_json?: string | null;
+  tag_summary_json?: string | null;
   sync_status: string;
-  profile_core_json?: string | null;
-  profile_extensions_json?: string | null;
-  field_schema_id?: string | null;
-  last_legacy_sync_at?: string | null;
+  profile_data_json?: string | null;
+  schema_version?: string | null;
+  tag_schema_version?: string | null;
+  tag_values_json?: string | null;
   has_detail: number;
   cached_at: string;
 }
@@ -68,7 +68,6 @@ function safeParseObject(raw?: string | null) {
   if (!raw) {
     return {} as Record<string, unknown>;
   }
-
   try {
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
@@ -77,10 +76,13 @@ function safeParseObject(raw?: string | null) {
   }
 }
 
-function safeParseTags(raw: string) {
+function safeParseTagValues(raw?: string | null) {
+  if (!raw) {
+    return [] as ContactTagValueV1[];
+  }
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+    return Array.isArray(parsed) ? (parsed.filter(Boolean) as ContactTagValueV1[]) : [];
   } catch {
     return [];
   }
@@ -93,8 +95,8 @@ function mapListItem(row: ContactProfileCacheRow): ContactProfileListItemV1 {
     displayName: row.display_name,
     avatarUrl: row.avatar_url ?? undefined,
     avatarAssetId: row.avatar_asset_id ?? undefined,
-    remarkName: row.remark_name ?? undefined,
-    tags: safeParseTags(row.tags_json),
+    profileSummary: safeParseObject(row.profile_summary_json),
+    tagSummary: safeParseTagValues(row.tag_summary_json),
     syncStatus: row.sync_status
   };
 }
@@ -103,13 +105,12 @@ function mapDetail(row: ContactProfileCacheRow): ContactProfileDetailV1 | null {
   if (!row.has_detail) {
     return null;
   }
-
   return {
     contact: mapListItem(row),
-    profileCore: safeParseObject(row.profile_core_json),
-    profileExtensions: safeParseObject(row.profile_extensions_json),
-    fieldSchemaId: row.field_schema_id ?? undefined,
-    lastLegacySyncAt: row.last_legacy_sync_at ?? undefined
+    profileData: safeParseObject(row.profile_data_json),
+    schemaVersion: row.schema_version ?? undefined,
+    tagSchemaVersion: row.tag_schema_version ?? undefined,
+    tagValues: safeParseTagValues(row.tag_values_json)
   };
 }
 
@@ -119,7 +120,6 @@ function scoreCachedMatch(row: ContactProfileCacheRow, request: ContactProfileCa
   const normalizedConversationId = normalizeText(request.conversationId);
   const targetUid = normalizeText(row.target_uid);
   const displayName = normalizeSearchText(row.display_name);
-  const remarkName = normalizeSearchText(row.remark_name);
 
   let score = 0;
   if (normalizedPeerId && targetUid === normalizedPeerId) {
@@ -131,13 +131,9 @@ function scoreCachedMatch(row: ContactProfileCacheRow, request: ContactProfileCa
   if (normalizedTitle && displayName === normalizedTitle) {
     score += 60;
   }
-  if (normalizedTitle && remarkName === normalizedTitle) {
-    score += 55;
-  }
-  if (normalizedTitle && (displayName.includes(normalizedTitle) || remarkName.includes(normalizedTitle))) {
+  if (normalizedTitle && displayName.includes(normalizedTitle)) {
     score += 30;
   }
-
   return score;
 }
 
@@ -155,7 +151,6 @@ export function createContactProfileCacheRuntime(
     if (database) {
       return database;
     }
-
     database = new DatabaseSync(cachePath);
     database.exec('PRAGMA journal_mode = WAL;');
     database.exec('PRAGMA foreign_keys = ON;');
@@ -170,7 +165,16 @@ export function createContactProfileCacheRuntime(
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+    `);
 
+    const currentVersion = db
+      .prepare('SELECT schema_version FROM storage_meta WHERE id = 1')
+      .get() as { schema_version?: number } | undefined;
+    if (!currentVersion || currentVersion.schema_version !== STORAGE_VERSION) {
+      db.exec('DROP TABLE IF EXISTS contact_profile_entry;');
+    }
+
+    db.exec(`
       CREATE TABLE IF NOT EXISTS contact_profile_entry (
         user_id TEXT NOT NULL,
         account_id TEXT NOT NULL,
@@ -178,16 +182,15 @@ export function createContactProfileCacheRuntime(
         target_uid TEXT NOT NULL,
         display_name TEXT NOT NULL,
         normalized_display_name TEXT NOT NULL,
-        remark_name TEXT,
-        normalized_remark_name TEXT,
         avatar_url TEXT,
         avatar_asset_id TEXT,
-        tags_json TEXT NOT NULL,
+        profile_summary_json TEXT,
+        tag_summary_json TEXT,
         sync_status TEXT NOT NULL,
-        profile_core_json TEXT,
-        profile_extensions_json TEXT,
-        field_schema_id TEXT,
-        last_legacy_sync_at TEXT,
+        profile_data_json TEXT,
+        schema_version TEXT,
+        tag_schema_version TEXT,
+        tag_values_json TEXT,
         has_detail INTEGER NOT NULL DEFAULT 0,
         cached_at TEXT NOT NULL,
         PRIMARY KEY (user_id, account_id, contact_id)
@@ -198,9 +201,6 @@ export function createContactProfileCacheRuntime(
 
       CREATE INDEX IF NOT EXISTS idx_contact_profile_entry_display
       ON contact_profile_entry (user_id, account_id, normalized_display_name);
-
-      CREATE INDEX IF NOT EXISTS idx_contact_profile_entry_remark
-      ON contact_profile_entry (user_id, account_id, normalized_remark_name);
     `);
 
     const now = new Date().toISOString();
@@ -225,7 +225,6 @@ export function createContactProfileCacheRuntime(
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
       return null;
     }
-
     return authSnapshot.userId;
   }
 
@@ -246,25 +245,23 @@ export function createContactProfileCacheRuntime(
           target_uid,
           display_name,
           normalized_display_name,
-          remark_name,
-          normalized_remark_name,
           avatar_url,
           avatar_asset_id,
-          tags_json,
+          profile_summary_json,
+          tag_summary_json,
           sync_status,
           cached_at,
           has_detail
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT(user_id, account_id, contact_id) DO UPDATE SET
           target_uid = excluded.target_uid,
           display_name = excluded.display_name,
           normalized_display_name = excluded.normalized_display_name,
-          remark_name = excluded.remark_name,
-          normalized_remark_name = excluded.normalized_remark_name,
           avatar_url = excluded.avatar_url,
           avatar_asset_id = excluded.avatar_asset_id,
-          tags_json = excluded.tags_json,
+          profile_summary_json = excluded.profile_summary_json,
+          tag_summary_json = excluded.tag_summary_json,
           sync_status = excluded.sync_status,
           cached_at = excluded.cached_at
       `);
@@ -280,11 +277,10 @@ export function createContactProfileCacheRuntime(
             normalizeText(item.targetUid),
             normalizeText(item.displayName),
             normalizeSearchText(item.displayName),
-            normalizeText(item.remarkName) || null,
-            normalizeSearchText(item.remarkName) || null,
             normalizeText(item.avatarUrl) || null,
             normalizeText(item.avatarAssetId) || null,
-            JSON.stringify(item.tags ?? []),
+            JSON.stringify(item.profileSummary ?? {}),
+            JSON.stringify(item.tagSummary ?? []),
             normalizeText(item.syncStatus),
             now
           );
@@ -312,34 +308,32 @@ export function createContactProfileCacheRuntime(
           target_uid,
           display_name,
           normalized_display_name,
-          remark_name,
-          normalized_remark_name,
           avatar_url,
           avatar_asset_id,
-          tags_json,
+          profile_summary_json,
+          tag_summary_json,
           sync_status,
-          profile_core_json,
-          profile_extensions_json,
-          field_schema_id,
-          last_legacy_sync_at,
+          profile_data_json,
+          schema_version,
+          tag_schema_version,
+          tag_values_json,
           has_detail,
           cached_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         ON CONFLICT(user_id, account_id, contact_id) DO UPDATE SET
           target_uid = excluded.target_uid,
           display_name = excluded.display_name,
           normalized_display_name = excluded.normalized_display_name,
-          remark_name = excluded.remark_name,
-          normalized_remark_name = excluded.normalized_remark_name,
           avatar_url = excluded.avatar_url,
           avatar_asset_id = excluded.avatar_asset_id,
-          tags_json = excluded.tags_json,
+          profile_summary_json = excluded.profile_summary_json,
+          tag_summary_json = excluded.tag_summary_json,
           sync_status = excluded.sync_status,
-          profile_core_json = excluded.profile_core_json,
-          profile_extensions_json = excluded.profile_extensions_json,
-          field_schema_id = excluded.field_schema_id,
-          last_legacy_sync_at = excluded.last_legacy_sync_at,
+          profile_data_json = excluded.profile_data_json,
+          schema_version = excluded.schema_version,
+          tag_schema_version = excluded.tag_schema_version,
+          tag_values_json = excluded.tag_values_json,
           has_detail = 1,
           cached_at = excluded.cached_at
       `).run(
@@ -349,16 +343,15 @@ export function createContactProfileCacheRuntime(
         normalizeText(detail.contact.targetUid),
         normalizeText(detail.contact.displayName),
         normalizeSearchText(detail.contact.displayName),
-        normalizeText(detail.contact.remarkName) || null,
-        normalizeSearchText(detail.contact.remarkName) || null,
         normalizeText(detail.contact.avatarUrl) || null,
         normalizeText(detail.contact.avatarAssetId) || null,
-        JSON.stringify(detail.contact.tags ?? []),
+        JSON.stringify(detail.contact.profileSummary ?? {}),
+        JSON.stringify(detail.contact.tagSummary ?? []),
         normalizeText(detail.contact.syncStatus),
-        JSON.stringify(detail.profileCore ?? {}),
-        JSON.stringify(detail.profileExtensions ?? {}),
-        normalizeText(detail.fieldSchemaId) || null,
-        normalizeText(detail.lastLegacySyncAt) || null,
+        JSON.stringify(detail.profileData ?? {}),
+        normalizeText(detail.schemaVersion) || null,
+        normalizeText(detail.tagSchemaVersion) || null,
+        JSON.stringify(detail.tagValues ?? []),
         now
       );
     },
@@ -407,16 +400,15 @@ export function createContactProfileCacheRuntime(
           target_uid,
           display_name,
           normalized_display_name,
-          remark_name,
-          normalized_remark_name,
           avatar_url,
           avatar_asset_id,
-          tags_json,
+          profile_summary_json,
+          tag_summary_json,
           sync_status,
-          profile_core_json,
-          profile_extensions_json,
-          field_schema_id,
-          last_legacy_sync_at,
+          profile_data_json,
+          schema_version,
+          tag_schema_version,
+          tag_values_json,
           has_detail,
           cached_at
         FROM contact_profile_entry
@@ -426,9 +418,7 @@ export function createContactProfileCacheRuntime(
             (? <> '' AND target_uid = ?)
             OR (? <> '' AND target_uid = ?)
             OR (? <> '' AND normalized_display_name = ?)
-            OR (? <> '' AND normalized_remark_name = ?)
             OR (? <> '' AND instr(normalized_display_name, ?) > 0)
-            OR (? <> '' AND instr(normalized_remark_name, ?) > 0)
           )
         ORDER BY cached_at DESC
         LIMIT 32
@@ -439,10 +429,6 @@ export function createContactProfileCacheRuntime(
         normalizedPeerId,
         normalizedConversationId,
         normalizedConversationId,
-        normalizedTitle,
-        normalizedTitle,
-        normalizedTitle,
-        normalizedTitle,
         normalizedTitle,
         normalizedTitle,
         normalizedTitle,
@@ -459,7 +445,7 @@ export function createContactProfileCacheRuntime(
         }
       }
 
-      if (!bestRow || bestScore <= 0) {
+      if (!bestRow) {
         return {
           matched: null,
           detail: null

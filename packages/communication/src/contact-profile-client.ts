@@ -3,28 +3,27 @@ import type {
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
+  ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaSetV1,
-  ContactTagSchemaV1,
-  ContactTagValuesResponseV1,
+  ContactProfileImportSnapshotRequestV1,
+  ContactProfileImportSnapshotResponseV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
-  PatchContactTagValuesRequestV1,
-  UpdateContactProfileRequestV1,
+  ContactTagsResponseV1,
+  ContactTagSchemaV1,
+  PatchContactProfileRequestV1,
+  PatchContactTagsRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
 import {
-  createConfiguredGateway,
   createServiceClientInfo,
-  createGetRequest,
-  createRequestContext,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
 import {
   createKt4ConfiguredGateway,
   type Kt4ContractMode,
-  type Kt4Gateway,
   type Kt4RequestEnvelope
 } from './kt4-client';
 
@@ -37,12 +36,22 @@ export interface ContactProfileAuthContext {
 }
 
 export interface ContactProfileClient extends ServiceClient {
+  getEffectiveSchemas(
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileEffectiveSchemasV1>;
   upsertAccountSnapshot(
     accountId: string,
     payload: ContactProfileAccountSnapshotV1,
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileAccountV1>;
+  importContactSnapshot(
+    accountId: string,
+    payload: ContactProfileImportSnapshotRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileImportSnapshotResponseV1>;
   getAccount(accountId: string, auth: ContactProfileAuthContext, correlationId: string): Promise<ContactProfileAccountV1>;
   listContacts(
     args: ContactProfileListRequestV1,
@@ -61,10 +70,10 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<UpdateContactProfileResponseV1>;
-  updateContactProfile(
+  patchContactProfile(
     accountId: string,
     contactId: string,
-    payload: UpdateContactProfileRequestV1,
+    payload: PatchContactProfileRequestV1,
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<UpdateContactProfileResponseV1>;
@@ -88,25 +97,20 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactTagSchemaV1>;
-  getContactTagValues(
+  getContactTags(
     accountId: string,
     contactId: string,
     auth: ContactProfileAuthContext,
     correlationId: string
-  ): Promise<ContactTagValuesResponseV1>;
-  patchContactTagValues(
+  ): Promise<ContactTagsResponseV1>;
+  patchContactTags(
     accountId: string,
     contactId: string,
-    payload: PatchContactTagValuesRequestV1,
+    payload: PatchContactTagsRequestV1,
     auth: ContactProfileAuthContext,
     correlationId: string
-  ): Promise<ContactTagValuesResponseV1>;
+  ): Promise<ContactTagsResponseV1>;
   getSyncStatus(
-    accountId: string,
-    auth: ContactProfileAuthContext,
-    correlationId: string
-  ): Promise<ContactProfileSyncStatusV1>;
-  triggerLegacyImport(
     accountId: string,
     auth: ContactProfileAuthContext,
     correlationId: string
@@ -115,26 +119,6 @@ export interface ContactProfileClient extends ServiceClient {
 
 export interface ContactProfileClientOptions extends ServiceClientFactoryOptions {
   contractMode?: Kt4ContractMode;
-}
-
-function buildLegacyAuthHeaders(auth: ContactProfileAuthContext) {
-  const headers: Record<string, string> = {};
-
-  if (auth.accessToken) {
-    headers['X-KT4-Token'] = auth.accessToken;
-  }
-  if (auth.deviceId) {
-    headers['X-KTC-Device-Id'] = auth.deviceId;
-  }
-  if (auth.userId) {
-    headers['X-Debug-User-Id'] = auth.userId;
-  }
-  if (auth.tenantId) {
-    headers['X-Debug-Tenant-Id'] = auth.tenantId;
-    headers['X-KT4-Tenant-Id'] = auth.tenantId;
-  }
-
-  return headers;
 }
 
 function buildKt4AuthHeaders(auth: ContactProfileAuthContext) {
@@ -156,336 +140,246 @@ function buildKt4AuthHeaders(auth: ContactProfileAuthContext) {
   return headers;
 }
 
+function buildContactListQuery(args: ContactProfileListRequestV1) {
+  const query: Record<string, string | number | boolean | undefined> = {
+    keyword: args.keyword,
+    page: args.page,
+    pageSize: args.pageSize
+  };
+
+  for (const [fieldKey, value] of Object.entries(args.fieldFilters ?? {})) {
+    const normalizedKey = fieldKey.trim();
+    if (!normalizedKey || value === null || value === undefined) {
+      continue;
+    }
+    query[`field.${normalizedKey}`] = value;
+  }
+
+  return query;
+}
+
+function normalizeMutationResponse(
+  data: UpdateContactProfileResponseV1 | ContactProfileDetailV1
+): UpdateContactProfileResponseV1 {
+  if ('profile' in data && data.profile) {
+    return data;
+  }
+  const profile = data as ContactProfileDetailV1;
+  return {
+    profile,
+    compatibility: {
+      syncStatus: profile.contact.syncStatus
+    }
+  };
+}
+
 export function createContactProfileClient(options: ContactProfileClientOptions): ContactProfileClient {
-  const [info, gateway] = createConfiguredGateway('kt4-contact-profile-service', options);
   const contractMode = options.contractMode ?? 'kt4';
+  if (contractMode !== 'kt4') {
+    throw new Error('contact_profile_legacy_contract_removed');
+  }
+
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-contact-profile-service', {
     baseUrl: options.baseUrl,
     defaultHeaders: options.defaultHeaders
   });
-  const LEGACY_IMPORT_REQUEST_TIMEOUT_MS = 60_000;
 
-  function sendKt4Request<TPayload, TResponse>(request: Kt4RequestEnvelope<TPayload>) {
-    return kt4Gateway.send<TPayload, TResponse>(request);
+  async function sendKt4Request<TPayload, TResponse>(request: Kt4RequestEnvelope<TPayload>, errorCode: string) {
+    const response = await kt4Gateway.send<TPayload, TResponse>(request);
+    if (!response.success || !response.data) {
+      const detail = [response.status, response.code, response.error, response.correlationId]
+        .filter((entry) => entry !== undefined && entry !== '')
+        .join(' ');
+      throw new Error(detail || errorCode);
+    }
+    return response.data;
   }
 
   return {
     info() {
-      if (contractMode !== 'kt4') {
-        return info;
-      }
       return createServiceClientInfo('kt4-contact-profile-service', kt4Info.baseUrl);
     },
+    async getEffectiveSchemas(auth, correlationId) {
+      return sendKt4Request<never, ContactProfileEffectiveSchemasV1>(
+        {
+          method: 'GET',
+          endpoint: '/api/v1/contact-profile/schemas/effective',
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_effective_schemas_failed'
+      );
+    },
     async upsertAccountSnapshot(accountId, payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<ContactProfileAccountSnapshotV1, ContactProfileAccountV1>({
-              method: 'PUT',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/snapshot`,
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<ContactProfileAccountSnapshotV1, ContactProfileAccountV1>({
-              method: 'PUT',
-              endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/snapshot`,
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_upsert_account_snapshot_failed');
-      }
-      return response.data;
+      return sendKt4Request<ContactProfileAccountSnapshotV1, ContactProfileAccountV1>(
+        {
+          method: 'PUT',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/snapshot`,
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_upsert_account_snapshot_failed'
+      );
+    },
+    async importContactSnapshot(accountId, payload, auth, correlationId) {
+      return sendKt4Request<ContactProfileImportSnapshotRequestV1, ContactProfileImportSnapshotResponseV1>(
+        {
+          method: 'PUT',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/import-snapshot`,
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId,
+          timeoutMs: 60_000
+        },
+        'contact_profile_import_snapshot_failed'
+      );
     },
     async getAccount(accountId, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileAccountV1>({
-              method: 'GET',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<never, ContactProfileAccountV1>({
-              ...createGetRequest(`/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}`, correlationId),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_account_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactProfileAccountV1>(
+        {
+          method: 'GET',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}`,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_account_failed'
+      );
     },
     async listContacts(args, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileListResponseV1>({
-              method: 'GET',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(args.accountId)}/contacts`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId,
-              query: {
-                keyword: args.keyword,
-                page: args.page,
-                pageSize: args.pageSize
-              }
-            })
-          : await gateway.send<never, ContactProfileListResponseV1>({
-              ...createGetRequest(
-                `/api/contact-profile/v1/accounts/${encodeURIComponent(args.accountId)}/contacts`,
-                correlationId,
-                {
-                  keyword: args.keyword,
-                  page: args.page,
-                  pageSize: args.pageSize
-                }
-              ),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_list_contacts_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactProfileListResponseV1>(
+        {
+          method: 'GET',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(args.accountId)}/contacts`,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId,
+          query: buildContactListQuery(args)
+        },
+        'contact_profile_list_contacts_failed'
+      );
     },
     async getContactProfile(accountId, contactId, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileDetailV1>({
-              method: 'GET',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<never, ContactProfileDetailV1>({
-              ...createGetRequest(
-                `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
-                correlationId
-              ),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_contact_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactProfileDetailV1>(
+        {
+          method: 'GET',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_contact_failed'
+      );
     },
     async createContactProfile(accountId, payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<CreateContactProfileRequestV1, UpdateContactProfileResponseV1>({
-              method: 'POST',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts`,
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<CreateContactProfileRequestV1, UpdateContactProfileResponseV1>({
-              method: 'POST',
-              endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts`,
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_create_contact_failed');
-      }
-      return response.data;
+      const result = await sendKt4Request<CreateContactProfileRequestV1, UpdateContactProfileResponseV1 | ContactProfileDetailV1>(
+        {
+          method: 'POST',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts`,
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_create_contact_failed'
+      );
+      return normalizeMutationResponse(result);
     },
-    async updateContactProfile(accountId, contactId, payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<UpdateContactProfileRequestV1, UpdateContactProfileResponseV1>({
-              method: 'PUT',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<UpdateContactProfileRequestV1, UpdateContactProfileResponseV1>({
-              method: 'PUT',
-              endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}`,
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_update_contact_failed');
-      }
-      return response.data;
+    async patchContactProfile(accountId, contactId, payload, auth, correlationId) {
+      const result = await sendKt4Request<PatchContactProfileRequestV1, UpdateContactProfileResponseV1 | ContactProfileDetailV1>(
+        {
+          method: 'PATCH',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/profile`,
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_patch_profile_failed'
+      );
+      return normalizeMutationResponse(result);
     },
     async getFieldSchemas(version, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileFieldSchemaSetV1>({
-              method: 'GET',
-              endpoint: '/api/v1/contact-profile/field-schemas',
-              headers: buildKt4AuthHeaders(auth),
-              correlationId,
-              query: {
-                version: version ?? undefined
-              }
-            })
-          : await gateway.send<never, ContactProfileFieldSchemaSetV1>({
-              ...createGetRequest('/api/contact-profile/v1/field-schemas', correlationId, {
-                version: version ?? undefined
-              }),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_field_schemas_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactProfileFieldSchemaSetV1>(
+        {
+          method: 'GET',
+          endpoint: '/api/v1/contact-profile/field-schemas',
+          headers: buildKt4AuthHeaders(auth),
+          correlationId,
+          query: {
+            version: version ?? undefined
+          }
+        },
+        'contact_profile_get_field_schemas_failed'
+      );
     },
     async upsertFieldSchemas(payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<ContactProfileFieldSchemaSetV1, ContactProfileFieldSchemaSetV1>({
-              method: 'PUT',
-              endpoint: '/api/v1/contact-profile/field-schemas',
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<ContactProfileFieldSchemaSetV1, ContactProfileFieldSchemaSetV1>({
-              method: 'PUT',
-              endpoint: '/api/contact-profile/v1/field-schemas',
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_upsert_field_schemas_failed');
-      }
-      return response.data;
+      return sendKt4Request<ContactProfileFieldSchemaSetV1, ContactProfileFieldSchemaSetV1>(
+        {
+          method: 'PUT',
+          endpoint: '/api/v1/contact-profile/field-schemas',
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_upsert_field_schemas_failed'
+      );
     },
     async getTagSchema(version, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactTagSchemaV1>({
-              method: 'GET',
-              endpoint: '/api/v1/contact-profile/tag-schema',
-              headers: buildKt4AuthHeaders(auth),
-              correlationId,
-              query: {
-                version: version ?? undefined
-              }
-            })
-          : await gateway.send<never, ContactTagSchemaV1>({
-              ...createGetRequest('/api/contact-profile/v1/tag-schema', correlationId, {
-                version: version ?? undefined
-              }),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_tag_schema_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactTagSchemaV1>(
+        {
+          method: 'GET',
+          endpoint: '/api/v1/contact-profile/tag-schema',
+          headers: buildKt4AuthHeaders(auth),
+          correlationId,
+          query: {
+            version: version ?? undefined
+          }
+        },
+        'contact_profile_get_tag_schema_failed'
+      );
     },
     async upsertTagSchema(payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<ContactTagSchemaV1, ContactTagSchemaV1>({
-              method: 'PUT',
-              endpoint: '/api/v1/contact-profile/tag-schema',
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<ContactTagSchemaV1, ContactTagSchemaV1>({
-              method: 'PUT',
-              endpoint: '/api/contact-profile/v1/tag-schema',
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_upsert_tag_schema_failed');
-      }
-      return response.data;
+      return sendKt4Request<ContactTagSchemaV1, ContactTagSchemaV1>(
+        {
+          method: 'PUT',
+          endpoint: '/api/v1/contact-profile/tag-schema',
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_upsert_tag_schema_failed'
+      );
     },
-    async getContactTagValues(accountId, contactId, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactTagValuesResponseV1>({
-              method: 'GET',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<never, ContactTagValuesResponseV1>({
-              ...createGetRequest(
-                `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
-                correlationId
-              ),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_contact_tag_values_failed');
-      }
-      return response.data;
+    async getContactTags(accountId, contactId, auth, correlationId) {
+      return sendKt4Request<never, ContactTagsResponseV1>(
+        {
+          method: 'GET',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tags`,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_contact_tags_failed'
+      );
     },
-    async patchContactTagValues(accountId, contactId, payload, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<PatchContactTagValuesRequestV1, ContactTagValuesResponseV1>({
-              method: 'PATCH',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
-              payload,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<PatchContactTagValuesRequestV1, ContactTagValuesResponseV1>({
-              method: 'PATCH',
-              endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tag-values`,
-              payload,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_patch_contact_tag_values_failed');
-      }
-      return response.data;
+    async patchContactTags(accountId, contactId, payload, auth, correlationId) {
+      return sendKt4Request<PatchContactTagsRequestV1, ContactTagsResponseV1>(
+        {
+          method: 'PATCH',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/contacts/${encodeURIComponent(contactId)}/tags`,
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_patch_contact_tags_failed'
+      );
     },
     async getSyncStatus(accountId, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileSyncStatusV1>({
-              method: 'GET',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/sync/status`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId
-            })
-          : await gateway.send<never, ContactProfileSyncStatusV1>({
-              ...createGetRequest(
-                `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/status`,
-                correlationId
-              ),
-              headers: buildLegacyAuthHeaders(auth)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_get_sync_status_failed');
-      }
-      return response.data;
-    },
-    async triggerLegacyImport(accountId, auth, correlationId) {
-      const response =
-        contractMode === 'kt4'
-          ? await sendKt4Request<never, ContactProfileSyncStatusV1>({
-              method: 'POST',
-              endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/sync/import-legacy`,
-              headers: buildKt4AuthHeaders(auth),
-              correlationId,
-              timeoutMs: LEGACY_IMPORT_REQUEST_TIMEOUT_MS
-            })
-          : await gateway.send<never, ContactProfileSyncStatusV1>({
-              method: 'POST',
-              endpoint: `/api/contact-profile/v1/accounts/${encodeURIComponent(accountId)}/sync/import-legacy`,
-              headers: buildLegacyAuthHeaders(auth),
-              context: createRequestContext(correlationId, LEGACY_IMPORT_REQUEST_TIMEOUT_MS)
-            });
-      if (!response.success || !response.data) {
-        throw new Error(response.error ?? 'contact_profile_trigger_legacy_import_failed');
-      }
-      return response.data;
+      return sendKt4Request<never, ContactProfileSyncStatusV1>(
+        {
+          method: 'GET',
+          endpoint: `/api/v1/contact-profile/accounts/${encodeURIComponent(accountId)}/sync/status`,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_sync_status_failed'
+      );
     }
   };
 }

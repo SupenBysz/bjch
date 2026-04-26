@@ -8,8 +8,8 @@ import type {
   ContactProfileFieldSchemaSetV1,
   ContactProfileListItemV1,
   ContactTagSchemaV1,
-  ContactTagValuesResponseV1,
-  PatchContactTagValueChangeV1
+  ContactTagsResponseV1,
+  PatchContactTagChangeV1
 } from './contact-profile';
 import type { TelegramAccountSnapshotV1, TelegramAuthStateV1, TelegramConversationSnapshotV1, TelegramMessageSnapshotV1 } from './telegram';
 import type {
@@ -422,15 +422,15 @@ export interface RuntimeContactProfilePanelLoadResultV1 {
   detail: ContactProfileDetailV1 | null;
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null;
   tagSchema: ContactTagSchemaV1 | null;
-  tagValues: ContactTagValuesResponseV1 | null;
+  tagValues: ContactTagsResponseV1 | null;
 }
 
 export interface RuntimeContactProfilePanelSaveRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
   conversation: RuntimeContactProfilePanelConversationV1;
   contactId?: string | null;
-  profileCore: Record<string, unknown>;
-  tagValueChanges?: PatchContactTagValueChangeV1[];
+  profileData: Record<string, unknown>;
+  tagChanges?: PatchContactTagChangeV1[];
 }
 
 export interface RuntimeContactProfilePanelSaveResultV1 extends RuntimeContactProfilePanelLoadResultV1 {

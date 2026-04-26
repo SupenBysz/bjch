@@ -18,8 +18,26 @@ export interface ContactProfileAccountSnapshotV1 {
   avatarUrl?: string;
   avatarAssetId?: string;
   authState: string;
-  legacyAccountRaw?: string;
+  capturedAt?: string;
+  contacts?: ContactProfileSnapshotContactV1[];
+  fieldSchemas?: ContactProfileFieldSchemaSetV1;
+  tagSchema?: ContactTagSchemaV1;
+  tagValues?: Record<string, ContactTagValueV1[]>;
+  syncStatus?: ContactProfileSyncStatusV1;
 }
+
+export interface ContactProfileSnapshotContactV1 {
+  id?: string;
+  contactId?: string;
+  targetUid: string;
+  displayName: string;
+  avatarUrl?: string;
+  avatarAssetId?: string;
+  profileData?: Record<string, unknown>;
+  tagValues?: ContactTagValueV1[];
+}
+
+export type ContactProfileImportSnapshotRequestV1 = ContactProfileAccountSnapshotV1;
 
 export interface ContactProfileListItemV1 {
   id: string;
@@ -27,42 +45,63 @@ export interface ContactProfileListItemV1 {
   displayName: string;
   avatarUrl?: string;
   avatarAssetId?: string;
-  remarkName?: string;
-  tags: string[];
+  profileSummary?: Record<string, unknown>;
+  tagSummary?: ContactTagValueV1[];
   syncStatus: string;
+}
+
+export interface ContactProfileResolvedFieldV1 {
+  fieldKey: string;
+  label: string;
+  type: string;
+  position: string;
+  required?: boolean;
+  searchable?: boolean;
+  filterable?: boolean;
+  sortable?: boolean;
+  hasValue: boolean;
+  source?: string;
+  value?: unknown;
+  defaultUsed?: boolean;
 }
 
 export interface ContactProfileDetailV1 {
   contact: ContactProfileListItemV1;
-  profileCore: Record<string, unknown>;
-  profileExtensions: Record<string, unknown>;
-  fieldSchemaId?: string;
-  lastLegacySyncAt?: string;
+  profileData: Record<string, unknown>;
+  schemaVersion?: string;
+  resolvedFields?: ContactProfileResolvedFieldV1[];
+  tagSchemaVersion?: string;
+  tagValues?: ContactTagValueV1[];
 }
 
 export interface ContactProfileCompatibilitySummaryV1 {
   syncStatus: string;
-  legacyWritebackState: string;
-  lastLegacySyncAt?: string;
+  lastSyncedAt?: string;
 }
 
-export interface UpdateContactProfileRequestV1 {
-  avatarUrl?: string;
-  avatarAssetId?: string;
-  remarkName: string;
-  tags: string[];
-  profileCore: Record<string, unknown>;
-  profileExtensions: Record<string, unknown>;
+export interface PatchContactProfileRequestV1 {
+  profileData: Record<string, unknown>;
 }
 
-export interface CreateContactProfileRequestV1 extends UpdateContactProfileRequestV1 {
+export interface CreateContactProfileRequestV1 extends PatchContactProfileRequestV1 {
   targetUid: string;
   displayName: string;
+  avatarUrl?: string;
+  avatarAssetId?: string;
+  tagValues?: ContactTagValueV1[];
+  updatedBy?: string;
 }
 
 export interface UpdateContactProfileResponseV1 {
   profile: ContactProfileDetailV1;
   compatibility: ContactProfileCompatibilitySummaryV1;
+}
+
+export interface ContactProfileImportSnapshotResponseV1 {
+  accountId: string;
+  imported: number;
+  updated: number;
+  skipped: number;
 }
 
 export interface ContactProfileFieldSchemaV1 {
@@ -72,8 +111,11 @@ export interface ContactProfileFieldSchemaV1 {
   position: string;
   sortOrder: number;
   color?: string;
-  isLegacyCompatible: boolean;
   isEnabled: boolean;
+  required?: boolean;
+  searchable?: boolean;
+  filterable?: boolean;
+  sortable?: boolean;
   defaultValue?: unknown;
   validationRule?: unknown;
 }
@@ -115,8 +157,6 @@ export interface ContactTagItemV1 {
   placeholderText?: string;
   options?: ContactTagOptionV1[];
   isEnabled: boolean;
-  isLegacyCompatible: boolean;
-  legacyBindingKey?: string;
 }
 
 export interface ContactTagSchemaV1 {
@@ -133,20 +173,26 @@ export interface ContactTagValueV1 {
   conversationListText?: string;
 }
 
-export interface ContactTagValuesResponseV1 {
+export interface ContactTagsResponseV1 {
   version?: string;
   values: ContactTagValueV1[];
 }
 
-export interface PatchContactTagValueChangeV1 {
+export interface PatchContactTagChangeV1 {
   itemId: string;
   value?: string;
   values?: string[];
   color?: string;
 }
 
-export interface PatchContactTagValuesRequestV1 {
-  changes: PatchContactTagValueChangeV1[];
+export interface PatchContactTagsRequestV1 {
+  changes: PatchContactTagChangeV1[];
+}
+
+export interface ContactProfileEffectiveSchemasV1 {
+  fieldSchema: ContactProfileFieldSchemaSetV1;
+  tagSchema: ContactTagSchemaV1;
+  capabilities: string[];
 }
 
 export interface ContactConversationListLookupV1 {
@@ -178,6 +224,7 @@ export interface ContactProfileListResponseV1 {
   page: number;
   pageSize: number;
   total: number;
+  appliedFieldFilters?: Record<string, string>;
 }
 
 export interface ContactProfileSyncStatusV1 {
@@ -195,6 +242,7 @@ export interface ContactProfileListRequestV1 {
   page?: number;
   pageSize?: number;
   prefetchAvatarCount?: number;
+  fieldFilters?: Record<string, string | number | boolean | null | undefined>;
 }
 
 export interface ContactProfileDetailRequestV1 {

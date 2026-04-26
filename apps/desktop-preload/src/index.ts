@@ -17,13 +17,16 @@ import type {
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
+  ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaSetV1,
+  ContactProfileImportSnapshotRequestV1,
+  ContactProfileImportSnapshotResponseV1,
   ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagsResponseV1,
   ContactTagSchemaV1,
-  ContactTagValuesResponseV1,
   AnnouncementLocaleV1,
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
@@ -36,7 +39,8 @@ import type {
   Kt4ConsumptionModeCodeV1,
   NetworkLogEntryV1,
   NetworkLogSnapshotV1,
-  PatchContactTagValuesRequestV1,
+  PatchContactProfileRequestV1,
+  PatchContactTagsRequestV1,
   CreateQuickPhraseCategoryRequestV1,
   CreateQuickPhraseRequestV1,
   QuickPhraseCapabilitySnapshotV1,
@@ -56,7 +60,6 @@ import type {
   LocalTranslationPreviewResultV1,
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1,
-  UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
 import type { HostPluginResolutionSnapshot, HostRuntimeSnapshot } from '@kt4/host-core';
@@ -706,6 +709,10 @@ export interface DesktopBridgeApi {
   }): Promise<ContactProfileAccountV1>;
   getContactProfileAccount(args: { accountId: string }): Promise<ContactProfileAccountV1>;
   listContactProfiles(args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1>;
+  importContactProfileSnapshot(args: {
+    accountId: string;
+    payload: ContactProfileImportSnapshotRequestV1;
+  }): Promise<ContactProfileImportSnapshotResponseV1>;
   findCachedContactProfileMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
   resolveObservedContactProfileConversation(
     args: {
@@ -729,11 +736,12 @@ export interface DesktopBridgeApi {
     accountId: string;
     payload: CreateContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
-  updateContactProfile(args: {
+  patchContactProfile(args: {
     accountId: string;
     contactId: string;
-    payload: UpdateContactProfileRequestV1;
+    payload: PatchContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
+  getContactProfileEffectiveSchemas(): Promise<ContactProfileEffectiveSchemasV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
   upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
   refreshContactProfileConversationDecorations(args?: {
@@ -742,14 +750,13 @@ export interface DesktopBridgeApi {
   }): Promise<void>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
-  getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
-  patchContactTagValues(args: {
+  getContactTags(args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1>;
+  patchContactTags(args: {
     accountId: string;
     contactId: string;
-    payload: PatchContactTagValuesRequestV1;
-  }): Promise<ContactTagValuesResponseV1>;
+    payload: PatchContactTagsRequestV1;
+  }): Promise<ContactTagsResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
-  triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
   listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
   createQuickPhraseCategory(args: { payload: CreateQuickPhraseCategoryRequestV1 }): Promise<QuickPhraseCategoryV1>;
@@ -1154,6 +1161,9 @@ const bridgeApi: DesktopBridgeApi = {
   async listContactProfiles(args) {
     return invokeDesktopChannel('contact-profile-list-contacts', args);
   },
+  async importContactProfileSnapshot(args) {
+    return invokeDesktopChannel('contact-profile-import-snapshot', args);
+  },
   async findCachedContactProfileMatch(args) {
     return invokeDesktopChannel('contact-profile-find-cached-match', args);
   },
@@ -1169,8 +1179,11 @@ const bridgeApi: DesktopBridgeApi = {
   async createContactProfile(args) {
     return invokeDesktopChannel('contact-profile-create-contact', args);
   },
-  async updateContactProfile(args) {
-    return invokeDesktopChannel('contact-profile-update-contact', args);
+  async patchContactProfile(args) {
+    return invokeDesktopChannel('contact-profile-patch-contact-profile', args);
+  },
+  async getContactProfileEffectiveSchemas() {
+    return invokeDesktopChannel('contact-profile-get-effective-schemas');
   },
   async getContactProfileFieldSchemas(args) {
     return invokeDesktopChannel('contact-profile-get-field-schemas', args);
@@ -1187,17 +1200,14 @@ const bridgeApi: DesktopBridgeApi = {
   async upsertContactTagSchema(args) {
     return invokeDesktopChannel('contact-profile-upsert-tag-schema', args);
   },
-  async getContactTagValues(args) {
-    return invokeDesktopChannel('contact-profile-get-contact-tag-values', args);
+  async getContactTags(args) {
+    return invokeDesktopChannel('contact-profile-get-contact-tags', args);
   },
-  async patchContactTagValues(args) {
-    return invokeDesktopChannel('contact-profile-patch-contact-tag-values', args);
+  async patchContactTags(args) {
+    return invokeDesktopChannel('contact-profile-patch-contact-tags', args);
   },
   async getContactProfileSyncStatus(args) {
     return invokeDesktopChannel('contact-profile-get-sync-status', args);
-  },
-  async triggerContactProfileLegacyImport(args) {
-    return invokeDesktopChannel('contact-profile-trigger-legacy-import', args);
   },
   async getQuickPhraseCapability(args) {
     return invokeDesktopChannel('quick-phrase-get-capability', args);

@@ -50,49 +50,6 @@ const contactProfileInjectedPanelRuntime = String.raw`
             tags: 'Tags',
             select: 'Select'
           };
-      const fieldSections = [
-        {
-          id: 'basic',
-          label: locale === 'zh-CN' ? '基础资料' : 'Basic Info',
-          fields: ['language', 'remarkName', 'remarkAge', 'remarkBirthday', 'remarkIncome', 'remarkProfession', 'remarkLike', 'remarkLocation', 'remarkNationality']
-        },
-        {
-          id: 'status',
-          label: locale === 'zh-CN' ? '关系与状态' : 'Status',
-          fields: ['beginTime', 'remarkMaritalStatus', 'remarkIsCut', 'remarkIsCertified', 'remarkCutCount', 'remarkIntention']
-        },
-        {
-          id: 'transaction',
-          label: locale === 'zh-CN' ? '交易信息' : 'Transaction',
-          fields: ['remarkTransactionAccount', 'remarkVirtualPlatform', 'remarkRechargeAmount']
-        },
-        {
-          id: 'remark',
-          label: locale === 'zh-CN' ? '其他备注' : 'Other Remark',
-          fields: ['otherRemark']
-        }
-      ];
-      const fieldLabels = {
-        language: locale === 'zh-CN' ? '语种' : 'Language',
-        remarkName: locale === 'zh-CN' ? '姓名' : 'Name',
-        remarkAge: locale === 'zh-CN' ? '年龄' : 'Age',
-        remarkBirthday: locale === 'zh-CN' ? '生日' : 'Birthday',
-        remarkIncome: locale === 'zh-CN' ? '收入' : 'Income',
-        remarkProfession: locale === 'zh-CN' ? '职业' : 'Profession',
-        remarkLike: locale === 'zh-CN' ? '爱好' : 'Hobby',
-        remarkLocation: locale === 'zh-CN' ? '所在地' : 'Location',
-        remarkNationality: locale === 'zh-CN' ? '国籍' : 'Nationality',
-        beginTime: locale === 'zh-CN' ? '开始时间' : 'Start time',
-        remarkMaritalStatus: locale === 'zh-CN' ? '婚姻状态' : 'Marital status',
-        remarkIsCut: locale === 'zh-CN' ? '是否已购' : 'Purchased',
-        remarkIsCertified: locale === 'zh-CN' ? '是否认证' : 'Certification',
-        remarkCutCount: locale === 'zh-CN' ? '购买次数' : 'Purchase count',
-        remarkIntention: locale === 'zh-CN' ? '意向度' : 'Intent Score',
-        remarkTransactionAccount: locale === 'zh-CN' ? '交易账号' : 'Trading account',
-        remarkVirtualPlatform: locale === 'zh-CN' ? '平台' : 'Platform',
-        remarkRechargeAmount: locale === 'zh-CN' ? '购买金额' : 'Purchase amount',
-        otherRemark: locale === 'zh-CN' ? '其他备注' : 'Other remark'
-      };
       let state = null;
 
       function normalizePanelText(value) {
@@ -134,39 +91,28 @@ const contactProfileInjectedPanelRuntime = String.raw`
         ].join('-');
       }
 
-      function getFieldMeta(fieldKey) {
-        if (fieldKey === 'remarkMaritalStatus') {
-          return {
-            type: 'select',
-            options: [
-              { value: '0', label: locale === 'zh-CN' ? '未婚' : 'Unmarried' },
-              { value: '1', label: locale === 'zh-CN' ? '已婚' : 'Married' },
-              { value: '2', label: locale === 'zh-CN' ? '离异' : 'Divorced' }
-            ]
-          };
-        }
-        if (fieldKey === 'remarkIsCut') {
-          return {
-            type: 'select',
-            options: [
-              { value: '0', label: locale === 'zh-CN' ? '未买' : 'Not purchased' },
-              { value: '1', label: locale === 'zh-CN' ? '已买' : 'Purchased' }
-            ]
-          };
-        }
-        if (fieldKey === 'remarkIsCertified') {
-          return {
-            type: 'select',
-            options: [
-              { value: '0', label: locale === 'zh-CN' ? '未认证' : 'Not certified' },
-              { value: '1', label: locale === 'zh-CN' ? '已认证' : 'Certified' }
-            ]
-          };
-        }
-        if (fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
+      function getEnabledProfileFields() {
+        const fields = state && state.fieldSchemas && Array.isArray(state.fieldSchemas.fields)
+          ? state.fieldSchemas.fields
+          : [];
+        return fields
+          .filter((field) => field && field.isEnabled !== false && normalizePanelText(field.fieldKey))
+          .sort((a, b) => {
+            const leftOrder = Number.isFinite(a.sortOrder) ? a.sortOrder : 0;
+            const rightOrder = Number.isFinite(b.sortOrder) ? b.sortOrder : 0;
+            if (leftOrder === rightOrder) {
+              return normalizePanelText(a.fieldKey).localeCompare(normalizePanelText(b.fieldKey));
+            }
+            return leftOrder - rightOrder;
+          });
+      }
+
+      function getFieldMeta(field) {
+        const type = normalizePanelText(field && field.type).toLowerCase();
+        if (type === 'date') {
           return { type: 'date' };
         }
-        if (fieldKey === 'otherRemark') {
+        if (type === 'textarea' || type === 'long_text' || type === 'multiline') {
           return { type: 'textarea' };
         }
         return { type: 'text' };
@@ -329,20 +275,22 @@ const contactProfileInjectedPanelRuntime = String.raw`
         };
       }
 
-      function buildDraftProfileCore(detail, conversation) {
-        const profileCore = detail && detail.profileCore && typeof detail.profileCore === 'object' ? detail.profileCore : {};
+      function buildDraftProfileData(detail, conversation, fieldSchemas) {
+        const profileData = detail && detail.profileData && typeof detail.profileData === 'object' ? detail.profileData : {};
         const draft = {};
-        fieldSections.forEach((section) => {
-          section.fields.forEach((fieldKey) => {
-            const meta = getFieldMeta(fieldKey);
-            draft[fieldKey] = meta.type === 'date'
-              ? normalizePanelDateValue(profileCore[fieldKey])
-              : normalizePanelText(profileCore[fieldKey]);
-          });
+        const fields = fieldSchemas && Array.isArray(fieldSchemas.fields) ? fieldSchemas.fields : [];
+        fields.forEach((field) => {
+          const fieldKey = normalizePanelText(field && field.fieldKey);
+          if (!fieldKey || field.isEnabled === false) {
+            return;
+          }
+          const meta = getFieldMeta(field);
+          draft[fieldKey] = meta.type === 'date'
+            ? normalizePanelDateValue(profileData[fieldKey])
+            : normalizePanelText(profileData[fieldKey]);
         });
         if (!detail && conversation) {
-          draft.displayName = conversation.title || conversation.peerId || conversation.conversationId;
-          draft.remarkName = draft.remarkName || draft.displayName;
+          draft.name = draft.name || conversation.title || conversation.peerId || conversation.conversationId;
           draft.peerId = conversation.peerId || '';
           draft.conversationId = conversation.conversationId || '';
           draft.kind = conversation.kind || 'user';
@@ -380,7 +328,11 @@ const contactProfileInjectedPanelRuntime = String.raw`
           fieldSchemas: result && result.fieldSchemas ? result.fieldSchemas : null,
           tagSchema: result && result.tagSchema ? result.tagSchema : null,
           tagValues: result && result.tagValues ? result.tagValues : null,
-          profileDraft: buildDraftProfileCore(result && result.detail ? result.detail : null, conversation),
+          profileDraft: buildDraftProfileData(
+            result && result.detail ? result.detail : null,
+            conversation,
+            result && result.fieldSchemas ? result.fieldSchemas : null
+          ),
           tagDraft: buildDraftTagValues(result && result.tagValues ? result.tagValues : null)
         };
         state.initialSignature = buildCurrentSignature();
@@ -432,14 +384,12 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
       }
 
-      function renderProfileField(fieldKey) {
-        const meta = getFieldMeta(fieldKey);
+      function renderProfileField(field) {
+        const fieldKey = normalizePanelText(field && field.fieldKey);
+        const meta = getFieldMeta(field);
         const value = normalizePanelText(state.profileDraft[fieldKey]);
-        const label = fieldLabels[fieldKey] || fieldKey;
+        const label = normalizePanelText(field && field.label) || fieldKey;
         const common = 'data-profile-field="' + escapePanelHtml(fieldKey) + '"';
-        if (meta.type === 'select') {
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><select class="kt4-contact-profile-panel__select" ' + common + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + meta.options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label) + '</option>').join('') + '</select></div>';
-        }
         if (meta.type === 'textarea') {
           return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><textarea class="kt4-contact-profile-panel__textarea" rows="3" ' + common + '>' + escapePanelHtml(value) + '</textarea></div>';
         }
@@ -447,9 +397,25 @@ const contactProfileInjectedPanelRuntime = String.raw`
       }
 
       function renderProfileSections() {
-        return fieldSections.map((section) => {
-          const fields = section.fields.map(renderProfileField).join('');
-          return '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(section.label) + '</h3>' + fields + '</section>';
+        const fields = getEnabledProfileFields();
+        if (fields.length <= 0) {
+          return '';
+        }
+        const grouped = new Map();
+        fields.forEach((field) => {
+          const position = normalizePanelText(field.position) || 'profile';
+          if (!grouped.has(position)) {
+            grouped.set(position, []);
+          }
+          grouped.get(position).push(field);
+        });
+        return Array.from(grouped.entries()).map(([position, sectionFields]) => {
+          const sectionLabel = position === 'core'
+            ? labels.profile
+            : position === 'extension'
+              ? (locale === 'zh-CN' ? '扩展信息' : 'Extended Info')
+              : labels.profile;
+          return '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(sectionLabel) + '</h3>' + sectionFields.map(renderProfileField).join('') + '</section>';
         }).join('');
       }
 
@@ -654,8 +620,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const result = await bridge.saveContactProfilePanel({
             conversation: state.conversation,
             contactId: state.detail && state.detail.contact ? state.detail.contact.id : undefined,
-            profileCore: state.profileDraft,
-            tagValueChanges: buildTagValueChanges()
+            profileData: state.profileDraft,
+            tagChanges: buildTagValueChanges()
           });
           applyLoadResult(result, labels.saved);
         } catch (error) {

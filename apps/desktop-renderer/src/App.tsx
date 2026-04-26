@@ -76,15 +76,16 @@ import type {
   ContactProfileAccountV1,
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
+  ContactProfileEffectiveSchemasV1,
   ContactProfileFieldSchemaSetV1,
   ContactProfileListItemV1,
   ContactProfileListResponseV1,
   ContactProfileSyncStatusV1,
+  ContactTagsResponseV1,
   ContactTagItemV1,
   ContactTagItemTypeV1,
   ContactTagOptionV1,
   ContactTagSchemaV1,
-  ContactTagValuesResponseV1,
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
@@ -115,7 +116,8 @@ import type {
   NetworkLogChannelV1,
   NetworkLogEntryV1,
   NetworkLogSnapshotV1,
-  PatchContactTagValuesRequestV1,
+  PatchContactProfileRequestV1,
+  PatchContactTagsRequestV1,
   PluginAuthStateV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCategoryListResponseV1,
@@ -128,7 +130,6 @@ import type {
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
-  UpdateContactProfileRequestV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1
@@ -198,7 +199,7 @@ import homeTopLogoLayer10 from './assets/home/top-logo/part-10.svg';
 import loginWindowClose from './assets/login/login-window-close.svg';
 import loginWindowToggle from './assets/login/login-window-toggle.svg';
 import { AnnouncementContent, isSafeAnnouncementUrl } from './components/shared/AnnouncementContent';
-import { ThemedModal } from './components/shared/themed-mantine';
+import { ThemedModal, themedFieldClassNames } from './components/shared/themed-mantine';
 import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
 import { QuickPhraseWorkspace } from './QuickPhraseWorkspace';
@@ -259,7 +260,7 @@ interface PendingContactProfileContextSwitch {
   request: DesktopContactProfileFocusRequest;
 }
 
-const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['contact-tag-schema-v1', 'contact-tag-values-v1'];
+const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['schema-driven-rendering', 'contact-tags-v1'];
 
 type DesktopBridgeApi = {
   version: string;
@@ -402,11 +403,12 @@ type DesktopBridgeApi = {
     accountId: string;
     payload: CreateContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
-  updateContactProfile(args: {
+  patchContactProfile(args: {
     accountId: string;
     contactId: string;
-    payload: UpdateContactProfileRequestV1;
+    payload: PatchContactProfileRequestV1;
   }): Promise<UpdateContactProfileResponseV1>;
+  getContactProfileEffectiveSchemas(): Promise<ContactProfileEffectiveSchemasV1>;
   getContactProfileFieldSchemas(args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1>;
   upsertContactProfileFieldSchemas(args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1>;
   refreshContactProfileConversationDecorations(args?: {
@@ -415,14 +417,13 @@ type DesktopBridgeApi = {
   }): Promise<void>;
   getContactTagSchema(args?: { version?: string | null }): Promise<ContactTagSchemaV1>;
   upsertContactTagSchema(args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1>;
-  getContactTagValues(args: { accountId: string; contactId: string }): Promise<ContactTagValuesResponseV1>;
-  patchContactTagValues(args: {
+  getContactTags(args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1>;
+  patchContactTags(args: {
     accountId: string;
     contactId: string;
-    payload: PatchContactTagValuesRequestV1;
-  }): Promise<ContactTagValuesResponseV1>;
+    payload: PatchContactTagsRequestV1;
+  }): Promise<ContactTagsResponseV1>;
   getContactProfileSyncStatus(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
-  triggerContactProfileLegacyImport(args: { accountId: string }): Promise<ContactProfileSyncStatusV1>;
   getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
   listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
   createQuickPhraseCategory(args: { payload: CreateQuickPhraseCategoryRequestV1 }): Promise<QuickPhraseCategoryV1>;
@@ -906,7 +907,6 @@ async function copyTextToClipboard(text: string) {
   document.execCommand('copy');
   document.body.removeChild(textarea);
 }
-type TagCenterWorkspaceTab = 'groups' | 'fields' | 'legacy';
 type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection =
@@ -1358,8 +1358,8 @@ const WORKBENCH_COPY: Record<
     tools: {
       'lead-gen': '接粉获客',
       automation: '自动化',
-      contacts: '客户管理',
-      'tag-center': '标签中心',
+      contacts: '团队管理',
+      'tag-center': '客户属性',
       'quick-phrase': '快捷话术',
       settings: '设置'
     },
@@ -1401,7 +1401,7 @@ const WORKBENCH_COPY: Record<
       'lead-gen': 'Lead Gen',
       automation: 'Automation',
       contacts: 'Contacts',
-      'tag-center': 'Tag Center',
+      'tag-center': 'Customer Attributes',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
     },
@@ -1419,9 +1419,34 @@ type ContactTagPreviewSection = {
   items: ContactTagItemV1[];
 };
 
+type TagCenterProfileFieldSection = {
+  id: string;
+  label: string;
+  fields: ContactProfileFieldSchemaSetV1['fields'];
+};
+
 type ContactTagDraftValue = string | string[];
 type ContactTagDraftValues = Record<string, ContactTagDraftValue>;
 type ContactTagDraftColors = Record<string, string>;
+type ContactTagSchemaGovernanceOrigin = 'system' | 'custom' | 'unknown';
+type ContactTagSchemaLockLevel = 'readonly' | 'extendable' | 'editable' | 'unknown';
+type GovernedContactTagItem = ContactTagItemV1 & {
+  origin?: string;
+  definedScope?: string;
+  inherited?: boolean;
+  lockLevel?: string;
+  readonlyReason?: string;
+  permissions?: Partial<{
+    editable: boolean;
+    deletable: boolean;
+    movable: boolean;
+    keyEditable: boolean;
+    typeEditable: boolean;
+    optionEditable: boolean;
+    optionAppendable: boolean;
+    optionDeletable: boolean;
+  }>;
+};
 type TagCenterSaveFeedback = {
   tone: 'success' | 'error';
   title: string;
@@ -1459,10 +1484,6 @@ function isContactTagOptionItemType(itemType: ContactTagItemTypeV1) {
 }
 
 function supportsContactTagValueColor(itemType: ContactTagItemTypeV1) {
-  return itemType === 'text' || itemType === 'date' || itemType === 'single_select';
-}
-
-function isContactTagLegacyProjectableType(itemType: ContactTagItemTypeV1) {
   return itemType === 'text' || itemType === 'date' || itemType === 'single_select';
 }
 
@@ -1538,6 +1559,173 @@ function contactTagItemTypeBadgeColor(itemType: ContactTagItemTypeV1) {
     default:
       return 'teal';
   }
+}
+
+const TAG_CENTER_SYSTEM_TAG_KEYS = new Set([
+  'customerType',
+  'sourceChannel',
+  'intentStage',
+  'budgetRange',
+  'priority',
+  'nextAction',
+  'customTags',
+  'vipLevel'
+]);
+
+function normalizeTagCenterGovernanceText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function resolveTagCenterGovernanceOrigin(item: ContactTagItemV1): ContactTagSchemaGovernanceOrigin {
+  const governed = item as GovernedContactTagItem;
+  const rawOrigin = normalizeTagCenterGovernanceText(governed.origin).toLowerCase();
+  if (rawOrigin === 'system' || rawOrigin === 'custom') {
+    return rawOrigin;
+  }
+  if (TAG_CENTER_SYSTEM_TAG_KEYS.has(item.key) || TAG_CENTER_SYSTEM_TAG_KEYS.has(item.id)) {
+    return 'system';
+  }
+  return rawOrigin ? 'unknown' : 'custom';
+}
+
+function resolveTagCenterLockLevel(item: ContactTagItemV1): ContactTagSchemaLockLevel {
+  const governed = item as GovernedContactTagItem;
+  const rawLockLevel = normalizeTagCenterGovernanceText(governed.lockLevel).toLowerCase();
+  if (rawLockLevel === 'readonly' || rawLockLevel === 'extendable' || rawLockLevel === 'editable') {
+    return rawLockLevel;
+  }
+  return 'readonly';
+}
+
+function tagCenterOriginLabel(origin: ContactTagSchemaGovernanceOrigin, locale: Locale) {
+  if (origin === 'system') {
+    return locale === 'zh-CN' ? '系统标签' : 'System';
+  }
+  if (origin === 'custom') {
+    return locale === 'zh-CN' ? '自定义标签' : 'Custom';
+  }
+  return locale === 'zh-CN' ? '来源未知' : 'Unknown origin';
+}
+
+function tagCenterOriginBadgeColor(origin: ContactTagSchemaGovernanceOrigin) {
+  if (origin === 'system') {
+    return 'blue';
+  }
+  if (origin === 'custom') {
+    return 'teal';
+  }
+  return 'gray';
+}
+
+function tagCenterLockLevelLabel(lockLevel: ContactTagSchemaLockLevel, locale: Locale) {
+  if (lockLevel === 'extendable') {
+    return locale === 'zh-CN' ? '可扩展' : 'Extendable';
+  }
+  if (lockLevel === 'editable') {
+    return locale === 'zh-CN' ? '后台可编辑' : 'Editable in admin';
+  }
+  if (lockLevel === 'readonly') {
+    return locale === 'zh-CN' ? '只读' : 'Read-only';
+  }
+  return locale === 'zh-CN' ? '权限未知' : 'Unknown lock';
+}
+
+function tagCenterScopeLabel(definedScope: string, locale: Locale) {
+  const normalized = definedScope.trim().toLowerCase();
+  if (!normalized) {
+    return locale === 'zh-CN' ? '当前有效作用域' : 'Effective scope';
+  }
+  if (normalized === 'organization' || normalized === 'org') {
+    return locale === 'zh-CN' ? '机构' : 'Organization';
+  }
+  if (normalized === 'enterprise' || normalized === 'company') {
+    return locale === 'zh-CN' ? '企业' : 'Enterprise';
+  }
+  if (normalized === 'team') {
+    return locale === 'zh-CN' ? '团队' : 'Team';
+  }
+  if (normalized === 'employee' || normalized === 'user') {
+    return locale === 'zh-CN' ? '员工' : 'Employee';
+  }
+  if (normalized === 'system') {
+    return locale === 'zh-CN' ? '系统' : 'System';
+  }
+  return definedScope;
+}
+
+function resolveTagCenterItemGovernance(item: ContactTagItemV1, locale: Locale) {
+  const governed = item as GovernedContactTagItem;
+  const origin = resolveTagCenterGovernanceOrigin(item);
+  const lockLevel = resolveTagCenterLockLevel(item);
+  const inherited = Boolean(governed.inherited);
+  const definedScope = normalizeTagCenterGovernanceText(governed.definedScope);
+  return {
+    origin,
+    lockLevel,
+    inherited,
+    definedScope,
+    originLabel: tagCenterOriginLabel(origin, locale),
+    originColor: tagCenterOriginBadgeColor(origin),
+    lockLabel: tagCenterLockLevelLabel(lockLevel, locale),
+    scopeLabel: tagCenterScopeLabel(definedScope, locale)
+  };
+}
+
+function contactProfileFieldTypeLabel(type: string, locale: Locale) {
+  const normalized = type.trim().toLowerCase();
+  if (normalized === 'date') {
+    return locale === 'zh-CN' ? '日期' : 'Date';
+  }
+  if (normalized === 'textarea' || normalized === 'long_text' || normalized === 'multiline') {
+    return locale === 'zh-CN' ? '多行文本' : 'Long text';
+  }
+  if (normalized === 'number' || normalized === 'integer') {
+    return locale === 'zh-CN' ? '数字' : 'Number';
+  }
+  if (normalized === 'select' || normalized === 'single_select') {
+    return locale === 'zh-CN' ? '单选' : 'Single select';
+  }
+  if (normalized === 'multi_select') {
+    return locale === 'zh-CN' ? '多选' : 'Multi select';
+  }
+  if (normalized === 'boolean' || normalized === 'switch') {
+    return locale === 'zh-CN' ? '开关' : 'Boolean';
+  }
+  return locale === 'zh-CN' ? '文本' : 'Text';
+}
+
+function buildTagCenterProfileFieldSections(
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
+  locale: Locale
+): TagCenterProfileFieldSection[] {
+  const sections = new Map<string, TagCenterProfileFieldSection>();
+  const fields = [...(fieldSchemas?.fields ?? [])]
+    .filter((field) => field.isEnabled !== false && field.fieldKey.trim())
+    .sort((left, right) => {
+      const leftPosition = left.position?.trim() || 'profile';
+      const rightPosition = right.position?.trim() || 'profile';
+      if (leftPosition !== rightPosition) {
+        return leftPosition.localeCompare(rightPosition);
+      }
+      if (left.sortOrder === right.sortOrder) {
+        return left.fieldKey.localeCompare(right.fieldKey);
+      }
+      return left.sortOrder - right.sortOrder;
+    });
+
+  for (const field of fields) {
+    const sectionId = field.position?.trim() || 'profile';
+    if (!sections.has(sectionId)) {
+      sections.set(sectionId, {
+        id: sectionId,
+        label: resolveContactProfileSectionLabel(sectionId, locale),
+        fields: []
+      });
+    }
+    sections.get(sectionId)?.fields.push(field);
+  }
+
+  return Array.from(sections.values());
 }
 
 function sortContactTagOptions(options: ContactTagOptionV1[] | undefined) {
@@ -1629,134 +1817,175 @@ function contactTagDraftValueHasContent(item: ContactTagItemV1, value: ContactTa
 function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
   const isZh = locale === 'zh-CN';
   return {
-    version: 'kt4-tag-v1',
+    version: 'contact-tag-v1',
     groups: [
       {
         id: 'identity',
         key: 'identity',
-        label: isZh ? '身份与来源' : 'Identity and Source',
+        label: isZh ? '身份来源' : 'Identity',
         sortOrder: 10,
         isEnabled: true
       },
       {
         id: 'qualification',
         key: 'qualification',
-        label: isZh ? '资格判断' : 'Qualification',
+        label: isZh ? '意向评估' : 'Qualification',
         sortOrder: 20,
         isEnabled: true
       },
       {
-        id: 'follow-up',
-        key: 'follow-up',
-        label: isZh ? '跟进记录' : 'Follow-up',
+        id: 'operation',
+        key: 'operation',
+        label: isZh ? '跟进运营' : 'Operation',
         sortOrder: 30,
         isEnabled: true
       }
     ],
     items: [
       {
+        id: 'customer-type',
+        key: 'customerType',
+        groupId: 'identity',
+        label: isZh ? '客户类型' : 'Customer Type',
+        itemType: 'single_select',
+        color: '#0f766e',
+        sortOrder: 10,
+        showInConversationList: false,
+        conversationListOrder: 10,
+        placeholderText: isZh ? '请选择客户类型' : 'Select customer type',
+        options: [
+          { id: 'customer-type-new', value: 'new', label: isZh ? '新客户' : 'New', color: '#14b8a6', sortOrder: 10, isEnabled: true },
+          { id: 'customer-type-returning', value: 'returning', label: isZh ? '复访客户' : 'Returning', color: '#0ea5e9', sortOrder: 20, isEnabled: true },
+          { id: 'customer-type-vip', value: 'vip', label: 'VIP', color: '#f59e0b', sortOrder: 30, isEnabled: true }
+        ],
+        isEnabled: true
+      },
+      {
         id: 'source-channel',
         key: 'sourceChannel',
         groupId: 'identity',
         label: isZh ? '来源渠道' : 'Source Channel',
-        itemType: 'text',
-        color: '#1d4ed8',
-        sortOrder: 10,
-        showInConversationList: false,
-        conversationListOrder: 10,
-        placeholderText: isZh ? '例如 Telegram 群、广告、转介绍' : 'For example Telegram group, ads, or referral',
-        isEnabled: true,
-        isLegacyCompatible: true,
-        legacyBindingKey: 'remarkLocation'
-      },
-      {
-        id: 'divider-identity',
-        key: 'identityDivider',
-        groupId: 'identity',
-        label: isZh ? '身份确认' : 'Identity Check',
-        itemType: 'divider',
-        color: '#94a3b8',
+        itemType: 'single_select',
+        color: '#2563eb',
         sortOrder: 20,
-        showInConversationList: false,
+        showInConversationList: true,
         conversationListOrder: 20,
-        isEnabled: true,
-        isLegacyCompatible: false
+        placeholderText: isZh ? '请选择来源渠道' : 'Select source channel',
+        options: [
+          { id: 'source-channel-ads', value: 'ads', label: isZh ? '广告投放' : 'Ads', color: '#2563eb', sortOrder: 10, isEnabled: true },
+          { id: 'source-channel-group', value: 'group', label: isZh ? '群组' : 'Group', color: '#6366f1', sortOrder: 20, isEnabled: true },
+          { id: 'source-channel-referral', value: 'referral', label: isZh ? '转介绍' : 'Referral', color: '#10b981', sortOrder: 30, isEnabled: true },
+          { id: 'source-channel-manual', value: 'manual', label: isZh ? '手动录入' : 'Manual', color: '#64748b', sortOrder: 40, isEnabled: true }
+        ],
+        isEnabled: true
       },
       {
-        id: 'contact-role',
-        key: 'contactRole',
-        groupId: 'identity',
-        label: isZh ? '客户角色' : 'Contact Role',
-        itemType: 'text',
-        color: '#0f766e',
-        sortOrder: 30,
-        showInConversationList: false,
+        id: 'intent-stage',
+        key: 'intentStage',
+        groupId: 'qualification',
+        label: isZh ? '意向阶段' : 'Intent Stage',
+        itemType: 'single_select',
+        color: '#7c3aed',
+        sortOrder: 10,
+        showInConversationList: true,
         conversationListOrder: 30,
-        placeholderText: isZh ? '例如 投资人、代运营、老板' : 'For example investor, operator, or owner',
-        isEnabled: true,
-        isLegacyCompatible: false
+        placeholderText: isZh ? '请选择意向阶段' : 'Select intent stage',
+        options: [
+          { id: 'intent-stage-cold', value: 'cold', label: isZh ? '冷淡' : 'Cold', color: '#64748b', sortOrder: 10, isEnabled: true },
+          { id: 'intent-stage-interested', value: 'interested', label: isZh ? '有兴趣' : 'Interested', color: '#06b6d4', sortOrder: 20, isEnabled: true },
+          { id: 'intent-stage-negotiating', value: 'negotiating', label: isZh ? '沟通中' : 'Negotiating', color: '#f59e0b', sortOrder: 30, isEnabled: true },
+          { id: 'intent-stage-won', value: 'won', label: isZh ? '已成交' : 'Won', color: '#22c55e', sortOrder: 40, isEnabled: true }
+        ],
+        isEnabled: true
       },
       {
         id: 'budget-range',
         key: 'budgetRange',
         groupId: 'qualification',
-        label: isZh ? '预算区间' : 'Budget Range',
-        itemType: 'text',
+        label: isZh ? '预算范围' : 'Budget Range',
+        itemType: 'single_select',
         color: '#b45309',
-        sortOrder: 10,
-        showInConversationList: false,
-        conversationListOrder: 40,
-        placeholderText: isZh ? '例如 5k-10k / 10k+' : 'For example 5k-10k / 10k+',
-        isEnabled: true,
-        isLegacyCompatible: true,
-        legacyBindingKey: 'remarkRechargeAmount'
-      },
-      {
-        id: 'intent-note',
-        key: 'intentNote',
-        groupId: 'qualification',
-        label: isZh ? '意向判断' : 'Intent Note',
-        itemType: 'text',
-        color: '#7c3aed',
         sortOrder: 20,
-        showInConversationList: false,
-        conversationListOrder: 50,
-        placeholderText: isZh ? '例如 已询价、已加客服、待确认' : 'For example quoted, connected, or pending confirmation',
-        isEnabled: true,
-        isLegacyCompatible: true,
-        legacyBindingKey: 'remarkIntention'
+        showInConversationList: true,
+        conversationListOrder: 40,
+        placeholderText: isZh ? '请选择预算范围' : 'Select budget range',
+        options: [
+          { id: 'budget-range-low', value: 'low', label: isZh ? '低预算' : 'Low', color: '#84cc16', sortOrder: 10, isEnabled: true },
+          { id: 'budget-range-mid', value: 'mid', label: isZh ? '中预算' : 'Mid', color: '#f59e0b', sortOrder: 20, isEnabled: true },
+          { id: 'budget-range-high', value: 'high', label: isZh ? '高预算' : 'High', color: '#ef4444', sortOrder: 30, isEnabled: true }
+        ],
+        isEnabled: true
       },
       {
-        id: 'divider-follow-up',
-        key: 'followUpDivider',
-        groupId: 'follow-up',
-        label: isZh ? '跟进提示' : 'Follow-up Note',
-        itemType: 'divider',
-        color: '#94a3b8',
+        id: 'priority',
+        key: 'priority',
+        groupId: 'operation',
+        label: isZh ? '跟进优先级' : 'Priority',
+        itemType: 'single_select',
+        color: '#dc2626',
         sortOrder: 10,
-        showInConversationList: false,
-        conversationListOrder: 60,
-        isEnabled: true,
-        isLegacyCompatible: false
+        showInConversationList: true,
+        conversationListOrder: 50,
+        placeholderText: isZh ? '请选择跟进优先级' : 'Select priority',
+        options: [
+          { id: 'priority-low', value: 'low', label: isZh ? '低' : 'Low', color: '#64748b', sortOrder: 10, isEnabled: true },
+          { id: 'priority-normal', value: 'normal', label: isZh ? '普通' : 'Normal', color: '#22c55e', sortOrder: 20, isEnabled: true },
+          { id: 'priority-high', value: 'high', label: isZh ? '高' : 'High', color: '#f97316', sortOrder: 30, isEnabled: true },
+          { id: 'priority-urgent', value: 'urgent', label: isZh ? '紧急' : 'Urgent', color: '#ef4444', sortOrder: 40, isEnabled: true }
+        ],
+        isEnabled: true
       },
       {
         id: 'next-step',
         key: 'nextStep',
-        groupId: 'follow-up',
+        groupId: 'operation',
         label: isZh ? '下一步动作' : 'Next Step',
         itemType: 'text',
-        color: '#be123c',
+        color: '#0891b2',
         sortOrder: 20,
+        showInConversationList: true,
+        conversationListOrder: 60,
+        placeholderText: isZh ? '例如 明天回访、发报价、拉群' : 'For example follow up tomorrow, send pricing, or start a group',
+        isEnabled: true
+      },
+      {
+        id: 'custom-tags',
+        key: 'customTags',
+        groupId: 'operation',
+        label: isZh ? '自定义标签' : 'Custom Tags',
+        itemType: 'multi_select',
+        color: '#8b5cf6',
+        sortOrder: 30,
         showInConversationList: false,
         conversationListOrder: 70,
-        placeholderText: isZh ? '例如 明天回访、发报价、拉群' : 'For example follow up tomorrow, send pricing, or start a group',
-        isEnabled: true,
-        isLegacyCompatible: false
+        placeholderText: isZh ? '选择一个或多个自定义标签' : 'Select one or more custom tags',
+        options: [
+          { id: 'custom-tags-key-account', value: 'key-account', label: isZh ? '重点客户' : 'Key account', color: '#8b5cf6', sortOrder: 10, isEnabled: true },
+          { id: 'custom-tags-follow-soon', value: 'follow-soon', label: isZh ? '近期跟进' : 'Follow soon', color: '#06b6d4', sortOrder: 20, isEnabled: true }
+        ],
+        isEnabled: true
+      },
+      {
+        id: 'vip-level',
+        key: 'vipLevel',
+        groupId: 'operation',
+        label: isZh ? 'VIP 等级' : 'VIP Level',
+        itemType: 'single_select',
+        color: '#f59e0b',
+        sortOrder: 40,
+        showInConversationList: true,
+        conversationListOrder: 80,
+        placeholderText: isZh ? '请选择 VIP 等级' : 'Select VIP level',
+        options: [
+          { id: 'vip-level-none', value: 'none', label: isZh ? '无' : 'None', color: '#64748b', sortOrder: 10, isEnabled: true },
+          { id: 'vip-level-silver', value: 'silver', label: isZh ? '银卡' : 'Silver', color: '#94a3b8', sortOrder: 20, isEnabled: true },
+          { id: 'vip-level-gold', value: 'gold', label: isZh ? '金卡' : 'Gold', color: '#f59e0b', sortOrder: 30, isEnabled: true }
+        ],
+        isEnabled: true
       }
     ]
   };
 }
-
 function buildContactTagPreviewSections(schema: ContactTagSchemaV1, locale: Locale): ContactTagPreviewSection[] {
   const groupMap = new Map(schema.groups.map((group) => [group.id, group]));
   const sections = schema.groups
@@ -1784,7 +2013,7 @@ function buildContactTagPreviewSections(schema: ContactTagSchemaV1, locale: Loca
   return sections;
 }
 
-function buildContactTagDraftValues(valuesResponse: ContactTagValuesResponseV1 | null | undefined): ContactTagDraftValues {
+function buildContactTagDraftValues(valuesResponse: ContactTagsResponseV1 | null | undefined): ContactTagDraftValues {
   const nextDraft: ContactTagDraftValues = {};
   for (const entry of valuesResponse?.values ?? []) {
     const itemId = entry.itemId.trim();
@@ -1800,7 +2029,7 @@ function buildContactTagDraftValues(valuesResponse: ContactTagValuesResponseV1 |
   return nextDraft;
 }
 
-function buildContactTagDraftColors(valuesResponse: ContactTagValuesResponseV1 | null | undefined): ContactTagDraftColors {
+function buildContactTagDraftColors(valuesResponse: ContactTagsResponseV1 | null | undefined): ContactTagDraftColors {
   const nextDraft: ContactTagDraftColors = {};
   for (const entry of valuesResponse?.values ?? []) {
     const itemId = entry.itemId.trim();
@@ -1815,12 +2044,12 @@ function buildContactTagDraftColors(valuesResponse: ContactTagValuesResponseV1 |
 
 function buildContactTagValuePatchRequest(
   schema: ContactTagSchemaV1,
-  baseline: ContactTagValuesResponseV1 | null | undefined,
+  baseline: ContactTagsResponseV1 | null | undefined,
   draftValues: ContactTagDraftValues,
   draftColors: ContactTagDraftColors
-): PatchContactTagValuesRequestV1 {
+): PatchContactTagsRequestV1 {
   const baselineMap = new Map((baseline?.values ?? []).map((entry) => [entry.itemId.trim(), entry]));
-  const changes: PatchContactTagValuesRequestV1['changes'] = schema.items
+  const changes: PatchContactTagsRequestV1['changes'] = schema.items
     .filter((item) => item.isEnabled && isContactTagValueItemType(item.itemType))
     .sort((left, right) => {
       if (left.sortOrder === right.sortOrder) {
@@ -1828,7 +2057,7 @@ function buildContactTagValuePatchRequest(
       }
       return left.sortOrder - right.sortOrder;
     })
-    .reduce<PatchContactTagValuesRequestV1['changes']>((acc, item) => {
+    .reduce<PatchContactTagsRequestV1['changes']>((acc, item) => {
       const itemId = item.id.trim();
       if (!itemId) {
         return acc;
@@ -2229,10 +2458,7 @@ function normalizeContactTagSchemaDraft(schema: ContactTagSchemaV1, locale: Loca
             sortOrder: (optionIndex + 1) * 10,
             isEnabled: option.isEnabled !== false
           }))
-        : [],
-      isLegacyCompatible: isContactTagLegacyProjectableType(item.itemType) ? item.isLegacyCompatible : false,
-      legacyBindingKey:
-        isContactTagLegacyProjectableType(item.itemType) && item.isLegacyCompatible ? item.legacyBindingKey ?? '' : ''
+        : []
     });
     groupedItems.set(bucketKey, bucket);
   }
@@ -2278,8 +2504,8 @@ function buildTagCenterSaveFeedback(
         title: locale === 'zh-CN' ? '保存失败，联系资料服务不可达' : 'Save failed because the contact-profile service is unreachable',
         detail:
           locale === 'zh-CN'
-            ? '标签中心没有写入成功。先确认本地 8096 服务已经启动，再重新保存。'
-            : 'The tag center could not write the schema. Make sure the local 8096 service is running, then save again.',
+            ? '客户属性没有写入成功。先确认本地 8096 服务已经启动，再重新保存。'
+            : 'Customer attributes could not write the schema. Make sure the local 8096 service is running, then save again.',
         rawDetail: isDevelopmentOrDebugMode ? rawDetail : null
       };
     }
@@ -2287,7 +2513,7 @@ function buildTagCenterSaveFeedback(
     if (/invalid_request|invalid.*schema|schema.*invalid/i.test(rawDetail)) {
       return {
         tone: 'error',
-        title: locale === 'zh-CN' ? '保存失败，当前字段配置还不合法' : 'Save failed because the current field config is invalid',
+        title: locale === 'zh-CN' ? '保存失败，当前标签项配置还不合法' : 'Save failed because the current field config is invalid',
         detail:
           locale === 'zh-CN'
             ? '请检查当前字段的名称、Key、类型、选项和值颜色设置后，再重新保存。'
@@ -2298,7 +2524,7 @@ function buildTagCenterSaveFeedback(
 
     return {
       tone: 'error',
-      title: locale === 'zh-CN' ? '标签中心保存失败' : 'Failed to save the tag center',
+      title: locale === 'zh-CN' ? '客户属性保存失败' : 'Failed to save customer attributes',
       detail:
         locale === 'zh-CN'
           ? '这次修改还没有写入服务端。请稍后重试；如果仍然失败，再检查本地联系资料服务。'
@@ -2310,7 +2536,7 @@ function buildTagCenterSaveFeedback(
   if (saveResult) {
     return {
       tone: 'success',
-      title: locale === 'zh-CN' ? '标签中心已保存' : 'Tag center saved',
+      title: locale === 'zh-CN' ? '客户属性已保存' : 'Customer attributes saved',
       detail:
         locale === 'zh-CN'
           ? '新的标签结构已经写入联系资料服务，右侧客户标签面板会立即按最新 schema 生效。'
@@ -2924,73 +3150,19 @@ type ContactProfileFormSection = {
 
 type ContactProfileRefreshStatus = 'idle' | 'syncing-local' | 'updated' | 'up-to-date' | 'updates-available';
 
-const CONTACT_PROFILE_FORM_SECTION_ORDER = [
-  {
-    id: 'basic',
-    labelZh: '基础资料',
-    labelEn: 'Basic Info',
-    fieldKeys: [
-      'language',
-      'remarkName',
-      'remarkAge',
-      'remarkBirthday',
-      'remarkIncome',
-      'remarkProfession',
-      'remarkLike',
-      'remarkLocation',
-      'remarkNationality'
-    ]
-  },
-  {
-    id: 'status',
-    labelZh: '关系与状态',
-    labelEn: 'Status',
-    fieldKeys: [
-      'beginTime',
-      'remarkMaritalStatus',
-      'remarkIsCut',
-      'remarkIsCertified',
-      'remarkCutCount',
-      'remarkIntention'
-    ]
-  },
-  {
-    id: 'transaction',
-    labelZh: '交易信息',
-    labelEn: 'Transaction',
-    fieldKeys: ['remarkTransactionAccount', 'remarkVirtualPlatform', 'remarkRechargeAmount']
-  },
-  {
-    id: 'remark',
-    labelZh: '其他备注',
-    labelEn: 'Other Remark',
-    fieldKeys: ['otherRemark']
+function resolveContactProfileSectionLabel(position: string | undefined, locale: Locale) {
+  const normalized = (position ?? '').trim().toLowerCase();
+  if (normalized === 'core') {
+    return locale === 'zh-CN' ? '基础资料' : 'Basic Info';
   }
-] as const;
-
-const LEGACY_PROFILE_FIELD_LABELS: Record<string, { zh: string; en: string }> = {
-  language: { zh: '语种', en: 'Language' },
-  displayLanguage: { zh: '语种', en: 'Language' },
-  remarkName: { zh: '姓名', en: 'Name' },
-  remarkAge: { zh: '年龄', en: 'Age' },
-  remarkBirthday: { zh: '生日', en: 'Birthday' },
-  remarkIncome: { zh: '收入', en: 'Income' },
-  remarkProfession: { zh: '职业', en: 'Profession' },
-  remarkLike: { zh: '爱好', en: 'Hobby' },
-  remarkLocation: { zh: '所在地', en: 'Location' },
-  remarkNationality: { zh: '国籍', en: 'Nationality' },
-  beginTime: { zh: '开始时间', en: 'Start time' },
-  remarkMaritalStatus: { zh: '婚姻状态', en: 'Marital status' },
-  remarkIsCut: { zh: '是否已购', en: 'Purchased' },
-  remarkIsCertified: { zh: '是否认证', en: 'Certification' },
-  remarkCutCount: { zh: '购买次数', en: 'Purchase count' },
-  remarkIntention: { zh: '意向度', en: 'Intent Score' },
-  remarkTransactionAccount: { zh: '交易账号', en: 'Trading account' },
-  remarkVirtualPlatform: { zh: '平台', en: 'Platform' },
-  remarkRechargeAmount: { zh: '购买金额', en: 'Purchase amount' },
-  otherRemark: { zh: '其他备注', en: 'Other remark' },
-  phone: { zh: '电话', en: 'Phone' }
-};
+  if (normalized === 'extension' || normalized === 'extensions') {
+    return locale === 'zh-CN' ? '扩展资料' : 'Extended Info';
+  }
+  if (normalized === 'system') {
+    return locale === 'zh-CN' ? '系统字段' : 'System Fields';
+  }
+  return locale === 'zh-CN' ? '资料信息' : 'Profile Info';
+}
 
 function normalizeContactProfileAvatarUrl(value: string | null | undefined) {
   const normalized = (value ?? '').trim();
@@ -3008,7 +3180,7 @@ function normalizeContactProfileAvatarUrl(value: string | null | undefined) {
   return normalized;
 }
 
-function normalizeLegacyLanguageCode(value: string) {
+function normalizeContactProfileLanguageCode(value: string) {
   const raw = value.trim().replace(/_/g, '-');
   if (!raw) {
     return '';
@@ -3068,14 +3240,6 @@ function normalizeLegacyLanguageCode(value: string) {
     .join('-');
 }
 
-function resolveLegacyFieldLabel(fieldKey: string, locale: Locale, fallback?: string) {
-  const known = LEGACY_PROFILE_FIELD_LABELS[fieldKey];
-  if (known) {
-    return known[locale === 'zh-CN' ? 'zh' : 'en'];
-  }
-  return fallback ?? fieldKey;
-}
-
 function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   const normalized = formatProfileValue(value).trim();
   if (!normalized) {
@@ -3083,7 +3247,7 @@ function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   }
 
   if (fieldKey === 'language') {
-    return normalizeLegacyLanguageCode(normalized);
+    return normalizeContactProfileLanguageCode(normalized);
   }
 
   if (fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
@@ -3099,63 +3263,29 @@ function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   return normalized;
 }
 
-function resolveContactProfileFieldMeta(fieldKey: string, locale: Locale): Pick<ContactProfileFormEntry, 'inputType' | 'multiline' | 'options'> {
-  switch (fieldKey) {
-    case 'language':
-      return {
-        inputType: 'text'
-      };
-    case 'remarkMaritalStatus':
-      return {
-        inputType: 'select',
-        options: [
-          { value: '0', label: locale === 'zh-CN' ? '未婚' : 'Unmarried' },
-          { value: '1', label: locale === 'zh-CN' ? '已婚' : 'Married' },
-          { value: '2', label: locale === 'zh-CN' ? '离异' : 'Divorced' }
-        ]
-      };
-    case 'remarkIsCut':
-      return {
-        inputType: 'select',
-        options: [
-          { value: '0', label: locale === 'zh-CN' ? '未买' : 'Not purchased' },
-          { value: '1', label: locale === 'zh-CN' ? '已买' : 'Purchased' }
-        ]
-      };
-    case 'remarkIsCertified':
-      return {
-        inputType: 'select',
-        options: [
-          { value: '0', label: locale === 'zh-CN' ? '未认证' : 'Not certified' },
-          { value: '1', label: locale === 'zh-CN' ? '已认证' : 'Certified' }
-        ]
-      };
-    case 'beginTime':
-    case 'remarkBirthday':
-      return { inputType: 'date' };
-    case 'otherRemark':
-      return { inputType: 'text', multiline: true };
-    default:
-      return { inputType: 'text' };
+function resolveContactProfileFieldMeta(
+  field: Pick<ContactProfileFieldSchemaSetV1['fields'][number], 'fieldKey' | 'type'>
+): Pick<ContactProfileFormEntry, 'inputType' | 'multiline' | 'options'> {
+  const type = field.type.trim().toLowerCase();
+  if (type === 'date') {
+    return { inputType: 'date' };
   }
+  if (type === 'textarea' || type === 'long_text' || type === 'multiline') {
+    return { inputType: 'text', multiline: true };
+  }
+  return { inputType: 'text' };
 }
 
-function buildContactProfileDraftCore(detail: ContactProfileDetailV1 | null) {
-  if (!detail) {
-    return {} as Record<string, string>;
-  }
-
-  const profileCore = detail.profileCore ?? {};
+function buildContactProfileDraftData(detail: ContactProfileDetailV1 | null) {
+  const profileData = detail?.profileData ?? {};
   const nextDraft: Record<string, string> = {};
-  for (const section of CONTACT_PROFILE_FORM_SECTION_ORDER) {
-    for (const fieldKey of section.fieldKeys) {
-      nextDraft[fieldKey] = normalizeContactProfileDraftValue(fieldKey, (profileCore as Record<string, unknown>)[fieldKey]);
-    }
+  for (const [fieldKey, value] of Object.entries(profileData)) {
+    nextDraft[fieldKey] = normalizeContactProfileDraftValue(fieldKey, value);
   }
   return nextDraft;
 }
 
-function buildObservedConversationDraftCore(currentConversation: DesktopContactProfileObservedConversation | undefined) {
+function buildObservedConversationDraftData(currentConversation: DesktopContactProfileObservedConversation | undefined) {
   if (!currentConversation) {
     return {} as Record<string, string>;
   }
@@ -3163,10 +3293,9 @@ function buildObservedConversationDraftCore(currentConversation: DesktopContactP
   const title = currentConversation.title.trim();
   const peerId = currentConversation.peerId.trim();
   const conversationId = currentConversation.conversationId.trim();
-  const nextDraft = buildContactProfileDraftCore(null);
+  const nextDraft: Record<string, string> = {};
 
-  nextDraft.displayName = title;
-  nextDraft.remarkName = title;
+  nextDraft.name = title;
   nextDraft.peerId = peerId;
   nextDraft.conversationId = conversationId;
   nextDraft.kind = currentConversation.kind;
@@ -3174,72 +3303,64 @@ function buildObservedConversationDraftCore(currentConversation: DesktopContactP
 }
 
 function buildContactProfileFormSections(
-  draftProfileCore: Record<string, string>,
+  draftProfileData: Record<string, string>,
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
   locale: Locale
 ) {
-  const schemaMap = new Map((fieldSchemas?.fields ?? []).map((field) => [field.fieldKey, field]));
-
-  return CONTACT_PROFILE_FORM_SECTION_ORDER.map((section) => {
-    const entries = section.fieldKeys
-      .map((fieldKey) => {
-        const schema = schemaMap.get(fieldKey);
-        if (schema && !schema.isEnabled) {
-          return null;
-        }
-        const label = resolveLegacyFieldLabel(fieldKey, locale, schema?.label ?? fieldKey);
-        const meta = resolveContactProfileFieldMeta(fieldKey, locale);
-        return {
+  const fields = [...(fieldSchemas?.fields ?? [])]
+    .filter((field) => field.isEnabled !== false && field.fieldKey.trim())
+    .sort((left, right) => {
+      if (left.position !== right.position) {
+        return left.position.localeCompare(right.position);
+      }
+      if (left.sortOrder === right.sortOrder) {
+        return left.fieldKey.localeCompare(right.fieldKey);
+      }
+      return left.sortOrder - right.sortOrder;
+    });
+  const fallbackFields: ContactProfileFieldSchemaSetV1['fields'] =
+    fields.length > 0
+      ? fields
+      : Object.keys(draftProfileData).map((fieldKey, index) => ({
           fieldKey,
-          label,
-          value:
-            fieldKey === 'language'
-              ? normalizeLegacyLanguageCode(draftProfileCore[fieldKey] ?? '')
-              : draftProfileCore[fieldKey] ?? '',
-          color: normalizeContactTagDraftColor(schema?.color) || undefined,
-          schemaEditable: Boolean(schema),
-          multiline: meta.multiline,
-          inputType: meta.inputType,
-          options: meta.options
-        } satisfies ContactProfileFormEntry;
-      })
-      .filter(Boolean) as ContactProfileFormEntry[];
+          label: fieldKey,
+          type: fieldKey === 'language' ? 'text' : 'text',
+          position: 'profile',
+          sortOrder: (index + 1) * 10,
+          isEnabled: true
+        }));
+  const sections = new Map<string, ContactProfileFormSection>();
 
-    return {
-      id: section.id,
-      label: locale === 'zh-CN' ? section.labelZh : section.labelEn,
-      entries
-    } satisfies ContactProfileFormSection;
-  });
-}
-
-function buildContactTagBoundLegacyFieldKeySet(schema: ContactTagSchemaV1) {
-  const boundKeys = new Set<string>();
-  for (const item of schema.items) {
-    if (!item.isEnabled || item.itemType === 'divider') {
+  for (const field of fallbackFields) {
+    const fieldKey = field.fieldKey.trim();
+    if (!fieldKey) {
       continue;
     }
-    const legacyBindingKey = item.legacyBindingKey?.trim();
-    if (legacyBindingKey) {
-      boundKeys.add(legacyBindingKey);
+    const sectionId = field.position?.trim() || 'profile';
+    if (!sections.has(sectionId)) {
+      sections.set(sectionId, {
+        id: sectionId,
+        label: resolveContactProfileSectionLabel(field.position, locale),
+        entries: []
+      });
     }
+    const meta = resolveContactProfileFieldMeta(field);
+    sections.get(sectionId)?.entries.push({
+      fieldKey,
+      label: field.label?.trim() || fieldKey,
+      value:
+        fieldKey === 'language'
+          ? normalizeContactProfileLanguageCode(draftProfileData[fieldKey] ?? '')
+          : draftProfileData[fieldKey] ?? '',
+      color: normalizeContactTagDraftColor(field.color) || undefined,
+      schemaEditable: Boolean(fieldSchemas),
+      multiline: meta.multiline,
+      inputType: meta.inputType,
+      options: meta.options
+    });
   }
-  return boundKeys;
-}
 
-function filterContactProfileFormSectionsByHiddenFieldKeys(
-  sections: ContactProfileFormSection[],
-  hiddenFieldKeys: Set<string>
-) {
-  if (hiddenFieldKeys.size === 0) {
-    return sections;
-  }
-  return sections
-    .map((section) => ({
-      ...section,
-      entries: section.entries.filter((entry) => !hiddenFieldKeys.has(entry.fieldKey))
-    }))
-    .filter((section) => section.entries.length > 0);
+  return [...sections.values()].filter((section) => section.entries.length > 0);
 }
 
 function stableSerialize(value: unknown): string {
@@ -3262,10 +3383,10 @@ function buildContactProfileDetailSignature(detail: ContactProfileDetailV1 | nul
 
   return stableSerialize({
     contact: detail.contact,
-    profileCore: detail.profileCore ?? {},
-    profileExtensions: detail.profileExtensions ?? {},
-    fieldSchemaId: detail.fieldSchemaId ?? null,
-    lastLegacySyncAt: detail.lastLegacySyncAt ?? null
+    profileData: detail.profileData ?? {},
+    schemaVersion: detail.schemaVersion ?? null,
+    tagSchemaVersion: detail.tagSchemaVersion ?? null,
+    tagValues: detail.tagValues ?? []
   });
 }
 
@@ -3286,7 +3407,7 @@ function isObservedConversationUidMatch(
 
 function resolveObservedConversationDisplayName(
   contact:
-    | Pick<ContactProfileListItemV1, 'displayName' | 'remarkName' | 'targetUid'>
+    | Pick<ContactProfileListItemV1, 'displayName' | 'targetUid'>
     | null
     | undefined,
   currentConversation: DesktopContactProfileObservedConversation | undefined
@@ -3300,8 +3421,8 @@ function resolveObservedConversationDisplayName(
   return displayName || '';
 }
 
-function readProfileCoreString(profileCore: Record<string, unknown> | null | undefined, key: string) {
-  const value = profileCore?.[key];
+function readProfileDataString(profileData: Record<string, unknown> | null | undefined, key: string) {
+  const value = profileData?.[key];
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -3313,30 +3434,24 @@ function buildObservedConversationMergePayload(
     return null;
   }
 
-  const nextProfileCore: Record<string, unknown> = {
-    ...(detail.profileCore ?? {})
+  const nextProfileData: Record<string, unknown> = {
+    ...(detail.profileData ?? {})
   };
   const latestTitle = currentConversation?.title.trim() ?? '';
-  const nextRemarkName = latestTitle || detail.contact.remarkName?.trim() || '';
   let changed = false;
 
   const assignIfChanged = (key: string, value: string) => {
     if (!value) {
       return;
     }
-    if (readProfileCoreString(nextProfileCore, key) === value) {
+    if (readProfileDataString(nextProfileData, key) === value) {
       return;
     }
-    nextProfileCore[key] = value;
+    nextProfileData[key] = value;
     changed = true;
   };
 
-  if (detail.contact.remarkName?.trim() !== nextRemarkName) {
-    changed = true;
-  }
-
-  assignIfChanged('remarkName', nextRemarkName);
-  assignIfChanged('displayName', latestTitle);
+  assignIfChanged('name', latestTitle);
   assignIfChanged('peerId', currentConversation?.peerId.trim() ?? '');
   assignIfChanged('conversationId', currentConversation?.conversationId.trim() ?? '');
   assignIfChanged('kind', currentConversation?.kind.trim() ?? '');
@@ -3346,17 +3461,13 @@ function buildObservedConversationMergePayload(
   }
 
   return {
-    remarkName: nextRemarkName,
-    tags: detail.contact.tags ?? [],
-    profileCore: nextProfileCore,
-    profileExtensions: detail.profileExtensions ?? {}
-  } satisfies UpdateContactProfileRequestV1;
+    profileData: nextProfileData
+  } satisfies PatchContactProfileRequestV1;
 }
 
 function buildCreateContactProfilePayload(
   currentConversation: DesktopContactProfileObservedConversation | undefined,
-  draftCore: Record<string, string>,
-  draftTagsText: string
+  draftData: Record<string, string>
 ): CreateContactProfileRequestV1 | null {
   if (!currentConversation) {
     return null;
@@ -3368,62 +3479,41 @@ function buildCreateContactProfilePayload(
   }
 
   const title = currentConversation.title.trim();
-  const nextProfileCore: Record<string, unknown> = {
-    ...draftCore,
-    displayName: String(draftCore.displayName ?? title).trim() || title,
-    remarkName: String(draftCore.remarkName ?? title).trim() || title,
+  const nextProfileData: Record<string, unknown> = {
+    ...draftData,
+    name: String(draftData.name ?? title).trim() || title,
     peerId: currentConversation.peerId.trim(),
     conversationId: currentConversation.conversationId.trim(),
     kind: currentConversation.kind
   };
-  const nextTags = draftTagsText
-    .split(/[\n,，]/)
-    .map((tag) => tag.trim())
-    .filter(Boolean);
 
   return {
     targetUid,
-    displayName: String(nextProfileCore.displayName ?? '').trim() || targetUid,
+    displayName: String(nextProfileData.name ?? '').trim() || targetUid,
     avatarUrl: normalizePersistableObservedAvatarUrl(currentConversation.avatarUrl),
-    remarkName: String(nextProfileCore.remarkName ?? '').trim(),
-    tags: nextTags,
-    profileCore: nextProfileCore,
-    profileExtensions: {}
+    profileData: nextProfileData
   };
 }
 
 function buildContactProfileUpdatePayloadIfChanged(
   detail: ContactProfileDetailV1,
-  draftCore: Record<string, string>,
-  draftTagsText: string
-): UpdateContactProfileRequestV1 | null {
-  const nextProfileCore: Record<string, unknown> = {
-    ...(detail.profileCore ?? {})
+  draftData: Record<string, string>
+): PatchContactProfileRequestV1 | null {
+  const nextProfileData: Record<string, unknown> = {
+    ...(detail.profileData ?? {})
   };
-  for (const [fieldKey, value] of Object.entries(draftCore)) {
-    nextProfileCore[fieldKey] = value;
+  for (const [fieldKey, value] of Object.entries(draftData)) {
+    nextProfileData[fieldKey] = value;
   }
 
-  const nextTags = draftTagsText
-    .split(/[\n,，]/)
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-  const currentTags = (detail.contact.tags ?? []).map((tag) => tag.trim()).filter(Boolean);
-  const currentRemarkName = String(detail.contact.remarkName ?? '').trim();
-  const nextRemarkName = String(nextProfileCore.remarkName ?? '').trim();
   const didChange =
-    nextRemarkName !== currentRemarkName ||
-    stableSerialize(nextProfileCore) !== stableSerialize(detail.profileCore ?? {}) ||
-    stableSerialize(nextTags) !== stableSerialize(currentTags);
+    stableSerialize(nextProfileData) !== stableSerialize(detail.profileData ?? {});
   if (!didChange) {
     return null;
   }
 
   return {
-    remarkName: nextRemarkName,
-    tags: nextTags,
-    profileCore: nextProfileCore,
-    profileExtensions: detail.profileExtensions ?? {}
+    profileData: nextProfileData
   };
 }
 
@@ -3437,8 +3527,7 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
       left[index].id !== right[index].id ||
       left[index].avatarUrl !== right[index].avatarUrl ||
       left[index].avatarAssetId !== right[index].avatarAssetId ||
-      left[index].displayName !== right[index].displayName ||
-      left[index].remarkName !== right[index].remarkName
+      left[index].displayName !== right[index].displayName
     ) {
       return true;
     }
@@ -3940,11 +4029,14 @@ export function App() {
   const [tagCenterSaving, setTagCenterSaving] = useState(false);
   const [tagCenterSaveError, setTagCenterSaveError] = useState<string | null>(null);
   const [tagCenterSaveResult, setTagCenterSaveResult] = useState<string | null>(null);
-  const [tagCenterWorkspaceTab, setTagCenterWorkspaceTab] = useState<TagCenterWorkspaceTab>('fields');
   const [tagCenterSelectedItemId, setTagCenterSelectedItemId] = useState<string | null>(null);
+  const [tagCenterItemEditTab, setTagCenterItemEditTab] = useState<'basic' | 'options' | 'more'>('basic');
+  const [isTagCenterItemModalOpen, setIsTagCenterItemModalOpen] = useState(false);
+  const [isTagCenterGroupModalOpen, setIsTagCenterGroupModalOpen] = useState(false);
+  const [tagCenterGroupDraft, setTagCenterGroupDraft] = useState({ label: '', key: '' });
   const [isTagCenterLivePreviewMounted, setIsTagCenterLivePreviewMounted] = useState(false);
   const [isTagCenterLivePreviewVisible, setIsTagCenterLivePreviewVisible] = useState(false);
-  const [contactProfileTagValues, setContactProfileTagValues] = useState<ContactTagValuesResponseV1 | null>(null);
+  const [contactProfileTagValues, setContactProfileTagValues] = useState<ContactTagsResponseV1 | null>(null);
   const [contactProfileTagValuesContactId, setContactProfileTagValuesContactId] = useState<string | null>(null);
   const [contactProfileTagValuesLoading, setContactProfileTagValuesLoading] = useState(false);
   const [contactProfileTagValuesError, setContactProfileTagValuesError] = useState<string | null>(null);
@@ -6300,9 +6392,8 @@ export function App() {
     contactTagSchema ?? buildContactTagPreviewSchema(locale),
     locale
   );
-  const tagCenterWorkingSchema = tagCenterDraftSchema ?? contactTagPreviewSchema;
+  const tagCenterWorkingSchema = contactTagPreviewSchema;
   const contactTagPreviewSchemaSignature = stableSerialize(normalizeContactTagSchemaDraft(contactTagPreviewSchema, locale));
-  const tagCenterWorkingSchemaSignature = stableSerialize(normalizeContactTagSchemaDraft(tagCenterWorkingSchema, locale));
   const tagCenterSortedGroups = [...tagCenterWorkingSchema.groups].sort((left, right) => left.sortOrder - right.sortOrder);
   const tagCenterEditorSections = [
     ...tagCenterSortedGroups.map((group) => ({
@@ -6332,25 +6423,23 @@ export function App() {
   );
   const tagCenterSelectedItem =
     tagCenterEditorItemEntries.find((entry) => entry.item.id === tagCenterSelectedItemId) ?? null;
-  const tagCenterSelectedSectionItems = tagCenterSelectedItem
-    ? tagCenterEditorSections.find((section) => section.id === tagCenterSelectedItem.sectionId)?.items ?? []
-    : [];
-  const tagCenterSelectedItemIndex = tagCenterSelectedItem
-    ? tagCenterSelectedSectionItems.findIndex((item) => item.id === tagCenterSelectedItem.item.id)
-    : -1;
+  const tagCenterSelectedItemHasOptions = tagCenterSelectedItem
+    ? isContactTagOptionItemType(tagCenterSelectedItem.item.itemType)
+    : false;
   const tagCenterPreviewSections = buildContactTagPreviewSections(tagCenterWorkingSchema, locale);
   const tagCenterPreviewValueItems = tagCenterWorkingSchema.items.filter(
     (item) => item.isEnabled && isContactTagValueItemType(item.itemType)
   );
-  const tagCenterLegacyProjectionItems = tagCenterPreviewValueItems.filter(
-    (item) => item.isLegacyCompatible && item.legacyBindingKey
+  const tagCenterProfileFieldSections = buildTagCenterProfileFieldSections(contactProfileFieldSchemas, locale);
+  const tagCenterProfileFieldCount = tagCenterProfileFieldSections.reduce(
+    (total, section) => total + section.fields.length,
+    0
   );
-  const tagCenterHasUnsavedChanges = tagCenterWorkingSchemaSignature !== contactTagPreviewSchemaSignature;
+  const tagCenterHasUnsavedChanges = false;
   const contactTagPreviewSections = buildContactTagPreviewSections(contactTagPreviewSchema, locale);
   const contactTagPreviewValueItems = contactTagPreviewSchema.items.filter(
     (item) => item.isEnabled && isContactTagValueItemType(item.itemType)
   );
-  const visibleTagCenterLegacyProjectionItems = isDevelopmentOrDebugMode ? tagCenterLegacyProjectionItems : [];
   const tagCenterSaveFeedback = buildTagCenterSaveFeedback(
     locale,
     isDevelopmentOrDebugMode,
@@ -6830,8 +6919,8 @@ export function App() {
       label: workspaceCopy.tools['tag-center'],
       lead:
         locale === 'zh-CN'
-          ? '管理标签分组、分割线、占位提示和旧版降级投影。'
-          : 'Manage grouped tag fields, dividers, placeholders, and legacy projection.',
+          ? '管理客户标签分组、标签项、选项、颜色和会话列表展示规则。'
+          : 'Manage customer tag groups, tag items, options, colors, and conversation-list display rules.',
       accentColor: '#7c3aed',
       iconSrc: homeToolIconTagCenter,
       badge:
@@ -7057,26 +7146,21 @@ export function App() {
   const contactsToolHasPendingTasks = Boolean(contactsToolSyncStatus?.pendingTasks);
   const contactsToolHasFailedTasks = Boolean(contactsToolSyncStatus?.failedTasks);
   const contactsToolHasImported = Boolean(contactsToolSyncStatus?.lastImportAt);
-  const contactsToolCanTriggerLegacyImport = Boolean(
-    bridge &&
-      selectedContactsToolAccountId &&
-      !contactsToolImporting &&
-      !contactsToolHasPendingTasks
-  );
+  const contactsToolCanTriggerLegacyImport = false;
   const contactsToolSyncBadge = contactsToolImporting
     ? {
         color: 'blue',
-        label: locale === 'zh-CN' ? '启动导入' : 'Starting import'
+        label: locale === 'zh-CN' ? '启动同步' : 'Starting sync'
       }
     : contactsToolHasFailedTasks
       ? {
           color: 'red',
-          label: locale === 'zh-CN' ? '导入失败' : 'Import failed'
+          label: locale === 'zh-CN' ? '同步失败' : 'Sync failed'
         }
       : contactsToolHasPendingTasks
         ? {
             color: 'yellow',
-            label: locale === 'zh-CN' ? '导入中' : 'Importing'
+            label: locale === 'zh-CN' ? '同步中' : 'Syncing'
           }
         : contactsToolHasImported
           ? {
@@ -7085,18 +7169,18 @@ export function App() {
             }
           : {
               color: 'gray',
-              label: locale === 'zh-CN' ? '待导入' : 'Pending import'
+              label: locale === 'zh-CN' ? '待同步' : 'Pending sync'
             };
   const contactsToolImportActionLabel = contactsToolHasFailedTasks
     ? locale === 'zh-CN'
-      ? '重试导入'
-      : 'Retry import'
+      ? '重试同步'
+      : 'Retry sync'
     : locale === 'zh-CN'
-      ? '开始导入'
-      : 'Start import';
+      ? '开始同步'
+      : 'Start sync';
   const contactsToolSyncErrorMessage = contactsToolImportError ?? contactsToolSyncStatus?.lastError ?? null;
   const contactsToolDetailSections = buildContactProfileFormSections(
-    buildContactProfileDraftCore(contactsToolDetail),
+    buildContactProfileDraftData(contactsToolDetail),
     null,
     locale
   )
@@ -7155,14 +7239,10 @@ export function App() {
   const hasPendingContactTagValueChanges = pendingContactTagValuePatchRequest.changes.length > 0;
   const shouldBlockIncompatibleContactTagSave =
     hasPendingContactTagValueChanges && isContactTagServiceIncompatible;
-  const contactTagBoundLegacyFieldKeys = buildContactTagBoundLegacyFieldKeySet(contactTagPreviewSchema);
-  const contactPanelFormSections = filterContactProfileFormSectionsByHiddenFieldKeys(
-    buildContactProfileFormSections(
-      contactProfileDraftCore,
-      contactProfileFieldSchemas,
-      locale
-    ),
-    contactTagBoundLegacyFieldKeys
+  const contactPanelFormSections = buildContactProfileFormSections(
+    contactProfileDraftCore,
+    contactProfileFieldSchemas,
+    locale
   );
   const contactProfileHasPendingTasks = Boolean(contactProfileSyncStatus?.pendingTasks);
   const contactProfileHasFailedTasks = Boolean(contactProfileSyncStatus?.failedTasks);
@@ -7175,14 +7255,7 @@ export function App() {
       : locale === 'zh-CN'
         ? '重置'
         : 'Reset';
-  const contactProfileCanTriggerLegacyImport = Boolean(
-    bridge &&
-      selectedContactProfileAccountId &&
-      !contactProfileSaving &&
-      !contactProfileImporting &&
-      !contactProfileHasPendingTasks &&
-      !isEffectiveContactProfileServiceUnavailable
-  );
+  const contactProfileCanTriggerLegacyImport = false;
   const contactProfileSyncErrorMessage = contactProfileImportError ?? contactProfileSyncStatus?.lastError ?? null;
   const contactProfileRefreshFeedback =
     contactProfileError || !isResolvedContactProfileDetailReady
@@ -7274,12 +7347,13 @@ export function App() {
     setContactTagSchemaError(null);
 
     void bridge
-      .getContactTagSchema()
-      .then((schema) => {
+      .getContactProfileEffectiveSchemas()
+      .then((schemas) => {
         if (!active) {
           return;
         }
-        setContactTagSchema(schema);
+        setContactProfileFieldSchemas(schemas.fieldSchema ?? null);
+        setContactTagSchema(schemas.tagSchema);
         setContactTagSchemaError(null);
       })
       .catch((loadError) => {
@@ -7335,29 +7409,38 @@ export function App() {
       if (tagCenterSelectedItemId !== null) {
         setTagCenterSelectedItemId(null);
       }
+      if (isTagCenterItemModalOpen) {
+        setIsTagCenterItemModalOpen(false);
+      }
       return;
     }
     if (tagCenterSelectedItemId && tagCenterEditorItemEntries.some((entry) => entry.item.id === tagCenterSelectedItemId)) {
       return;
     }
     setTagCenterSelectedItemId(tagCenterEditorItemEntries[0]?.item.id ?? null);
-  }, [selectedWorkbenchTool, tagCenterEditorItemEntries, tagCenterSelectedItemId]);
+  }, [isTagCenterItemModalOpen, selectedWorkbenchTool, tagCenterEditorItemEntries, tagCenterSelectedItemId]);
+
+  useEffect(() => {
+    if (!isTagCenterItemModalOpen) {
+      if (tagCenterItemEditTab !== 'basic') {
+        setTagCenterItemEditTab('basic');
+      }
+      return;
+    }
+    if (tagCenterItemEditTab === 'options' && !tagCenterSelectedItemHasOptions) {
+      setTagCenterItemEditTab('basic');
+    }
+  }, [isTagCenterItemModalOpen, tagCenterItemEditTab, tagCenterSelectedItemHasOptions, tagCenterSelectedItemId]);
 
   useEffect(() => {
     if (selectedWorkbenchTool === 'tag-center') {
       return;
     }
+    setIsTagCenterItemModalOpen(false);
     clearTagCenterLivePreviewTimer();
     setIsTagCenterLivePreviewVisible(false);
     setIsTagCenterLivePreviewMounted(false);
   }, [selectedWorkbenchTool]);
-
-  useEffect(() => {
-    if (isDevelopmentOrDebugMode || tagCenterWorkspaceTab !== 'legacy') {
-      return;
-    }
-    setTagCenterWorkspaceTab('fields');
-  }, [isDevelopmentOrDebugMode, tagCenterWorkspaceTab]);
 
   useEffect(() => {
     return () => {
@@ -7365,19 +7448,44 @@ export function App() {
     };
   }, []);
 
-  function handleTagCenterAddGroup() {
-    setTagCenterWorkspaceTab('groups');
+  function openTagCenterAddGroupModal() {
+    const nextIndex = tagCenterWorkingSchema.groups.length + 1;
+    const label = locale === 'zh-CN' ? `新分组 ${nextIndex}` : `New Group ${nextIndex}`;
+    setTagCenterGroupDraft({
+      label,
+      key: normalizeTagCenterKey(label, `group-${nextIndex}`)
+    });
+    setIsTagCenterGroupModalOpen(true);
+  }
+
+  function closeTagCenterAddGroupModal() {
+    setIsTagCenterGroupModalOpen(false);
+  }
+
+  function handleTagCenterCreateGroup(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const fallbackIndex = tagCenterWorkingSchema.groups.length + 1;
+    const label = tagCenterGroupDraft.label.trim() || (locale === 'zh-CN' ? `新分组 ${fallbackIndex}` : `New Group ${fallbackIndex}`);
+    const baseKey = normalizeTagCenterKey(tagCenterGroupDraft.key || label, `group-${fallbackIndex}`);
     updateTagCenterDraft((schema) => {
-      const nextIndex = schema.groups.length + 1;
+      const existingKeys = new Set(schema.groups.map((group) => group.key.trim()).filter(Boolean));
+      let key = baseKey;
+      let suffix = 2;
+      while (existingKeys.has(key)) {
+        key = `${baseKey}-${suffix}`;
+        suffix += 1;
+      }
+      const maxSortOrder = schema.groups.reduce((max, group) => Math.max(max, group.sortOrder || 0), 0);
       schema.groups.push({
         id: createTagCenterStableId('group'),
-        key: `group-${nextIndex}`,
-        label: locale === 'zh-CN' ? `新分组 ${nextIndex}` : `New Group ${nextIndex}`,
-        sortOrder: nextIndex * 10,
+        key,
+        label,
+        sortOrder: maxSortOrder + 10,
         isEnabled: true
       });
       return schema;
     });
+    setIsTagCenterGroupModalOpen(false);
   }
 
   function handleTagCenterMoveGroup(groupId: string, direction: -1 | 1) {
@@ -7430,8 +7538,9 @@ export function App() {
 
   function handleTagCenterAddItem(groupId: string | null, itemType: ContactTagItemTypeV1) {
     const nextItemID = createTagCenterStableId(itemType);
-    setTagCenterWorkspaceTab('fields');
     setTagCenterSelectedItemId(nextItemID);
+    setTagCenterItemEditTab('basic');
+    setIsTagCenterItemModalOpen(true);
     updateTagCenterDraft((schema) => {
       const peerCount = schema.items.filter((item) => (item.groupId ?? '') === (groupId ?? '')).length + 1;
       const baseLabel =
@@ -7440,8 +7549,8 @@ export function App() {
             ? `分割线 ${peerCount}`
             : `Divider ${peerCount}`
           : locale === 'zh-CN'
-            ? `新字段 ${peerCount}`
-            : `New Field ${peerCount}`;
+            ? `新标签项 ${peerCount}`
+            : `New Tag Item ${peerCount}`;
       schema.items.push({
         id: nextItemID,
         key: normalizeTagCenterKey(baseLabel, `${itemType}-${peerCount}`),
@@ -7456,9 +7565,7 @@ export function App() {
         options: isContactTagOptionItemType(itemType)
           ? [buildDefaultContactTagOption(1, locale, TAG_CENTER_DEFAULT_COLOR)]
           : [],
-        isEnabled: true,
-        isLegacyCompatible: false,
-        legacyBindingKey: ''
+        isEnabled: true
       });
       return schema;
     });
@@ -7494,10 +7601,25 @@ export function App() {
   }
 
   function handleTagCenterRemoveItem(itemId: string) {
+    if (tagCenterSelectedItemId === itemId) {
+      setIsTagCenterItemModalOpen(false);
+    }
     updateTagCenterDraft((schema) => {
       schema.items = schema.items.filter((item) => item.id !== itemId);
       return schema;
     });
+  }
+
+  function confirmTagCenterRemoveItem(item: Pick<ContactTagItemV1, 'id' | 'label'>) {
+    const confirmed = window.confirm(
+      locale === 'zh-CN'
+        ? `确认删除「${item.label}」？已有客户的这个标签值可能不再展示。`
+        : `Delete "${item.label}"? Existing customer values for this tag may no longer be displayed.`
+    );
+    if (!confirmed) {
+      return;
+    }
+    handleTagCenterRemoveItem(item.id);
   }
 
   function handleTagCenterAddOption(itemId: string) {
@@ -7598,9 +7720,7 @@ export function App() {
       | 'showInConversationList'
       | 'conversationListOrder'
       | 'placeholderText'
-      | 'legacyBindingKey'
-      | 'isEnabled'
-      | 'isLegacyCompatible',
+      | 'isEnabled',
     value: string | boolean
   ) {
     updateTagCenterDraft((schema) => {
@@ -7626,38 +7746,21 @@ export function App() {
           );
           if (nextItemType === 'divider') {
             nextItem.options = [];
-            nextItem.isLegacyCompatible = false;
-            nextItem.legacyBindingKey = '';
             nextItem.showInConversationList = false;
           } else if (isContactTagOptionItemType(nextItemType)) {
             nextItem.options = sortContactTagOptions(item.options);
             if (!nextItem.options.length) {
               nextItem.options = [buildDefaultContactTagOption(1, locale, nextItem.color?.trim() || TAG_CENTER_DEFAULT_COLOR)];
             }
-            if (!isContactTagLegacyProjectableType(nextItemType)) {
-              nextItem.isLegacyCompatible = false;
-              nextItem.legacyBindingKey = '';
-            }
           } else {
             nextItem.options = [];
-            if (!isContactTagLegacyProjectableType(nextItemType)) {
-              nextItem.isLegacyCompatible = false;
-              nextItem.legacyBindingKey = '';
-            }
           }
-        }
-        if (field === 'isLegacyCompatible' && !value) {
-          nextItem.legacyBindingKey = '';
         }
         if (field === 'showInConversationList' && value && (!nextItem.conversationListOrder || nextItem.conversationListOrder < 0)) {
           nextItem.conversationListOrder = Math.max(0, nextItem.sortOrder);
         }
         if (field === 'color' && !String(value).trim()) {
           nextItem.color = TAG_CENTER_DEFAULT_COLOR;
-        }
-        if (!isContactTagLegacyProjectableType(nextItem.itemType)) {
-          nextItem.isLegacyCompatible = false;
-          nextItem.legacyBindingKey = '';
         }
         if (nextItem.itemType === 'divider') {
           nextItem.showInConversationList = false;
@@ -7830,7 +7933,7 @@ export function App() {
           displayName: selectedContactsToolInstance.cachedDisplayName ?? selectedContactsToolInstance.displayName,
           avatarUrl: selectedContactsToolInstance.cachedAvatarUrl ?? undefined,
           authState: selectedContactsToolInstance.status,
-          legacyAccountRaw: selectedContactsToolInstance.cachedUid ?? undefined
+          capturedAt: new Date().toISOString()
         };
 
         const [account, syncStatus, response] = await Promise.all([
@@ -7997,7 +8100,7 @@ export function App() {
 
   useEffect(() => {
     const timer = window.requestAnimationFrame(() => {
-      updateContactProfileCandidateViewport();
+      refreshContactProfileCandidateViewport();
     });
     return () => {
       window.cancelAnimationFrame(timer);
@@ -8056,12 +8159,10 @@ export function App() {
     const signature = JSON.stringify([
       selectedContactProfileAccountId,
       contactProfileDetail.contact.id,
-      mergePayload.remarkName ?? '',
-      mergePayload.profileCore.remarkName ?? '',
-      mergePayload.profileCore.displayName ?? '',
-      mergePayload.profileCore.peerId ?? '',
-      mergePayload.profileCore.conversationId ?? '',
-      mergePayload.profileCore.kind ?? ''
+      mergePayload.profileData.name ?? '',
+      mergePayload.profileData.peerId ?? '',
+      mergePayload.profileData.conversationId ?? '',
+      mergePayload.profileData.kind ?? ''
     ]);
     if (contactProfileAutoMergeSignatureRef.current === signature) {
       return;
@@ -8071,7 +8172,7 @@ export function App() {
     let active = true;
 
     void bridge
-      .updateContactProfile({
+      .patchContactProfile({
         accountId: selectedContactProfileAccountId,
         contactId: contactProfileDetail.contact.id,
         payload: mergePayload
@@ -8117,7 +8218,7 @@ export function App() {
         if (!didContactChange && contactProfileDraftDirty) {
           return;
         }
-        setContactProfileDraftCore(buildObservedConversationDraftCore(contactProfileObservedConversation));
+        setContactProfileDraftCore(buildObservedConversationDraftData(contactProfileObservedConversation));
         setContactProfileDraftTagsText('');
         setContactProfileDraftTagValues({});
         setContactProfileDraftTagValueColors({});
@@ -8138,8 +8239,8 @@ export function App() {
       return;
     }
 
-    setContactProfileDraftCore(buildContactProfileDraftCore(contactProfileDetail));
-    setContactProfileDraftTagsText((contactProfileDetail.contact.tags ?? []).join(', '));
+    setContactProfileDraftCore(buildContactProfileDraftData(contactProfileDetail));
+    setContactProfileDraftTagsText('');
     setContactProfileDraftTagValues(
       buildContactTagDraftValues(
         contactProfileTagValuesContactId === contactProfileDetail.contact.id ? contactProfileTagValues : null
@@ -8182,7 +8283,7 @@ export function App() {
           conversation
       )
     );
-    setContactProfileDraftCore(conversation ? buildObservedConversationDraftCore(conversation) : {});
+    setContactProfileDraftCore(conversation ? buildObservedConversationDraftData(conversation) : {});
     setContactProfileDraftTagsText('');
     setContactProfileDraftTagValues({});
     setContactProfileDraftTagValueColors({});
@@ -8383,7 +8484,7 @@ export function App() {
       if (!contactProfileObservedConversation) {
         return;
       }
-      setContactProfileDraftCore(buildObservedConversationDraftCore(contactProfileObservedConversation));
+      setContactProfileDraftCore(buildObservedConversationDraftData(contactProfileObservedConversation));
       setContactProfileDraftTagsText('');
       setContactProfileDraftTagValues({});
       setContactProfileDraftTagValueColors({});
@@ -8392,8 +8493,8 @@ export function App() {
       return;
     }
 
-    setContactProfileDraftCore(buildContactProfileDraftCore(contactProfileDetail));
-    setContactProfileDraftTagsText((contactProfileDetail.contact.tags ?? []).join(', '));
+    setContactProfileDraftCore(buildContactProfileDraftData(contactProfileDetail));
+    setContactProfileDraftTagsText('');
     setContactProfileDraftTagValues(
       buildContactTagDraftValues(
         contactProfileTagValuesContactId === contactProfileDetail.contact.id ? contactProfileTagValues : null
@@ -8412,68 +8513,30 @@ export function App() {
   };
 
   const handleTriggerContactProfileLegacyImport = async (mode: 'auto' | 'manual' = 'manual') => {
-    if (!bridge || !selectedContactProfileAccountId || contactProfileImporting) {
+    if (!selectedContactProfileAccountId || contactProfileImporting) {
       return;
     }
-
-    if (isEffectiveContactProfileServiceUnavailable) {
-      const message =
-        contactProfileServiceGuardMessage ??
-        (locale === 'zh-CN'
-          ? '当前无法连接 kt4-contact-profile-service，请先启动服务后再导入旧资料。'
-          : 'kt4-contact-profile-service is unavailable. Start the service before importing legacy data.');
-      setContactProfileImportError(message);
-      if (mode === 'manual') {
-        setContactProfileError(message);
-      }
-      return;
-    }
-
-    setContactProfileImporting(true);
-    setContactProfileImportError(null);
-
-    try {
-      const syncStatus = await bridge.triggerContactProfileLegacyImport({
-        accountId: selectedContactProfileAccountId
-      });
-      setContactProfileError(null);
-      setContactProfileSyncStatus(syncStatus);
-      contactProfileLoadedKeyRef.current = null;
-    } catch (importError) {
-      const message =
-        importError instanceof Error ? importError.message : 'contact_profile_trigger_legacy_import_failed';
-      setContactProfileImportError(message);
-      if (mode === 'manual') {
-        setContactProfileError(message);
-      }
-    } finally {
-      setContactProfileImporting(false);
+    const message =
+      locale === 'zh-CN'
+        ? '联系人快照会由平台运行时按新模型同步。'
+        : 'Legacy import has been removed. Contact snapshots are synchronized by the platform runtime.';
+    setContactProfileImportError(message);
+    if (mode === 'manual') {
+      setContactProfileError(message);
     }
   };
 
   const handleTriggerContactsToolLegacyImport = async (mode: 'auto' | 'manual' = 'manual') => {
-    if (!bridge || !selectedContactsToolAccountId || contactsToolImporting) {
+    if (!selectedContactsToolAccountId || contactsToolImporting) {
       return;
     }
-
-    setContactsToolImporting(true);
-    setContactsToolImportError(null);
-
-    try {
-      const syncStatus = await bridge.triggerContactProfileLegacyImport({
-        accountId: selectedContactsToolAccountId
-      });
-      setContactsToolError(null);
-      setContactsToolSyncStatus(syncStatus);
-    } catch (importError) {
-      const message =
-        importError instanceof Error ? importError.message : 'contacts_tool_trigger_legacy_import_failed';
-      setContactsToolImportError(message);
-      if (mode === 'manual') {
-        setContactsToolError(message);
-      }
-    } finally {
-      setContactsToolImporting(false);
+    const message =
+      locale === 'zh-CN'
+        ? '联系人快照会由平台运行时按新模型同步。'
+        : 'Legacy import has been removed. Contact snapshots are synchronized by the platform runtime.';
+    setContactsToolImportError(message);
+    if (mode === 'manual') {
+      setContactsToolError(message);
     }
   };
 
@@ -8505,7 +8568,7 @@ export function App() {
     );
   };
 
-  const updateContactProfileCandidateViewport = () => {
+  const refreshContactProfileCandidateViewport = () => {
     const container = contactProfileCandidateListRef.current;
     if (!container) {
       setContactProfileCandidateViewport({
@@ -8643,18 +8706,14 @@ export function App() {
     setContactProfileSyncStatus((current) => ({
       accountId: selectedContactProfileAccountId ?? current?.accountId ?? '',
       lastImportAt: current?.lastImportAt,
-      lastWritebackAt:
-        result.compatibility.legacyWritebackState === 'synced'
-          ? new Date().toISOString()
-          : current?.lastWritebackAt,
-      pendingTasks: result.compatibility.legacyWritebackState === 'pending' ? 1 : 0,
-      failedTasks: result.compatibility.legacyWritebackState === 'failed' ? 1 : 0,
-      lastError:
-        result.compatibility.legacyWritebackState === 'failed'
-          ? locale === 'zh-CN'
-            ? '旧版兼容回写失败'
-            : 'Legacy writeback failed'
-          : undefined
+      lastWritebackAt: new Date().toISOString(),
+      pendingTasks: 0,
+      failedTasks: result.compatibility.syncStatus === 'failed' ? 1 : 0,
+      lastError: result.compatibility.syncStatus === 'failed'
+        ? locale === 'zh-CN'
+          ? '联系人资料保存后同步失败'
+          : 'Contact profile sync failed after save'
+        : undefined
     }));
   };
 
@@ -8681,12 +8740,11 @@ export function App() {
       if (contactProfileDetail) {
         const updatePayload = buildContactProfileUpdatePayloadIfChanged(
           contactProfileDetail,
-          contactProfileDraftCore,
-          contactProfileDraftTagsText
+          contactProfileDraftCore
         );
 
         if (updatePayload) {
-          result = await bridge.updateContactProfile({
+          result = await bridge.patchContactProfile({
             accountId: selectedContactProfileAccountId,
             contactId: contactProfileDetail.contact.id,
             payload: updatePayload
@@ -8695,8 +8753,7 @@ export function App() {
       } else {
         const payload = buildCreateContactProfilePayload(
           contactProfileObservedConversation ?? undefined,
-          contactProfileDraftCore,
-          contactProfileDraftTagsText
+          contactProfileDraftCore
         );
         if (!payload) {
           throw new Error(locale === 'zh-CN' ? '当前会话缺少可保存的客户标识' : 'The current conversation has no savable contact identifier');
@@ -8710,7 +8767,7 @@ export function App() {
       let nextTagValues = effectiveContactTagValuesBaseline;
       if (tagPatchRequest.changes.length) {
         const targetContactId = (result?.profile.contact.id ?? contactProfileDetail?.contact.id ?? '').trim();
-        nextTagValues = await bridge.patchContactTagValues({
+        nextTagValues = await bridge.patchContactTags({
           accountId: selectedContactProfileAccountId,
           contactId: targetContactId,
           payload: tagPatchRequest
@@ -8946,7 +9003,7 @@ export function App() {
             selectedInstance.displayName,
           avatarUrl: selectedInstanceIdentityAvatarUrl ?? undefined,
           authState: selectedEffectiveInstanceStatus ?? selectedInstance.status,
-          legacyAccountRaw: selectedInstanceIdentityUid ?? undefined
+          capturedAt: new Date().toISOString()
         };
 
         const account = await bridge.upsertContactProfileAccount({
@@ -8958,19 +9015,18 @@ export function App() {
           return;
         }
 
-        const [fieldSchemas, syncStatus, tagSchemaResult] = await Promise.all([
-          bridge.getContactProfileFieldSchemas(),
-          bridge.getContactProfileSyncStatus({ accountId: selectedContactProfileAccountId }),
+        const [effectiveSchemasResult, syncStatus] = await Promise.all([
           bridge
-            .getContactTagSchema()
-            .then((schema) => ({
-              schema,
+            .getContactProfileEffectiveSchemas()
+            .then((schemas) => ({
+              schemas,
               error: null as string | null
             }))
             .catch((loadError) => ({
-              schema: null,
-              error: loadError instanceof Error ? loadError.message : 'contact_tag_schema_load_failed'
-            }))
+              schemas: null,
+              error: loadError instanceof Error ? loadError.message : 'contact_profile_effective_schemas_load_failed'
+            })),
+          bridge.getContactProfileSyncStatus({ accountId: selectedContactProfileAccountId })
         ]);
 
         if (!active) {
@@ -8978,13 +9034,13 @@ export function App() {
         }
 
         setContactProfileAccount(account);
-        setContactProfileFieldSchemas(fieldSchemas);
+        setContactProfileFieldSchemas(effectiveSchemasResult.schemas?.fieldSchema ?? null);
         setContactProfileFieldSchemaSaveError(null);
-        if (tagSchemaResult.schema) {
-          setContactTagSchema(tagSchemaResult.schema);
+        if (effectiveSchemasResult.schemas?.tagSchema) {
+          setContactTagSchema(effectiveSchemasResult.schemas.tagSchema);
           setContactTagSchemaError(null);
-        } else if (tagSchemaResult.error) {
-          setContactTagSchemaError(tagSchemaResult.error);
+        } else if (effectiveSchemasResult.error) {
+          setContactTagSchemaError(effectiveSchemasResult.error);
         }
         setContactProfileSyncStatus(syncStatus);
         setContactProfileImportError(null);
@@ -9181,7 +9237,7 @@ export function App() {
     setContactProfileTagValuesError(null);
 
     void bridge
-      .getContactTagValues({
+      .getContactTags({
         accountId: selectedContactProfileAccountId,
         contactId: contactProfileDetail.contact.id
       })
@@ -11112,7 +11168,7 @@ export function App() {
                         <Box className="home-workspace-panel kt4-themed-scrollbar">
                           {selectedWorkbenchTool === 'contacts' ? (
                         <Box className="contacts-tool-workspace">
-                          <Paper withBorder p="lg">
+                          <Paper withBorder p="lg" className="tag-center-hero">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box maw={720}>
                                 <Title order={3}>
@@ -11280,7 +11336,7 @@ export function App() {
                                                         platformId: selectedContactsToolPlatformId ?? 'custom',
                                                         platformLabel: selectedContactsToolEntry?.platformLabel ?? selectedRuntimePlatformLabel,
                                                         avatarUrl: normalizeContactProfileAvatarUrl(item.avatarUrl),
-                                                        identityName: item.remarkName || item.displayName,
+                                                        identityName: item.displayName,
                                                         identityUid: item.targetUid,
                                                         accountId: item.id,
                                                         loggedIn: true,
@@ -11289,13 +11345,13 @@ export function App() {
                                                     </Box>
                                                     <Box className="contacts-tool-contact-copy">
                                                       <Text className="contacts-tool-contact-title">
-                                                        {item.remarkName || item.displayName}
+                                                        {item.displayName}
                                                       </Text>
                                                       <Text className="contacts-tool-contact-subtitle">{item.targetUid}</Text>
                                                     </Box>
                                                   </Group>
                                                   <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={isActive ? 'blue' : 'gray'}>
-                                                    {item.tags?.length ?? 0}
+                                                    {item.tagSummary?.length ?? 0}
                                                   </Badge>
                                                 </Group>
                                               </UnstyledButton>
@@ -11309,16 +11365,16 @@ export function App() {
                                                 : 'No contacts matched the current query.'
                                               : contactsToolHasPendingTasks
                                                 ? locale === 'zh-CN'
-                                                  ? '旧资料仍在后台导入，列表会在导入完成后自动刷新。'
-                                                  : 'Legacy contacts are still importing in the background. The list will refresh automatically when import finishes.'
+                                                  ? '联系人快照正在同步，列表会在完成后自动刷新。'
+                                                  : 'Contact snapshots are syncing. The list will refresh automatically.'
                                                 : contactsToolHasFailedTasks
                                                   ? locale === 'zh-CN'
-                                                    ? '旧资料导入失败，请先重试导入。'
-                                                    : 'Legacy import failed. Retry the import first.'
+                                                    ? '联系人同步失败，请稍后重试。'
+                                                    : 'Contact sync failed. Retry later.'
                                                   : !contactsToolHasImported
                                                     ? locale === 'zh-CN'
-                                                      ? '当前账号还没完成旧资料导入。'
-                                                      : 'This account has not finished legacy import yet.'
+                                                      ? '当前账号还没有完成联系人快照同步。'
+                                                      : 'This account has not completed contact snapshot sync yet.'
                                                     : locale === 'zh-CN'
                                                       ? '当前账号还没有联系人资料。'
                                                       : 'This account has no contact data yet.'}
@@ -11380,7 +11436,6 @@ export function App() {
                                             normalizeContactProfileAvatarUrl(contactsToolDetail?.contact.avatarUrl) ??
                                             selectedContactsToolAvatarUrl,
                                           identityName:
-                                            contactsToolDetail?.contact.remarkName ||
                                             contactsToolDetail?.contact.displayName ||
                                             selectedContactsToolDisplayName,
                                           identityUid: contactsToolDetail?.contact.targetUid || selectedContactsToolUid,
@@ -11391,8 +11446,7 @@ export function App() {
                                       </Box>
                                       <Box className="contacts-tool-detail-heading">
                                         <Text className="contacts-tool-detail-title">
-                                          {contactsToolDetail?.contact.remarkName ||
-                                            contactsToolDetail?.contact.displayName ||
+                                          {contactsToolDetail?.contact.displayName ||
                                             selectedContactsToolDisplayName}
                                         </Text>
                                         <Text className="contacts-tool-detail-subtitle">
@@ -11431,10 +11485,10 @@ export function App() {
                                     <ScrollArea h="100%">
                                       <Stack gap="md" pr="xs">
                                         <Group gap={6} wrap="wrap">
-                                          {(contactsToolDetail.contact.tags ?? []).length ? (
-                                            contactsToolDetail.contact.tags.map((tag) => (
-                                              <Badge key={tag} variant="light" color="blue">
-                                                {tag}
+                                          {(contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).length ? (
+                                            (contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).map((tag, index) => (
+                                              <Badge key={`${tag.itemId}-${index}`} variant="light" color="blue">
+                                                {tag.conversationListText || tag.value || tag.values?.join(' / ') || tag.itemId}
                                               </Badge>
                                             ))
                                           ) : (
@@ -11450,11 +11504,11 @@ export function App() {
                                               ? `同步状态：${contactsToolDetail.contact.syncStatus}`
                                               : `Sync: ${contactsToolDetail.contact.syncStatus}`}
                                           </Badge>
-                                          {contactsToolDetail.lastLegacySyncAt ? (
+                                          {contactsToolDetail.schemaVersion ? (
                                             <Badge variant="outline">
                                               {locale === 'zh-CN'
-                                                ? `旧库同步：${contactsToolDetail.lastLegacySyncAt}`
-                                                : `Legacy sync: ${contactsToolDetail.lastLegacySyncAt}`}
+                                                ? `Schema：${contactsToolDetail.schemaVersion}`
+                                                : `Schema: ${contactsToolDetail.schemaVersion}`}
                                             </Badge>
                                           ) : null}
                                         </Group>
@@ -11500,41 +11554,34 @@ export function App() {
                         </Box>
                       ) : selectedWorkbenchTool === 'tag-center' ? (
                         <Box className="tag-center-workspace">
-                          <Paper withBorder p="lg">
+                          <Paper withBorder p="lg" className="tag-center-hero">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
-                              <Box maw={760}>
-                                <Title order={3}>
-                                  {workspaceCopy.tools['tag-center']}
-                                </Title>
-                                <Group gap={8} wrap="wrap" mt="sm" className="tag-center-header-badges">
-                                  <Badge color="violet" variant="light">
-                                    {tagCenterWorkingSchema.version}
-                                  </Badge>
-                                  <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
-                                    {isContactTagSchemaFromService
-                                      ? locale === 'zh-CN'
-                                        ? '服务端 schema'
-                                        : 'Service schema'
-                                      : locale === 'zh-CN'
-                                        ? '本地 fallback'
-                                        : 'Local fallback'}
-                                  </Badge>
-                                  {contactTagSchemaLoading ? (
-                                    <Badge color="blue" variant="light">
-                                      {locale === 'zh-CN' ? '加载中' : 'Loading'}
+	                              <Box maw={760}>
+	                                <Title order={3}>
+	                                  {workspaceCopy.tools['tag-center']}
+	                                </Title>
+	                                <Group gap={8} wrap="wrap" mt="sm" className="tag-center-header-badges">
+	                                  {contactTagSchemaLoading ? (
+	                                    <Badge color="blue" variant="light">
+	                                      {locale === 'zh-CN' ? '加载中' : 'Loading'}
                                     </Badge>
                                   ) : null}
-                                  <Badge color="blue" variant="light">
-                                    {locale === 'zh-CN'
-                                      ? `${tagCenterPreviewSections.length} 个分组`
-                                      : `${tagCenterPreviewSections.length} groups`}
+	                                  <Badge color="blue" variant="light">
+	                                    {locale === 'zh-CN'
+	                                      ? `${tagCenterPreviewSections.length} 个分组`
+	                                      : `${tagCenterPreviewSections.length} groups`}
                                   </Badge>
                                   <Badge color="teal" variant="light">
                                     {locale === 'zh-CN'
-                                      ? `${tagCenterPreviewValueItems.length} 个字段`
-                                      : `${tagCenterPreviewValueItems.length} fields`}
-                                  </Badge>
-                                </Group>
+	                                      ? `${tagCenterPreviewValueItems.length} 个标签项`
+	                                      : `${tagCenterPreviewValueItems.length} tag items`}
+	                                  </Badge>
+	                                  <Badge color="cyan" variant="light">
+	                                    {locale === 'zh-CN'
+	                                      ? `${tagCenterProfileFieldCount} 个客户信息字段`
+	                                      : `${tagCenterProfileFieldCount} customer fields`}
+	                                  </Badge>
+	                                </Group>
                                 {contactTagServiceGuardMessage ? (
                                   <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'} mt="sm">
                                     {contactTagServiceGuardMessage}
@@ -11547,801 +11594,377 @@ export function App() {
                                       : `Failed to load the tag schema. The local fallback is shown now: ${contactTagSchemaError}`}
                                   </Text>
                                 ) : null}
-                                {tagCenterSaveFeedback ? (
-                                  <Box className="tag-center-feedback" data-tone={tagCenterSaveFeedback.tone}>
-                                    <Text size="sm" fw={700}>
-                                      {tagCenterSaveFeedback.title}
-                                    </Text>
-                                    <Text size="sm" c="dimmed" mt={2}>
-                                      {tagCenterSaveFeedback.detail}
-                                    </Text>
-                                    {tagCenterSaveFeedback.rawDetail ? (
-                                      <Text size="xs" c="dimmed" mt={4}>
-                                        {tagCenterSaveFeedback.rawDetail}
-                                      </Text>
-                                    ) : null}
-                                  </Box>
-                                ) : null}
                               </Box>
-                              <Stack gap={8} align="flex-end">
-                                {tagCenterHasUnsavedChanges ? (
-                                  <Badge color="orange" variant="light">
-                                    {locale === 'zh-CN' ? '有未保存更改' : 'Unsaved changes'}
-                                  </Badge>
-                                ) : null}
-                                <Group gap="xs" wrap="nowrap">
-                                  <Button
-                                    variant="default"
-                                    size="compact-sm"
-                                    disabled={!tagCenterHasUnsavedChanges || tagCenterSaving}
-                                    onClick={handleTagCenterReset}
-                                  >
-                                    {locale === 'zh-CN' ? '重置' : 'Reset'}
-                                  </Button>
-                                  <Button
-                                    size="compact-sm"
-                                    loading={tagCenterSaving}
-                                    disabled={!tagCenterHasUnsavedChanges || isTagCenterSaveBlocked}
-                                    onClick={() => {
-                                      void handleTagCenterSave();
-                                    }}
-                                  >
-                                    {locale === 'zh-CN' ? '保存标签中心' : 'Save Tag Center'}
-                                  </Button>
-                                </Group>
-                              </Stack>
+	                              <Stack gap={8} align="flex-end">
+	                                <Button
+	                                  size="compact-sm"
+	                                  variant="subtle"
+	                                  onClick={openTagCenterLivePreview}
+	                                >
+	                                  {locale === 'zh-CN' ? '客户表单预览' : 'Customer form preview'}
+	                                </Button>
+	                              </Stack>
                             </Group>
                           </Paper>
 
-                          <Tabs
-                            className="tag-center-tabs"
-                            value={tagCenterWorkspaceTab}
-                            onChange={(value) => {
-                              setTagCenterWorkspaceTab((value as TagCenterWorkspaceTab) ?? 'fields');
-                            }}
-                          >
-                            <Tabs.List>
-                              <Tabs.Tab value="groups">
-                                {locale === 'zh-CN' ? '标签分组' : 'Groups'}
-                              </Tabs.Tab>
-                              <Tabs.Tab value="fields">
-                                {locale === 'zh-CN' ? '字段配置' : 'Field Builder'}
-                              </Tabs.Tab>
-                              {isDevelopmentOrDebugMode ? (
-                                <Tabs.Tab value="legacy">
-                                  {locale === 'zh-CN' ? '旧版投影' : 'Legacy Projection'}
-                                </Tabs.Tab>
-                              ) : null}
-                            </Tabs.List>
-
-                            <Tabs.Panel value="groups" pt="md" className="tag-center-tab-panel">
-                              <Paper withBorder p="md" className="tag-center-panel">
-                                <Stack gap="md">
-                                  <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                    <Box maw={820}>
-                                      <Text fw={700}>{locale === 'zh-CN' ? '标签分组' : 'Groups'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN'
-                                          ? '分组只服务于 KT4 客户端布局。删除分组时，已有字段会自动转为未分组。'
-                                          : 'Groups are KT4-only layout primitives. Removing a group moves its fields into the ungrouped bucket automatically.'}
-                                      </Text>
-                                    </Box>
-                                    <Button size="compact-sm" variant="light" onClick={handleTagCenterAddGroup}>
-                                      {locale === 'zh-CN' ? '新增分组' : 'Add group'}
-                                    </Button>
-                                  </Group>
-
-                                  <ScrollArea h={620}>
-                                    {tagCenterSortedGroups.length ? (
-                                      <SimpleGrid cols={2} spacing="md" pr="xs">
-                                        {tagCenterSortedGroups.map((group, index) => {
-                                          const groupItemCount = tagCenterWorkingSchema.items.filter(
-                                            (item) => isContactTagValueItemType(item.itemType) && item.groupId === group.id
-                                          ).length;
-                                          return (
-                                            <Box key={group.id} className="tag-center-editor-card">
-                                              <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                                <Badge variant="light" color="gray">
+	                          <Stack gap="md" className="tag-center-tabs tag-center-shell">
+	                                <Box className="tag-center-editor-shell">
+	                                  <Paper withBorder p="md" className="tag-center-panel tag-center-browser">
+	                                    <Stack gap="md">
+		                                      <ScrollArea className="tag-center-browser-scroll">
+	                                        <Stack gap="md" pr="xs" className="tag-center-browser-content">
+	                                          <Stack gap="sm" className="tag-center-schema-block">
+	                                            <Group justify="space-between" align="center" wrap="nowrap">
+	                                              <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
+	                                                {locale === 'zh-CN' ? '标签字段' : 'Tag fields'}
+	                                              </Text>
+	                                              <Badge color="teal" variant="outline">
+	                                                {locale === 'zh-CN'
+	                                                  ? `${tagCenterPreviewValueItems.length} 项`
+	                                                  : `${tagCenterPreviewValueItems.length} items`}
+	                                              </Badge>
+	                                            </Group>
+	                                            {tagCenterEditorSections.map((section) => (
+	                                              <Stack key={section.id} gap={8} className="tag-center-browser-section">
+	                                              <Group justify="space-between" align="center" wrap="nowrap">
+	                                                <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
+	                                                  {section.label}
+	                                                </Text>
+                                                <Badge color="gray" variant="outline">
                                                   {locale === 'zh-CN'
-                                                    ? `${groupItemCount} 个字段`
-                                                    : `${groupItemCount} fields`}
+                                                    ? `${section.items.length} 项`
+                                                    : `${section.items.length} items`}
                                                 </Badge>
-                                                <Group gap={6} wrap="nowrap">
-                                                  <Button
-                                                    size="compact-xs"
-                                                    variant="subtle"
-                                                    disabled={index === 0}
-                                                    onClick={() => handleTagCenterMoveGroup(group.id, -1)}
-                                                  >
-                                                    {locale === 'zh-CN' ? '上移' : 'Up'}
-                                                  </Button>
-                                                  <Button
-                                                    size="compact-xs"
-                                                    variant="subtle"
-                                                    disabled={index === tagCenterSortedGroups.length - 1}
-                                                    onClick={() => handleTagCenterMoveGroup(group.id, 1)}
-                                                  >
-                                                    {locale === 'zh-CN' ? '下移' : 'Down'}
-                                                  </Button>
-                                                  <Button
-                                                    size="compact-xs"
-                                                    variant="subtle"
-                                                    color="red"
-                                                    onClick={() => handleTagCenterRemoveGroup(group.id)}
-                                                  >
-                                                    {locale === 'zh-CN' ? '删除' : 'Delete'}
-                                                  </Button>
-                                                </Group>
-                                              </Group>
-                                              <Stack gap="xs" mt="sm">
-                                                <TextInput
-                                                  label={locale === 'zh-CN' ? '分组名称' : 'Group label'}
-                                                  value={group.label}
-                                                  onChange={(event) =>
-                                                    handleTagCenterGroupChange(group.id, 'label', event.currentTarget.value)
-                                                  }
-                                                />
-                                                <TextInput
-                                                  label="Key"
-                                                  value={group.key}
-                                                  onChange={(event) =>
-                                                    handleTagCenterGroupChange(
-                                                      group.id,
-                                                      'key',
-                                                      normalizeTagCenterKey(event.currentTarget.value, group.label)
-                                                    )
-                                                  }
-                                                />
-                                                <label className="tag-center-toggle">
-                                                  <input
-                                                    type="checkbox"
-                                                    checked={group.isEnabled}
-                                                    onChange={(event) =>
-                                                      handleTagCenterGroupChange(
-                                                        group.id,
-                                                        'isEnabled',
-                                                        event.currentTarget.checked
-                                                      )
-                                                    }
-                                                  />
-                                                  <span>{locale === 'zh-CN' ? '启用分组' : 'Enabled'}</span>
-                                                </label>
-                                              </Stack>
-                                            </Box>
-                                          );
-                                        })}
-                                      </SimpleGrid>
-                                    ) : (
-                                      <Text size="sm" c="dimmed" pr="xs">
-                                        {locale === 'zh-CN'
-                                          ? '当前还没有分组。先新增一个分组，或直接把字段放到未分组区域。'
-                                          : 'No groups yet. Add one first or keep fields in the ungrouped area.'}
-                                      </Text>
-                                    )}
-                                  </ScrollArea>
-                                </Stack>
-                              </Paper>
-                            </Tabs.Panel>
-
-                            <Tabs.Panel value="fields" pt="md" className="tag-center-tab-panel">
-                              <Stack gap="md" className="tag-center-shell">
-                                <Paper withBorder p="md" className="tag-center-panel">
-                                  <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                    <Box maw={880}>
-                                      <Text fw={700}>{locale === 'zh-CN' ? '字段配置' : 'Field Builder'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN'
-                                          ? '左侧按分组浏览字段，右侧专门编辑当前字段。这样日期、单选、多选和选项列表就不会再被挤压。'
-                                          : 'Browse fields by group on the left and edit the current field on the right so date, single-select, multi-select, and option lists have enough room.'}
-                                      </Text>
-                                    </Box>
-                                    <Group gap={6} wrap="nowrap">
-                                      <Button
-                                        size="compact-sm"
-                                        variant="light"
-                                        onClick={() => handleTagCenterAddItem(null, 'text')}
-                                      >
-                                        {locale === 'zh-CN' ? '新增字段' : 'Add field'}
-                                      </Button>
-                                    <Button
-                                      size="compact-sm"
-                                      variant="default"
-                                      onClick={() => handleTagCenterAddItem(null, 'divider')}
-                                    >
-                                      {locale === 'zh-CN' ? '新增分割线' : 'Add divider'}
-                                    </Button>
-                                    <Button
-                                      size="compact-sm"
-                                      variant="subtle"
-                                      onClick={openTagCenterLivePreview}
-                                    >
-                                      {locale === 'zh-CN' ? '打开预览' : 'Open preview'}
-                                    </Button>
-                                  </Group>
-                                </Group>
-                              </Paper>
-
-                                <Box className="tag-center-editor-shell">
-                                  <Paper withBorder p="md" className="tag-center-panel tag-center-browser">
-                                    <Stack gap="md">
-                                      <Text fw={700}>{locale === 'zh-CN' ? '字段列表' : 'Field List'}</Text>
-                                      <ScrollArea h={560}>
-                                        <Stack gap="md" pr="xs">
-                                          {tagCenterEditorSections.map((section) => (
-                                            <Stack key={section.id} gap={8} className="tag-center-browser-section">
-                                              <Group justify="space-between" align="center" wrap="nowrap">
-                                                <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
-                                                  {section.label}
-                                                </Text>
-                                                <Group gap={6} wrap="nowrap">
-                                                  <Button
-                                                    size="compact-xs"
-                                                    variant="subtle"
-                                                    onClick={() => handleTagCenterAddItem(section.groupId, 'text')}
-                                                  >
-                                                    {locale === 'zh-CN' ? '新增字段' : 'Add field'}
-                                                  </Button>
-                                                  <Button
-                                                    size="compact-xs"
-                                                    variant="subtle"
-                                                    onClick={() => handleTagCenterAddItem(section.groupId, 'divider')}
-                                                  >
-                                                    {locale === 'zh-CN' ? '新增分割线' : 'Add divider'}
-                                                  </Button>
-                                                </Group>
                                               </Group>
                                               {section.items.length ? (
                                                 <Stack gap={8}>
-                                                  {section.items.map((item, index) => (
-                                                    <Box
-                                                      key={item.id}
-                                                      className="tag-center-browser-item"
-                                                      role="button"
-                                                      tabIndex={0}
-                                                      data-active={tagCenterSelectedItem?.item.id === item.id}
-                                                      onClick={() => setTagCenterSelectedItemId(item.id)}
-                                                      onKeyDown={(event) => {
-                                                        if (event.key === 'Enter' || event.key === ' ') {
-                                                          event.preventDefault();
-                                                          setTagCenterSelectedItemId(item.id);
-                                                        }
-                                                      }}
-                                                    >
-                                                      <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                                        <Box className="tag-center-browser-item__copy">
-                                                          <Text fw={700} size="sm">
-                                                            {item.label}
-                                                          </Text>
-                                                          <Text size="xs" c="dimmed">
-                                                            {item.key}
-                                                          </Text>
-                                                        </Box>
-                                                        <Group gap={6} wrap="wrap" justify="flex-end">
-                                                          <Badge
-                                                            variant="light"
-                                                            color={contactTagItemTypeBadgeColor(item.itemType)}
-                                                          >
-                                                            {contactTagItemTypeLabel(item.itemType, locale)}
-                                                          </Badge>
-                                                          {!item.isEnabled ? (
-                                                            <Badge variant="outline" color="gray">
-                                                              {locale === 'zh-CN' ? '停用' : 'Disabled'}
+                                                  {section.items.map((item) => {
+                                                    const governance = resolveTagCenterItemGovernance(item, locale);
+                                                    const openItemViewer = () => {
+                                                      setTagCenterSelectedItemId(item.id);
+                                                      setIsTagCenterItemModalOpen(true);
+                                                    };
+                                                    return (
+                                                      <Box
+                                                        key={item.id}
+                                                        className="tag-center-browser-item"
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        data-active={tagCenterSelectedItem?.item.id === item.id}
+                                                        data-readonly="true"
+                                                        onClick={openItemViewer}
+                                                        onKeyDown={(event) => {
+                                                          if (event.key === 'Enter' || event.key === ' ') {
+                                                            event.preventDefault();
+                                                            openItemViewer();
+                                                          }
+                                                        }}
+                                                      >
+                                                        <Group justify="space-between" align="flex-start" wrap="nowrap">
+                                                          <Box className="tag-center-browser-item__copy">
+                                                            <Text fw={700} size="sm">
+                                                              {item.label}
+                                                            </Text>
+	                                                            <Text size="xs" c="dimmed">
+	                                                              {item.key}
+	                                                            </Text>
+	                                                          </Box>
+	                                                          <Group gap={6} wrap="wrap" justify="flex-end">
+                                                            <Badge
+                                                              variant="light"
+                                                              color={contactTagItemTypeBadgeColor(item.itemType)}
+                                                            >
+                                                              {contactTagItemTypeLabel(item.itemType, locale)}
                                                             </Badge>
-                                                          ) : null}
-                                                          <Button
-                                                            size="compact-xs"
-                                                            variant="subtle"
-                                                            disabled={index === 0}
-                                                            onClick={(event) => {
-                                                              event.stopPropagation();
-                                                              handleTagCenterMoveItem(item.id, -1);
-                                                            }}
-                                                          >
-                                                            {locale === 'zh-CN' ? '上移' : 'Up'}
-                                                          </Button>
-                                                          <Button
-                                                            size="compact-xs"
-                                                            variant="subtle"
-                                                            disabled={index === section.items.length - 1}
-                                                            onClick={(event) => {
-                                                              event.stopPropagation();
-                                                              handleTagCenterMoveItem(item.id, 1);
-                                                            }}
-                                                          >
-                                                            {locale === 'zh-CN' ? '下移' : 'Down'}
-                                                          </Button>
+                                                            <Badge variant="light" color={governance.originColor}>
+                                                              {governance.originLabel}
+                                                            </Badge>
+                                                            {governance.inherited ? (
+                                                              <Badge variant="outline" color="orange">
+                                                                {locale === 'zh-CN' ? '继承' : 'Inherited'}
+                                                              </Badge>
+                                                            ) : null}
+                                                            <Badge variant="outline" color="gray">
+                                                              {governance.lockLabel}
+                                                            </Badge>
+                                                            {!item.isEnabled ? (
+                                                              <Badge variant="outline" color="gray">
+                                                                {locale === 'zh-CN' ? '停用' : 'Disabled'}
+                                                              </Badge>
+                                                            ) : null}
+                                                            <Button
+                                                              size="compact-xs"
+                                                              variant="light"
+                                                              onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                openItemViewer();
+                                                              }}
+                                                            >
+                                                              {locale === 'zh-CN' ? '查看' : 'View'}
+                                                            </Button>
+                                                          </Group>
                                                         </Group>
-                                                      </Group>
-                                                    </Box>
-                                                  ))}
+                                                      </Box>
+                                                    );
+                                                  })}
                                                 </Stack>
                                               ) : (
                                                 <Text size="sm" c="dimmed">
                                                   {locale === 'zh-CN'
-                                                    ? '当前分组还没有字段。'
-                                                    : 'No fields in this group yet.'}
+                                                    ? '当前分组没有有效标签项。'
+                                                    : 'No effective tag items in this group.'}
                                                 </Text>
                                               )}
-                                            </Stack>
-                                          ))}
-                                        </Stack>
-                                      </ScrollArea>
+	                                              </Stack>
+	                                            ))}
+	                                          </Stack>
+
+	                                          <Stack gap="sm" className="tag-center-schema-block">
+	                                            <Group justify="space-between" align="center" wrap="nowrap">
+	                                              <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
+	                                                {locale === 'zh-CN' ? '客户信息字段' : 'Customer profile fields'}
+	                                              </Text>
+	                                              <Badge color="cyan" variant="outline">
+	                                                {locale === 'zh-CN'
+	                                                  ? `${tagCenterProfileFieldCount} 项`
+	                                                  : `${tagCenterProfileFieldCount} items`}
+	                                              </Badge>
+	                                            </Group>
+	                                            {tagCenterProfileFieldSections.length ? (
+	                                              tagCenterProfileFieldSections.map((section) => (
+	                                                <Stack key={section.id} gap={8} className="tag-center-browser-section">
+	                                                  <Group justify="space-between" align="center" wrap="nowrap">
+	                                                    <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
+	                                                      {section.label}
+	                                                    </Text>
+	                                                    <Badge color="gray" variant="outline">
+	                                                      {locale === 'zh-CN'
+	                                                        ? `${section.fields.length} 项`
+	                                                        : `${section.fields.length} items`}
+	                                                    </Badge>
+	                                                  </Group>
+	                                                  <Stack gap={8}>
+	                                                    {section.fields.map((field) => (
+	                                                      <Box key={field.fieldKey} className="tag-center-profile-field-item">
+	                                                        <Group justify="space-between" align="flex-start" wrap="nowrap">
+	                                                          <Box className="tag-center-profile-field-item__copy">
+	                                                            <Text fw={700} size="sm">
+	                                                              {field.label?.trim() || field.fieldKey}
+	                                                            </Text>
+	                                                            <Text size="xs" c="dimmed">
+	                                                              {field.fieldKey}
+	                                                            </Text>
+	                                                          </Box>
+	                                                          <Group gap={6} wrap="wrap" justify="flex-end">
+	                                                            <Badge variant="light" color="cyan">
+	                                                              {contactProfileFieldTypeLabel(field.type, locale)}
+	                                                            </Badge>
+	                                                            {field.required ? (
+	                                                              <Badge variant="outline" color="orange">
+	                                                                {locale === 'zh-CN' ? '必填' : 'Required'}
+	                                                              </Badge>
+	                                                            ) : null}
+	                                                            {field.searchable ? (
+	                                                              <Badge variant="outline" color="blue">
+	                                                                {locale === 'zh-CN' ? '可搜索' : 'Searchable'}
+	                                                              </Badge>
+	                                                            ) : null}
+	                                                            {field.filterable ? (
+	                                                              <Badge variant="outline" color="teal">
+	                                                                {locale === 'zh-CN' ? '可筛选' : 'Filterable'}
+	                                                              </Badge>
+	                                                            ) : null}
+	                                                            {field.sortable ? (
+	                                                              <Badge variant="outline" color="gray">
+	                                                                {locale === 'zh-CN' ? '可排序' : 'Sortable'}
+	                                                              </Badge>
+	                                                            ) : null}
+	                                                          </Group>
+	                                                        </Group>
+	                                                      </Box>
+	                                                    ))}
+	                                                  </Stack>
+	                                                </Stack>
+	                                              ))
+	                                            ) : (
+	                                              <Box className="tag-center-profile-field-empty">
+	                                                <Text size="sm" c="dimmed">
+	                                                  {locale === 'zh-CN'
+	                                                    ? '当前没有可展示的客户信息字段 schema。'
+	                                                    : 'No customer profile field schema is available.'}
+	                                                </Text>
+	                                              </Box>
+	                                            )}
+	                                          </Stack>
+	                                        </Stack>
+	                                      </ScrollArea>
                                     </Stack>
                                   </Paper>
 
-                                  <Paper withBorder p="md" className="tag-center-panel tag-center-detail">
-                                    {tagCenterSelectedItem ? (
-                                      <Stack gap="md">
-                                        <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                          <Box>
-                                            <Text fw={700}>{tagCenterSelectedItem.item.label}</Text>
-                                            <Text size="sm" c="dimmed" mt={4}>
-                                              {locale === 'zh-CN'
-                                                ? `当前位于 ${tagCenterSelectedItem.sectionLabel} 分组`
-                                                : `Currently inside ${tagCenterSelectedItem.sectionLabel}`}
-                                            </Text>
-                                          </Box>
-                                          <Group gap={6} wrap="nowrap">
-                                            <Badge
-                                              variant="light"
-                                              color={contactTagItemTypeBadgeColor(tagCenterSelectedItem.item.itemType)}
-                                            >
-                                              {contactTagItemTypeLabel(tagCenterSelectedItem.item.itemType, locale)}
-                                            </Badge>
-                                            {isDevelopmentOrDebugMode && tagCenterSelectedItem.item.isLegacyCompatible ? (
-                                              <Badge variant="outline" color="teal">
-                                                {locale === 'zh-CN' ? '旧版可投影' : 'Legacy projectable'}
-                                              </Badge>
-                                            ) : null}
-                                          </Group>
-                                        </Group>
+                                  <ThemedModal
+                                    theme={colorMode}
+                                    opened={isTagCenterItemModalOpen && Boolean(tagCenterSelectedItem)}
+                                    onClose={() => setIsTagCenterItemModalOpen(false)}
+                                    title={locale === 'zh-CN' ? '查看标签项' : 'View Tag Item'}
+                                    size="lg"
+                                    centered
+                                    classNames={{
+                                      overlay: 'tag-center-edit-modal-overlay',
+                                      content: 'tag-center-edit-modal-content',
+                                      header: 'tag-center-edit-modal-header',
+                                      title: 'tag-center-edit-modal-title',
+                                      close: 'tag-center-edit-modal-close',
+                                      body: 'tag-center-edit-modal-shell'
+                                    }}
+                                  >
+                                    <Box className="tag-center-edit-modal-body">
+                                    {tagCenterSelectedItem ? (() => {
+                                      const item = tagCenterSelectedItem.item;
+                                      const governance = resolveTagCenterItemGovernance(item, locale);
+	                                      const options = sortContactTagOptions(item.options);
+	                                      const itemColor = item.color?.trim() || TAG_CENTER_DEFAULT_COLOR;
+	                                      const listDisplayText = item.showInConversationList
+	                                        ? locale === 'zh-CN'
+	                                          ? '客户列表显示'
+	                                          : 'Visible in customer list'
+	                                        : locale === 'zh-CN'
+	                                          ? '客户列表隐藏'
+	                                          : 'Hidden from customer list';
+	                                      return (
+	                                        <section className="tag-center-inspector">
+	                                          <div className="tag-center-inspector__heading">
+	                                            <div className="tag-center-inspector__eyebrow">
+	                                              <span>{contactTagItemTypeLabel(item.itemType, locale)}</span>
+	                                              <span className="tag-center-inspector__pill">{governance.originLabel}</span>
+	                                              {governance.inherited ? (
+	                                                <span className="tag-center-inspector__pill">
+	                                                  {locale === 'zh-CN' ? '继承' : 'Inherited'}
+	                                                </span>
+	                                              ) : null}
+	                                              <span className="tag-center-inspector__pill">{governance.lockLabel}</span>
+	                                              {!item.isEnabled ? (
+	                                                <span className="tag-center-inspector__pill">
+	                                                  {locale === 'zh-CN' ? '停用' : 'Disabled'}
+	                                                </span>
+	                                              ) : null}
+	                                            </div>
+	                                            <h2>{item.label}</h2>
+	                                            <div className="tag-center-inspector__meta">
+	                                              <span>{tagCenterSelectedItem.sectionLabel}</span>
+	                                              <span>{item.key}</span>
+	                                              <span>{governance.scopeLabel}</span>
+	                                            </div>
+	                                          </div>
 
-                                        <Group gap={6} wrap="nowrap">
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            disabled={tagCenterSelectedItemIndex <= 0}
-                                            onClick={() => handleTagCenterMoveItem(tagCenterSelectedItem.item.id, -1)}
-                                          >
-                                            {locale === 'zh-CN' ? '上移' : 'Up'}
-                                          </Button>
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            disabled={
-                                              tagCenterSelectedItemIndex < 0 ||
-                                              tagCenterSelectedItemIndex >= tagCenterSelectedSectionItems.length - 1
-                                            }
-                                            onClick={() => handleTagCenterMoveItem(tagCenterSelectedItem.item.id, 1)}
-                                          >
-                                            {locale === 'zh-CN' ? '下移' : 'Down'}
-                                          </Button>
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            color="red"
-                                            onClick={() => handleTagCenterRemoveItem(tagCenterSelectedItem.item.id)}
-                                          >
-                                            {locale === 'zh-CN' ? '删除' : 'Delete'}
-                                          </Button>
-                                        </Group>
+	                                          <section className="tag-center-inspector__summary">
+	                                            <span className="tag-center-inspector__section-label">
+	                                              {locale === 'zh-CN' ? '摘要' : 'Summary'}
+	                                            </span>
+	                                            <p>
+	                                              {locale === 'zh-CN'
+	                                                ? `${governance.originLabel}，${listDisplayText}，默认颜色 ${itemColor}。`
+	                                                : `${governance.originLabel}, ${listDisplayText}, default color ${itemColor}.`}
+	                                            </p>
+	                                          </section>
 
-                                        <SimpleGrid cols={2} spacing="sm">
-                                          <TextInput
-                                            label={locale === 'zh-CN' ? '名称' : 'Label'}
-                                            value={tagCenterSelectedItem.item.label}
-                                            onChange={(event) =>
-                                              handleTagCenterItemChange(
-                                                tagCenterSelectedItem.item.id,
-                                                'label',
-                                                event.currentTarget.value
-                                              )
-                                            }
-                                          />
-                                          <TextInput
-                                            label="Key"
-                                            value={tagCenterSelectedItem.item.key}
-                                            onChange={(event) =>
-                                              handleTagCenterItemChange(
-                                                tagCenterSelectedItem.item.id,
-                                                'key',
-                                                normalizeTagCenterKey(
-                                                  event.currentTarget.value,
-                                                  tagCenterSelectedItem.item.label
-                                                )
-                                              )
-                                            }
-                                          />
-                                          <Box className="tag-center-editor-field">
-                                            <Text className="tag-center-editor-field__label">
-                                              {locale === 'zh-CN' ? '类型' : 'Type'}
-                                            </Text>
-                                            <select
-                                              className="tag-center-editor-select"
-                                              value={tagCenterSelectedItem.item.itemType}
-                                              onChange={(event) =>
-                                                handleTagCenterItemChange(
-                                                  tagCenterSelectedItem.item.id,
-                                                  'itemType',
-                                                  event.currentTarget.value as ContactTagItemTypeV1
-                                                )
-                                              }
-                                            >
-                                              <option value="text">{locale === 'zh-CN' ? '文本项' : 'Text'}</option>
-                                              <option value="date">{locale === 'zh-CN' ? '日期' : 'Date'}</option>
-                                              <option value="single_select">
-                                                {locale === 'zh-CN' ? '单选' : 'Single select'}
-                                              </option>
-                                              <option value="multi_select">
-                                                {locale === 'zh-CN' ? '多选' : 'Multi select'}
-                                              </option>
-                                              <option value="divider">{locale === 'zh-CN' ? '分割线' : 'Divider'}</option>
-                                            </select>
-                                          </Box>
-                                          <Box className="tag-center-editor-field">
-                                            <Text className="tag-center-editor-field__label">
-                                              {locale === 'zh-CN' ? '所属分组' : 'Group'}
-                                            </Text>
-                                            <select
-                                              className="tag-center-editor-select"
-                                              value={tagCenterSelectedItem.item.groupId ?? ''}
-                                              onChange={(event) =>
-                                                handleTagCenterItemChange(
-                                                  tagCenterSelectedItem.item.id,
-                                                  'groupId',
-                                                  event.currentTarget.value
-                                                )
-                                              }
-                                            >
-                                              <option value="">{locale === 'zh-CN' ? '未分组' : 'Ungrouped'}</option>
-                                              {tagCenterSortedGroups.map((group) => (
-                                                <option key={group.id} value={group.id}>
-                                                  {group.label || group.key || group.id}
-                                                </option>
-                                              ))}
-                                            </select>
-                                          </Box>
-                                          <Box className="tag-center-editor-field">
-                                            <Text className="tag-center-editor-field__label">
-                                              {locale === 'zh-CN' ? '默认颜色' : 'Default color'}
-                                            </Text>
-                                            <Group gap="xs" wrap="nowrap">
-                                              <input
-                                                className="tag-center-editor-color-input"
-                                                type="color"
-                                                value={
-                                                  tagCenterSelectedItem.item.color?.trim() || TAG_CENTER_DEFAULT_COLOR
-                                                }
-                                                onChange={(event) =>
-                                                  handleTagCenterItemChange(
-                                                    tagCenterSelectedItem.item.id,
-                                                    'color',
-                                                    event.currentTarget.value
-                                                  )
-                                                }
-                                              />
-                                              <TextInput
-                                                value={
-                                                  tagCenterSelectedItem.item.color?.trim() ||
-                                                  TAG_CENTER_DEFAULT_COLOR
-                                                }
-                                                onChange={(event) =>
-                                                  handleTagCenterItemChange(
-                                                    tagCenterSelectedItem.item.id,
-                                                    'color',
-                                                    event.currentTarget.value
-                                                  )
-                                                }
-                                              />
-                                            </Group>
-                                          </Box>
-                                          {tagCenterSelectedItem.item.itemType !== 'divider' ? (
-                                            <TextInput
-                                              label={locale === 'zh-CN' ? '空值提示' : 'Empty-state hint'}
-                                              value={tagCenterSelectedItem.item.placeholderText ?? ''}
-                                              onChange={(event) =>
-                                                handleTagCenterItemChange(
-                                                  tagCenterSelectedItem.item.id,
-                                                  'placeholderText',
-                                                  event.currentTarget.value
-                                                )
-                                              }
-                                            />
-                                          ) : (
-                                            <Box className="tag-center-editor-field">
-                                              <Text className="tag-center-editor-field__label">
-                                                {locale === 'zh-CN' ? '预览说明' : 'Preview note'}
-                                              </Text>
-                                              <Text size="sm" c="dimmed">
-                                                {locale === 'zh-CN'
-                                                  ? '分割线只参与视觉分段，不会存储客户值。'
-                                                  : 'Divider items are visual only. They never store customer values.'}
-                                              </Text>
-                                            </Box>
-                                          )}
-                                          {isContactTagValueItemType(tagCenterSelectedItem.item.itemType) ? (
-                                            <Stack gap={6} className="tag-center-editor-field">
-                                              <Text className="tag-center-editor-field__label">
-                                                {locale === 'zh-CN'
-                                                  ? 'Telegram 会话列表展示'
-                                                  : 'Telegram list projection'}
-                                              </Text>
-                                              <label className="tag-center-toggle">
-                                                <input
-                                                  type="checkbox"
-                                                  checked={tagCenterSelectedItem.item.showInConversationList === true}
-                                                  onChange={(event) =>
-                                                    handleTagCenterItemChange(
-                                                      tagCenterSelectedItem.item.id,
-                                                      'showInConversationList',
-                                                      event.currentTarget.checked
-                                                    )
-                                                  }
-                                                />
-                                                <span>
-                                                  {locale === 'zh-CN'
-                                                    ? '在客户列表第三行显示这个字段的值'
-                                                    : 'Show this field value on the third line of the conversation list'}
-                                                </span>
-                                              </label>
-                                              <TextInput
-                                                label={locale === 'zh-CN' ? '列表排序' : 'List order'}
-                                                type="number"
-                                                value={String(
-                                                  tagCenterSelectedItem.item.conversationListOrder ?? tagCenterSelectedItem.item.sortOrder
-                                                )}
-                                                disabled={tagCenterSelectedItem.item.showInConversationList !== true}
-                                                onChange={(event) =>
-                                                  handleTagCenterItemChange(
-                                                    tagCenterSelectedItem.item.id,
-                                                    'conversationListOrder',
-                                                    event.currentTarget.value
-                                                  )
-                                                }
-                                              />
-                                            </Stack>
-                                          ) : (
-                                            <Box className="tag-center-editor-field">
-                                              <Text className="tag-center-editor-field__label">
-                                                {locale === 'zh-CN'
-                                                  ? 'Telegram 会话列表展示'
-                                                  : 'Telegram list projection'}
-                                              </Text>
-                                              <Text size="sm" c="dimmed">
-                                                {locale === 'zh-CN'
-                                                  ? '分割线不会注入到 Telegram 客户列表。'
-                                                  : 'Divider items never render in the Telegram conversation list.'}
-                                              </Text>
-                                            </Box>
-                                          )}
-                                          {isDevelopmentOrDebugMode &&
-                                          isContactTagLegacyProjectableType(tagCenterSelectedItem.item.itemType) ? (
-                                            <TextInput
-                                              label={locale === 'zh-CN' ? '旧版绑定字段' : 'Legacy binding key'}
-                                              value={tagCenterSelectedItem.item.legacyBindingKey ?? ''}
-                                              disabled={!tagCenterSelectedItem.item.isLegacyCompatible}
-                                              placeholder={
-                                                locale === 'zh-CN'
-                                                  ? '例如 remarkLocation / remarkIntention'
-                                                  : 'For example remarkLocation / remarkIntention'
-                                              }
-                                              onChange={(event) =>
-                                                handleTagCenterItemChange(
-                                                  tagCenterSelectedItem.item.id,
-                                                  'legacyBindingKey',
-                                                  event.currentTarget.value
-                                                )
-                                              }
-                                            />
-                                          ) : (
-                                            <Box />
-                                          )}
-                                        </SimpleGrid>
+	                                          <article className="tag-center-inspector__body">
+	                                            <span className="tag-center-inspector__section-label">
+	                                              {locale === 'zh-CN' ? '字段信息' : 'Field info'}
+	                                            </span>
+	                                            <dl className="tag-center-inspector__definition-list">
+	                                              <div>
+	                                                <dt>Key</dt>
+	                                                <dd>{item.key}</dd>
+	                                              </div>
+	                                              <div>
+	                                                <dt>{locale === 'zh-CN' ? '定义作用域' : 'Defined scope'}</dt>
+	                                                <dd>{governance.scopeLabel}</dd>
+	                                              </div>
+	                                              <div>
+	                                                <dt>{locale === 'zh-CN' ? '客户列表展示' : 'Customer list'}</dt>
+	                                                <dd>{listDisplayText}</dd>
+	                                              </div>
+	                                              <div>
+	                                                <dt>{locale === 'zh-CN' ? '默认颜色' : 'Default color'}</dt>
+	                                                <dd>
+	                                                  <span className="tag-center-inspector__color" style={{ background: itemColor }} />
+	                                                  <span>{itemColor}</span>
+	                                                </dd>
+	                                              </div>
+	                                              {item.placeholderText ? (
+	                                                <div className="tag-center-inspector__definition-row--wide">
+	                                                  <dt>{locale === 'zh-CN' ? '空值提示' : 'Empty-state hint'}</dt>
+	                                                  <dd>{item.placeholderText}</dd>
+	                                                </div>
+	                                              ) : null}
+	                                            </dl>
+	                                          </article>
 
-                                        {isContactTagOptionItemType(tagCenterSelectedItem.item.itemType) ? (
-                                          <Stack gap={8} className="tag-center-option-editor">
-                                            <Group justify="space-between" align="center" wrap="nowrap">
-                                              <Text size="sm" fw={700}>
-                                                {locale === 'zh-CN' ? '选项列表' : 'Options'}
-                                              </Text>
-                                              <Button
-                                                size="compact-xs"
-                                                variant="light"
-                                                onClick={() => handleTagCenterAddOption(tagCenterSelectedItem.item.id)}
-                                              >
-                                                {locale === 'zh-CN' ? '新增选项' : 'Add option'}
-                                              </Button>
-                                            </Group>
-                                            {sortContactTagOptions(tagCenterSelectedItem.item.options).length ? (
-                                              <Stack gap={8}>
-                                                {sortContactTagOptions(tagCenterSelectedItem.item.options).map(
-                                                  (option, optionIndex, options) => (
-                                                    <Box key={option.id} className="tag-center-option-card">
-                                                      <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                                        <SimpleGrid cols={2} spacing="sm" className="tag-center-option-grid">
-                                                          <TextInput
-                                                            label={locale === 'zh-CN' ? '显示名' : 'Label'}
-                                                            value={option.label}
-                                                            onChange={(event) =>
-                                                              handleTagCenterOptionChange(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                'label',
-                                                                event.currentTarget.value
-                                                              )
-                                                            }
-                                                          />
-                                                          <TextInput
-                                                            label={locale === 'zh-CN' ? '存储值' : 'Stored value'}
-                                                            value={option.value}
-                                                            onChange={(event) =>
-                                                              handleTagCenterOptionChange(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                'value',
-                                                                normalizeTagCenterKey(
-                                                                  event.currentTarget.value,
-                                                                  option.label || option.value
-                                                                )
-                                                              )
-                                                            }
-                                                          />
-                                                        </SimpleGrid>
-                                                        <Group gap={6} wrap="nowrap">
-                                                          <Button
-                                                            size="compact-xs"
-                                                            variant="subtle"
-                                                            disabled={optionIndex === 0}
-                                                            onClick={() =>
-                                                              handleTagCenterMoveOption(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                -1
-                                                              )
-                                                            }
-                                                          >
-                                                            {locale === 'zh-CN' ? '上移' : 'Up'}
-                                                          </Button>
-                                                          <Button
-                                                            size="compact-xs"
-                                                            variant="subtle"
-                                                            disabled={optionIndex === options.length - 1}
-                                                            onClick={() =>
-                                                              handleTagCenterMoveOption(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                1
-                                                              )
-                                                            }
-                                                          >
-                                                            {locale === 'zh-CN' ? '下移' : 'Down'}
-                                                          </Button>
-                                                          <Button
-                                                            size="compact-xs"
-                                                            variant="subtle"
-                                                            color="red"
-                                                            onClick={() =>
-                                                              handleTagCenterRemoveOption(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id
-                                                              )
-                                                            }
-                                                          >
-                                                            {locale === 'zh-CN' ? '删除' : 'Delete'}
-                                                          </Button>
-                                                        </Group>
-                                                      </Group>
-                                                      <Box className="tag-center-editor-field" mt="sm">
-                                                        <Text className="tag-center-editor-field__label">
-                                                          {locale === 'zh-CN' ? '选项颜色' : 'Option color'}
-                                                        </Text>
-                                                        <Group gap="xs" wrap="nowrap">
-                                                          <input
-                                                            className="tag-center-editor-color-input"
-                                                            type="color"
-                                                            value={resolveContactTagOptionColor(option, tagCenterSelectedItem.item)}
-                                                            onChange={(event) =>
-                                                              handleTagCenterOptionChange(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                'color',
-                                                                event.currentTarget.value
-                                                              )
-                                                            }
-                                                          />
-                                                          <TextInput
-                                                            value={resolveContactTagOptionColor(option, tagCenterSelectedItem.item)}
-                                                            onChange={(event) =>
-                                                              handleTagCenterOptionChange(
-                                                                tagCenterSelectedItem.item.id,
-                                                                option.id,
-                                                                'color',
-                                                                event.currentTarget.value
-                                                              )
-                                                            }
-                                                          />
-                                                        </Group>
-                                                      </Box>
-                                                      <label className="tag-center-toggle">
-                                                        <input
-                                                          type="checkbox"
-                                                          checked={option.isEnabled}
-                                                          onChange={(event) =>
-                                                            handleTagCenterOptionChange(
-                                                              tagCenterSelectedItem.item.id,
-                                                              option.id,
-                                                              'isEnabled',
-                                                              event.currentTarget.checked
-                                                            )
-                                                          }
-                                                        />
-                                                        <span>{locale === 'zh-CN' ? '启用选项' : 'Enabled option'}</span>
-                                                      </label>
-                                                    </Box>
-                                                  )
-                                                )}
-                                              </Stack>
-                                            ) : (
-                                              <Text size="sm" c="dimmed">
-                                                {locale === 'zh-CN'
-                                                  ? '单选和多选字段至少需要一个选项。'
-                                                  : 'Single-select and multi-select fields need at least one option.'}
-                                              </Text>
-                                            )}
-                                          </Stack>
-                                        ) : null}
+	                                          {isContactTagOptionItemType(item.itemType) ? (
+	                                            <article className="tag-center-inspector__body">
+	                                              <div className="tag-center-inspector__section-heading">
+	                                                <span className="tag-center-inspector__section-label">
+	                                                  {locale === 'zh-CN' ? '选项列表' : 'Options'}
+	                                                </span>
+	                                                <span className="tag-center-inspector__count">
+	                                                  {locale === 'zh-CN' ? `${options.length} 个选项` : `${options.length} options`}
+	                                                </span>
+	                                              </div>
+	                                              {options.length ? (
+	                                                <div className="tag-center-inspector__option-list">
+	                                                  {options.map((option) => {
+	                                                    const optionColor = resolveContactTagOptionColor(option, item);
+	                                                    return (
+	                                                      <div key={option.id} className="tag-center-inspector__option">
+	                                                        <div className="tag-center-inspector__option-main">
+	                                                          <span className="tag-center-inspector__color" style={{ background: optionColor }} />
+	                                                          <span>
+	                                                            <strong>{option.label}</strong>
+	                                                            <small>{option.value}</small>
+	                                                          </span>
+	                                                        </div>
+	                                                        {!option.isEnabled ? (
+	                                                          <span className="tag-center-inspector__pill">
+	                                                            {locale === 'zh-CN' ? '停用' : 'Disabled'}
+	                                                          </span>
+	                                                        ) : null}
+	                                                      </div>
+	                                                    );
+	                                                  })}
+	                                                </div>
+	                                              ) : (
+	                                                <p className="tag-center-inspector__empty">
+	                                                  {locale === 'zh-CN' ? '当前标签没有固定选项。' : 'This tag has no fixed options.'}
+	                                                </p>
+	                                              )}
+	                                            </article>
+	                                          ) : null}
 
-                                        <Group gap="sm" wrap="wrap">
-                                          <label className="tag-center-toggle">
-                                            <input
-                                              type="checkbox"
-                                              checked={tagCenterSelectedItem.item.isEnabled}
-                                              onChange={(event) =>
-                                                handleTagCenterItemChange(
-                                                  tagCenterSelectedItem.item.id,
-                                                  'isEnabled',
-                                                  event.currentTarget.checked
-                                                )
-                                              }
-                                            />
-                                            <span>{locale === 'zh-CN' ? '启用' : 'Enabled'}</span>
-                                          </label>
-                                          {isDevelopmentOrDebugMode &&
-                                          isContactTagLegacyProjectableType(tagCenterSelectedItem.item.itemType) ? (
-                                            <label className="tag-center-toggle">
-                                              <input
-                                                type="checkbox"
-                                                checked={tagCenterSelectedItem.item.isLegacyCompatible}
-                                                onChange={(event) =>
-                                                  handleTagCenterItemChange(
-                                                    tagCenterSelectedItem.item.id,
-                                                    'isLegacyCompatible',
-                                                    event.currentTarget.checked
-                                                  )
-                                                }
-                                              />
-                                              <span>
-                                                {locale === 'zh-CN'
-                                                  ? '投影给旧版 kt-desktop'
-                                                  : 'Project to the old desktop'}
-                                              </span>
-                                            </label>
-                                          ) : null}
-                                        </Group>
-                                      </Stack>
-                                    ) : (
+	                                          <footer className="tag-center-inspector__footer">
+	                                            <button
+	                                              type="button"
+	                                              className="tag-center-inspector__dismiss"
+	                                              onClick={() => setIsTagCenterItemModalOpen(false)}
+	                                            >
+	                                              {locale === 'zh-CN' ? '关闭' : 'Close'}
+	                                            </button>
+	                                          </footer>
+	                                        </section>
+	                                      );
+                                    })() : (
                                       <Stack gap="sm" className="tag-center-detail-placeholder">
                                         <Text fw={700}>
-                                          {locale === 'zh-CN' ? '先选择一个字段' : 'Select a field first'}
+                                          {locale === 'zh-CN' ? '先选择一个标签项' : 'Select a tag item first'}
                                         </Text>
                                         <Text size="sm" c="dimmed">
                                           {locale === 'zh-CN'
-                                            ? '左侧会列出所有字段和分割线。选中后再在这里编辑类型、颜色、占位提示和选项。'
-                                            : 'All fields and dividers appear on the left. Select one to edit its type, color, empty-state hint, and options here.'}
+                                            ? '左侧会列出当前账号有效的标签项。选中后在这里查看来源、权限和选项。'
+                                            : 'The list shows effective tag items for the current account. Select one to view origin, permissions, and options.'}
                                         </Text>
                                       </Stack>
                                     )}
-                                  </Paper>
+                                    </Box>
+                                  </ThemedModal>
                                 </Box>
                                 {isTagCenterLivePreviewMounted ? (
                                   <div
@@ -12381,12 +12004,45 @@ export function App() {
                                           >
                                             {locale === 'zh-CN' ? '关闭' : 'Close'}
                                           </Button>
-                                        </Group>
-                                        <ScrollArea className="tag-center-live-preview-scroll">
-                                          <Stack gap="md" pr="xs" className="tag-center-live-preview-content">
-                                            <ContactTagSectionList
-                                              sections={tagCenterPreviewSections}
-                                              locale={locale}
+	                                        </Group>
+	                                        <ScrollArea className="tag-center-live-preview-scroll">
+	                                          <Stack gap="md" pr="xs" className="tag-center-live-preview-content">
+	                                            {tagCenterProfileFieldSections.length ? (
+	                                              <Stack gap="sm">
+	                                                <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
+	                                                  {locale === 'zh-CN' ? '客户信息' : 'Customer info'}
+	                                                </Text>
+	                                                {tagCenterProfileFieldSections.map((section) => (
+	                                                  <Stack key={section.id} gap={8}>
+	                                                    <Text size="xs" fw={700} c="dimmed">
+	                                                      {section.label}
+	                                                    </Text>
+	                                                    <Stack gap={8}>
+	                                                      {section.fields.map((field) => (
+	                                                        <Box
+	                                                          key={field.fieldKey}
+	                                                          className="workspace-contact-profile-inline-field"
+	                                                          data-multiline={field.type === 'textarea' || field.type === 'long_text' ? 'true' : 'false'}
+	                                                        >
+	                                                          <Text className="workspace-contact-profile-inline-label">
+	                                                            {field.label?.trim() || field.fieldKey}
+	                                                          </Text>
+	                                                          <Text className="contacts-tool-detail-value">
+	                                                            {contactProfileFieldTypeLabel(field.type, locale)}
+	                                                          </Text>
+	                                                        </Box>
+	                                                      ))}
+	                                                    </Stack>
+	                                                  </Stack>
+	                                                ))}
+	                                              </Stack>
+	                                            ) : null}
+	                                            <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
+	                                              {locale === 'zh-CN' ? '客户标签' : 'Customer tags'}
+	                                            </Text>
+	                                            <ContactTagSectionList
+	                                              sections={tagCenterPreviewSections}
+	                                              locale={locale}
                                               draftValues={{}}
                                               draftColors={{}}
                                               preview
@@ -12398,58 +12054,6 @@ export function App() {
                                   </div>
                                 ) : null}
                               </Stack>
-                            </Tabs.Panel>
-
-                            {isDevelopmentOrDebugMode ? (
-                            <Tabs.Panel value="legacy" pt="md" className="tag-center-tab-panel">
-                              <Paper withBorder p="md" className="tag-center-panel">
-                                  <Stack gap="md">
-                                    <Box>
-                                      <Text fw={700}>{locale === 'zh-CN' ? '旧版投影' : 'Legacy Projection'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN'
-                                          ? '这里只展示会通过服务端降级投影给旧版 kt-desktop 的兼容字段。'
-                                          : 'This shows only the subset that can be projected down to the old kt-desktop through the service.'}
-                                      </Text>
-                                    </Box>
-                                    <ScrollArea h={620}>
-                                      <Stack gap="md" pr="xs">
-                                        <Text size="sm">
-                                          {locale === 'zh-CN'
-                                            ? '仅允许服务端适配，不允许把旧 friend 兼容逻辑写进 kt4-desktop-client。'
-                                            : 'Only server-side adaptation is allowed. Do not move old friend compatibility into kt4-desktop-client.'}
-                                        </Text>
-                                        {visibleTagCenterLegacyProjectionItems.map((item) => (
-                                          <Box key={item.id} className="tag-center-legacy-item">
-                                            <Group justify="space-between" align="center" wrap="nowrap">
-                                              <Box style={{ minWidth: 0 }}>
-                                                <Text fw={700}>{item.label}</Text>
-                                                <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN'
-                                                    ? `旧版字段：${item.legacyBindingKey}`
-                                                    : `Legacy key: ${item.legacyBindingKey}`}
-                                                </Text>
-                                              </Box>
-                                              <Badge variant="outline" color="teal">
-                                                {locale === 'zh-CN' ? '可投影' : 'Projectable'}
-                                              </Badge>
-                                            </Group>
-                                          </Box>
-                                        ))}
-                                        <Box className="tag-center-legacy-note">
-                                          <Text size="sm">
-                                            {locale === 'zh-CN'
-                                              ? '分组和 divider 仍然是 KT4-only；旧版只会看到按顺序展平后的输入项。'
-                                              : 'Groups and divider items stay KT4-only. The old desktop sees only flattened ordered inputs.'}
-                                          </Text>
-                                        </Box>
-                                      </Stack>
-                                    </ScrollArea>
-                                  </Stack>
-                                </Paper>
-                            </Tabs.Panel>
-                            ) : null}
-                          </Tabs>
                         </Box>
                       ) : selectedWorkbenchTool === 'quick-phrase' ? (
                         <QuickPhraseWorkspace
@@ -14491,8 +14095,8 @@ export function App() {
                                   {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN'
-                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示旧版标签和资料。'
-                                        : 'No active customer conversation is detected yet. Open a chat first to load legacy tags and profile details here.'}
+                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
+                                        : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
                                     </Text>
                                   ) : null}
 
@@ -14507,16 +14111,16 @@ export function App() {
                                           : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
                                         : contactProfileHasPendingTasks
                                         ? locale === 'zh-CN'
-                                          ? '已识别当前会话，旧资料仍在后台导入，先显示空结果。'
-                                          : 'The current conversation is detected. Legacy contacts are still importing in the background, so the panel may stay empty for now.'
+                                          ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
+                                          : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
                                         : contactProfileHasFailedTasks
                                           ? locale === 'zh-CN'
-                                            ? '旧资料导入失败，重试后再尝试匹配当前客户。'
-                                            : 'Legacy import failed. Retry the import before matching the current conversation again.'
+                                            ? '联系人同步失败，稍后再尝试匹配当前客户。'
+                                            : 'Contact sync failed. Retry before matching the current conversation again.'
                                           : !contactProfileHasImported
                                             ? locale === 'zh-CN'
-                                              ? '当前账号还没完成旧资料导入，可先手动触发导入。'
-                                              : 'This account has not finished legacy import yet. Start the import first.'
+                                              ? '当前账号还没完成联系人快照同步。'
+                                              : 'This account has not completed contact snapshot sync yet.'
                                             : locale === 'zh-CN'
                                               ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
                                               : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
@@ -15280,6 +14884,52 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <ThemedModal
+        theme={colorMode}
+        opened={isTagCenterGroupModalOpen}
+        onClose={closeTagCenterAddGroupModal}
+        title={locale === 'zh-CN' ? '新增标签分组' : 'Add Tag Group'}
+        size="sm"
+        centered
+      >
+        <form className="tag-center-group-form" onSubmit={handleTagCenterCreateGroup}>
+          <Stack gap="md">
+            <TextInput
+              label={locale === 'zh-CN' ? '分组名称' : 'Group name'}
+              value={tagCenterGroupDraft.label}
+              onChange={(event) =>
+                setTagCenterGroupDraft((current) => ({
+                  ...current,
+                  label: event.currentTarget.value
+                }))
+              }
+              classNames={themedFieldClassNames}
+              autoFocus
+              required
+            />
+            <TextInput
+              label="Key"
+              description={locale === 'zh-CN' ? '用于保存到 schema，留空会按分组名称自动生成。' : 'Stored in the schema. Leave empty to generate from the group name.'}
+              value={tagCenterGroupDraft.key}
+              onChange={(event) =>
+                setTagCenterGroupDraft((current) => ({
+                  ...current,
+                  key: normalizeTagCenterKey(event.currentTarget.value, current.label || 'group')
+                }))
+              }
+              classNames={themedFieldClassNames}
+            />
+            <Group justify="flex-end" gap="sm" wrap="nowrap">
+              <Button type="button" variant="default" onClick={closeTagCenterAddGroupModal}>
+                {locale === 'zh-CN' ? '取消' : 'Cancel'}
+              </Button>
+              <Button type="submit" disabled={!tagCenterGroupDraft.label.trim()}>
+                {locale === 'zh-CN' ? '添加分组' : 'Add group'}
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </ThemedModal>
       <ThemedModal
         theme={colorMode}
         opened={Boolean(announcementModalItem)}

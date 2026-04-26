@@ -50,16 +50,12 @@ test('buildConversationTranslationPreviewCreateContactPayload uses conversation 
   assert.deepEqual(payload, {
     targetUid: '+852 1234 5678',
     displayName: 'Alice',
-    remarkName: 'Alice',
-    tags: [],
-    profileCore: {
-      displayName: 'Alice',
-      remarkName: 'Alice',
+    profileData: {
+      name: 'Alice',
       peerId: '+852 1234 5678',
       conversationId: 'wa:+852 1234 5678',
       language: 'en-us'
-    },
-    profileExtensions: {}
+    }
   });
 });
 
@@ -77,7 +73,7 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
         return {
           matched: { id: 'contact-1' },
           detail: {
-            profileCore: {
+            profileData: {
               language: 'en_US'
             }
           }
@@ -115,7 +111,7 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
         return {
           matched: null,
           detail: {
-            profileCore: {}
+            profileData: {}
           }
         };
       }
@@ -146,7 +142,7 @@ test('resolveConversationTranslationPreviewContext reports contact_not_matched w
         return {
           matched: null,
           detail: {
-            profileCore: {}
+            profileData: {}
           }
         };
       }

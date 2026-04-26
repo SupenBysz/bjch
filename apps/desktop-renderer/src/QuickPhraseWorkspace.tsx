@@ -87,6 +87,14 @@ interface TreeSection {
 
 const QUICK_PHRASE_PAGE_LIMIT = 200;
 const UNCATEGORIZED_KEY = '__uncategorized__';
+const quickPhraseModalClassNames = {
+  overlay: 'quick-phrase-modal-overlay',
+  content: 'quick-phrase-modal-content',
+  header: 'quick-phrase-modal-header',
+  title: 'quick-phrase-modal-title',
+  close: 'quick-phrase-modal-close',
+  body: 'quick-phrase-modal-shell'
+};
 
 function buildEmptyDraft(categoryId = ''): QuickPhraseDraft {
   return {
@@ -733,7 +741,7 @@ export function QuickPhraseWorkspace({
 
   return (
     <Box className="quick-phrase-workspace" data-window-theme={theme}>
-      <Paper withBorder p="lg" className="quick-phrase-hero">
+      <Paper withBorder p="md" className="quick-phrase-hero">
         <Group justify="space-between" align="flex-start" wrap="nowrap">
           <Box>
             <Title order={3}>{locale === 'zh-CN' ? '快捷话术管理' : 'Quick Phrases'}</Title>
@@ -747,9 +755,6 @@ export function QuickPhraseWorkspace({
             <Badge color={capability?.status === 'enabled' ? 'green' : capability?.status === 'degraded' ? 'yellow' : 'gray'}>
               {formatCapabilityLabel(capability, locale)}
             </Badge>
-            <Text size="xs" c="dimmed" ta="right">
-              {formatCapabilityHint(capability, locale)}
-            </Text>
           </Stack>
         </Group>
       </Paper>
@@ -760,8 +765,8 @@ export function QuickPhraseWorkspace({
         </Box>
       ) : null}
 
-      <Paper withBorder p="md" className="quick-phrase-tree-panel">
-        <Stack gap="md" h="100%">
+      <Paper withBorder p={0} className="quick-phrase-tree-panel">
+        <Stack gap={0} h="100%">
           <Group justify="space-between" align="center" gap="sm" className="quick-phrase-tree-toolbar">
             <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm" className="quick-phrase-tree-filters">
               <TextInput
@@ -837,7 +842,7 @@ export function QuickPhraseWorkspace({
           </Box>
 
           <ScrollArea className="quick-phrase-tree-scroll" type="auto">
-            <Stack gap={6} pr="xs">
+            <Stack gap={0}>
               {!readable ? (
                 <Paper withBorder p="lg" className="quick-phrase-empty">
                   <Text fw={700}>{formatCapabilityLabel(capability, locale)}</Text>
@@ -885,7 +890,18 @@ export function QuickPhraseWorkspace({
                           {section.phrases.length ? (
                             section.phrases.map((phrase, index) => (
                               <Box key={phrase.id} className="quick-phrase-tree-phrase-row">
-                                <Box className="quick-phrase-tree-phrase-copy">
+                                <Box
+                                  className="quick-phrase-tree-phrase-copy"
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => beginEditPhrase(phrase)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter' || event.key === ' ') {
+                                      event.preventDefault();
+                                      beginEditPhrase(phrase);
+                                    }
+                                  }}
+                                >
                                   <Group gap="xs" wrap="nowrap">
                                     <Text className="quick-phrase-tree-phrase-title" truncate>{phrase.title}</Text>
                                     <Badge size="xs" variant="outline">
@@ -928,9 +944,14 @@ export function QuickPhraseWorkspace({
                                   >
                                     <IconChevronDown size={14} />
                                   </ActionIcon>
-                                  <ActionIcon size="sm" variant="subtle" onClick={() => beginEditPhrase(phrase)}>
-                                    <IconEdit size={14} />
-                                  </ActionIcon>
+                                  <Button
+                                    size="compact-xs"
+                                    variant="subtle"
+                                    leftSection={<IconEdit size={13} />}
+                                    onClick={() => beginEditPhrase(phrase)}
+                                  >
+                                    {locale === 'zh-CN' ? '编辑' : 'Edit'}
+                                  </Button>
                                   {writable ? (
                                     <ActionIcon size="sm" color="red" variant="subtle" disabled={saving} onClick={() => void handleDeletePhrase(phrase)}>
                                       <IconTrash size={14} />
@@ -970,8 +991,9 @@ export function QuickPhraseWorkspace({
         centered
         title={categoryEditorMode === 'rename' ? locale === 'zh-CN' ? '重命名分类' : 'Rename Category' : locale === 'zh-CN' ? '新增分类' : 'New Category'}
         onClose={() => setCategoryEditorMode('idle')}
+        classNames={quickPhraseModalClassNames}
       >
-        <Stack gap="md">
+        <Stack gap="md" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
             label={locale === 'zh-CN' ? '分类名称' : 'Category name'}
@@ -1001,9 +1023,9 @@ export function QuickPhraseWorkspace({
             : locale === 'zh-CN' ? '新增话术' : 'New Phrase'
         }
         onClose={() => setEditorMode('idle')}
+        classNames={quickPhraseModalClassNames}
       >
-        <Stack gap="sm">
-          <Text size="sm" c="dimmed">{formatCapabilityHint(capability, locale)}</Text>
+        <Stack gap="sm" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
             label={locale === 'zh-CN' ? '标题' : 'Title'}
@@ -1014,7 +1036,8 @@ export function QuickPhraseWorkspace({
           <Textarea
             classNames={themedFieldClassNames}
             label={locale === 'zh-CN' ? '内容' : 'Content'}
-            minRows={8}
+            minRows={3}
+            maxRows={10}
             autosize
             value={draft.content}
             disabled={!writable}
@@ -1083,9 +1106,10 @@ export function QuickPhraseWorkspace({
         centered
         title={locale === 'zh-CN' ? '导入预览' : 'Import Preview'}
         onClose={() => setImportPreview(null)}
+        classNames={quickPhraseModalClassNames}
       >
         {importPreview ? (
-          <Stack gap="md">
+          <Stack gap="md" className="quick-phrase-modal-body">
             <Group gap="xs">
               <Badge variant="light">{locale === 'zh-CN' ? `总 ${importPreview.summary.totalRows}` : `${importPreview.summary.totalRows} total`}</Badge>
               <Badge color="green" variant="light">{locale === 'zh-CN' ? `可导入 ${importPreview.summary.validRows}` : `${importPreview.summary.validRows} valid`}</Badge>
@@ -1093,7 +1117,7 @@ export function QuickPhraseWorkspace({
               <Badge color="red" variant="light">{locale === 'zh-CN' ? `错误 ${importPreview.summary.errorRows}` : `${importPreview.summary.errorRows} error`}</Badge>
             </Group>
             <Divider />
-            <ScrollArea h={360} type="auto">
+            <ScrollArea h={360} type="auto" className="quick-phrase-import-scroll">
               <Table striped highlightOnHover className="quick-phrase-import-table">
                 <Table.Thead>
                   <Table.Tr>
