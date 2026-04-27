@@ -354,6 +354,84 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       }
     }
 
+    function resolvePreviewOffsetHosts() {
+      const selectors = [
+        '.kt4-whatsapp-translation-preview-shell'
+      ];
+      const hosts = [];
+      selectors.forEach(function(selector) {
+        Array.from(document.querySelectorAll(selector)).forEach(function(node) {
+          if (node instanceof HTMLElement && !root.contains(node) && hosts.indexOf(node) < 0) {
+            hosts.push(node);
+          }
+        });
+      });
+      return hosts;
+    }
+
+    function patchPreviewOffset(host) {
+      if (!(host instanceof HTMLElement) || root.contains(host)) {
+        return;
+      }
+      const computed = window.getComputedStyle(host);
+      if (computed.position !== 'absolute' && computed.position !== 'fixed') {
+        return;
+      }
+      if (host.dataset.kt4SocialToolbarPreviewOffsetPatched === 'true') {
+        const expectedRight = Number.parseFloat(host.dataset.kt4SocialToolbarPreviewRight || '0') || 0;
+        const currentRight = Number.parseFloat(computed.right || '0') || 0;
+        if (expectedRight > 0 && currentRight < expectedRight - 1) {
+          host.style.right = expectedRight + 'px';
+        }
+        return;
+      }
+      const currentRight = Number.parseFloat(computed.right || '');
+      if (!Number.isFinite(currentRight)) {
+        return;
+      }
+      const targetRight = Math.ceil(currentRight + composerReserveWidth);
+      host.dataset.kt4SocialToolbarPreviousPreviewRight = host.style.right || '__empty__';
+      host.dataset.kt4SocialToolbarPreviewRight = String(targetRight);
+      host.dataset.kt4SocialToolbarPreviewOffsetPatched = 'true';
+      host.style.right = targetRight + 'px';
+    }
+
+    function restorePreviewOffset(host) {
+      if (!(host instanceof HTMLElement) || host.dataset.kt4SocialToolbarPreviewOffsetPatched !== 'true') {
+        return;
+      }
+      const previousRight = host.dataset.kt4SocialToolbarPreviousPreviewRight;
+      host.style.right = previousRight && previousRight !== '__empty__' ? previousRight : '';
+      delete host.dataset.kt4SocialToolbarPreviousPreviewRight;
+      delete host.dataset.kt4SocialToolbarPreviewRight;
+      delete host.dataset.kt4SocialToolbarPreviewOffsetPatched;
+    }
+
+    function ensurePreviewOffset() {
+      const nextHosts = resolvePreviewOffsetHosts();
+      nextHosts.forEach(function(host) {
+        patchPreviewOffset(host);
+      });
+      previewOffsetHosts.forEach(function(host) {
+        if (nextHosts.indexOf(host) < 0) {
+          restorePreviewOffset(host);
+        }
+      });
+      previewOffsetHosts = nextHosts;
+    }
+
+    function restorePreviewOffsets() {
+      previewOffsetHosts.forEach(function(host) {
+        restorePreviewOffset(host);
+      });
+      previewOffsetHosts = [];
+    }
+
+    function ensureToolbarLayoutOffsets() {
+      ensureComposerOffset();
+      ensurePreviewOffset();
+    }
+
     function ensureRootMounted() {
       const host = resolveToolbarHost();
       patchHostPosition(host);
@@ -364,7 +442,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       if (root.parentElement !== host) {
         host.appendChild(root);
       }
-      ensureComposerOffset();
+      ensureToolbarLayoutOffsets();
     }
 
     function createRoot() {
@@ -383,6 +461,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const root = createRoot();
     let toolbarHost = null;
     let composerOffsetHost = null;
+    let previewOffsetHosts = [];
     ensureRootMounted();
 
     const shell = document.createElement('div');
@@ -740,6 +819,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
           root.parentElement.removeChild(root);
         }
         restoreComposerOffset(composerOffsetHost);
+        restorePreviewOffsets();
         restoreHostPosition(toolbarHost);
       }
     };
