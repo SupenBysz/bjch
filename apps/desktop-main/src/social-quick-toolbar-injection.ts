@@ -7,6 +7,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const rootId = 'kt4-social-quick-toolbar-root';
     const styleId = 'kt4-social-quick-toolbar-style';
     const stateKey = '__kt4SocialQuickToolbar';
+    const toolbarWidth = 52;
+    const composerReserveWidth = toolbarWidth + 4;
     const previousState = window[stateKey];
     if (previousState && typeof previousState.destroy === 'function') {
       previousState.destroy();
@@ -223,6 +225,135 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       delete host.dataset.kt4SocialToolbarPositionPatched;
     }
 
+    function isBottomComposerCandidate(node) {
+      if (!(node instanceof HTMLElement) || root.contains(node)) {
+        return false;
+      }
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 240 || rect.height < 36) {
+        return false;
+      }
+      if (rect.bottom < window.innerHeight - 180 || rect.right < window.innerWidth - toolbarWidth - 24) {
+        return false;
+      }
+      const computed = window.getComputedStyle(node);
+      return computed.display !== 'none' && computed.visibility !== 'hidden' && computed.opacity !== '0';
+    }
+
+    function closestComposerContainer(node) {
+      let current = node instanceof HTMLElement ? node : null;
+      let candidate = null;
+      for (let depth = 0; current && depth < 8; depth += 1) {
+        if (root.contains(current)) {
+          return candidate;
+        }
+        if (isBottomComposerCandidate(current)) {
+          candidate = current;
+        }
+        current = current.parentElement;
+      }
+      return candidate;
+    }
+
+    function findComposerOffsetHost(selectors) {
+      for (let selectorIndex = 0; selectorIndex < selectors.length; selectorIndex += 1) {
+        const selector = selectors[selectorIndex];
+        const matches = Array.from(document.querySelectorAll(selector));
+        for (let matchIndex = 0; matchIndex < matches.length; matchIndex += 1) {
+          const match = matches[matchIndex];
+          if (isBottomComposerCandidate(match)) {
+            return match;
+          }
+          const container = closestComposerContainer(match);
+          if (container) {
+            return container;
+          }
+        }
+      }
+      return null;
+    }
+
+    function resolveComposerOffsetHost() {
+      const platform = bridge && bridge.target ? bridge.target.platform : '';
+      const selectors = platform === 'telegram'
+        ? [
+            '.chat-input',
+            '.input-message-container',
+            '.input-area',
+            '.input-wrapper',
+            '[data-role="composer"]',
+            'footer',
+            '[contenteditable="true"][role="textbox"]',
+            '[contenteditable="true"]',
+            '[role="textbox"]',
+            'textarea'
+          ]
+        : [
+            '#main footer',
+            '#main [data-testid="conversation-compose-box-input"]',
+            '#main [contenteditable="true"][role="textbox"]',
+            '#main [contenteditable="true"]',
+            '#main [role="textbox"]',
+            'footer',
+            '[contenteditable="true"][role="textbox"]',
+            '[contenteditable="true"]',
+            '[role="textbox"]',
+            'textarea'
+          ];
+      return findComposerOffsetHost(selectors);
+    }
+
+    function patchComposerOffset(host) {
+      if (!(host instanceof HTMLElement) || root.contains(host)) {
+        return;
+      }
+      if (host.dataset.kt4SocialToolbarComposerOffsetPatched === 'true') {
+        const expectedPaddingRight = Number.parseFloat(host.dataset.kt4SocialToolbarComposerOffsetPaddingRight || '0') || 0;
+        const currentPaddingRight = Number.parseFloat(window.getComputedStyle(host).paddingRight || '0') || 0;
+        if (expectedPaddingRight > 0 && currentPaddingRight < expectedPaddingRight - 1) {
+          host.style.paddingRight = expectedPaddingRight + 'px';
+        }
+        if (host.style.boxSizing !== 'border-box') {
+          host.style.boxSizing = 'border-box';
+        }
+        return;
+      }
+      const computed = window.getComputedStyle(host);
+      const currentPaddingRight = Number.parseFloat(computed.paddingRight || '0') || 0;
+      const targetPaddingRight = Math.ceil(currentPaddingRight + composerReserveWidth);
+      host.dataset.kt4SocialToolbarPreviousComposerPaddingRight = host.style.paddingRight || '__empty__';
+      host.dataset.kt4SocialToolbarPreviousComposerBoxSizing = host.style.boxSizing || '__empty__';
+      host.dataset.kt4SocialToolbarComposerOffsetPaddingRight = String(targetPaddingRight);
+      host.dataset.kt4SocialToolbarComposerOffsetPatched = 'true';
+      host.style.paddingRight = targetPaddingRight + 'px';
+      host.style.boxSizing = 'border-box';
+    }
+
+    function restoreComposerOffset(host) {
+      if (!(host instanceof HTMLElement) || host.dataset.kt4SocialToolbarComposerOffsetPatched !== 'true') {
+        return;
+      }
+      const previousPaddingRight = host.dataset.kt4SocialToolbarPreviousComposerPaddingRight;
+      const previousBoxSizing = host.dataset.kt4SocialToolbarPreviousComposerBoxSizing;
+      host.style.paddingRight = previousPaddingRight && previousPaddingRight !== '__empty__' ? previousPaddingRight : '';
+      host.style.boxSizing = previousBoxSizing && previousBoxSizing !== '__empty__' ? previousBoxSizing : '';
+      delete host.dataset.kt4SocialToolbarPreviousComposerPaddingRight;
+      delete host.dataset.kt4SocialToolbarPreviousComposerBoxSizing;
+      delete host.dataset.kt4SocialToolbarComposerOffsetPaddingRight;
+      delete host.dataset.kt4SocialToolbarComposerOffsetPatched;
+    }
+
+    function ensureComposerOffset() {
+      const host = resolveComposerOffsetHost();
+      if (composerOffsetHost && composerOffsetHost !== host) {
+        restoreComposerOffset(composerOffsetHost);
+      }
+      composerOffsetHost = host;
+      if (composerOffsetHost) {
+        patchComposerOffset(composerOffsetHost);
+      }
+    }
+
     function ensureRootMounted() {
       const host = resolveToolbarHost();
       patchHostPosition(host);
@@ -233,6 +364,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       if (root.parentElement !== host) {
         host.appendChild(root);
       }
+      ensureComposerOffset();
     }
 
     function createRoot() {
@@ -250,6 +382,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
 
     const root = createRoot();
     let toolbarHost = null;
+    let composerOffsetHost = null;
     ensureRootMounted();
 
     const shell = document.createElement('div');
@@ -606,6 +739,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         if (root.parentElement) {
           root.parentElement.removeChild(root);
         }
+        restoreComposerOffset(composerOffsetHost);
         restoreHostPosition(toolbarHost);
       }
     };
