@@ -498,12 +498,32 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         }, 0);
       }
     };
+    const isInsideToolbar = function(event) {
+      if (!event) {
+        return false;
+      }
+      if (typeof event.composedPath === 'function') {
+        const path = event.composedPath();
+        if (Array.isArray(path) && path.indexOf(root) >= 0) {
+          return true;
+        }
+      }
+      return event.target instanceof Node && root.contains(event.target);
+    };
+    const onDocumentPointerDown = function(event) {
+      if (!state.open || isInsideToolbar(event)) {
+        return;
+      }
+      state.open = false;
+      render();
+    };
     const onThemeChange = function(event) {
       applyTheme(event && event.detail && event.detail.theme);
     };
 
     search.addEventListener('input', onSearchInput);
     quickButton.addEventListener('click', onQuickButtonClick);
+    document.addEventListener('pointerdown', onDocumentPointerDown, true);
     document.addEventListener('kt4-desktop-theme-change', onThemeChange);
     window.addEventListener('kt4-desktop-theme-change', onThemeChange);
     const hostObserver = new MutationObserver(function() {
@@ -538,6 +558,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         hostObserver.disconnect();
         search.removeEventListener('input', onSearchInput);
         quickButton.removeEventListener('click', onQuickButtonClick);
+        document.removeEventListener('pointerdown', onDocumentPointerDown, true);
         document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         window.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         if (root.parentElement) {
