@@ -5718,10 +5718,7 @@ export function App() {
 
   function openWorkbenchTool(tool: WorkbenchTool) {
     const effectiveTool: WorkbenchTool = tool === 'contacts' ? 'teams' : tool;
-    if (
-      effectiveTool === 'quick-phrase' &&
-      (quickPhraseCapability?.status === 'disabled' || quickPhraseCapability?.status === 'uninstalled')
-    ) {
+    if (effectiveTool === 'quick-phrase' && quickPhraseCapability?.status === 'uninstalled') {
       return;
     }
 
@@ -7141,8 +7138,7 @@ export function App() {
               ? '可用'
               : 'Enabled';
   const quickPhraseEntryVisible = isQuickPhraseVisible(quickPhraseCapability);
-  const quickPhraseEntryDisabled =
-    quickPhraseCapabilityStatus === 'disabled' || quickPhraseCapabilityStatus === 'uninstalled';
+  const quickPhraseEntryDisabled = quickPhraseCapabilityStatus === 'uninstalled';
   const quickPhraseEntryLead = quickPhraseCapabilityError
     ? quickPhraseCapabilityError
     : quickPhraseCapabilityStatus === 'degraded'
@@ -7153,9 +7149,13 @@ export function App() {
         ? locale === 'zh-CN'
           ? '查看和导出个人话术库，写操作已禁用。'
           : 'View and export personal phrases; writes are disabled.'
-        : locale === 'zh-CN'
-          ? '管理个人快捷话术、分类、导入导出和平台范围。'
-          : 'Manage personal phrases, categories, imports, exports, and platform scope.';
+        : quickPhraseCapabilityStatus === 'disabled'
+          ? locale === 'zh-CN'
+            ? '快捷话术能力已停用，可打开查看当前状态。'
+            : 'Quick phrases are disabled; open to view the current status.'
+          : locale === 'zh-CN'
+            ? '管理个人快捷话术、分类、导入导出和平台范围。'
+            : 'Manage personal phrases, categories, imports, exports, and platform scope.';
   const homeWorkbenchCards: Array<{
     tool: WorkbenchTool;
     label: string;

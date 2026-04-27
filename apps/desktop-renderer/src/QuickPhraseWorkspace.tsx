@@ -348,7 +348,7 @@ export function QuickPhraseWorkspace({
   const [platformFilter, setPlatformFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<TreeCategoryKey>>(() => new Set([UNCATEGORIZED_KEY]));
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<TreeCategoryKey>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -361,6 +361,7 @@ export function QuickPhraseWorkspace({
   const [importPreview, setImportPreview] = useState<QuickPhraseImportPreviewV1 | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const requestSeqRef = useRef(0);
+  const initialTreeAutoExpandedRef = useRef(false);
   const readable = isQuickPhraseReadable(capability);
   const writable = isQuickPhraseWritable(capability);
   const cachedView = shouldUseQuickPhraseCachedView(capability);
@@ -422,16 +423,26 @@ export function QuickPhraseWorkspace({
   }, []);
 
   useEffect(() => {
+    const shouldAutoExpandInitialTree =
+      !initialTreeAutoExpandedRef.current && treeSections.some((section) => section.phrases.length > 0);
+    if (!searchQuery && !shouldAutoExpandInitialTree) {
+      return;
+    }
+
     setExpandedCategoryIds((current) => {
       const next = new Set(current);
-      for (const key of treeCategoryIds) {
-        if (!current.size || searchQuery) {
-          next.add(key);
+      for (const section of treeSections) {
+        if (searchQuery || section.phrases.length > 0) {
+          next.add(section.key);
         }
       }
       return next;
     });
-  }, [searchQuery, treeCategoryIds.join('|')]);
+
+    if (shouldAutoExpandInitialTree) {
+      initialTreeAutoExpandedRef.current = true;
+    }
+  }, [searchQuery, treeCategoryIds.join('|'), treeSections]);
 
   async function loadData(reason = 'manual') {
     if (!readable) {
