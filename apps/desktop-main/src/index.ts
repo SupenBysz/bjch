@@ -116,7 +116,14 @@ import type {
   UpdateContactProfileResponseV1,
   TelegramConversationSnapshotV1
 } from '@kt4/contracts';
-import type { QuickPhraseCapabilityStatusV1 } from '@kt4/contracts';
+import type {
+  QuickPhraseCapabilitySnapshotV1,
+  QuickPhraseCapabilityStatusV1,
+  QuickPhraseCategoryListResponseV1,
+  QuickPhraseListRequestV1,
+  QuickPhraseListResponseV1,
+  QuickPhraseV1
+} from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -9861,6 +9868,114 @@ ipcMain.handle(
       throw new Error('runtime controller not found');
     }
     return saveRuntimeContactProfilePanel(request);
+  }
+);
+
+type RuntimeQuickPhraseCapabilityRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  forceRefresh?: boolean;
+};
+
+type RuntimeQuickPhraseCategoriesRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+};
+
+type RuntimeQuickPhraseListRequest = RuntimeBridgeTargetMetaV1 & QuickPhraseListRequestV1 & {
+  occurredAt: string;
+  phrasePlatform?: string;
+};
+
+type RuntimeQuickPhraseMarkUsageRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  phraseId: string;
+};
+
+function buildRuntimeQuickPhraseDisabledCapability(reason: string): QuickPhraseCapabilitySnapshotV1 {
+  return {
+    module: 'quick-phrase',
+    status: 'disabled',
+    enabled: false,
+    readOnly: false,
+    reason,
+    retryable: true,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function isRuntimeQuickPhraseRequestAllowed(request: RuntimeBridgeTargetMetaV1) {
+  if (request.platform !== 'telegram' && request.platform !== 'whatsapp') {
+    return false;
+  }
+  return Boolean(resolveRuntimeInjectionController(request));
+}
+
+function normalizeRuntimeQuickPhraseLimit(limit: unknown) {
+  const numeric = Number(limit ?? 80);
+  if (!Number.isFinite(numeric)) {
+    return 80;
+  }
+  return Math.min(100, Math.max(1, Math.floor(numeric)));
+}
+
+function normalizeRuntimeQuickPhraseOffset(offset: unknown) {
+  const numeric = Number(offset ?? 0);
+  if (!Number.isFinite(numeric)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor(numeric));
+}
+
+ipcMain.handle(
+  'kt4-desktop:runtime-quick-phrase-get-capability',
+  async (_event, request: RuntimeQuickPhraseCapabilityRequest): Promise<QuickPhraseCapabilitySnapshotV1> => {
+    if (!isRuntimeQuickPhraseRequestAllowed(request)) {
+      return buildRuntimeQuickPhraseDisabledCapability('runtime_controller_not_found');
+    }
+    return quickPhraseRuntime.getCapability({ forceRefresh: request.forceRefresh === true });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-quick-phrase-list-categories',
+  async (_event, request: RuntimeQuickPhraseCategoriesRequest): Promise<QuickPhraseCategoryListResponseV1> => {
+    if (!isRuntimeQuickPhraseRequestAllowed(request)) {
+      return { items: [] };
+    }
+    return quickPhraseRuntime.listCategories();
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-quick-phrase-list',
+  async (_event, request: RuntimeQuickPhraseListRequest): Promise<QuickPhraseListResponseV1> => {
+    const limit = normalizeRuntimeQuickPhraseLimit(request?.limit);
+    const offset = normalizeRuntimeQuickPhraseOffset(request?.offset);
+    if (!isRuntimeQuickPhraseRequestAllowed(request)) {
+      return { items: [], total: 0, limit, offset };
+    }
+    const phrasePlatform = `${request.phrasePlatform ?? request.platform ?? ''}`.trim() || request.platform;
+    return quickPhraseRuntime.listPhrases({
+      q: request.q?.trim() || undefined,
+      categoryId: request.categoryId?.trim() || undefined,
+      status: request.status ?? 'enabled',
+      platform: phrasePlatform,
+      limit,
+      offset
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-quick-phrase-mark-usage',
+  async (_event, request: RuntimeQuickPhraseMarkUsageRequest): Promise<QuickPhraseV1> => {
+    if (!isRuntimeQuickPhraseRequestAllowed(request)) {
+      throw new Error('runtime controller not found');
+    }
+    const phraseId = `${request.phraseId ?? ''}`.trim();
+    if (!phraseId) {
+      throw new Error('quick_phrase_id_required');
+    }
+    return quickPhraseRuntime.markUsage(phraseId);
   }
 );
 

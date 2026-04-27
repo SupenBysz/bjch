@@ -6465,16 +6465,12 @@ export function App() {
       selectedSection === 'platform' && secondaryNavMode === 'floating' && floatingNav && floatingNav.section !== 'platform'
         ? secondaryNavWidth
         : 0;
-    const platformAsideOverlayWidth =
-      selectedSection === 'platform' && isPlatformAsideExpanded
-        ? Math.max(0, platformAsideWidth - COLLAPSED_PLATFORM_ASIDE_WIDTH)
-        : 0;
     const effectiveBounds =
-      floatingNavOffsetWidth > 0 || platformAsideOverlayWidth > 0
+      floatingNavOffsetWidth > 0
         ? {
             x: platformHostBounds.x + floatingNavOffsetWidth,
             y: platformHostBounds.y,
-            width: Math.max(0, platformHostBounds.width - floatingNavOffsetWidth - platformAsideOverlayWidth),
+            width: Math.max(0, platformHostBounds.width - floatingNavOffsetWidth),
             height: platformHostBounds.height
           }
         : platformHostBounds;
@@ -6507,8 +6503,6 @@ export function App() {
     floatingNav?.section,
     floatingNav?.platformId,
     floatingNav?.pinned,
-    isPlatformAsideExpanded,
-    platformAsideWidth,
     selectedPlatform,
     selectedInstance?.instanceId,
     platformHostBounds.x,
@@ -6528,9 +6522,7 @@ export function App() {
       return;
     }
 
-    const kickKey = `${selectedPlatform}:${selectedInstance.instanceId}:${platformHostBounds.width}x${platformHostBounds.height}:${
-      isPlatformAsideExpanded ? `aside-open-${platformAsideWidth}` : 'aside-closed'
-    }`;
+    const kickKey = `${selectedPlatform}:${selectedInstance.instanceId}:${platformHostBounds.width}x${platformHostBounds.height}`;
     if (workspaceBrowserRestoreKickKeyRef.current === kickKey) {
       return;
     }
@@ -6551,8 +6543,6 @@ export function App() {
     selectedInstance?.instanceId,
     selectedPlatform,
     selectedSection,
-    isPlatformAsideExpanded,
-    platformAsideWidth,
     platformHostBounds.width,
     platformHostBounds.height
   ]);
@@ -14507,7 +14497,8 @@ export function App() {
                       top: 0,
                       right: 0,
                       bottom: 0,
-                      width: isPlatformAsideExpanded ? platformAsideWidth : COLLAPSED_PLATFORM_ASIDE_WIDTH,
+                      width: 0,
+                      display: 'none',
                       zIndex: 6
                     }
                   : {

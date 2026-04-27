@@ -18,6 +18,7 @@ import type {
   WhatsAppMessageSnapshotV1
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
+import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
@@ -506,7 +507,7 @@ function buildWhatsAppFallbackInjectionScript(target: {
 }) {
   return `(() => {${buildWhatsAppFixtureBootstrapBody(
     JSON.stringify(target)
-  )}\n})();`;
+  )}\n${buildSocialQuickToolbarInjectionScript()}\n})();`;
 }
 
 function buildWhatsAppArtifactInjectionScript(
@@ -537,6 +538,8 @@ function buildWhatsAppArtifactInjectionScript(
   if (!bridge || !bridge.target) {
     return;
   }
+
+${buildSocialQuickToolbarInjectionScript()}
 
   const plugin = ${pluginJson};
   const source = ${sourceJson};
@@ -618,6 +621,10 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestAIMessageDisplayRetranslateAvailability: (args) =>
         bridge.requestAIMessageDisplayRetranslateAvailability(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
+      getQuickPhraseCapability: (args) => bridge.getQuickPhraseCapability(args),
+      listQuickPhraseCategories: () => bridge.listQuickPhraseCategories(),
+      listQuickPhrases: (args) => bridge.listQuickPhrases(args),
+      markQuickPhraseUsage: (args) => bridge.markQuickPhraseUsage(args),
       injectComposerText: (args) => bridge.injectComposerText(args),
       log: (level, message, extra) => bridge.log(level, message, extra)
     },

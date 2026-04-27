@@ -17,6 +17,7 @@ import type {
   TranslationRequestV1
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
+import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface TelegramRuntimeInjectionControllerOptions {
   accountId: string;
@@ -413,7 +414,7 @@ function buildTelegramFallbackInjectionScript(target: {
 }) {
   return `(() => {${buildTelegramFixtureBootstrapBody(
     JSON.stringify(target)
-  )}\n})();`;
+  )}\n${buildSocialQuickToolbarInjectionScript()}\n})();`;
 }
 
 function buildTelegramArtifactInjectionScript(
@@ -444,6 +445,8 @@ function buildTelegramArtifactInjectionScript(
   if (!bridge || !bridge.target) {
     return;
   }
+
+${buildSocialQuickToolbarInjectionScript()}
 
   const plugin = ${pluginJson};
   const source = ${sourceJson};
@@ -528,9 +531,14 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       loadContactProfilePanel: (args) => bridge.loadContactProfilePanel(args),
       saveContactProfilePanel: (args) => bridge.saveContactProfilePanel(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
+      injectComposerText: (args) => bridge.injectComposerText(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
+      getQuickPhraseCapability: (args) => bridge.getQuickPhraseCapability(args),
+      listQuickPhraseCategories: () => bridge.listQuickPhraseCategories(),
+      listQuickPhrases: (args) => bridge.listQuickPhrases(args),
+      markQuickPhraseUsage: (args) => bridge.markQuickPhraseUsage(args),
       requestAIMessageDisplayRetranslateAvailability: (args) =>
         bridge.requestAIMessageDisplayRetranslateAvailability(args),
       log: (level, message, extra) => bridge.log(level, message, extra)

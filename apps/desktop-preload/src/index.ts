@@ -897,6 +897,13 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>;
+  getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
+  listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
+  listQuickPhrases(args?: QuickPhraseListRequestV1): Promise<QuickPhraseListResponseV1>;
+  markQuickPhraseUsage(args: {
+    phraseId: string;
+    occurredAt?: string;
+  }): Promise<QuickPhraseV1>;
   log(level: RuntimeBridgeLogSignalV1['level'], message: string, extra?: Record<string, unknown>): Promise<void>;
 }
 
@@ -1480,6 +1487,54 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     return invokeDesktopChannel('runtime-ai-message-display-retranslate-availability', {
       ...runtimeTarget,
       ...(args ?? {}),
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async getQuickPhraseCapability(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-quick-phrase-get-capability', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString(),
+      forceRefresh: args?.forceRefresh === true
+    });
+  },
+  async listQuickPhraseCategories() {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-quick-phrase-list-categories', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async listQuickPhrases(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-quick-phrase-list', {
+      ...runtimeTarget,
+      occurredAt: new Date().toISOString(),
+      q: args?.q,
+      categoryId: args?.categoryId,
+      status: args?.status,
+      phrasePlatform: args?.platform,
+      limit: args?.limit,
+      offset: args?.offset
+    });
+  },
+  async markQuickPhraseUsage(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-quick-phrase-mark-usage', {
+      ...runtimeTarget,
+      phraseId: String(args?.phraseId ?? ''),
       occurredAt: args?.occurredAt ?? new Date().toISOString()
     });
   },

@@ -1,0 +1,466 @@
+const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
+  function installKt4SocialQuickToolbar(bridge) {
+    if (!document || !document.body || !bridge || !bridge.target) {
+      return;
+    }
+
+    const rootId = 'kt4-social-quick-toolbar-root';
+    const styleId = 'kt4-social-quick-toolbar-style';
+    const stateKey = '__kt4SocialQuickToolbar';
+    const previousState = window[stateKey];
+    if (previousState && typeof previousState.destroy === 'function') {
+      previousState.destroy();
+    }
+
+    function normalizeTheme(value) {
+      return value === 'light' ? 'light' : 'dark';
+    }
+
+    function resolveTheme() {
+      const htmlTheme = document.documentElement
+        ? document.documentElement.getAttribute('data-kt4-desktop-theme')
+        : '';
+      const bodyTheme = document.body
+        ? document.body.getAttribute('data-kt4-desktop-theme')
+        : '';
+      return normalizeTheme(window.__kt4DesktopTheme || window.__kt4WorkspaceTheme || htmlTheme || bodyTheme);
+    }
+
+    function ensureStyle() {
+      if (document.getElementById(styleId)) {
+        return;
+      }
+      const style = document.createElement('style');
+      style.id = styleId;
+      style.textContent = [
+        '.kt4-social-quick-toolbar-root{position:fixed;top:86px;right:14px;z-index:2147483645;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"]{color-scheme:light;}',
+        '.kt4-social-quick-toolbar{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:auto;}',
+        '.kt4-social-quick-toolbar__rail{display:flex;flex-direction:column;gap:8px;padding:7px;border-radius:16px;background:rgba(17,24,39,.88);border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 42px rgba(0,0,0,.28);backdrop-filter:blur(16px);}',
+        '.kt4-social-quick-toolbar__button{width:34px;height:34px;border:0;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;color:#e5edf8;background:transparent;cursor:pointer;transition:background-color 140ms ease,color 140ms ease,transform 140ms ease,opacity 140ms ease;}',
+        '.kt4-social-quick-toolbar__button:hover:not(:disabled),.kt4-social-quick-toolbar__button[data-active="true"]{background:rgba(96,165,250,.22);color:#fff;transform:translateX(-1px);}',
+        '.kt4-social-quick-toolbar__button:disabled{opacity:.42;cursor:not-allowed;}',
+        '.kt4-social-quick-toolbar__button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
+        '.kt4-social-quick-toolbar__panel{position:absolute;right:48px;top:0;width:min(356px,calc(100vw - 84px));max-height:min(572px,calc(100vh - 108px));display:flex;flex-direction:column;box-sizing:border-box;pointer-events:auto;overflow:hidden;border-radius:16px;background:rgba(17,24,39,.94);border:1px solid rgba(255,255,255,.13);box-shadow:0 24px 58px rgba(0,0,0,.38);backdrop-filter:blur(18px);color:#f8fafc;}',
+        '.kt4-social-quick-toolbar__panel[hidden]{display:none;}',
+        '.kt4-social-quick-toolbar__panel-head{padding:14px 14px 11px;border-bottom:1px solid rgba(255,255,255,.08);}',
+        '.kt4-social-quick-toolbar__panel-title{font-size:14px;line-height:1.3;font-weight:760;color:#fff;margin:0;}',
+        '.kt4-social-quick-toolbar__panel-subtitle{margin-top:4px;font-size:12px;line-height:1.35;color:rgba(226,232,240,.64);}',
+        '.kt4-social-quick-toolbar__search{width:100%;box-sizing:border-box;margin-top:11px;height:34px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(15,23,42,.72);color:#fff;outline:0;padding:0 11px;font:inherit;font-size:13px;}',
+        '.kt4-social-quick-toolbar__search::placeholder{color:rgba(226,232,240,.48);}',
+        '.kt4-social-quick-toolbar__search:focus{border-color:rgba(96,165,250,.58);box-shadow:0 0 0 3px rgba(96,165,250,.12);}',
+        '.kt4-social-quick-toolbar__category-row{display:flex;gap:6px;overflow:auto;padding:10px 14px 8px;border-bottom:1px solid rgba(255,255,255,.07);scrollbar-width:none;}',
+        '.kt4-social-quick-toolbar__category-row::-webkit-scrollbar{display:none;}',
+        '.kt4-social-quick-toolbar__category{height:27px;max-width:132px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.055);color:rgba(241,245,249,.78);padding:0 10px;font:inherit;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}',
+        '.kt4-social-quick-toolbar__category:hover,.kt4-social-quick-toolbar__category[data-active="true"]{background:rgba(96,165,250,.2);border-color:rgba(96,165,250,.36);color:#fff;}',
+        '.kt4-social-quick-toolbar__body{min-height:126px;overflow:auto;padding:8px;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.48) transparent;}',
+        '.kt4-social-quick-toolbar__body::-webkit-scrollbar{width:8px;}',
+        '.kt4-social-quick-toolbar__body::-webkit-scrollbar-thumb{background:rgba(148,163,184,.34);border-radius:999px;border:2px solid transparent;background-clip:content-box;}',
+        '.kt4-social-quick-toolbar__state{padding:30px 18px;text-align:center;font-size:13px;line-height:1.55;color:rgba(226,232,240,.7);}',
+        '.kt4-social-quick-toolbar__state[data-tone="error"]{color:#fecaca;}',
+        '.kt4-social-quick-toolbar__phrase{width:100%;box-sizing:border-box;display:block;border:0;border-radius:12px;background:transparent;color:inherit;text-align:left;padding:10px 10px 9px;cursor:pointer;transition:background-color 120ms ease,transform 120ms ease;}',
+        '.kt4-social-quick-toolbar__phrase:hover:not(:disabled),.kt4-social-quick-toolbar__phrase:focus-visible{background:rgba(255,255,255,.075);outline:0;}',
+        '.kt4-social-quick-toolbar__phrase:disabled{opacity:.62;cursor:wait;}',
+        '.kt4-social-quick-toolbar__phrase-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;line-height:1.35;font-weight:720;color:#fff;}',
+        '.kt4-social-quick-toolbar__phrase-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+        '.kt4-social-quick-toolbar__phrase-category{flex:0 0 auto;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:620;color:#93c5fd;}',
+        '.kt4-social-quick-toolbar__phrase-content{margin-top:4px;font-size:12px;line-height:1.42;color:rgba(226,232,240,.66);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}',
+        '.kt4-social-quick-toolbar__feedback{padding:0 14px 12px;font-size:12px;line-height:1.4;color:#a7f3d0;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__rail{background:rgba(255,255,255,.92);border-color:rgba(15,23,42,.1);box-shadow:0 16px 38px rgba(15,23,42,.16);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button{color:#334155;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button:hover:not(:disabled),.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button[data-active="true"]{background:#e8f2ff;color:#1d4ed8;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel{background:rgba(255,255,255,.96);border-color:rgba(15,23,42,.1);box-shadow:0 24px 54px rgba(15,23,42,.2);color:#111827;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel-head,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category-row{border-color:rgba(15,23,42,.08);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase-title{color:#0f172a;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__panel-subtitle,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase-content,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__state{color:rgba(51,65,85,.7);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__search{background:rgba(248,250,252,.9);border-color:rgba(15,23,42,.12);color:#0f172a;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__search::placeholder{color:rgba(71,85,105,.48);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category{background:rgba(248,250,252,.9);border-color:rgba(15,23,42,.1);color:#475569;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category:hover,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category[data-active="true"]{background:#e8f2ff;border-color:#bfdbfe;color:#1d4ed8;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase:hover:not(:disabled),.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase:focus-visible{background:rgba(15,23,42,.055);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase-category{color:#2563eb;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__state[data-tone="error"]{color:#b91c1c;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__feedback{color:#047857;}'
+      ].join('');
+      document.head.appendChild(style);
+    }
+
+    function clearNode(node) {
+      while (node.firstChild) {
+        node.removeChild(node.firstChild);
+      }
+    }
+
+    function createIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7A2.5 2.5 0 0 1 17.5 15H11l-4.5 4v-4A2.5 2.5 0 0 1 4 12.5z"></path><path d="M8 7h8"></path><path d="M8 10.5h5.5"></path></svg>';
+    }
+
+    function getCategoryName(categoryId) {
+      if (!categoryId) {
+        return '未分类';
+      }
+      const match = state.categories.find(function(category) {
+        return category && category.id === categoryId;
+      });
+      return match && match.name ? match.name : '未分类';
+    }
+
+    function createStateNode(text, tone) {
+      const node = document.createElement('div');
+      node.className = 'kt4-social-quick-toolbar__state';
+      if (tone) {
+        node.dataset.tone = tone;
+      }
+      node.textContent = text;
+      return node;
+    }
+
+    function normalizeError(error) {
+      const message = error && error.message ? String(error.message) : String(error || '');
+      if (!message) {
+        return '快捷话术加载失败';
+      }
+      if (message.indexOf('auth') >= 0 || message.indexOf('unauthorized') >= 0) {
+        return '登录态异常，请重新登录后再试';
+      }
+      if (message.indexOf('unavailable') >= 0 || message.indexOf('degraded') >= 0) {
+        return '快捷话术服务暂不可用';
+      }
+      return message;
+    }
+
+    function applyTheme(value) {
+      const theme = normalizeTheme(value || resolveTheme());
+      root.dataset.kt4Theme = theme;
+      window.__kt4DesktopTheme = theme;
+      window.__kt4WorkspaceTheme = theme;
+      return theme;
+    }
+
+    function createRoot() {
+      const existing = document.getElementById(rootId);
+      if (existing && existing.parentElement) {
+        existing.parentElement.removeChild(existing);
+      }
+      const nextRoot = document.createElement('div');
+      nextRoot.id = rootId;
+      nextRoot.className = 'kt4-social-quick-toolbar-root';
+      document.body.appendChild(nextRoot);
+      return nextRoot;
+    }
+
+    ensureStyle();
+
+    const root = createRoot();
+    const shell = document.createElement('div');
+    shell.className = 'kt4-social-quick-toolbar';
+
+    const rail = document.createElement('div');
+    rail.className = 'kt4-social-quick-toolbar__rail';
+
+    const quickButton = document.createElement('button');
+    quickButton.type = 'button';
+    quickButton.className = 'kt4-social-quick-toolbar__button';
+    quickButton.title = '快捷话术';
+    quickButton.setAttribute('aria-label', '快捷话术');
+    quickButton.innerHTML = createIconMarkup();
+    rail.appendChild(quickButton);
+
+    const panel = document.createElement('section');
+    panel.className = 'kt4-social-quick-toolbar__panel';
+    panel.hidden = true;
+    panel.setAttribute('aria-label', '快捷话术');
+
+    const head = document.createElement('div');
+    head.className = 'kt4-social-quick-toolbar__panel-head';
+    const title = document.createElement('h2');
+    title.className = 'kt4-social-quick-toolbar__panel-title';
+    title.textContent = '快捷话术';
+    const subtitle = document.createElement('div');
+    subtitle.className = 'kt4-social-quick-toolbar__panel-subtitle';
+    subtitle.textContent = '选择后写入当前聊天输入框，不会自动发送';
+    const search = document.createElement('input');
+    search.className = 'kt4-social-quick-toolbar__search';
+    search.type = 'search';
+    search.placeholder = '搜索话术';
+    search.autocomplete = 'off';
+    head.appendChild(title);
+    head.appendChild(subtitle);
+    head.appendChild(search);
+
+    const categories = document.createElement('div');
+    categories.className = 'kt4-social-quick-toolbar__category-row';
+    const body = document.createElement('div');
+    body.className = 'kt4-social-quick-toolbar__body';
+    const feedback = document.createElement('div');
+    feedback.className = 'kt4-social-quick-toolbar__feedback';
+
+    panel.appendChild(head);
+    panel.appendChild(categories);
+    panel.appendChild(body);
+    panel.appendChild(feedback);
+    shell.appendChild(rail);
+    shell.appendChild(panel);
+    root.appendChild(shell);
+
+    const state = {
+      open: false,
+      loading: false,
+      error: '',
+      capability: null,
+      categories: [],
+      phrases: [],
+      query: '',
+      categoryId: '',
+      loadSeq: 0,
+      insertingId: '',
+      insertedTitle: ''
+    };
+
+    function renderCategories() {
+      clearNode(categories);
+      const allButton = document.createElement('button');
+      allButton.type = 'button';
+      allButton.className = 'kt4-social-quick-toolbar__category';
+      allButton.dataset.active = state.categoryId ? 'false' : 'true';
+      allButton.textContent = '全部';
+      allButton.addEventListener('click', function() {
+        if (!state.categoryId) {
+          return;
+        }
+        state.categoryId = '';
+        void loadPhrases();
+      });
+      categories.appendChild(allButton);
+
+      state.categories.forEach(function(category) {
+        if (!category || !category.id) {
+          return;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt4-social-quick-toolbar__category';
+        button.dataset.active = state.categoryId === category.id ? 'true' : 'false';
+        button.title = category.name || '';
+        button.textContent = category.name || '未命名';
+        button.addEventListener('click', function() {
+          state.categoryId = state.categoryId === category.id ? '' : category.id;
+          void loadPhrases();
+        });
+        categories.appendChild(button);
+      });
+    }
+
+    function renderPhrases() {
+      clearNode(body);
+      if (state.loading) {
+        body.appendChild(createStateNode('正在加载快捷话术...', ''));
+        return;
+      }
+      if (state.error) {
+        body.appendChild(createStateNode(state.error, 'error'));
+        return;
+      }
+      if (state.capability && state.capability.enabled === false) {
+        body.appendChild(createStateNode('快捷话术能力未启用', 'error'));
+        return;
+      }
+      if (!state.phrases.length) {
+        body.appendChild(createStateNode('暂无可用快捷话术', ''));
+        return;
+      }
+      state.phrases.forEach(function(phrase) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'kt4-social-quick-toolbar__phrase';
+        item.disabled = !!state.insertingId;
+        item.title = phrase.content || phrase.title || '';
+
+        const itemTitle = document.createElement('div');
+        itemTitle.className = 'kt4-social-quick-toolbar__phrase-title';
+        const name = document.createElement('span');
+        name.className = 'kt4-social-quick-toolbar__phrase-name';
+        name.textContent = phrase.title || '未命名话术';
+        const category = document.createElement('span');
+        category.className = 'kt4-social-quick-toolbar__phrase-category';
+        category.textContent = phrase.categoryName || getCategoryName(phrase.categoryId);
+        itemTitle.appendChild(name);
+        itemTitle.appendChild(category);
+
+        const content = document.createElement('div');
+        content.className = 'kt4-social-quick-toolbar__phrase-content';
+        content.textContent = phrase.content || '';
+        item.appendChild(itemTitle);
+        item.appendChild(content);
+        item.addEventListener('click', function() {
+          void insertPhrase(phrase);
+        });
+        body.appendChild(item);
+      });
+    }
+
+    function render() {
+      applyTheme();
+      panel.hidden = !state.open;
+      quickButton.dataset.active = state.open ? 'true' : 'false';
+      renderCategories();
+      renderPhrases();
+      feedback.textContent = state.insertedTitle ? '已写入：' + state.insertedTitle : '';
+    }
+
+    async function loadPhrases() {
+      const seq = ++state.loadSeq;
+      state.loading = true;
+      state.error = '';
+      state.insertedTitle = '';
+      render();
+      try {
+        if (typeof bridge.getQuickPhraseCapability !== 'function' || typeof bridge.listQuickPhrases !== 'function') {
+          throw new Error('quick_phrase_runtime_bridge_unavailable');
+        }
+        const capability = await bridge.getQuickPhraseCapability({});
+        let categoryResult = { items: [] };
+        if (typeof bridge.listQuickPhraseCategories === 'function') {
+          categoryResult = await bridge.listQuickPhraseCategories();
+        }
+        const phraseResult = await bridge.listQuickPhrases({
+          q: state.query || undefined,
+          categoryId: state.categoryId || undefined,
+          status: 'enabled',
+          platform: bridge.target.platform,
+          limit: 80,
+          offset: 0
+        });
+        if (seq !== state.loadSeq) {
+          return;
+        }
+        state.capability = capability || null;
+        state.categories = Array.isArray(categoryResult && categoryResult.items) ? categoryResult.items : [];
+        state.phrases = Array.isArray(phraseResult && phraseResult.items) ? phraseResult.items : [];
+        state.error = '';
+      } catch (error) {
+        if (seq !== state.loadSeq) {
+          return;
+        }
+        state.error = normalizeError(error);
+        state.phrases = [];
+      } finally {
+        if (seq === state.loadSeq) {
+          state.loading = false;
+          render();
+        }
+      }
+    }
+
+    async function insertPhrase(phrase) {
+      if (!phrase || !phrase.id || !phrase.content) {
+        return;
+      }
+      state.insertingId = phrase.id;
+      state.insertedTitle = '';
+      render();
+      try {
+        if (typeof bridge.injectComposerText !== 'function') {
+          throw new Error('composer_injection_unavailable');
+        }
+        const result = await bridge.injectComposerText({
+          text: phrase.content,
+          replaceExisting: false
+        });
+        if (!result || !result.ok) {
+          throw new Error((result && result.error) || 'composer_not_ready');
+        }
+        if (typeof bridge.markQuickPhraseUsage === 'function') {
+          try {
+            await bridge.markQuickPhraseUsage({ phraseId: phrase.id });
+          } catch (_usageError) {
+            // Usage metrics should not block the actual text insertion flow.
+          }
+        }
+        state.insertedTitle = phrase.title || '快捷话术';
+        state.open = false;
+      } catch (error) {
+        state.error = normalizeError(error) || '写入失败，请先进入一个聊天';
+      } finally {
+        state.insertingId = '';
+        render();
+      }
+    }
+
+    let searchTimer = 0;
+    const onSearchInput = function() {
+      state.query = search.value.trim();
+      if (searchTimer) {
+        window.clearTimeout(searchTimer);
+      }
+      searchTimer = window.setTimeout(function() {
+        void loadPhrases();
+      }, 220);
+    };
+    const onQuickButtonClick = function() {
+      state.open = !state.open;
+      render();
+      if (state.open && !state.loading && !state.phrases.length && !state.error) {
+        void loadPhrases();
+      }
+      if (state.open) {
+        window.setTimeout(function() {
+          search.focus();
+        }, 0);
+      }
+    };
+    const onThemeChange = function(event) {
+      applyTheme(event && event.detail && event.detail.theme);
+    };
+
+    search.addEventListener('input', onSearchInput);
+    quickButton.addEventListener('click', onQuickButtonClick);
+    document.addEventListener('kt4-desktop-theme-change', onThemeChange);
+    window.addEventListener('kt4-desktop-theme-change', onThemeChange);
+
+    const previousThemeSetter = typeof window.__kt4SetDesktopTheme === 'function'
+      ? window.__kt4SetDesktopTheme
+      : null;
+    window.__kt4SetDesktopTheme = function(theme) {
+      if (previousThemeSetter && previousThemeSetter !== window.__kt4SetDesktopTheme) {
+        try {
+          previousThemeSetter(theme);
+        } catch (_error) {
+          // Ignore older injected theme setter failures and keep this toolbar in sync.
+        }
+      }
+      return applyTheme(theme);
+    };
+
+    window[stateKey] = {
+      destroy: function() {
+        if (searchTimer) {
+          window.clearTimeout(searchTimer);
+        }
+        search.removeEventListener('input', onSearchInput);
+        quickButton.removeEventListener('click', onQuickButtonClick);
+        document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
+        window.removeEventListener('kt4-desktop-theme-change', onThemeChange);
+        if (root.parentElement) {
+          root.parentElement.removeChild(root);
+        }
+      }
+    };
+
+    render();
+  }
+
+  try {
+    installKt4SocialQuickToolbar(bridge);
+  } catch (error) {
+    if (bridge && typeof bridge.log === 'function') {
+      void bridge.log('warn', 'social quick toolbar injection failed', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
+  }
+`;
+
+export function buildSocialQuickToolbarInjectionScript() {
+  return SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT;
+}
