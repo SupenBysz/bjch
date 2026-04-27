@@ -228,6 +228,135 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return option ? option[locale === 'zh-CN' ? 'zh' : 'en'] : normalized;
       }
 
+      function normalizePanelLocalizedLabel(value) {
+        if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+          return normalizePanelText(value);
+        }
+        if (value && typeof value === 'object') {
+          const localized = value[locale] ?? value[locale === 'zh-CN' ? 'zh-CN' : 'en-US'] ?? value.zh ?? value.en ?? value.name ?? value.label ?? value.text ?? value.title ?? value.value ?? value.key ?? value.id;
+          return normalizePanelText(localized);
+        }
+        return '';
+      }
+
+      function normalizePanelFieldType(field) {
+        const rawType = normalizePanelText(
+          (field && (field.type || field.fieldType || field.inputType || field.valueType || field.itemType)) || ''
+        );
+        return rawType.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s-]+/g, '_');
+      }
+
+      function parsePanelOptionSource(value) {
+        if (!value) {
+          return [];
+        }
+        if (Array.isArray(value)) {
+          return value;
+        }
+        if (typeof value === 'string') {
+          const text = value.trim();
+          if (!text) {
+            return [];
+          }
+          try {
+            const parsed = JSON.parse(text);
+            return parsePanelOptionSource(parsed);
+          } catch (_) {
+            return text.split(/[,;|]/).map((entry) => entry.trim()).filter(Boolean);
+          }
+        }
+        if (typeof value === 'object') {
+          return Object.keys(value).map((key) => ({ value: key, label: value[key] }));
+        }
+        return [];
+      }
+
+      function normalizePanelFieldOption(option) {
+        if (option === null || option === undefined) {
+          return null;
+        }
+        if (typeof option === 'string' || typeof option === 'number' || typeof option === 'boolean') {
+          const value = normalizePanelText(option);
+          return value ? { value, label: value } : null;
+        }
+        if (typeof option !== 'object') {
+          return null;
+        }
+        if (option.isEnabled === false) {
+          return null;
+        }
+        const value = normalizePanelText(option.value ?? option.const ?? option.code ?? option.key ?? option.id ?? option.name ?? option.label);
+        if (!value) {
+          return null;
+        }
+        const label = normalizePanelLocalizedLabel(option.label ?? option.name ?? option.text ?? option.title) || value;
+        return { value, label };
+      }
+
+      function normalizePanelFieldOptions(field) {
+        if (!field || typeof field !== 'object') {
+          return [];
+        }
+        const rule = typeof field.validationRule === 'string'
+          ? (() => {
+              try {
+                return JSON.parse(field.validationRule);
+              } catch (_) {
+                return null;
+              }
+            })()
+          : field.validationRule;
+        const sources = [
+          field.options,
+          field.optionList,
+          field.enumValues,
+          field.allowedValues,
+          field.values,
+          rule && rule.options,
+          rule && rule.optionList,
+          rule && rule.enum,
+          rule && rule.enums,
+          rule && rule.enumValues,
+          rule && rule.allowedValues,
+          rule && rule.values,
+          rule && rule.oneOf
+        ];
+        const seen = new Set();
+        return sources
+          .flatMap(parsePanelOptionSource)
+          .map(normalizePanelFieldOption)
+          .filter((option) => {
+            if (!option || seen.has(option.value)) {
+              return false;
+            }
+            seen.add(option.value);
+            return true;
+          });
+      }
+
+      function normalizePanelMultiSelectValue(value) {
+        if (Array.isArray(value)) {
+          return value.map(normalizePanelText).filter(Boolean);
+        }
+        if (typeof value === 'string') {
+          const text = value.trim();
+          if (!text) {
+            return [];
+          }
+          try {
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) {
+              return parsed.map(normalizePanelText).filter(Boolean);
+            }
+          } catch (_) {}
+          if (/[,;|]/.test(text)) {
+            return text.split(/[,;|]/).map((entry) => entry.trim()).filter(Boolean);
+          }
+          return [text];
+        }
+        return normalizePanelText(value) ? [normalizePanelText(value)] : [];
+      }
+
       function normalizePanelProfileFieldValue(fieldKey, value, meta) {
         if (fieldKey === 'language') {
           return normalizePanelLanguageCode(value);
@@ -240,6 +369,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
         if (meta && meta.type === 'date') {
           return normalizePanelDateValue(value);
+        }
+        if (meta && meta.type === 'multi_select') {
+          return normalizePanelMultiSelectValue(value);
         }
         return normalizePanelText(value);
       }
@@ -262,14 +394,15 @@ const contactProfileInjectedPanelRuntime = String.raw`
 
       function getFieldMeta(field) {
         const fieldKey = normalizePanelText(field && field.fieldKey);
-        const type = normalizePanelText(field && field.type).toLowerCase();
-        if (fieldKey === 'language') {
+        const type = normalizePanelFieldType(field);
+        const configuredOptions = normalizePanelFieldOptions(field);
+        if (fieldKey === 'language' || type === 'language' || type === 'locale') {
           return { type: 'language' };
         }
         if (fieldKey === 'maritalStatus' || fieldKey === 'remarkMaritalStatus') {
           return {
             type: 'select',
-            options: [
+            options: configuredOptions.length > 0 ? configuredOptions : [
               { value: '0', label: locale === 'zh-CN' ? '未婚' : 'Unmarried' },
               { value: '1', label: locale === 'zh-CN' ? '已婚' : 'Married' },
               { value: '2', label: locale === 'zh-CN' ? '离异' : 'Divorced' }
@@ -279,7 +412,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (fieldKey === 'purchaseStatus' || fieldKey === 'remarkIsCut') {
           return {
             type: 'select',
-            options: [
+            options: configuredOptions.length > 0 ? configuredOptions : [
               { value: '0', label: locale === 'zh-CN' ? '未买' : 'Not purchased' },
               { value: '1', label: locale === 'zh-CN' ? '已买' : 'Purchased' }
             ]
@@ -288,14 +421,35 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (fieldKey === 'certificationStatus' || fieldKey === 'remarkIsCertified') {
           return {
             type: 'select',
-            options: [
+            options: configuredOptions.length > 0 ? configuredOptions : [
               { value: '0', label: locale === 'zh-CN' ? '未认证' : 'Not certified' },
               { value: '1', label: locale === 'zh-CN' ? '已认证' : 'Certified' }
             ]
           };
         }
+        if (type === 'select' || type === 'single_select' || type === 'single' || type === 'dropdown' || type === 'radio' || type === 'enum') {
+          return { type: 'select', options: configuredOptions };
+        }
+        if (type === 'multi_select' || type === 'multiple_select' || type === 'multi' || type === 'checkboxes' || type === 'checkbox_group') {
+          return { type: 'multi_select', options: configuredOptions };
+        }
+        if (type === 'boolean' || type === 'bool' || type === 'switch') {
+          return {
+            type: 'select',
+            options: configuredOptions.length > 0 ? configuredOptions : [
+              { value: 'true', label: locale === 'zh-CN' ? '是' : 'Yes' },
+              { value: 'false', label: locale === 'zh-CN' ? '否' : 'No' }
+            ]
+          };
+        }
         if (type === 'date' || fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
           return { type: 'date' };
+        }
+        if (type === 'integer' || type === 'int') {
+          return { type: 'number', step: '1' };
+        }
+        if (type === 'number' || type === 'decimal' || type === 'float' || type === 'double') {
+          return { type: 'number', step: 'any' };
         }
         if (type === 'textarea' || type === 'long_text' || type === 'multiline' || fieldKey === 'notes' || fieldKey === 'otherRemark') {
           return { type: 'textarea' };
@@ -694,7 +848,12 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const options = Array.isArray(meta.options) ? meta.options : [];
           return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + colorControl + '</div>';
         }
-        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
+        if (meta.type === 'multi_select') {
+          const selected = new Set(Array.isArray(value) ? value : normalizePanelMultiSelectValue(value));
+          const options = Array.isArray(meta.options) ? meta.options : [];
+          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('') + '</div></div>' + colorControl + '</div>';
+        }
+        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
       }
 
       function renderProfileSections() {
@@ -818,6 +977,19 @@ const contactProfileInjectedPanelRuntime = String.raw`
             }
             state.profileDraft[input.getAttribute('data-profile-field')] = input.value;
             syncPanelActionState(root);
+          });
+        });
+        root.querySelectorAll('[data-profile-multi-field]').forEach((container) => {
+          const updateMultiValue = () => {
+            if (!state) {
+              return;
+            }
+            const fieldKey = container.getAttribute('data-profile-multi-field');
+            state.profileDraft[fieldKey] = Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((input) => input.value).filter(Boolean);
+            syncPanelActionState(root);
+          };
+          container.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+            input.addEventListener('change', updateMultiValue);
           });
         });
         root.querySelectorAll('[data-profile-language-field]').forEach((button) => {

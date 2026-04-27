@@ -6878,6 +6878,30 @@ function buildRuntimeContactProfilePanelFieldMap(
   return fieldMap;
 }
 
+function normalizeRuntimeContactProfilePanelFieldType(field: ContactProfileFieldSchemaSetV1['fields'][number] | undefined) {
+  const rawField = field as (ContactProfileFieldSchemaSetV1['fields'][number] & {
+    fieldType?: unknown;
+    inputType?: unknown;
+    valueType?: unknown;
+    itemType?: unknown;
+  }) | undefined;
+  return normalizeRuntimeContactProfilePanelText(
+    rawField?.type ?? rawField?.fieldType ?? rawField?.inputType ?? rawField?.valueType ?? rawField?.itemType
+  )
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+}
+
+
+function isRuntimeContactProfilePanelMultiSelectFieldType(type: string) {
+  return type === 'multi_select' || type === 'multiple_select' || type === 'multi' || type === 'checkboxes' || type === 'checkbox_group';
+}
+
+function isRuntimeContactProfilePanelBooleanFieldType(type: string) {
+  return type === 'boolean' || type === 'bool' || type === 'switch';
+}
+
 function normalizeRuntimeContactProfilePanelSchemaValue(
   field: ContactProfileFieldSchemaSetV1['fields'][number] | undefined,
   value: unknown
@@ -6886,7 +6910,7 @@ function normalizeRuntimeContactProfilePanelSchemaValue(
     return undefined;
   }
 
-  const type = normalizeRuntimeContactProfilePanelText(field?.type).toLowerCase();
+  const type = normalizeRuntimeContactProfilePanelFieldType(field);
   if (Array.isArray(value)) {
     const values = value.map((entry) => normalizeRuntimeContactProfilePanelText(entry)).filter(Boolean);
     return values.length > 0 ? values : undefined;
@@ -6900,11 +6924,21 @@ function normalizeRuntimeContactProfilePanelSchemaValue(
     if (type === 'integer' || type === 'int') {
       return /^-?\d+$/.test(normalizedText) ? Number.parseInt(normalizedText, 10) : undefined;
     }
-    if (type === 'decimal' || type === 'number' || type === 'float') {
+    if (type === 'decimal' || type === 'number' || type === 'float' || type === 'double') {
       const normalizedNumber = Number(normalizedText);
       return Number.isFinite(normalizedNumber) ? normalizedNumber : undefined;
     }
-    if (type === 'multi_select') {
+    if (isRuntimeContactProfilePanelBooleanFieldType(type)) {
+      const normalizedBooleanText = normalizedText.toLowerCase();
+      if (['true', '1', 'yes', 'y', 'on', '是'].includes(normalizedBooleanText)) {
+        return true;
+      }
+      if (['false', '0', 'no', 'n', 'off', '否'].includes(normalizedBooleanText)) {
+        return false;
+      }
+      return undefined;
+    }
+    if (isRuntimeContactProfilePanelMultiSelectFieldType(type)) {
       return [normalizedText];
     }
     return normalizedText;
@@ -6913,8 +6947,11 @@ function normalizeRuntimeContactProfilePanelSchemaValue(
   if (type === 'integer' || type === 'int') {
     return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
   }
-  if (type === 'decimal' || type === 'number' || type === 'float') {
+  if (type === 'decimal' || type === 'number' || type === 'float' || type === 'double') {
     return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+  if (isRuntimeContactProfilePanelBooleanFieldType(type)) {
+    return typeof value === 'boolean' ? value : undefined;
   }
 
   return value;
@@ -6994,7 +7031,8 @@ function buildRuntimeContactProfilePanelCreatePayload(
   }
   const title = normalizeRuntimeContactProfilePanelText(conversation.title) || rawTargetUid || targetUid;
   const allowedFieldKeys = buildRuntimeContactProfilePanelAllowedFieldKeys(fieldSchemas);
-  const nextProfileData = buildRuntimeContactProfilePanelCreateProfileData(conversation, profileData, allowedFieldKeys);
+  const rawProfileData = buildRuntimeContactProfilePanelCreateProfileData(conversation, profileData, allowedFieldKeys);
+  const nextProfileData = sanitizeRuntimeContactProfilePanelProfileData(rawProfileData, fieldSchemas);
   const displayName = normalizeRuntimeContactProfilePanelText(nextProfileData.name) || title || targetUid;
   return {
     targetUid,

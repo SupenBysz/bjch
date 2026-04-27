@@ -402,6 +402,13 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /openPanelLanguagePicker/);
   assert.match(source, /data-profile-language-field/);
   assert.match(source, /fieldKey === 'language'/);
+  assert.match(source, /normalizePanelFieldType/);
+  assert.match(source, /normalizePanelFieldOptions/);
+  assert.match(source, /type === 'single_select'/);
+  assert.match(source, /type === 'multi_select'/);
+  assert.match(source, /type === 'boolean'/);
+  assert.match(source, /data-profile-multi-field/);
+  assert.match(source, /meta.type === 'number'/);
   assert.match(source, /data-profile-color-field/);
   assert.match(source, /data-tag-color-field/);
   assert.match(source, /fieldColorChanges: buildFieldColorChanges()/);
