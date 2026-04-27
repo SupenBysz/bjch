@@ -18334,7 +18334,7 @@ const whatsappAdapterStyles = String.raw`
 }
 
 .kt4-whatsapp-translation-preview-footer {
-  margin-top: 72px !important;
+  margin-top: 80px !important;
   overflow: visible !important;
 }
 
@@ -18355,7 +18355,7 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-translation-preview-toolbar {
   position: absolute;
-  top: -28px;
+  top: -32px;
   right: 8px;
   z-index: 2147483600;
   display: flex;
@@ -18470,6 +18470,8 @@ const whatsappAdapterStyles = String.raw`
   background: rgba(51, 51, 51, 0.82);
   box-sizing: border-box;
   pointer-events: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .kt4-whatsapp-translation-preview-source-option {
@@ -18485,6 +18487,9 @@ const whatsappAdapterStyles = String.raw`
   line-height: 16px;
   font-weight: 600;
   white-space: nowrap;
+  flex: 0 0 auto;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -18521,7 +18526,12 @@ const whatsappAdapterStyles = String.raw`
   padding: 0 12px;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  flex: 0 0 auto;
+  min-width: max-content;
   box-sizing: border-box;
+  white-space: nowrap;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
 }
 
 .kt4-whatsapp-translation-preview-tab:hover,
