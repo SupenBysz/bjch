@@ -51,6 +51,13 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__search{width:100%;box-sizing:border-box;margin-top:12px;height:36px;border-radius:13px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:#fff;outline:0;padding:0 11px;font:inherit;font-size:13px;}',
         '.kt4-social-quick-toolbar__search::placeholder{color:rgba(226,232,240,.48);}',
         '.kt4-social-quick-toolbar__search:focus{border-color:rgba(213,168,79,.38);box-shadow:0 0 0 3px rgba(213,168,79,.11);}',
+        '.kt4-social-quick-toolbar__option{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:13px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:inherit;}',
+        '.kt4-social-quick-toolbar__option-copy{min-width:0;}',
+        '.kt4-social-quick-toolbar__option-title{font-size:12px;line-height:1.3;font-weight:700;color:rgba(255,255,255,.88);}',
+        '.kt4-social-quick-toolbar__option-hint{margin-top:2px;font-size:11px;line-height:1.25;color:rgba(226,232,240,.58);}',
+        '.kt4-social-quick-toolbar__switch{position:relative;flex:0 0 auto;width:38px;height:22px;border:0;border-radius:999px;padding:2px;background:rgba(255,255,255,.14);cursor:pointer;transition:background-color 140ms ease,box-shadow 140ms ease;}',
+        '.kt4-social-quick-toolbar__switch::before{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 2px 7px rgba(0,0,0,.28);transition:transform 140ms ease;}',
+        '.kt4-social-quick-toolbar__switch[data-checked="true"]{background:rgba(213,168,79,.82);box-shadow:0 0 0 3px rgba(213,168,79,.13);}.kt4-social-quick-toolbar__switch[data-checked="true"]::before{transform:translateX(16px);}',
         '.kt4-social-quick-toolbar__category-row{display:flex;gap:6px;overflow:auto;padding:10px 14px 9px;border-bottom:1px solid rgba(255,255,255,.08);scrollbar-width:none;}',
         '.kt4-social-quick-toolbar__category-row::-webkit-scrollbar{display:none;}',
         '.kt4-social-quick-toolbar__category{height:27px;max-width:132px;border:1px solid rgba(255,255,255,.12);border-radius:999px;background:rgba(255,255,255,.045);color:rgba(255,255,255,.78);padding:0 10px;font:inherit;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;}',
@@ -79,6 +86,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__search{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);color:#111827;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__search::placeholder{color:rgba(71,85,105,.48);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__search:focus{border-color:rgba(184,135,33,.34);box-shadow:0 0 0 3px rgba(184,135,33,.1);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__option{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__option-title{color:rgba(15,23,42,.86);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__option-hint{color:rgba(51,65,85,.62);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__switch{background:rgba(15,23,42,.14);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__switch[data-checked="true"]{background:rgba(184,135,33,.72);box-shadow:0 0 0 3px rgba(184,135,33,.11);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.1);color:rgba(15,23,42,.76);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category:hover,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__category[data-active="true"]{background:rgba(184,135,33,.12);border-color:rgba(184,135,33,.28);color:#8a610f;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase:hover:not(:disabled),.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__phrase:focus-visible{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);}',
@@ -259,6 +271,25 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     panel.hidden = true;
     panel.setAttribute('aria-label', '快捷话术');
 
+    const clearBeforeOption = document.createElement('div');
+    clearBeforeOption.className = 'kt4-social-quick-toolbar__option';
+    const clearBeforeCopy = document.createElement('div');
+    clearBeforeCopy.className = 'kt4-social-quick-toolbar__option-copy';
+    const clearBeforeTitle = document.createElement('div');
+    clearBeforeTitle.className = 'kt4-social-quick-toolbar__option-title';
+    clearBeforeTitle.textContent = '插入前清空输入框';
+    const clearBeforeHint = document.createElement('div');
+    clearBeforeHint.className = 'kt4-social-quick-toolbar__option-hint';
+    clearBeforeHint.textContent = '开启后会替换当前已输入内容';
+    clearBeforeCopy.appendChild(clearBeforeTitle);
+    clearBeforeCopy.appendChild(clearBeforeHint);
+    const clearBeforeSwitch = document.createElement('button');
+    clearBeforeSwitch.type = 'button';
+    clearBeforeSwitch.className = 'kt4-social-quick-toolbar__switch';
+    clearBeforeSwitch.setAttribute('role', 'switch');
+    clearBeforeSwitch.setAttribute('aria-label', '插入前清空输入框');
+    clearBeforeOption.appendChild(clearBeforeCopy);
+    clearBeforeOption.appendChild(clearBeforeSwitch);
     const head = document.createElement('div');
     head.className = 'kt4-social-quick-toolbar__panel-head';
     const title = document.createElement('h2');
@@ -275,6 +306,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     head.appendChild(title);
     head.appendChild(subtitle);
     head.appendChild(search);
+    head.appendChild(clearBeforeOption);
 
     const categories = document.createElement('div');
     categories.className = 'kt4-social-quick-toolbar__category-row';
@@ -302,6 +334,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       categoryId: '',
       loadSeq: 0,
       insertingId: '',
+      clearComposerBeforeInsert: false,
       insertedTitle: ''
     };
 
@@ -392,6 +425,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       applyTheme();
       panel.hidden = !state.open;
       quickButton.dataset.active = state.open ? 'true' : 'false';
+      clearBeforeSwitch.dataset.checked = state.clearComposerBeforeInsert ? 'true' : 'false';
+      clearBeforeSwitch.setAttribute('aria-checked', state.clearComposerBeforeInsert ? 'true' : 'false');
       renderCategories();
       renderPhrases();
       feedback.textContent = state.insertedTitle ? '已写入：' + state.insertedTitle : '';
@@ -454,7 +489,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         }
         const result = await bridge.injectComposerText({
           text: phrase.content,
-          replaceExisting: false
+          replaceExisting: state.clearComposerBeforeInsert
         });
         if (!result || !result.ok) {
           throw new Error((result && result.error) || 'composer_not_ready');
@@ -517,6 +552,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       state.open = false;
       render();
     };
+    const onClearBeforeSwitchClick = function() {
+      state.clearComposerBeforeInsert = !state.clearComposerBeforeInsert;
+      state.insertedTitle = '';
+      render();
+    };
     const onThemeChange = function(event) {
       applyTheme(event && event.detail && event.detail.theme);
     };
@@ -524,6 +564,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     search.addEventListener('input', onSearchInput);
     quickButton.addEventListener('click', onQuickButtonClick);
     document.addEventListener('pointerdown', onDocumentPointerDown, true);
+    clearBeforeSwitch.addEventListener('click', onClearBeforeSwitchClick);
     document.addEventListener('kt4-desktop-theme-change', onThemeChange);
     window.addEventListener('kt4-desktop-theme-change', onThemeChange);
     const hostObserver = new MutationObserver(function() {
@@ -559,6 +600,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         search.removeEventListener('input', onSearchInput);
         quickButton.removeEventListener('click', onQuickButtonClick);
         document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+        clearBeforeSwitch.removeEventListener('click', onClearBeforeSwitchClick);
         document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         window.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         if (root.parentElement) {
