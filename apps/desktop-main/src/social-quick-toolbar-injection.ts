@@ -9,6 +9,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const stateKey = '__kt4SocialQuickToolbar';
     const toolbarWidth = 52;
     const composerReserveWidth = toolbarWidth + 4;
+    const outgoingMessagePaddingRight = 86;
     const previousState = window[stateKey];
     if (previousState && typeof previousState.destroy === 'function') {
       previousState.destroy();
@@ -464,7 +465,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         return;
       }
       const currentPaddingRight = Number.parseFloat(window.getComputedStyle(host).paddingRight || '0') || 0;
-      const targetPaddingRight = Math.ceil(currentPaddingRight + composerReserveWidth);
+      const targetPaddingRight = Math.max(Math.ceil(currentPaddingRight), outgoingMessagePaddingRight);
       host.dataset.kt4SocialToolbarPreviousOutgoingPaddingRight = host.style.getPropertyValue('padding-right') || '__empty__';
       host.dataset.kt4SocialToolbarPreviousOutgoingPaddingRightPriority = host.style.getPropertyPriority('padding-right') || '__empty__';
       host.dataset.kt4SocialToolbarOutgoingOffsetPaddingRight = String(targetPaddingRight);
