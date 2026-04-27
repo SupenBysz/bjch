@@ -10853,7 +10853,7 @@ export function App() {
                 isHomeScene
                   ? '164px minmax(0, 1fr) 387px'
                   : isInnerScene
-                    ? '192px minmax(0, 1fr) 52px'
+                    ? '192px minmax(0, 1fr) 0px'
                     : '80px minmax(0, 1fr) 320px'
             }}
           >
