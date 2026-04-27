@@ -678,11 +678,50 @@ const contactProfileInjectedPanelRuntime = String.raw`
         renderPanel();
       }
 
+      async function refreshPanel(input) {
+        if (!state || state.loading || state.saving || isDirty()) {
+          return false;
+        }
+        if (!bridge || typeof bridge.loadContactProfilePanel !== 'function') {
+          return false;
+        }
+        const conversation = state.conversation;
+        if (!conversation || !conversation.conversationId || !conversation.title) {
+          return false;
+        }
+        const matchedContactId = normalizePanelText(
+          (input && (input.matchedContactId || input.contactId)) ||
+          state.matchedContactId ||
+          (state.detail && state.detail.contact ? state.detail.contact.id : '')
+        );
+        try {
+          const statusMessage = state.statusMessage || '';
+          const result = await bridge.loadContactProfilePanel({
+            conversation,
+            matchedContactId
+          });
+          if (!state || state.loading || state.saving || isDirty()) {
+            return false;
+          }
+          applyLoadResult(result, statusMessage);
+          renderPanel();
+          return true;
+        } catch (_error) {
+          return false;
+        }
+      }
+
       installPanelThemeListener();
+      if (window) {
+        window.__kt4RefreshContactProfileInjectedPanel = function(input) {
+          void refreshPanel(input || {});
+        };
+      }
 
       return {
         open: openPanel,
-        close: closePanel
+        close: closePanel,
+        refresh: refreshPanel
       };
     }
 `;

@@ -256,6 +256,14 @@ interface DesktopContactProfileFocusRequest {
   conversation: DesktopContactProfileObservedConversation;
 }
 
+interface DesktopContactProfileRefreshRequest {
+  platform: 'telegram' | 'whatsapp';
+  instanceId: string;
+  contactId?: string | null;
+  reason: 'translation-preview-language' | 'contact-profile-panel-save';
+  conversation?: DesktopContactProfileObservedConversation | null;
+}
+
 interface PendingContactProfileContextSwitch {
   kind: 'focus';
   targetConversation: DesktopContactProfileObservedConversation | null;
@@ -479,6 +487,9 @@ type DesktopBridgeApi = {
   }>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
+  ): () => void;
+  onContactProfileRefreshRequest?(
+    listener: (request: DesktopContactProfileRefreshRequest) => void
   ): () => void;
   getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
   clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
@@ -4168,6 +4179,7 @@ export function App() {
   const [contactProfileMatchedContact, setContactProfileMatchedContact] = useState<ContactProfileListItemV1 | null>(null);
   const [contactProfileFocusRequest, setContactProfileFocusRequest] = useState<DesktopContactProfileFocusRequest | null>(null);
   const [contactProfilePendingContextSwitch, setContactProfilePendingContextSwitch] = useState<PendingContactProfileContextSwitch | null>(null);
+  const [contactProfileExternalRefreshNonce, setContactProfileExternalRefreshNonce] = useState(0);
   const [contactProfileCandidateItems, setContactProfileCandidateItems] = useState<ContactProfileListItemV1[]>([]);
   const [contactProfileLoading, setContactProfileLoading] = useState(false);
   const [contactProfileRefreshStatus, setContactProfileRefreshStatus] = useState<ContactProfileRefreshStatus>('idle');
@@ -8611,6 +8623,54 @@ export function App() {
   }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
 
   useEffect(() => {
+    if (!bridge || typeof bridge.onContactProfileRefreshRequest !== 'function') {
+      return;
+    }
+
+    return bridge.onContactProfileRefreshRequest((request) => {
+      if (!request || selectedPlatform !== request.platform || selectedInstance?.instanceId !== request.instanceId) {
+        return;
+      }
+      if (selectedSection !== 'platform' || !isPlatformAsideExpanded || selectedPlatformAsideTab !== 'contactTags') {
+        return;
+      }
+
+      const requestContactId = typeof request.contactId === 'string' ? request.contactId.trim() : '';
+      const currentContactIds = [
+        contactProfileDetailRef.current?.contact.id,
+        contactProfileMatchedContact?.id,
+        contactProfileFocusedMatchedContactId
+      ].filter((value): value is string => Boolean(value));
+      if (requestContactId && currentContactIds.length > 0 && !currentContactIds.includes(requestContactId)) {
+        return;
+      }
+
+      if (!requestContactId && request.conversation) {
+        const requestConversationSignature = buildObservedConversationSignature(request.conversation);
+        if (
+          contactProfileObservedConversationSignature &&
+          requestConversationSignature &&
+          contactProfileObservedConversationSignature !== requestConversationSignature
+        ) {
+          return;
+        }
+      }
+
+      setContactProfileExternalRefreshNonce((current) => current + 1);
+    });
+  }, [
+    bridge,
+    contactProfileFocusedMatchedContactId,
+    contactProfileMatchedContact?.id,
+    contactProfileObservedConversationSignature,
+    isPlatformAsideExpanded,
+    selectedInstance?.instanceId,
+    selectedPlatform,
+    selectedPlatformAsideTab,
+    selectedSection
+  ]);
+
+  useEffect(() => {
     if (!bridge || !isAuthenticated || typeof bridge.getQuickPhraseCapability !== 'function') {
       setQuickPhraseCapability(null);
       return;
@@ -9444,6 +9504,7 @@ export function App() {
     selectedPlatform,
     isPlatformAsideExpanded,
     selectedPlatformAsideTab,
+    contactProfileExternalRefreshNonce,
     selectedContactProfileAccountId,
     selectedEffectiveInstanceStatus,
     selectedInstanceIdentityName,

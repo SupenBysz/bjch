@@ -579,7 +579,7 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /function syncWhatsAppTranslationPreviewToolbarOverflow\(shell\)/);
   assert.match(runtimeSnippet, /closeAllWhatsAppTranslationPreviewOverflowMenus\(\)/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-footer \{/);
-  assert.match(source, /margin-top: 72px !important;/);
+  assert.match(source, /margin-top: 80px !important;/);
   assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell \{/);
   assert.match(source, /left: 64px;/);
   assert.match(source, /right: 64px;/);

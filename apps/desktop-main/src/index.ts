@@ -2930,6 +2930,67 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   });
 }
 
+type ContactProfileRefreshReason = 'translation-preview-language' | 'contact-profile-panel-save';
+
+interface ContactProfileRefreshConversation {
+  conversationId: string;
+  peerId: string;
+  title: string;
+  kind: 'user' | 'group' | 'channel' | 'bot' | 'community' | 'broadcast';
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+}
+
+interface ContactProfileRefreshRequest {
+  platform: RuntimePlatform;
+  instanceId: string;
+  contactId?: string | null;
+  reason: ContactProfileRefreshReason;
+  conversation?: ContactProfileRefreshConversation | null;
+}
+
+function normalizeContactProfileRefreshText(value: unknown) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function normalizeContactProfileRefreshKind(value: unknown): ContactProfileRefreshConversation['kind'] {
+  const normalized = normalizeContactProfileRefreshText(value);
+  return normalized === 'group' ||
+    normalized === 'channel' ||
+    normalized === 'bot' ||
+    normalized === 'community' ||
+    normalized === 'broadcast'
+    ? normalized
+    : 'user';
+}
+
+function buildTranslationPreviewContactProfileRefreshConversation(
+  request: ConversationTranslationPreviewContextRequestV1,
+  context?: ConversationTranslationPreviewContextV1 | null
+): ContactProfileRefreshConversation {
+  const peerId = normalizeContactProfileRefreshText(request.peerId) || normalizeContactProfileRefreshText(context?.peerId);
+  const title = normalizeContactProfileRefreshText(request.title) || normalizeContactProfileRefreshText(context?.title) || peerId;
+  const conversationId =
+    normalizeContactProfileRefreshText(request.conversationId) ||
+    normalizeContactProfileRefreshText(context?.conversationId) ||
+    peerId ||
+    title;
+  return {
+    conversationId,
+    peerId: peerId || conversationId,
+    title: title || conversationId,
+    kind: 'user'
+  };
+}
+
+function emitContactProfileRefreshRequest(request: ContactProfileRefreshRequest) {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    return;
+  }
+  sendCompatChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-refresh-requested', request);
+}
+
 async function refreshWorkspaceConversationDecorations(
   platform?: string | null,
   instanceId?: string | null
@@ -2960,6 +3021,9 @@ async function refreshWorkspaceConversationDecorations(
             }
             if (typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
               window.__kt4ForceConversationListDecorationRefresh();
+            }
+            if (typeof window.__kt4RefreshContactProfileInjectedPanel === 'function') {
+              void window.__kt4RefreshContactProfileInjectedPanel();
             }
           })()`,
           true
@@ -6762,6 +6826,24 @@ async function saveRuntimeContactProfilePanel(
     });
   }
 
+  if (isRuntimePlatform(request.platform)) {
+    emitContactProfileRefreshRequest({
+      platform: request.platform,
+      instanceId: request.accountId,
+      contactId: savedDetail.contact.id,
+      reason: 'contact-profile-panel-save',
+      conversation: {
+        conversationId: normalizeContactProfileRefreshText(conversation.conversationId),
+        peerId: normalizeContactProfileRefreshText(conversation.peerId),
+        title: normalizeContactProfileRefreshText(conversation.title),
+        kind: normalizeContactProfileRefreshKind(conversation.kind),
+        avatarUrl: conversation.avatarUrl,
+        avatarInitials: conversation.avatarInitials,
+        avatarColor: conversation.avatarColor
+      }
+    });
+  }
+
   await refreshWorkspaceConversationDecorations(request.platform, request.accountId);
   setTimeout(() => {
     void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
@@ -8168,15 +8250,15 @@ function emitPrimaryWindowState(window: BrowserWindow) {
 
 const LOGIN_WINDOW_SIZE = {
   width: 1280,
-  height: 720,
-  minWidth: 1180,
-  minHeight: 680
+  height: 800,
+  minWidth: 1280,
+  minHeight: 720
 } as const;
 
 const WORKSPACE_WINDOW_SIZE = {
-  width: 1360,
-  height: 860,
-  minWidth: 1100,
+  width: 1280,
+  height: 800,
+  minWidth: 1280,
   minHeight: 720
 } as const;
 
@@ -9478,6 +9560,16 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       targetLang: updatedTargetLang
     });
 
+    if (isRuntimePlatform(input.request.platform)) {
+      emitContactProfileRefreshRequest({
+        platform: input.request.platform,
+        instanceId: input.request.accountId,
+        contactId: created.profile.contact.id,
+        reason: 'translation-preview-language',
+        conversation: buildTranslationPreviewContactProfileRefreshConversation(input.request, input.currentContext)
+      });
+    }
+
     if (input.request.platform === 'telegram') {
       await patchTelegramConversationLanguageDecoration(input.request.accountId, {
         conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
@@ -9592,6 +9684,16 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     source: input.source,
     targetLang: updatedTargetLang
   });
+
+  if (isRuntimePlatform(input.request.platform)) {
+    emitContactProfileRefreshRequest({
+      platform: input.request.platform,
+      instanceId: input.request.accountId,
+      contactId: updated.profile.contact.id,
+      reason: 'translation-preview-language',
+      conversation: buildTranslationPreviewContactProfileRefreshConversation(input.request, input.currentContext)
+    });
+  }
 
   if (input.request.platform === 'telegram') {
     await patchTelegramConversationLanguageDecoration(input.request.accountId, {

@@ -130,6 +130,14 @@ export interface DesktopContactProfileFocusRequest {
   conversation: DesktopContactProfileObservedConversation;
 }
 
+export interface DesktopContactProfileRefreshRequest {
+  platform: 'telegram' | 'whatsapp';
+  instanceId: string;
+  contactId?: string | null;
+  reason: 'translation-preview-language' | 'contact-profile-panel-save';
+  conversation?: DesktopContactProfileObservedConversation | null;
+}
+
 export interface DesktopConversationArchiveSnapshot {
   status: 'idle' | 'ready' | 'failed';
   backend: 'sqlite';
@@ -798,6 +806,9 @@ export interface DesktopBridgeApi {
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
+  onContactProfileRefreshRequest(
+    listener: (request: DesktopContactProfileRefreshRequest) => void
+  ): () => void;
   getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
   clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
   setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
@@ -1302,6 +1313,15 @@ const bridgeApi: DesktopBridgeApi = {
       listener(request);
     };
     return onDesktopChannel('contact-profile-focus-requested', handler);
+  },
+  onContactProfileRefreshRequest(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      request: DesktopContactProfileRefreshRequest
+    ) => {
+      listener(request);
+    };
+    return onDesktopChannel('contact-profile-refresh-requested', handler);
   },
   async getNetworkLogSnapshot() {
     return invokeDesktopChannel('network-log-list');
