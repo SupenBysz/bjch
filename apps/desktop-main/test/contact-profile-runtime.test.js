@@ -212,6 +212,104 @@ test('patchContactProfile sends only profileData and refreshes detail cache', as
   assert.deepEqual(cachedDetail.profileData, detail.profileData);
 });
 
+test('createContactProfile falls back to snapshot import when create endpoint is unavailable', async () => {
+  const createdContact = {
+    ...CONTACT,
+    id: 'ct-created',
+    targetUid: 'runtime-abc',
+    displayName: '林菲菲（徒弟）'
+  };
+  const detail = createDetail({
+    contact: createdContact,
+    profileData: { name: createdContact.displayName, language: 'en-US' }
+  });
+  let createCalls = 0;
+  let accountSnapshotRequest;
+  let importRequest;
+  const listRequests = [];
+  let detailRequest;
+  let cachedDetail;
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async createContactProfile() {
+        createCalls += 1;
+        throw new Error('404 contact_profile_not_found not found local-error');
+      },
+      async upsertAccountSnapshot(accountId, payload) {
+        accountSnapshotRequest = { accountId, payload };
+        return ACCOUNT;
+      },
+      async importContactSnapshot(accountId, payload) {
+        importRequest = { accountId, payload };
+        return { accountId, imported: 1, updated: 0, skipped: 0 };
+      },
+      async listContacts(args) {
+        listRequests.push(args);
+        return {
+          account: ACCOUNT,
+          items: [createdContact],
+          page: args.page ?? 1,
+          pageSize: args.pageSize ?? 20,
+          total: 1
+        };
+      },
+      async getContactProfile(accountId, contactId) {
+        detailRequest = { accountId, contactId };
+        return detail;
+      }
+    },
+    cacheRuntime: {
+      async cacheDetail(accountId, nextDetail) {
+        cachedDetail = { accountId, detail: nextDetail };
+      }
+    }
+  });
+
+  const result = await runtime.createContactProfile(ACCOUNT.id, {
+    targetUid: createdContact.targetUid,
+    displayName: createdContact.displayName,
+    avatarUrl: 'https://example.test/avatar.png',
+    profileData: {
+      name: createdContact.displayName,
+      language: 'en-US'
+    }
+  });
+
+  assert.equal(createCalls, 1);
+  assert.deepEqual(accountSnapshotRequest, {
+    accountId: ACCOUNT.id,
+    payload: {
+      platform: 'telegram',
+      instanceId: 'account-1',
+      displayName: ACCOUNT.id,
+      authState: 'logged_in',
+      capturedAt: importRequest.payload.capturedAt,
+      contacts: undefined
+    }
+  });
+  assert.equal(importRequest.accountId, ACCOUNT.id);
+  assert.equal(importRequest.payload.platform, 'telegram');
+  assert.equal(importRequest.payload.instanceId, 'account-1');
+  assert.equal(importRequest.payload.authState, 'logged_in');
+  assert.deepEqual(importRequest.payload.contacts, [
+    {
+      id: createdContact.targetUid,
+      contactId: createdContact.targetUid,
+      targetUid: createdContact.targetUid,
+      displayName: createdContact.displayName,
+      avatarUrl: 'https://example.test/avatar.png',
+      profileData: {
+        name: createdContact.displayName,
+        language: 'en-US'
+      }
+    }
+  ]);
+  assert.equal(listRequests[0].keyword, createdContact.targetUid);
+  assert.deepEqual(detailRequest, { accountId: ACCOUNT.id, contactId: createdContact.id });
+  assert.deepEqual(result.profile, detail);
+  assert.deepEqual(cachedDetail, { accountId: ACCOUNT.id, detail });
+});
+
 test('patchContactTags calls /tags payload shape and evicts stale cached detail', async () => {
   let receivedPayload;
   let deletedContact;

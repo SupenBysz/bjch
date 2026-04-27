@@ -13,6 +13,7 @@ import type {
   ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
+  ContactProfileSnapshotContactV1,
   ContactProfileSyncStatusV1,
   ContactTagSchemaV1,
   ContactTagsResponseV1,
@@ -215,6 +216,113 @@ function shouldUseContactProfileCacheFallback(error: unknown) {
   }
 
   return true;
+}
+
+function shouldFallbackContactProfileCreateToSnapshotImport(error: unknown) {
+  const message = (error instanceof Error ? error.message : String(error)).trim().toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  return (
+    message.includes('contact_profile_not_found') ||
+    message.includes('contact profile not found') ||
+    message.includes('404') ||
+    message.includes('method not allowed') ||
+    message.includes('405')
+  );
+}
+
+function normalizeContactProfileCreateFallbackText(value: unknown) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function parseContactProfileScopedAccountId(accountId: string) {
+  const normalizedAccountId = accountId.trim();
+  const separatorIndex = normalizedAccountId.indexOf(':');
+  if (separatorIndex > 0 && separatorIndex < normalizedAccountId.length - 1) {
+    return {
+      platform: normalizedAccountId.slice(0, separatorIndex),
+      instanceId: normalizedAccountId.slice(separatorIndex + 1),
+      displayName: normalizedAccountId
+    };
+  }
+
+  return {
+    platform: 'runtime',
+    instanceId: normalizedAccountId,
+    displayName: normalizedAccountId
+  };
+}
+
+function collectContactProfileCreateFallbackIdentityCandidates(payload: CreateContactProfileRequestV1) {
+  const candidates = new Set<string>();
+  const append = (value: unknown) => {
+    const normalized = normalizeContactProfileCreateFallbackText(value);
+    if (!normalized) {
+      return;
+    }
+    candidates.add(normalized);
+    for (const candidate of collectConversationListIdentityCandidates(normalized)) {
+      if (candidate) {
+        candidates.add(candidate);
+      }
+    }
+  };
+
+  append(payload.targetUid);
+  append(payload.profileData?.peerId);
+  append(payload.profileData?.conversationId);
+  return candidates;
+}
+
+function buildContactProfileCreateFallbackImportSnapshot(
+  accountId: string,
+  payload: CreateContactProfileRequestV1
+): ContactProfileImportSnapshotRequestV1 {
+  const account = parseContactProfileScopedAccountId(accountId);
+  const contact: ContactProfileSnapshotContactV1 = {
+    id: payload.targetUid,
+    contactId: payload.targetUid,
+    targetUid: payload.targetUid,
+    displayName: payload.displayName,
+    profileData: payload.profileData
+  };
+
+  if (payload.avatarUrl) {
+    contact.avatarUrl = payload.avatarUrl;
+  }
+  if (payload.avatarAssetId) {
+    contact.avatarAssetId = payload.avatarAssetId;
+  }
+  if (payload.tagValues?.length) {
+    contact.tagValues = payload.tagValues;
+  }
+
+  return {
+    platform: account.platform,
+    instanceId: account.instanceId,
+    displayName: account.displayName,
+    authState: 'logged_in',
+    capturedAt: new Date().toISOString(),
+    contacts: [contact]
+  };
+}
+
+function findContactProfileImportedListItem(
+  items: ContactProfileListItemV1[],
+  payload: CreateContactProfileRequestV1
+) {
+  const identityCandidates = collectContactProfileCreateFallbackIdentityCandidates(payload);
+  const displayName = normalizeContactProfileCreateFallbackText(payload.displayName);
+  const profileName = normalizeContactProfileCreateFallbackText(payload.profileData?.name);
+
+  return (
+    items.find((item) => identityCandidates.has(normalizeContactProfileCreateFallbackText(item.targetUid))) ??
+    items.find((item) => normalizeContactProfileCreateFallbackText(item.displayName) === displayName) ??
+    items.find((item) => profileName && normalizeContactProfileCreateFallbackText(item.displayName) === profileName) ??
+    null
+  );
 }
 
 function didSyncStatusChange(left: ContactProfileSyncStatusV1 | undefined, right: ContactProfileSyncStatusV1) {
@@ -1409,6 +1517,44 @@ async function resolveConversationListMatchedContactContext(
     return decoration;
   }
 
+  async function resolveContactProfileImportedDetail(
+    accountId: string,
+    payload: CreateContactProfileRequestV1
+  ): Promise<ContactProfileDetailV1 | null> {
+    const lookupKeywords = [
+      normalizeContactProfileCreateFallbackText(payload.targetUid),
+      normalizeContactProfileCreateFallbackText(payload.displayName),
+      normalizeContactProfileCreateFallbackText(payload.profileData?.name),
+      normalizeContactProfileCreateFallbackText(payload.profileData?.peerId),
+      normalizeContactProfileCreateFallbackText(payload.profileData?.conversationId)
+    ].filter((value, index, values) => value && values.indexOf(value) === index);
+
+    let matched: ContactProfileListItemV1 | null = null;
+    for (const keyword of lookupKeywords) {
+      const response = await runtime.listContacts({
+        accountId,
+        keyword,
+        page: 1,
+        pageSize: 50
+      });
+      matched = findContactProfileImportedListItem(normalizeContactListItems(response.items), payload);
+      if (matched) {
+        break;
+      }
+    }
+
+    if (!matched) {
+      const response = await runtime.listContacts({
+        accountId,
+        page: 1,
+        pageSize: 100
+      });
+      matched = findContactProfileImportedListItem(normalizeContactListItems(response.items), payload);
+    }
+
+    return matched ? runtime.getContactProfile(accountId, matched.id) : null;
+  }
+
   async function resolveConversationListLegacyFallbackDecorations(
     accountId: string,
     rows: ContactConversationListLookupV1[],
@@ -1569,19 +1715,61 @@ async function resolveConversationListMatchedContactContext(
     },
     async createContactProfile(accountId, payload) {
       const normalizedAccountId = accountId.trim();
-      const result = await options.client.createContactProfile(
-        normalizedAccountId,
-        payload,
-        buildAuthContext(),
-        buildCorrelationId('contact-profile-create')
-      );
+      const authContext = buildAuthContext();
+      let result: UpdateContactProfileResponseV1;
+      try {
+        result = await options.client.createContactProfile(
+          normalizedAccountId,
+          payload,
+          authContext,
+          buildCorrelationId('contact-profile-create')
+        );
+      } catch (error) {
+        if (!shouldFallbackContactProfileCreateToSnapshotImport(error)) {
+          throw error;
+        }
+
+        console.warn('[contact-profile-runtime] create contact fallback to snapshot import', {
+          accountId: normalizedAccountId,
+          targetUid: payload.targetUid,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        const importSnapshot = buildContactProfileCreateFallbackImportSnapshot(normalizedAccountId, payload);
+        await options.client.upsertAccountSnapshot(
+          normalizedAccountId,
+          {
+            ...importSnapshot,
+            contacts: undefined
+          },
+          authContext,
+          buildCorrelationId('contact-profile-create-account-snapshot')
+        );
+        await options.client.importContactSnapshot(
+          normalizedAccountId,
+          importSnapshot,
+          authContext,
+          buildCorrelationId('contact-profile-create-import-snapshot')
+        );
+        invalidateAccountScopedCache(normalizedAccountId);
+        const importedDetail = await resolveContactProfileImportedDetail(normalizedAccountId, payload);
+        if (!importedDetail) {
+          throw new Error('contact_profile_imported_contact_not_resolved');
+        }
+        result = {
+          profile: importedDetail,
+          compatibility: {
+            syncStatus: importedDetail.contact.syncStatus
+          }
+        };
+      }
+
       const hydrated: UpdateContactProfileResponseV1 = {
         ...result,
         profile: await options.avatarCacheRuntime.resolveContactProfileDetail(result.profile)
       };
 
       invalidateAccountScopedCache(normalizedAccountId);
-      contactDetailCache.set(`${normalizedAccountId}|${hydrated.profile.contact.id}`, hydrated.profile);
+      contactDetailCache.set(normalizedAccountId + '|' + hydrated.profile.contact.id, hydrated.profile);
       void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile).catch((error) => {
         console.warn('[contact-profile-cache] cache created detail failed', {
           accountId: normalizedAccountId,

@@ -48,23 +48,56 @@ export interface Kt4PrivateRuntimeContextV1 {
   expiresAt?: string;
 }
 
+export type Kt4BrandScopeTypeV1 = 'platform' | 'private_institution' | string;
+
+export interface Kt4LocalizedTextV1 {
+  'zh-CN'?: string;
+  'en-US'?: string;
+  [locale: string]: string | undefined;
+}
+
+export interface Kt4ClientThemeTokensV1 {
+  navShellBg: string;
+  rightShellBg: string;
+  surface: string;
+  surfaceSoft: string;
+  surfaceStrong: string;
+  heroSurface: string;
+  asideSurface: string;
+  border: string;
+  divider: string;
+  accent: string;
+  accentStrong: string;
+  text: string;
+  textMuted: string;
+  textSubtle: string;
+  navActiveFg: string;
+  badgeFg: string;
+  statusBg: string;
+}
+
+export interface Kt4ClientThemeV1 {
+  light?: Partial<Kt4ClientThemeTokensV1>;
+  dark?: Partial<Kt4ClientThemeTokensV1>;
+}
+
 export interface Kt4BrandProfileV1 {
-  scopeType?: string;
-  institutionId?: string;
-  institutionName?: string;
-  adminTitle: string;
-  adminSubtitle?: string;
-  clientTitle: string;
-  clientSubtitle?: string;
-  logoAssetId?: string;
-  logoUrl?: string;
-  status?: string;
-  remark?: string;
-  createdBy?: string;
-  updatedBy?: string;
+  scopeType?: Kt4BrandScopeTypeV1;
+  adminTitle?: Kt4LocalizedTextV1;
+  adminSubtitle?: Kt4LocalizedTextV1;
+  clientTitle?: Kt4LocalizedTextV1;
+  clientSubtitle?: Kt4LocalizedTextV1;
+  applicationTitle?: Kt4LocalizedTextV1;
+  textLogo?: Kt4LocalizedTextV1;
+  horizontalLogoAssetId?: string;
+  horizontalLogoUrl?: string;
+  squareLogoAssetId?: string;
+  squareLogoUrl?: string;
+  clientTheme?: Kt4ClientThemeV1;
+  enabled?: boolean;
   source?: string;
-  createdAt?: string;
   updatedAt?: string;
+  version?: string;
 }
 
 export interface Kt4ExchangeResultV1 {

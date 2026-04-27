@@ -526,6 +526,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args),
       selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args),
       selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args),
+      openLanguagePicker: (args) => bridge.openLanguagePicker(args),
       requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args),
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       loadContactProfilePanel: (args) => bridge.loadContactProfilePanel(args),

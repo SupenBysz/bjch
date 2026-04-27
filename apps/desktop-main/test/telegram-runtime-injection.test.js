@@ -521,6 +521,7 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
   assert.match(script, /saveContactProfilePanel: \(args\) => bridge\.saveContactProfilePanel\(args\)/);
+  assert.match(script, /openLanguagePicker: \(args\) => bridge\.openLanguagePicker\(args\)/);
   assert.match(script, /requestAIMessageDisplayRetranslate: \(args\) => bridge\.requestAIMessageDisplayRetranslate\(args\)/);
   assert.match(
     script,

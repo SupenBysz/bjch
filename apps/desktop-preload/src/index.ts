@@ -846,6 +846,12 @@ export interface RuntimeBridgeApi {
   selectTranslationPreviewLanguage(
     args: ConversationTranslationPreviewLanguageSelectionRequestV1
   ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1>;
+  openLanguagePicker(args: {
+    locale: 'zh-CN' | 'en-US';
+    field: 'account' | 'customer' | 'ui';
+    selectedValue?: string | null;
+    theme?: DesktopWindowTheme;
+  }): Promise<string | null>;
   selectTranslationPreviewProvider(
     args: ConversationTranslationPreviewProviderSelectionRequestV1
   ): Promise<ConversationTranslationPreviewProviderSelectionResultV1>;
@@ -1399,6 +1405,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       ...args
     });
+  },
+  async openLanguagePicker(args) {
+    return invokeDesktopChannel('open-language-picker', args);
   },
   async requestLocalTranslationPreview(args) {
     if (!runtimeTarget) {

@@ -1,5 +1,6 @@
 import type {
   Kt4BrandProfileV1,
+  Kt4BrandScopeTypeV1,
   Kt4DeviceTokenExchangeResultV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
@@ -21,10 +22,16 @@ export interface AuthClientOptions {
   defaultHeaders?: Record<string, string>;
 }
 
+export interface PublicBrandProfileRequest {
+  scopeType?: Kt4BrandScopeTypeV1;
+  institutionId?: string;
+}
+
 export interface AuthClient extends ServiceClient {
   login(request: Kt4LoginRequestV1, correlationId: string): Promise<Kt4LoginResultV1>;
   introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4IntrospectionResultV1>;
   refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
+  getPublicBrandProfile(correlationId: string, request?: PublicBrandProfileRequest): Promise<Kt4BrandProfileV1>;
   getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   revoke(accessToken: string, correlationId: string): Promise<void>;
@@ -260,6 +267,24 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'kt4_refresh_failed');
+      }
+
+      return response.data;
+    },
+    async getPublicBrandProfile(correlationId, request) {
+      const response = await kt4Gateway.send<never, Kt4BrandProfileV1>({
+        method: 'GET',
+        endpoint: '/api/v1/auth/brand-profile/public',
+        correlationId,
+        query: {
+          scopeType: request?.scopeType,
+          institutionId: request?.institutionId
+        },
+        timeoutMs: 3000
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_public_brand_profile_failed');
       }
 
       return response.data;

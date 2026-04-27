@@ -425,12 +425,18 @@ export interface RuntimeContactProfilePanelLoadResultV1 {
   tagValues: ContactTagsResponseV1 | null;
 }
 
+export interface RuntimeContactProfilePanelFieldColorChangeV1 {
+  fieldKey: string;
+  color: string;
+}
+
 export interface RuntimeContactProfilePanelSaveRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
   conversation: RuntimeContactProfilePanelConversationV1;
   contactId?: string | null;
   profileData: Record<string, unknown>;
   tagChanges?: PatchContactTagChangeV1[];
+  fieldColorChanges?: RuntimeContactProfilePanelFieldColorChangeV1[];
 }
 
 export interface RuntimeContactProfilePanelSaveResultV1 extends RuntimeContactProfilePanelLoadResultV1 {

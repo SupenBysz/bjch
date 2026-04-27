@@ -39,11 +39,14 @@ interface AuthRuntimeOptions {
   contractMode?: Kt4ContractMode;
   clientType?: string;
   clientVersion?: string;
+  publicBrandScopeType?: string;
+  publicBrandInstitutionId?: string;
 }
 
 export interface AuthRuntime {
   snapshot(): DesktopAuthSnapshotV1;
   restore(): Promise<DesktopAuthSnapshotV1>;
+  refreshPublicBrandProfile(overrides?: Partial<Pick<DesktopAuthSnapshotV1, 'status' | 'lastError'>>): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
@@ -126,8 +129,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
 
   async function clearState(reason?: string) {
     state = {
-      deviceId: state.deviceId,
-      brand: state.brand
+      deviceId: state.deviceId
     };
     await persist();
     return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
@@ -258,6 +260,22 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   return {
     snapshot() {
       return buildSnapshot(state, options);
+    },
+    async refreshPublicBrandProfile(overrides) {
+      try {
+        const brand = await authClient.getPublicBrandProfile('desktop-auth-public-brand-profile', {
+          scopeType: options.publicBrandScopeType,
+          institutionId: options.publicBrandInstitutionId
+        });
+        state = {
+          ...state,
+          brand
+        };
+        await persist();
+      } catch {
+        // Anonymous brand loading must never block the login page.
+      }
+      return buildSnapshot(state, options, overrides);
     },
     async restore() {
       if (inflightRestore) {

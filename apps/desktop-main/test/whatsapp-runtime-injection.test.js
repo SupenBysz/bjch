@@ -211,6 +211,7 @@ KT4Runtime.define({
   assert.ok(script.includes('requestTranslationPreviewContext: (args) => bridge.requestTranslationPreviewContext(args)'));
   assert.ok(script.includes('selectTranslationPreviewLanguage: (args) => bridge.selectTranslationPreviewLanguage(args)'));
   assert.ok(script.includes('selectTranslationPreviewProvider: (args) => bridge.selectTranslationPreviewProvider(args)'));
+  assert.ok(script.includes('openLanguagePicker: (args) => bridge.openLanguagePicker(args)'));
   assert.ok(script.includes('requestLocalTranslationPreview: (args) => bridge.requestLocalTranslationPreview(args)'));
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
@@ -395,6 +396,15 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /contactProfileInjectedPanel\.open\(\{/);
   assert.match(source, /saveContactProfilePanel/);
   assert.match(source, /kt4-contact-profile-panel__rail/);
+  assert.match(source, /kt4-contact-profile-panel-message/);
+  assert.match(source, /showPanelMessage/);
+  assert.match(source, /panelLanguageOptions/);
+  assert.match(source, /openPanelLanguagePicker/);
+  assert.match(source, /data-profile-language-field/);
+  assert.match(source, /fieldKey === 'language'/);
+  assert.match(source, /data-profile-color-field/);
+  assert.match(source, /data-tag-color-field/);
+  assert.match(source, /fieldColorChanges: buildFieldColorChanges()/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
   assert.match(runtimeSnippet, /button\.addEventListener\('pointerdown', stopEventPropagation, true\)/);

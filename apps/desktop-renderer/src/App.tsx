@@ -100,6 +100,8 @@ import type {
   DebugSessionV1,
   DesktopAuthSnapshotV1,
   Kt4BrandProfileV1,
+  Kt4ClientThemeTokensV1,
+  Kt4LocalizedTextV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
@@ -158,23 +160,12 @@ import loginDarkSettingsIcon from './assets/login/login-dark-settings-icon.svg';
 import loginDarkSunIcon from './assets/login/login-dark-sun-icon.svg';
 import loginDarkToolBg from './assets/login/login-dark-tool-bg.svg';
 import loginDividerVertical from './assets/login/login-divider-vertical.svg';
-import loginBrandLayer1 from './assets/login/logo/logo-part-1.svg';
-import loginBrandLayer2 from './assets/login/logo/logo-part-2.svg';
-import loginBrandLayer3 from './assets/login/logo/logo-part-3.svg';
-import loginBrandLayer4 from './assets/login/logo/logo-part-4.svg';
-import loginBrandLayer5 from './assets/login/logo/logo-part-5.svg';
-import loginBrandLayer6 from './assets/login/logo/logo-part-6.svg';
-import loginBrandLayer7 from './assets/login/logo/logo-part-7.svg';
-import loginBrandLayer8 from './assets/login/logo/logo-part-8.svg';
-import loginBrandLayer9 from './assets/login/logo/logo-part-9.svg';
-import loginBrandLayer10 from './assets/login/logo/logo-part-10.svg';
 import loginLightLanguageIcon from './assets/login/login-light-language-icon.svg';
 import loginLightMoonIcon from './assets/login/login-light-moon-icon.svg';
 import loginLightSettingsIcon from './assets/login/login-light-settings-icon.svg';
 import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
 import loginPasswordIcon from './assets/login/login-password-icon.svg';
 import homeHeroIcon from './assets/home/home-hero-icon.png';
-import homeHeroLogo from './assets/home/home-hero-logo.svg';
 import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
@@ -188,16 +179,6 @@ import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
 import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
 import homeToolIconTagCenter from './assets/home/tool-icons/tag-center.svg';
-import homeTopLogoLayer1 from './assets/home/top-logo/part-1.svg';
-import homeTopLogoLayer2 from './assets/home/top-logo/part-2.svg';
-import homeTopLogoLayer3 from './assets/home/top-logo/part-3.svg';
-import homeTopLogoLayer4 from './assets/home/top-logo/part-4.svg';
-import homeTopLogoLayer5 from './assets/home/top-logo/part-5.svg';
-import homeTopLogoLayer6 from './assets/home/top-logo/part-6.svg';
-import homeTopLogoLayer7 from './assets/home/top-logo/part-7.svg';
-import homeTopLogoLayer8 from './assets/home/top-logo/part-8.svg';
-import homeTopLogoLayer9 from './assets/home/top-logo/part-9.svg';
-import homeTopLogoLayer10 from './assets/home/top-logo/part-10.svg';
 import loginWindowClose from './assets/login/login-window-close.svg';
 import loginWindowToggle from './assets/login/login-window-toggle.svg';
 import { AnnouncementContent, isSafeAnnouncementUrl } from './components/shared/AnnouncementContent';
@@ -981,30 +962,6 @@ const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
 const COLOR_MODE_STORAGE_KEY = 'kt4-desktop-color-mode';
-const LOGIN_BRAND_LAYERS = [
-  { src: loginBrandLayer1, className: 'login-stage__brand-layer login-stage__brand-layer--1' },
-  { src: loginBrandLayer2, className: 'login-stage__brand-layer login-stage__brand-layer--2' },
-  { src: loginBrandLayer3, className: 'login-stage__brand-layer login-stage__brand-layer--3' },
-  { src: loginBrandLayer4, className: 'login-stage__brand-layer login-stage__brand-layer--4' },
-  { src: loginBrandLayer5, className: 'login-stage__brand-layer login-stage__brand-layer--5' },
-  { src: loginBrandLayer6, className: 'login-stage__brand-layer login-stage__brand-layer--6' },
-  { src: loginBrandLayer7, className: 'login-stage__brand-layer login-stage__brand-layer--7' },
-  { src: loginBrandLayer8, className: 'login-stage__brand-layer login-stage__brand-layer--8' },
-  { src: loginBrandLayer9, className: 'login-stage__brand-layer login-stage__brand-layer--9' },
-  { src: loginBrandLayer10, className: 'login-stage__brand-layer login-stage__brand-layer--10' }
-] as const;
-const HOME_TOP_LOGO_LAYERS = [
-  { src: homeTopLogoLayer1, className: 'workspace-branding__home-layer workspace-branding__home-layer--1' },
-  { src: homeTopLogoLayer2, className: 'workspace-branding__home-layer workspace-branding__home-layer--2' },
-  { src: homeTopLogoLayer3, className: 'workspace-branding__home-layer workspace-branding__home-layer--3' },
-  { src: homeTopLogoLayer4, className: 'workspace-branding__home-layer workspace-branding__home-layer--4' },
-  { src: homeTopLogoLayer5, className: 'workspace-branding__home-layer workspace-branding__home-layer--5' },
-  { src: homeTopLogoLayer6, className: 'workspace-branding__home-layer workspace-branding__home-layer--6' },
-  { src: homeTopLogoLayer7, className: 'workspace-branding__home-layer workspace-branding__home-layer--7' },
-  { src: homeTopLogoLayer8, className: 'workspace-branding__home-layer workspace-branding__home-layer--8' },
-  { src: homeTopLogoLayer9, className: 'workspace-branding__home-layer workspace-branding__home-layer--9' },
-  { src: homeTopLogoLayer10, className: 'workspace-branding__home-layer workspace-branding__home-layer--10' }
-] as const;
 
 const LOGIN_TOOL_VISUALS = {
   dark: {
@@ -1480,17 +1437,208 @@ type AppMessageState = {
   text: string;
 };
 
-function resolveDesktopBrandProfile(
-  locale: Locale,
-  snapshot: DesktopAuthSnapshotV1 | null | undefined
-): Kt4BrandProfileV1 {
+type ClientColorMode = 'light' | 'dark';
+
+const DEFAULT_CLIENT_THEME: Record<ClientColorMode, Kt4ClientThemeTokensV1> = {
+  light: {
+    navShellBg: '#ffffff',
+    rightShellBg: '#ffffff',
+    surface: '#ffffff',
+    surfaceSoft: '#f8fafc',
+    surfaceStrong: '#f1f5f9',
+    heroSurface: '#f6ebd0',
+    asideSurface: '#ffffff',
+    border: '#e2e8f0',
+    divider: '#e5e7eb',
+    accent: '#2563eb',
+    accentStrong: '#1d4ed8',
+    text: '#1f2937',
+    textMuted: '#64748b',
+    textSubtle: '#94a3b8',
+    navActiveFg: '#ffffff',
+    badgeFg: '#ffffff',
+    statusBg: '#f8fafc'
+  },
+  dark: {
+    navShellBg: '#111111',
+    rightShellBg: '#111111',
+    surface: '#171717',
+    surfaceSoft: '#242424',
+    surfaceStrong: '#333333',
+    heroSurface: '#000000',
+    asideSurface: '#111111',
+    border: 'rgba(255, 255, 255, 0.14)',
+    divider: 'rgba(255, 255, 255, 0.1)',
+    accent: '#ffd47d',
+    accentStrong: '#f5c26b',
+    text: '#ffffff',
+    textMuted: 'rgba(255, 255, 255, 0.72)',
+    textSubtle: 'rgba(255, 255, 255, 0.56)',
+    navActiveFg: '#111111',
+    badgeFg: '#111111',
+    statusBg: '#111111'
+  }
+};
+
+const CLIENT_THEME_TOKEN_KEYS: Array<keyof Kt4ClientThemeTokensV1> = [
+  'navShellBg',
+  'rightShellBg',
+  'surface',
+  'surfaceSoft',
+  'surfaceStrong',
+  'heroSurface',
+  'asideSurface',
+  'border',
+  'divider',
+  'accent',
+  'accentStrong',
+  'text',
+  'textMuted',
+  'textSubtle',
+  'navActiveFg',
+  'badgeFg',
+  'statusBg'
+];
+
+const CLIENT_THEME_CSS_VARIABLES: Record<keyof Kt4ClientThemeTokensV1, string> = {
+  navShellBg: '--kt4-brand-nav-shell-bg',
+  rightShellBg: '--kt4-brand-right-shell-bg',
+  surface: '--kt4-brand-surface',
+  surfaceSoft: '--kt4-brand-surface-soft',
+  surfaceStrong: '--kt4-brand-surface-strong',
+  heroSurface: '--kt4-brand-hero-surface',
+  asideSurface: '--kt4-brand-aside-surface',
+  border: '--kt4-brand-border',
+  divider: '--kt4-brand-divider',
+  accent: '--kt4-brand-accent',
+  accentStrong: '--kt4-brand-accent-strong',
+  text: '--kt4-brand-text',
+  textMuted: '--kt4-brand-text-muted',
+  textSubtle: '--kt4-brand-text-subtle',
+  navActiveFg: '--kt4-brand-nav-active-fg',
+  badgeFg: '--kt4-brand-badge-fg',
+  statusBg: '--kt4-brand-status-bg'
+};
+
+const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
+  adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
+  adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
+  clientTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace' },
+  applicationTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  textLogo: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  horizontalLogoUrl: '',
+  squareLogoUrl: '',
+  clientTheme: DEFAULT_CLIENT_THEME,
+  enabled: true
+};
+
+function normalizeBrandText(value: unknown) {
+  return `${value ?? ''}`.trim();
+}
+
+function isBrandRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+  if (!isBrandRecord(value)) {
+    return fallback;
+  }
+
+  const normalized: Kt4LocalizedTextV1 = {};
+  for (const [locale, rawText] of Object.entries(value)) {
+    const text = normalizeBrandText(rawText);
+    if (text) {
+      normalized[locale] = text;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : fallback;
+}
+
+function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale: Locale) {
+  if (!isBrandRecord(value)) {
+    return '';
+  }
+  return (
+    normalizeBrandText(value[locale]) ||
+    normalizeBrandText(value['zh-CN']) ||
+    normalizeBrandText(value['en-US'])
+  );
+}
+
+function mergeClientThemeTokens(mode: ClientColorMode, tokens: unknown): Kt4ClientThemeTokensV1 {
+  const merged: Kt4ClientThemeTokensV1 = { ...DEFAULT_CLIENT_THEME[mode] };
+  if (!isBrandRecord(tokens)) {
+    return merged;
+  }
+
+  for (const key of CLIENT_THEME_TOKEN_KEYS) {
+    const value = normalizeBrandText(tokens[key]);
+    if (value) {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | undefined): Kt4BrandProfileV1 {
+  const brand = snapshot?.brand;
   return {
-    adminTitle: 'KT4 Admin Host',
-    adminSubtitle: locale === 'zh-CN' ? '平台管理后台' : 'Admin Console',
-    clientTitle: 'KT4 Desktop Client',
-    clientSubtitle: locale === 'zh-CN' ? '桌面客户端' : 'Desktop Client',
-    ...(snapshot?.brand ?? {})
+    ...DEFAULT_DESKTOP_BRAND_PROFILE,
+    ...(brand ?? {}),
+    adminTitle: normalizeLocalizedBrandField(brand?.adminTitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1),
+    adminSubtitle: normalizeLocalizedBrandField(brand?.adminSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1),
+    clientTitle: normalizeLocalizedBrandField(brand?.clientTitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1),
+    clientSubtitle: normalizeLocalizedBrandField(brand?.clientSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1),
+    applicationTitle: normalizeLocalizedBrandField(brand?.applicationTitle, DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1),
+    textLogo: normalizeLocalizedBrandField(brand?.textLogo, DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1),
+    clientTheme: {
+      light: mergeClientThemeTokens('light', brand?.clientTheme?.light),
+      dark: mergeClientThemeTokens('dark', brand?.clientTheme?.dark)
+    }
   };
+}
+
+function resolveBrandApplicationTitle(brand: Kt4BrandProfileV1, locale: Locale) {
+  return (
+    resolveLocalizedBrandText(brand.applicationTitle, locale) ||
+    resolveLocalizedBrandText(brand.clientTitle, locale) ||
+    resolveLocalizedBrandText(DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle, locale)
+  );
+}
+
+function resolveBrandClientTitle(brand: Kt4BrandProfileV1, locale: Locale) {
+  return resolveLocalizedBrandText(brand.clientTitle, locale) || resolveBrandApplicationTitle(brand, locale);
+}
+
+function resolveBrandClientSubtitle(brand: Kt4BrandProfileV1, locale: Locale) {
+  return resolveLocalizedBrandText(brand.clientSubtitle, locale);
+}
+
+function resolveBrandTextLogo(brand: Kt4BrandProfileV1, locale: Locale) {
+  return resolveLocalizedBrandText(brand.textLogo, locale) || resolveBrandClientTitle(brand, locale);
+}
+
+function resolveBrandHorizontalLogoUrl(brand: Kt4BrandProfileV1) {
+  return normalizeBrandText(brand.horizontalLogoUrl);
+}
+
+function resolveBrandSquareLogoUrl(brand: Kt4BrandProfileV1) {
+  return normalizeBrandText(brand.squareLogoUrl);
+}
+
+function resolveBrandClientTheme(brand: Kt4BrandProfileV1, mode: ClientColorMode) {
+  return mergeClientThemeTokens(mode, brand.clientTheme?.[mode]);
+}
+
+function buildBrandThemeStyle(tokens: Kt4ClientThemeTokensV1): CSSProperties {
+  const style: Record<string, string> = {};
+  for (const key of CLIENT_THEME_TOKEN_KEYS) {
+    style[CLIENT_THEME_CSS_VARIABLES[key]] = tokens[key];
+  }
+  return style as CSSProperties;
 }
 
 function isContactTagValueItemType(itemType: ContactTagItemTypeV1) {
@@ -4315,7 +4463,16 @@ export function App() {
   const loginSceneCardFrameSrc = colorMode === 'light' ? loginCardFrameLight : loginCardFrame;
   const loginSceneToolVisuals = colorMode === 'light' ? LOGIN_TOOL_VISUALS.light : LOGIN_TOOL_VISUALS.dark;
   const workspaceCopy = WORKBENCH_COPY[locale];
-  const effectiveBrand = resolveDesktopBrandProfile(locale, auth);
+  const effectiveBrand = resolveDesktopBrandProfile(auth);
+  const effectiveApplicationTitle = resolveBrandApplicationTitle(effectiveBrand, locale);
+  const effectiveClientTitle = resolveBrandClientTitle(effectiveBrand, locale);
+  const effectiveClientSubtitle = resolveBrandClientSubtitle(effectiveBrand, locale);
+  const effectiveTextLogo = resolveBrandTextLogo(effectiveBrand, locale);
+  const effectiveHorizontalLogoUrl = resolveBrandHorizontalLogoUrl(effectiveBrand);
+  const effectiveSquareLogoUrl = resolveBrandSquareLogoUrl(effectiveBrand);
+  const effectiveClientTheme = resolveBrandClientTheme(effectiveBrand, colorMode);
+  const brandThemeStyle = buildBrandThemeStyle(effectiveClientTheme);
+  const loginSceneLeadLines = effectiveClientSubtitle ? [effectiveClientSubtitle] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -4344,8 +4501,8 @@ export function App() {
   const didAutofillDebugCredentialsRef = useRef(false);
 
   useEffect(() => {
-    document.title = effectiveBrand.clientTitle;
-  }, [effectiveBrand.clientTitle]);
+    document.title = effectiveApplicationTitle;
+  }, [effectiveApplicationTitle]);
 
   useEffect(() => {
     if (!shouldAutofillDebugCredentials || !DEFAULT_DEBUG_LOGIN_ACCOUNT) {
@@ -10556,7 +10713,7 @@ export function App() {
     return (
       <main className="screen-shell">
         <section className="screen-card">
-          <h1>KT4 Desktop</h1>
+          <h1>{effectiveClientTitle}</h1>
           <p className="muted">preload bridge unavailable</p>
         </section>
       </main>
@@ -10565,7 +10722,7 @@ export function App() {
 
   if (!isAuthenticated) {
     return (
-      <main className="screen-shell login-shell window-drag-region" data-login-theme={colorMode}>
+      <main className="screen-shell login-shell window-drag-region" data-login-theme={colorMode} style={brandThemeStyle}>
         <section className="login-stage">
           {appMessage ? (
             <div className="app-message-layer window-no-drag" role="presentation">
@@ -10610,14 +10767,20 @@ export function App() {
                 </button>
               </div>
 
-              <div className="login-stage__brand" aria-label="BJCH">
-                {LOGIN_BRAND_LAYERS.map((layer) => (
-                  <img key={layer.className} className={layer.className} src={layer.src} alt="" aria-hidden="true" />
-                ))}
+              <div className="login-stage__brand" aria-label={effectiveClientTitle}>
+                {effectiveHorizontalLogoUrl || effectiveSquareLogoUrl ? (
+                  <img
+                    className="login-stage__brand-image"
+                    src={effectiveHorizontalLogoUrl || effectiveSquareLogoUrl}
+                    alt={effectiveClientTitle}
+                  />
+                ) : (
+                  <span className="login-stage__brand-text">{effectiveTextLogo}</span>
+                )}
               </div>
-              <h1 className="login-stage__headline">{loginSceneCopy.title}</h1>
+              <h1 className="login-stage__headline">{effectiveClientTitle || loginSceneCopy.title}</h1>
               <div className="login-stage__lead">
-                {loginSceneCopy.leadLines.map((line, index) => (
+                {loginSceneLeadLines.map((line, index) => (
                   <p key={`${index}:${line}`}>{line}</p>
                 ))}
               </div>
@@ -10766,7 +10929,7 @@ export function App() {
         data-home-scene={isHomeScene ? 'true' : 'false'}
         data-inner-scene={isInnerScene ? 'true' : 'false'}
         data-workspace-theme={colorMode}
-        style={{ width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}
+        style={{ ...brandThemeStyle, width: '100vw', height: '100vh', padding: 0, overflow: 'hidden' }}
       >
         <Box className="workspace-top-shell window-drag-region workspace-header">
           <Box className="workspace-window-controls window-no-drag">
@@ -10861,43 +11024,31 @@ export function App() {
           </Box>
           <Box className="workspace-branding" pl={16} pr={8}>
             {isWideNavScene ? (
-              <span className="workspace-branding__logo workspace-branding__logo--home" aria-label="BJCH" role="img">
-                {HOME_TOP_LOGO_LAYERS.map((layer) => (
-                  <img key={layer.className} className={layer.className} src={layer.src} alt="" aria-hidden="true" />
-                ))}
+              <span className="workspace-branding__logo workspace-branding__logo--home" aria-label={effectiveClientTitle} role="img">
+                {effectiveHorizontalLogoUrl ? (
+                  <img className="workspace-branding__logo-image" src={effectiveHorizontalLogoUrl} alt={effectiveClientTitle} />
+                ) : (
+                  <span className="workspace-branding__text-logo">{effectiveTextLogo}</span>
+                )}
               </span>
             ) : (
               <Group gap={12} wrap="nowrap">
-                {effectiveBrand.logoUrl ? (
+                {effectiveSquareLogoUrl || effectiveHorizontalLogoUrl ? (
                   <img
-                    className="workspace-branding__logo"
-                    src={effectiveBrand.logoUrl}
-                    alt={effectiveBrand.clientTitle}
+                    className="workspace-branding__logo-image workspace-branding__logo-image--compact"
+                    src={effectiveSquareLogoUrl || effectiveHorizontalLogoUrl}
+                    alt={effectiveClientTitle}
                   />
                 ) : (
-                  <Box
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: 11,
-                      background: 'var(--mantine-color-blue-light)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--mantine-color-blue-6)',
-                      flexShrink: 0
-                    }}
-                  >
-                    <IconSparkles size={24} stroke={1.8} />
-                  </Box>
+                  <Box className="workspace-branding__fallback-logo">{effectiveTextLogo}</Box>
                 )}
                 <Stack gap={2}>
                   <Text fw={800} style={{ fontSize: 24, lineHeight: 1.04 }}>
-                    {effectiveBrand.clientTitle}
+                    {effectiveClientTitle}
                   </Text>
-                  {effectiveBrand.clientSubtitle ? (
+                  {effectiveClientSubtitle ? (
                     <Text size="sm" c="dimmed">
-                      {effectiveBrand.clientSubtitle}
+                      {effectiveClientSubtitle}
                     </Text>
                   ) : null}
                 </Stack>
@@ -12693,7 +12844,11 @@ export function App() {
                               </Box>
                             </Box>
                             <Box className="home-scene-hero-card__brand" aria-hidden="true">
-                              <img src={homeHeroLogo} alt="" />
+                              {effectiveSquareLogoUrl || effectiveHorizontalLogoUrl ? (
+                                <img src={effectiveSquareLogoUrl || effectiveHorizontalLogoUrl} alt="" />
+                              ) : (
+                                <span className="home-scene-hero-card__brand-text">{effectiveTextLogo}</span>
+                              )}
                             </Box>
                           </Box>
 
@@ -15893,8 +16048,8 @@ export function App() {
         }}
         title={
           locale === 'zh-CN'
-            ? `确认退出 ${effectiveBrand.clientTitle}？`
-            : `Log out of ${effectiveBrand.clientTitle}?`
+            ? `确认退出 ${effectiveClientTitle}？`
+            : `Log out of ${effectiveClientTitle}?`
         }
         centered
         withCloseButton={!isLogoutSubmitting}
@@ -15902,8 +16057,8 @@ export function App() {
         <Stack gap="md">
           <Text size="sm" c="dimmed">
             {locale === 'zh-CN'
-              ? `退出后会清理当前登录状态，并返回 ${effectiveBrand.clientTitle} 登录页。`
-              : `This will clear the current session and return to the ${effectiveBrand.clientTitle} sign-in page.`}
+              ? `退出后会清理当前登录状态，并返回 ${effectiveClientTitle} 登录页。`
+              : `This will clear the current session and return to the ${effectiveClientTitle} sign-in page.`}
           </Text>
           <Group justify="flex-end" gap="sm">
             <Button

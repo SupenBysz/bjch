@@ -76,6 +76,7 @@ import type {
   DesktopTeamSummaryV1,
   DebugSessionV1,
   Kt4BrandProfileV1,
+  Kt4LocalizedTextV1,
   Kt4ConsumptionModeCodeV1,
   PluginHostApiV1,
   RegistryResolveRequestV1,
@@ -215,9 +216,21 @@ import { createNetworkLogRuntime } from './network-log-runtime';
 
 loadDesktopEnv();
 
-const DEFAULT_APP_DISPLAY_NAME = 'KT4 Desktop Client';
-const DEFAULT_APP_SUBTITLE = '桌面客户端';
+const DEFAULT_APP_DISPLAY_NAME = '客户端';
 const APP_VERSION = '4.0.0';
+type DesktopBrandLocale = 'zh-CN' | 'en-US';
+
+const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
+  adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
+  adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
+  clientTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace' },
+  applicationTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  textLogo: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  horizontalLogoUrl: '',
+  squareLogoUrl: '',
+  enabled: true
+};
 const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
 const WINDOW_CHANNEL_PREFIX = 'kt4-window:';
@@ -572,6 +585,11 @@ function normalizeConfiguredBaseUrl(value: string | undefined | null) {
   return trimmed.replace(/\/+$/, '');
 }
 
+function normalizeConfiguredText(value: string | undefined | null) {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
+
 const kt4BackendBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL) ??
   'https://backend.example.invalid';
@@ -588,6 +606,8 @@ function resolveKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
 
 const authBaseUrl =
   resolveKt4ServiceBaseUrl(process.env.KT4_AUTH_SERVICE_URL, process.env.KT4_AUTH_BASE_URL);
+const publicBrandScopeType = normalizeConfiguredText(process.env.KT4_PUBLIC_BRAND_SCOPE_TYPE);
+const publicBrandInstitutionId = normalizeConfiguredText(process.env.KT4_PUBLIC_BRAND_INSTITUTION_ID);
 const orgBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ORG_SERVICE_URL);
 const entitlementBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_RESOURCE_SERVICE_URL);
 const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
@@ -729,21 +749,68 @@ const authRuntime = createAuthRuntime({
   clientBranch: 'mainline',
   contractMode: 'kt4',
   clientType: 'desktop-client',
-  clientVersion: APP_VERSION
+  clientVersion: APP_VERSION,
+  publicBrandScopeType,
+  publicBrandInstitutionId
 });
 
+function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return fallback;
+  }
+
+  const normalized: Kt4LocalizedTextV1 = {};
+  for (const [locale, rawText] of Object.entries(value)) {
+    const text = normalizeRuntimeText(rawText);
+    if (text) {
+      normalized[locale] = text;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : fallback;
+}
+
+function resolveDesktopBrandLocale(): DesktopBrandLocale {
+  try {
+    return app.getLocale().toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
+  } catch {
+    return 'zh-CN';
+  }
+}
+
+function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale: DesktopBrandLocale) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return '';
+  }
+  return (
+    normalizeRuntimeText(value[locale]) ||
+    normalizeRuntimeText(value['zh-CN']) ||
+    normalizeRuntimeText(value['en-US'])
+  );
+}
+
 function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | undefined): Kt4BrandProfileV1 {
+  const brand = snapshot?.brand;
   return {
-    adminTitle: 'KT4 Admin Host',
-    adminSubtitle: '平台管理后台',
-    clientTitle: DEFAULT_APP_DISPLAY_NAME,
-    clientSubtitle: DEFAULT_APP_SUBTITLE,
-    ...(snapshot?.brand ?? {})
+    ...DEFAULT_DESKTOP_BRAND_PROFILE,
+    ...(brand ?? {}),
+    adminTitle: normalizeLocalizedBrandField(brand?.adminTitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1),
+    adminSubtitle: normalizeLocalizedBrandField(brand?.adminSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1),
+    clientTitle: normalizeLocalizedBrandField(brand?.clientTitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1),
+    clientSubtitle: normalizeLocalizedBrandField(brand?.clientSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1),
+    applicationTitle: normalizeLocalizedBrandField(brand?.applicationTitle, DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1),
+    textLogo: normalizeLocalizedBrandField(brand?.textLogo, DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1)
   };
 }
 
 function resolveDesktopAppTitle(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
-  return `${resolveDesktopBrandProfile(snapshot).clientTitle}`.trim() || DEFAULT_APP_DISPLAY_NAME;
+  const brand = resolveDesktopBrandProfile(snapshot);
+  const locale = resolveDesktopBrandLocale();
+  return (
+    resolveLocalizedBrandText(brand.applicationTitle, locale) ||
+    resolveLocalizedBrandText(brand.clientTitle, locale) ||
+    DEFAULT_APP_DISPLAY_NAME
+  );
 }
 
 function syncDesktopBrandPresentation(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
@@ -3898,7 +3965,11 @@ async function clearSignedInDesktopState() {
 
 async function handleForcedLogout(reason: string) {
   const snapshot = await authRuntime.forceLogout(reason);
-  syncDesktopBrandPresentation(snapshot);
+  const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
+    status: snapshot.status,
+    lastError: snapshot.lastError
+  });
+  syncDesktopBrandPresentation(publicBrandSnapshot);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
 }
@@ -6713,26 +6784,221 @@ function normalizeRuntimeContactProfilePanelProfileData(profileData: Record<stri
   return normalized;
 }
 
+function normalizeRuntimeContactProfilePanelColor(value: unknown) {
+  const normalized = normalizeRuntimeContactProfilePanelText(value);
+  if (/^#[0-9a-f]{6}$/i.test(normalized)) {
+    return normalized;
+  }
+  if (/^#[0-9a-f]{3}$/i.test(normalized)) {
+    const [, r, g, b] = normalized;
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return '';
+}
+
+async function persistRuntimeContactProfilePanelFieldColors(
+  changes: RuntimeContactProfilePanelSaveRequestV1['fieldColorChanges']
+) {
+  const normalizedChanges = (Array.isArray(changes) ? changes : [])
+    .map((change) => ({
+      fieldKey: normalizeRuntimeContactProfilePanelText(change?.fieldKey),
+      color: normalizeRuntimeContactProfilePanelColor(change?.color)
+    }))
+    .filter((change) => change.fieldKey && change.color);
+
+  if (normalizedChanges.length <= 0) {
+    return;
+  }
+
+  const schemas = await contactProfileRuntime.getFieldSchemas().catch(() => null);
+  if (!schemas) {
+    return;
+  }
+
+  const colorByFieldKey = new Map(normalizedChanges.map((change) => [change.fieldKey, change.color]));
+  let changed = false;
+  const nextPayload: ContactProfileFieldSchemaSetV1 = {
+    ...schemas,
+    fields: schemas.fields.map((field) => {
+      const color = colorByFieldKey.get(field.fieldKey);
+      if (!color || normalizeRuntimeContactProfilePanelColor(field.color) === color) {
+        return field;
+      }
+      changed = true;
+      return {
+        ...field,
+        color
+      };
+    })
+  };
+
+  if (changed) {
+    await contactProfileRuntime.upsertFieldSchemas(nextPayload);
+  }
+}
+
+function normalizeRuntimeContactProfilePanelTargetUid(value: unknown) {
+  const normalized = normalizeRuntimeContactProfilePanelText(value);
+  if (!normalized) {
+    return '';
+  }
+  if (/^[A-Za-z0-9@._+-]{1,128}$/.test(normalized)) {
+    return normalized;
+  }
+  return 'runtime-' + createHash('sha256').update(normalized).digest('hex').slice(0, 32);
+}
+
+function buildRuntimeContactProfilePanelAllowedFieldKeys(
+  schemas: ContactProfileFieldSchemaSetV1 | null | undefined
+) {
+  if (!schemas || !Array.isArray(schemas.fields)) {
+    return null;
+  }
+  return new Set(
+    schemas.fields
+      .filter((field) => field && field.isEnabled !== false)
+      .map((field) => normalizeRuntimeContactProfilePanelText(field.fieldKey))
+      .filter(Boolean)
+  );
+}
+
+function buildRuntimeContactProfilePanelFieldMap(
+  schemas: ContactProfileFieldSchemaSetV1 | null | undefined
+) {
+  if (!schemas || !Array.isArray(schemas.fields)) {
+    return null;
+  }
+  const fieldMap = new Map<string, ContactProfileFieldSchemaSetV1['fields'][number]>();
+  for (const field of schemas.fields) {
+    const fieldKey = normalizeRuntimeContactProfilePanelText(field?.fieldKey);
+    if (fieldKey && field?.isEnabled !== false) {
+      fieldMap.set(fieldKey, field);
+    }
+  }
+  return fieldMap;
+}
+
+function normalizeRuntimeContactProfilePanelSchemaValue(
+  field: ContactProfileFieldSchemaSetV1['fields'][number] | undefined,
+  value: unknown
+) {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+
+  const type = normalizeRuntimeContactProfilePanelText(field?.type).toLowerCase();
+  if (Array.isArray(value)) {
+    const values = value.map((entry) => normalizeRuntimeContactProfilePanelText(entry)).filter(Boolean);
+    return values.length > 0 ? values : undefined;
+  }
+
+  if (typeof value === 'string') {
+    const normalizedText = value.trim();
+    if (!normalizedText) {
+      return undefined;
+    }
+    if (type === 'integer' || type === 'int') {
+      return /^-?\d+$/.test(normalizedText) ? Number.parseInt(normalizedText, 10) : undefined;
+    }
+    if (type === 'decimal' || type === 'number' || type === 'float') {
+      const normalizedNumber = Number(normalizedText);
+      return Number.isFinite(normalizedNumber) ? normalizedNumber : undefined;
+    }
+    if (type === 'multi_select') {
+      return [normalizedText];
+    }
+    return normalizedText;
+  }
+
+  if (type === 'integer' || type === 'int') {
+    return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
+  }
+  if (type === 'decimal' || type === 'number' || type === 'float') {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  }
+
+  return value;
+}
+
+function sanitizeRuntimeContactProfilePanelProfileData(
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+) {
+  const fieldMap = buildRuntimeContactProfilePanelFieldMap(fieldSchemas);
+  const nextProfileData: Record<string, unknown> = {};
+  for (const [fieldKey, value] of Object.entries(profileData)) {
+    const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
+    if (!normalizedFieldKey || normalizedFieldKey === 'kind') {
+      continue;
+    }
+    const field = fieldMap?.get(normalizedFieldKey);
+    if (fieldMap && !field) {
+      continue;
+    }
+    const normalizedValue = normalizeRuntimeContactProfilePanelSchemaValue(field, value);
+    if (normalizedValue !== undefined) {
+      nextProfileData[normalizedFieldKey] = normalizedValue;
+    }
+  }
+  return nextProfileData;
+}
+
+function buildRuntimeContactProfilePanelCreateProfileData(
+  conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'],
+  profileData: Record<string, unknown>,
+  allowedFieldKeys: Set<string> | null
+) {
+  const nextProfileData: Record<string, unknown> = {};
+  const canUseField = (fieldKey: string) => !allowedFieldKeys || allowedFieldKeys.has(fieldKey);
+  for (const [fieldKey, value] of Object.entries(profileData)) {
+    const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
+    if (!normalizedFieldKey || normalizedFieldKey === 'kind' || !canUseField(normalizedFieldKey)) {
+      continue;
+    }
+    const normalizedText = normalizeRuntimeContactProfilePanelText(value);
+    if (typeof value === 'string' && !normalizedText) {
+      continue;
+    }
+    if (value === null || value === undefined) {
+      continue;
+    }
+    nextProfileData[normalizedFieldKey] = typeof value === 'string' ? normalizedText : value;
+  }
+
+  const title = normalizeRuntimeContactProfilePanelText(conversation.title);
+  if (canUseField('name')) {
+    nextProfileData.name = normalizeRuntimeContactProfilePanelText(nextProfileData.name) || title;
+  }
+  const peerId = normalizeRuntimeContactProfilePanelText(conversation.peerId);
+  if (peerId && canUseField('peerId')) {
+    nextProfileData.peerId = peerId;
+  }
+  const conversationId = normalizeRuntimeContactProfilePanelText(conversation.conversationId);
+  if (conversationId && canUseField('conversationId')) {
+    nextProfileData.conversationId = conversationId;
+  }
+
+  return nextProfileData;
+}
+
 function buildRuntimeContactProfilePanelCreatePayload(
   conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'],
-  profileData: Record<string, unknown>
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
 ): CreateContactProfileRequestV1 | null {
-  const targetUid = normalizeRuntimeContactProfilePanelText(conversation.peerId) ||
+  const rawTargetUid = normalizeRuntimeContactProfilePanelText(conversation.peerId) ||
     normalizeRuntimeContactProfilePanelText(conversation.conversationId);
+  const targetUid = normalizeRuntimeContactProfilePanelTargetUid(rawTargetUid);
   if (!targetUid) {
     return null;
   }
-  const title = normalizeRuntimeContactProfilePanelText(conversation.title) || targetUid;
-  const nextProfileData = {
-    ...profileData,
-    name: normalizeRuntimeContactProfilePanelText(profileData.name) || title,
-    peerId: normalizeRuntimeContactProfilePanelText(conversation.peerId),
-    conversationId: normalizeRuntimeContactProfilePanelText(conversation.conversationId),
-    kind: normalizeRuntimeContactProfilePanelText(conversation.kind) || 'user'
-  };
+  const title = normalizeRuntimeContactProfilePanelText(conversation.title) || rawTargetUid || targetUid;
+  const allowedFieldKeys = buildRuntimeContactProfilePanelAllowedFieldKeys(fieldSchemas);
+  const nextProfileData = buildRuntimeContactProfilePanelCreateProfileData(conversation, profileData, allowedFieldKeys);
+  const displayName = normalizeRuntimeContactProfilePanelText(nextProfileData.name) || title || targetUid;
   return {
     targetUid,
-    displayName: normalizeRuntimeContactProfilePanelText(nextProfileData.name) || targetUid,
+    displayName,
     avatarUrl: normalizeRuntimeContactProfilePanelText(conversation.avatarUrl) || undefined,
     profileData: nextProfileData
   };
@@ -6740,12 +7006,22 @@ function buildRuntimeContactProfilePanelCreatePayload(
 
 function buildRuntimeContactProfilePanelUpdatePayload(
   detail: ContactProfileDetailV1,
-  profileData: Record<string, unknown>
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
 ): PatchContactProfileRequestV1 {
-  const nextProfileData = {
-    ...(detail.profileData ?? {}),
-    ...profileData
-  };
+  const nextProfileData = sanitizeRuntimeContactProfilePanelProfileData(detail.profileData ?? {}, fieldSchemas);
+  const sanitizedProfileData = sanitizeRuntimeContactProfilePanelProfileData(profileData, fieldSchemas);
+  for (const [fieldKey] of Object.entries(profileData)) {
+    const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
+    if (!normalizedFieldKey) {
+      continue;
+    }
+    if (Object.prototype.hasOwnProperty.call(sanitizedProfileData, normalizedFieldKey)) {
+      nextProfileData[normalizedFieldKey] = sanitizedProfileData[normalizedFieldKey];
+    } else {
+      delete nextProfileData[normalizedFieldKey];
+    }
+  }
   return {
     profileData: nextProfileData
   };
@@ -6805,13 +7081,14 @@ async function saveRuntimeContactProfilePanel(
   const profileData = normalizeRuntimeContactProfilePanelProfileData(request.profileData);
 
   let savedDetail: ContactProfileDetailV1;
+  const fieldSchemas = await contactProfileRuntime.getFieldSchemas().catch(() => null);
   if (contactId) {
     const currentDetail = await contactProfileRuntime.getContactProfile(accountId, contactId);
-    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileData);
+    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileData, fieldSchemas);
     const updated = await contactProfileRuntime.patchContactProfile(accountId, contactId, updatePayload);
     savedDetail = updated.profile;
   } else {
-    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileData);
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileData, fieldSchemas);
     if (!createPayload) {
       throw new Error('contact_profile_panel_missing_target_uid');
     }
@@ -6825,6 +7102,8 @@ async function saveRuntimeContactProfilePanel(
       changes: tagChanges
     });
   }
+
+  await persistRuntimeContactProfilePanelFieldColors(request.fieldColorChanges);
 
   if (isRuntimePlatform(request.platform)) {
     emitContactProfileRefreshRequest({
@@ -11374,10 +11653,14 @@ ipcMain.handle(
 
 ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV1> => {
   const snapshot = await authRuntime.logout();
-  syncDesktopBrandPresentation(snapshot);
+  const publicBrandSnapshot = await authRuntime.refreshPublicBrandProfile({
+    status: snapshot.status,
+    lastError: snapshot.lastError
+  });
+  syncDesktopBrandPresentation(publicBrandSnapshot);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
-  return snapshot;
+  return publicBrandSnapshot;
 });
 
 ipcMain.handle('kt4-window:get-state', async (): Promise<DesktopWindowState> => {
@@ -11466,7 +11749,13 @@ app.whenReady().then(async () => {
   networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
   await avatarCacheRuntime.registerProtocol(session.defaultSession);
   await conversationArchiveRuntime.init();
-  const restoredAuth = await authRuntime.restore();
+  let restoredAuth = await authRuntime.restore();
+  if (restoredAuth.status !== 'authenticated') {
+    restoredAuth = await authRuntime.refreshPublicBrandProfile({
+      status: restoredAuth.status,
+      lastError: restoredAuth.lastError
+    });
+  }
   syncDesktopBrandPresentation(restoredAuth);
   runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
   if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {

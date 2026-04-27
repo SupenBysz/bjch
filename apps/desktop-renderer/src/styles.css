@@ -203,11 +203,11 @@ select {
   justify-content: stretch;
   padding: 0;
   overflow: hidden;
-  background: #000000;
-  --login-scene-bg: #000000;
+  background: var(--kt4-brand-hero-surface, #000000);
+  --login-scene-bg: var(--kt4-brand-hero-surface, #000000);
   --login-background-overlay: rgba(0, 0, 0, 0.4);
-  --login-headline-color: #ffffff;
-  --login-lead-color: #ffffff;
+  --login-headline-color: var(--kt4-brand-text, #ffffff);
+  --login-lead-color: var(--kt4-brand-text, #ffffff);
   --login-brand-filter: none;
   --login-card-fill: transparent;
   --login-card-border: transparent;
@@ -225,7 +225,7 @@ select {
   --login-field-bg: rgba(0, 0, 0, 0.9);
   --login-field-text: #ffffff;
   --login-field-placeholder: #ffffff;
-  --login-field-focus: #ffd47d;
+  --login-field-focus: var(--kt4-brand-accent, #ffd47d);
   --login-field-shadow: none;
   --login-field-focus-shadow: none;
   --login-field-focus-width: 1px;
@@ -235,18 +235,18 @@ select {
   --login-reset-bg: #242424;
   --login-reset-border: transparent;
   --login-reset-text: #ffffff;
-  --login-register-color: #ffd47d;
+  --login-register-color: var(--kt4-brand-accent, #ffd47d);
   --login-debug-color: #ffffff;
   --login-footer-text: #ffffff;
-  --login-footer-accent: #ffd47d;
+  --login-footer-accent: var(--kt4-brand-accent, #ffd47d);
 }
 
 .login-shell[data-login-theme='light'] {
-  background: #f6ebd0;
-  --login-scene-bg: #f6ebd0;
+  background: var(--kt4-brand-hero-surface, #f6ebd0);
+  --login-scene-bg: var(--kt4-brand-hero-surface, #f6ebd0);
   --login-background-overlay: rgba(255, 247, 231, 0.24);
-  --login-headline-color: #181109;
-  --login-lead-color: #4b3922;
+  --login-headline-color: var(--kt4-brand-text, #181109);
+  --login-lead-color: var(--kt4-brand-text-muted, #4b3922);
   --login-brand-filter: none;
   --login-card-fill: transparent;
   --login-card-border: transparent;
@@ -264,7 +264,7 @@ select {
   --login-field-bg: #f7f4e8;
   --login-field-text: #000000;
   --login-field-placeholder: #000000;
-  --login-field-focus: #f5c67b;
+  --login-field-focus: var(--kt4-brand-accent, #f5c67b);
   --login-field-shadow: none;
   --login-field-focus-shadow: 0 4px 6px rgba(222, 207, 174, 0.6);
   --login-field-focus-width: 2px;
@@ -430,6 +430,26 @@ select {
   position: absolute;
   display: block;
   filter: var(--login-brand-filter);
+}
+
+.login-stage__brand-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.login-stage__brand-text {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--login-headline-color);
+  font-size: 3.125cqw;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .login-stage__brand-layer--1 {
@@ -1049,8 +1069,8 @@ select {
   height: 100%;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #edebe9;
-  background: #ffffff;
+  border-right: 1px solid var(--kt4-brand-divider, #edebe9);
+  background: var(--kt4-brand-nav-shell-bg, #ffffff);
   padding: 16px 0 10px;
   overflow: hidden;
 }
@@ -1106,7 +1126,7 @@ select {
   min-width: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) var(--kt4-workspace-statusbar-height);
-  background: #ffffff;
+  background: var(--kt4-brand-surface, #ffffff);
   min-height: 0;
 }
 
@@ -1122,8 +1142,8 @@ select {
 
 .workspace-top-shell {
   position: relative;
-  border-bottom: 1px solid #edebe9;
-  background: #ffffff;
+  border-bottom: 1px solid var(--kt4-brand-divider, #edebe9);
+  background: var(--kt4-brand-nav-shell-bg, #ffffff);
 }
 
 .workspace-window-controls {
@@ -1155,12 +1175,61 @@ select {
   flex-shrink: 0;
 }
 
+.workspace-branding__logo-image {
+  width: 130px;
+  height: 48px;
+  max-width: 130px;
+  max-height: 48px;
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.workspace-branding__logo-image--compact {
+  width: auto;
+  max-width: 130px;
+  max-height: 48px;
+}
+
+.workspace-branding__fallback-logo {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  border: 1px solid var(--kt4-brand-border, transparent);
+  background: var(--kt4-brand-surface-soft, var(--mantine-color-blue-light));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kt4-brand-accent, var(--mantine-color-blue-6));
+  flex-shrink: 0;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
+
+.workspace-branding__text-logo {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  color: var(--kt4-brand-text, #1f160c);
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
 .workspace-middle-shell {
   min-height: 0;
   height: 100%;
   overflow: hidden;
   display: grid;
-  background: #f8fafc;
+  background: var(--kt4-brand-surface-soft, #f8fafc);
 }
 
 .workspace-center-shell {
@@ -1688,8 +1757,8 @@ select {
   overflow: hidden;
   flex: 0 0 auto;
   position: absolute;
-  border-left: 1px solid #edebe9;
-  background: #ffffff;
+  border-left: 1px solid var(--kt4-brand-border, #edebe9);
+  background: var(--kt4-brand-right-shell-bg, var(--kt4-brand-aside-surface, #ffffff));
   box-shadow: -12px 0 28px rgba(15, 23, 42, 0.08);
   transition: width 160ms ease;
 }
@@ -7480,34 +7549,34 @@ textarea.kt4-themed-field__input {
   --home-tab-button-height: 45px;
   --home-tab-button-radius: 10px;
   grid-template-rows: 60px minmax(0, 1fr);
-  --home-nav-shell-bg: #050505;
-  --home-right-shell-bg: rgba(39, 38, 37, 0.6);
-  --home-scene-bg: linear-gradient(180deg, #050505 0%, #050505 100%);
+  --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, #050505);
+  --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(39, 38, 37, 0.6));
+  --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #050505 0%, #050505 100%));
   --home-scene-image: url('./assets/home/home-scene-bg-dark.png');
-  --home-surface: rgba(17, 17, 17, 0.92);
-  --home-surface-soft: rgba(22, 22, 22, 0.92);
-  --home-surface-strong: rgba(5, 5, 5, 0.94);
-  --home-hero-surface: linear-gradient(135deg, rgba(94, 61, 8, 0.98), rgba(51, 33, 6, 0.98));
-  --home-aside-surface: linear-gradient(180deg, rgba(27, 27, 27, 0.96), rgba(17, 17, 17, 0.98));
-  --home-border: rgba(255, 212, 125, 0.16);
-  --home-divider: rgba(255, 212, 125, 0.12);
+  --home-surface: var(--kt4-brand-surface, rgba(17, 17, 17, 0.92));
+  --home-surface-soft: var(--kt4-brand-surface-soft, rgba(22, 22, 22, 0.92));
+  --home-surface-strong: var(--kt4-brand-surface-strong, rgba(5, 5, 5, 0.94));
+  --home-hero-surface: var(--kt4-brand-hero-surface, linear-gradient(135deg, rgba(94, 61, 8, 0.98), rgba(51, 33, 6, 0.98)));
+  --home-aside-surface: var(--kt4-brand-aside-surface, linear-gradient(180deg, rgba(27, 27, 27, 0.96), rgba(17, 17, 17, 0.98)));
+  --home-border: var(--kt4-brand-border, rgba(255, 212, 125, 0.16));
+  --home-divider: var(--kt4-brand-divider, rgba(255, 212, 125, 0.12));
   --home-shadow: 0 22px 44px rgba(0, 0, 0, 0.28);
-  --home-accent: #ffd47d;
-  --home-accent-strong: #ffca5a;
-  --home-text: #ffffff;
-  --home-text-muted: rgba(255, 255, 255, 0.66);
-  --home-text-subtle: rgba(255, 255, 255, 0.46);
+  --home-accent: var(--kt4-brand-accent, #ffd47d);
+  --home-accent-strong: var(--kt4-brand-accent-strong, #ffca5a);
+  --home-text: var(--kt4-brand-text, #ffffff);
+  --home-text-muted: var(--kt4-brand-text-muted, rgba(255, 255, 255, 0.66));
+  --home-text-subtle: var(--kt4-brand-text-subtle, rgba(255, 255, 255, 0.46));
   --home-nav-active-bg: linear-gradient(135deg, #f4d18c 0%, #d6a94a 100%);
-  --home-nav-active-fg: #20160d;
+  --home-nav-active-fg: var(--kt4-brand-nav-active-fg, #20160d);
   --home-nav-hover-bg: rgba(255, 212, 125, 0.12);
   --home-pill-bg: rgba(0, 0, 0, 0.4);
   --home-badge-bg: #000000;
-  --home-badge-fg: #ffd47d;
+  --home-badge-fg: var(--kt4-brand-badge-fg, #ffd47d);
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
   --home-top-divider: rgba(85, 85, 85, 0.4);
-  --home-status-bg: #212121;
+  --home-status-bg: var(--kt4-brand-status-bg, #212121);
   --home-status-border: rgba(255, 255, 255, 0.06);
   --home-tab-fg: #ffffff;
   --home-tab-active-fg: #000000;
@@ -7522,32 +7591,29 @@ textarea.kt4-themed-field__input {
 }
 
 .workspace-shell-frame[data-home-scene='true'][data-workspace-theme='light'] {
-  --home-nav-shell-bg: rgba(255, 252, 247, 0.98);
-  --home-right-shell-bg: rgba(247, 239, 228, 0.92);
-  --home-scene-bg:
-    radial-gradient(circle at 18% 12%, rgba(226, 186, 108, 0.16), transparent 27%),
-    radial-gradient(circle at 80% 12%, rgba(237, 205, 134, 0.12), transparent 24%),
-    linear-gradient(180deg, #f7efe4 0%, #f1e6d8 100%);
+  --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, rgba(255, 252, 247, 0.98));
+  --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(247, 239, 228, 0.92));
+  --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #f7efe4 0%, #f1e6d8 100%));
   --home-scene-image: none;
-  --home-surface: rgba(255, 250, 243, 0.96);
-  --home-surface-soft: rgba(252, 246, 237, 0.96);
-  --home-surface-strong: rgba(255, 252, 247, 0.98);
-  --home-hero-surface: linear-gradient(135deg, rgba(252, 239, 210, 0.98), rgba(255, 249, 238, 0.98));
-  --home-aside-surface: linear-gradient(180deg, rgba(255, 249, 239, 0.98), rgba(252, 245, 235, 0.98));
-  --home-border: rgba(221, 182, 113, 0.24);
-  --home-divider: rgba(210, 168, 95, 0.18);
+  --home-surface: var(--kt4-brand-surface, rgba(255, 250, 243, 0.96));
+  --home-surface-soft: var(--kt4-brand-surface-soft, rgba(252, 246, 237, 0.96));
+  --home-surface-strong: var(--kt4-brand-surface-strong, rgba(255, 252, 247, 0.98));
+  --home-hero-surface: var(--kt4-brand-hero-surface, linear-gradient(135deg, rgba(252, 239, 210, 0.98), rgba(255, 249, 238, 0.98)));
+  --home-aside-surface: var(--kt4-brand-aside-surface, linear-gradient(180deg, rgba(255, 249, 239, 0.98), rgba(252, 245, 235, 0.98)));
+  --home-border: var(--kt4-brand-border, rgba(221, 182, 113, 0.24));
+  --home-divider: var(--kt4-brand-divider, rgba(210, 168, 95, 0.18));
   --home-shadow: 0 20px 38px rgba(151, 115, 62, 0.1);
-  --home-accent: #d49a3d;
-  --home-accent-strong: #e3952e;
-  --home-text: #34281a;
-  --home-text-muted: rgba(79, 59, 36, 0.72);
-  --home-text-subtle: rgba(111, 87, 58, 0.56);
+  --home-accent: var(--kt4-brand-accent, #d49a3d);
+  --home-accent-strong: var(--kt4-brand-accent-strong, #e3952e);
+  --home-text: var(--kt4-brand-text, #34281a);
+  --home-text-muted: var(--kt4-brand-text-muted, rgba(79, 59, 36, 0.72));
+  --home-text-subtle: var(--kt4-brand-text-subtle, rgba(111, 87, 58, 0.56));
   --home-nav-active-bg: linear-gradient(135deg, #f3dca4 0%, #dfa952 100%);
-  --home-nav-active-fg: #3a2714;
+  --home-nav-active-fg: var(--kt4-brand-nav-active-fg, #3a2714);
   --home-nav-hover-bg: rgba(212, 154, 61, 0.12);
   --home-pill-bg: rgba(235, 221, 197, 0.88);
   --home-badge-bg: rgba(212, 154, 61, 0.18);
-  --home-badge-fg: #6f4614;
+  --home-badge-fg: var(--kt4-brand-badge-fg, #6f4614);
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
@@ -7665,10 +7731,10 @@ textarea.kt4-themed-field__input {
 .workspace-branding__logo--home {
   position: relative;
   display: block;
-  width: 116.1236px;
-  height: 42.5024px;
-  max-width: 116.1236px;
-  max-height: 42.5024px;
+  width: 130px;
+  height: 48px;
+  max-width: 130px;
+  max-height: 48px;
   flex-shrink: 0;
 }
 
@@ -8330,6 +8396,20 @@ textarea.kt4-themed-field__input {
   max-width: 100%;
   max-height: 188px;
   object-fit: contain;
+  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.08));
+}
+
+.home-scene-hero-card__brand-text {
+  display: block;
+  max-width: 188px;
+  overflow: hidden;
+  color: var(--home-text);
+  font-size: 42px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.08));
 }
 
@@ -10591,38 +10671,38 @@ textarea.kt4-themed-field__input {
 .workspace-shell-frame[data-inner-scene='true'] {
   --kt4-workspace-statusbar-height: 40px;
   --home-nav-selected-height: 40px;
-  --home-nav-shell-bg: #050505;
-  --home-right-shell-bg: rgba(39, 38, 37, 0.6);
-  --home-scene-bg: linear-gradient(180deg, #050505 0%, #050505 100%);
+  --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, #050505);
+  --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(39, 38, 37, 0.6));
+  --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #050505 0%, #050505 100%));
   --home-scene-image: url('./assets/home/home-scene-bg-dark.png');
-  --home-border: rgba(255, 212, 125, 0.16);
-  --home-divider: rgba(255, 212, 125, 0.12);
-  --home-accent: #ffd47d;
-  --home-accent-strong: #ffca5a;
-  --home-text: #ffffff;
-  --home-text-muted: rgba(255, 255, 255, 0.66);
-  --home-text-subtle: rgba(255, 255, 255, 0.46);
+  --home-border: var(--kt4-brand-border, rgba(255, 212, 125, 0.16));
+  --home-divider: var(--kt4-brand-divider, rgba(255, 212, 125, 0.12));
+  --home-accent: var(--kt4-brand-accent, #ffd47d);
+  --home-accent-strong: var(--kt4-brand-accent-strong, #ffca5a);
+  --home-text: var(--kt4-brand-text, #ffffff);
+  --home-text-muted: var(--kt4-brand-text-muted, rgba(255, 255, 255, 0.66));
+  --home-text-subtle: var(--kt4-brand-text-subtle, rgba(255, 255, 255, 0.46));
   --home-nav-hover-bg: rgba(255, 212, 125, 0.12);
   --home-pill-bg: rgba(0, 0, 0, 0.4);
   --home-badge-bg: #000000;
-  --home-badge-fg: #ffd47d;
+  --home-badge-fg: var(--kt4-brand-badge-fg, #ffd47d);
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
   --home-top-divider: rgba(85, 85, 85, 0.4);
-  --home-status-bg: #212121;
+  --home-status-bg: var(--kt4-brand-status-bg, #212121);
   --home-status-border: rgba(255, 255, 255, 0.06);
-  --inner-secondary-bg: rgba(18, 17, 17, 0.96);
-  --inner-main-bg: rgba(17, 17, 17, 0.92);
-  --inner-panel-bg: #000000;
+  --inner-secondary-bg: var(--kt4-brand-nav-shell-bg, rgba(18, 17, 17, 0.96));
+  --inner-main-bg: var(--kt4-brand-surface-soft, rgba(17, 17, 17, 0.92));
+  --inner-panel-bg: var(--kt4-brand-surface, #000000);
   --inner-panel-strong: linear-gradient(147.5deg, rgb(61, 54, 16) 0%, rgb(18, 17, 17) 38%);
-  --inner-card-bg: #000000;
-  --inner-card-border: #b59b54;
-  --inner-card-hover-border: #d9bd70;
-  --inner-title: #ffd47d;
-  --inner-text: #ffffff;
-  --inner-text-muted: rgba(255, 255, 255, 0.66);
-  --inner-text-subtle: rgba(255, 255, 255, 0.45);
+  --inner-card-bg: var(--kt4-brand-surface, #000000);
+  --inner-card-border: var(--kt4-brand-border, #b59b54);
+  --inner-card-hover-border: var(--kt4-brand-accent-strong, #d9bd70);
+  --inner-title: var(--kt4-brand-accent, #ffd47d);
+  --inner-text: var(--kt4-brand-text, #ffffff);
+  --inner-text-muted: var(--kt4-brand-text-muted, rgba(255, 255, 255, 0.66));
+  --inner-text-subtle: var(--kt4-brand-text-subtle, rgba(255, 255, 255, 0.45));
   --inner-empty: rgba(255, 255, 255, 0.72);
   --inner-divider: rgba(255, 255, 255, 0.09);
   --inner-button-bg: linear-gradient(180deg, #c8992f 0%, #ffebbe 50%, #e9c87b 75%, #e9c061 100%);
@@ -10637,24 +10717,21 @@ textarea.kt4-themed-field__input {
 }
 
 .workspace-shell-frame[data-inner-scene='true'][data-workspace-theme='light'] {
-  --home-nav-shell-bg: rgba(255, 252, 247, 0.98);
-  --home-right-shell-bg: rgba(247, 239, 228, 0.92);
-  --home-scene-bg:
-    radial-gradient(circle at 18% 12%, rgba(226, 186, 108, 0.16), transparent 27%),
-    radial-gradient(circle at 80% 12%, rgba(237, 205, 134, 0.12), transparent 24%),
-    linear-gradient(180deg, #f7efe4 0%, #f1e6d8 100%);
+  --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, rgba(255, 252, 247, 0.98));
+  --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(247, 239, 228, 0.92));
+  --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #f7efe4 0%, #f1e6d8 100%));
   --home-scene-image: none;
-  --home-border: rgba(221, 182, 113, 0.24);
-  --home-divider: rgba(210, 168, 95, 0.18);
-  --home-accent: #d49a3d;
-  --home-accent-strong: #e3952e;
-  --home-text: #34281a;
-  --home-text-muted: rgba(79, 59, 36, 0.72);
-  --home-text-subtle: rgba(111, 87, 58, 0.56);
+  --home-border: var(--kt4-brand-border, rgba(221, 182, 113, 0.24));
+  --home-divider: var(--kt4-brand-divider, rgba(210, 168, 95, 0.18));
+  --home-accent: var(--kt4-brand-accent, #d49a3d);
+  --home-accent-strong: var(--kt4-brand-accent-strong, #e3952e);
+  --home-text: var(--kt4-brand-text, #34281a);
+  --home-text-muted: var(--kt4-brand-text-muted, rgba(79, 59, 36, 0.72));
+  --home-text-subtle: var(--kt4-brand-text-subtle, rgba(111, 87, 58, 0.56));
   --home-nav-hover-bg: rgba(212, 154, 61, 0.12);
   --home-pill-bg: rgba(235, 221, 197, 0.88);
   --home-badge-bg: rgba(212, 154, 61, 0.18);
-  --home-badge-fg: #6f4614;
+  --home-badge-fg: var(--kt4-brand-badge-fg, #6f4614);
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
