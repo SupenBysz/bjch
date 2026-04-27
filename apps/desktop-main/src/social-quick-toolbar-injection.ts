@@ -33,7 +33,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       const style = document.createElement('style');
       style.id = styleId;
       style.textContent = [
-        '.kt4-social-quick-toolbar-root{position:fixed;top:86px;right:14px;z-index:2147483645;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;}',
+        '.kt4-social-quick-toolbar-root{position:absolute;top:74px;right:12px;z-index:2147483645;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"]{color-scheme:light;}',
         '.kt4-social-quick-toolbar{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:auto;}',
         '.kt4-social-quick-toolbar__rail{display:flex;flex-direction:column;gap:8px;padding:7px;border-radius:16px;background:rgba(17,24,39,.88);border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 42px rgba(0,0,0,.28);backdrop-filter:blur(16px);}',
@@ -137,6 +137,88 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       return theme;
     }
 
+    function isVisibleElement(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      const rect = node.getBoundingClientRect();
+      return rect.width >= 260 && rect.height >= 220;
+    }
+
+    function findVisibleElement(selectors) {
+      for (let selectorIndex = 0; selectorIndex < selectors.length; selectorIndex += 1) {
+        const selector = selectors[selectorIndex];
+        const matches = Array.from(document.querySelectorAll(selector));
+        for (let matchIndex = 0; matchIndex < matches.length; matchIndex += 1) {
+          const match = matches[matchIndex];
+          if (isVisibleElement(match)) {
+            return match;
+          }
+        }
+      }
+      return null;
+    }
+
+    function resolveToolbarHost() {
+      const platform = bridge && bridge.target ? bridge.target.platform : '';
+      const selectors = platform === 'telegram'
+        ? [
+            '[data-role="conversation"]',
+            '#column-center',
+            '.chat',
+            '.chat-content',
+            '.messages-layout',
+            '[role="main"]',
+            'main',
+            '#app'
+          ]
+        : [
+            '#main',
+            '[data-role="conversation"]',
+            '[role="main"]',
+            'main',
+            '#app'
+          ];
+      return findVisibleElement(selectors) || document.body;
+    }
+
+    function patchHostPosition(host) {
+      if (!(host instanceof HTMLElement) || host === document.body) {
+        return;
+      }
+      const computedPosition = window.getComputedStyle(host).position;
+      if (computedPosition && computedPosition !== 'static') {
+        return;
+      }
+      if (!host.dataset.kt4SocialToolbarPreviousPosition) {
+        host.dataset.kt4SocialToolbarPreviousPosition = host.style.position || '__empty__';
+      }
+      host.dataset.kt4SocialToolbarPositionPatched = 'true';
+      host.style.position = 'relative';
+    }
+
+    function restoreHostPosition(host) {
+      if (!(host instanceof HTMLElement) || host.dataset.kt4SocialToolbarPositionPatched !== 'true') {
+        return;
+      }
+      const previous = host.dataset.kt4SocialToolbarPreviousPosition;
+      host.style.position = previous && previous !== '__empty__' ? previous : '';
+      delete host.dataset.kt4SocialToolbarPreviousPosition;
+      delete host.dataset.kt4SocialToolbarPositionPatched;
+    }
+
+    function ensureRootMounted() {
+      const host = resolveToolbarHost();
+      patchHostPosition(host);
+      if (toolbarHost && toolbarHost !== host) {
+        restoreHostPosition(toolbarHost);
+      }
+      toolbarHost = host;
+      if (root.parentElement !== host) {
+        host.appendChild(root);
+      }
+    }
+
     function createRoot() {
       const existing = document.getElementById(rootId);
       if (existing && existing.parentElement) {
@@ -145,13 +227,15 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       const nextRoot = document.createElement('div');
       nextRoot.id = rootId;
       nextRoot.className = 'kt4-social-quick-toolbar-root';
-      document.body.appendChild(nextRoot);
       return nextRoot;
     }
 
     ensureStyle();
 
     const root = createRoot();
+    let toolbarHost = null;
+    ensureRootMounted();
+
     const shell = document.createElement('div');
     shell.className = 'kt4-social-quick-toolbar';
 
@@ -300,6 +384,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     }
 
     function render() {
+      ensureRootMounted();
       applyTheme();
       panel.hidden = !state.open;
       quickButton.dataset.active = state.open ? 'true' : 'false';
@@ -417,6 +502,14 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     quickButton.addEventListener('click', onQuickButtonClick);
     document.addEventListener('kt4-desktop-theme-change', onThemeChange);
     window.addEventListener('kt4-desktop-theme-change', onThemeChange);
+    const hostObserver = new MutationObserver(function() {
+      ensureRootMounted();
+    });
+    hostObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+    const hostPollTimer = window.setInterval(ensureRootMounted, 1600);
 
     const previousThemeSetter = typeof window.__kt4SetDesktopTheme === 'function'
       ? window.__kt4SetDesktopTheme
@@ -437,6 +530,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         if (searchTimer) {
           window.clearTimeout(searchTimer);
         }
+        window.clearInterval(hostPollTimer);
+        hostObserver.disconnect();
         search.removeEventListener('input', onSearchInput);
         quickButton.removeEventListener('click', onQuickButtonClick);
         document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
@@ -444,6 +539,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         if (root.parentElement) {
           root.parentElement.removeChild(root);
         }
+        restoreHostPosition(toolbarHost);
       }
     };
 
