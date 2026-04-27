@@ -10883,8 +10883,11 @@ KT4Runtime.define({
     let conversationListDecorationForceRefresh = false;
     let checkpointSeq = 1;
     let probeScheduled = false;
+    let mutationProbeLastScheduledAt = 0;
     let unreadCountProbeScheduled = false;
     let unreadCountProbeInFlight = false;
+    let lastAccountSnapshot = null;
+    let lastAccountSnapshotAt = 0;
     let outgoingSendStateEmitScheduled = false;
     let outgoingSendStateEmitReason = 'bootstrap';
     let outgoingSendPreparing = false;
@@ -10970,6 +10973,8 @@ KT4Runtime.define({
     const WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
     const WHATSAPP_ACCOUNT_PROFILE_MISSING_RETRY_LIMIT = 2;
     const WHATSAPP_ACCOUNT_PROFILE_PROBE_MIN_INTERVAL_MS = 8000;
+    const WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS = 5000;
+    const WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS = 750;
     const WHATSAPP_ACCOUNT_AVATAR_BLOB_MAX_BYTES = 2 * 1024 * 1024;
     const whatsappAvatarDataUrlCache = new Map();
     const whatsappAvatarDataUrlInflight = new Set();
@@ -12517,7 +12522,20 @@ ${contactProfileInjectedPanelRuntime}
       }, 180);
     }
 
-    function readWhatsAppAccountSnapshot() {
+    function readWhatsAppAccountSnapshot(forceRefresh) {
+      const force = forceRefresh === true;
+      const nowMs = Date.now();
+      if (
+        !force &&
+        lastAccountSnapshot &&
+        nowMs - lastAccountSnapshotAt >= 0 &&
+        nowMs - lastAccountSnapshotAt < WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS
+      ) {
+        return {
+          ...lastAccountSnapshot,
+          unreadCount: readWhatsAppPrimaryUnreadCount()
+        };
+      }
       const storeIdentity = readWhatsAppStoreIdentityCandidate();
       const profileIdentity = readWhatsAppProfilePanelIdentityCandidate();
       const visibleAvatarIdentity = readWhatsAppVisibleAccountAvatarCandidate();
@@ -12573,6 +12591,8 @@ ${contactProfileInjectedPanelRuntime}
         account.avatarColor = avatarColor;
       }
       account.unreadCount = unreadCount;
+      lastAccountSnapshot = { ...account };
+      lastAccountSnapshotAt = Date.now();
       if (phone || displayName || businessName || avatarUrl || avatarInitials) {
         window.__kt4WhatsAppAccountIdentity = {
           ...account,
@@ -15316,13 +15336,13 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function scheduleWhatsAppConversationDecorationUpdate(force) {
-      renderVisibleWhatsAppConversationDecorationsFromCache();
       if (force) {
         conversationListDecorationForceRefresh = true;
       }
       if (conversationListDecorationScheduled) {
         return;
       }
+      renderVisibleWhatsAppConversationDecorationsFromCache();
       conversationListDecorationScheduled = true;
       window.setTimeout(refreshWhatsAppConversationDecorations, 120);
     }
@@ -17563,9 +17583,10 @@ ${contactProfileInjectedPanelRuntime}
       );
     }
 
-    async function emitAuthState() {
+    async function emitAuthState(reason) {
       const authState = resolveAuthState();
-      const account = authState === 'logged_in' ? readWhatsAppAccountSnapshot() : undefined;
+      const forceAccountSnapshot = /account_profile|identity|avatar|focus|visibility|bootstrap/.test(String(reason || ''));
+      const account = authState === 'logged_in' ? readWhatsAppAccountSnapshot(forceAccountSnapshot) : undefined;
       if (authState === 'logged_in') {
         scheduleWhatsAppAccountProfileProbe(account);
         if (account && typeof account.unreadCount === 'number') {
@@ -17739,7 +17760,7 @@ ${contactProfileInjectedPanelRuntime}
 
     async function runProbe(reason) {
       try {
-        const authState = await emitAuthState();
+        const authState = await emitAuthState(reason);
         const snapshot = authState === 'logged_in' ? await emitSessionSnapshot() : null;
         const composer = authState === 'logged_in' ? findComposerElement() : null;
         if (authState === 'logged_in') {
@@ -17782,6 +17803,19 @@ ${contactProfileInjectedPanelRuntime}
         probeScheduled = false;
         void runProbe(reason);
       }, 80);
+    }
+
+    function scheduleWhatsAppMutationProbe(reason) {
+      const nowMs = Date.now();
+      if (
+        mutationProbeLastScheduledAt > 0 &&
+        nowMs - mutationProbeLastScheduledAt >= 0 &&
+        nowMs - mutationProbeLastScheduledAt < WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS
+      ) {
+        return;
+      }
+      mutationProbeLastScheduledAt = nowMs;
+      scheduleProbe(reason || 'mutation');
     }
 
     function isWhatsAppPrimaryUnreadMutationNode(node) {
@@ -17841,7 +17875,7 @@ ${contactProfileInjectedPanelRuntime}
         scheduleWhatsAppUnreadCountProbe('unread_mutation');
       }
       if (records.some((record) => record.type !== 'characterData' && record.attributeName !== 'class')) {
-        scheduleProbe('mutation');
+        scheduleWhatsAppMutationProbe('mutation');
       }
     });
 
@@ -17893,11 +17927,11 @@ ${contactProfileInjectedPanelRuntime}
 
     window.setInterval(() => {
       scheduleProbe('interval');
-    }, 1500);
+    }, 3000);
 
     window.setInterval(() => {
       scheduleWhatsAppUnreadCountProbe('unread_interval');
-    }, 500);
+    }, 1000);
 
     scheduleProbe('bootstrap');
     scheduleWhatsAppUnreadCountProbe('unread_bootstrap');

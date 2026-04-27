@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge, Box, Button, Group, Paper, ScrollArea, Stack, Switch, Tabs, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import type { NetworkLogChannelV1, NetworkLogEntryV1, NetworkLogSnapshotV1 } from '@kt4/contracts';
 
@@ -18,6 +18,7 @@ type NetworkLogDetailRow = {
   value?: string | number | boolean | null;
 };
 
+const NETWORK_LOG_RENDER_LIMIT = 200;
 const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const NETWORK_LOG_REDACTED_VALUE = '[redacted]';
 const NETWORK_LOG_SENSITIVE_KEY_PATTERN =
@@ -436,27 +437,32 @@ export function NetworkLogWindowApp() {
 
   const entries = snapshot?.entries ?? [];
   const searchKeyword = search.trim().toLowerCase();
-  const filteredEntries = entries
-    .filter((entry) => matchesNetworkLogFilter(entry, filter))
-    .filter((entry) => {
-      if (!searchKeyword) {
-        return true;
-      }
-      return [
-        entry.method,
-        entry.url,
-        entry.serviceName,
-        entry.status === undefined ? undefined : String(entry.status),
-        entry.error,
-        entry.traceId,
-        entry.correlationId
-      ]
-        .filter(Boolean)
-        .some((value) => `${value}`.toLowerCase().includes(searchKeyword));
-    })
-    .slice()
-    .reverse();
-  const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? filteredEntries[0] ?? null;
+  const filteredEntries = useMemo(
+    () =>
+      entries
+        .filter((entry) => matchesNetworkLogFilter(entry, filter))
+        .filter((entry) => {
+          if (!searchKeyword) {
+            return true;
+          }
+          return [
+            entry.method,
+            entry.url,
+            entry.serviceName,
+            entry.status === undefined ? undefined : String(entry.status),
+            entry.error,
+            entry.traceId,
+            entry.correlationId
+          ]
+            .filter(Boolean)
+            .some((value) => `${value}`.toLowerCase().includes(searchKeyword));
+        })
+        .slice()
+        .reverse(),
+    [entries, filter, searchKeyword]
+  );
+  const visibleEntries = useMemo(() => filteredEntries.slice(0, NETWORK_LOG_RENDER_LIMIT), [filteredEntries]);
+  const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? visibleEntries[0] ?? null;
   const visibleEntry = redactionEnabled && selectedEntry ? redactNetworkLogEntry(selectedEntry) : selectedEntry;
   const visibleUrl = visibleEntry ? parseNetworkLogUrl(visibleEntry.url) : null;
 
@@ -564,8 +570,8 @@ export function NetworkLogWindowApp() {
         <Box className="network-log-modal__grid network-log-window__grid">
           <ScrollArea className="network-log-modal__list network-log-window__list">
             <Stack gap={6}>
-              {filteredEntries.length > 0 ? (
-                filteredEntries.map((entry) => (
+              {visibleEntries.length > 0 ? (
+                visibleEntries.map((entry) => (
                   <UnstyledButton
                     key={entry.id}
                     className="network-log-row"

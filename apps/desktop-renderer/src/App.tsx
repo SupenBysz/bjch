@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -531,7 +532,7 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
     gapFillInFlightCount?: number;
   };
 };
-type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'tag-center' | 'quick-phrase' | 'settings';
+type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'teams' | 'tag-center' | 'quick-phrase' | 'settings';
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
   id: HomeWorkspaceTabID;
@@ -566,6 +567,7 @@ const NETWORK_LOG_DETAIL_TABS: Array<{ id: NetworkLogDetailTab; zh: string; en: 
   { id: 'raw', zh: '原始', en: 'Raw JSON' }
 ];
 
+const NETWORK_LOG_RENDER_LIMIT = 200;
 const NETWORK_LOG_REDACTED_VALUE = '[redacted]';
 const NETWORK_LOG_SENSITIVE_KEY_PATTERN =
   /(authorization|cookie|token|password|secret|apikey|api-key|api_key|accessToken|refreshToken|set-cookie)/i;
@@ -1361,7 +1363,8 @@ const WORKBENCH_COPY: Record<
     tools: {
       'lead-gen': '接粉获客',
       automation: '自动化',
-      contacts: '团队管理',
+      contacts: '客户管理',
+      teams: '团队管理',
       'tag-center': '客户属性',
       'quick-phrase': '快捷话术',
       settings: '设置'
@@ -1404,6 +1407,7 @@ const WORKBENCH_COPY: Record<
       'lead-gen': 'Lead Gen',
       automation: 'Automation',
       contacts: 'Contacts',
+      teams: 'Team Management',
       'tag-center': 'Customer Attributes',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
@@ -3445,6 +3449,26 @@ function stableSerialize(value: unknown): string {
   return `{${entries.map(([key, entryValue]) => `${JSON.stringify(key)}:${stableSerialize(entryValue)}`).join(',')}}`;
 }
 
+function normalizeRuntimeSummaryRenderSignatureValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeRuntimeSummaryRenderSignatureValue(item));
+  }
+
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => !/(?:At|Date)$/.test(key))
+      .map(([key, entryValue]) => [key, normalizeRuntimeSummaryRenderSignatureValue(entryValue)])
+  );
+}
+
+function buildRuntimeSummaryRenderSignature(value: RuntimeSummary | null | undefined): string {
+  return stableSerialize(normalizeRuntimeSummaryRenderSignatureValue(value ?? null));
+}
+
 function buildContactProfileDetailSignature(detail: ContactProfileDetailV1 | null | undefined) {
   if (!detail) {
     return '';
@@ -4035,6 +4059,36 @@ export function App() {
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
+  const authRenderSignatureRef = useRef('');
+  const summaryRenderSignatureRef = useRef('');
+  const pluginResolutionRenderSignatureRef = useRef('');
+
+  const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
+    const nextSignature = stableSerialize(nextAuth);
+    if (authRenderSignatureRef.current === nextSignature) {
+      return;
+    }
+    authRenderSignatureRef.current = nextSignature;
+    setAuth(nextAuth);
+  };
+
+  const commitSummary = (nextSummary: RuntimeSummary | null) => {
+    const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
+    if (summaryRenderSignatureRef.current === nextSignature) {
+      return;
+    }
+    summaryRenderSignatureRef.current = nextSignature;
+    setSummary(nextSummary);
+  };
+
+  const commitPluginResolutionSnapshot = (nextSnapshot: HostPluginResolutionSnapshot | null) => {
+    const nextSignature = stableSerialize(nextSnapshot);
+    if (pluginResolutionRenderSignatureRef.current === nextSignature) {
+      return;
+    }
+    pluginResolutionRenderSignatureRef.current = nextSignature;
+    setPluginResolutionSnapshot(nextSnapshot);
+  };
   const [pluginDebugPluginId, setPluginDebugPluginId] = useState('');
   const [pluginDebugPlatform, setPluginDebugPlatform] = useState('');
   const [pluginDebugSessionId, setPluginDebugSessionId] = useState('');
@@ -4422,7 +4476,7 @@ export function App() {
 
   useEffect(() => {
     if (!error && auth?.lastError && auth.status !== 'authenticated') {
-      showAppMessage(auth.lastError, 'error');
+      showAppMessage(formatLoginRequestError(auth.lastError), 'error');
     }
   }, [auth?.lastError, auth?.status, error]);
 
@@ -4477,9 +4531,9 @@ export function App() {
         if (!active) {
           return;
         }
-        setAuth(authSnapshot);
+        commitAuth(authSnapshot);
         if (unauthenticatedRuntimeSummary) {
-          setSummary(unauthenticatedRuntimeSummary);
+          commitSummary(unauthenticatedRuntimeSummary);
         }
 
         if (authSnapshot.status === 'authenticated') {
@@ -4530,12 +4584,12 @@ export function App() {
             setWorkspaceZoomFactor(clampWorkspaceZoomFactor(persistedZoomFactor));
           }
           setRestoredLocalPersistence(runtimeSummary.localPersistence ?? null);
-          setSummary(runtimeSummary);
-          setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
+          commitSummary(runtimeSummary);
+          commitPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
         } else {
           setRestoredLocalPersistence(null);
-          setSummary(unauthenticatedRuntimeSummary ?? null);
-          setPluginResolutionSnapshot(null);
+          commitSummary(unauthenticatedRuntimeSummary ?? null);
+          commitPluginResolutionSnapshot(null);
           setWorkspaceZoomFactor(DEFAULT_WORKSPACE_ZOOM_FACTOR);
         }
       } catch (loadError) {
@@ -4780,7 +4834,7 @@ export function App() {
         instanceId: args.instanceId
       });
       const runtimeSummary = await bridge.getRuntimeSummary();
-      setSummary(runtimeSummary);
+      commitSummary(runtimeSummary);
 
       if (result.status === 'ok') {
         const runtimeAvailable = result.runtime && typeof result.runtime === 'object';
@@ -4839,7 +4893,7 @@ export function App() {
         instanceId: args.instanceId
       });
       const runtimeSummary = await bridge.getRuntimeSummary();
-      setSummary(runtimeSummary);
+      commitSummary(runtimeSummary);
 
       if (result.status === 'ok') {
         setRuntimeReinjectState({
@@ -5016,7 +5070,7 @@ export function App() {
   }, [windowBridge]);
 
   useEffect(() => {
-    if (!bridge) {
+    if (!bridge || !isNetworkLogOpen) {
       return;
     }
 
@@ -5039,7 +5093,7 @@ export function App() {
       active = false;
       unsubscribe?.();
     };
-  }, [bridge]);
+  }, [bridge, isNetworkLogOpen]);
 
   useEffect(() => {
     let active = true;
@@ -5155,20 +5209,20 @@ export function App() {
         username: normalizedUsername,
         password: normalizedPassword
       });
-      setAuth(snapshot);
+      commitAuth(snapshot);
       if (snapshot.status !== 'authenticated') {
-        showAppError(snapshot.lastError ?? '登录失败');
+        showAppError(formatLoginRequestError(snapshot.lastError ?? '登录失败'));
         return;
       }
       const [runtimeSummary, pluginResolution] = await Promise.all([
         bridge.getRuntimeSummary(),
         bridge.getPluginResolutionSnapshot().catch(() => null)
       ]);
-      setSummary(runtimeSummary);
-      setPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
+      commitSummary(runtimeSummary);
+      commitPluginResolutionSnapshot(pluginResolution ?? runtimeSummary.pluginResolution ?? null);
       setPassword('');
     } catch (loginError) {
-      showAppError(loginError instanceof Error ? loginError.message : copy.loginFailed);
+      showAppError(formatLoginRequestError(loginError));
     } finally {
       setSubmitting(false);
       setQuickLoginKey(null);
@@ -5189,7 +5243,7 @@ export function App() {
         bridge.getRuntimeSummary()
       ]);
       setConsumptionModePolicy(policy);
-      setSummary(runtimeSummary);
+      commitSummary(runtimeSummary);
       showAppMessage(
         locale === 'zh-CN'
           ? `消费模式已切换为${formatConsumptionModeLabel(selectedMode, locale)}`
@@ -5227,9 +5281,9 @@ export function App() {
       return;
     }
     const snapshot = await bridge.logout();
-    setAuth(snapshot);
-    setSummary(null);
-    setPluginResolutionSnapshot(null);
+    commitAuth(snapshot);
+    commitSummary(null);
+    commitPluginResolutionSnapshot(null);
     setPluginDebugSessionId('');
     setPluginActionError(null);
     setPluginActionResult(null);
@@ -5265,7 +5319,7 @@ export function App() {
     setPluginActionError(null);
     try {
       const snapshot = await bridge.getPluginResolutionSnapshot();
-      setPluginResolutionSnapshot(snapshot);
+      commitPluginResolutionSnapshot(snapshot);
       setPluginActionResult(locale === 'zh-CN' ? '已刷新插件解析快照' : 'Plugin resolution snapshot refreshed');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_resolution_snapshot_failed');
@@ -5292,7 +5346,7 @@ export function App() {
           : undefined
       );
       const snapshot = await bridge.getPluginResolutionSnapshot();
-      setPluginResolutionSnapshot(snapshot);
+      commitPluginResolutionSnapshot(snapshot);
       setPluginActionResult(locale === 'zh-CN' ? '已触发正式插件解析' : 'Official plugin resolve triggered');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_registry_resolve_failed');
@@ -5320,7 +5374,7 @@ export function App() {
         correlationId: pluginCorrelationId.trim() || undefined
       });
       const snapshot = await bridge.getPluginResolutionSnapshot();
-      setPluginResolutionSnapshot(snapshot);
+      commitPluginResolutionSnapshot(snapshot);
       setPluginActionResult(locale === 'zh-CN' ? '已挂载调试覆盖' : 'Debug override attached');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_attach_failed');
@@ -5353,7 +5407,7 @@ export function App() {
       });
       setPluginDebugSessionId(session.sessionId);
       const snapshot = await bridge.getPluginResolutionSnapshot();
-      setPluginResolutionSnapshot(snapshot);
+      commitPluginResolutionSnapshot(snapshot);
       setPluginActionResult(locale === 'zh-CN' ? '已创建并挂载调试会话' : 'Debug session created and attached');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_session_create_failed');
@@ -5372,7 +5426,7 @@ export function App() {
     setPluginActionResult(null);
     try {
       const snapshot = await bridge.clearPluginDebugOverride();
-      setPluginResolutionSnapshot(snapshot);
+      commitPluginResolutionSnapshot(snapshot);
       setPluginActionResult(locale === 'zh-CN' ? '已清除调试覆盖' : 'Debug override cleared');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_clear_failed');
@@ -5663,14 +5717,15 @@ export function App() {
   }
 
   function openWorkbenchTool(tool: WorkbenchTool) {
+    const effectiveTool: WorkbenchTool = tool === 'contacts' ? 'teams' : tool;
     if (
-      tool === 'quick-phrase' &&
+      effectiveTool === 'quick-phrase' &&
       (quickPhraseCapability?.status === 'disabled' || quickPhraseCapability?.status === 'uninstalled')
     ) {
       return;
     }
 
-    const tabId = buildHomeWorkspaceToolTabId(tool);
+    const tabId = buildHomeWorkspaceToolTabId(effectiveTool);
     setHomeWorkspaceTabs((current) =>
       current.some((tab) => tab.id === tabId)
         ? current
@@ -5678,7 +5733,7 @@ export function App() {
             ...current,
             {
               id: tabId,
-              tool,
+              tool: effectiveTool,
               closable: true
             }
           ]
@@ -5716,7 +5771,29 @@ export function App() {
     return raw
       .replace(/^Error invoking remote method '[^']+':\s*/i, '')
       .replace(/^Error:\s*/i, '')
+      .replace(/^TypeError:\s*/i, '')
       .trim() || 'request_failed';
+  }
+
+  function formatLoginRequestError(error: unknown) {
+    const message = normalizeDesktopBridgeError(error);
+    const lower = message.toLowerCase();
+    if (
+      lower.includes('fetch failed') ||
+      lower.includes('failed to fetch') ||
+      lower.includes('networkerror') ||
+      lower.includes('network error') ||
+      lower.includes('econnrefused') ||
+      lower.includes('etimedout') ||
+      lower.includes('timeout') ||
+      lower.includes('could not connect') ||
+      lower.includes('connect')
+    ) {
+      return locale === 'zh-CN'
+        ? '无法连接登录服务，请检查网络、代理设置或业务服务地址后重试。'
+        : 'Cannot reach the sign-in service. Check network, proxy settings, or service URL and try again.';
+    }
+    return message || copy.loginFailed;
   }
 
   function isAuthSessionExpiredError(error: unknown) {
@@ -5743,8 +5820,16 @@ export function App() {
     return (
       message.includes('gateway_org_upstream_unavailable') ||
       message.includes('gateway_auth_upstream_unavailable') ||
+      message.includes('org_service_auth_unavailable') ||
+      message.includes('org_service_auth_failed') ||
+      message.includes('org_service_unreachable') ||
+      message.includes('fetch failed') ||
+      message.includes('failed to fetch') ||
+      message.includes('networkerror') ||
+      message.includes('network error') ||
       message.includes('upstream_unavailable') ||
       message.includes('service unavailable') ||
+      message.includes('econnrefused') ||
       message.includes('502') ||
       message.includes('503') ||
       message.includes('504')
@@ -5768,6 +5853,21 @@ export function App() {
     if (lower.includes('org_team_conflict')) {
       return locale === 'zh-CN' ? '团队或成员状态已变化，请刷新后重试。' : 'The team or member state changed. Refresh and try again.';
     }
+    if (lower.includes('org_service_route_not_found') || lower.includes('404 page not found')) {
+      return locale === 'zh-CN'
+        ? '组织服务地址未配置或网关未接入组织服务，请检查 KT4_ORG_SERVICE_URL。'
+        : 'Organization service route is unavailable. Check KT4_ORG_SERVICE_URL.';
+    }
+    if (lower.includes('org_service_auth_unavailable') || lower.includes('org_service_auth_failed')) {
+      return locale === 'zh-CN'
+        ? '团队服务暂时无法使用当前登录态，已降级为只读，不影响登录。'
+        : 'Team service cannot use the current session. It is degraded to read-only and will not affect sign-in.';
+    }
+    if (lower.includes('org_service_unreachable') || lower.includes('fetch failed') || lower.includes('failed to fetch')) {
+      return locale === 'zh-CN'
+        ? '组织服务暂不可达，团队管理已降级，不影响登录和其它功能。'
+        : 'Organization service is unreachable. Team management is degraded and will not affect sign-in or other features.';
+    }
     if (isTeamServiceUnavailableError(error)) {
       return locale === 'zh-CN'
         ? '组织服务暂不可用，当前仅展示已加载团队数据。'
@@ -5786,8 +5886,8 @@ export function App() {
     setSelectedTeamId(null);
     setTeamError(null);
     setTeamReadOnly(false);
-    setSummary(null);
-    setPluginResolutionSnapshot(null);
+    commitSummary(null);
+    commitPluginResolutionSnapshot(null);
     setPluginActionError(null);
     setPluginActionResult(null);
 
@@ -5797,7 +5897,7 @@ export function App() {
         if (snapshot.status === 'authenticated') {
           await handleLogout();
         } else {
-          setAuth(snapshot);
+          commitAuth(snapshot);
         }
       } catch {
         await handleLogout();
@@ -5859,6 +5959,7 @@ export function App() {
       ]);
       setTeamOverview((current) => mergeTeamIntoOverview(current, detail.team));
       setTeamMembers(Array.isArray(detail.members) ? detail.members : members);
+      setTeamReadOnly(false);
     } catch (memberLoadError) {
       setTeamMembers([]);
       if (!(await handleTeamRequestError(memberLoadError))) {
@@ -6461,31 +6562,41 @@ export function App() {
 
   const selectedPlugin = summary?.plugins.find((plugin) => plugin.platform === selectedPlatform) ?? null;
   const selectedRuntimePlatformLabel = resolvePlatformLabel(selectedPlatform);
-  const networkLogEntries = networkLogSnapshot?.entries ?? [];
+  const networkLogEntries = isNetworkLogOpen ? (networkLogSnapshot?.entries ?? []) : [];
   const networkLogSearchKeyword = networkLogSearch.trim().toLowerCase();
-  const filteredNetworkLogEntries = networkLogEntries
-    .filter((entry) => matchesNetworkLogFilter(entry, networkLogFilter))
-    .filter((entry) => {
-      if (!networkLogSearchKeyword) {
-        return true;
-      }
-      return [
-        entry.method,
-        entry.url,
-        entry.serviceName,
-        entry.status === undefined ? undefined : String(entry.status),
-        entry.error,
-        entry.traceId,
-        entry.correlationId
-      ]
-        .filter(Boolean)
-        .some((value) => `${value}`.toLowerCase().includes(networkLogSearchKeyword));
-    })
-    .slice()
-    .reverse();
+  const filteredNetworkLogEntries = useMemo(() => {
+    if (!isNetworkLogOpen) {
+      return [];
+    }
+
+    return networkLogEntries
+      .filter((entry) => matchesNetworkLogFilter(entry, networkLogFilter))
+      .filter((entry) => {
+        if (!networkLogSearchKeyword) {
+          return true;
+        }
+        return [
+          entry.method,
+          entry.url,
+          entry.serviceName,
+          entry.status === undefined ? undefined : String(entry.status),
+          entry.error,
+          entry.traceId,
+          entry.correlationId
+        ]
+          .filter(Boolean)
+          .some((value) => `${value}`.toLowerCase().includes(networkLogSearchKeyword));
+      })
+      .slice()
+      .reverse();
+  }, [isNetworkLogOpen, networkLogEntries, networkLogFilter, networkLogSearchKeyword]);
+  const visibleNetworkLogEntries = useMemo(
+    () => filteredNetworkLogEntries.slice(0, NETWORK_LOG_RENDER_LIMIT),
+    [filteredNetworkLogEntries]
+  );
   const selectedNetworkLogEntry =
     filteredNetworkLogEntries.find((entry) => entry.id === selectedNetworkLogId) ??
-    filteredNetworkLogEntries[0] ??
+    visibleNetworkLogEntries[0] ??
     null;
   const visibleNetworkLogEntry =
     networkLogRedactionEnabled && selectedNetworkLogEntry ? redactNetworkLogEntry(selectedNetworkLogEntry) : selectedNetworkLogEntry;
@@ -7055,15 +7166,15 @@ export function App() {
     disabled?: boolean;
   }> = [
     {
-      tool: 'contacts' as const,
-      label: workspaceCopy.tools.contacts,
+      tool: 'teams' as const,
+      label: workspaceCopy.tools.teams,
       lead:
         locale === 'zh-CN'
-          ? '统一浏览各端口联系人，并继续通过 kt4-contact-profile-service 读取档案。'
-      : 'Browse contacts across ports through kt4-contact-profile-service.',
+          ? '管理小组、成员和团队角色，按组织服务团队概览展示。'
+          : 'Manage groups, members, and team roles from the org team overview.',
       accentColor: '#228be6',
       iconSrc: homeToolIconContacts,
-      badge: locale === 'zh-CN' ? `${contactsToolInstances.length} 个账号` : `${contactsToolInstances.length} accounts`
+      badge: locale === 'zh-CN' ? `${teamOverviewTotalCount} 个团队` : `${teamOverviewTotalCount} teams`
     },
     {
       tool: 'tag-center' as const,
@@ -7129,18 +7240,13 @@ export function App() {
   });
   const homeQuickEntryItems = [
     {
-      id: 'contacts',
-      label: workspaceCopy.tools.contacts,
-      lead:
-        selectedContactsToolDisplayName === (locale === 'zh-CN' ? '未选择账号' : 'No account selected')
-          ? locale === 'zh-CN'
-            ? '统一浏览联系人'
-            : 'Browse contacts'
-          : selectedContactsToolDisplayName,
+      id: 'teams',
+      label: workspaceCopy.tools.teams,
+      lead: currentTeamLabel,
       iconSrc: homeToolIconContacts,
       accentColor: '#228be6',
       onClick: () => {
-        openWorkbenchTool('contacts');
+        openWorkbenchTool('teams');
       }
     },
     {
@@ -10120,6 +10226,281 @@ export function App() {
     );
   }
 
+  function renderTeamWorkspaceContent() {
+    return (
+      <Box className="team-workspace">
+        <Box className="team-workspace__hero">
+          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+            <Box>
+              <MobileSectionTitle
+                className="mobile-section-title--page"
+                icon={<IconUsersGroup size={18} stroke={1.55} />}
+                title={locale === 'zh-CN' ? '团队管理' : 'Team Management'}
+              />
+              <Text c="dimmed" mt={6} size="sm">
+                {locale === 'zh-CN'
+                  ? '创建小组并管理小组成员；公司和部门仅按组织服务结果只读展示。'
+                  : 'Create groups and manage group members. Companies and departments are read-only.'}
+              </Text>
+            </Box>
+            <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
+              <Badge variant="light">
+                {teamOverviewTotalCount} {locale === 'zh-CN' ? '团队' : 'teams'}
+              </Badge>
+              {teamReadOnly ? <Badge variant="light">{locale === 'zh-CN' ? '只读' : 'Read only'}</Badge> : null}
+            </Group>
+          </Group>
+
+          <Box className="team-workspace__section-tabs" data-active-section={selectedTeamSection}>
+            {TEAM_NAV.map((item) => (
+              <UnstyledButton
+                key={item.id}
+                type="button"
+                className="team-workspace__section-tab"
+                data-active={selectedTeamSection === item.id ? 'true' : 'false'}
+                onClick={() => setSelectedTeamSection(item.id)}
+              >
+                {item[locale === 'zh-CN' ? 'zh' : 'en']}
+              </UnstyledButton>
+            ))}
+          </Box>
+
+          <Group mt="md" align="flex-end" className="team-workspace__create-row">
+            <TextInput
+              label={locale === 'zh-CN' ? '小组名称' : 'Group Name'}
+              placeholder={locale === 'zh-CN' ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+              value={teamCreateName}
+              onChange={(event) => setTeamCreateName(event.currentTarget.value)}
+              style={{ flex: 1, minWidth: 220 }}
+            />
+            <Button onClick={() => void handleCreateTeam()} loading={teamLoading} disabled={teamReadOnly}>
+              {locale === 'zh-CN' ? '创建小组' : 'Create Group'}
+            </Button>
+            <Button variant="default" onClick={() => void loadMyTeams()} loading={teamLoading}>
+              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+            </Button>
+          </Group>
+
+          {teamError ? (
+            <Box className="team-workspace__feedback" data-tone={teamReadOnly ? 'warning' : 'error'}>
+              {teamError}
+            </Box>
+          ) : null}
+        </Box>
+
+        <Box className="team-workspace__content">
+          <Box className="team-workspace__list-panel">
+            <Group justify="space-between" align="center" className="team-workspace__panel-head">
+              <Box>
+                <Text fw={800}>{currentTeamLabel}</Text>
+                <Text size="xs" c="dimmed">
+                  {locale === 'zh-CN' ? '来自团队概览' : 'From team overview'}
+                </Text>
+              </Box>
+              <Badge variant="light">{teamItems.length}</Badge>
+            </Group>
+
+            <ScrollArea className="team-workspace__team-scroll" type="auto">
+              <Stack gap={8} className="team-workspace__team-list">
+                {teamItems.length > 0 ? (
+                  teamItems.map((team) => (
+                    <UnstyledButton
+                      key={team.id}
+                      type="button"
+                      className="team-workspace__team-row"
+                      data-active={selectedTeam?.id === team.id ? 'true' : 'false'}
+                      data-readonly={team.teamType === 'group' ? 'false' : 'true'}
+                      onClick={() => setSelectedTeamId(team.id)}
+                    >
+                      <Box className="team-workspace__team-copy">
+                        <Group gap={7} wrap="nowrap">
+                          <Text fw={850} truncate>
+                            {team.name}
+                          </Text>
+                          <Badge variant="light">{resolveTeamTypeLabel(team.teamType, locale)}</Badge>
+                        </Group>
+                        <Text size="xs" c="dimmed" truncate>
+                          {locale === 'zh-CN' ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                        </Text>
+                      </Box>
+                      <Box className="team-workspace__team-meta">
+                        <Badge variant="light">{resolveTeamRoleLabel(team.myRole, locale)}</Badge>
+                        <Text size="xs" c="dimmed">
+                          {team.memberCount} {locale === 'zh-CN' ? '人' : 'members'}
+                        </Text>
+                      </Box>
+                    </UnstyledButton>
+                  ))
+                ) : (
+                  <Box className="team-workspace__empty">
+                    {teamLoading
+                      ? locale === 'zh-CN'
+                        ? '正在加载团队...'
+                        : 'Loading teams...'
+                      : locale === 'zh-CN'
+                        ? '当前分类暂无团队。'
+                        : 'No teams in this section.'}
+                  </Box>
+                )}
+              </Stack>
+            </ScrollArea>
+          </Box>
+
+          <Box className="team-workspace__detail-panel">
+            {selectedTeam ? (
+              <>
+                <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__detail-head">
+                  <Box className="team-workspace__detail-title">
+                    <Group gap={8} wrap="nowrap">
+                      <Text fw={880} size="lg" truncate>
+                        {selectedTeam.name}
+                      </Text>
+                      <Badge variant="light">{resolveTeamTypeLabel(selectedTeam.teamType, locale)}</Badge>
+                    </Group>
+                    <Text size="sm" c="dimmed">
+                      {locale === 'zh-CN' ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
+                      {' · '}
+                      {selectedTeam.memberCount} {locale === 'zh-CN' ? '成员' : 'members'}
+                    </Text>
+                  </Box>
+                  {teamMemberLoading ? <Badge variant="light">{locale === 'zh-CN' ? '同步中' : 'Syncing'}</Badge> : null}
+                </Group>
+
+                {!selectedTeamIsWritableGroup || teamReadOnly ? (
+                  <Box className="team-workspace__notice">
+                    {!selectedTeamIsWritableGroup
+                      ? locale === 'zh-CN'
+                        ? '该团队类型由后台维护，客户端仅支持查看成员。'
+                        : 'This team type is maintained in admin and is read-only in the client.'
+                      : locale === 'zh-CN'
+                        ? '组织服务暂不可用，写操作已临时禁用。'
+                        : 'Organization service is unavailable, so write actions are disabled.'}
+                  </Box>
+                ) : null}
+
+                {canManageSelectedTeam ? (
+                  <Box className="team-workspace__member-form">
+                    <Group justify="space-between" align="center">
+                      <Text fw={850}>{locale === 'zh-CN' ? '添加成员' : 'Add Member'}</Text>
+                      <Text size="xs" c="dimmed">
+                        {locale === 'zh-CN' ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
+                      </Text>
+                    </Group>
+                    <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
+                      <TextInput
+                        label={locale === 'zh-CN' ? '登录账号' : 'Username'}
+                        value={teamMemberUsername}
+                        onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
+                      />
+                      <TextInput
+                        label={locale === 'zh-CN' ? '显示名称' : 'Display Name'}
+                        value={teamMemberDisplayName}
+                        onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
+                      />
+                      <TextInput
+                        label={locale === 'zh-CN' ? '初始密码' : 'Initial Password'}
+                        placeholder={locale === 'zh-CN' ? '已有账号可留空' : 'Optional for existing users'}
+                        value={teamMemberInitialPassword}
+                        onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
+                      />
+                    </SimpleGrid>
+                    <Group justify="flex-end">
+                      <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
+                        {locale === 'zh-CN' ? '添加成员' : 'Add Member'}
+                      </Button>
+                    </Group>
+                  </Box>
+                ) : null}
+
+                <Box className="team-workspace__members">
+                  <Group justify="space-between" align="center" className="team-workspace__section-head">
+                    <Text fw={850}>{locale === 'zh-CN' ? '成员列表' : 'Members'}</Text>
+                    <Badge variant="light">{teamMembers.length}</Badge>
+                  </Group>
+                  <ScrollArea className="team-workspace__member-scroll" type="auto">
+                    <Stack gap={8}>
+                      {teamMembers.length > 0 ? (
+                        teamMembers.map((member) => (
+                          <Box key={member.userId} className="team-workspace__member-row">
+                            <Box className="team-workspace__member-copy">
+                              <Group gap={7} wrap="nowrap">
+                                <Text fw={850} truncate>
+                                  {member.displayName || member.username}
+                                </Text>
+                                <Badge variant="light">{resolveTeamRoleLabel(member.teamRole, locale)}</Badge>
+                              </Group>
+                              <Text size="xs" c="dimmed" truncate>
+                                {member.username}
+                                {member.allowedClientTypes?.length ? ` · ${member.allowedClientTypes.join(', ')}` : ''}
+                              </Text>
+                            </Box>
+                            {canManageSelectedTeam && member.teamRole !== 'owner' ? (
+                              <Group gap={6} wrap="nowrap" className="team-workspace__member-actions">
+                                {canManageSelectedTeamRoles && member.teamRole === 'member' ? (
+                                  <Button
+                                    size="xs"
+                                    variant="light"
+                                    onClick={() => void handleSetTeamMemberRole(member, 'admin')}
+                                  >
+                                    {locale === 'zh-CN' ? '设为管理员' : 'Make Admin'}
+                                  </Button>
+                                ) : null}
+                                {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
+                                  <Button
+                                    size="xs"
+                                    variant="light"
+                                    onClick={() => void handleSetTeamMemberRole(member, 'member')}
+                                  >
+                                    {locale === 'zh-CN' ? '降为成员' : 'Make Member'}
+                                  </Button>
+                                ) : null}
+                                {member.teamRole === 'member' ? (
+                                  <Button
+                                    size="xs"
+                                    color="red"
+                                    variant="subtle"
+                                    onClick={() => {
+                                      const confirmed = window.confirm(
+                                        locale === 'zh-CN' ? '确认移除该成员？' : 'Remove this member?'
+                                      );
+                                      if (confirmed) {
+                                        void handleRemoveTeamMember(member);
+                                      }
+                                    }}
+                                  >
+                                    {locale === 'zh-CN' ? '移除' : 'Remove'}
+                                  </Button>
+                                ) : null}
+                              </Group>
+                            ) : null}
+                          </Box>
+                        ))
+                      ) : (
+                        <Box className="team-workspace__empty">
+                          {teamMemberLoading
+                            ? locale === 'zh-CN'
+                              ? '正在加载成员...'
+                              : 'Loading members...'
+                            : locale === 'zh-CN'
+                              ? '暂无成员数据。'
+                              : 'No member data.'}
+                        </Box>
+                      )}
+                    </Stack>
+                  </ScrollArea>
+                </Box>
+              </>
+            ) : (
+              <Box className="team-workspace__empty team-workspace__empty--detail">
+                {locale === 'zh-CN' ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
+              </Box>
+            )}
+          </Box>
+        </Box>
+      </Box>
+    );
+  }
+
   if (!bridge) {
     return (
       <main className="screen-shell">
@@ -11317,7 +11698,9 @@ export function App() {
                           </ScrollArea>
                         </Paper>
                         <Box className="home-workspace-panel kt4-themed-scrollbar">
-                          {selectedWorkbenchTool === 'contacts' ? (
+                          {selectedWorkbenchTool === 'teams' ? (
+                            renderTeamWorkspaceContent()
+                          ) : selectedWorkbenchTool === 'contacts' ? (
                         <Box className="contacts-tool-workspace">
                           <Paper withBorder p="lg" className="tag-center-hero">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -15125,7 +15508,7 @@ export function App() {
         centered
         className="network-log-modal"
       >
-        <Stack gap="md">
+        {isNetworkLogOpen ? <Stack gap="md">
           <Group justify="space-between" align="center" gap="sm">
             <Group gap={6} wrap="wrap">
               {NETWORK_LOG_FILTERS.map((item) => (
@@ -15199,8 +15582,8 @@ export function App() {
           <Box className="network-log-modal__grid">
             <ScrollArea className="network-log-modal__list" h={460}>
               <Stack gap={6}>
-                {filteredNetworkLogEntries.length > 0 ? (
-                  filteredNetworkLogEntries.map((entry) => (
+                {visibleNetworkLogEntries.length > 0 ? (
+                  visibleNetworkLogEntries.map((entry) => (
                     <UnstyledButton
                       key={entry.id}
                       className="network-log-row"
@@ -15447,7 +15830,7 @@ export function App() {
               </Tabs>
             </Paper>
           </Box>
-        </Stack>
+        </Stack> : null}
       </Modal>
       <Modal
         opened={isLogoutConfirmOpen}

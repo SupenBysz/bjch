@@ -766,6 +766,22 @@ interface Kt4ListEnvelope<T> {
   items: T[];
 }
 
+function buildTeamOverviewFromTeamList(items: DesktopTeamSummaryV1[]): DesktopTeamOverviewV1 {
+  const authSnapshot = authRuntime.snapshot();
+  const userId = authSnapshot.userId;
+  const joinedTeams = Array.isArray(items) ? items : [];
+  const createdTeams = joinedTeams.filter((team) => team.createdBy === userId || team.ownerUserId === userId);
+  const ownerTeams = joinedTeams.filter((team) => team.myRole === 'owner' || team.ownerUserId === userId);
+  const manageableTeams = joinedTeams.filter((team) => team.myRole === 'owner' || team.myRole === 'admin');
+
+  return {
+    joinedTeams,
+    createdTeams,
+    ownerTeams,
+    manageableTeams
+  };
+}
+
 function isTeamGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
   const code = `${payload.code ?? ''}`.trim().toLowerCase();
   const message = `${payload.message ?? ''}`.trim().toLowerCase();
@@ -787,19 +803,39 @@ async function sendTeamGatewayRequest<T>(args: {
   payload?: unknown;
 }): Promise<T> {
   const accessToken = authRuntime.getAccessToken();
-  if (!accessToken) {
-    await handleForcedLogout('auth_session_expired');
-    throw new Error('auth_session_expired');
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
+    throw new Error('org_service_auth_unavailable');
   }
-  const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
-    method: args.method ?? 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      'X-Trace-ID': buildCorrelationId('desktop-team')
-    },
-    body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
-  });
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  const correlationId = buildCorrelationId('desktop-team');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${accessToken}`,
+    'X-Trace-ID': correlationId,
+    'X-Correlation-Id': correlationId,
+    'X-KTC-Device-Id': authSnapshot.deviceId,
+    'X-KT4-Actor-User-Id': authSnapshot.userId
+  };
+  if (authSnapshot.username) {
+    headers['X-KT4-Actor-Username'] = authSnapshot.username;
+  }
+  if (identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId) {
+    headers['X-KT4-Actor-Org-Id'] = identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId ?? '';
+  }
+  if (identity?.memberId ?? authSnapshot.privateRuntime?.memberId) {
+    headers['X-KT4-Actor-Employee-Id'] = identity?.memberId ?? authSnapshot.privateRuntime?.memberId ?? '';
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${orgBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+      method: args.method ?? 'GET',
+      headers,
+      body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+    });
+  } catch {
+    throw new Error('org_service_unreachable');
+  }
   const text = await response.text();
   let payload: Kt4ApiEnvelope<T>;
   try {
@@ -809,10 +845,14 @@ async function sendTeamGatewayRequest<T>(args: {
   }
   if (!response.ok || (payload.code && payload.code !== 'OK')) {
     if (isTeamGatewayAuthFailure(response, payload as Kt4ApiEnvelope<unknown>)) {
-      await handleForcedLogout('auth_session_expired');
-      throw new Error('auth_session_expired');
+      throw new Error('org_service_auth_failed');
     }
-    throw new Error(payload.message || payload.code || `${response.status} ${response.statusText}`);
+    const rawMessage = payload.message || payload.code || `${response.status} ${response.statusText}`;
+    const normalizedMessage = rawMessage.toLowerCase();
+    if (response.status === 404 && normalizedMessage.includes('page not found')) {
+      throw new Error('org_service_route_not_found');
+    }
+    throw new Error(rawMessage);
   }
   if (payload.data === undefined) {
     throw new Error('team_api_empty_response');
@@ -828,9 +868,17 @@ async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
 }
 
 async function getMyTeamOverview(): Promise<DesktopTeamOverviewV1> {
-  return sendTeamGatewayRequest<DesktopTeamOverviewV1>({
-    endpoint: '/api/v1/org/my/team-overview'
-  });
+  try {
+    return await sendTeamGatewayRequest<DesktopTeamOverviewV1>({
+      endpoint: '/api/v1/org/my/team-overview'
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    if (!message.includes('org_service_route_not_found')) {
+      throw error;
+    }
+    return buildTeamOverviewFromTeamList(await listMyTeams());
+  }
 }
 
 async function createMyTeam(request: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1> {
@@ -3522,8 +3570,13 @@ async function syncPrivateServiceContext(force = false) {
     return;
   }
 
-  await privateModeModule.applyServiceContext(mapAuthPrivateRuntimeToSessionContext(authSnapshot.privateRuntime));
-  if (!force && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS) {
+  const hasFreshPrivateServiceContext =
+    !force && lastPrivateServiceContextSyncAt > 0 && now - lastPrivateServiceContextSyncAt < PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS;
+  if (!hasFreshPrivateServiceContext) {
+    await privateModeModule.applyServiceContext(mapAuthPrivateRuntimeToSessionContext(authSnapshot.privateRuntime));
+  }
+
+  if (hasFreshPrivateServiceContext) {
     const flushResult = await privateModeModule.flushPending();
     if (flushResult.attempted > 0) {
       privateSyncSnapshot = {
