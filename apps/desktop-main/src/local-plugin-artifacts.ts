@@ -18355,7 +18355,7 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-translation-preview-toolbar {
   position: absolute;
-  top: -32px;
+  top: -30px;
   right: 8px;
   z-index: 2147483600;
   display: flex;
