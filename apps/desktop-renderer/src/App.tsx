@@ -14566,7 +14566,7 @@ export function App() {
                       top: 0,
                       right: 0,
                       bottom: 0,
-                      width: isHomeScene ? 387 : 320
+                      width: isHomeScene ? 380 : 320
                     }
               }
             >

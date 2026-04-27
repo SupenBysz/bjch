@@ -16307,30 +16307,154 @@ ${contactProfileInjectedPanelRuntime}
       return roots;
     }
 
+    function isWhatsAppMessageDisplayQuotedNode(node, root) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      const boundary = root instanceof HTMLElement ? root : null;
+      const quotedSelectors = [
+        '[data-testid*="quoted"]',
+        '[data-testid*="quote"]',
+        '[data-qa*="quoted"]',
+        '[data-qa*="quote"]',
+        '[data-testid*="reply-context"]',
+        '[data-qa*="reply-context"]',
+        '[aria-label*="Quoted"]',
+        '[aria-label*="quoted"]'
+      ];
+      for (const selector of quotedSelectors) {
+        const match = node.closest(selector);
+        if (match instanceof HTMLElement && match !== boundary && (!boundary || boundary.contains(match))) {
+          return true;
+        }
+      }
+
+      let current = node;
+      while (current instanceof HTMLElement && current !== boundary) {
+        const descriptor = [
+          current.getAttribute('data-testid'),
+          current.getAttribute('data-qa'),
+          current.getAttribute('aria-label'),
+          current.getAttribute('title')
+        ].map((value) => normalizeText(value).toLocaleLowerCase()).join(' ');
+        if (
+          descriptor.includes('quoted') ||
+          descriptor.includes('quote') ||
+          descriptor.includes('reply-context') ||
+          descriptor.includes('replied message')
+        ) {
+          return true;
+        }
+        current = current.parentElement;
+      }
+      return false;
+    }
+
+    function isWhatsAppMessageDisplayReadableTextNode(node, root) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      if (isKt4OwnedNode(node) || node.closest('[data-kt4-owned="true"], [data-kt4-owned="true"]')) {
+        return false;
+      }
+      if (isWhatsAppMessageDisplayQuotedNode(node, root)) {
+        return false;
+      }
+      return normalizeText(node.textContent || '').length > 0;
+    }
+
+    function collectWhatsAppMessageDisplayReadableTextNodes(root) {
+      if (!(root instanceof HTMLElement)) {
+        return [];
+      }
+      return Array.from(
+        root.querySelectorAll(
+          'span[data-testid="selectable-text"], span.selectable-text.copyable-text, span.copyable-text[dir], [data-testid="msg-text"]'
+        )
+      ).filter((node) => isWhatsAppMessageDisplayReadableTextNode(node, root));
+    }
+
+    function resolveWhatsAppMessageDisplayTextBlockFromNode(node, root) {
+      if (!(node instanceof HTMLElement) || !(root instanceof HTMLElement)) {
+        return null;
+      }
+      const copyableText = node.matches('div.copyable-text[data-pre-plain-text]')
+        ? node
+        : node.closest('div.copyable-text[data-pre-plain-text]');
+      if (
+        copyableText instanceof HTMLElement &&
+        root.contains(copyableText) &&
+        !isKt4OwnedNode(copyableText) &&
+        !isWhatsAppMessageDisplayQuotedNode(copyableText, root)
+      ) {
+        const wrapper = copyableText.parentElement;
+        if (
+          wrapper instanceof HTMLElement &&
+          root.contains(wrapper) &&
+          wrapper !== root &&
+          !isKt4OwnedNode(wrapper) &&
+          !isWhatsAppMessageDisplayQuotedNode(wrapper, root)
+        ) {
+          return wrapper;
+        }
+        return copyableText;
+      }
+
+      const msgText = node.matches('[data-testid="msg-text"]')
+        ? node
+        : node.closest('[data-testid="msg-text"]');
+      if (
+        msgText instanceof HTMLElement &&
+        root.contains(msgText) &&
+        !isKt4OwnedNode(msgText) &&
+        !isWhatsAppMessageDisplayQuotedNode(msgText, root)
+      ) {
+        const wrapper = msgText.parentElement;
+        if (
+          wrapper instanceof HTMLElement &&
+          root.contains(wrapper) &&
+          wrapper !== root &&
+          !isKt4OwnedNode(wrapper) &&
+          !isWhatsAppMessageDisplayQuotedNode(wrapper, root)
+        ) {
+          return wrapper;
+        }
+        return msgText;
+      }
+
+      const closestBlock = node.closest('div');
+      if (
+        closestBlock instanceof HTMLElement &&
+        root.contains(closestBlock) &&
+        closestBlock !== root &&
+        !isKt4OwnedNode(closestBlock) &&
+        !isWhatsAppMessageDisplayQuotedNode(closestBlock, root)
+      ) {
+        return closestBlock;
+      }
+      return null;
+    }
+
     function readMessageText(root) {
       const sanitizedRoot = cloneSanitizedWhatsAppMessageRoot(root) || root;
-      const textNodes = Array.from(
-        sanitizedRoot.querySelectorAll(
-          'span[data-testid="selectable-text"], span.selectable-text.copyable-text, span.copyable-text[dir]'
-        )
-      );
+      const textNodes = collectWhatsAppMessageDisplayReadableTextNodes(sanitizedRoot);
       const parts = textNodes
-        .filter((node) => (
-          node instanceof HTMLElement &&
-          !isKt4OwnedNode(node) &&
-          !(node.closest('[data-kt4-owned="true"], [data-kt4-owned="true"]'))
-        ))
         .map((node) => normalizeText(node.textContent || ''))
         .filter((value) => value.length > 0);
       if (parts.length > 0) {
         return Array.from(new Set(parts)).join('\n').trim();
       }
-      const copyableTextContainer = sanitizedRoot.querySelector('div.copyable-text[data-pre-plain-text] ._akbu');
+
+      const nativeBlock = findWhatsAppNativeMessageTextBlock(sanitizedRoot);
+      const copyableTextContainer = nativeBlock instanceof HTMLElement
+        ? nativeBlock.querySelector('div.copyable-text[data-pre-plain-text] ._akbu')
+        : null;
       if (copyableTextContainer instanceof HTMLElement) {
         const directText = Array.from(copyableTextContainer.children)
           .filter((child) => (
             child instanceof HTMLElement &&
-            child.matches('span[data-testid="selectable-text"], span.copyable-text')
+            child.matches('span[data-testid="selectable-text"], span.copyable-text') &&
+            isWhatsAppMessageDisplayReadableTextNode(child, sanitizedRoot)
           ))
           .map((child) => normalizeText(child.textContent || ''))
           .filter((value) => value.length > 0);
@@ -16338,7 +16462,10 @@ ${contactProfileInjectedPanelRuntime}
           return Array.from(new Set(directText)).join('\n').trim();
         }
       }
-      return normalizeText(sanitizedRoot.textContent || '');
+      if (nativeBlock instanceof HTMLElement && !isWhatsAppMessageDisplayQuotedNode(nativeBlock, sanitizedRoot)) {
+        return normalizeText(nativeBlock.textContent || '');
+      }
+      return '';
     }
 
     function readMessageHtml(root) {
@@ -16376,21 +16503,45 @@ ${contactProfileInjectedPanelRuntime}
       if (!(root instanceof HTMLElement)) {
         return null;
       }
-      const selectors = [
+      const textNodes = collectWhatsAppMessageDisplayReadableTextNodes(root);
+      for (const node of textNodes) {
+        const candidate = resolveWhatsAppMessageDisplayTextBlockFromNode(node, root);
+        if (
+          candidate instanceof HTMLElement &&
+          root.contains(candidate) &&
+          !isKt4OwnedNode(candidate) &&
+          !isWhatsAppMessageDisplayQuotedNode(candidate, root) &&
+          normalizeText(candidate.textContent || '').length > 0
+        ) {
+          return candidate;
+        }
+      }
+
+      const fallbackSelectors = [
         'div.copyable-text[data-pre-plain-text]',
-        'span.selectable-text.copyable-text',
         '[data-testid="msg-text"]'
       ];
-      for (const selector of selectors) {
-        const node = root.querySelector(selector);
-        if (!(node instanceof HTMLElement) || isKt4OwnedNode(node)) {
-          continue;
-        }
-        const candidate = selector === 'span.selectable-text.copyable-text'
-          ? node.closest('div')
-          : node.parentElement;
-        if (candidate instanceof HTMLElement && root.contains(candidate) && !isKt4OwnedNode(candidate)) {
-          return candidate;
+      for (const selector of fallbackSelectors) {
+        const nodes = root.querySelectorAll(selector);
+        for (const node of nodes) {
+          if (
+            !(node instanceof HTMLElement) ||
+            isKt4OwnedNode(node) ||
+            isWhatsAppMessageDisplayQuotedNode(node, root) ||
+            normalizeText(node.textContent || '').length <= 0
+          ) {
+            continue;
+          }
+          const candidate = resolveWhatsAppMessageDisplayTextBlockFromNode(node, root);
+          if (
+            candidate instanceof HTMLElement &&
+            root.contains(candidate) &&
+            !isKt4OwnedNode(candidate) &&
+            !isWhatsAppMessageDisplayQuotedNode(candidate, root)
+          ) {
+            return candidate;
+          }
+          return node;
         }
       }
       return null;

@@ -480,6 +480,34 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /min-width: 200px !important;/);
 });
 
+test('local whatsapp runtime skips quoted media nodes when resolving WhatsApp message display text', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart);
+
+  assert.match(runtimeSnippet, /function isWhatsAppMessageDisplayQuotedNode/);
+  assert.match(runtimeSnippet, /\[data-testid\*="quoted"\]/);
+  assert.match(runtimeSnippet, /\[data-testid\*="quote"\]/);
+  assert.match(runtimeSnippet, /function collectWhatsAppMessageDisplayReadableTextNodes/);
+  assert.match(runtimeSnippet, /isWhatsAppMessageDisplayQuotedNode\(node, root\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppMessageDisplayTextBlockFromNode/);
+  assert.match(runtimeSnippet, /isWhatsAppMessageDisplayQuotedNode\(candidate, root\)/);
+
+  const readStart = runtimeSnippet.indexOf('function readMessageText(root)');
+  assert.notEqual(readStart, -1);
+  const readSnippet = runtimeSnippet.slice(readStart, readStart + 2600);
+  assert.match(readSnippet, /collectWhatsAppMessageDisplayReadableTextNodes\(sanitizedRoot\)/);
+  assert.match(readSnippet, /return '';\n    }/);
+  assert.doesNotMatch(readSnippet, /return normalizeText\(sanitizedRoot\.textContent \|\| ''\)/);
+
+  const nativeBlockStart = runtimeSnippet.indexOf('function findWhatsAppNativeMessageTextBlock(root)');
+  assert.notEqual(nativeBlockStart, -1);
+  const nativeBlockSnippet = runtimeSnippet.slice(nativeBlockStart, nativeBlockStart + 2600);
+  assert.match(nativeBlockSnippet, /collectWhatsAppMessageDisplayReadableTextNodes\(root\)/);
+  assert.match(nativeBlockSnippet, /isWhatsAppMessageDisplayQuotedNode\(node, root\)/);
+});
+
 test('local whatsapp runtime wires AI message-display retranslate actions onto the KT4 bridge', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
@@ -592,6 +620,27 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-trigger \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
+});
+
+test('social quick toolbar anchors to webview viewport right edge', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/social-quick-toolbar-injection.ts'), 'utf8');
+
+  assert.match(
+    source,
+    /kt4-social-quick-toolbar-root\{position:fixed;top:0;right:0;bottom:0;width:48px;height:100vh;/
+  );
+  assert.match(source, /const toolbarWidth = 48;/);
+  assert.match(source, /kt4-social-quick-toolbar__rail\{[^}]*width:48px;[^}]*padding:6px 2px 2px;[^}]*background:#111;[^}]*border-left:1px solid rgba\(255,212,125,\.16\);[^}]*pointer-events:auto;/);
+  assert.match(source, /kt4-social-quick-toolbar__button\{[^}]*width:42px;[^}]*height:42px;[^}]*box-sizing:border-box;[^}]*padding:0;/);
+  assert.match(source, /kt4-social-quick-toolbar__button\{[^}]*border-radius:4px;/);
+  assert.match(source, /kt4-social-quick-toolbar__button svg\{width:24px;height:24px;display:block;fill:currentColor;stroke:none;/);
+  assert.match(source, /<svg viewBox=\"0 0 1128 1024\" aria-hidden=\"true\"><path d=\"M1076\.570636 879\.73348/);
+  assert.match(
+    source,
+    /kt4-social-quick-toolbar-root\[data-kt4-theme="light"\] \.kt4-social-quick-toolbar__rail\{[^}]*border-left-color:rgba\(221,182,113,\.24\);/
+  );
+  assert.match(source, /function resolveToolbarHost\(\) \{\n      return document\.body;\n    \}/);
+  assert.doesNotMatch(source, /return findVisibleElement\(selectors\) \|\| document\.body;/);
 });
 
 test('whatsapp runtime injection records incoming messages once and requests translation once', async () => {

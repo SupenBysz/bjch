@@ -8249,16 +8249,16 @@ function emitPrimaryWindowState(window: BrowserWindow) {
 }
 
 const LOGIN_WINDOW_SIZE = {
-  width: 1280,
-  height: 800,
-  minWidth: 1280,
+  width: 1360,
+  height: 820,
+  minWidth: 1360,
   minHeight: 720
 } as const;
 
 const WORKSPACE_WINDOW_SIZE = {
-  width: 1280,
-  height: 800,
-  minWidth: 1280,
+  width: 1360,
+  height: 820,
+  minWidth: 1360,
   minHeight: 720
 } as const;
 
