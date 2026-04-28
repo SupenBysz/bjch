@@ -1,9 +1,11 @@
 import type {
   Kt4BrandProfileV1,
   Kt4BrandScopeTypeV1,
+  Kt4ClientThemeV1,
   Kt4DeviceTokenExchangeResultV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
+  Kt4LocalizedTextV1,
   Kt4LoginRequestV1,
   Kt4LoginResultV1,
   Kt4PrivateRuntimeContextV1
@@ -80,6 +82,154 @@ interface Kt4DeviceTokenResult {
   device_id: string;
   expires_at: string;
   expires_in: number;
+}
+
+type BrandProfileRecord = Record<string, unknown>;
+
+function isBrandProfileRecord(value: unknown): value is BrandProfileRecord {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeBrandText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeLocalizedBrandText(value: unknown): Kt4LocalizedTextV1 | undefined {
+  const directText = normalizeBrandText(value);
+  if (directText) {
+    return {
+      'zh-CN': directText,
+      'en-US': directText
+    };
+  }
+
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+
+  const normalized: Kt4LocalizedTextV1 = {};
+  for (const [locale, rawText] of Object.entries(value)) {
+    const text = normalizeBrandText(rawText);
+    if (text) {
+      normalized[locale] = text;
+    }
+  }
+
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
+}
+
+function firstLocalizedBrandText(...values: unknown[]) {
+  for (const value of values) {
+    const normalized = normalizeLocalizedBrandText(value);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return undefined;
+}
+
+function firstBrandText(...values: unknown[]) {
+  for (const value of values) {
+    const text = normalizeBrandText(value);
+    if (text) {
+      return text;
+    }
+  }
+  return undefined;
+}
+
+function normalizeKt4BrandProfile(value: unknown): Kt4BrandProfileV1 | undefined {
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+
+  const adminBrand = isBrandProfileRecord(value['adminBrand']) ? value['adminBrand'] : undefined;
+  const clientBrand = isBrandProfileRecord(value['clientBrand']) ? value['clientBrand'] : undefined;
+  const normalized: Kt4BrandProfileV1 = {
+    ...(value as Kt4BrandProfileV1)
+  };
+
+  const scopeType = firstBrandText(value['scopeType']);
+  if (scopeType) {
+    normalized.scopeType = scopeType;
+  }
+
+  const adminTitle = firstLocalizedBrandText(value['adminTitle'], adminBrand?.['title']);
+  if (adminTitle) {
+    normalized.adminTitle = adminTitle;
+  }
+  const adminSubtitle = firstLocalizedBrandText(value['adminSubtitle'], adminBrand?.['subtitle']);
+  if (adminSubtitle) {
+    normalized.adminSubtitle = adminSubtitle;
+  }
+
+  const clientTitle = firstLocalizedBrandText(value['clientTitle'], clientBrand?.['title']);
+  if (clientTitle) {
+    normalized.clientTitle = clientTitle;
+  }
+  const clientSubtitle = firstLocalizedBrandText(value['clientSubtitle'], clientBrand?.['subtitle']);
+  if (clientSubtitle) {
+    normalized.clientSubtitle = clientSubtitle;
+  }
+  const applicationTitle = firstLocalizedBrandText(value['applicationTitle'], clientBrand?.['applicationTitle'], clientBrand?.['title']);
+  if (applicationTitle) {
+    normalized.applicationTitle = applicationTitle;
+  }
+  const textLogo = firstLocalizedBrandText(value['textLogo'], clientBrand?.['textLogo'], adminBrand?.['textLogo']);
+  if (textLogo) {
+    normalized.textLogo = textLogo;
+  }
+
+  const horizontalLogoAssetId = firstBrandText(
+    value['horizontalLogoAssetId'],
+    clientBrand?.['horizontalLogoAssetId'],
+    adminBrand?.['horizontalLogoAssetId']
+  );
+  if (horizontalLogoAssetId) {
+    normalized.horizontalLogoAssetId = horizontalLogoAssetId;
+  }
+  const horizontalLogoUrl = firstBrandText(value['horizontalLogoUrl'], clientBrand?.['horizontalLogoUrl'], adminBrand?.['horizontalLogoUrl']);
+  if (horizontalLogoUrl) {
+    normalized.horizontalLogoUrl = horizontalLogoUrl;
+  }
+  const squareLogoAssetId = firstBrandText(value['squareLogoAssetId'], clientBrand?.['squareLogoAssetId'], adminBrand?.['squareLogoAssetId']);
+  if (squareLogoAssetId) {
+    normalized.squareLogoAssetId = squareLogoAssetId;
+  }
+  const squareLogoUrl = firstBrandText(value['squareLogoUrl'], clientBrand?.['squareLogoUrl'], adminBrand?.['squareLogoUrl']);
+  if (squareLogoUrl) {
+    normalized.squareLogoUrl = squareLogoUrl;
+  }
+
+  if (isBrandProfileRecord(value['clientTheme'])) {
+    normalized.clientTheme = value['clientTheme'] as Kt4ClientThemeV1;
+  } else if (isBrandProfileRecord(clientBrand?.['theme'])) {
+    normalized.clientTheme = clientBrand['theme'] as Kt4ClientThemeV1;
+  }
+
+  if (typeof value['enabled'] === 'boolean') {
+    normalized.enabled = value['enabled'];
+  } else {
+    const status = normalizeBrandText(value['status']).toLowerCase();
+    if (status) {
+      normalized.enabled = !['inactive', 'disabled', 'off'].includes(status);
+    }
+  }
+
+  const source = firstBrandText(value['source']);
+  if (source) {
+    normalized.source = source;
+  }
+  const updatedAt = firstBrandText(value['updatedAt'], value['updated_at']);
+  if (updatedAt) {
+    normalized.updatedAt = updatedAt;
+  }
+  const version = firstBrandText(value['version']);
+  if (version) {
+    normalized.version = version;
+  }
+
+  return normalized;
 }
 
 function mapKt4SessionRecord(
@@ -159,7 +309,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             options
           ),
           privateRuntime: response.data.privateRuntime,
-          brand: response.data.brand
+          brand: normalizeKt4BrandProfile(response.data.brand)
         };
       }
 
@@ -251,7 +401,7 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
             options
           ),
           privateRuntime: response.data.privateRuntime,
-          brand: response.data.brand
+          brand: normalizeKt4BrandProfile(response.data.brand)
         };
       }
 
@@ -269,7 +419,10 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         throw new Error(response.error ?? 'kt4_refresh_failed');
       }
 
-      return response.data;
+      return {
+        ...response.data,
+        brand: normalizeKt4BrandProfile(response.data.brand) ?? response.data.brand
+      };
     },
     async getPublicBrandProfile(correlationId, request) {
       const response = await kt4Gateway.send<never, Kt4BrandProfileV1>({
@@ -287,7 +440,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         throw new Error(response.error ?? response.code ?? 'kt4_public_brand_profile_failed');
       }
 
-      return response.data;
+      const brand = normalizeKt4BrandProfile(response.data);
+      if (!brand) {
+        throw new Error('kt4_public_brand_profile_invalid');
+      }
+
+      return brand;
     },
     async getBrandProfile(accessToken, correlationId) {
       const response = await kt4Gateway.send<never, Kt4BrandProfileV1>({
@@ -303,7 +461,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         throw new Error(response.error ?? response.code ?? 'kt4_brand_profile_failed');
       }
 
-      return response.data;
+      const brand = normalizeKt4BrandProfile(response.data);
+      if (!brand) {
+        throw new Error('kt4_brand_profile_invalid');
+      }
+
+      return brand;
     },
     async exchangeDeviceToken(accessToken, deviceId, correlationId) {
       const response = await kt4Gateway.send<

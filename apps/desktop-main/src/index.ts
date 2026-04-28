@@ -755,6 +755,14 @@ const authRuntime = createAuthRuntime({
 });
 
 function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+  const directText = typeof value === 'string' ? normalizeRuntimeText(value) : '';
+  if (directText) {
+    return {
+      'zh-CN': directText,
+      'en-US': directText
+    };
+  }
+
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return fallback;
   }
@@ -6929,6 +6937,160 @@ function normalizeRuntimeContactProfilePanelDateString(value: string) {
   return parsed.toISOString().slice(0, 10);
 }
 
+const RUNTIME_CONTACT_PROFILE_FIRST_CONTACT_FIELD_ALIASES = [
+  'beginTime',
+  'firstContactDate',
+  'firstContactAt',
+  'firstContactTime',
+  'firstContactedAt',
+  'firstObservedAt'
+];
+
+function readRuntimeContactProfilePanelFirstContactDate(
+  profileData: Record<string, unknown> | null | undefined,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  if (!profileData) {
+    return '';
+  }
+
+  const candidateKeys: string[] = [];
+  const pushCandidateKey = (fieldKey: string | undefined) => {
+    const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
+    if (normalizedFieldKey && !candidateKeys.includes(normalizedFieldKey)) {
+      candidateKeys.push(normalizedFieldKey);
+    }
+  };
+  const schemaFieldKey = resolveRuntimeContactProfilePanelFirstContactFieldKey(fieldSchemas);
+  pushCandidateKey(schemaFieldKey);
+  RUNTIME_CONTACT_PROFILE_FIRST_CONTACT_FIELD_ALIASES.forEach(pushCandidateKey);
+
+  let earliestDate = '';
+  for (const fieldKey of candidateKeys) {
+    const dateOnly = normalizeRuntimeContactProfilePanelDateString(
+      normalizeRuntimeContactProfilePanelText(profileData[fieldKey])
+    );
+    if (dateOnly) {
+      earliestDate = !earliestDate || dateOnly < earliestDate ? dateOnly : earliestDate;
+    }
+  }
+  return earliestDate;
+}
+
+function resolveRuntimeContactProfilePanelExistingFirstContactFieldKey(
+  profileData: Record<string, unknown> | null | undefined,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  if (!profileData) {
+    return '';
+  }
+  const candidateKeys: string[] = [];
+  const pushCandidateKey = (fieldKey: string | undefined) => {
+    const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
+    if (normalizedFieldKey && !candidateKeys.includes(normalizedFieldKey)) {
+      candidateKeys.push(normalizedFieldKey);
+    }
+  };
+  pushCandidateKey(resolveRuntimeContactProfilePanelFirstContactFieldKey(fieldSchemas));
+  RUNTIME_CONTACT_PROFILE_FIRST_CONTACT_FIELD_ALIASES.forEach(pushCandidateKey);
+  return candidateKeys.find((fieldKey) => normalizeRuntimeContactProfilePanelDateString(
+    normalizeRuntimeContactProfilePanelText(profileData[fieldKey])
+  )) ?? '';
+}
+
+function resolveRuntimeContactProfilePanelFirstContactFieldKey(
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  const enabledFields = (fieldSchemas?.fields ?? [])
+    .filter((field) => field?.isEnabled !== false && normalizeRuntimeContactProfilePanelText(field?.fieldKey));
+  if (enabledFields.length <= 0) {
+    return 'beginTime';
+  }
+
+  const aliasSet = new Set(RUNTIME_CONTACT_PROFILE_FIRST_CONTACT_FIELD_ALIASES.map((fieldKey) => fieldKey.toLowerCase()));
+  const aliasField = enabledFields.find((field) => aliasSet.has(normalizeRuntimeContactProfilePanelText(field.fieldKey).toLowerCase()));
+  if (aliasField) {
+    return normalizeRuntimeContactProfilePanelText(aliasField.fieldKey);
+  }
+
+  const matchedField = enabledFields.find((field) => {
+    const fieldKey = normalizeRuntimeContactProfilePanelText(field.fieldKey);
+    const label = normalizeRuntimeContactProfilePanelText(field.label);
+    const haystack = `${fieldKey} ${label}`.toLowerCase();
+    return (
+      /first.*contact|contact.*first|first.*observed|begin.*time|started.*at|contact.*date/.test(haystack) ||
+      haystack.includes('首次接触') ||
+      haystack.includes('开始时间') ||
+      haystack.includes('对接日期') ||
+      haystack.includes('对接时间')
+    );
+  });
+
+  return matchedField ? normalizeRuntimeContactProfilePanelText(matchedField.fieldKey) : '';
+}
+
+function applyRuntimeContactProfilePanelFirstContactDate(
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  firstContactDate: string | undefined
+) {
+  const normalizedDate = normalizeRuntimeContactProfilePanelDateString(firstContactDate ?? '');
+  const fieldKey = resolveRuntimeContactProfilePanelFirstContactFieldKey(fieldSchemas);
+  if (!normalizedDate) {
+    return false;
+  }
+
+  const currentDate = readRuntimeContactProfilePanelFirstContactDate(profileData, fieldSchemas);
+  if (currentDate && currentDate <= normalizedDate) {
+    return false;
+  }
+
+  const writableFieldKey = fieldKey || resolveRuntimeContactProfilePanelExistingFirstContactFieldKey(profileData, fieldSchemas);
+  if (!writableFieldKey) {
+    return false;
+  }
+
+  profileData[writableFieldKey] = normalizedDate;
+  return true;
+}
+
+async function resolveRuntimeContactProfilePanelFirstConversationDate(
+  platform: string,
+  accountId: string,
+  conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'] & {
+    firstVisibleMessageDate?: string;
+  }
+) {
+  const normalizedPlatform = normalizeRuntimeContactProfilePanelText(platform);
+  const normalizedAccountId = normalizeRuntimeContactProfilePanelText(accountId);
+  const conversationId = normalizeRuntimeContactProfilePanelText(conversation?.conversationId);
+  if (!normalizedPlatform || !normalizedAccountId || !conversationId) {
+    return '';
+  }
+
+  const contextResult = await conversationArchiveRuntime.queryConversationContext({
+    platform: normalizedPlatform,
+    accountId: normalizedAccountId,
+    conversationId,
+    messageLimit: 1000,
+    translatedMessageLimit: 0,
+    attachmentLimit: 0,
+    targetLang: 'zh-CN',
+    mode: 'translate'
+  });
+  const messageDates = contextResult.messages
+    .map((message) => normalizeRuntimeContactProfilePanelDateString(message.sentAt ?? message.updatedAt ?? ''))
+    .filter((date): date is string => Boolean(date));
+  const threadDate = normalizeRuntimeContactProfilePanelDateString(contextResult.thread?.firstObservedAt ?? '');
+  const visibleDate = normalizeRuntimeContactProfilePanelDateString(conversation.firstVisibleMessageDate ?? '');
+  const candidateDates = [
+    visibleDate,
+    threadDate,
+    ...messageDates
+  ].filter((date): date is string => Boolean(date));
+  return candidateDates.reduce<string>((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
+}
+
 function normalizeRuntimeContactProfilePanelDateTimeString(value: string) {
   const normalized = value.trim();
   if (!normalized) {
@@ -7070,7 +7232,8 @@ function buildRuntimeContactProfilePanelCreateProfileData(
 function buildRuntimeContactProfilePanelCreatePayload(
   conversation: RuntimeContactProfilePanelLoadRequestV1['conversation'],
   profileData: Record<string, unknown>,
-  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  firstContactDate?: string
 ): CreateContactProfileRequestV1 | null {
   const rawTargetUid = normalizeRuntimeContactProfilePanelText(conversation.peerId) ||
     normalizeRuntimeContactProfilePanelText(conversation.conversationId);
@@ -7082,6 +7245,7 @@ function buildRuntimeContactProfilePanelCreatePayload(
   const allowedFieldKeys = buildRuntimeContactProfilePanelAllowedFieldKeys(fieldSchemas);
   const rawProfileData = buildRuntimeContactProfilePanelCreateProfileData(conversation, profileData, allowedFieldKeys);
   const nextProfileData = sanitizeRuntimeContactProfilePanelProfileData(rawProfileData, fieldSchemas);
+  applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate);
   const displayName = normalizeRuntimeContactProfilePanelText(nextProfileData.name) || title || targetUid;
   return {
     targetUid,
@@ -7094,7 +7258,8 @@ function buildRuntimeContactProfilePanelCreatePayload(
 function buildRuntimeContactProfilePanelUpdatePayload(
   detail: ContactProfileDetailV1,
   profileData: Record<string, unknown>,
-  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  firstContactDate?: string
 ): PatchContactProfileRequestV1 {
   const nextProfileData = sanitizeRuntimeContactProfilePanelProfileData(detail.profileData ?? {}, fieldSchemas);
   const sanitizedProfileData = sanitizeRuntimeContactProfilePanelProfileData(profileData, fieldSchemas);
@@ -7109,6 +7274,7 @@ function buildRuntimeContactProfilePanelUpdatePayload(
       delete nextProfileData[normalizedFieldKey];
     }
   }
+  applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate);
   return {
     profileData: nextProfileData
   };
@@ -7142,6 +7308,55 @@ async function loadRuntimeContactProfilePanel(
     matchedContact = resolved.matched ?? null;
   }
 
+  if (detail) {
+    const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+      request.platform,
+      request.accountId,
+      conversation
+    ).catch((error) => {
+      console.warn('[runtime-contact-profile-panel] first contact date resolve failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        conversationId: conversation.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return '';
+    });
+    const nextProfileData = {
+      ...(detail.profileData ?? {})
+    };
+    const didApplyFirstContactDate = applyRuntimeContactProfilePanelFirstContactDate(
+      nextProfileData,
+      fieldSchemas,
+      firstContactDate
+    );
+    if (didApplyFirstContactDate) {
+      await contactProfileRuntime.patchContactProfile(accountId, detail.contact.id, {
+        profileData: nextProfileData
+      }).then((updated) => {
+        detail = updated.profile;
+        matchedContact = updated.profile.contact;
+        if (isRuntimePlatform(request.platform)) {
+          void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
+            console.warn('[runtime-contact-profile-panel] first contact decoration refresh failed', {
+              platform: request.platform,
+              instanceId: request.accountId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          });
+        }
+      }).catch((error) => {
+        console.warn('[runtime-contact-profile-panel] first contact patch skipped', {
+          platform: request.platform,
+          instanceId: request.accountId,
+          contactId: detail?.contact.id,
+          conversationId: conversation.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }
+  }
+
   const tagValues = detail?.tagValues
     ? { version: detail.tagSchemaVersion, values: detail.tagValues }
     : detail
@@ -7159,6 +7374,335 @@ async function loadRuntimeContactProfilePanel(
   };
 }
 
+const RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS = 10 * 60 * 1000;
+const runtimeContactProfileAutoCreateInFlight = new Set<string>();
+const runtimeContactProfileAutoCreatedAt = new Map<string, number>();
+
+type RuntimeConversationListLookupWithContext = RuntimeConversationListDecorationsRequestV1['rows'][number] & {
+  kind?: string;
+  active?: boolean;
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+  firstVisibleMessageDate?: string;
+};
+
+type RuntimeConversationListFeedback = {
+  tone: 'success' | 'error' | 'info';
+  message: string;
+  conversationId?: string;
+  contactId?: string;
+  code?: string;
+};
+
+type RuntimeConversationProfileRecordEnsureResult = {
+  changed: boolean;
+  feedback: RuntimeConversationListFeedback[];
+};
+
+function pruneRuntimeContactProfileAutoCreateCache(now = Date.now()) {
+  for (const [key, createdAt] of runtimeContactProfileAutoCreatedAt.entries()) {
+    if (now - createdAt > RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS) {
+      runtimeContactProfileAutoCreatedAt.delete(key);
+    }
+  }
+}
+
+function isRuntimeContactProfileValidationError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /contact_profile_validation_failed|validation failed/i.test(message);
+}
+
+function omitRuntimeContactProfileFirstContactFields(
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+) {
+  const nextProfileData = {
+    ...profileData
+  };
+  const fieldKeys = new Set(RUNTIME_CONTACT_PROFILE_FIRST_CONTACT_FIELD_ALIASES);
+  const schemaFieldKey = resolveRuntimeContactProfilePanelFirstContactFieldKey(fieldSchemas);
+  if (schemaFieldKey) {
+    fieldKeys.add(schemaFieldKey);
+  }
+  for (const fieldKey of fieldKeys) {
+    delete nextProfileData[fieldKey];
+  }
+  return nextProfileData;
+}
+
+function buildRuntimeContactProfileAutoCreatePayload(
+  row: RuntimeConversationListLookupWithContext,
+  firstContactDate: string,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+): CreateContactProfileRequestV1 | null {
+  const conversationId = normalizeRuntimeContactProfilePanelText(row.conversationId);
+  const peerId = normalizeRuntimeContactProfilePanelText(row.peerId) || conversationId;
+  const title = normalizeRuntimeContactProfilePanelText(row.title) || peerId || conversationId;
+  const targetUid = normalizeRuntimeContactProfilePanelTargetUid(peerId || conversationId);
+  if (!targetUid || !title) {
+    return null;
+  }
+
+  const allowedFieldKeys = buildRuntimeContactProfilePanelAllowedFieldKeys(fieldSchemas);
+  const rawProfileData: Record<string, unknown> = {};
+  const setTextField = (fieldKey: string, value: unknown) => {
+    if (allowedFieldKeys && !allowedFieldKeys.has(fieldKey)) {
+      return;
+    }
+    const normalizedValue = normalizeRuntimeContactProfilePanelText(value);
+    if (normalizedValue) {
+      rawProfileData[fieldKey] = normalizedValue;
+    }
+  };
+
+  setTextField('displayName', title);
+  setTextField('name', title);
+  setTextField('peerId', peerId);
+  setTextField('conversationId', conversationId);
+  setTextField('kind', normalizeRuntimeContactProfilePanelText(row.kind) || 'user');
+  const phoneCandidate = peerId.replace(/[^\d+]/g, '');
+  if (phoneCandidate.length >= 5) {
+    setTextField('phone', phoneCandidate);
+  }
+
+  const profileData = sanitizeRuntimeContactProfilePanelProfileData(rawProfileData, fieldSchemas);
+  applyRuntimeContactProfilePanelFirstContactDate(profileData, fieldSchemas, firstContactDate);
+
+  return {
+    targetUid,
+    displayName: title,
+    avatarUrl: normalizeRuntimeContactProfilePanelText(row.avatarUrl) || undefined,
+    profileData
+  };
+}
+
+async function createRuntimeContactProfileWithValidationFallback(
+  accountId: string,
+  createPayload: CreateContactProfileRequestV1,
+  firstContactDate: string,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined
+) {
+  try {
+    return await contactProfileRuntime.createContactProfile(accountId, createPayload);
+  } catch (error) {
+    const fallbackProfileData = omitRuntimeContactProfileFirstContactFields(
+      createPayload.profileData ?? {},
+      fieldSchemas
+    );
+    const canRetryWithoutFirstContact =
+      isRuntimeContactProfileValidationError(error) &&
+      Object.keys(fallbackProfileData).length !== Object.keys(createPayload.profileData ?? {}).length;
+    if (!canRetryWithoutFirstContact) {
+      throw error;
+    }
+
+    const created = await contactProfileRuntime.createContactProfile(accountId, {
+      ...createPayload,
+      profileData: fallbackProfileData
+    });
+    if (firstContactDate) {
+      const nextProfileData = {
+        ...(created.profile.profileData ?? {})
+      };
+      if (applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate)) {
+        await contactProfileRuntime.patchContactProfile(accountId, created.profile.contact.id, {
+          profileData: nextProfileData
+        }).catch((patchError) => {
+          console.warn('[runtime-bridge] auto contact profile first contact patch skipped', {
+            accountId,
+            contactId: created.profile.contact.id,
+            error: patchError instanceof Error ? patchError.message : String(patchError)
+          });
+        });
+      }
+    }
+    return created;
+  }
+}
+
+async function ensureRuntimeConversationProfileRecords(
+  request: RuntimeConversationListDecorationsRequestV1,
+  decorations: RuntimeConversationListDecorationsResultV1['decorations']
+): Promise<RuntimeConversationProfileRecordEnsureResult> {
+  const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
+  const fieldSchemas = (await contactProfileRuntime.getEffectiveSchemas().catch(() => null))?.fieldSchema ?? null;
+  const feedback: RuntimeConversationListFeedback[] = [];
+  const rowsByConversationId = new Map(
+    request.rows
+      .map((row) => [normalizeRuntimeContactProfilePanelText(row.conversationId), row] as const)
+      .filter(([conversationId]) => Boolean(conversationId))
+  );
+  const checkedKeys = new Set<string>();
+  const matchedConversationIds = new Set<string>();
+  let changed = false;
+
+  for (const decoration of decorations) {
+    const contactId = normalizeRuntimeContactProfilePanelText(decoration.matchedContactId);
+    const conversationId = normalizeRuntimeContactProfilePanelText(decoration.conversationId);
+    if (!contactId || !conversationId) {
+      continue;
+    }
+    matchedConversationIds.add(conversationId);
+
+    const checkKey = `${contactId}|${conversationId}`;
+    if (checkedKeys.has(checkKey)) {
+      continue;
+    }
+    checkedKeys.add(checkKey);
+
+    const detail = await contactProfileRuntime.getContactProfile(accountId, contactId).catch((error) => {
+      console.warn('[runtime-bridge] first contact detail load failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        contactId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+    if (!detail) {
+      continue;
+    }
+
+    const row = rowsByConversationId.get(conversationId);
+    const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+      request.platform,
+      request.accountId,
+      {
+        conversationId,
+        peerId: normalizeRuntimeContactProfilePanelText(row?.peerId) || conversationId,
+        title: normalizeRuntimeContactProfilePanelText(row?.title) || conversationId,
+        kind: 'user',
+        firstVisibleMessageDate: normalizeRuntimeContactProfilePanelText(
+          (row as RuntimeConversationListLookupWithContext | undefined)?.firstVisibleMessageDate
+        ) || undefined
+      }
+    ).catch((error) => {
+      console.warn('[runtime-bridge] first contact conversation date resolve failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        contactId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return '';
+    });
+
+    const nextProfileData = {
+      ...(detail.profileData ?? {})
+    };
+    if (!applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate)) {
+      continue;
+    }
+
+    const updatedFirstContact = await contactProfileRuntime.patchContactProfile(accountId, contactId, {
+      profileData: nextProfileData
+    }).catch((error) => {
+      console.warn('[runtime-bridge] first contact patch skipped', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        contactId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    });
+    if (!updatedFirstContact) {
+      continue;
+    }
+    changed = true;
+  }
+
+  const now = Date.now();
+  pruneRuntimeContactProfileAutoCreateCache(now);
+  for (const baseRow of request.rows) {
+    const row = baseRow as RuntimeConversationListLookupWithContext;
+    if (row.active !== true) {
+      continue;
+    }
+
+    const conversationId = normalizeRuntimeContactProfilePanelText(row.conversationId);
+    const peerId = normalizeRuntimeContactProfilePanelText(row.peerId) || conversationId;
+    const title = normalizeRuntimeContactProfilePanelText(row.title);
+    if (!conversationId || !peerId || !title || matchedConversationIds.has(conversationId)) {
+      continue;
+    }
+
+    const autoCreateKey = `${accountId}|${conversationId}|${peerId}`;
+    if (runtimeContactProfileAutoCreateInFlight.has(autoCreateKey) || runtimeContactProfileAutoCreatedAt.has(autoCreateKey)) {
+      continue;
+    }
+
+    runtimeContactProfileAutoCreateInFlight.add(autoCreateKey);
+    try {
+      const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+        request.platform,
+        request.accountId,
+        {
+          conversationId,
+          peerId,
+          title,
+          kind: normalizeRuntimeContactProfilePanelText(row.kind) || 'user',
+          avatarUrl: normalizeRuntimeContactProfilePanelText(row.avatarUrl) || undefined,
+          avatarInitials: normalizeRuntimeContactProfilePanelText(row.avatarInitials) || undefined,
+          avatarColor: normalizeRuntimeContactProfilePanelText(row.avatarColor) || undefined,
+          firstVisibleMessageDate: normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined
+        }
+      ).catch((error) => {
+        console.warn('[runtime-bridge] auto contact profile first contact date resolve failed', {
+          platform: request.platform,
+          instanceId: request.accountId,
+          conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+        return '';
+      });
+      const createPayload = buildRuntimeContactProfileAutoCreatePayload(row, firstContactDate, fieldSchemas);
+      if (!createPayload) {
+        continue;
+      }
+      const created = await createRuntimeContactProfileWithValidationFallback(
+        accountId,
+        createPayload,
+        firstContactDate,
+        fieldSchemas
+      );
+      runtimeContactProfileAutoCreatedAt.set(autoCreateKey, Date.now());
+      feedback.push({
+        tone: 'success',
+        message: `已自动建档：${title}`,
+        conversationId,
+        contactId: created.profile.contact.id,
+        code: 'contact_profile_auto_created'
+      });
+      changed = true;
+    } catch (error) {
+      console.warn('[runtime-bridge] auto contact profile create failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        conversationId,
+        peerId,
+        title,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      feedback.push({
+        tone: 'error',
+        message: `自动建档失败：${title}`,
+        conversationId,
+        code: 'contact_profile_auto_create_failed'
+      });
+    } finally {
+      runtimeContactProfileAutoCreateInFlight.delete(autoCreateKey);
+    }
+  }
+
+  return {
+    changed,
+    feedback
+  };
+}
+
 async function saveRuntimeContactProfilePanel(
   request: RuntimeContactProfilePanelSaveRequestV1
 ): Promise<RuntimeContactProfilePanelSaveResultV1> {
@@ -7171,11 +7715,50 @@ async function saveRuntimeContactProfilePanel(
   const fieldSchemas = await contactProfileRuntime.getFieldSchemas().catch(() => null);
   if (contactId) {
     const currentDetail = await contactProfileRuntime.getContactProfile(accountId, contactId);
-    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(currentDetail, profileData, fieldSchemas);
+    const mergedProfileData = {
+      ...(currentDetail.profileData ?? {}),
+      ...profileData
+    };
+    const firstContactDate = readRuntimeContactProfilePanelFirstContactDate(mergedProfileData, fieldSchemas)
+      ? ''
+      : await resolveRuntimeContactProfilePanelFirstConversationDate(
+          request.platform,
+          request.accountId,
+          conversation
+        ).catch((error) => {
+          console.warn('[runtime-contact-profile-panel] first contact date resolve failed', {
+            platform: request.platform,
+            instanceId: request.accountId,
+            conversationId: conversation.conversationId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+          return '';
+        });
+    const updatePayload = buildRuntimeContactProfilePanelUpdatePayload(
+      currentDetail,
+      profileData,
+      fieldSchemas,
+      firstContactDate
+    );
     const updated = await contactProfileRuntime.patchContactProfile(accountId, contactId, updatePayload);
     savedDetail = updated.profile;
   } else {
-    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileData, fieldSchemas);
+    const firstContactDate = readRuntimeContactProfilePanelFirstContactDate(profileData, fieldSchemas)
+      ? ''
+      : await resolveRuntimeContactProfilePanelFirstConversationDate(
+          request.platform,
+          request.accountId,
+          conversation
+        ).catch((error) => {
+          console.warn('[runtime-contact-profile-panel] first contact date resolve failed', {
+            platform: request.platform,
+            instanceId: request.accountId,
+            conversationId: conversation.conversationId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+          return '';
+        });
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(conversation, profileData, fieldSchemas, firstContactDate);
     if (!createPayload) {
       throw new Error('contact_profile_panel_missing_target_uid');
     }
@@ -10292,10 +10875,22 @@ ipcMain.handle(
     }
 
     try {
-      return await contactProfileRuntime.resolveConversationListDecorations(
-        buildContactProfileScopedAccountId(request.platform, request.accountId),
-        request.rows
-      );
+      const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
+      const result = await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows);
+      const ensureResult = await ensureRuntimeConversationProfileRecords(request, result.decorations);
+      const decorationResult = ensureResult.changed
+        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows)
+        : result;
+      if (ensureResult.feedback.length > 0) {
+        const responseWithFeedback: RuntimeConversationListDecorationsResultV1 & {
+          feedback: RuntimeConversationListFeedback[];
+        } = {
+          ...decorationResult,
+          feedback: ensureResult.feedback
+        };
+        return responseWithFeedback;
+      }
+      return decorationResult;
     } catch (error) {
       console.warn('[runtime-bridge] conversation decoration request failed', {
         platform: request.platform,
@@ -10785,7 +11380,16 @@ ipcMain.handle(
 );
 
 ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSnapshotV1> => {
-  return authRuntime.snapshot();
+  const snapshot = authRuntime.snapshot();
+  if (snapshot.status !== 'authenticated') {
+    const refreshed = await authRuntime.refreshPublicBrandProfile({
+      status: snapshot.status,
+      lastError: snapshot.lastError
+    });
+    syncDesktopBrandPresentation(refreshed);
+    return refreshed;
+  }
+  return snapshot;
 });
 
 ipcMain.handle('kt4-desktop:get-my-consumption-mode-policy', async (): Promise<DesktopConsumptionModePolicyV1 | null> => {

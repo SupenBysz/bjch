@@ -199,6 +199,12 @@ export interface ContactConversationListLookupV1 {
   conversationId: string;
   peerId?: string;
   title?: string;
+  kind?: string;
+  active?: boolean;
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+  firstVisibleMessageDate?: string;
 }
 
 export interface ContactConversationListChipV1 {
@@ -214,8 +220,17 @@ export interface ContactConversationListDecorationV1 {
   overflowCount?: number;
 }
 
+export interface ContactConversationListFeedbackV1 {
+  tone: 'success' | 'error' | 'info';
+  message: string;
+  conversationId?: string;
+  contactId?: string;
+  code?: string;
+}
+
 export interface ContactConversationListDecorationsResponseV1 {
   decorations: ContactConversationListDecorationV1[];
+  feedback?: ContactConversationListFeedbackV1[];
 }
 
 export interface ContactProfileListResponseV1 {

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -1533,6 +1534,14 @@ function isBrandRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+  const directText = typeof value === 'string' ? normalizeBrandText(value) : '';
+  if (directText) {
+    return {
+      'zh-CN': directText,
+      'en-US': directText
+    };
+  }
+
   if (!isBrandRecord(value)) {
     return fallback;
   }
@@ -3381,6 +3390,156 @@ function formatProfileValue(value: unknown): string {
   return '';
 }
 
+const CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEY = 'beginTime';
+const CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEYS = [
+  CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEY,
+  'firstContactDate',
+  'firstContactAt',
+  'firstContactTime',
+  'firstContactedAt',
+  'firstObservedAt'
+];
+
+function normalizeContactProfileDateOnly(value: unknown) {
+  const normalized = formatProfileValue(value);
+  if (!normalized) {
+    return '';
+  }
+
+  const dateOnlyMatch = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (dateOnlyMatch) {
+    const year = Number.parseInt(dateOnlyMatch[1], 10);
+    const month = Number.parseInt(dateOnlyMatch[2], 10);
+    const day = Number.parseInt(dateOnlyMatch[3], 10);
+    if (
+      Number.isFinite(year) &&
+      Number.isFinite(month) &&
+      Number.isFinite(day) &&
+      month >= 1 &&
+      month <= 12 &&
+      day >= 1 &&
+      day <= 31
+    ) {
+      return [
+        String(year).padStart(4, '0'),
+        String(month).padStart(2, '0'),
+        String(day).padStart(2, '0')
+      ].join('-');
+    }
+  }
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+
+  return [
+    String(parsed.getFullYear()).padStart(4, '0'),
+    String(parsed.getMonth() + 1).padStart(2, '0'),
+    String(parsed.getDate()).padStart(2, '0')
+  ].join('-');
+}
+
+function resolveContactProfileFirstContactFieldKey(fieldSchemas?: ContactProfileFieldSchemaSetV1 | null) {
+  const enabledFields = (fieldSchemas?.fields ?? [])
+    .filter((field) => field?.isEnabled !== false && formatProfileValue(field?.fieldKey));
+  if (enabledFields.length <= 0) {
+    return CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEY;
+  }
+
+  const aliasSet = new Set(CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEYS.map((fieldKey) => fieldKey.toLowerCase()));
+  const aliasField = enabledFields.find((field) => aliasSet.has(formatProfileValue(field.fieldKey).toLowerCase()));
+  if (aliasField) {
+    return formatProfileValue(aliasField.fieldKey);
+  }
+
+  const matchedField = enabledFields.find((field) => {
+    const fieldKey = formatProfileValue(field.fieldKey);
+    const label = formatProfileValue(field.label);
+    const haystack = `${fieldKey} ${label}`.toLowerCase();
+    return (
+      /first.*contact|contact.*first|first.*observed|begin.*time|started.*at|contact.*date/.test(haystack) ||
+      haystack.includes('首次接触') ||
+      haystack.includes('开始时间') ||
+      haystack.includes('对接日期') ||
+      haystack.includes('对接时间')
+    );
+  });
+
+  return matchedField ? formatProfileValue(matchedField.fieldKey) : '';
+}
+
+function readContactProfileFirstContactDate(
+  profileData: Record<string, unknown> | null | undefined,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  if (!profileData) {
+    return '';
+  }
+
+  const candidateKeys: string[] = [];
+  const pushCandidateKey = (fieldKey: string | undefined) => {
+    const normalizedFieldKey = formatProfileValue(fieldKey);
+    if (normalizedFieldKey && !candidateKeys.includes(normalizedFieldKey)) {
+      candidateKeys.push(normalizedFieldKey);
+    }
+  };
+  const schemaFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
+  pushCandidateKey(schemaFieldKey);
+  CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEYS.forEach(pushCandidateKey);
+
+  let earliestDate = '';
+  for (const fieldKey of candidateKeys) {
+    const dateOnly = normalizeContactProfileDateOnly(profileData[fieldKey]);
+    if (dateOnly) {
+      earliestDate = !earliestDate || dateOnly < earliestDate ? dateOnly : earliestDate;
+    }
+  }
+  return earliestDate;
+}
+
+function resolveExistingContactProfileFirstContactFieldKey(
+  profileData: Record<string, unknown> | null | undefined,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  if (!profileData) {
+    return '';
+  }
+  const candidateKeys: string[] = [];
+  const pushCandidateKey = (fieldKey: string | undefined) => {
+    const normalizedFieldKey = formatProfileValue(fieldKey);
+    if (normalizedFieldKey && !candidateKeys.includes(normalizedFieldKey)) {
+      candidateKeys.push(normalizedFieldKey);
+    }
+  };
+  pushCandidateKey(resolveContactProfileFirstContactFieldKey(fieldSchemas));
+  CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEYS.forEach(pushCandidateKey);
+  return candidateKeys.find((fieldKey) => normalizeContactProfileDateOnly(profileData[fieldKey])) ?? '';
+}
+
+function buildContactProfileEngagementDayLabel(value: unknown, locale: Locale) {
+  const dateOnly = normalizeContactProfileDateOnly(value);
+  if (!dateOnly) {
+    return '';
+  }
+
+  const [year, month, day] = dateOnly.split('-').map((part) => Number.parseInt(part, 10));
+  const now = new Date();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const contactDayUtc = Date.UTC(year, month - 1, day);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayIndex = Math.max(1, Math.floor((todayUtc - contactDayUtc) / dayMs) + 1);
+  return locale === 'zh-CN' ? `第${dayIndex}天` : `Day ${dayIndex}`;
+}
+
+function buildContactProfileEngagementDayLabelFromProfile(
+  profileData: Record<string, unknown> | null | undefined,
+  locale: Locale,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  return buildContactProfileEngagementDayLabel(readContactProfileFirstContactDate(profileData, fieldSchemas), locale);
+}
+
 type ContactProfileFormEntry = {
   fieldKey: string;
   label: string;
@@ -3501,12 +3660,9 @@ function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   }
 
   if (fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
-    const parsed = new Date(normalized);
-    if (!Number.isNaN(parsed.getTime())) {
-      const year = parsed.getFullYear();
-      const month = String(parsed.getMonth() + 1).padStart(2, '0');
-      const day = String(parsed.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
+    const dateOnly = normalizeContactProfileDateOnly(normalized);
+    if (dateOnly) {
+      return dateOnly;
     }
   }
 
@@ -3690,7 +3846,9 @@ function readProfileDataString(profileData: Record<string, unknown> | null | und
 
 function buildObservedConversationMergePayload(
   detail: ContactProfileDetailV1,
-  currentConversation: DesktopContactProfileObservedConversation | undefined
+  currentConversation: DesktopContactProfileObservedConversation | undefined,
+  firstContactDate?: string,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
 ) {
   if (!isObservedConversationUidMatch(detail.contact.targetUid, currentConversation)) {
     return null;
@@ -3718,6 +3876,20 @@ function buildObservedConversationMergePayload(
   assignIfChanged('conversationId', currentConversation?.conversationId.trim() ?? '');
   assignIfChanged('kind', currentConversation?.kind.trim() ?? '');
 
+  const normalizedFirstContactDate = normalizeContactProfileDateOnly(firstContactDate);
+  const firstContactFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
+  const writableFirstContactFieldKey =
+    firstContactFieldKey || resolveExistingContactProfileFirstContactFieldKey(nextProfileData, fieldSchemas);
+  const currentFirstContactDate = readContactProfileFirstContactDate(nextProfileData, fieldSchemas);
+  if (
+    normalizedFirstContactDate &&
+    writableFirstContactFieldKey &&
+    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+  ) {
+    nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
+    changed = true;
+  }
+
   if (!changed) {
     return null;
   }
@@ -3729,7 +3901,9 @@ function buildObservedConversationMergePayload(
 
 function buildCreateContactProfilePayload(
   currentConversation: DesktopContactProfileObservedConversation | undefined,
-  draftData: Record<string, string>
+  draftData: Record<string, string>,
+  firstContactDate?: string,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
 ): CreateContactProfileRequestV1 | null {
   if (!currentConversation) {
     return null;
@@ -3748,6 +3922,18 @@ function buildCreateContactProfilePayload(
     conversationId: currentConversation.conversationId.trim(),
     kind: currentConversation.kind
   };
+  const normalizedFirstContactDate = normalizeContactProfileDateOnly(firstContactDate);
+  const firstContactFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
+  const writableFirstContactFieldKey =
+    firstContactFieldKey || resolveExistingContactProfileFirstContactFieldKey(nextProfileData, fieldSchemas);
+  const currentFirstContactDate = readContactProfileFirstContactDate(nextProfileData, fieldSchemas);
+  if (
+    normalizedFirstContactDate &&
+    writableFirstContactFieldKey &&
+    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+  ) {
+    nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
+  }
 
   return {
     targetUid,
@@ -3759,13 +3945,27 @@ function buildCreateContactProfilePayload(
 
 function buildContactProfileUpdatePayloadIfChanged(
   detail: ContactProfileDetailV1,
-  draftData: Record<string, string>
+  draftData: Record<string, string>,
+  firstContactDate?: string,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
 ): PatchContactProfileRequestV1 | null {
   const nextProfileData: Record<string, unknown> = {
     ...(detail.profileData ?? {})
   };
   for (const [fieldKey, value] of Object.entries(draftData)) {
     nextProfileData[fieldKey] = value;
+  }
+  const normalizedFirstContactDate = normalizeContactProfileDateOnly(firstContactDate);
+  const firstContactFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
+  const writableFirstContactFieldKey =
+    firstContactFieldKey || resolveExistingContactProfileFirstContactFieldKey(nextProfileData, fieldSchemas);
+  const currentFirstContactDate = readContactProfileFirstContactDate(nextProfileData, fieldSchemas);
+  if (
+    normalizedFirstContactDate &&
+    writableFirstContactFieldKey &&
+    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+  ) {
+    nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
   }
 
   const didChange =
@@ -3785,12 +3985,7 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
   }
 
   for (let index = 0; index < left.length; index += 1) {
-    if (
-      left[index].id !== right[index].id ||
-      left[index].avatarUrl !== right[index].avatarUrl ||
-      left[index].avatarAssetId !== right[index].avatarAssetId ||
-      left[index].displayName !== right[index].displayName
-    ) {
+    if (stableSerialize(left[index]) !== stableSerialize(right[index])) {
       return true;
     }
   }
@@ -7659,6 +7854,40 @@ export function App() {
     normalizeContactProfileAvatarUrl(contactProfileObservedConversation?.avatarUrl);
   const contactPanelAvatarLetters = contactProfileObservedConversation?.avatarInitials?.trim() ?? null;
   const contactPanelAvatarColor = contactProfileObservedConversation?.avatarColor?.trim() ?? null;
+  const contactsToolDetailDayLabel = buildContactProfileEngagementDayLabelFromProfile(
+    contactsToolDetail?.profileData,
+    locale
+  );
+  const contactPanelDayLabel = buildContactProfileEngagementDayLabelFromProfile(
+    contactProfileDetail?.profileData ?? contactProfileMatchedContact?.profileSummary,
+    locale,
+    contactProfileFieldSchemas
+  );
+  const resolveObservedConversationFirstContactDate = useCallback(
+    async (currentConversation: DesktopContactProfileObservedConversation | null | undefined) => {
+      if (!bridge || !selectedInstance?.instanceId || !currentConversation?.conversationId.trim()) {
+        return '';
+      }
+
+      const contextResult = await bridge.queryConversationArchiveContext({
+        platform: selectedPlatform,
+        accountId: selectedInstance.instanceId,
+        conversationId: currentConversation.conversationId.trim(),
+        messageLimit: 1000,
+        translatedMessageLimit: 0,
+        attachmentLimit: 0,
+        targetLang: locale === 'zh-CN' ? 'zh-CN' : 'en-US',
+        mode: 'translate'
+      });
+      const messageDates = contextResult.messages
+        .map((message) => normalizeContactProfileDateOnly(message.sentAt ?? message.updatedAt))
+        .filter((date): date is string => Boolean(date));
+      const threadDate = normalizeContactProfileDateOnly(contextResult.thread?.firstObservedAt);
+      const candidateDates = threadDate ? [threadDate, ...messageDates] : messageDates;
+      return candidateDates.reduce<string>((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
+    },
+    [bridge, locale, selectedInstance?.instanceId, selectedPlatform]
+  );
   const contactProfilePendingSwitchTargetTitle =
     contactProfilePendingContextSwitch?.targetConversation?.title.trim() ||
     (locale === 'zh-CN' ? '新的客户会话' : 'the next customer conversation');
@@ -8602,40 +8831,69 @@ export function App() {
       return;
     }
 
-    const mergePayload = buildObservedConversationMergePayload(contactProfileDetail, contactProfileObservedConversation);
-    if (!mergePayload) {
-      contactProfileAutoMergeSignatureRef.current = null;
-      return;
-    }
-
-    const signature = JSON.stringify([
-      selectedContactProfileAccountId,
-      contactProfileDetail.contact.id,
-      mergePayload.profileData.name ?? '',
-      mergePayload.profileData.peerId ?? '',
-      mergePayload.profileData.conversationId ?? '',
-      mergePayload.profileData.kind ?? ''
-    ]);
-    if (contactProfileAutoMergeSignatureRef.current === signature) {
-      return;
-    }
-
-    contactProfileAutoMergeSignatureRef.current = signature;
     let active = true;
 
-    void bridge
-      .patchContactProfile({
+    void (async () => {
+      const firstContactDate = await resolveObservedConversationFirstContactDate(contactProfileObservedConversation)
+        .catch((error) => {
+          console.warn('contact_profile_first_contact_date_resolve_failed', error);
+          return '';
+        });
+
+      if (!active) {
+        return;
+      }
+
+      const mergePayload = buildObservedConversationMergePayload(
+        contactProfileDetail,
+        contactProfileObservedConversation,
+        firstContactDate,
+        contactProfileFieldSchemas
+      );
+      if (!mergePayload) {
+        contactProfileAutoMergeSignatureRef.current = null;
+        return;
+      }
+
+      const signature = JSON.stringify([
+        selectedContactProfileAccountId,
+        contactProfileDetail.contact.id,
+        mergePayload.profileData.name ?? '',
+        mergePayload.profileData.peerId ?? '',
+        mergePayload.profileData.conversationId ?? '',
+        mergePayload.profileData.kind ?? '',
+        mergePayload.profileData[CONTACT_PROFILE_FIRST_CONTACT_FIELD_KEY] ?? ''
+      ]);
+      if (contactProfileAutoMergeSignatureRef.current === signature) {
+        return;
+      }
+
+      contactProfileAutoMergeSignatureRef.current = signature;
+      const result = await bridge.patchContactProfile({
         accountId: selectedContactProfileAccountId,
         contactId: contactProfileDetail.contact.id,
         payload: mergePayload
-      })
-      .then((result) => {
-        if (!active) {
-          return;
-        }
-        applyContactProfileUpdateResult(result);
-        setContactProfileDraftDirty(false);
-      })
+      });
+
+      if (!active) {
+        return;
+      }
+      applyContactProfileUpdateResult(result);
+      setContactProfileDraftDirty(false);
+      if (
+        (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') &&
+        selectedInstance?.instanceId
+      ) {
+        await bridge
+          .refreshContactProfileConversationDecorations({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId
+          })
+          .catch((error) => {
+            console.warn('contact_profile_auto_merge_decoration_refresh_failed', error);
+          });
+      }
+    })()
       .catch((error) => {
         if (!active) {
           return;
@@ -8650,9 +8908,13 @@ export function App() {
   }, [
     bridge,
     contactProfileDetail,
+    contactProfileFieldSchemas,
     contactProfileDraftDirty,
     contactProfileSaving,
+    resolveObservedConversationFirstContactDate,
     selectedContactProfileAccountId,
+    selectedInstance?.instanceId,
+    selectedPlatform,
     contactProfileObservedConversation
   ]);
 
@@ -9198,7 +9460,14 @@ export function App() {
   };
 
   const syncContactProfileListSnapshots = (detail: ContactProfileDetailV1, options?: { ensureCandidate?: boolean }) => {
-    const nextContact = detail.contact;
+    const nextContact: ContactProfileListItemV1 = {
+      ...detail.contact,
+      profileSummary: {
+        ...(detail.contact.profileSummary ?? {}),
+        ...(detail.profileData ?? {})
+      },
+      tagSummary: detail.tagValues ?? detail.contact.tagSummary
+    };
     setContactProfileCandidateItems((current) => {
       const replaced = replaceContactProfileListItem(current, nextContact);
       if (replaced.found) {
@@ -9267,10 +9536,24 @@ export function App() {
     try {
       let result: UpdateContactProfileResponseV1 | null = null;
       const tagPatchRequest = pendingContactTagValuePatchRequest;
+      const firstContactProfileDataForSave = {
+        ...(contactProfileDetail?.profileData ?? {}),
+        ...contactProfileDraftCore
+      };
+      const firstContactDateForSave =
+        contactProfileObservedConversation &&
+        !readContactProfileFirstContactDate(firstContactProfileDataForSave, contactProfileFieldSchemas)
+          ? await resolveObservedConversationFirstContactDate(contactProfileObservedConversation).catch((error) => {
+              console.warn('contact_profile_first_contact_date_resolve_failed', error);
+              return '';
+            })
+          : '';
       if (contactProfileDetail) {
         const updatePayload = buildContactProfileUpdatePayloadIfChanged(
           contactProfileDetail,
-          contactProfileDraftCore
+          contactProfileDraftCore,
+          firstContactDateForSave,
+          contactProfileFieldSchemas
         );
 
         if (updatePayload) {
@@ -9283,7 +9566,9 @@ export function App() {
       } else {
         const payload = buildCreateContactProfilePayload(
           contactProfileObservedConversation ?? undefined,
-          contactProfileDraftCore
+          contactProfileDraftCore,
+          firstContactDateForSave,
+          contactProfileFieldSchemas
         );
         if (!payload) {
           throw new Error(locale === 'zh-CN' ? '当前会话缺少可保存的客户标识' : 'The current conversation has no savable contact identifier');
@@ -12119,11 +12404,15 @@ export function App() {
                                           </Text>
                                         ) : null}
 
-                                        {contactsToolList?.items.length ? (
-                                          contactsToolList.items.map((item) => {
-                                            const isActive = item.id === contactsToolSelectedContactId;
-                                            return (
-                                              <UnstyledButton
+	                                        {contactsToolList?.items.length ? (
+	                                          contactsToolList.items.map((item) => {
+	                                            const isActive = item.id === contactsToolSelectedContactId;
+	                                            const dayLabel = buildContactProfileEngagementDayLabelFromProfile(
+	                                              item.profileSummary,
+	                                              locale
+	                                            );
+	                                            return (
+	                                              <UnstyledButton
                                                 key={item.id}
                                                 type="button"
                                                 className="contacts-tool-contact-item"
@@ -12147,12 +12436,19 @@ export function App() {
                                                       })}
                                                     </Box>
                                                     <Box className="contacts-tool-contact-copy">
-                                                      <Text className="contacts-tool-contact-title">
-                                                        {item.displayName}
-                                                      </Text>
-                                                      <Text className="contacts-tool-contact-subtitle">{item.targetUid}</Text>
-                                                    </Box>
-                                                  </Group>
+	                                                      <Text className="contacts-tool-contact-title">
+	                                                        {item.displayName}
+	                                                      </Text>
+	                                                      <Text className="contacts-tool-contact-subtitle">{item.targetUid}</Text>
+	                                                      {dayLabel ? (
+	                                                        <Group gap={4} mt={4} wrap="wrap">
+	                                                          <Badge size="xs" variant="light" color="violet">
+	                                                            {dayLabel}
+	                                                          </Badge>
+	                                                        </Group>
+	                                                      ) : null}
+	                                                    </Box>
+	                                                  </Group>
                                                   <Badge size="xs" variant={isActive ? 'filled' : 'light'} color={isActive ? 'blue' : 'gray'}>
                                                     {item.tagSummary?.length ?? 0}
                                                   </Badge>
@@ -12286,20 +12582,25 @@ export function App() {
 
                                   {contactsToolDetail ? (
                                     <ScrollArea h="100%">
-                                      <Stack gap="md" pr="xs">
-                                        <Group gap={6} wrap="wrap">
-                                          {(contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).length ? (
-                                            (contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).map((tag, index) => (
-                                              <Badge key={`${tag.itemId}-${index}`} variant="light" color="blue">
-                                                {tag.conversationListText || tag.value || tag.values?.join(' / ') || tag.itemId}
-                                              </Badge>
-                                            ))
-                                          ) : (
-                                            <Badge variant="light" color="gray">
-                                              {locale === 'zh-CN' ? '暂无标签' : 'No tags'}
-                                            </Badge>
-                                          )}
-                                        </Group>
+	                                      <Stack gap="md" pr="xs">
+	                                        <Group gap={6} wrap="wrap">
+	                                          {contactsToolDetailDayLabel ? (
+	                                            <Badge variant="light" color="violet">
+	                                              {contactsToolDetailDayLabel}
+	                                            </Badge>
+	                                          ) : null}
+	                                          {(contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).length ? (
+	                                            (contactsToolDetail.tagValues ?? contactsToolDetail.contact.tagSummary ?? []).map((tag, index) => (
+	                                              <Badge key={`${tag.itemId}-${index}`} variant="light" color="blue">
+	                                                {tag.conversationListText || tag.value || tag.values?.join(' / ') || tag.itemId}
+	                                              </Badge>
+	                                            ))
+	                                          ) : !contactsToolDetailDayLabel ? (
+	                                            <Badge variant="light" color="gray">
+	                                              {locale === 'zh-CN' ? '暂无标签' : 'No tags'}
+	                                            </Badge>
+	                                          ) : null}
+	                                        </Group>
 
                                         <Group gap="md" wrap="wrap">
                                           <Badge variant="outline">
@@ -14833,10 +15134,15 @@ export function App() {
                                             {contactPanelIdentityUid}
                                           </Text>
                                         </Box>
-                                      </Group>
-                                      <Stack gap={6} align="flex-end">
-                                        {contactProfileSyncBadge ? (
-                                          <Badge
+	                                      </Group>
+	                                      <Stack gap={6} align="flex-end">
+	                                        {contactPanelDayLabel ? (
+	                                          <Badge color="violet" variant="light">
+	                                            {contactPanelDayLabel}
+	                                          </Badge>
+	                                        ) : null}
+	                                        {contactProfileSyncBadge ? (
+	                                          <Badge
                                             className="workspace-contact-profile-sync-badge"
                                             color={contactProfileSyncBadge.color}
                                             variant="light"

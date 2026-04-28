@@ -135,6 +135,13 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     return buildSnapshot(state, options, reason ? { status: 'anonymous', lastError: reason } : { status: 'anonymous' });
   }
 
+  async function fetchPublicBrandProfile() {
+    return authClient.getPublicBrandProfile('desktop-auth-public-brand-profile', {
+      scopeType: options.publicBrandScopeType,
+      institutionId: options.publicBrandInstitutionId
+    });
+  }
+
   function applyLoginResult(result: Kt4LoginResultV1, username?: string) {
     state = {
       ...state,
@@ -242,7 +249,19 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         ...state,
         brand: await authClient.getBrandProfile(state.accessToken, 'desktop-auth-brand-profile')
       };
-    } catch {
+    } catch (error) {
+      try {
+        state = {
+          ...state,
+          brand: await fetchPublicBrandProfile()
+        };
+      } catch (publicError) {
+        if (state.brand) {
+          console.warn('[auth] brand profile lookup failed; keeping current brand', error, publicError);
+          return true;
+        }
+        console.warn('[auth] brand profile lookup failed; no public brand fallback available', error, publicError);
+      }
       // keep restore available even when brand lookup is temporarily unavailable
     }
     return true;
@@ -263,16 +282,14 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     async refreshPublicBrandProfile(overrides) {
       try {
-        const brand = await authClient.getPublicBrandProfile('desktop-auth-public-brand-profile', {
-          scopeType: options.publicBrandScopeType,
-          institutionId: options.publicBrandInstitutionId
-        });
+        const brand = await fetchPublicBrandProfile();
         state = {
           ...state,
           brand
         };
         await persist();
-      } catch {
+      } catch (error) {
+        console.warn('[auth] public brand profile lookup failed', error);
         // Anonymous brand loading must never block the login page.
       }
       return buildSnapshot(state, options, overrides);

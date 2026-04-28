@@ -557,19 +557,72 @@ function resolveConversationLanguageLabel(value: unknown): string {
   return LEGACY_CONVERSATION_LANGUAGE_LABELS[normalized] ?? normalized;
 }
 
+const CONVERSATION_FIRST_CONTACT_FIELD_KEYS = [
+  'beginTime',
+  'firstContactDate',
+  'firstContactAt',
+  'firstContactTime',
+  'firstContactedAt',
+  'firstObservedAt'
+];
+
+function normalizeConversationDateOnly(value: unknown): string {
+  const normalized = formatConversationProfileValue(value);
+  if (!normalized) {
+    return '';
+  }
+
+  const dateOnlyMatch = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (dateOnlyMatch) {
+    const year = Number.parseInt(dateOnlyMatch[1], 10);
+    const month = Number.parseInt(dateOnlyMatch[2], 10);
+    const day = Number.parseInt(dateOnlyMatch[3], 10);
+    if (
+      Number.isFinite(year) &&
+      Number.isFinite(month) &&
+      Number.isFinite(day) &&
+      month >= 1 &&
+      month <= 12 &&
+      day >= 1 &&
+      day <= 31
+    ) {
+      return [
+        String(year).padStart(4, '0'),
+        String(month).padStart(2, '0'),
+        String(day).padStart(2, '0')
+      ].join('-');
+    }
+  }
+
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return '';
+  }
+
+  return [
+    String(parsed.getFullYear()).padStart(4, '0'),
+    String(parsed.getMonth() + 1).padStart(2, '0'),
+    String(parsed.getDate()).padStart(2, '0')
+  ].join('-');
+}
+
 function buildConversationDaysLabel(value: unknown): string {
   const normalized = formatConversationProfileValue(value);
   if (!normalized) {
     return '';
   }
 
-  const parsed = new Date(normalized);
-  if (Number.isNaN(parsed.getTime())) {
+  const dateOnly = normalizeConversationDateOnly(normalized);
+  if (!dateOnly) {
     return normalized;
   }
 
+  const [year, month, day] = dateOnly.split('-').map((part) => Number.parseInt(part, 10));
+  const now = new Date();
   const dayMs = 24 * 60 * 60 * 1000;
-  const diffDays = Math.max(1, Math.floor((Date.now() - parsed.getTime()) / dayMs) + 1);
+  const contactDayUtc = Date.UTC(year, month - 1, day);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.max(1, Math.floor((todayUtc - contactDayUtc) / dayMs) + 1);
   return `第${diffDays}天`;
 }
 
@@ -581,6 +634,16 @@ function readConversationProfileDataValue(profileData: Record<string, unknown>, 
     }
   }
   return '';
+}
+
+function readConversationFirstContactDateValue(profileData: Record<string, unknown>) {
+  const dateValues = CONVERSATION_FIRST_CONTACT_FIELD_KEYS
+    .map((key) => normalizeConversationDateOnly(profileData[key]))
+    .filter(Boolean);
+  if (dateValues.length > 0) {
+    return dateValues.reduce<string>((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
+  }
+  return readConversationProfileDataValue(profileData, CONVERSATION_FIRST_CONTACT_FIELD_KEYS);
 }
 
 function buildConversationMappedLabel(
@@ -812,9 +875,9 @@ function appendConversationProfileDataChips(
   );
   appendConversationListChip(
     chips,
-    buildConversationDaysLabel(profileData.beginTime),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed'),
-    '开始时间'
+    buildConversationDaysLabel(readConversationFirstContactDateValue(profileData)),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, CONVERSATION_FIRST_CONTACT_FIELD_KEYS, '#7c3aed'),
+    '对接天数'
   );
   appendConversationListChip(
     chips,
@@ -1258,9 +1321,9 @@ function buildConversationListDecoration(
   );
   appendConversationListChip(
     chips,
-    buildConversationDaysLabel(profileData.beginTime),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['beginTime'], '#7c3aed'),
-    '开始时间'
+    buildConversationDaysLabel(readConversationFirstContactDateValue(profileData)),
+    resolveConversationFieldSchemaColor(fieldSchemaColorMap, CONVERSATION_FIRST_CONTACT_FIELD_KEYS, '#7c3aed'),
+    '对接天数'
   );
   appendConversationListChip(
     chips,

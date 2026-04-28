@@ -2654,6 +2654,51 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    let conversationDecorationFeedbackMessageTimer = 0;
+
+    function ensureConversationDecorationFeedbackStyle() {
+      if (document.getElementById('kt4-contact-profile-auto-message-style')) {
+        return;
+      }
+      const style = document.createElement('style');
+      style.id = 'kt4-contact-profile-auto-message-style';
+      style.textContent = [
+        '.kt4-contact-profile-auto-message{position:fixed;top:12px;right:16px;z-index:2147483647;box-sizing:border-box;max-width:340px;min-height:32px;padding:7px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(25,29,36,.96);color:rgba(226,232,240,.92);box-shadow:0 8px 22px rgba(0,0,0,.24);font-size:13px;font-weight:500;line-height:1.45;text-align:center;pointer-events:none;}',
+        '.kt4-contact-profile-auto-message[data-tone="success"]{border-color:rgba(94,230,168,.22);color:#bdf7d8;}',
+        '.kt4-contact-profile-auto-message[data-tone="error"]{border-color:rgba(248,113,113,.24);color:#ffc6c6;}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message,body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message{background:rgba(255,255,255,.96);border-color:rgba(15,23,42,.1);box-shadow:0 6px 16px rgba(31,41,55,.12);color:rgba(15,23,42,.86);}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="success"],body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="success"]{border-color:rgba(53,169,111,.22);color:#35a96f;}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="error"],body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="error"]{border-color:rgba(199,80,80,.22);color:#c75050;}'
+      ].join('');
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    function showConversationDecorationFeedback(feedbackItems) {
+      const feedbackList = Array.isArray(feedbackItems) ? feedbackItems : [];
+      const feedback = feedbackList
+        .filter((item) => item && typeof item.message === 'string' && item.message.trim())
+        .pop();
+      const message = normalizeWhitespace(feedback && feedback.message);
+      if (!message) {
+        return;
+      }
+      ensureConversationDecorationFeedbackStyle();
+      let messageEl = document.querySelector('.kt4-contact-profile-auto-message');
+      if (!(messageEl instanceof HTMLElement)) {
+        messageEl = document.createElement('div');
+        messageEl.className = 'kt4-contact-profile-auto-message';
+        messageEl.setAttribute('role', 'status');
+        messageEl.setAttribute('aria-live', 'polite');
+        document.documentElement.appendChild(messageEl);
+      }
+      messageEl.dataset.tone = normalizeWhitespace(feedback && feedback.tone) || 'info';
+      messageEl.textContent = message;
+      window.clearTimeout(conversationDecorationFeedbackMessageTimer);
+      conversationDecorationFeedbackMessageTimer = window.setTimeout(() => {
+        messageEl.remove();
+      }, 2800);
+    }
+
     function patchConversationDecorationLanguageChip(decoration, nextLanguageText) {
       if (!decoration || !Array.isArray(decoration.chips)) {
         return decoration;
@@ -4026,11 +4071,24 @@ ${contactProfileInjectedPanelRuntime}
         buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
       applyConversationDecorationsFromCache(rows, activeConversation);
 
-      const requestRows = prefetchRows.map((row) => ({
-        conversationId: row.conversationId,
-        peerId: row.peerId,
-        title: row.title
-      }));
+      const requestRows = prefetchRows.map((row) => {
+        const isActiveRow = !!(
+          activeConversation &&
+          row.conversationId === activeConversation.conversationId
+        );
+        return {
+          conversationId: row.conversationId,
+          peerId: row.peerId,
+          title: row.title,
+          kind: isActiveRow ? activeConversation.kind : row.kind,
+          active: isActiveRow,
+          avatarUrl: isActiveRow ? activeConversation.avatarUrl : row.avatarUrl,
+          avatarInitials: isActiveRow
+            ? activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase()
+            : row.avatarInitials,
+          avatarColor: isActiveRow ? activeConversation.avatarColor : row.avatarColor
+        };
+      });
       if (
         activeConversation &&
         !requestRows.some((row) => row.conversationId === activeConversation.conversationId)
@@ -4038,7 +4096,12 @@ ${contactProfileInjectedPanelRuntime}
         requestRows.push({
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.peerId,
-          title: activeConversation.title
+          title: activeConversation.title,
+          kind: activeConversation.kind,
+          active: true,
+          avatarUrl: activeConversation.avatarUrl,
+          avatarInitials: activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase(),
+          avatarColor: activeConversation.avatarColor
         });
       }
 
@@ -4055,6 +4118,25 @@ ${contactProfileInjectedPanelRuntime}
       const rowsNeedingPrefetch = requestRows.filter((row) => (
         conversationListDecorationForceRefresh || !getCachedConversationDecoration(row)
       ));
+      const activeConversationNeedsRefresh = !!(
+        activeConversation &&
+        requestFingerprint !== conversationListDecorationLastFingerprint
+      );
+      if (
+        activeConversationNeedsRefresh &&
+        !rowsNeedingPrefetch.some((row) => row.conversationId === activeConversation.conversationId)
+      ) {
+        rowsNeedingPrefetch.push({
+          conversationId: activeConversation.conversationId,
+          peerId: activeConversation.peerId,
+          title: activeConversation.title,
+          kind: activeConversation.kind,
+          active: true,
+          avatarUrl: activeConversation.avatarUrl,
+          avatarInitials: activeConversation.avatarInitials || normalizeWhitespace(activeConversation.title).slice(0, 2).toUpperCase(),
+          avatarColor: activeConversation.avatarColor
+        });
+      }
 
       if (
         !conversationListDecorationForceRefresh
@@ -4075,6 +4157,7 @@ ${contactProfileInjectedPanelRuntime}
           rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
         });
         cacheConversationDecorations(response && response.decorations);
+        showConversationDecorationFeedback(response && response.feedback);
         const decorationMap = new Map(
           Array.from(conversationListDecorationRenderCache.entries()).map(([key, decoration]) => [key, decoration])
         );
@@ -13591,6 +13674,123 @@ ${contactProfileInjectedPanelRuntime}
       return candidates[0] && candidates[0].score > 0 ? candidates[0].node : null;
     }
 
+    function buildWhatsAppDateOnly(year, month, day) {
+      const normalizedYear = Number.parseInt(String(year), 10);
+      const normalizedMonth = Number.parseInt(String(month), 10);
+      const normalizedDay = Number.parseInt(String(day), 10);
+      if (
+        !Number.isFinite(normalizedYear) ||
+        !Number.isFinite(normalizedMonth) ||
+        !Number.isFinite(normalizedDay) ||
+        normalizedYear < 2000 ||
+        normalizedYear > 2100 ||
+        normalizedMonth < 1 ||
+        normalizedMonth > 12 ||
+        normalizedDay < 1 ||
+        normalizedDay > 31
+      ) {
+        return '';
+      }
+      return [
+        String(normalizedYear).padStart(4, '0'),
+        String(normalizedMonth).padStart(2, '0'),
+        String(normalizedDay).padStart(2, '0')
+      ].join('-');
+    }
+
+    function parseWhatsAppVisibleDateText(value) {
+      const text = normalizeText(value || '').replace(/\u200e/g, '');
+      if (!text) {
+        return '';
+      }
+
+      const ymdMatch = text.match(/\b((?:19|20)\d{2})\s*(?:年|[./-])\s*(\d{1,2})\s*(?:月|[./-])\s*(\d{1,2})(?:\s*日)?\b/);
+      if (ymdMatch) {
+        return buildWhatsAppDateOnly(ymdMatch[1], ymdMatch[2], ymdMatch[3]);
+      }
+
+      const dmyMatch = text.match(/\b(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*((?:19|20)\d{2})\b/);
+      if (dmyMatch) {
+        let first = Number.parseInt(dmyMatch[1], 10);
+        let second = Number.parseInt(dmyMatch[2], 10);
+        let day = first;
+        let month = second;
+        if (first <= 12 && second > 12) {
+          month = first;
+          day = second;
+        }
+        return buildWhatsAppDateOnly(dmyMatch[3], month, day);
+      }
+
+      const today = new Date();
+      const lowerText = text.toLowerCase();
+      if (lowerText === 'today' || text === '今天') {
+        return buildWhatsAppDateOnly(today.getFullYear(), today.getMonth() + 1, today.getDate());
+      }
+      if (lowerText === 'yesterday' || text === '昨天') {
+        const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        return buildWhatsAppDateOnly(yesterday.getFullYear(), yesterday.getMonth() + 1, yesterday.getDate());
+      }
+      return '';
+    }
+
+    function readWhatsAppMessageDateOnly(root) {
+      if (!(root instanceof HTMLElement)) {
+        return '';
+      }
+      const candidates = [];
+      const pushCandidate = (value) => {
+        const dateOnly = parseWhatsAppVisibleDateText(value);
+        if (dateOnly) {
+          candidates.push(dateOnly);
+        }
+      };
+      pushCandidate(root.getAttribute('data-pre-plain-text') || '');
+      root.querySelectorAll('[data-pre-plain-text]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          pushCandidate(node.getAttribute('data-pre-plain-text') || '');
+        }
+      });
+      return candidates.reduce((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
+    }
+
+    function readWhatsAppMessageSentAt(root) {
+      const dateOnly = readWhatsAppMessageDateOnly(root);
+      return dateOnly ? dateOnly + 'T12:00:00.000Z' : '';
+    }
+
+    function resolveVisibleWhatsAppFirstMessageDate() {
+      const dates = [];
+      const pushDate = (value) => {
+        const dateOnly = parseWhatsAppVisibleDateText(value);
+        if (dateOnly) {
+          dates.push(dateOnly);
+        }
+      };
+      for (const root of collectMessageRoots()) {
+        const dateOnly = readWhatsAppMessageDateOnly(root);
+        if (dateOnly) {
+          dates.push(dateOnly);
+        }
+      }
+      document.querySelectorAll('#main [data-pre-plain-text]').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          pushDate(node.getAttribute('data-pre-plain-text') || '');
+        }
+      });
+      document.querySelectorAll('#main span, #main div[role="button"], #main div[role="row"]').forEach((node) => {
+        if (!(node instanceof HTMLElement) || !isElementVisible(node)) {
+          return;
+        }
+        const text = normalizeText(node.textContent || '');
+        if (text.length > 24) {
+          return;
+        }
+        pushDate(text);
+      });
+      return dates.reduce((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
+    }
+
     function readConversationSnapshot() {
       const titleElement = findConversationTitleElement();
       const selectedConversation = findSelectedConversationElement();
@@ -13621,7 +13821,8 @@ ${contactProfileInjectedPanelRuntime}
         chatId,
         title,
         kind,
-        unreadCount: readWhatsAppPrimaryUnreadCount()
+        unreadCount: readWhatsAppPrimaryUnreadCount(),
+        firstVisibleMessageDate: resolveVisibleWhatsAppFirstMessageDate() || undefined
       };
     }
 
@@ -15216,6 +15417,51 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    let whatsAppConversationDecorationFeedbackMessageTimer = 0;
+
+    function ensureWhatsAppConversationDecorationFeedbackStyle() {
+      if (document.getElementById('kt4-contact-profile-auto-message-style')) {
+        return;
+      }
+      const style = document.createElement('style');
+      style.id = 'kt4-contact-profile-auto-message-style';
+      style.textContent = [
+        '.kt4-contact-profile-auto-message{position:fixed;top:12px;right:16px;z-index:2147483647;box-sizing:border-box;max-width:340px;min-height:32px;padding:7px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(25,29,36,.96);color:rgba(226,232,240,.92);box-shadow:0 8px 22px rgba(0,0,0,.24);font-size:13px;font-weight:500;line-height:1.45;text-align:center;pointer-events:none;}',
+        '.kt4-contact-profile-auto-message[data-tone="success"]{border-color:rgba(94,230,168,.22);color:#bdf7d8;}',
+        '.kt4-contact-profile-auto-message[data-tone="error"]{border-color:rgba(248,113,113,.24);color:#ffc6c6;}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message,body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message{background:rgba(255,255,255,.96);border-color:rgba(15,23,42,.1);box-shadow:0 6px 16px rgba(31,41,55,.12);color:rgba(15,23,42,.86);}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="success"],body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="success"]{border-color:rgba(53,169,111,.22);color:#35a96f;}',
+        ':root[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="error"],body[data-kt4-desktop-theme="light"] .kt4-contact-profile-auto-message[data-tone="error"]{border-color:rgba(199,80,80,.22);color:#c75050;}'
+      ].join('');
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    function showWhatsAppConversationDecorationFeedback(feedbackItems) {
+      const feedbackList = Array.isArray(feedbackItems) ? feedbackItems : [];
+      const feedback = feedbackList
+        .filter((item) => item && typeof item.message === 'string' && item.message.trim())
+        .pop();
+      const message = normalizeText(feedback && feedback.message);
+      if (!message) {
+        return;
+      }
+      ensureWhatsAppConversationDecorationFeedbackStyle();
+      let messageEl = document.querySelector('.kt4-contact-profile-auto-message');
+      if (!(messageEl instanceof HTMLElement)) {
+        messageEl = document.createElement('div');
+        messageEl.className = 'kt4-contact-profile-auto-message';
+        messageEl.setAttribute('role', 'status');
+        messageEl.setAttribute('aria-live', 'polite');
+        document.documentElement.appendChild(messageEl);
+      }
+      messageEl.dataset.tone = normalizeText(feedback && feedback.tone) || 'info';
+      messageEl.textContent = message;
+      window.clearTimeout(whatsAppConversationDecorationFeedbackMessageTimer);
+      whatsAppConversationDecorationFeedbackMessageTimer = window.setTimeout(() => {
+        messageEl.remove();
+      }, 2800);
+    }
+
     function buildWhatsAppConversationDecorationFingerprint(rows) {
       return Array.isArray(rows)
         ? rows
@@ -15235,7 +15481,8 @@ ${contactProfileInjectedPanelRuntime}
         ? [
             normalizeText(activeConversation.conversationId),
             normalizeText(activeConversation.chatId),
-            normalizeText(activeConversation.title)
+            normalizeText(activeConversation.title),
+            normalizeText(activeConversation.firstVisibleMessageDate)
           ].join('|')
         : '';
       return rowsFingerprint + '###' + activeFingerprint;
@@ -15987,11 +16234,25 @@ ${contactProfileInjectedPanelRuntime}
       const rows = collectVisibleWhatsAppConversationRows(80);
       const activeConversation = readConversationSnapshot();
       applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
-      const requestRows = rows.map((row) => ({
-        conversationId: row.conversationId,
-        peerId: row.chatId,
-        title: row.title
-      }));
+      const requestRows = rows.map((row) => {
+        const isActiveRow = !!(
+          activeConversation &&
+          row.conversationId === activeConversation.conversationId
+        );
+        return {
+          conversationId: row.conversationId,
+          peerId: row.chatId,
+          title: row.title,
+          kind: isActiveRow ? activeConversation.kind : row.kind,
+          active: isActiveRow,
+          avatarUrl: isActiveRow ? activeConversation.avatarUrl : row.avatarUrl,
+          avatarInitials: isActiveRow
+            ? activeConversation.avatarInitials || buildWhatsAppConversationAvatarInitials(activeConversation.title)
+            : row.avatarInitials,
+          avatarColor: isActiveRow ? activeConversation.avatarColor : row.avatarColor,
+          firstVisibleMessageDate: isActiveRow ? activeConversation.firstVisibleMessageDate : row.firstVisibleMessageDate
+        };
+      });
       if (
         activeConversation &&
         !requestRows.some((row) => row.conversationId === activeConversation.conversationId)
@@ -15999,7 +16260,13 @@ ${contactProfileInjectedPanelRuntime}
         requestRows.push({
           conversationId: activeConversation.conversationId,
           peerId: activeConversation.chatId,
-          title: activeConversation.title
+          title: activeConversation.title,
+          kind: activeConversation.kind,
+          active: true,
+          avatarUrl: activeConversation.avatarUrl,
+          avatarInitials: activeConversation.avatarInitials || buildWhatsAppConversationAvatarInitials(activeConversation.title),
+          avatarColor: activeConversation.avatarColor,
+          firstVisibleMessageDate: activeConversation.firstVisibleMessageDate
         });
       }
 
@@ -16017,6 +16284,26 @@ ${contactProfileInjectedPanelRuntime}
           title: row.title
         })
       ));
+      const activeConversationNeedsRefresh = !!(
+        activeConversation &&
+        requestFingerprint !== conversationListDecorationLastFingerprint
+      );
+      if (
+        activeConversationNeedsRefresh &&
+        !rowsNeedingPrefetch.some((row) => row.conversationId === activeConversation.conversationId)
+      ) {
+        rowsNeedingPrefetch.push({
+          conversationId: activeConversation.conversationId,
+          peerId: activeConversation.chatId,
+          title: activeConversation.title,
+          kind: activeConversation.kind,
+          active: true,
+          avatarUrl: activeConversation.avatarUrl,
+          avatarInitials: activeConversation.avatarInitials || buildWhatsAppConversationAvatarInitials(activeConversation.title),
+          avatarColor: activeConversation.avatarColor,
+          firstVisibleMessageDate: activeConversation.firstVisibleMessageDate
+        });
+      }
 
       if (
         !conversationListDecorationForceRefresh &&
@@ -16037,6 +16324,7 @@ ${contactProfileInjectedPanelRuntime}
           rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
         });
         cacheWhatsAppConversationDecorations(response && response.decorations);
+        showWhatsAppConversationDecorationFeedback(response && response.feedback);
         applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
         conversationListDecorationLastFingerprint = requestFingerprint;
         conversationListDecorationForceRefresh = false;
@@ -17744,7 +18032,7 @@ ${contactProfileInjectedPanelRuntime}
           ].join('|'),
         direction,
         text,
-        sentAt: now()
+        sentAt: readWhatsAppMessageSentAt(root) || now()
       };
       const existingSlot = findWhatsAppMessageDisplaySlot(root);
       const pendingEcho = direction === 'outgoing' ? resolvePendingOutgoingSentEcho(payload, {
@@ -18199,7 +18487,7 @@ ${contactProfileInjectedPanelRuntime}
           messageId,
           direction,
           text,
-          sentAt: now()
+          sentAt: readWhatsAppMessageSentAt(root) || now()
         };
         const existingSlot = findWhatsAppMessageDisplaySlot(root);
         const pendingEcho = direction === 'outgoing' ? resolvePendingOutgoingSentEcho(payload, {
