@@ -942,16 +942,6 @@ const HOME_SCENE_PLATFORM_COLUMNS = [
   ['telegram', 'instagram'],
   ['telegram-cn', 'skype']
 ] as const;
-const HOME_SCENE_PLATFORM_BADGE_FALLBACK_IDS = new Set<string>([
-  'whatsapp',
-  'line',
-  'facebook',
-  'tiktok',
-  'messenger',
-  'google-voice',
-  'telegram',
-  'telegram-cn'
-]);
 type FloatingSecondaryNavState = {
   section: SecondaryNavSection;
   platformId?: string;
@@ -12975,12 +12965,7 @@ export function App() {
                                   data-first-column={columnIndex === 0 ? 'true' : 'false'}
                                 >
                                   {column.map((platform, itemIndex) => {
-                                    const badgeCount =
-                                      platform.count > 0
-                                        ? platform.count
-                                        : HOME_SCENE_PLATFORM_BADGE_FALLBACK_IDS.has(platform.id)
-                                          ? 2
-                                          : 0;
+                                    const badgeCount = platform.count;
                                     return (
                                       <Box
                                         key={platform.id}
@@ -13000,7 +12985,7 @@ export function App() {
                                       >
                                         <div className="home-platform-matrix__header">
                                           <Text className="home-platform-matrix__label">{platform.label}</Text>
-                                          {badgeCount > 0 ? <Text className="home-platform-matrix__badge">+{badgeCount}</Text> : null}
+                                          {badgeCount > 0 ? <Text className="home-platform-matrix__badge">{badgeCount}</Text> : null}
                                         </div>
                                         <div className="home-platform-matrix__stage">
                                           <div className="home-platform-matrix__primary">

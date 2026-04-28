@@ -7587,8 +7587,8 @@ textarea.kt4-themed-field__input {
   --home-nav-active-fg: var(--kt4-brand-nav-active-fg, #20160d);
   --home-nav-hover-bg: rgba(255, 212, 125, 0.12);
   --home-pill-bg: rgba(0, 0, 0, 0.4);
-  --home-badge-bg: #000000;
-  --home-badge-fg: var(--kt4-brand-badge-fg, #ffd47d);
+  --home-badge-bg: #ffd47d;
+  --home-badge-fg: #111111;
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
@@ -7629,8 +7629,8 @@ textarea.kt4-themed-field__input {
   --home-nav-active-fg: var(--kt4-brand-nav-active-fg, #3a2714);
   --home-nav-hover-bg: rgba(212, 154, 61, 0.12);
   --home-pill-bg: rgba(235, 221, 197, 0.88);
-  --home-badge-bg: rgba(212, 154, 61, 0.18);
-  --home-badge-fg: var(--kt4-brand-badge-fg, #6f4614);
+  --home-badge-bg: #6f4614;
+  --home-badge-fg: #ffffff;
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
@@ -8678,11 +8678,13 @@ textarea.kt4-themed-field__input {
   align-items: center;
   justify-content: center;
   border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--home-badge-fg) 22%, transparent);
   background: var(--home-badge-bg);
   color: var(--home-badge-fg);
   font-size: 10px;
   line-height: 1;
   font-weight: 800;
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--home-badge-bg) 30%, transparent);
 }
 
 .home-platform-matrix__item:hover .home-platform-matrix__primary,
@@ -10701,8 +10703,8 @@ textarea.kt4-themed-field__input {
   --home-text-subtle: var(--kt4-brand-text-subtle, rgba(255, 255, 255, 0.46));
   --home-nav-hover-bg: rgba(255, 212, 125, 0.12);
   --home-pill-bg: rgba(0, 0, 0, 0.4);
-  --home-badge-bg: #000000;
-  --home-badge-fg: var(--kt4-brand-badge-fg, #ffd47d);
+  --home-badge-bg: #ffd47d;
+  --home-badge-fg: #111111;
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
@@ -10747,8 +10749,8 @@ textarea.kt4-themed-field__input {
   --home-text-subtle: var(--kt4-brand-text-subtle, rgba(111, 87, 58, 0.56));
   --home-nav-hover-bg: rgba(212, 154, 61, 0.12);
   --home-pill-bg: rgba(235, 221, 197, 0.88);
-  --home-badge-bg: rgba(212, 154, 61, 0.18);
-  --home-badge-fg: var(--kt4-brand-badge-fg, #6f4614);
+  --home-badge-bg: #6f4614;
+  --home-badge-fg: #ffffff;
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
@@ -11146,6 +11148,7 @@ textarea.kt4-themed-field__input {
   min-width: 25px;
   padding: 0 8px;
   border-radius: 8px 8px 8px 0;
+  border: 1px solid color-mix(in srgb, var(--home-badge-fg) 22%, transparent);
   background: var(--home-badge-bg);
   color: var(--home-badge-fg);
   font-size: 14px;
