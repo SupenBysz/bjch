@@ -2313,6 +2313,141 @@ async function applyWorkspaceRuntimeThemeToWorkspaceViews(theme: DesktopWindowTh
   );
 }
 
+function normalizeWorkspaceWebLink(url: string | undefined | null): string | null {
+  const rawUrl = `${url ?? ''}`.trim();
+  if (!rawUrl) {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isSameOriginWorkspaceNavigation(url: string, sourceUrl: string) {
+  const normalizedUrl = normalizeWorkspaceWebLink(url);
+  const normalizedSourceUrl = normalizeWorkspaceWebLink(sourceUrl);
+  if (!normalizedUrl || !normalizedSourceUrl) {
+    return false;
+  }
+  try {
+    return new URL(normalizedUrl).origin === new URL(normalizedSourceUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+function isWorkspaceMainFrameNavigationAllowed(url: string, binding: WorkspaceBrowserBinding) {
+  const rawUrl = `${url ?? ''}`.trim();
+  if (!rawUrl || rawUrl === 'about:blank') {
+    return true;
+  }
+  return isSameOriginWorkspaceNavigation(rawUrl, binding.sourceUrl);
+}
+
+function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBinding, ownerWindow?: BrowserWindow | null) {
+  const normalizedUrl = normalizeWorkspaceWebLink(url);
+  if (!normalizedUrl) {
+    console.warn('[workspace-browser] blocked non-web external navigation', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url
+    });
+    return;
+  }
+
+  const parentWindow =
+    ownerWindow && !ownerWindow.isDestroyed()
+      ? ownerWindow
+      : primaryWindow && !primaryWindow.isDestroyed()
+        ? primaryWindow
+        : undefined;
+  const popup = new BrowserWindow({
+    width: 1080,
+    height: 760,
+    minWidth: 720,
+    minHeight: 520,
+    show: false,
+    parent: parentWindow,
+    modal: false,
+    title: resolveDesktopAppTitle(),
+    autoHideMenuBar: true,
+    backgroundColor: workspaceRuntimeTheme === 'light' ? '#ffffff' : '#111111',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  popup.once('ready-to-show', () => {
+    if (!popup.isDestroyed()) {
+      popup.show();
+      popup.focus();
+    }
+  });
+  popup.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
+    const nextWebUrl = normalizeWorkspaceWebLink(nextUrl);
+    if (nextWebUrl) {
+      void popup.webContents.loadURL(nextWebUrl);
+    }
+    return { action: 'deny' };
+  });
+  popup.webContents.on('page-title-updated', (event, title) => {
+    event.preventDefault();
+    popup.setTitle(title ? `${title} - ${resolveDesktopAppTitle()}` : resolveDesktopAppTitle());
+  });
+  popup.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) {
+      return;
+    }
+    console.warn('[workspace-browser] external popup load failed', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      errorCode,
+      errorDescription,
+      validatedURL
+    });
+  });
+
+  void popup.loadURL(normalizedUrl).catch((error) => {
+    console.warn('[workspace-browser] external popup loadURL failed', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      url: normalizedUrl,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    if (!popup.isDestroyed()) {
+      popup.close();
+    }
+  });
+}
+
+function handleWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowserBinding, reason: string) {
+  const normalizedUrl = normalizeWorkspaceWebLink(url);
+  if (!normalizedUrl) {
+    console.warn('[workspace-browser] blocked workspace navigation', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      url
+    });
+    return;
+  }
+  console.info('[workspace-browser] opening external link in popup', {
+    instanceId: binding.instanceId,
+    platform: binding.platform,
+    reason,
+    url: normalizedUrl
+  });
+  openWorkspaceExternalLinkPopup(normalizedUrl, binding);
+}
+
 let primaryWindow: BrowserWindow | null = null;
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
@@ -8860,8 +8995,33 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     height: true
   });
   view.webContents.setWindowOpenHandler(({ url }) => {
-    void view.webContents.loadURL(url);
+    if (!isWorkspaceMainFrameNavigationAllowed(url, binding)) {
+      handleWorkspaceExternalNavigation(url, binding, 'window-open');
+      return { action: 'deny' };
+    }
+    void view.webContents.loadURL(url).catch((error) => {
+      console.warn('[workspace-browser] same-origin popup navigation failed', {
+        instanceId: binding.instanceId,
+        platform: binding.platform,
+        url,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
     return { action: 'deny' };
+  });
+  view.webContents.on('will-navigate', (event, url) => {
+    if (isWorkspaceMainFrameNavigationAllowed(url, binding)) {
+      return;
+    }
+    event.preventDefault();
+    handleWorkspaceExternalNavigation(url, binding, 'will-navigate');
+  });
+  view.webContents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+    if (!isMainFrame || isWorkspaceMainFrameNavigationAllowed(url, binding)) {
+      return;
+    }
+    event.preventDefault();
+    handleWorkspaceExternalNavigation(url, binding, 'will-redirect');
   });
   view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame) {
