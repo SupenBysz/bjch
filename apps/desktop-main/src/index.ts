@@ -219,6 +219,8 @@ loadDesktopEnv();
 const DEFAULT_APP_DISPLAY_NAME = '客户端';
 const APP_VERSION = '4.0.0';
 type DesktopBrandLocale = 'zh-CN' | 'en-US';
+let desktopBrandLocaleOverride: DesktopBrandLocale | null = null;
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
 
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
@@ -754,31 +756,82 @@ const authRuntime = createAuthRuntime({
   publicBrandInstitutionId
 });
 
-function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+function isDesktopBrandRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function getNestedDesktopBrandRecord(value: unknown, key: string): Record<string, unknown> | undefined {
+  if (!isDesktopBrandRecord(value)) {
+    return undefined;
+  }
+  const nested = value[key];
+  return isDesktopBrandRecord(nested) ? nested : undefined;
+}
+
+function collectLocalizedDesktopBrandLocales(values: unknown[], fallback: Kt4LocalizedTextV1) {
+  const locales = new Set<string>(BRAND_LOCALIZED_FIELD_LOCALES);
+  for (const locale of Object.keys(fallback)) {
+    locales.add(locale);
+  }
+  for (const value of values) {
+    if (!isDesktopBrandRecord(value)) {
+      continue;
+    }
+    for (const locale of Object.keys(value)) {
+      locales.add(locale);
+    }
+  }
+  return Array.from(locales);
+}
+
+function readExactLocalizedDesktopBrandText(value: unknown, locale: string) {
+  if (!isDesktopBrandRecord(value)) {
+    return '';
+  }
+  return normalizeRuntimeText(value[locale]);
+}
+
+function readFallbackLocalizedDesktopBrandText(value: unknown, locale: string) {
   const directText = typeof value === 'string' ? normalizeRuntimeText(value) : '';
   if (directText) {
-    return {
-      'zh-CN': directText,
-      'en-US': directText
-    };
+    return directText;
   }
 
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return fallback;
+  if (!isDesktopBrandRecord(value)) {
+    return '';
   }
+  return (
+    normalizeRuntimeText(value[locale]) ||
+    normalizeRuntimeText(value['zh-CN']) ||
+    normalizeRuntimeText(value['en-US'])
+  );
+}
 
+function normalizeLocalizedBrandFields(fallback: Kt4LocalizedTextV1, ...values: unknown[]): Kt4LocalizedTextV1 {
   const normalized: Kt4LocalizedTextV1 = {};
-  for (const [locale, rawText] of Object.entries(value)) {
-    const text = normalizeRuntimeText(rawText);
+  for (const locale of collectLocalizedDesktopBrandLocales(values, fallback)) {
+    const exactText = values.map((value) => readExactLocalizedDesktopBrandText(value, locale)).find(Boolean);
+    const text =
+      exactText ||
+      values.map((value) => readFallbackLocalizedDesktopBrandText(value, locale)).find(Boolean) ||
+      normalizeRuntimeText(fallback[locale]) ||
+      normalizeRuntimeText(fallback['zh-CN']) ||
+      normalizeRuntimeText(fallback['en-US']);
     if (text) {
       normalized[locale] = text;
     }
   }
+  return normalized;
+}
 
-  return Object.keys(normalized).length > 0 ? normalized : fallback;
+function normalizeDesktopBrandLocale(value: unknown): DesktopBrandLocale | null {
+  return value === 'zh-CN' || value === 'en-US' ? value : null;
 }
 
 function resolveDesktopBrandLocale(): DesktopBrandLocale {
+  if (desktopBrandLocaleOverride) {
+    return desktopBrandLocaleOverride;
+  }
   try {
     return app.getLocale().toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
   } catch {
@@ -799,15 +852,43 @@ function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale
 
 function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | undefined): Kt4BrandProfileV1 {
   const brand = snapshot?.brand;
+  const adminBrand = getNestedDesktopBrandRecord(brand, 'adminBrand');
+  const clientBrand = getNestedDesktopBrandRecord(brand, 'clientBrand');
   return {
     ...DEFAULT_DESKTOP_BRAND_PROFILE,
     ...(brand ?? {}),
-    adminTitle: normalizeLocalizedBrandField(brand?.adminTitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1),
-    adminSubtitle: normalizeLocalizedBrandField(brand?.adminSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1),
-    clientTitle: normalizeLocalizedBrandField(brand?.clientTitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1),
-    clientSubtitle: normalizeLocalizedBrandField(brand?.clientSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1),
-    applicationTitle: normalizeLocalizedBrandField(brand?.applicationTitle, DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1),
-    textLogo: normalizeLocalizedBrandField(brand?.textLogo, DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1)
+    adminTitle: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1,
+      brand?.adminTitle,
+      adminBrand?.title
+    ),
+    adminSubtitle: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1,
+      brand?.adminSubtitle,
+      adminBrand?.subtitle
+    ),
+    clientTitle: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1,
+      brand?.clientTitle,
+      clientBrand?.title
+    ),
+    clientSubtitle: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1,
+      brand?.clientSubtitle,
+      clientBrand?.subtitle
+    ),
+    applicationTitle: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1,
+      brand?.applicationTitle,
+      clientBrand?.applicationTitle,
+      clientBrand?.title
+    ),
+    textLogo: normalizeLocalizedBrandFields(
+      DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1,
+      brand?.textLogo,
+      clientBrand?.textLogo,
+      adminBrand?.textLogo
+    )
   };
 }
 
@@ -831,6 +912,11 @@ function syncDesktopBrandPresentation(snapshot: DesktopAuthSnapshotV1 | null | u
       window.setTitle(appTitle);
     }
   }
+}
+
+function setDesktopBrandLocale(locale: DesktopBrandLocale) {
+  desktopBrandLocaleOverride = locale;
+  syncDesktopBrandPresentation();
 }
 
 const runtimeControlClient = createDeviceRuntimeClient({
@@ -11390,6 +11476,17 @@ ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
     return refreshed;
   }
   return snapshot;
+});
+
+ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: string } | string) => {
+  const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
+  if (locale) {
+    setDesktopBrandLocale(locale);
+  }
+  return {
+    locale: resolveDesktopBrandLocale(),
+    appTitle: resolveDesktopAppTitle()
+  };
 });
 
 ipcMain.handle('kt4-desktop:get-my-consumption-mode-policy', async (): Promise<DesktopConsumptionModePolicyV1 | null> => {

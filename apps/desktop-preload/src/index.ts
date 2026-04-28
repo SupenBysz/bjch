@@ -536,6 +536,7 @@ export interface DesktopBridgeApi {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  setUiLocale(args: { locale: 'zh-CN' | 'en-US' }): Promise<{ locale: 'zh-CN' | 'en-US'; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   logout(): Promise<DesktopAuthSnapshotV1>;
@@ -992,6 +993,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getAuthSnapshot() {
     return invokeDesktopChannel('get-auth-snapshot');
+  },
+  async setUiLocale(args) {
+    return invokeDesktopChannel('set-ui-locale', args);
   },
   async getLoginDiagnostics() {
     return invokeDesktopChannel('get-login-diagnostics');

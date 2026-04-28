@@ -85,6 +85,7 @@ interface Kt4DeviceTokenResult {
 }
 
 type BrandProfileRecord = Record<string, unknown>;
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
 
 function isBrandProfileRecord(value: unknown): value is BrandProfileRecord {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -94,38 +95,51 @@ function normalizeBrandText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeLocalizedBrandText(value: unknown): Kt4LocalizedTextV1 | undefined {
+function collectLocalizedBrandLocales(values: unknown[]) {
+  const locales = new Set<string>(BRAND_LOCALIZED_FIELD_LOCALES);
+  for (const value of values) {
+    if (!isBrandProfileRecord(value)) {
+      continue;
+    }
+    for (const locale of Object.keys(value)) {
+      locales.add(locale);
+    }
+  }
+  return Array.from(locales);
+}
+
+function readExactLocalizedBrandText(value: unknown, locale: string) {
+  if (!isBrandProfileRecord(value)) {
+    return '';
+  }
+  return normalizeBrandText(value[locale]);
+}
+
+function readFallbackLocalizedBrandText(value: unknown, locale: string) {
   const directText = normalizeBrandText(value);
   if (directText) {
-    return {
-      'zh-CN': directText,
-      'en-US': directText
-    };
+    return directText;
   }
-
   if (!isBrandProfileRecord(value)) {
-    return undefined;
+    return '';
   }
+  return (
+    normalizeBrandText(value[locale]) ||
+    normalizeBrandText(value['zh-CN']) ||
+    normalizeBrandText(value['en-US'])
+  );
+}
 
+function firstLocalizedBrandText(...values: unknown[]) {
   const normalized: Kt4LocalizedTextV1 = {};
-  for (const [locale, rawText] of Object.entries(value)) {
-    const text = normalizeBrandText(rawText);
+  for (const locale of collectLocalizedBrandLocales(values)) {
+    const exactText = values.map((value) => readExactLocalizedBrandText(value, locale)).find(Boolean);
+    const text = exactText || values.map((value) => readFallbackLocalizedBrandText(value, locale)).find(Boolean);
     if (text) {
       normalized[locale] = text;
     }
   }
-
   return Object.keys(normalized).length > 0 ? normalized : undefined;
-}
-
-function firstLocalizedBrandText(...values: unknown[]) {
-  for (const value of values) {
-    const normalized = normalizeLocalizedBrandText(value);
-    if (normalized) {
-      return normalized;
-    }
-  }
-  return undefined;
 }
 
 function firstBrandText(...values: unknown[]) {

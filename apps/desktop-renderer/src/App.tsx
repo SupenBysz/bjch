@@ -259,6 +259,7 @@ type DesktopBridgeApi = {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   openConversationArchiveConversation(
@@ -1524,6 +1525,7 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   clientTheme: DEFAULT_CLIENT_THEME,
   enabled: true
 };
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
 
 function normalizeBrandText(value: unknown) {
   return `${value ?? ''}`.trim();
@@ -1533,28 +1535,67 @@ function isBrandRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function normalizeLocalizedBrandField(value: unknown, fallback: Kt4LocalizedTextV1): Kt4LocalizedTextV1 {
+function getNestedBrandRecord(value: unknown, key: string): Record<string, unknown> | undefined {
+  if (!isBrandRecord(value)) {
+    return undefined;
+  }
+  const nested = value[key];
+  return isBrandRecord(nested) ? nested : undefined;
+}
+
+function collectLocalizedBrandFieldLocales(values: unknown[], fallback: Kt4LocalizedTextV1) {
+  const locales = new Set<string>(BRAND_LOCALIZED_FIELD_LOCALES);
+  for (const locale of Object.keys(fallback)) {
+    locales.add(locale);
+  }
+  for (const value of values) {
+    if (!isBrandRecord(value)) {
+      continue;
+    }
+    for (const locale of Object.keys(value)) {
+      locales.add(locale);
+    }
+  }
+  return Array.from(locales);
+}
+
+function readExactLocalizedBrandFieldText(value: unknown, locale: string) {
+  if (!isBrandRecord(value)) {
+    return '';
+  }
+  return normalizeBrandText(value[locale]);
+}
+
+function readFallbackLocalizedBrandFieldText(value: unknown, locale: string) {
   const directText = typeof value === 'string' ? normalizeBrandText(value) : '';
   if (directText) {
-    return {
-      'zh-CN': directText,
-      'en-US': directText
-    };
+    return directText;
   }
-
   if (!isBrandRecord(value)) {
-    return fallback;
+    return '';
   }
+  return (
+    normalizeBrandText(value[locale]) ||
+    normalizeBrandText(value['zh-CN']) ||
+    normalizeBrandText(value['en-US'])
+  );
+}
 
+function normalizeLocalizedBrandField(fallback: Kt4LocalizedTextV1, ...values: unknown[]): Kt4LocalizedTextV1 {
   const normalized: Kt4LocalizedTextV1 = {};
-  for (const [locale, rawText] of Object.entries(value)) {
-    const text = normalizeBrandText(rawText);
+  for (const locale of collectLocalizedBrandFieldLocales(values, fallback)) {
+    const exactText = values.map((value) => readExactLocalizedBrandFieldText(value, locale)).find(Boolean);
+    const text =
+      exactText ||
+      values.map((value) => readFallbackLocalizedBrandFieldText(value, locale)).find(Boolean) ||
+      normalizeBrandText(fallback[locale]) ||
+      normalizeBrandText(fallback['zh-CN']) ||
+      normalizeBrandText(fallback['en-US']);
     if (text) {
       normalized[locale] = text;
     }
   }
-
-  return Object.keys(normalized).length > 0 ? normalized : fallback;
+  return normalized;
 }
 
 function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale: Locale) {
@@ -1585,15 +1626,43 @@ function mergeClientThemeTokens(mode: ClientColorMode, tokens: unknown): Kt4Clie
 
 function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | undefined): Kt4BrandProfileV1 {
   const brand = snapshot?.brand;
+  const adminBrand = getNestedBrandRecord(brand, 'adminBrand');
+  const clientBrand = getNestedBrandRecord(brand, 'clientBrand');
   return {
     ...DEFAULT_DESKTOP_BRAND_PROFILE,
     ...(brand ?? {}),
-    adminTitle: normalizeLocalizedBrandField(brand?.adminTitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1),
-    adminSubtitle: normalizeLocalizedBrandField(brand?.adminSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1),
-    clientTitle: normalizeLocalizedBrandField(brand?.clientTitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1),
-    clientSubtitle: normalizeLocalizedBrandField(brand?.clientSubtitle, DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1),
-    applicationTitle: normalizeLocalizedBrandField(brand?.applicationTitle, DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1),
-    textLogo: normalizeLocalizedBrandField(brand?.textLogo, DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1),
+    adminTitle: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.adminTitle as Kt4LocalizedTextV1,
+      brand?.adminTitle,
+      adminBrand?.title
+    ),
+    adminSubtitle: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.adminSubtitle as Kt4LocalizedTextV1,
+      brand?.adminSubtitle,
+      adminBrand?.subtitle
+    ),
+    clientTitle: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.clientTitle as Kt4LocalizedTextV1,
+      brand?.clientTitle,
+      clientBrand?.title
+    ),
+    clientSubtitle: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.clientSubtitle as Kt4LocalizedTextV1,
+      brand?.clientSubtitle,
+      clientBrand?.subtitle
+    ),
+    applicationTitle: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1,
+      brand?.applicationTitle,
+      clientBrand?.applicationTitle,
+      clientBrand?.title
+    ),
+    textLogo: normalizeLocalizedBrandField(
+      DEFAULT_DESKTOP_BRAND_PROFILE.textLogo as Kt4LocalizedTextV1,
+      brand?.textLogo,
+      clientBrand?.textLogo,
+      adminBrand?.textLogo
+    ),
     clientTheme: {
       light: mergeClientThemeTokens('light', brand?.clientTheme?.light),
       dark: mergeClientThemeTokens('dark', brand?.clientTheme?.dark)
@@ -1617,8 +1686,20 @@ function resolveBrandClientSubtitle(brand: Kt4BrandProfileV1, locale: Locale) {
   return resolveLocalizedBrandText(brand.clientSubtitle, locale);
 }
 
+function containsCjkText(value: string) {
+  return /[\u3400-\u9fff]/.test(value);
+}
+
 function resolveBrandTextLogo(brand: Kt4BrandProfileV1, locale: Locale) {
-  return resolveLocalizedBrandText(brand.textLogo, locale) || resolveBrandClientTitle(brand, locale);
+  const textLogo = resolveLocalizedBrandText(brand.textLogo, locale);
+  if (locale === 'en-US' && textLogo) {
+    const zhTextLogo = normalizeBrandText(brand.textLogo?.['zh-CN']);
+    const enClientTitle = resolveLocalizedBrandText(brand.clientTitle, 'en-US');
+    if (textLogo === zhTextLogo && containsCjkText(textLogo) && enClientTitle && enClientTitle !== textLogo) {
+      return enClientTitle;
+    }
+  }
+  return textLogo || resolveBrandClientTitle(brand, locale);
 }
 
 function resolveBrandHorizontalLogoUrl(brand: Kt4BrandProfileV1) {
@@ -5072,7 +5153,8 @@ export function App() {
 
   useEffect(() => {
     writeLocalStorageWithLegacyMirror(LOCALE_STORAGE_KEY, locale, LEGACY_LOCALE_STORAGE_KEY);
-  }, [locale]);
+    void bridge?.setUiLocale?.({ locale });
+  }, [bridge, locale]);
 
   useEffect(() => {
     writeLocalStorageWithLegacyMirror(ENGINEERING_MODE_STORAGE_KEY, engineeringModePreference ? '1' : '0');
@@ -5095,21 +5177,8 @@ export function App() {
     }
   }, [isEngineeringModeEnabled, selectedSettingsSection]);
 
-  async function handleOpenUiLanguagePicker() {
-    if (!bridge) {
-      return;
-    }
-
-    const nextLocale = await bridge.openLanguagePicker({
-      locale,
-      field: 'ui',
-      selectedValue: locale,
-      theme: colorMode
-    });
-
-    if (nextLocale === 'zh-CN' || nextLocale === 'en-US') {
-      setLocale(nextLocale);
-    }
+  function handleToggleUiLanguage() {
+    setLocale((value) => (value === 'zh-CN' ? 'en-US' : 'zh-CN'));
   }
 
 
@@ -11146,9 +11215,9 @@ export function App() {
                   <button
                     className="login-form__tool-button login-form__tool-button--language"
                     type="button"
-                    aria-label={copy.languageMenu}
-                    title={copy.languageMenu}
-                    onClick={() => void handleOpenUiLanguagePicker()}
+                    aria-label={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
+                    title={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
+                    onClick={handleToggleUiLanguage}
                   >
                     <span className="login-form__tool-button-visual" aria-hidden="true">
                       <img
@@ -11342,9 +11411,9 @@ export function App() {
                 variant="subtle"
                 color="gray"
                 size={42}
-                aria-label={copy.languageMenu}
-                title={copy.languageMenu}
-                onClick={() => void handleOpenUiLanguagePicker()}
+                aria-label={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
+                title={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
+                onClick={handleToggleUiLanguage}
               >
                 <IconLanguage size={26} stroke={1.35} />
               </ActionIcon>
@@ -13481,8 +13550,8 @@ export function App() {
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
                                     </Text>
-                                    <Button size="xs" variant="light" onClick={() => void handleOpenUiLanguagePicker()}>
-                                      {locale === 'zh-CN' ? '修改语言' : 'Change Language'}
+                                    <Button size="xs" variant="light" onClick={handleToggleUiLanguage}>
+                                      {locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
                                     </Button>
                                   </Stack>
                                 </Card>
