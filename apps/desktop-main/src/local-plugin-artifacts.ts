@@ -155,6 +155,28 @@ const contactProfileInjectedPanelRuntime = String.raw`
         ].join('-');
       }
 
+      function normalizePanelDateTimeValue(value) {
+        const text = normalizePanelText(value);
+        if (!text) {
+          return '';
+        }
+        const parsed = new Date(text);
+        if (Number.isNaN(parsed.getTime())) {
+          return text;
+        }
+        return [
+          [
+            parsed.getFullYear(),
+            String(parsed.getMonth() + 1).padStart(2, '0'),
+            String(parsed.getDate()).padStart(2, '0')
+          ].join('-'),
+          [
+            String(parsed.getHours()).padStart(2, '0'),
+            String(parsed.getMinutes()).padStart(2, '0')
+          ].join(':')
+        ].join('T');
+      }
+
       function normalizePanelColor(value) {
         const text = normalizePanelText(value);
         if (/^#[0-9a-f]{6}$/i.test(text)) {
@@ -370,6 +392,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (meta && meta.type === 'date') {
           return normalizePanelDateValue(value);
         }
+        if (meta && meta.type === 'datetime') {
+          return normalizePanelDateTimeValue(value);
+        }
         if (meta && meta.type === 'multi_select') {
           return normalizePanelMultiSelectValue(value);
         }
@@ -383,6 +408,11 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return fields
           .filter((field) => field && field.isEnabled !== false && normalizePanelText(field.fieldKey))
           .sort((a, b) => {
+            const leftSectionOrder = getProfileSectionOrder(a && a.position);
+            const rightSectionOrder = getProfileSectionOrder(b && b.position);
+            if (leftSectionOrder !== rightSectionOrder) {
+              return leftSectionOrder - rightSectionOrder;
+            }
             const leftOrder = Number.isFinite(a.sortOrder) ? a.sortOrder : 0;
             const rightOrder = Number.isFinite(b.sortOrder) ? b.sortOrder : 0;
             if (leftOrder === rightOrder) {
@@ -390,6 +420,23 @@ const contactProfileInjectedPanelRuntime = String.raw`
             }
             return leftOrder - rightOrder;
           });
+      }
+
+      function getProfileSectionOrder(position) {
+        const normalized = normalizePanelText(position || 'profile').toLowerCase();
+        if (normalized === 'core' || normalized === 'basic' || normalized === 'basics' || normalized === 'base') {
+          return 0;
+        }
+        if (normalized === 'profile' || normalized === 'profiles') {
+          return 1;
+        }
+        if (normalized === 'extension' || normalized === 'extensions' || normalized === 'extra' || normalized === 'extras') {
+          return 2;
+        }
+        if (normalized === 'system') {
+          return 4;
+        }
+        return 3;
       }
 
       function getFieldMeta(field) {
@@ -444,6 +491,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
         if (type === 'date' || fieldKey === 'beginTime' || fieldKey === 'remarkBirthday') {
           return { type: 'date' };
+        }
+        if (type === 'datetime' || type === 'date_time' || type === 'timestamp') {
+          return { type: 'datetime' };
         }
         if (type === 'integer' || type === 'int') {
           return { type: 'number', step: '1' };
@@ -543,8 +593,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__note{font-size:12px;line-height:1.55;color:rgba(226,232,240,.64);padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:12px;}',
           '.kt4-contact-profile-panel__note[data-tone="error"]{color:#ffc6c6;border-color:rgba(248,113,113,.24);background:rgba(127,29,29,.22);}',
           '.kt4-contact-profile-panel__note[data-tone="success"]{color:#bdf7d8;border-color:rgba(94,230,168,.22);background:rgba(20,83,45,.18);}',
-          '.kt4-contact-profile-panel-message-layer{position:fixed;top:14px;left:50%;z-index:2147483647;max-width:calc(100vw - 48px);transform:translateX(-50%);pointer-events:none;}',
-          '.kt4-contact-profile-panel-message{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:32px;max-width:360px;padding:6px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(25,29,36,.96);box-shadow:0 6px 16px rgba(0,0,0,.18);color:rgba(226,232,240,.9);font-size:13px;font-weight:500;line-height:1.45;text-align:center;}',
+          '.kt4-contact-profile-panel-message-layer{display:block;width:100%;box-sizing:border-box;margin:0 0 12px;pointer-events:none;}',
+          '.kt4-contact-profile-panel-message{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:32px;padding:6px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(25,29,36,.96);box-shadow:none;color:rgba(226,232,240,.9);font-size:13px;font-weight:500;line-height:1.45;text-align:center;}',
           '.kt4-contact-profile-panel-message[data-tone="error"]{border-color:rgba(248,113,113,.24);color:#ffc6c6;}',
           '.kt4-contact-profile-panel-message[data-tone="success"]{border-color:rgba(94,230,168,.22);color:#bdf7d8;}',
           '.kt4-contact-profile-panel__section{margin-top:14px;}',
@@ -554,8 +604,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__label{font-size:12px;color:rgba(226,232,240,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
           '.kt4-contact-profile-panel__field-control{min-width:0;}',
           '.kt4-contact-profile-panel__input,.kt4-contact-profile-panel__select,.kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel__picker{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px;line-height:1.35;min-width:0;text-align:right;}',
-          '.kt4-contact-profile-panel__input[type="date"]{color-scheme:dark;}',
-          '.kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator{opacity:.72;filter:invert(1) brightness(1.2);cursor:pointer;}',
+          '.kt4-contact-profile-panel__select{text-align:right;padding-right:0;}',
+          '.kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:dark;}',
+          '.kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.88;filter:brightness(0) saturate(100%) invert(88%) sepia(35%) saturate(748%) hue-rotate(340deg) brightness(103%) contrast(101%);cursor:pointer;}',
           '.kt4-contact-profile-panel__textarea{text-align:left;}',
           '.kt4-contact-profile-panel__textarea{resize:vertical;min-height:66px;}',
           '.kt4-contact-profile-panel__select option{color:#111827;background:#fff;}',
@@ -589,8 +640,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker{color:#111827;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker:hover{color:#b88721;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__color::-webkit-color-swatch{border-color:rgba(15,23,42,.18);}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]{color-scheme:light;}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator{opacity:.58;filter:none;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:light;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.86;filter:brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(1375%) hue-rotate(359deg) brightness(91%) contrast(88%);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__tag-option{color:rgba(15,23,42,.76);border-color:rgba(15,23,42,.12);}'
         ].join('');
         document.head.appendChild(style);
@@ -853,7 +904,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const options = Array.isArray(meta.options) ? meta.options : [];
           return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('') + '</div></div>' + colorControl + '</div>';
         }
-        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
+        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'datetime' ? 'datetime-local' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
       }
 
       function renderProfileSections() {
@@ -1147,6 +1198,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           return;
         }
         const root = ensurePanelRoot();
+        const body = root.querySelector('.kt4-contact-profile-panel__body');
+        const messageHost = body || root;
         const previous = root.querySelector('[data-kt4-panel-message-layer]');
         if (previous) {
           previous.remove();
@@ -1165,7 +1218,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         message.setAttribute('role', 'alert');
         message.textContent = normalizedText;
         layer.appendChild(message);
-        root.appendChild(layer);
+        messageHost.insertBefore(layer, messageHost.firstChild);
         panelMessageTimer = setTimeout(() => {
           layer.remove();
           panelMessageTimer = 0;
@@ -1193,7 +1246,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           ? '<div class="kt4-contact-profile-panel__note">' + escapePanelHtml(labels.loading) + '</div>'
           : state.error
             ? statusNote
-            : statusNote + createNote + renderTagSections() + renderProfileSections();
+            : statusNote + createNote + renderProfileSections() + renderTagSections();
         root.innerHTML =
           '<aside class="kt4-contact-profile-panel" data-repaint="' + (isRepaint ? 'true' : 'false') + '" role="dialog" aria-label="' + escapePanelHtml(labels.title) + '">' +
             '<div class="kt4-contact-profile-panel__rail">' +
@@ -7690,6 +7743,12 @@ ${contactProfileInjectedPanelRuntime}
       translationPreviewScheduled = true;
       window.setTimeout(refreshTranslationPreviewShell, 80);
     }
+
+    window.__kt4ResetTranslationPreviewContext = () => {
+      translationPreviewContextFingerprint = '';
+      translationPreviewContext = null;
+      scheduleTranslationPreviewUpdate();
+    };
 
     window.__kt4ForceTranslationPreviewProbe = () => {
       refreshTranslationPreviewShell();
@@ -14942,6 +15001,12 @@ ${contactProfileInjectedPanelRuntime}
         refreshWhatsAppTranslationPreviewShell();
       }, typeof delay === 'number' ? delay : 180);
     }
+
+    window.__kt4ResetTranslationPreviewContext = () => {
+      translationPreviewContextFingerprint = '';
+      translationPreviewContext = null;
+      scheduleWhatsAppTranslationPreviewRender(0);
+    };
 
     function buildWhatsAppConversationAvatarInitials(title) {
       const normalized = normalizeText(typeof title === 'string' ? title : '');

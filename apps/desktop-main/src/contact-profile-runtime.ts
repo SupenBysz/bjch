@@ -1500,7 +1500,18 @@ async function resolveConversationListMatchedContactContext(
       pendingValues = runtime.getContactTags(accountId, matchedContact.id);
       context.tagValuesCache.set(matchedContact.id, pendingValues);
     }
-    const values = await pendingValues;
+    const values = await pendingValues.catch((error) => {
+      console.warn('[contact-profile-runtime] conversation decoration tag values fallback', {
+        accountId,
+        contactId: matchedContact.id,
+        conversationId: row.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return {
+        version: '',
+        values: []
+      };
+    });
     const decoration = buildConversationListDecoration(
       row.conversationId,
       row.title,
@@ -1961,15 +1972,28 @@ async function resolveConversationListMatchedContactContext(
         detailCache: new Map()
       };
       const decorations = await Promise.all(
-        normalizedRows.map((row) =>
-          resolveConversationListDecorationForRow(
-            normalizedAccountId,
-            row,
-            displayItems,
-            context,
-            fieldSchemaColorMap
-          )
-        )
+        normalizedRows.map(async (row) => {
+          try {
+            return await resolveConversationListDecorationForRow(
+              normalizedAccountId,
+              row,
+              displayItems,
+              context,
+              fieldSchemaColorMap
+            );
+          } catch (error) {
+            console.warn('[contact-profile-runtime] conversation decoration row skipped', {
+              accountId: normalizedAccountId,
+              conversationId: row.conversationId,
+              peerId: row.peerId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+            return {
+              conversationId: row.conversationId,
+              chips: []
+            };
+          }
+        })
       );
       return { decorations };
     },

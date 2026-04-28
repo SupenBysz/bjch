@@ -78,6 +78,7 @@ import type {
   ContactProfileAccountSnapshotV1,
   ContactProfileDetailV1,
   ContactProfileEffectiveSchemasV1,
+  ContactProfileFieldSchemaV1,
   ContactProfileFieldSchemaSetV1,
   ContactProfileListItemV1,
   ContactProfileListResponseV1,
@@ -1860,6 +1861,43 @@ function contactProfileFieldTypeLabel(type: string, locale: Locale) {
   return locale === 'zh-CN' ? '文本' : 'Text';
 }
 
+function contactProfileSectionOrder(position: string | undefined) {
+  const normalized = (position ?? 'profile').trim().toLowerCase();
+  if (normalized === 'core' || normalized === 'basic' || normalized === 'basics' || normalized === 'base') {
+    return 0;
+  }
+  if (normalized === 'profile' || normalized === 'profiles') {
+    return 1;
+  }
+  if (normalized === 'extension' || normalized === 'extensions' || normalized === 'extra' || normalized === 'extras') {
+    return 2;
+  }
+  if (normalized === 'system') {
+    return 4;
+  }
+  return 3;
+}
+
+function compareContactProfileFieldsBySection(
+  left: ContactProfileFieldSchemaV1,
+  right: ContactProfileFieldSchemaV1
+) {
+  const leftSectionOrder = contactProfileSectionOrder(left.position);
+  const rightSectionOrder = contactProfileSectionOrder(right.position);
+  if (leftSectionOrder !== rightSectionOrder) {
+    return leftSectionOrder - rightSectionOrder;
+  }
+  const leftPosition = left.position?.trim() || 'profile';
+  const rightPosition = right.position?.trim() || 'profile';
+  if (leftPosition !== rightPosition) {
+    return leftPosition.localeCompare(rightPosition);
+  }
+  if (left.sortOrder === right.sortOrder) {
+    return left.fieldKey.localeCompare(right.fieldKey);
+  }
+  return left.sortOrder - right.sortOrder;
+}
+
 function buildTagCenterProfileFieldSections(
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null,
   locale: Locale
@@ -1867,17 +1905,7 @@ function buildTagCenterProfileFieldSections(
   const sections = new Map<string, TagCenterProfileFieldSection>();
   const fields = [...(fieldSchemas?.fields ?? [])]
     .filter((field) => field.isEnabled !== false && field.fieldKey.trim())
-    .sort((left, right) => {
-      const leftPosition = left.position?.trim() || 'profile';
-      const rightPosition = right.position?.trim() || 'profile';
-      if (leftPosition !== rightPosition) {
-        return leftPosition.localeCompare(rightPosition);
-      }
-      if (left.sortOrder === right.sortOrder) {
-        return left.fieldKey.localeCompare(right.fieldKey);
-      }
-      return left.sortOrder - right.sortOrder;
-    });
+    .sort(compareContactProfileFieldsBySection);
 
   for (const field of fields) {
     const sectionId = field.position?.trim() || 'profile';
@@ -3541,15 +3569,7 @@ function buildContactProfileFormSections(
 ) {
   const fields = [...(fieldSchemas?.fields ?? [])]
     .filter((field) => field.isEnabled !== false && field.fieldKey.trim())
-    .sort((left, right) => {
-      if (left.position !== right.position) {
-        return left.position.localeCompare(right.position);
-      }
-      if (left.sortOrder === right.sortOrder) {
-        return left.fieldKey.localeCompare(right.fieldKey);
-      }
-      return left.sortOrder - right.sortOrder;
-    });
+    .sort(compareContactProfileFieldsBySection);
   const fallbackFields: ContactProfileFieldSchemaSetV1['fields'] =
     fields.length > 0
       ? fields
@@ -3786,6 +3806,32 @@ function didContactProfileListItemsChange(left: ContactProfileListItemV1[], righ
   }
 
   return false;
+}
+
+function replaceContactProfileListItem(
+  items: ContactProfileListItemV1[],
+  nextItem: ContactProfileListItemV1
+): { items: ContactProfileListItemV1[]; found: boolean } {
+  let found = false;
+  let changed = false;
+  const nextItems = items.map((item) => {
+    if (item.id !== nextItem.id) {
+      return item;
+    }
+    found = true;
+    const merged = {
+      ...item,
+      ...nextItem
+    };
+    if (stableSerialize(item) !== stableSerialize(merged)) {
+      changed = true;
+    }
+    return merged;
+  });
+  return {
+    items: changed ? nextItems : items,
+    found
+  };
 }
 
 function buildObservedConversationSignature(conversation: DesktopContactProfileObservedConversation | null | undefined) {
@@ -9161,9 +9207,39 @@ export function App() {
     }, 180);
   };
 
+  const syncContactProfileListSnapshots = (detail: ContactProfileDetailV1, options?: { ensureCandidate?: boolean }) => {
+    const nextContact = detail.contact;
+    setContactProfileCandidateItems((current) => {
+      const replaced = replaceContactProfileListItem(current, nextContact);
+      if (replaced.found) {
+        return replaced.items;
+      }
+      if (options?.ensureCandidate) {
+        return [nextContact, ...current];
+      }
+      return current;
+    });
+    setContactsToolList((current) => {
+      if (!current) {
+        return current;
+      }
+      const replaced = replaceContactProfileListItem(current.items, nextContact);
+      return replaced.found && replaced.items !== current.items
+        ? {
+            ...current,
+            items: replaced.items
+          }
+        : current;
+    });
+    setContactsToolDetail((current) => (
+      current?.contact.id === nextContact.id ? detail : current
+    ));
+  };
+
   const applyContactProfileUpdateResult = (result: UpdateContactProfileResponseV1) => {
     setContactProfileDetail(result.profile);
     setContactProfileMatchedContact(result.profile.contact);
+    syncContactProfileListSnapshots(result.profile, { ensureCandidate: true });
     showContactProfileRefreshStatus('up-to-date', {
       transient: true
     });
@@ -9249,6 +9325,7 @@ export function App() {
           } else {
             setContactProfileDetail(refreshedDetail);
             setContactProfileMatchedContact(refreshedDetail.contact);
+            syncContactProfileListSnapshots(refreshedDetail, { ensureCandidate: true });
           }
           const nextSyncStatus = await bridge
             .getContactProfileSyncStatus({
@@ -14946,24 +15023,7 @@ export function App() {
                                             {contactProfileFieldSchemaSaveError}
                                           </Text>
                                         ) : null}
-                                        <ContactTagSectionList
-                                          sections={contactPanelTagSections}
-                                          locale={locale}
-                                          draftValues={contactProfileDraftTagValues}
-                                          draftColors={contactProfileDraftTagValueColors}
-                                          onValueChange={handleContactTagValueChange}
-                                          onValueColorChange={handleContactTagValueColorChange}
-                                          onMultiToggle={handleContactTagMultiSelectToggle}
-                                          onTextInputFocus={handleInlineTextFieldFocus}
-                                        />
                                       </Stack>
-
-                                      {!contactPanelHasTagValues &&
-                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
-                                        <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN' ? '暂无标签或资料' : 'No tags or profile data yet'}
-                                        </Text>
-                                      ) : null}
 
                                       {contactPanelFormSections.map((section) => (
                                         <Stack key={section.id} gap={8}>
@@ -15077,6 +15137,24 @@ export function App() {
                                           </Stack>
                                         </Stack>
                                       ))}
+
+                                      <ContactTagSectionList
+                                        sections={contactPanelTagSections}
+                                        locale={locale}
+                                        draftValues={contactProfileDraftTagValues}
+                                        draftColors={contactProfileDraftTagValueColors}
+                                        onValueChange={handleContactTagValueChange}
+                                        onValueColorChange={handleContactTagValueColorChange}
+                                        onMultiToggle={handleContactTagMultiSelectToggle}
+                                        onTextInputFocus={handleInlineTextFieldFocus}
+                                      />
+
+                                      {!contactPanelHasTagValues &&
+                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
+                                        <Text size="sm" c="dimmed">
+                                          {locale === 'zh-CN' ? '暂无标签或资料' : 'No tags or profile data yet'}
+                                        </Text>
+                                      ) : null}
 
                                       {contactProfileSaveError ? (
                                         <Text size="sm" c="red">

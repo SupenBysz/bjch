@@ -3928,6 +3928,23 @@ select {
   color: #94a3b8;
 }
 
+.workspace-contact-profile-inline-input[type='date'],
+.workspace-contact-profile-inline-input[type='datetime-local'] {
+  color-scheme: light;
+}
+
+.workspace-contact-profile-inline-input[type='date']::-webkit-calendar-picker-indicator,
+.workspace-contact-profile-inline-input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  opacity: 0.86;
+  cursor: pointer;
+  filter: brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(1375%) hue-rotate(359deg) brightness(91%) contrast(88%);
+}
+
+select.workspace-contact-profile-inline-input {
+  text-align: right;
+  padding-right: 0;
+}
+
 .workspace-contact-profile-inline-input--picker {
   cursor: pointer;
 }
@@ -11287,6 +11304,28 @@ textarea.kt4-themed-field__input {
 
 .workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input {
   caret-color: var(--home-accent);
+}
+
+.workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input[type='date'],
+.workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input[type='datetime-local'] {
+  color-scheme: dark;
+}
+
+.workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input[type='date']::-webkit-calendar-picker-indicator,
+.workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  opacity: 0.88;
+  filter: brightness(0) saturate(100%) invert(88%) sepia(35%) saturate(748%) hue-rotate(340deg) brightness(103%) contrast(101%);
+}
+
+.workspace-shell-frame[data-inner-scene='true'][data-workspace-theme='light'] .workspace-contact-profile-inline-input[type='date'],
+.workspace-shell-frame[data-inner-scene='true'][data-workspace-theme='light'] .workspace-contact-profile-inline-input[type='datetime-local'] {
+  color-scheme: light;
+}
+
+.workspace-shell-frame[data-inner-scene='true'][data-workspace-theme='light'] .workspace-contact-profile-inline-input[type='date']::-webkit-calendar-picker-indicator,
+.workspace-shell-frame[data-inner-scene='true'][data-workspace-theme='light'] .workspace-contact-profile-inline-input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  opacity: 0.86;
+  filter: brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(1375%) hue-rotate(359deg) brightness(91%) contrast(88%);
 }
 
 .workspace-shell-frame[data-inner-scene='true'] .workspace-contact-profile-inline-input::placeholder {

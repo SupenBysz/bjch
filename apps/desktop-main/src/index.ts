@@ -3089,6 +3089,9 @@ async function refreshWorkspaceConversationDecorations(
             if (typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
               window.__kt4ForceConversationListDecorationRefresh();
             }
+            if (typeof window.__kt4ResetTranslationPreviewContext === 'function') {
+              window.__kt4ResetTranslationPreviewContext();
+            }
             if (typeof window.__kt4RefreshContactProfileInjectedPanel === 'function') {
               void window.__kt4RefreshContactProfileInjectedPanel();
             }
@@ -6902,6 +6905,46 @@ function isRuntimeContactProfilePanelBooleanFieldType(type: string) {
   return type === 'boolean' || type === 'bool' || type === 'switch';
 }
 
+function isRuntimeContactProfilePanelDateFieldType(type: string) {
+  return type === 'date';
+}
+
+function isRuntimeContactProfilePanelDateTimeFieldType(type: string) {
+  return type === 'datetime' || type === 'date_time' || type === 'timestamp';
+}
+
+function normalizeRuntimeContactProfilePanelDateString(value: string) {
+  const normalized = value.trim();
+  if (!normalized) {
+    return undefined;
+  }
+  const dateMatch = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (dateMatch) {
+    return [dateMatch[1], dateMatch[2].padStart(2, '0'), dateMatch[3].padStart(2, '0')].join('-');
+  }
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return undefined;
+  }
+  return parsed.toISOString().slice(0, 10);
+}
+
+function normalizeRuntimeContactProfilePanelDateTimeString(value: string) {
+  const normalized = value.trim();
+  if (!normalized) {
+    return undefined;
+  }
+  const dateOnly = normalizeRuntimeContactProfilePanelDateString(normalized);
+  if (dateOnly && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(normalized)) {
+    return new Date(dateOnly + 'T00:00:00.000Z').toISOString();
+  }
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return undefined;
+  }
+  return parsed.toISOString();
+}
+
 function normalizeRuntimeContactProfilePanelSchemaValue(
   field: ContactProfileFieldSchemaSetV1['fields'][number] | undefined,
   value: unknown
@@ -6920,6 +6963,12 @@ function normalizeRuntimeContactProfilePanelSchemaValue(
     const normalizedText = value.trim();
     if (!normalizedText) {
       return undefined;
+    }
+    if (isRuntimeContactProfilePanelDateFieldType(type)) {
+      return normalizeRuntimeContactProfilePanelDateString(normalizedText);
+    }
+    if (isRuntimeContactProfilePanelDateTimeFieldType(type)) {
+      return normalizeRuntimeContactProfilePanelDateTimeString(normalizedText);
     }
     if (type === 'integer' || type === 'int') {
       return /^-?\d+$/.test(normalizedText) ? Number.parseInt(normalizedText, 10) : undefined;
