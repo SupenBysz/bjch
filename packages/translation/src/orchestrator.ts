@@ -55,7 +55,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
       requestCount: 0,
       successCount: 0,
       failureCount: 0,
-      billableCharCount: 0
+      billableCharCount: 0,
+      chargedCharCount: 0
     }
   };
 
@@ -109,9 +110,18 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
         requestCount: snapshot.meteringTotals.requestCount + 1,
         successCount: snapshot.meteringTotals.successCount + (success ? 1 : 0),
         failureCount: snapshot.meteringTotals.failureCount + (success ? 0 : 1),
-        billableCharCount: snapshot.meteringTotals.billableCharCount + result.usage.billableCharCount
+        billableCharCount: snapshot.meteringTotals.billableCharCount + result.usage.billableCharCount,
+        chargedCharCount: (snapshot.meteringTotals.chargedCharCount ?? 0) + (result.usage.chargedCharCount ?? 0)
       }
     };
+  }
+
+  function shouldStopFallback(errorMessage: string) {
+    return (
+      errorMessage.includes('translation_billing_precheck_rejected') ||
+      errorMessage.includes('translation_client_execution_validation_failed') ||
+      errorMessage.includes('translation_client_execution_prepare_failed')
+    );
   }
 
   return {
@@ -167,11 +177,14 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
             mode: request.mode,
             attempt,
             sourceCharCount: result.usage.sourceCharCount,
+            contextCharCount: result.usage.contextCharCount,
             resultCharCount: result.usage.resultCharCount,
             billableCharCount: result.usage.billableCharCount,
+            chargedCharCount: result.usage.chargedCharCount,
             success,
             latencyMs: Date.now() - startedAt,
-            contextUsed: result.contextUsed
+            contextUsed: result.contextUsed,
+            billingStatus: result.usage.billingStatus
           });
 
           if (success) {
@@ -205,6 +218,9 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
             contextUsed: false,
             failureReason: lastError
           });
+          if (shouldStopFallback(lastError)) {
+            break;
+          }
         }
       }
 
@@ -223,7 +239,8 @@ export function createTranslationOrchestratorSkeleton(options: TranslationOrches
           requestCount: snapshot.meteringTotals.requestCount + 1,
           successCount: snapshot.meteringTotals.successCount,
           failureCount: snapshot.meteringTotals.failureCount + 1,
-          billableCharCount: snapshot.meteringTotals.billableCharCount
+          billableCharCount: snapshot.meteringTotals.billableCharCount,
+          chargedCharCount: snapshot.meteringTotals.chargedCharCount ?? 0
         }
       };
 

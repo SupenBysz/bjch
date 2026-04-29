@@ -108,12 +108,33 @@ export interface TranslationRequestV1 {
 
 export interface TranslationUsageV1 {
   sourceCharCount: number;
+  contextCharCount?: number;
   resultCharCount: number;
   billableCharCount: number;
+  chargedCharCount?: number;
   provider: TranslationProviderIdV1;
   mode: TranslationModeV1;
   latencyMs: number;
   success: boolean;
+  billable?: boolean;
+  billingReason?: string;
+  billingStatus?:
+    | 'not_required'
+    | 'prechecked'
+    | 'charged'
+    | 'charge_failed'
+    | 'non_billable'
+    | 'test_non_billable'
+    | 'expired'
+    | 'cancelled';
+  billingLedgerId?: string;
+  reservationId?: string;
+  usageVersion?: 'translation-usage-v1';
+  executionSide?: 'client' | 'server' | 'cache';
+  cachePolicy?: 'miss' | 'hit' | 'force_refresh' | 'bypass_ai_context';
+  quotaSourceMode?: string;
+  quotaSourceType?: string;
+  quotaSourceId?: string;
 }
 
 export interface TranslationResultV1 {
@@ -123,5 +144,70 @@ export interface TranslationResultV1 {
   detectedSourceLang?: string;
   confidence?: number;
   contextUsed: boolean;
+  usage: TranslationUsageV1;
+}
+
+export interface TranslationClientExecutionPrepareRequestV1 {
+  requestId: string;
+  conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
+  institutionId?: string;
+  institutionName?: string;
+  teamId?: string;
+  employeeId?: string;
+  userId?: string;
+  username?: string;
+  deviceId?: string;
+  platform?: string;
+  platformAccountId?: string;
+  mode: 'translate';
+  sourceLang?: string;
+  targetLang: string;
+  text: string;
+  quotaSourceMode?: 'inherited' | 'personal';
+  forceRefresh?: boolean;
+}
+
+export interface TranslationClientExecutionPrepareResultV1 {
+  executionId: string;
+  requestId: string;
+  status: 'prepared';
+  ticket: string;
+  expiresAt: string;
+  requestFingerprint: string;
+  usagePreview: TranslationUsageV1;
+}
+
+export interface TranslationClientExecutionCompleteRequestV1 {
+  ticket: string;
+  requestFingerprint?: string;
+  provider?: TranslationProviderIdV1;
+  translatedText: string;
+  detectedSourceLang?: string;
+  latencyMs?: number;
+}
+
+export interface TranslationClientExecutionFailRequestV1 {
+  ticket: string;
+  provider?: TranslationProviderIdV1;
+  errorCode?: string;
+  errorMessage?: string;
+  latencyMs?: number;
+}
+
+export interface TranslationClientExecutionCancelRequestV1 {
+  ticket: string;
+  reason?: string;
+}
+
+export interface TranslationClientExecutionResultV1 {
+  executionId: string;
+  status: string;
+  allowFallback?: boolean;
+  fallbackProvider?: TranslationProviderIdV1 | string;
+  translationResult?: TranslationResultV1;
+  errorCode?: string;
+  errorMessage?: string;
   usage: TranslationUsageV1;
 }
