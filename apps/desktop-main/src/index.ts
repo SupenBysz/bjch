@@ -108,7 +108,13 @@ import type {
   PrivateRiskEvaluateRequestV1,
   LocalTranslationPreviewRequestV1,
   LocalTranslationPreviewResultV1,
+  TranslationClientExecutionCompleteRequestV1,
+  TranslationClientExecutionFailRequestV1,
+  TranslationClientExecutionPrepareRequestV1,
+  TranslationClientExecutionPrepareResultV1,
+  TranslationClientExecutionResultV1,
   TranslationRequestV1,
+  TranslationResultV1,
   PluginExecutionContextV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -1028,6 +1034,104 @@ async function sendTeamGatewayRequest<T>(args: {
   return payload.data;
 }
 
+
+async function sendTranslationGatewayRequest<T>(args: {
+  method?: 'GET' | 'POST';
+  endpoint: string;
+  payload?: unknown;
+  tracePrefix?: string;
+}): Promise<T> {
+  const accessToken = authRuntime.getAccessToken();
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
+    throw new Error('translation_client_execution_auth_unavailable');
+  }
+  const correlationId = buildCorrelationId(args.tracePrefix ?? 'desktop-translation');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${accessToken}`,
+    'X-Trace-ID': correlationId,
+    'X-Correlation-Id': correlationId,
+    'X-KTC-Device-Id': authSnapshot.deviceId,
+    'X-KT4-Actor-User-Id': authSnapshot.userId
+  };
+  if (authSnapshot.username) {
+    headers['X-KT4-Actor-Username'] = authSnapshot.username;
+  }
+  const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+    method: args.method ?? 'POST',
+    headers,
+    body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+  });
+  const text = await response.text();
+  let payload: Kt4ApiEnvelope<T>;
+  try {
+    payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+  } catch {
+    payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+  }
+  if (!response.ok || (payload.code && payload.code !== 'OK')) {
+    const code = `${payload.code ?? ''}`.trim();
+    const message = payload.message || code || `${response.status} ${response.statusText}`;
+    throw new Error(code ? `${code}:${message}` : message);
+  }
+  if (payload.data === undefined) {
+    throw new Error('translation_client_execution_empty_response');
+  }
+  return payload.data;
+}
+
+function buildLocalTranslationPreparePayload(request: TranslationRequestV1): TranslationClientExecutionPrepareRequestV1 {
+  const authSnapshot = authRuntime.snapshot();
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  return {
+    requestId: request.requestId,
+    conversationId: request.conversationId,
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
+    institutionId: identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId ?? undefined,
+    employeeId: identity?.memberId ?? authSnapshot.privateRuntime?.memberId ?? undefined,
+    userId: authSnapshot.userId,
+    username: authSnapshot.username,
+    deviceId: authSnapshot.deviceId,
+    mode: 'translate',
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    text: request.text,
+    quotaSourceMode: 'inherited'
+  };
+}
+
+async function prepareLocalTranslationExecution(request: TranslationRequestV1) {
+  return sendTranslationGatewayRequest<TranslationClientExecutionPrepareResultV1>({
+    endpoint: '/api/v1/translations/client-executions/prepare',
+    payload: buildLocalTranslationPreparePayload(request),
+    tracePrefix: 'desktop-translation-prepare'
+  });
+}
+
+async function completeLocalTranslationExecution(
+  execution: TranslationClientExecutionPrepareResultV1,
+  payload: TranslationClientExecutionCompleteRequestV1
+) {
+  return sendTranslationGatewayRequest<TranslationClientExecutionResultV1>({
+    endpoint: `/api/v1/translations/client-executions/${encodeURIComponent(execution.executionId)}/complete`,
+    payload,
+    tracePrefix: 'desktop-translation-complete'
+  });
+}
+
+async function failLocalTranslationExecution(
+  execution: TranslationClientExecutionPrepareResultV1,
+  payload: TranslationClientExecutionFailRequestV1
+) {
+  return sendTranslationGatewayRequest<TranslationClientExecutionResultV1>({
+    endpoint: `/api/v1/translations/client-executions/${encodeURIComponent(execution.executionId)}/fail`,
+    payload,
+    tracePrefix: 'desktop-translation-fail'
+  });
+}
+
 async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
   const result = await sendTeamGatewayRequest<Kt4ListEnvelope<DesktopTeamSummaryV1>>({
     endpoint: '/api/v1/org/my/teams'
@@ -1741,6 +1845,7 @@ async function measureLoginDiagnostics() {
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
 const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt4-google-local-translation';
+const LOCAL_TRANSLATION_PREVIEW_CACHE_TTL_MS = 5 * 60_000;
 const googleLocalTranslationFetch = ((
   input: Parameters<typeof fetch>[0],
   init?: Parameters<typeof fetch>[1]
@@ -1756,6 +1861,13 @@ let aiMessageDisplayRetranslateAvailabilityCache:
 let aiMessageDisplayRetranslateAvailabilityPromise:
   | Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>
   | null = null;
+const localTranslationPreviewResultCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    result: TranslationResultV1;
+  }
+>();
 
 function isAIContextPlaceholderText(sourceText: string, translatedText?: string | null) {
   const normalizedSourceText = normalizeRuntimeText(sourceText);
@@ -1765,6 +1877,73 @@ function isAIContextPlaceholderText(sourceText: string, translatedText?: string 
 
 function shouldBypassConversationArchiveReusableTranslation(request: TranslationArchiveAwareRequest) {
   return request.provider === 'ai-context';
+}
+
+
+function buildLocalTranslationPreviewResultCacheKey(
+  request: LocalTranslationPreviewRequestV1,
+  selectedProvider: string
+) {
+  const contextMessages = Array.isArray(request.contextMessages)
+    ? request.contextMessages.map((message) => `${message ?? ''}`.trim()).filter(Boolean)
+    : [];
+  return JSON.stringify({
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId ?? '',
+    provider: request.provider ?? selectedProvider,
+    mode: request.mode,
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    sourceText: `${request.sourceText ?? ''}`.trim(),
+    contextMessages
+  });
+}
+
+function readLocalTranslationPreviewResultCache(
+  cacheKey: string,
+  request: TranslationRequestV1
+): TranslationResultV1 | null {
+  const entry = localTranslationPreviewResultCache.get(cacheKey);
+  if (!entry) {
+    return null;
+  }
+  if (entry.expiresAt <= Date.now()) {
+    localTranslationPreviewResultCache.delete(cacheKey);
+    return null;
+  }
+  const translatedText = `${entry.result.translatedText ?? ''}`;
+  return {
+    ...entry.result,
+    requestId: request.requestId,
+    confidence: entry.result.confidence ?? 1,
+    contextUsed: entry.result.contextUsed,
+    usage: {
+      sourceCharCount: `${request.text ?? ''}`.trim().length,
+      contextCharCount: 0,
+      resultCharCount: translatedText.length,
+      billableCharCount: 0,
+      chargedCharCount: 0,
+      provider: entry.result.usage.provider,
+      mode: request.mode,
+      latencyMs: 0,
+      success: true,
+      billingStatus: 'non_billable',
+      executionSide: 'cache',
+      cachePolicy: 'hit',
+      usageVersion: entry.result.usage.usageVersion
+    }
+  };
+}
+
+function writeLocalTranslationPreviewResultCache(cacheKey: string, result: TranslationResultV1) {
+  if (!`${result.translatedText ?? ''}`.trim()) {
+    return;
+  }
+  localTranslationPreviewResultCache.set(cacheKey, {
+    expiresAt: Date.now() + LOCAL_TRANSLATION_PREVIEW_CACHE_TTL_MS,
+    result
+  });
 }
 
 function isReusableAIContextPlaceholderTranslation(
@@ -1824,29 +2003,58 @@ const googleLocalTranslationProvider: TranslationProvider = {
   },
   async translate(request) {
     const startedAt = Date.now();
-    const execution = await googleLocalTranslationDriver.translate({
-      requestId: request.requestId,
-      text: request.text,
-      sourceLanguage: request.sourceLang ?? 'auto',
-      targetLanguage: request.targetLang
-    });
+    let serverExecution: TranslationClientExecutionPrepareResultV1 | null = null;
+    try {
+      serverExecution = await prepareLocalTranslationExecution(request);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`translation_client_execution_prepare_failed:${message}`);
+    }
 
-    return {
-      requestId: request.requestId,
-      translatedText: execution.translatedText,
-      detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
-      confidence: 0.9,
-      contextUsed: false,
-      usage: {
-        sourceCharCount: request.text.length,
-        resultCharCount: execution.translatedText.length,
-        billableCharCount: 0,
+    try {
+      const execution = await googleLocalTranslationDriver.translate({
+        requestId: request.requestId,
+        text: request.text,
+        sourceLanguage: request.sourceLang ?? 'auto',
+        targetLanguage: request.targetLang
+      });
+
+      const committed = await completeLocalTranslationExecution(serverExecution, {
+        ticket: serverExecution.ticket,
+        requestFingerprint: serverExecution.requestFingerprint,
         provider: 'google-local',
-        mode: request.mode,
-        latencyMs: Math.max(1, Date.now() - startedAt),
-        success: true
+        translatedText: execution.translatedText,
+        detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
+        latencyMs: Math.max(1, Date.now() - startedAt)
+      });
+      if (committed.translationResult) {
+        return committed.translationResult;
       }
-    };
+      return {
+        requestId: request.requestId,
+        translatedText: execution.translatedText,
+        detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
+        confidence: 0.9,
+        contextUsed: false,
+        usage: committed.usage
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (serverExecution) {
+        try {
+          await failLocalTranslationExecution(serverExecution, {
+            ticket: serverExecution.ticket,
+            provider: 'google-local',
+            errorCode: 'google_local_translation_failed',
+            errorMessage: message,
+            latencyMs: Math.max(1, Date.now() - startedAt)
+          });
+        } catch (failError) {
+          console.warn('[translation] local execution fail report failed', failError);
+        }
+      }
+      throw error;
+    }
   }
 };
 
@@ -11091,12 +11299,23 @@ ipcMain.handle(
           }
         : request;
 
+    const selectedProvider =
+      request.provider === 'ai-context'
+        ? 'ai-context'
+        : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider);
+    const previewCacheKey = buildLocalTranslationPreviewResultCacheKey(requestWithContext, selectedProvider);
+
     return requestLocalTranslationPreview(requestWithContext, {
-      executeTranslation: (translationRequest) => translationOrchestrator.translate(translationRequest),
-      selectedProvider:
-        request.provider === 'ai-context'
-          ? 'ai-context'
-          : coerceSelectedLocalTranslationProviderId(runtimeSnapshot.selectedPrimaryProvider)
+      executeTranslation: async (translationRequest) => {
+        const cached = readLocalTranslationPreviewResultCache(previewCacheKey, translationRequest);
+        if (cached) {
+          return cached;
+        }
+        const result = await translationOrchestrator.translate(translationRequest);
+        writeLocalTranslationPreviewResultCache(previewCacheKey, result);
+        return result;
+      },
+      selectedProvider
     });
   }
 );

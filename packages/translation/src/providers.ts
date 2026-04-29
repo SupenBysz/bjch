@@ -25,11 +25,14 @@ export interface TranslationMeteringRecord {
   mode: TranslationModeV1;
   attempt: number;
   sourceCharCount: number;
+  contextCharCount?: number;
   resultCharCount: number;
   billableCharCount: number;
+  chargedCharCount?: number;
   success: boolean;
   latencyMs: number;
   contextUsed: boolean;
+  billingStatus?: string;
   failureReason?: string;
 }
 
@@ -38,6 +41,7 @@ export interface TranslationMeteringTotals {
   successCount: number;
   failureCount: number;
   billableCharCount: number;
+  chargedCharCount?: number;
 }
 
 export interface TranslationProviderAttemptFailure {

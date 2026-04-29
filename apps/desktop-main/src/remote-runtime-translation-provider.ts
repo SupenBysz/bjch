@@ -19,12 +19,25 @@ interface RemoteRuntimeDispatchRequest {
 
 interface RemoteRuntimeDispatchUsage {
   sourceCharCount: number;
+  contextCharCount?: number;
   resultCharCount: number;
   billableCharCount: number;
+  chargedCharCount?: number;
   provider: TranslationResultV1['usage']['provider'];
   mode: TranslationResultV1['usage']['mode'];
   latencyMs: number;
   success: boolean;
+  billable?: boolean;
+  billingReason?: string;
+  billingStatus?: TranslationResultV1['usage']['billingStatus'];
+  billingLedgerId?: string;
+  reservationId?: string;
+  usageVersion?: TranslationResultV1['usage']['usageVersion'];
+  executionSide?: TranslationResultV1['usage']['executionSide'];
+  cachePolicy?: TranslationResultV1['usage']['cachePolicy'];
+  quotaSourceMode?: string;
+  quotaSourceType?: string;
+  quotaSourceId?: string;
 }
 
 interface RemoteRuntimeDispatchResult {
@@ -222,12 +235,25 @@ function assertSuccessfulDispatch(
     contextUsed: Boolean(result.contextUsed),
     usage: {
       sourceCharCount: result.usage.sourceCharCount,
+      contextCharCount: result.usage.contextCharCount,
       resultCharCount: result.usage.resultCharCount,
       billableCharCount: result.usage.billableCharCount,
+      chargedCharCount: result.usage.chargedCharCount,
       provider: result.usage.provider,
       mode: result.usage.mode,
       latencyMs: result.usage.latencyMs,
-      success: result.usage.success
+      success: result.usage.success,
+      billable: result.usage.billable,
+      billingReason: result.usage.billingReason,
+      billingStatus: result.usage.billingStatus,
+      billingLedgerId: result.usage.billingLedgerId,
+      reservationId: result.usage.reservationId,
+      usageVersion: result.usage.usageVersion,
+      executionSide: result.usage.executionSide,
+      cachePolicy: result.usage.cachePolicy,
+      quotaSourceMode: result.usage.quotaSourceMode,
+      quotaSourceType: result.usage.quotaSourceType,
+      quotaSourceId: result.usage.quotaSourceId
     }
   };
 }
