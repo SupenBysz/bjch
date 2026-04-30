@@ -228,6 +228,7 @@ interface DesktopContactProfileObservedConversation {
   avatarUrl?: string;
   avatarInitials?: string;
   avatarColor?: string;
+  firstVisibleMessageDate?: string;
   unreadCount?: number;
   pinned?: boolean;
 }
@@ -3564,6 +3565,46 @@ function resolveContactProfileFirstContactFieldKey(fieldSchemas?: ContactProfile
   return matchedField ? formatProfileValue(matchedField.fieldKey) : '';
 }
 
+function buildContactProfileAllowedFieldKeys(fieldSchemas?: ContactProfileFieldSchemaSetV1 | null) {
+  if (!fieldSchemas || !Array.isArray(fieldSchemas.fields)) {
+    return null;
+  }
+  return new Set(
+    fieldSchemas.fields
+      .filter((field) => field?.isEnabled !== false)
+      .map((field) => formatProfileValue(field?.fieldKey))
+      .filter(Boolean)
+  );
+}
+
+function sanitizeContactProfileDataForSchema(
+  profileData: Record<string, unknown> | null | undefined,
+  fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
+) {
+  const allowedFieldKeys = buildContactProfileAllowedFieldKeys(fieldSchemas);
+  if (!allowedFieldKeys) {
+    return {};
+  }
+  const nextProfileData: Record<string, unknown> = {};
+  for (const [fieldKey, value] of Object.entries(profileData ?? {})) {
+    const normalizedFieldKey = formatProfileValue(fieldKey);
+    if (!normalizedFieldKey || (allowedFieldKeys && !allowedFieldKeys.has(normalizedFieldKey))) {
+      continue;
+    }
+    nextProfileData[normalizedFieldKey] = value;
+  }
+  return nextProfileData;
+}
+
+function canWriteContactProfileField(fieldKey: string, fieldSchemas?: ContactProfileFieldSchemaSetV1 | null) {
+  const normalizedFieldKey = formatProfileValue(fieldKey);
+  if (!normalizedFieldKey) {
+    return false;
+  }
+  const allowedFieldKeys = buildContactProfileAllowedFieldKeys(fieldSchemas);
+  return !!allowedFieldKeys && allowedFieldKeys.has(normalizedFieldKey);
+}
+
 function readContactProfileFirstContactDate(
   profileData: Record<string, unknown> | null | undefined,
   fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
@@ -3949,14 +3990,15 @@ function buildObservedConversationMergePayload(
     return null;
   }
 
-  const nextProfileData: Record<string, unknown> = {
-    ...(detail.profileData ?? {})
-  };
+  const nextProfileData = sanitizeContactProfileDataForSchema(detail.profileData, fieldSchemas);
   const latestTitle = currentConversation?.title.trim() ?? '';
   let changed = false;
 
   const assignIfChanged = (key: string, value: string) => {
     if (!value) {
+      return;
+    }
+    if (!canWriteContactProfileField(key, fieldSchemas)) {
       return;
     }
     if (readProfileDataString(nextProfileData, key) === value) {
@@ -3979,7 +4021,8 @@ function buildObservedConversationMergePayload(
   if (
     normalizedFirstContactDate &&
     writableFirstContactFieldKey &&
-    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+    canWriteContactProfileField(writableFirstContactFieldKey, fieldSchemas) &&
+    !currentFirstContactDate
   ) {
     nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
     changed = true;
@@ -4010,13 +4053,19 @@ function buildCreateContactProfilePayload(
   }
 
   const title = currentConversation.title.trim();
-  const nextProfileData: Record<string, unknown> = {
-    ...draftData,
-    name: String(draftData.name ?? title).trim() || title,
-    peerId: currentConversation.peerId.trim(),
-    conversationId: currentConversation.conversationId.trim(),
-    kind: currentConversation.kind
-  };
+  const nextProfileData = sanitizeContactProfileDataForSchema(draftData, fieldSchemas);
+  if (canWriteContactProfileField('name', fieldSchemas)) {
+    nextProfileData.name = String(nextProfileData.name ?? title).trim() || title;
+  }
+  if (canWriteContactProfileField('peerId', fieldSchemas)) {
+    nextProfileData.peerId = currentConversation.peerId.trim();
+  }
+  if (canWriteContactProfileField('conversationId', fieldSchemas)) {
+    nextProfileData.conversationId = currentConversation.conversationId.trim();
+  }
+  if (canWriteContactProfileField('kind', fieldSchemas)) {
+    nextProfileData.kind = currentConversation.kind;
+  }
   const normalizedFirstContactDate = normalizeContactProfileDateOnly(firstContactDate);
   const firstContactFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
   const writableFirstContactFieldKey =
@@ -4025,7 +4074,8 @@ function buildCreateContactProfilePayload(
   if (
     normalizedFirstContactDate &&
     writableFirstContactFieldKey &&
-    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+    canWriteContactProfileField(writableFirstContactFieldKey, fieldSchemas) &&
+    !currentFirstContactDate
   ) {
     nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
   }
@@ -4044,11 +4094,13 @@ function buildContactProfileUpdatePayloadIfChanged(
   firstContactDate?: string,
   fieldSchemas?: ContactProfileFieldSchemaSetV1 | null
 ): PatchContactProfileRequestV1 | null {
-  const nextProfileData: Record<string, unknown> = {
-    ...(detail.profileData ?? {})
-  };
+  const nextProfileData = sanitizeContactProfileDataForSchema(detail.profileData, fieldSchemas);
   for (const [fieldKey, value] of Object.entries(draftData)) {
-    nextProfileData[fieldKey] = value;
+    const normalizedFieldKey = formatProfileValue(fieldKey);
+    if (!normalizedFieldKey || !canWriteContactProfileField(normalizedFieldKey, fieldSchemas)) {
+      continue;
+    }
+    nextProfileData[normalizedFieldKey] = value;
   }
   const normalizedFirstContactDate = normalizeContactProfileDateOnly(firstContactDate);
   const firstContactFieldKey = resolveContactProfileFirstContactFieldKey(fieldSchemas);
@@ -4058,13 +4110,14 @@ function buildContactProfileUpdatePayloadIfChanged(
   if (
     normalizedFirstContactDate &&
     writableFirstContactFieldKey &&
-    (!currentFirstContactDate || normalizedFirstContactDate < currentFirstContactDate)
+    canWriteContactProfileField(writableFirstContactFieldKey, fieldSchemas) &&
+    !currentFirstContactDate
   ) {
     nextProfileData[writableFirstContactFieldKey] = normalizedFirstContactDate;
   }
 
   const didChange =
-    stableSerialize(nextProfileData) !== stableSerialize(detail.profileData ?? {});
+    stableSerialize(nextProfileData) !== stableSerialize(sanitizeContactProfileDataForSchema(detail.profileData, fieldSchemas));
   if (!didChange) {
     return null;
   }
@@ -4122,7 +4175,8 @@ function buildObservedConversationSignature(conversation: DesktopContactProfileO
   return [
     conversation.peerId.trim(),
     conversation.conversationId.trim(),
-    conversation.title.trim()
+    conversation.title.trim(),
+    conversation.firstVisibleMessageDate?.trim() ?? ''
   ].join('|');
 }
 
@@ -8132,7 +8186,12 @@ export function App() {
         .map((message) => normalizeContactProfileDateOnly(message.sentAt ?? message.updatedAt))
         .filter((date): date is string => Boolean(date));
       const threadDate = normalizeContactProfileDateOnly(contextResult.thread?.firstObservedAt);
-      const candidateDates = threadDate ? [threadDate, ...messageDates] : messageDates;
+      const visibleDate = normalizeContactProfileDateOnly(currentConversation.firstVisibleMessageDate);
+      const candidateDates = [
+        visibleDate,
+        threadDate,
+        ...messageDates
+      ].filter((date): date is string => Boolean(date));
       return candidateDates.reduce<string>((earliest, current) => (!earliest || current < earliest ? current : earliest), '');
     },
     [bridge, locale, selectedInstance?.instanceId, selectedPlatform]
@@ -9327,6 +9386,86 @@ export function App() {
   }, [applyContactProfileFocusContext, bridge, contactProfileObservedConversationSignature]);
 
   useEffect(() => {
+    if (
+      selectedSection !== 'platform' ||
+      !isPlatformAsideExpanded ||
+      selectedPlatformAsideTab !== 'contactTags' ||
+      (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp') ||
+      !selectedInstance?.instanceId ||
+      contactProfileDraftDirty ||
+      contactProfileSaving ||
+      contactProfilePendingContextSwitch
+    ) {
+      return;
+    }
+
+    const observedConversation = selectedObservedPlatformState?.currentConversation as
+      | (Partial<DesktopContactProfileObservedConversation> & { chatId?: string })
+      | undefined;
+    if (!observedConversation) {
+      return;
+    }
+
+    const conversationId = String(observedConversation.conversationId ?? '').trim();
+    const peerId = String(observedConversation.peerId ?? observedConversation.chatId ?? conversationId).trim();
+    const title = String(observedConversation.title ?? '').trim();
+    if (!conversationId || !title) {
+      return;
+    }
+
+    const rawKind = String(observedConversation.kind ?? 'user').trim();
+    const kind: DesktopContactProfileObservedConversation['kind'] =
+      rawKind === 'group' ||
+      rawKind === 'channel' ||
+      rawKind === 'bot' ||
+      rawKind === 'community' ||
+      rawKind === 'broadcast'
+        ? rawKind
+        : 'user';
+    const conversation: DesktopContactProfileObservedConversation = {
+      conversationId,
+      peerId: peerId || conversationId,
+      title,
+      kind,
+      avatarUrl: typeof observedConversation.avatarUrl === 'string' ? observedConversation.avatarUrl : undefined,
+      avatarInitials:
+        typeof observedConversation.avatarInitials === 'string' ? observedConversation.avatarInitials : undefined,
+      avatarColor: typeof observedConversation.avatarColor === 'string' ? observedConversation.avatarColor : undefined,
+      firstVisibleMessageDate:
+        typeof observedConversation.firstVisibleMessageDate === 'string'
+          ? observedConversation.firstVisibleMessageDate
+          : undefined,
+      unreadCount: typeof observedConversation.unreadCount === 'number' ? observedConversation.unreadCount : undefined,
+      pinned: typeof observedConversation.pinned === 'boolean' ? observedConversation.pinned : undefined
+    };
+
+    const nextSignature = buildObservedConversationSignature(conversation);
+    if (!nextSignature || nextSignature === contactProfileObservedConversationSignature) {
+      return;
+    }
+
+    applyContactProfileFocusContext({
+      platform: selectedPlatform,
+      instanceId: selectedInstance.instanceId,
+      matchedContactId: null,
+      source: 'conversation-list-edit-button',
+      conversation
+    });
+  }, [
+    applyContactProfileFocusContext,
+    contactProfileDraftDirty,
+    contactProfileObservedConversationSignature,
+    contactProfilePendingContextSwitch,
+    contactProfileSaving,
+    isPlatformAsideExpanded,
+    selectedInstance?.instanceId,
+    selectedObservedPlatformState?.currentConversation,
+    selectedPlatform,
+    selectedPlatformAsideTab,
+    selectedSection
+  ]);
+
+  useEffect(() => {
     if (!bridge || typeof bridge.onContactProfileRefreshRequest !== 'function') {
       return;
     }
@@ -10160,8 +10299,63 @@ export function App() {
         setContactProfileMatchedContact(matched);
 
         if (!matched) {
-          setContactProfileDetail(null);
-          showContactProfileRefreshStatus('idle');
+          const firstContactDate = await resolveObservedConversationFirstContactDate(contactProfileObservedConversation)
+            .catch((error) => {
+              console.warn('contact_profile_auto_create_first_contact_date_resolve_failed', error);
+              return '';
+            });
+          if (!active) {
+            return;
+          }
+
+          const createPayload = buildCreateContactProfilePayload(
+            contactProfileObservedConversation,
+            buildObservedConversationDraftData(contactProfileObservedConversation),
+            firstContactDate,
+            effectiveSchemasResult.schemas?.fieldSchema ?? null
+          );
+          if (!createPayload) {
+            setContactProfileDetail(null);
+            showContactProfileRefreshStatus('idle');
+            contactProfileLoadedKeyRef.current = requestKey;
+            return;
+          }
+
+          try {
+            const created = await bridge.createContactProfile({
+              accountId: selectedContactProfileAccountId,
+              payload: createPayload
+            });
+            if (!active) {
+              return;
+            }
+            setContactProfileMatchedContact(created.profile.contact);
+            setContactProfileDetail(created.profile);
+            setContactProfileCandidateItems([created.profile.contact]);
+            showContactProfileRefreshStatus('updated', {
+              transient: true
+            });
+            if (
+              (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') &&
+              selectedInstance?.instanceId
+            ) {
+              await bridge
+                .refreshContactProfileConversationDecorations({
+                  platform: selectedPlatform,
+                  instanceId: selectedInstance.instanceId
+                })
+                .catch((error) => {
+                  console.warn('contact_profile_auto_create_decoration_refresh_failed', error);
+                });
+            }
+          } catch (error) {
+            if (!active) {
+              return;
+            }
+            console.warn('contact_profile_auto_create_failed', error);
+            setContactProfileDetail(null);
+            showContactProfileRefreshStatus('idle');
+          }
           contactProfileLoadedKeyRef.current = requestKey;
           return;
         }

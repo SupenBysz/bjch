@@ -17,6 +17,7 @@ export interface TelegramConversationSnapshotV1 {
   avatarUrl?: string;
   avatarInitials?: string;
   avatarColor?: string;
+  firstVisibleMessageDate?: string;
   unreadCount?: number;
   pinned?: boolean;
 }

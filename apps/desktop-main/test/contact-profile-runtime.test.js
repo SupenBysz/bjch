@@ -375,7 +375,7 @@ test('resolveConversationListDecorations combines profileData and /tags values',
     result.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
     [
       { text: '英语（美国）', label: '语种' },
-      { text: '第2天', label: '开始时间' },
+      { text: '第2天', label: '对接天数' },
       { text: '已询价', label: '意向判断' }
     ]
   );

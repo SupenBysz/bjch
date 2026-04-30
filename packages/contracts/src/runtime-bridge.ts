@@ -407,6 +407,7 @@ export interface RuntimeContactProfilePanelConversationV1 {
   avatarUrl?: string;
   avatarInitials?: string;
   avatarColor?: string;
+  firstVisibleMessageDate?: string;
 }
 
 export interface RuntimeContactProfilePanelLoadRequestV1 extends RuntimeBridgeTargetMetaV1 {

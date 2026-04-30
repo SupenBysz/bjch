@@ -6061,6 +6061,8 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
 	            avatarUrl: typeof extra?.avatarUrl === 'string' ? extra.avatarUrl : undefined,
 	            avatarInitials: typeof extra?.avatarInitials === 'string' ? extra.avatarInitials : undefined,
 	            avatarColor: typeof extra?.avatarColor === 'string' ? extra.avatarColor : undefined,
+	            firstVisibleMessageDate:
+	              typeof extra?.firstVisibleMessageDate === 'string' ? extra.firstVisibleMessageDate : undefined,
 	            kind:
 	              extra?.kind === 'user' ||
 	              extra?.kind === 'group' ||
@@ -7537,7 +7539,8 @@ function normalizeRuntimeContactProfilePanelConversation(
     kind: normalizeRuntimeContactProfilePanelText(conversation?.kind) || 'user',
     avatarUrl: normalizeRuntimeContactProfilePanelText(conversation?.avatarUrl) || undefined,
     avatarInitials: normalizeRuntimeContactProfilePanelText(conversation?.avatarInitials) || undefined,
-    avatarColor: normalizeRuntimeContactProfilePanelText(conversation?.avatarColor) || undefined
+    avatarColor: normalizeRuntimeContactProfilePanelText(conversation?.avatarColor) || undefined,
+    firstVisibleMessageDate: normalizeRuntimeContactProfilePanelText(conversation?.firstVisibleMessageDate) || undefined
   };
 }
 
@@ -7798,7 +7801,7 @@ function applyRuntimeContactProfilePanelFirstContactDate(
   }
 
   const currentDate = readRuntimeContactProfilePanelFirstContactDate(profileData, fieldSchemas);
-  if (currentDate && currentDate <= normalizedDate) {
+  if (currentDate) {
     return false;
   }
 
@@ -8107,6 +8110,53 @@ async function loadRuntimeContactProfilePanel(
           platform: request.platform,
           instanceId: request.accountId,
           contactId: detail?.contact.id,
+          conversationId: conversation.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }
+  } else if (conversation.conversationId && conversation.title) {
+    const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+      request.platform,
+      request.accountId,
+      conversation
+    ).catch((error) => {
+      console.warn('[runtime-contact-profile-panel] auto create first contact date resolve failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        conversationId: conversation.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return '';
+    });
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(
+      conversation,
+      {},
+      fieldSchemas,
+      firstContactDate
+    );
+    if (createPayload) {
+      await createRuntimeContactProfileWithValidationFallback(
+        accountId,
+        createPayload,
+        firstContactDate,
+        fieldSchemas
+      ).then((created) => {
+        detail = created.profile;
+        matchedContact = created.profile.contact;
+        if (isRuntimePlatform(request.platform)) {
+          void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
+            console.warn('[runtime-contact-profile-panel] auto create decoration refresh failed', {
+              platform: request.platform,
+              instanceId: request.accountId,
+              error: error instanceof Error ? error.message : String(error)
+            });
+          });
+        }
+      }).catch((error) => {
+        console.warn('[runtime-contact-profile-panel] auto create skipped', {
+          platform: request.platform,
+          instanceId: request.accountId,
           conversationId: conversation.conversationId,
           error: error instanceof Error ? error.message : String(error)
         });
@@ -11031,6 +11081,7 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             avatarUrl: signal.payload.avatarUrl,
             avatarInitials: signal.payload.avatarInitials,
             avatarColor: signal.payload.avatarColor,
+            firstVisibleMessageDate: signal.payload.firstVisibleMessageDate,
             unreadCount: signal.payload.unreadCount,
             pinned: signal.payload.pinned
           }
@@ -11042,6 +11093,7 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             avatarUrl: signal.payload.avatarUrl,
             avatarInitials: signal.payload.avatarInitials,
             avatarColor: signal.payload.avatarColor,
+            firstVisibleMessageDate: signal.payload.firstVisibleMessageDate,
             unreadCount: signal.payload.unreadCount,
             pinned: undefined
           };

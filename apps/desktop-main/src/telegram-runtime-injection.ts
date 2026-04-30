@@ -882,6 +882,10 @@ export function createTelegramRuntimeInjectionController(
               avatarInitials:
                 typeof signal.payload.avatarInitials === 'string' ? signal.payload.avatarInitials : undefined,
               avatarColor: typeof signal.payload.avatarColor === 'string' ? signal.payload.avatarColor : undefined,
+              firstVisibleMessageDate:
+                typeof signal.payload.firstVisibleMessageDate === 'string'
+                  ? signal.payload.firstVisibleMessageDate
+                  : undefined,
               kind: signal.payload.kind,
               unreadCount: signal.payload.unreadCount,
               pinned: signal.payload.pinned,

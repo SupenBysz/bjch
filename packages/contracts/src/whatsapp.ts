@@ -18,6 +18,7 @@ export interface WhatsAppConversationSnapshotV1 {
   chatId: string;
   title: string;
   kind: 'user' | 'group' | 'community' | 'broadcast';
+  firstVisibleMessageDate?: string;
   unreadCount?: number;
   muted?: boolean;
 }

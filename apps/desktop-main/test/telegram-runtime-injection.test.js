@@ -453,9 +453,12 @@ test('local telegram runtime exposes provider and AI actions in the translation 
 
   assert.match(shellSnippet, /kt4-telegram-translation-preview-panel-provider/);
   assert.match(shellSnippet, /data-kt4-preview-role="panel-provider"/);
+  assert.match(shellSnippet, /data-kt4-preview-role="forward-provider"/);
+  assert.doesNotMatch(shellSnippet, /data-kt4-preview-role="provider" tabindex="-1">Google/);
   assert.match(shellSnippet, /kt4-telegram-translation-preview-panel-ai/);
   assert.match(shellSnippet, /data-kt4-preview-role="panel-ai"/);
   assert.match(panelSyncSnippet, /buildTelegramMessageDisplayProviderBadgeMarkup\(descriptor\)/);
+  assert.match(panelSyncSnippet, /forwardTab\.replaceChildren\(providerIcon, labelNode\)/);
   assert.match(panelSyncSnippet, /kt4ProviderKind/);
   assert.match(panelSyncSnippet, /translationPreviewActiveProvider === 'ai-context'/);
   assert.match(aiActionSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
@@ -580,7 +583,7 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 320000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 380000);
 
   assert.match(runtimeSnippet, /function getTelegramAIMessageDisplayRetranslateAvailability/);
   assert.match(runtimeSnippet, /function resolveTelegramAIAvailabilityForAction/);
@@ -738,7 +741,7 @@ test('local telegram runtime overlays message display translations without re-ob
   const restoreTailSnippet = source.slice(restoreTailStart, restoreTailStart + 900);
   const ensureTailSnippet = source.slice(ensureTailStart, ensureTailStart + 2600);
   const bubbleActiveSnippet = source.slice(bubbleActiveStart, bubbleActiveStart + 1200);
-  const providerBadgeSnippet = source.slice(providerBadgeStart, providerBadgeStart + 1800);
+  const providerBadgeSnippet = source.slice(providerBadgeStart, providerBadgeStart + 2200);
   const providerRetranslateSnippet = source.slice(providerRetranslateStart, providerRetranslateStart + 3200);
   const aiButtonSnippet = source.slice(aiButtonStart, aiButtonStart + 900);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 2800);

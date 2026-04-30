@@ -613,7 +613,10 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.doesNotMatch(runtimeSnippet, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-panel-provider/);
   assert.match(runtimeSnippet, /data-kt4-preview-role="panel-provider"/);
+  assert.match(runtimeSnippet, /data-kt4-preview-role="forward-provider"/);
+  assert.doesNotMatch(runtimeSnippet, /data-kt4-preview-role="provider" tabindex="-1">Google/);
   assert.match(runtimeSnippet, /buildWhatsAppMessageDisplayProviderBadgeMarkup\(descriptor\)/);
+  assert.match(runtimeSnippet, /forwardTab\.replaceChildren\(providerIcon, labelNode\)/);
   assert.match(runtimeSnippet, /data-kt4-provider-kind="google"/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-panel-ai/);
   assert.match(runtimeSnippet, /data-kt4-preview-role="panel-ai"/);
