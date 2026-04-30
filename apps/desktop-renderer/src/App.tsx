@@ -7147,15 +7147,26 @@ export function App() {
   ) => {
     const socialName = firstMeaningfulAccountIdentityText(instance.platform, [
       observedState?.identity?.displayName,
+      observedState?.identity?.username,
       instance.cachedDisplayName
     ]);
-    const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, [
-      observedState?.identity?.uid,
-      observedState?.identity?.username,
-      observedState?.identity?.phone,
-      instance.cachedUid,
-      observedState?.identity?.accountId
-    ]);
+    const isTelegramPlatform = instance.platform === 'telegram' || instance.platform === 'telegram-cn';
+    const socialUserIdCandidates = isTelegramPlatform
+      ? [
+          observedState?.identity?.phone,
+          observedState?.identity?.username,
+          instance.cachedUid,
+          observedState?.identity?.uid,
+          observedState?.identity?.accountId
+        ]
+      : [
+          observedState?.identity?.uid,
+          observedState?.identity?.username,
+          observedState?.identity?.phone,
+          instance.cachedUid,
+          observedState?.identity?.accountId
+        ];
+    const socialUserId = firstMeaningfulAccountIdentityText(instance.platform, socialUserIdCandidates);
     const title = socialName ?? socialUserId ?? instance.instanceId;
     const subtitle = socialUserId && socialUserId !== title ? socialUserId : resolveInstanceStatusLabel(effectiveStatus);
 
@@ -7164,7 +7175,8 @@ export function App() {
       subtitle,
       socialName,
       socialUserId,
-      avatarName: socialName ?? socialUserId ?? title,
+      avatarName: socialName ?? title,
+      avatarLetters: buildUserAvatarLetters(socialName ?? observedState?.identity?.username ?? instance.cachedDisplayName ?? title),
       avatarUid: socialUserId ?? observedState?.identity?.uid ?? instance.cachedUid ?? instance.instanceId
     };
   };
@@ -7190,9 +7202,6 @@ export function App() {
   const primaryNavPlatformIds = Array.from(primaryNavPlatformInstanceMap.keys());
   const primaryNavPlatformIdSet = new Set(primaryNavPlatformIds);
   const selectedPlatformAllInstances = platformInstanceMap.get(selectedPlatform) ?? [];
-  const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(isLoggedInPlatformInstance);
-  const selectedPlatformNotLoggedInInstances = selectedPlatformAllInstances.filter(isNotLoggedInPlatformInstance);
-  const selectedPlatformExpiredInstances = selectedPlatformAllInstances.filter(isExpiredPlatformInstance);
   const selectedPlatformVisibleInstances = selectedPlatformAllInstances.filter(shouldShowPlatformInstanceInSecondaryNav);
 
   async function promotePlatformInstanceToNav(instance: DesktopPlatformInstanceV1) {
@@ -8097,6 +8106,23 @@ export function App() {
         return null;
     }
   };
+  const resolvePlatformInstanceEffectiveStatus = (instance: DesktopPlatformInstanceV1) =>
+    mapObservedAuthStateToInstanceStatus(
+      resolveObservedPlatformInstanceState(instance.platform, instance.instanceId)?.authState
+    ) ?? instance.status;
+  const withEffectivePlatformInstanceStatus = (instance: DesktopPlatformInstanceV1): DesktopPlatformInstanceV1 => ({
+    ...instance,
+    status: resolvePlatformInstanceEffectiveStatus(instance)
+  });
+  const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(
+    (instance) => isLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance))
+  );
+  const selectedPlatformNotLoggedInInstances = selectedPlatformAllInstances.filter(
+    (instance) => isNotLoggedInPlatformInstance(withEffectivePlatformInstanceStatus(instance))
+  );
+  const selectedPlatformExpiredInstances = selectedPlatformAllInstances.filter(
+    (instance) => isExpiredPlatformInstance(withEffectivePlatformInstanceStatus(instance))
+  );
   const selectedObservedPlatformState =
     selectedSection === 'platform'
       ? summary?.pluginObserved?.platforms.find(
@@ -8116,15 +8142,35 @@ export function App() {
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
     null;
+  const selectedInstanceIsTelegram =
+    selectedInstance?.platform === 'telegram' || selectedInstance?.platform === 'telegram-cn';
   const selectedInstanceIdentityUid =
-    selectedObservedIdentity?.uid ??
-    selectedObservedIdentity?.username ??
-    selectedInstance?.cachedUid ??
-    null;
+    selectedInstanceIsTelegram
+      ? selectedObservedIdentity?.phone ??
+        selectedObservedIdentity?.username ??
+        selectedInstance?.cachedUid ??
+        selectedObservedIdentity?.uid ??
+        null
+      : selectedObservedIdentity?.uid ??
+        selectedObservedIdentity?.username ??
+        selectedObservedIdentity?.phone ??
+        selectedInstance?.cachedUid ??
+        null;
+  const selectedInstanceIdentityLabel =
+    selectedInstanceIsTelegram &&
+    selectedObservedIdentity?.phone &&
+    selectedInstanceIdentityUid === selectedObservedIdentity.phone
+      ? locale === 'zh-CN'
+        ? '手机号'
+        : 'Phone'
+      : 'UID';
   const selectedInstanceIdentityAvatarUrl =
     selectedObservedIdentity?.avatarUrl ??
     selectedInstance?.cachedAvatarUrl ??
     null;
+  const selectedInstanceAvatarLetters = buildUserAvatarLetters(
+    selectedInstanceIdentityName ?? selectedObservedIdentity?.username ?? selectedInstance?.cachedDisplayName
+  );
   const selectedInstanceIdentitySubtitle = selectedInstance
     ? selectedInstanceIdentityUid ||
       resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)
@@ -8134,8 +8180,8 @@ export function App() {
   const selectedInstanceIdentityDetail = selectedInstance
     ? selectedInstanceIdentityUid
       ? locale === 'zh-CN'
-        ? `UID：${selectedInstanceIdentityUid}`
-        : `UID: ${selectedInstanceIdentityUid}`
+        ? `${selectedInstanceIdentityLabel}：${selectedInstanceIdentityUid}`
+        : `${selectedInstanceIdentityLabel}: ${selectedInstanceIdentityUid}`
       : locale === 'zh-CN'
         ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
@@ -8158,8 +8204,11 @@ export function App() {
     instance: DesktopPlatformInstanceV1;
     identityName: string;
     identityUid: string;
+    avatarLetters?: string | null;
+    avatarUrl?: string;
     platformLabel: string;
     loggedIn: boolean;
+    authState: DesktopPlatformInstanceV1['status'];
   }> = activeLocalInstances
     .flatMap((instance) => {
       const accountId = buildContactProfileAccountId(instance.platform, instance.instanceId);
@@ -8167,14 +8216,20 @@ export function App() {
         return [];
       }
 
-      const identityName = instance.cachedDisplayName ?? instance.displayName;
+      const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+      const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+      const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+      const identityName = identityDisplay.title || instance.displayName;
       return [{
         accountId,
         instance,
         identityName,
-        identityUid: instance.cachedUid ?? '',
+        identityUid: identityDisplay.socialUserId ?? '',
+        avatarLetters: identityDisplay.avatarLetters,
+        avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl ?? undefined,
         platformLabel: resolvePlatformLabel(instance.platform),
-        loggedIn: isLoggedInPlatformInstance(instance)
+        loggedIn: effectiveStatus === 'authenticated',
+        authState: effectiveStatus
       }];
     })
     .sort((left, right) => {
@@ -8203,12 +8258,12 @@ export function App() {
   const selectedContactsToolInstance = selectedContactsToolEntry?.instance ?? null;
   const selectedContactsToolPlatformId = selectedContactsToolInstance?.platform ?? null;
   const selectedContactsToolDisplayName =
+    selectedContactsToolEntry?.identityName ??
     selectedContactsToolInstance?.cachedDisplayName ??
     selectedContactsToolInstance?.displayName ??
-    selectedContactsToolEntry?.platformLabel ??
     (locale === 'zh-CN' ? '未选择账号' : 'No account selected');
-  const selectedContactsToolUid = selectedContactsToolInstance?.cachedUid ?? '';
-  const selectedContactsToolAvatarUrl = selectedContactsToolInstance?.cachedAvatarUrl ?? undefined;
+  const selectedContactsToolUid = selectedContactsToolEntry?.identityUid ?? selectedContactsToolInstance?.cachedUid ?? '';
+  const selectedContactsToolAvatarUrl = selectedContactsToolEntry?.avatarUrl ?? undefined;
   const selectedContactsToolAccountId = selectedContactsToolEntry?.accountId ?? null;
   const quickPhraseCapabilityStatus = quickPhraseCapability?.status ?? 'enabled';
   const quickPhraseCapabilityLabel =
@@ -9308,10 +9363,10 @@ export function App() {
           platform: selectedContactsToolInstance.platform,
           instanceId: selectedContactsToolInstance.instanceId,
           sessionId: selectedContactsToolInstance.instanceId,
-          externalAccountUid: selectedContactsToolInstance.cachedUid ?? undefined,
-          displayName: selectedContactsToolInstance.cachedDisplayName ?? selectedContactsToolInstance.displayName,
-          avatarUrl: selectedContactsToolInstance.cachedAvatarUrl ?? undefined,
-          authState: selectedContactsToolInstance.status,
+          externalAccountUid: selectedContactsToolUid || selectedContactsToolInstance.cachedUid || undefined,
+          displayName: selectedContactsToolDisplayName || selectedContactsToolInstance.displayName,
+          avatarUrl: selectedContactsToolAvatarUrl,
+          authState: selectedContactsToolEntry?.authState ?? selectedContactsToolInstance.status,
           capturedAt: new Date().toISOString()
         };
 
@@ -11130,7 +11185,9 @@ export function App() {
     }
 
     const platformConfig = supportedPlatformMap.get(args.platformId);
-    if (args.preferPlatformGlyphFallback) {
+    const avatarLetters =
+      (args.fallbackLetters?.trim() || '').slice(0, 2) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
+    if (args.preferPlatformGlyphFallback && !avatarLetters) {
       return (
         <PlatformGlyph
           label={args.platformLabel}
@@ -11142,8 +11199,6 @@ export function App() {
       );
     }
 
-    const avatarLetters =
-      (args.fallbackLetters?.trim() || '').slice(0, 2) || (args.loggedIn ? buildUserAvatarLetters(args.identityName) : null);
     if (avatarLetters) {
       return (
         <Box
@@ -11440,6 +11495,7 @@ export function App() {
                             platformId,
                             platformLabel,
                             avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                            fallbackLetters: identityDisplay.avatarLetters,
                             identityName: identityDisplay.avatarName,
                             identityUid: identityDisplay.avatarUid,
                             accountId: instance.instanceId,
@@ -12472,6 +12528,7 @@ export function App() {
                                   platformId: platform.id,
                                   platformLabel: platform.label,
                                   avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                  fallbackLetters: identityDisplay.avatarLetters,
                                   identityName: identityDisplay.avatarName,
                                   identityUid: identityDisplay.avatarUid,
                                   accountId: instance.instanceId,
@@ -12733,12 +12790,18 @@ export function App() {
                                   {instances.length ? (
                                     <SimpleGrid cols={3} spacing="sm" className="platform-home__card-grid">
                                       {instances.map((instance) => {
-                                        const isLoggedIn = isLoggedInPlatformInstance(instance);
-                                        const isExpired = isExpiredPlatformInstance(instance);
+                                        const observedState = resolveObservedPlatformInstanceState(
+                                          instance.platform,
+                                          instance.instanceId
+                                        );
+                                        const effectiveStatus =
+                                          mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+                                        const isLoggedIn = effectiveStatus === 'authenticated';
+                                        const isExpired = effectiveStatus === 'expired';
                                         const identityDisplay = resolvePlatformAccountIdentityDisplay(
                                           instance,
-                                          null,
-                                          instance.status
+                                          observedState,
+                                          effectiveStatus
                                         );
                                         const identityName = identityDisplay.title;
                                         const identityUid =
@@ -12779,7 +12842,8 @@ export function App() {
                                                   {renderPlatformInstanceAvatarContent({
                                                     platformId: instance.platform,
                                                     platformLabel: selectedRuntimePlatformLabel,
-                                                    avatarUrl: instance.cachedAvatarUrl,
+                                                    avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                                    fallbackLetters: identityDisplay.avatarLetters,
                                                     identityName,
                                                     identityUid,
                                                     accountId: instance.instanceId,
@@ -13018,7 +13082,8 @@ export function App() {
                                                 {renderPlatformInstanceAvatarContent({
                                                   platformId: entry.instance.platform,
                                                   platformLabel: entry.platformLabel,
-                                                  avatarUrl: entry.instance.cachedAvatarUrl,
+                                                  avatarUrl: entry.avatarUrl,
+                                                  fallbackLetters: entry.avatarLetters,
                                                   identityName: entry.identityName,
                                                   identityUid: entry.identityUid,
                                                   accountId: entry.instance.instanceId,
@@ -16923,6 +16988,7 @@ export function App() {
                                     platformId: selectedPlatform,
                                     platformLabel: selectedRuntimePlatformLabel,
                                     avatarUrl: selectedInstanceIdentityAvatarUrl,
+                                    fallbackLetters: selectedInstanceAvatarLetters,
                                     identityName: selectedInstanceIdentityName,
                                     identityUid: selectedInstanceIdentityUid,
                                     accountId: selectedInstance?.instanceId ?? null,
