@@ -7074,8 +7074,10 @@ export function App() {
   const coveredPlatforms = summary?.debug.runtimeInjectionDiagnostics?.coveredPlatforms ?? [];
   const missingPlatforms = summary?.debug.runtimeInjectionDiagnostics?.missingPlatforms ?? [];
   const platformCountMap = new Map<string, number>();
+  const platformVisibleCountMap = new Map<string, number>();
   for (const [platformId, instances] of platformInstanceMap.entries()) {
     platformCountMap.set(platformId, instances.length);
+    platformVisibleCountMap.set(platformId, instances.filter(shouldShowPlatformInstanceInSecondaryNav).length);
   }
   const homePlatformCards = SUPPORTED_PLATFORMS.map((platform) => ({
     ...platform,
@@ -7214,10 +7216,7 @@ export function App() {
   const contactTagServiceGuardColor = isContactTagServiceIncompatible ? 'orange' : isContactTagServiceUnavailable ? 'red' : null;
   const isTagCenterSaveBlocked = !bridge || !isAuthenticated || isContactTagServiceIncompatible || isContactTagServiceUnavailable;
   const primaryPlatformNav = homePlatformCards.filter(
-    (platform) =>
-      platform.count > 0 ||
-      expandedPrimaryPlatformMap[platform.id] ||
-      (selectedSection === 'platform' && platform.id === selectedPlatform)
+    (platform) => (platformVisibleCountMap.get(platform.id) ?? 0) > 0
   );
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
