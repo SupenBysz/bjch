@@ -1454,7 +1454,6 @@ function buildCustomerInsightTargetPayload(request: RuntimeBridgeTargetMetaV1 & 
     targetUid: normalizeCustomerInsightText(request.targetUid)
   };
 }
-
 async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
   const result = await sendTeamGatewayRequest<Kt4ListEnvelope<DesktopTeamSummaryV1>>({
     endpoint: '/api/v1/org/my/teams'
