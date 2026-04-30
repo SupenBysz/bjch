@@ -221,7 +221,7 @@ The mock implementation must be stable and predictable, not clever.
 
 ## Validated Stable Baseline
 
-This stage now has a validated baseline on Telegram under the current `bus3.ktapi.org` environment:
+This stage now has a validated baseline on Telegram under the current `<legacy-business-backend-domain>` environment:
 
 1. left conversation-list extra-info tags render normally
 2. top conversation header tags render normally

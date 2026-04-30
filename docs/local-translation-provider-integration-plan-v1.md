@@ -152,10 +152,10 @@ As of `2026-04-11`, this stage is not yet activatable from `kt4-desktop` because
    - `X-Timestamp`
    - `X-Nonce`
    - `X-Signature`
-6. `kt4-desktop` client-side KT backend access is frozen to `bus3.ktapi.org`
-7. `POST https://bus3.ktapi.org/api/v1/translate` currently returns `404 page not found`
+6. `kt4-desktop` client-side KT backend access is frozen to `<legacy-business-backend-domain>`
+7. `POST https://<legacy-business-backend-domain>/api/v1/translate` currently returns `404 page not found`
 
-Therefore `kt4-desktop` must not keep a fake-success remote fallback. Until `bus3.ktapi.org` exposes a verified KT-native route for `POST /api/v1/translate`, `remote-runtime` should remain in an explicit unavailable state.
+Therefore `kt4-desktop` must not keep a fake-success remote fallback. Until `<legacy-business-backend-domain>` exposes a verified KT-native route for `POST /api/v1/translate`, `remote-runtime` should remain in an explicit unavailable state.
 
 ### Constraints
 
@@ -163,8 +163,8 @@ Therefore `kt4-desktop` must not keep a fake-success remote fallback. Until `bus
 2. do not redesign server contracts inside this stage
 3. use the existing service as-is, through a typed desktop-side client or a minimal client wrapper
 4. remote fallback is the only automatic downgrade path
-5. KT backend access must stay on `bus3.ktapi.org`
-6. if `bus3.ktapi.org` still lacks a verified runtime translation route, `remote-runtime` must fail explicitly instead of returning mock success
+5. KT backend access must stay on `<legacy-business-backend-domain>`
+6. if `<legacy-business-backend-domain>` still lacks a verified runtime translation route, `remote-runtime` must fail explicitly instead of returning mock success
 
 ## Provider policy model
 
@@ -193,7 +193,7 @@ Behavior:
    - hidden Google execution surface manager
    - Google UI driver
    - real `google-local` provider path in `desktop-main`
-3. `P3` is still blocked by `bus3.ktapi.org` missing `POST /api/v1/translate`; `remote-runtime` remains explicit unavailable.
+3. `P3` is still blocked by `<legacy-business-backend-domain>` missing `POST /api/v1/translate`; `remote-runtime` remains explicit unavailable.
 4. `P5` baseline is complete:
    - Telegram composer preview now runs through `translationOrchestrator`
    - forward/backward preview stays on the validated shell
@@ -280,7 +280,7 @@ Behavior:
 4. do not replace outgoing send payload in this stage
 5. do not add automatic fallback across multiple local providers
 6. do not widen into WhatsApp before Telegram is stable
-7. keep KT backend access on `bus3.ktapi.org`
+7. keep KT backend access on `<legacy-business-backend-domain>`
 8. do not let SDK/client research override the desktop-owned orchestration model
 
 ## Acceptance target for this planning stage

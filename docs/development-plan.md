@@ -291,7 +291,7 @@
    - 当前 desktop truth 已收死：
      - `translationOrchestrator` 仍要求同步 `Promise<TranslationResultV1>`
      - `google-local` 仍是本地主路径
-     - `remote-runtime` 仍只是 `bus3.ktapi.org` 不可用占位
+     - `remote-runtime` 仍只是 `<legacy-business-backend-domain>` 不可用占位
    - 当前第七刀明确不做：
      - 直接改桌面翻译实现
      - 直接切除 Google local
@@ -383,7 +383,7 @@
      - `/api/v1/translations/dispatch`
    - 当前明确不让 desktop 直连：
      - `kt4-translation-dispatch-service`
-     - legacy `bus3.ktapi.org`
+     - legacy `<legacy-business-backend-domain>`
    - 当前桌面最小写入面已冻结为：
      - `remote-runtime-translation-provider.ts`
      - `index.ts`
