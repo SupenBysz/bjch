@@ -87,6 +87,7 @@ export interface Kt4BrandProfileV1 {
   adminSubtitle?: Kt4LocalizedTextV1;
   clientTitle?: Kt4LocalizedTextV1;
   clientSubtitle?: Kt4LocalizedTextV1;
+  loginDescription?: Kt4LocalizedTextV1;
   applicationTitle?: Kt4LocalizedTextV1;
   textLogo?: Kt4LocalizedTextV1;
   horizontalLogoAssetId?: string;

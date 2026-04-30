@@ -57,12 +57,25 @@ export interface DeviceRuntimeClient extends ServiceClient {
 export interface DeviceRuntimeClientOptions {
   baseUrl: string;
   getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+  getDeviceId?: () => string | Promise<string | undefined> | undefined;
 }
 
 interface Kt4Envelope<T> {
   code?: string;
   message?: string;
   data?: T;
+}
+
+export class DeviceRuntimeRequestError extends Error {
+  readonly status?: number;
+  readonly code?: string;
+
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = 'DeviceRuntimeRequestError';
+    this.status = status;
+    this.code = code;
+  }
 }
 
 function buildUrl(baseUrl: string, endpoint: string) {
@@ -76,19 +89,27 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
   correlationId: string;
   payload?: TPayload;
   getDeviceToken?: () => string | Promise<string | undefined> | undefined;
+  getDeviceId?: () => string | Promise<string | undefined> | undefined;
+  deviceId?: string;
 }): Promise<TResponse> {
   const token = args.getDeviceToken ? await args.getDeviceToken() : undefined;
   if (!token) {
     throw new Error('kt4_device_token_missing');
   }
+  const deviceId = args.deviceId ?? (args.getDeviceId ? await args.getDeviceId() : undefined);
 
   const url = buildUrl(args.baseUrl, args.endpoint);
-  const headers = sanitizeHttpHeaders({
-    'Content-Type': 'application/json',
-    'X-Trace-ID': args.correlationId,
-    'X-Correlation-Id': args.correlationId,
-    Authorization: `Bearer ${token}`
-  });
+  const headers = sanitizeHttpHeaders(
+    Object.fromEntries(
+      Object.entries({
+        'Content-Type': 'application/json',
+        'X-Trace-ID': args.correlationId,
+        'X-Correlation-Id': args.correlationId,
+        'X-KTC-Device-Id': deviceId,
+        Authorization: `Bearer ${token}`
+      }).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim().length > 0)
+    )
+  );
   const startedAt = Date.now();
   const body = args.method === 'GET' || args.payload === undefined ? undefined : JSON.stringify(args.payload);
 
@@ -119,7 +140,11 @@ async function sendDeviceRuntimeRequest<TPayload, TResponse>(args: {
     parsed = JSON.parse(text) as Kt4Envelope<TResponse>;
   }
   if (!response.ok || !parsed?.data) {
-    throw new Error(parsed?.message ?? parsed?.code ?? `${response.status} ${response.statusText}`.trim());
+    throw new DeviceRuntimeRequestError(
+      parsed?.message ?? parsed?.code ?? `${response.status} ${response.statusText}`.trim(),
+      response.status,
+      parsed?.code
+    );
   }
   return parsed.data;
 }
@@ -159,7 +184,9 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
           client_version: request.clientVersion,
           platform: request.platform
         },
-        getDeviceToken: options.getDeviceToken
+        getDeviceToken: options.getDeviceToken,
+        getDeviceId: options.getDeviceId,
+        deviceId: request.deviceId
       });
     },
     async listUserClients(userId, correlationId) {
@@ -168,7 +195,8 @@ export function createDeviceRuntimeClient(options: DeviceRuntimeClientOptions): 
         endpoint: `/api/v1/device/runtime/users/${encodeURIComponent(userId)}/clients`,
         method: 'GET',
         correlationId,
-        getDeviceToken: options.getDeviceToken
+        getDeviceToken: options.getDeviceToken,
+        getDeviceId: options.getDeviceId
       });
     }
   };

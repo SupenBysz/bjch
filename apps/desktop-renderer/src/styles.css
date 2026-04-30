@@ -4161,6 +4161,80 @@ select.workspace-contact-profile-inline-input {
   font-weight: 600;
 }
 
+.workspace-statusbar__quota {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fluent-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workspace-statusbar__quota-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #2563eb;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 16%, transparent);
+}
+
+.workspace-statusbar__quota:hover .workspace-statusbar__value {
+  color: var(--fluent-text);
+}
+
+.workspace-statusbar__quota:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid color-mix(in srgb, #2563eb 42%, transparent);
+  outline-offset: 2px;
+}
+
+.workspace-statusbar__quota[aria-disabled='true'] {
+  cursor: default;
+}
+
+.workspace-statusbar__quota[data-refreshing='true'] .workspace-statusbar__quota-dot {
+  animation: workspace-quota-refresh-pulse 0.72s ease-in-out infinite alternate;
+}
+
+.workspace-statusbar__quota[data-tone='personal'] .workspace-statusbar__quota-dot {
+  background: #d97706;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #d97706 18%, transparent);
+}
+
+.workspace-statusbar__quota[data-tone='blocked'] .workspace-statusbar__quota-dot {
+  background: #dc2626;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #dc2626 16%, transparent);
+}
+
+.workspace-statusbar__quota[data-tone='degraded'] .workspace-statusbar__quota-dot {
+  background: #94a3b8;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #94a3b8 18%, transparent);
+}
+
+.workspace-statusbar__quota[data-tone='blocked'] .workspace-statusbar__value {
+  color: #b91c1c;
+}
+
+.workspace-statusbar__quota[data-tone='degraded'] .workspace-statusbar__value {
+  color: #64748b;
+}
+
+@keyframes workspace-quota-refresh-pulse {
+  from {
+    transform: scale(0.82);
+    opacity: 0.62;
+  }
+
+  to {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
 .workspace-statusbar__separator {
   display: inline-flex;
   align-items: center;
@@ -7376,6 +7450,158 @@ textarea.kt4-themed-field__input {
   color: #475569;
   font-size: 12px;
   line-height: 1.55;
+}
+
+.home-settings-workspace {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--home-text);
+}
+
+.home-settings-workspace .mantine-Title-root:not([style*='color:']),
+.home-settings-workspace .mantine-Text-root:not([style*='color:']) {
+  color: var(--home-text);
+}
+
+.home-settings-hero {
+  padding: 20px 22px;
+  border: 1px solid var(--home-border);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--home-accent) 12%, transparent), transparent 56%),
+    var(--home-surface);
+  box-shadow: var(--home-shadow);
+  color: var(--home-text);
+}
+
+.home-settings-layout {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.home-settings-nav,
+.home-settings-panel {
+  border: 1px solid var(--home-border);
+  border-radius: 18px;
+  background: var(--home-surface);
+  box-shadow: var(--home-shadow);
+  color: var(--home-text);
+}
+
+.home-settings-nav {
+  padding: 10px;
+}
+
+.home-settings-nav__item {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: var(--home-text-muted);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: left;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.home-settings-nav__item:hover {
+  color: var(--home-text);
+  background: color-mix(in srgb, var(--home-accent) 9%, transparent);
+}
+
+.home-settings-nav__item[data-active='true'] {
+  color: var(--home-text);
+  background: color-mix(in srgb, var(--home-accent) 16%, transparent);
+}
+
+.home-settings-panel {
+  min-width: 0;
+  padding: 20px;
+}
+
+.home-settings-panel__title {
+  color: var(--home-text);
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 900;
+}
+
+.home-settings-metric-card,
+.home-settings-action-card,
+.home-settings-consumption-card {
+  border: 1px solid color-mix(in srgb, var(--home-border) 82%, transparent);
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(248, 250, 252, 0.72)),
+    var(--home-surface);
+  color: var(--home-text);
+}
+
+.home-settings-metric-card {
+  min-height: 92px;
+}
+
+.home-settings-action-card {
+  min-height: 124px;
+}
+
+.home-settings-consumption-card {
+  padding: 18px;
+}
+
+.home-settings-consumption-option {
+  min-width: 132px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--home-border) 88%, transparent);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--home-text);
+  text-align: left;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.home-settings-consumption-option:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--home-accent) 44%, var(--home-border));
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.09);
+}
+
+.home-settings-consumption-option[data-active='true'],
+.home-settings-consumption-option[data-selected='true'] {
+  border-color: color-mix(in srgb, var(--home-accent) 56%, var(--home-border));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--home-accent) 18%, transparent), rgba(255, 255, 255, 0.84)),
+    var(--home-surface);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-metric-card,
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-action-card,
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-consumption-card {
+  background:
+    linear-gradient(180deg, rgba(34, 30, 17, 0.9), rgba(18, 17, 17, 0.88)),
+    var(--home-surface);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-consumption-option {
+  background: rgba(18, 17, 17, 0.74);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-consumption-option[data-active='true'],
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-settings-consumption-option[data-selected='true'] {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--home-accent) 20%, transparent), rgba(18, 17, 17, 0.86)),
+    var(--home-surface);
 }
 
 .home-quick-entry-button {

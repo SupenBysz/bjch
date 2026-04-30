@@ -111,6 +111,7 @@ import type {
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
+  DesktopResourceStatusBarSnapshotV1,
   DesktopTeamCreateRequestV1,
   DesktopTeamDetailV1,
   DesktopTeamMemberAddRequestV1,
@@ -493,7 +494,7 @@ type DesktopBridgeApi = {
     } | null;
   }): Promise<void>;
   setWorkspaceRuntimeTheme(args: { theme: DesktopWindowTheme }): Promise<void>;
-  getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
+  getRuntimeSummary(args?: { forceEntitlementRefresh?: boolean }): Promise<HostRuntimeSnapshot>;
 };
 
 type DesktopWindowState = {
@@ -911,6 +912,7 @@ type SecondaryNavSection = Exclude<WorkspaceSection, 'home'>;
 type UserSection = 'profile' | 'workspace' | 'session';
 type SettingsSection =
   | 'general'
+  | 'consumption'
   | 'network'
   | 'translation'
   | 'notifications'
@@ -1651,6 +1653,11 @@ function resolveDesktopBrandProfile(snapshot: DesktopAuthSnapshotV1 | null | und
       brand?.clientSubtitle,
       clientBrand?.subtitle
     ),
+    loginDescription: normalizeLocalizedBrandField(
+      {},
+      brand?.loginDescription,
+      clientBrand?.loginDescription
+    ),
     applicationTitle: normalizeLocalizedBrandField(
       DEFAULT_DESKTOP_BRAND_PROFILE.applicationTitle as Kt4LocalizedTextV1,
       brand?.applicationTitle,
@@ -1686,6 +1693,10 @@ function resolveBrandClientSubtitle(brand: Kt4BrandProfileV1, locale: Locale) {
   return resolveLocalizedBrandText(brand.clientSubtitle, locale);
 }
 
+function resolveBrandLoginDescription(brand: Kt4BrandProfileV1, locale: Locale) {
+  return resolveLocalizedBrandText(brand.loginDescription, locale) || resolveBrandClientSubtitle(brand, locale);
+}
+
 function containsCjkText(value: string) {
   return /[\u3400-\u9fff]/.test(value);
 }
@@ -1711,7 +1722,9 @@ function resolveBrandSquareLogoUrl(brand: Kt4BrandProfileV1) {
 }
 
 function resolveBrandClientTheme(brand: Kt4BrandProfileV1, mode: ClientColorMode) {
-  return mergeClientThemeTokens(mode, brand.clientTheme?.[mode]);
+  const clientBrand = getNestedBrandRecord(brand, 'clientBrand');
+  const nestedTheme = getNestedBrandRecord(clientBrand, 'theme');
+  return mergeClientThemeTokens(mode, brand.clientTheme?.[mode] ?? nestedTheme?.[mode]);
 }
 
 function buildBrandThemeStyle(tokens: Kt4ClientThemeTokensV1): CSSProperties {
@@ -3061,6 +3074,7 @@ function PlatformGlyph({
 
 const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; engineeringOnly?: boolean }> = [
   { id: 'general', zh: '通用设置', en: 'General' },
+  { id: 'consumption', zh: '消费偏好', en: 'Consumption' },
   { id: 'network', zh: '网络与代理', en: 'Network & Proxy' },
   { id: 'translation', zh: '翻译设置', en: 'Translation' },
   { id: 'notifications', zh: '通知与声音', en: 'Notifications & Audio' },
@@ -4510,6 +4524,93 @@ function formatConsumptionModeLockedReason(reason: string | undefined, locale: L
   }
 }
 
+function formatQuotaStatusBarAmount(value: number | undefined) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return '-';
+  }
+  return new Intl.NumberFormat('zh-CN').format(Math.max(0, Math.floor(value)));
+}
+
+function resolveQuotaStatusBarUnit(resourceType: DesktopResourceStatusBarSnapshotV1['displayResourceType'], locale: Locale) {
+  switch (resourceType) {
+    case 'port':
+      return locale === 'zh-CN' ? '个端口' : 'ports';
+    case 'day':
+      return locale === 'zh-CN' ? '天' : 'days';
+    case 'character':
+    default:
+      return locale === 'zh-CN' ? '字符' : 'characters';
+  }
+}
+
+function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
+  if (!snapshot) {
+    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota unavailable';
+  }
+  if (snapshot.status === 'degraded' || snapshot.status === 'unavailable') {
+    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota unavailable';
+  }
+  if (snapshot.status === 'insufficient') {
+    return locale === 'zh-CN' ? '额度不足' : 'Insufficient quota';
+  }
+  if (snapshot.status === 'expired') {
+    return locale === 'zh-CN' ? '额度已过期' : 'Quota expired';
+  }
+  if (snapshot.status === 'blocked') {
+    return locale === 'zh-CN' ? '额度已阻断' : 'Quota blocked';
+  }
+  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount);
+  const unit = resolveQuotaStatusBarUnit(snapshot.displayResourceType, locale);
+  if (snapshot.displayResourceType === 'port') {
+    return locale === 'zh-CN' ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+  }
+  return locale === 'zh-CN' ? `剩余 ${amount} ${unit}` : `${amount} ${unit} left`;
+}
+
+function resolveQuotaStatusBarTone(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined) {
+  if (!snapshot || snapshot.stale || snapshot.status === 'degraded' || snapshot.status === 'unavailable') {
+    return 'degraded';
+  }
+  if (snapshot.status === 'insufficient' || snapshot.status === 'expired' || snapshot.status === 'blocked') {
+    return 'blocked';
+  }
+  if (snapshot.quotaSourceMode === 'personal') {
+    return 'personal';
+  }
+  return 'inherited';
+}
+
+function resolveQuotaStatusBarSourceLabel(
+  sourceMode: DesktopResourceStatusBarSnapshotV1['quotaSourceMode'],
+  locale: Locale
+) {
+  if (sourceMode === 'personal') {
+    return locale === 'zh-CN' ? '个人额度' : 'Personal quota';
+  }
+  return locale === 'zh-CN' ? '上级配额' : 'Upstream quota';
+}
+
+function resolveQuotaStatusBarTooltip(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
+  if (!snapshot) {
+    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota status is unavailable';
+  }
+  const source = resolveQuotaStatusBarSourceLabel(snapshot.quotaSourceMode, locale);
+  const value = resolveQuotaStatusBarText(snapshot, locale);
+  const updatedAt = snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString(locale) : '-';
+  const parts =
+    locale === 'zh-CN'
+      ? [`来源：${source}`, `余额：${value}`, `更新时间：${updatedAt}`]
+      : [`Source: ${source}`, `Balance: ${value}`, `Updated: ${updatedAt}`];
+  if (snapshot.message || snapshot.stale) {
+    parts.push(
+      locale === 'zh-CN'
+        ? `状态：${snapshot.stale ? '状态可能已过期' : snapshot.message}`
+        : `Status: ${snapshot.stale ? 'May be stale' : snapshot.message}`
+    );
+  }
+  return parts.join('\n');
+}
+
 const CONTACT_PROFILE_CANDIDATE_ROW_HEIGHT = 68;
 const CONTACT_PROFILE_CANDIDATE_OVERSCAN = 2;
 const CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT = 6;
@@ -4526,6 +4627,7 @@ export function App() {
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [consumptionModePolicy, setConsumptionModePolicy] = useState<DesktopConsumptionModePolicyV1 | null>(null);
   const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
+  const [quotaStatusBarRefreshState, setQuotaStatusBarRefreshState] = useState<'idle' | 'refreshing'>('idle');
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
@@ -4779,12 +4881,13 @@ export function App() {
   const effectiveApplicationTitle = resolveBrandApplicationTitle(effectiveBrand, locale);
   const effectiveClientTitle = resolveBrandClientTitle(effectiveBrand, locale);
   const effectiveClientSubtitle = resolveBrandClientSubtitle(effectiveBrand, locale);
+  const effectiveLoginDescription = resolveBrandLoginDescription(effectiveBrand, locale);
   const effectiveTextLogo = resolveBrandTextLogo(effectiveBrand, locale);
   const effectiveHorizontalLogoUrl = resolveBrandHorizontalLogoUrl(effectiveBrand);
   const effectiveSquareLogoUrl = resolveBrandSquareLogoUrl(effectiveBrand);
   const effectiveClientTheme = resolveBrandClientTheme(effectiveBrand, colorMode);
   const brandThemeStyle = buildBrandThemeStyle(effectiveClientTheme);
-  const loginSceneLeadLines = effectiveClientSubtitle ? [effectiveClientSubtitle] : loginSceneCopy.leadLines;
+  const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -5726,6 +5829,22 @@ export function App() {
     }
   }
 
+  async function refreshQuotaStatusBar() {
+    if (!bridge || !isAuthenticated || quotaStatusBarRefreshState === 'refreshing') {
+      return;
+    }
+
+    setQuotaStatusBarRefreshState('refreshing');
+    try {
+      const runtimeSummary = await bridge.getRuntimeSummary({ forceEntitlementRefresh: true });
+      commitSummary(runtimeSummary);
+    } catch (error) {
+      showAppError(error instanceof Error ? error.message : 'quota status refresh failed');
+    } finally {
+      setQuotaStatusBarRefreshState('idle');
+    }
+  }
+
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await performLogin(username, password);
@@ -6219,10 +6338,7 @@ export function App() {
   }
 
   function openSettingsWorkspace() {
-    markManualWorkspaceSelection();
-    setSelectedSection('settings');
-    setFloatingNav(null);
-    void persistWorkspaceSection('settings');
+    openWorkbenchTool('settings');
   }
 
   function openTeamsWorkspace() {
@@ -6673,6 +6789,15 @@ export function App() {
     instances.sort((left, right) => left.sortOrder - right.sortOrder);
   }
   const registeredPlatforms = Array.from(platformInstanceMap.keys());
+  const primaryNavPlatformInstanceMap = new Map<string, DesktopPlatformInstanceV1[]>();
+  for (const [platformId, instances] of platformInstanceMap.entries()) {
+    const visibleInstances = instances.filter(shouldShowPlatformInstanceInSecondaryNav);
+    if (visibleInstances.length > 0) {
+      primaryNavPlatformInstanceMap.set(platformId, visibleInstances);
+    }
+  }
+  const primaryNavPlatformIds = Array.from(primaryNavPlatformInstanceMap.keys());
+  const primaryNavPlatformIdSet = new Set(primaryNavPlatformIds);
   const selectedPlatformAllInstances = platformInstanceMap.get(selectedPlatform) ?? [];
   const selectedPlatformLoggedInInstances = selectedPlatformAllInstances.filter(isLoggedInPlatformInstance);
   const selectedPlatformNotLoggedInInstances = selectedPlatformAllInstances.filter(isNotLoggedInPlatformInstance);
@@ -6784,7 +6909,26 @@ export function App() {
     workspaceSelectionRestoredForUserRef.current = currentUserId;
 
     const lastSection = effectiveWorkspacePreference?.lastSection ?? 'home';
-    if (lastSection === 'home' || lastSection === 'user' || lastSection === 'settings' || lastSection === 'teams') {
+    if (lastSection === 'settings') {
+      const settingsTabId = buildHomeWorkspaceToolTabId('settings');
+      setHomeWorkspaceTabs((current) =>
+        current.some((tab) => tab.id === settingsTabId)
+          ? current
+          : [
+              ...current,
+              {
+                id: settingsTabId,
+                tool: 'settings',
+                closable: true
+              }
+            ]
+      );
+      setSelectedSection('home');
+      setActiveHomeWorkspaceTabId(settingsTabId);
+      return;
+    }
+
+    if (lastSection === 'home' || lastSection === 'user' || lastSection === 'teams') {
       setSelectedSection(lastSection);
       setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
       return;
@@ -6795,7 +6939,13 @@ export function App() {
       return;
     }
 
-    const candidateInstances = (platformInstanceMap.get(lastPlatform) ?? []).filter(shouldShowPlatformInstanceInSecondaryNav);
+    const candidateInstances = primaryNavPlatformInstanceMap.get(lastPlatform) ?? [];
+    if (candidateInstances.length === 0) {
+      setSelectedSection('home');
+      setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
+      return;
+    }
+
     const preferredInstanceId = effectiveWorkspacePreference?.lastInstanceId ?? null;
     const targetInstanceId =
       preferredInstanceId && candidateInstances.some((instance) => instance.instanceId === preferredInstanceId)
@@ -6809,6 +6959,7 @@ export function App() {
     auth?.userId,
     isAuthenticated,
     platformInstanceMap,
+    primaryNavPlatformInstanceMap,
     registeredPlatforms,
     effectiveLocalPersistence?.currentUserId,
     effectiveWorkspacePreference?.lastInstanceId,
@@ -6817,19 +6968,29 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (!registeredPlatforms.length) {
+    if (!primaryNavPlatformIds.length) {
       return;
     }
-    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform)) {
-      setSelectedPlatform(registeredPlatforms[0]);
+    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform) || !primaryNavPlatformIdSet.has(selectedPlatform)) {
+      setSelectedPlatform(primaryNavPlatformIds[0]);
     }
-  }, [registeredPlatforms, selectedPlatform]);
+  }, [primaryNavPlatformIdSet, primaryNavPlatformIds, selectedPlatform]);
 
   useEffect(() => {
-    if (selectedSection === 'platform' && !selectedPlatform && registeredPlatforms.length) {
-      setSelectedPlatform(registeredPlatforms[0]);
+    if (selectedSection !== 'platform') {
+      return;
     }
-  }, [registeredPlatforms, selectedPlatform, selectedSection]);
+    if (selectedPlatform && primaryNavPlatformIdSet.has(selectedPlatform)) {
+      return;
+    }
+    if (primaryNavPlatformIds.length > 0) {
+      setSelectedPlatform(primaryNavPlatformIds[0]);
+      return;
+    }
+    setSelectedInstanceId(null);
+    setSelectedSection('home');
+    setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
+  }, [primaryNavPlatformIdSet, primaryNavPlatformIds, selectedPlatform, selectedSection]);
 
   useEffect(() => {
     if (selectedInstanceId && !selectedPlatformVisibleInstances.some((instance) => instance.instanceId === selectedInstanceId)) {
@@ -7074,10 +7235,8 @@ export function App() {
   const coveredPlatforms = summary?.debug.runtimeInjectionDiagnostics?.coveredPlatforms ?? [];
   const missingPlatforms = summary?.debug.runtimeInjectionDiagnostics?.missingPlatforms ?? [];
   const platformCountMap = new Map<string, number>();
-  const platformVisibleCountMap = new Map<string, number>();
   for (const [platformId, instances] of platformInstanceMap.entries()) {
     platformCountMap.set(platformId, instances.length);
-    platformVisibleCountMap.set(platformId, instances.filter(shouldShowPlatformInstanceInSecondaryNav).length);
   }
   const homePlatformCards = SUPPORTED_PLATFORMS.map((platform) => ({
     ...platform,
@@ -7215,9 +7374,7 @@ export function App() {
     : null;
   const contactTagServiceGuardColor = isContactTagServiceIncompatible ? 'orange' : isContactTagServiceUnavailable ? 'red' : null;
   const isTagCenterSaveBlocked = !bridge || !isAuthenticated || isContactTagServiceIncompatible || isContactTagServiceUnavailable;
-  const primaryPlatformNav = homePlatformCards.filter(
-    (platform) => (platformVisibleCountMap.get(platform.id) ?? 0) > 0
-  );
+  const primaryPlatformNav = homePlatformCards.filter((platform) => primaryNavPlatformIdSet.has(platform.id));
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
@@ -7239,13 +7396,37 @@ export function App() {
   const canManageSelectedTeamRoles = canManageSelectedTeam && selectedTeamRole === 'owner';
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
+  const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
+  const quotaStatusBarText = isAuthenticated
+    ? resolveQuotaStatusBarText(quotaStatusBarSnapshot, locale)
+    : locale === 'zh-CN'
+      ? '未登录'
+      : 'Not signed in';
+  const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
+  const quotaStatusBarTooltip = isAuthenticated
+    ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale)
+    : locale === 'zh-CN'
+      ? '登录后显示当前配额'
+      : 'Current quota is shown after sign-in';
+  const quotaStatusBarRefreshHint = isAuthenticated
+    ? quotaStatusBarRefreshState === 'refreshing'
+      ? locale === 'zh-CN'
+        ? '正在刷新配额...'
+        : 'Refreshing quota...'
+      : locale === 'zh-CN'
+        ? '点击刷新配额'
+        : 'Click to refresh quota'
+    : '';
+  const quotaStatusBarInteractiveTooltip = quotaStatusBarRefreshHint
+    ? `${quotaStatusBarTooltip}\n${quotaStatusBarRefreshHint}`
+    : quotaStatusBarTooltip;
   const pluginResolution = pluginResolutionSnapshot ?? summary?.pluginResolution ?? null;
   const pluginExecution = summary?.pluginExecution ?? null;
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
-  const entitlementPrimaryLabel = entitlementSnapshot?.primaryDisplay.label ?? '-';
-  const entitlementPrimaryValue = entitlementSnapshot?.primaryDisplay.value ?? '-';
+  const entitlementPrimaryLabel = locale === 'zh-CN' ? '当前额度' : 'Current Quota';
+  const entitlementPrimaryValue = quotaStatusBarText;
   const networkProbe =
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
     diagnostics?.probes.find((probe) => probe.probeId === 'kt4-auth');
@@ -7675,8 +7856,8 @@ export function App() {
       label: workspaceCopy.tools.settings,
       lead:
         locale === 'zh-CN'
-          ? '偏好设置仍保留独立区，这里先提供统一工具入口。'
-          : 'Preferences stay separate while this card provides a unified tool entry.',
+          ? '在首页标签页中管理语言、导航、消费模式、网络、通知和账号安全。'
+          : 'Manage language, navigation, consumption mode, network, notifications, and account security in a home tab.',
       accentColor: '#475569',
       iconSrc: homeToolIconSettings,
       badge: locale === 'zh-CN' ? '客户端' : 'Client'
@@ -7737,7 +7918,7 @@ export function App() {
       iconSrc: homeToolIconSettings,
       accentColor: '#475569',
       onClick: () => {
-        openSettingsWorkspace();
+        openWorkbenchTool('settings');
       }
     }
   ];
@@ -13234,6 +13415,363 @@ export function App() {
                           capability={quickPhraseCapability}
                           theme={colorMode}
                         />
+                      ) : selectedWorkbenchTool === 'settings' ? (
+                        <Box className="home-settings-workspace">
+                          <Paper withBorder className="home-settings-hero">
+                            <Group justify="space-between" align="flex-start" wrap="nowrap">
+                              <Box>
+                                <Title order={3}>{locale === 'zh-CN' ? '偏好设置' : 'Preferences'}</Title>
+                                <Text c="dimmed" mt={6} size="sm">
+                                  {locale === 'zh-CN'
+                                    ? '客户端偏好作为首页标签页管理。消费模式只按你的显式选择生效，默认不自动切换到其它可用额度。'
+                                    : 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.'}
+                                </Text>
+                              </Box>
+                              <Badge variant="light" color={consumptionModePolicy?.selectedMode ? 'orange' : 'gray'}>
+                                {consumptionModePolicy?.selectedMode
+                                  ? locale === 'zh-CN'
+                                    ? '已设置消费偏好'
+                                    : 'Preference set'
+                                  : locale === 'zh-CN'
+                                    ? '默认模式'
+                                    : 'Default mode'}
+                              </Badge>
+                            </Group>
+                          </Paper>
+
+                          <Box className="home-settings-layout">
+                            <Paper withBorder className="home-settings-nav">
+                              <Stack gap={8}>
+                                {visibleSettingsNav.map((item) => {
+                                  const active = effectiveSelectedSettingsSection === item.id;
+                                  return (
+                                    <UnstyledButton
+                                      key={item.id}
+                                      type="button"
+                                      className="home-settings-nav__item"
+                                      data-active={active ? 'true' : 'false'}
+                                      onClick={() => setSelectedSettingsSection(item.id)}
+                                    >
+                                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
+                                    </UnstyledButton>
+                                  );
+                                })}
+                              </Stack>
+                            </Paper>
+
+                            <Paper withBorder className="home-settings-panel">
+                              <Stack gap="lg">
+                                <Group justify="space-between" align="flex-start" wrap="nowrap">
+                                  <Box>
+                                    <Text className="home-settings-panel__title">{currentSettingsLabel}</Text>
+                                    <Text c="dimmed" size="sm" mt={4}>
+                                      {effectiveSelectedSettingsSection === 'consumption'
+                                        ? locale === 'zh-CN'
+                                          ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
+                                          : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
+                                        : effectiveSelectedSettingsSection === 'general'
+                                          ? locale === 'zh-CN'
+                                            ? '调整界面语言、导航方式和工作区显示比例。'
+                                            : 'Adjust interface language, navigation style, and workspace zoom.'
+                                          : effectiveSelectedSettingsSection === 'network'
+                                            ? locale === 'zh-CN'
+                                              ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
+                                              : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
+                                            : effectiveSelectedSettingsSection === 'translation'
+                                              ? locale === 'zh-CN'
+                                                ? '查看当前翻译通道和发送前译文预览策略。'
+                                                : 'Review translation provider and pre-send preview behavior.'
+                                              : effectiveSelectedSettingsSection === 'notifications'
+                                                ? locale === 'zh-CN'
+                                                  ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
+                                                  : 'Control client sound alerts; business notifications follow each social platform.'
+                                                : effectiveSelectedSettingsSection === 'shortcuts'
+                                                  ? locale === 'zh-CN'
+                                                    ? '查看常用输入、缩放和窗口操作快捷方式。'
+                                                    : 'Review common input, zoom, and window shortcuts.'
+                                                  : effectiveSelectedSettingsSection === 'account'
+                                                    ? locale === 'zh-CN'
+                                                      ? '查看当前登录状态，并执行退出登录等安全操作。'
+                                                      : 'View current sign-in status and perform account security actions.'
+                                                    : effectiveSelectedSettingsSection === 'about'
+                                                      ? locale === 'zh-CN'
+                                                        ? '查看版本、网络状态和工程模式开关。'
+                                                        : 'View version, network status, and engineering mode controls.'
+                                                      : locale === 'zh-CN'
+                                                        ? '工程诊断入口，仅用于排查插件、运行时和网络请求问题。'
+                                                        : 'Engineering diagnostics for plugin, runtime, and network request investigation.'}
+                                    </Text>
+                                  </Box>
+                                  {isEngineeringModeEnabled ? (
+                                    <Badge color="blue" variant="light">
+                                      {locale === 'zh-CN' ? '工程模式' : 'Engineering'}
+                                    </Badge>
+                                  ) : null}
+                                </Group>
+
+                                {effectiveSelectedSettingsSection === 'consumption' ? (
+                                  <Stack gap="md">
+                                    <SimpleGrid cols={3} spacing="md">
+                                      <Card withBorder className="home-settings-metric-card">
+                                        <Text size="xs" c="dimmed">
+                                          {locale === 'zh-CN' ? '当前生效' : 'Effective'}
+                                        </Text>
+                                        <Text fw={800} mt={4}>
+                                          {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
+                                        </Text>
+                                      </Card>
+                                      <Card withBorder className="home-settings-metric-card">
+                                        <Text size="xs" c="dimmed">
+                                          {locale === 'zh-CN' ? '个人偏好' : 'Preference'}
+                                        </Text>
+                                        <Text fw={800} mt={4}>
+                                          {consumptionModePolicy?.selectedMode
+                                            ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
+                                            : locale === 'zh-CN'
+                                              ? '未设置'
+                                              : 'Not set'}
+                                        </Text>
+                                      </Card>
+                                      <Card withBorder className="home-settings-metric-card">
+                                        <Text size="xs" c="dimmed">
+                                          {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
+                                        </Text>
+                                        <Text fw={800} mt={4}>
+                                          {quotaStatusBarText}
+                                        </Text>
+                                      </Card>
+                                    </SimpleGrid>
+
+                                    <Card withBorder className="home-settings-consumption-card">
+                                      <Stack gap="sm">
+                                        <Group justify="space-between" align="center">
+                                          <Box>
+                                            <Text fw={800}>{locale === 'zh-CN' ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                            <Text size="sm" c="dimmed" mt={4}>
+                                              {consumptionModePolicy?.editable
+                                                ? locale === 'zh-CN'
+                                                  ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
+                                                  : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
+                                                : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
+                                            </Text>
+                                          </Box>
+                                          <Button size="compact-sm" variant="light" loading={quotaStatusBarRefreshState === 'refreshing'} onClick={() => void refreshQuotaStatusBar()}>
+                                            {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                          </Button>
+                                        </Group>
+                                        <Group gap={10} wrap="wrap">
+                                          {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
+                                            const active = consumptionModePolicy?.effectiveMode === mode;
+                                            const selected = consumptionModePolicy?.selectedMode === mode;
+                                            return (
+                                              <UnstyledButton
+                                                key={mode}
+                                                type="button"
+                                                className="home-settings-consumption-option"
+                                                data-active={active ? 'true' : 'false'}
+                                                data-selected={selected ? 'true' : 'false'}
+                                                disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
+                                                onClick={() => {
+                                                  if (!selected) {
+                                                    void handleSwitchConsumptionMode(mode);
+                                                  }
+                                                }}
+                                              >
+                                                <Text fw={800}>{formatConsumptionModeLabel(mode, locale)}</Text>
+                                                <Text size="xs" c="dimmed">
+                                                  {selected
+                                                    ? locale === 'zh-CN'
+                                                      ? '个人偏好'
+                                                      : 'Preference'
+                                                    : active
+                                                      ? locale === 'zh-CN'
+                                                        ? '当前生效'
+                                                        : 'Effective'
+                                                      : locale === 'zh-CN'
+                                                        ? '可选择'
+                                                        : 'Available'}
+                                                </Text>
+                                              </UnstyledButton>
+                                            );
+                                          })}
+                                          {!consumptionModePolicy?.availableModes?.length ? (
+                                            <Text size="sm" c="dimmed">
+                                              {locale === 'zh-CN' ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                            </Text>
+                                          ) : null}
+                                        </Group>
+                                      </Stack>
+                                    </Card>
+                                  </Stack>
+                                ) : effectiveSelectedSettingsSection === 'general' ? (
+                                  <SimpleGrid cols={3} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
+                                      </Text>
+                                      <Button size="compact-sm" variant="light" mt="md" onClick={handleToggleUiLanguage}>
+                                        {locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
+                                      </Button>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '二级导航' : 'Secondary Navigation'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {secondaryNavMode === 'fixed'
+                                          ? locale === 'zh-CN'
+                                            ? '当前固定在左侧。'
+                                            : 'Pinned on the left.'
+                                          : locale === 'zh-CN'
+                                            ? '当前悬浮显示。'
+                                            : 'Floating currently.'}
+                                      </Text>
+                                      <Button size="compact-sm" variant="light" mt="md" onClick={handleToggleSecondaryNavMode}>
+                                        {secondaryNavMode === 'fixed'
+                                          ? locale === 'zh-CN'
+                                            ? '切换为悬浮'
+                                            : 'Switch to floating'
+                                          : locale === 'zh-CN'
+                                            ? '固定到左侧'
+                                            : 'Pin to left'}
+                                      </Button>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {Math.round(workspaceZoomFactor * 100)}%
+                                      </Text>
+                                      <Group gap="xs" mt="md">
+                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>-</Button>
+                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
+                                          {locale === 'zh-CN' ? '默认' : 'Reset'}
+                                        </Button>
+                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
+                                      </Group>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'network' ? (
+                                  <SimpleGrid cols={2} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '代理设置' : 'Proxy Settings'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
+                                      </Text>
+                                      <Button size="compact-sm" variant="light" mt="md" onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}>
+                                        {locale === 'zh-CN' ? '配置代理' : 'Configure proxy'}
+                                      </Button>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {networkStatusDisplay.text}
+                                      </Text>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'translation' ? (
+                                  <SimpleGrid cols={2} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '默认翻译通道' : 'Default Provider'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>{summary?.translation?.defaultProvider ?? '-'}</Text>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN'
+                                          ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
+                                          : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
+                                      </Text>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'notifications' ? (
+                                  <Card withBorder className="home-settings-action-card">
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={800}>{locale === 'zh-CN' ? '声音提醒' : 'Sound Alerts'}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {isMuted
+                                            ? locale === 'zh-CN'
+                                              ? '当前已静音。'
+                                              : 'Muted currently.'
+                                            : locale === 'zh-CN'
+                                              ? '当前允许客户端声音提醒。'
+                                              : 'Client sound alerts are enabled.'}
+                                        </Text>
+                                      </Box>
+                                      <Switch checked={!isMuted} onChange={(event) => setIsMuted(!event.currentTarget.checked)} />
+                                    </Group>
+                                  </Card>
+                                ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
+                                  <SimpleGrid cols={2} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '输入操作' : 'Input'}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>Enter：{locale === 'zh-CN' ? '发送消息' : 'Send message'}</Text>
+                                      <Text size="sm" c="dimmed">Shift + Enter：{locale === 'zh-CN' ? '换行' : 'New line'}</Text>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>⌘ / Ctrl + +：{locale === 'zh-CN' ? '放大' : 'Zoom in'}</Text>
+                                      <Text size="sm" c="dimmed">⌘ / Ctrl + -：{locale === 'zh-CN' ? '缩小' : 'Zoom out'}</Text>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'account' ? (
+                                  <SimpleGrid cols={2} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
+                                      <Text size="sm" c="dimmed">{locale === 'zh-CN' ? `登录状态：${auth?.status ?? '-'}` : `Status: ${auth?.status ?? '-'}`}</Text>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '安全操作' : 'Security'}</Text>
+                                      <Button size="compact-sm" color="red" variant="light" mt="md" onClick={() => setIsLogoutConfirmOpen(true)}>
+                                        {workspaceCopy.logout}
+                                      </Button>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'about' ? (
+                                  <SimpleGrid cols={2} spacing="md">
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {diagnostics?.appVersion ?? bridge.version}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">{networkStatusDisplay.text}</Text>
+                                    </Card>
+                                    <Card withBorder className="home-settings-action-card">
+                                      <Group justify="space-between" align="center">
+                                        <Box>
+                                          <Text fw={800}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {isEngineeringModeAvailable
+                                              ? locale === 'zh-CN'
+                                                ? '开启后显示调试工具、网络日志和运行时诊断。'
+                                                : 'Shows debug tools, network logs, and runtime diagnostics.'
+                                              : locale === 'zh-CN'
+                                                ? '当前构建未开放工程模式。'
+                                                : 'Engineering mode is unavailable in this build.'}
+                                          </Text>
+                                        </Box>
+                                        <Switch
+                                          checked={isEngineeringModeEnabled}
+                                          disabled={!isEngineeringModeAvailable}
+                                          onChange={(event) => setEngineeringModePreference(event.currentTarget.checked)}
+                                        />
+                                      </Group>
+                                    </Card>
+                                  </SimpleGrid>
+                                ) : (
+                                  <Card withBorder className="home-settings-action-card">
+                                    <Text fw={800}>{locale === 'zh-CN' ? '工程调试' : 'Engineering Debug'}</Text>
+                                    <Text size="sm" c="dimmed" mt={4}>
+                                      {locale === 'zh-CN'
+                                        ? '工程诊断仍保留在原调试面板中。'
+                                        : 'Engineering diagnostics remain in the original debug panel.'}
+                                    </Text>
+                                  </Card>
+                                )}
+                              </Stack>
+                            </Paper>
+                          </Box>
+                        </Box>
                       ) : selectedWorkbenchTool ? (
                         <Box className="workbench-placeholder-shell">
                           <Paper withBorder p="lg">
@@ -13501,7 +14039,11 @@ export function App() {
                                 <Box>
                                   <Text fw={700}>{currentSettingsLabel}</Text>
                                   <Text c="dimmed" mt="sm">
-                                    {effectiveSelectedSettingsSection === 'general'
+                                    {effectiveSelectedSettingsSection === 'consumption'
+                                      ? locale === 'zh-CN'
+                                        ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
+                                        : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
+                                      : effectiveSelectedSettingsSection === 'general'
                                       ? locale === 'zh-CN'
                                         ? '调整界面语言、导航方式和工作区显示比例。'
                                         : 'Adjust interface language, navigation style, and workspace zoom.'
@@ -13541,6 +14083,90 @@ export function App() {
                                 ) : null}
                               </Group>
                             </Box>
+                            {effectiveSelectedSettingsSection === 'consumption' ? (
+                              <Stack gap="md">
+                                <SimpleGrid cols={3} spacing="md">
+                                  <Card withBorder>
+                                    <Stack gap={4}>
+                                      <Text size="xs" c="dimmed">
+                                        {locale === 'zh-CN' ? '当前生效' : 'Effective'}
+                                      </Text>
+                                      <Text fw={800}>
+                                        {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
+                                      </Text>
+                                    </Stack>
+                                  </Card>
+                                  <Card withBorder>
+                                    <Stack gap={4}>
+                                      <Text size="xs" c="dimmed">
+                                        {locale === 'zh-CN' ? '个人偏好' : 'Preference'}
+                                      </Text>
+                                      <Text fw={800}>
+                                        {consumptionModePolicy?.selectedMode
+                                          ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
+                                          : locale === 'zh-CN'
+                                            ? '未设置'
+                                            : 'Not set'}
+                                      </Text>
+                                    </Stack>
+                                  </Card>
+                                  <Card withBorder>
+                                    <Stack gap={4}>
+                                      <Text size="xs" c="dimmed">
+                                        {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
+                                      </Text>
+                                      <Text fw={800}>{quotaStatusBarText}</Text>
+                                    </Stack>
+                                  </Card>
+                                </SimpleGrid>
+                                <Card withBorder>
+                                  <Stack gap="sm">
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={700}>{locale === 'zh-CN' ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {consumptionModePolicy?.editable
+                                            ? locale === 'zh-CN'
+                                              ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
+                                              : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
+                                            : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
+                                        </Text>
+                                      </Box>
+                                      <Button size="xs" variant="light" loading={quotaStatusBarRefreshState === 'refreshing'} onClick={() => void refreshQuotaStatusBar()}>
+                                        {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                      </Button>
+                                    </Group>
+                                    <Group gap="xs" wrap="wrap">
+                                      {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
+                                        const active = consumptionModePolicy?.effectiveMode === mode;
+                                        const selected = consumptionModePolicy?.selectedMode === mode;
+                                        return (
+                                          <Button
+                                            key={mode}
+                                            size="xs"
+                                            variant={active ? 'filled' : 'light'}
+                                            disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
+                                            onClick={() => {
+                                              if (!selected) {
+                                                void handleSwitchConsumptionMode(mode);
+                                              }
+                                            }}
+                                          >
+                                            {formatConsumptionModeLabel(mode, locale)}
+                                            {selected ? (locale === 'zh-CN' ? ' · 偏好' : ' · Preference') : ''}
+                                          </Button>
+                                        );
+                                      })}
+                                      {!consumptionModePolicy?.availableModes?.length ? (
+                                        <Text size="sm" c="dimmed">
+                                          {locale === 'zh-CN' ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                        </Text>
+                                      ) : null}
+                                    </Group>
+                                  </Stack>
+                                </Card>
+                              </Stack>
+                            ) : null}
                             {effectiveSelectedSettingsSection === 'general' ? (
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
@@ -15745,28 +16371,20 @@ export function App() {
                         {consumptionModePolicy && consumptionModePolicy.availableModes.length > 1 ? (
                           <Box className="home-overview-mode-switch">
                             <Text className="home-overview-mode-switch__label">
-                              {locale === 'zh-CN' ? '切换消费模式' : 'Switch Consumption Mode'}
+                              {locale === 'zh-CN' ? '消费偏好' : 'Consumption Preference'}
                             </Text>
                             <Group gap={8} wrap="wrap">
-                              {consumptionModePolicy.availableModes.map((mode: Kt4ConsumptionModeCodeV1) => {
-                                const active = consumptionModePolicy.effectiveMode === mode;
-                                return (
-                                  <UnstyledButton
-                                    key={mode}
-                                    type="button"
-                                    className="home-overview-mode-switch__button"
-                                    data-active={active ? 'true' : 'false'}
-                                    disabled={!consumptionModePolicy.editable || consumptionModeActionState === 'switching'}
-                                    onClick={() => {
-                                      if (!active) {
-                                        void handleSwitchConsumptionMode(mode);
-                                      }
-                                    }}
-                                  >
-                                    {formatConsumptionModeLabel(mode, locale)}
-                                  </UnstyledButton>
-                                );
-                              })}
+                              <UnstyledButton
+                                type="button"
+                                className="home-overview-mode-switch__button"
+                                data-active="true"
+                                onClick={() => {
+                                  setSelectedSettingsSection('consumption');
+                                  openWorkbenchTool('settings');
+                                }}
+                              >
+                                {locale === 'zh-CN' ? '配置消费偏好' : 'Configure Preference'}
+                              </UnstyledButton>
                             </Group>
                           </Box>
                         ) : null}
@@ -16016,6 +16634,24 @@ export function App() {
                   <Text className="workspace-statusbar__item" size="sm">
                     <Text span className="workspace-statusbar__value">{currentMainLabel}</Text>
                   </Text>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Tooltip label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>} withArrow openDelay={120}>
+                    <button
+                      type="button"
+                      className="workspace-statusbar__quota"
+                      data-tone={quotaStatusBarTone}
+                      data-refreshing={quotaStatusBarRefreshState === 'refreshing' ? 'true' : undefined}
+                      aria-label={quotaStatusBarInteractiveTooltip}
+                      aria-busy={quotaStatusBarRefreshState === 'refreshing'}
+                      aria-disabled={!isAuthenticated || quotaStatusBarRefreshState === 'refreshing'}
+                      onClick={() => {
+                        void refreshQuotaStatusBar();
+                      }}
+                    >
+                      <Text span className="workspace-statusbar__quota-dot" aria-hidden="true" />
+                      <Text span className="workspace-statusbar__value">{quotaStatusBarText}</Text>
+                    </button>
+                  </Tooltip>
                   {selectedSection === 'platform' ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>

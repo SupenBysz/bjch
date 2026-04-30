@@ -185,6 +185,10 @@ function normalizeKt4BrandProfile(value: unknown): Kt4BrandProfileV1 | undefined
   if (clientSubtitle) {
     normalized.clientSubtitle = clientSubtitle;
   }
+  const loginDescription = firstLocalizedBrandText(value['loginDescription'], clientBrand?.['loginDescription']);
+  if (loginDescription) {
+    normalized.loginDescription = loginDescription;
+  }
   const applicationTitle = firstLocalizedBrandText(value['applicationTitle'], clientBrand?.['applicationTitle'], clientBrand?.['title']);
   if (applicationTitle) {
     normalized.applicationTitle = applicationTitle;

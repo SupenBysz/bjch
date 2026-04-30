@@ -29,6 +29,27 @@ export interface DesktopResourceEligibilityV1 {
   degradedReason?: string;
 }
 
+export type DesktopResourceStatusBarSourceModeV1 = 'inherited' | 'personal';
+export type DesktopResourceStatusBarResourceTypeV1 = 'character' | 'port' | 'day';
+export type DesktopResourceStatusBarStatusV1 =
+  | 'active'
+  | 'low'
+  | 'insufficient'
+  | 'expired'
+  | 'blocked'
+  | 'degraded'
+  | 'unavailable';
+
+export interface DesktopResourceStatusBarSnapshotV1 {
+  quotaSourceMode?: DesktopResourceStatusBarSourceModeV1;
+  displayResourceType?: DesktopResourceStatusBarResourceTypeV1;
+  displayAmount?: number;
+  status: DesktopResourceStatusBarStatusV1;
+  message?: string;
+  updatedAt: string;
+  stale?: boolean;
+}
+
 export interface DesktopResourceSnapshotV1 {
   summary: DesktopResourceSummaryV1;
   eligibility: DesktopResourceEligibilityV1;
@@ -48,6 +69,7 @@ export interface Kt4EntitlementSnapshotV1 {
 export interface DesktopConsumptionModePolicyV1 {
   institutionId: string;
   availableModes: Kt4ConsumptionModeCodeV1[];
+  memberAvailableModes?: Kt4ConsumptionModeCodeV1[];
   defaultMode: Kt4ConsumptionModeCodeV1;
   memberCanSwitch: boolean;
   selectedMode?: Kt4ConsumptionModeCodeV1;

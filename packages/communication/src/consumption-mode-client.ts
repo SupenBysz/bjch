@@ -18,6 +18,7 @@ interface BillingResolvedPolicyEnvelope {
   institutionAllowedModes: Kt4ConsumptionModeCodeV1[];
   institutionDefaultMode: Kt4ConsumptionModeCodeV1;
   memberCanSwitch: boolean;
+  memberAvailableModes?: Kt4ConsumptionModeCodeV1[];
   memberSelectedMode?: Kt4ConsumptionModeCodeV1;
   effectiveMode: Kt4ConsumptionModeCodeV1;
   editable: boolean;
@@ -48,11 +49,16 @@ export interface ConsumptionModeClient extends ServiceClient {
 
 function mapResolvedPolicy(input: BillingResolvedPolicyEnvelope): DesktopConsumptionModePolicyV1 {
   const availableModes =
-    input.institutionAllowedModes?.length > 0 ? input.institutionAllowedModes : input.platformAllowedModes;
+    input.memberAvailableModes?.length
+      ? input.memberAvailableModes
+      : input.institutionAllowedModes?.length > 0
+        ? input.institutionAllowedModes
+        : input.platformAllowedModes;
 
   return {
     institutionId: input.institutionId,
     availableModes,
+    memberAvailableModes: input.memberAvailableModes,
     defaultMode: input.institutionDefaultMode || input.platformDefaultMode,
     memberCanSwitch: Boolean(input.memberCanSwitch),
     selectedMode: input.memberSelectedMode,

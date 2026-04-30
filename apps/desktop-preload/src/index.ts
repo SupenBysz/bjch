@@ -815,7 +815,7 @@ export interface DesktopBridgeApi {
   setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
   openNetworkLogWindow(args: { locale: 'zh-CN' | 'en-US' }): Promise<void>;
   onNetworkLogEntry(listener: (entry: NetworkLogEntryV1) => void): () => void;
-  getRuntimeSummary(): Promise<HostRuntimeSnapshot>;
+  getRuntimeSummary(args?: { forceEntitlementRefresh?: boolean }): Promise<HostRuntimeSnapshot>;
 }
 
 export interface DesktopWindowState {
@@ -922,6 +922,15 @@ export interface RuntimeBridgeApi {
     phraseId: string;
     occurredAt?: string;
   }): Promise<QuickPhraseV1>;
+  generateCustomerPortrait(args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  listCustomerPortraits(args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  refreshCustomerPortrait(args: { portraitId: string }): Promise<Record<string, unknown>>;
+  updateCustomerPortrait(args: {
+    portraitId: string;
+    title?: string;
+    isPrimary?: boolean;
+  }): Promise<Record<string, unknown>>;
+  deleteCustomerPortrait(args: { portraitId: string }): Promise<{ id: string }>;
   log(level: RuntimeBridgeLogSignalV1['level'], message: string, extra?: Record<string, unknown>): Promise<void>;
 }
 
@@ -1351,8 +1360,8 @@ const bridgeApi: DesktopBridgeApi = {
     };
     return onDesktopChannel('network-log-entry', handler);
   },
-  async getRuntimeSummary() {
-    return invokeDesktopChannel('get-runtime-summary');
+  async getRuntimeSummary(args) {
+    return invokeDesktopChannel('get-runtime-summary', args);
   }
 };
 
@@ -1569,6 +1578,63 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...runtimeTarget,
       phraseId: String(args?.phraseId ?? ''),
       occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async generateCustomerPortrait(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-customer-portrait-generate', {
+      ...runtimeTarget,
+      ...(args ?? {}),
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async listCustomerPortraits(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-customer-portrait-list', {
+      ...runtimeTarget,
+      ...(args ?? {}),
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async refreshCustomerPortrait(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-customer-portrait-refresh', {
+      ...runtimeTarget,
+      portraitId: String(args?.portraitId ?? ''),
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async updateCustomerPortrait(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-customer-portrait-patch', {
+      ...runtimeTarget,
+      portraitId: String(args?.portraitId ?? ''),
+      title: args?.title,
+      isPrimary: args?.isPrimary,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async deleteCustomerPortrait(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-customer-portrait-delete', {
+      ...runtimeTarget,
+      portraitId: String(args?.portraitId ?? ''),
+      occurredAt: new Date().toISOString()
     });
   },
   async log(level, message, extra) {

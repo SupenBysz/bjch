@@ -1,8 +1,8 @@
 import type { AuthRuntime } from './auth-runtime';
-import type { DeviceRuntimeClient } from '@kt4/communication';
+import { DeviceRuntimeRequestError, type DeviceRuntimeClient } from '@kt4/communication';
 
 export interface RuntimeControlRuntimeSnapshot {
-  status: 'idle' | 'ready' | 'failed';
+  status: 'idle' | 'ready' | 'degraded' | 'disabled' | 'failed';
   onlineCount?: number;
   currentSessionId?: string;
   currentSessionPresent?: boolean;
@@ -24,26 +24,60 @@ interface RuntimeControlRuntimeOptions {
   authRuntime: AuthRuntime;
   clientVersion: string;
   platform: string;
+  serviceConfigured?: boolean;
   syncIntervalMs?: number;
+  maxBackoffMs?: number;
   onForcedLogout?: (reason: string) => Promise<void> | void;
 }
 
 export function createRuntimeControlRuntime(
   options: RuntimeControlRuntimeOptions
 ): RuntimeControlRuntime {
-  const syncIntervalMs = options.syncIntervalMs ?? 5_000;
+  const syncIntervalMs = options.syncIntervalMs ?? 30_000;
+  const maxBackoffMs = options.maxBackoffMs ?? 60_000;
+  const serviceConfigured = options.serviceConfigured !== false;
   let state: RuntimeControlRuntimeSnapshot = {
-    status: 'idle'
+    status: serviceConfigured ? 'idle' : 'disabled',
+    lastError: serviceConfigured ? undefined : 'kt4_device_runtime_not_configured'
   };
   let timer: NodeJS.Timeout | undefined;
   let inflightSync: Promise<RuntimeControlRuntimeSnapshot> | null = null;
   let forcingLogout = false;
+  let running = false;
+  let failureCount = 0;
 
   function stopTimer() {
     if (timer) {
-      clearInterval(timer);
+      clearTimeout(timer);
       timer = undefined;
     }
+  }
+
+  function withJitter(delayMs: number) {
+    const jitter = Math.round(delayMs * 0.2 * Math.random());
+    return Math.max(5_000, delayMs - jitter);
+  }
+
+  function nextBackoffDelay() {
+    const delay = Math.min(maxBackoffMs, syncIntervalMs * Math.max(1, 2 ** Math.min(failureCount, 4)));
+    return withJitter(delay);
+  }
+
+  function scheduleNext(delayMs = syncIntervalMs) {
+    if (!running || !serviceConfigured) {
+      return;
+    }
+    stopTimer();
+    timer = setTimeout(() => {
+      void syncInternal(`desktop-runtime-heartbeat-${Date.now()}`);
+    }, withJitter(delayMs));
+  }
+
+  function isUnauthorizedRuntimeError(error: unknown) {
+    if (error instanceof DeviceRuntimeRequestError) {
+      return error.status === 401;
+    }
+    return `${error instanceof Error ? error.message : error ?? ''}`.toLowerCase().includes('401');
   }
 
   async function triggerForcedLogout(reason: string) {
@@ -66,6 +100,15 @@ export function createRuntimeControlRuntime(
   }
 
   async function doSync(correlationId: string) {
+    if (!serviceConfigured) {
+      state = {
+        status: 'disabled',
+        lastSyncAt: new Date().toISOString(),
+        lastError: 'kt4_device_runtime_not_configured'
+      };
+      return state;
+    }
+
     const authSnapshot = options.authRuntime.snapshot();
     const currentSessionId = authSnapshot.session?.sessionId;
 
@@ -121,12 +164,62 @@ export function createRuntimeControlRuntime(
     return state;
   }
 
+  async function doSyncWithDeviceTokenRetry(correlationId: string) {
+    try {
+      return await doSync(correlationId);
+    } catch (error) {
+      if (!isUnauthorizedRuntimeError(error)) {
+        throw error;
+      }
+      await options.authRuntime.refreshDeviceToken();
+      return doSync(`${correlationId}-retry`);
+    }
+  }
+
+  async function syncInternal(correlationId: string) {
+    if (inflightSync) {
+      return inflightSync;
+    }
+
+    inflightSync = doSyncWithDeviceTokenRetry(correlationId)
+      .then((snapshot) => {
+        failureCount = 0;
+        scheduleNext(syncIntervalMs);
+        return snapshot;
+      })
+      .catch((error) => {
+        failureCount += 1;
+        state = {
+          status: 'degraded',
+          lastSyncAt: new Date().toISOString(),
+          lastError: error instanceof Error ? error.message : 'kt4_runtime_control_sync_failed',
+          lastForcedLogoutReason: state.lastForcedLogoutReason
+        };
+        scheduleNext(nextBackoffDelay());
+        return state;
+      })
+      .finally(() => {
+        inflightSync = null;
+      });
+
+    return inflightSync;
+  }
+
   return {
     snapshot() {
       return state;
     },
     start() {
+      running = true;
       stopTimer();
+
+      if (!serviceConfigured) {
+        state = {
+          status: 'disabled',
+          lastError: 'kt4_device_runtime_not_configured'
+        };
+        return state;
+      }
 
       const authSnapshot = options.authRuntime.snapshot();
       if (authSnapshot.status !== 'authenticated') {
@@ -136,41 +229,27 @@ export function createRuntimeControlRuntime(
         return state;
       }
 
-      timer = setInterval(() => {
-        void this.sync(`desktop-runtime-heartbeat-${Date.now()}`);
-      }, syncIntervalMs);
+      scheduleNext(syncIntervalMs);
 
       return state;
     },
     stop() {
+      running = false;
       stopTimer();
       return state;
     },
     clear() {
+      running = false;
       stopTimer();
+      failureCount = 0;
       state = {
-        status: 'idle'
+        status: serviceConfigured ? 'idle' : 'disabled',
+        lastError: serviceConfigured ? undefined : 'kt4_device_runtime_not_configured'
       };
       return state;
     },
     async sync(correlationId) {
-      if (inflightSync) {
-        return inflightSync;
-      }
-
-      inflightSync = doSync(correlationId).catch((error) => {
-        state = {
-          status: 'failed',
-          lastSyncAt: new Date().toISOString(),
-          lastError: error instanceof Error ? error.message : 'kt4_runtime_control_sync_failed',
-          lastForcedLogoutReason: state.lastForcedLogoutReason
-        };
-        return state;
-      }).finally(() => {
-        inflightSync = null;
-      });
-
-      return inflightSync;
+      return syncInternal(correlationId);
     }
   };
 }

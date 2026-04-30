@@ -2,6 +2,7 @@ import type {
   Kt4AccountSlotCheckRequestV1,
   Kt4AccountSlotCheckResponseV1,
   DesktopResourceSnapshotV1,
+  DesktopResourceStatusBarSnapshotV1,
   Kt4EntitlementSnapshotV1,
   Kt4TranslationCheckRequestV1,
   Kt4TranslationCheckResponseV1
@@ -44,6 +45,19 @@ interface Kt4Eligibility {
   degraded_reason?: string;
 }
 
+type Kt4StatusBarResourceType = 'character' | 'port' | 'day';
+type Kt4StatusBarSourceMode = 'inherited' | 'personal';
+type Kt4StatusBarStatus = 'active' | 'low' | 'insufficient' | 'expired' | 'blocked' | 'degraded' | 'unavailable';
+
+interface Kt4StatusBarSnapshot {
+  quotaSourceMode?: string;
+  displayResourceType?: string;
+  displayAmount?: number;
+  status?: string;
+  message?: string;
+  updatedAt?: string;
+}
+
 export interface EntitlementClient extends ServiceClient {
   getState(
     accessToken: string,
@@ -53,6 +67,7 @@ export interface EntitlementClient extends ServiceClient {
   ): Promise<{
     snapshot: Kt4EntitlementSnapshotV1;
     resource?: DesktopResourceSnapshotV1;
+    statusBar?: DesktopResourceStatusBarSnapshotV1;
   }>;
   getSnapshot(
     accessToken: string,
@@ -154,6 +169,51 @@ function mapResourceTruthToKt4Snapshot(resource: DesktopResourceSnapshotV1): Kt4
   };
 }
 
+function normalizeStatusBarSourceMode(value: string | undefined): Kt4StatusBarSourceMode | undefined {
+  return value === 'personal' || value === 'inherited' ? value : undefined;
+}
+
+function normalizeStatusBarResourceType(value: string | undefined): Kt4StatusBarResourceType | undefined {
+  return value === 'character' || value === 'port' || value === 'day' ? value : undefined;
+}
+
+function normalizeStatusBarStatus(value: string | undefined): Kt4StatusBarStatus {
+  switch (value) {
+    case 'active':
+    case 'low':
+    case 'insufficient':
+    case 'expired':
+    case 'blocked':
+    case 'degraded':
+    case 'unavailable':
+      return value;
+    default:
+      return 'unavailable';
+  }
+}
+
+function mapKt4StatusBarSnapshot(input: Kt4StatusBarSnapshot): DesktopResourceStatusBarSnapshotV1 {
+  return {
+    quotaSourceMode: normalizeStatusBarSourceMode(input.quotaSourceMode),
+    displayResourceType: normalizeStatusBarResourceType(input.displayResourceType),
+    displayAmount: typeof input.displayAmount === 'number' && Number.isFinite(input.displayAmount)
+      ? Math.max(0, Math.floor(input.displayAmount))
+      : undefined,
+    status: normalizeStatusBarStatus(input.status),
+    message: input.message,
+    updatedAt: input.updatedAt || new Date().toISOString()
+  };
+}
+
+function buildUnavailableStatusBar(message: string): DesktopResourceStatusBarSnapshotV1 {
+  return {
+    status: 'unavailable',
+    message,
+    updatedAt: new Date().toISOString(),
+    stale: true
+  };
+}
+
 export function createEntitlementClient(options: EntitlementClientOptions): EntitlementClient {
   const gateway = createCommunicationGatewaySkeleton({
     baseUrl: options.baseUrl,
@@ -210,9 +270,26 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
           throw new Error(eligibilityResponse.error ?? eligibilityResponse.code ?? 'kt4_resource_eligibility_failed');
         }
 
+        let statusBar = buildUnavailableStatusBar('kt4_resource_status_bar_failed');
+        try {
+          const statusBarResponse = await kt4Gateway.send<never, { statusBar: Kt4StatusBarSnapshot }>({
+            method: 'GET',
+            endpoint: '/api/v1/resources/my/status-bar',
+            correlationId,
+            headers: authHeaders
+          });
+          statusBar =
+            statusBarResponse.success && statusBarResponse.data?.statusBar
+              ? mapKt4StatusBarSnapshot(statusBarResponse.data.statusBar)
+              : buildUnavailableStatusBar(statusBarResponse.error ?? statusBarResponse.code ?? 'kt4_resource_status_bar_failed');
+        } catch (error) {
+          statusBar = buildUnavailableStatusBar(error instanceof Error ? error.message : 'kt4_resource_status_bar_failed');
+        }
+
         const resource = mapKt4ProfileToResourceTruth(summaryResponse.data.summary, eligibilityResponse.data.eligibility);
         return {
           resource,
+          statusBar,
           snapshot: mapResourceTruthToKt4Snapshot(resource)
         };
       }

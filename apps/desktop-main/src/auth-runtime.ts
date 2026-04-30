@@ -53,6 +53,7 @@ export interface AuthRuntime {
   getAccessToken(): string | undefined;
   getDeviceToken(): string | undefined;
   ensureDeviceToken(): Promise<string | undefined>;
+  refreshDeviceToken(): Promise<string | undefined>;
 }
 
 function buildSnapshot(
@@ -164,7 +165,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
         deviceToken: undefined,
         deviceTokenExpiresAt: undefined
       };
-      return;
+      await persist();
+      return undefined;
     }
     const result = await authClient.exchangeDeviceToken(
       state.accessToken,
@@ -176,6 +178,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       deviceToken: result.deviceToken,
       deviceTokenExpiresAt: result.expiresAt
     };
+    await persist();
+    return state.deviceToken;
   }
 
   function shouldRefreshDeviceToken() {
@@ -203,9 +207,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     }
 
     inflightDeviceTokenRefresh = (async () => {
-      await refreshDeviceToken();
-      await persist()
-      return state.deviceToken;
+      return refreshDeviceToken();
     })().finally(() => {
       inflightDeviceTokenRefresh = null;
     });
@@ -407,6 +409,15 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     async ensureDeviceToken() {
       return ensureDeviceTokenValue();
+    },
+    async refreshDeviceToken() {
+      if (inflightDeviceTokenRefresh) {
+        return inflightDeviceTokenRefresh;
+      }
+      inflightDeviceTokenRefresh = refreshDeviceToken().finally(() => {
+        inflightDeviceTokenRefresh = null;
+      });
+      return inflightDeviceTokenRefresh;
     }
   };
 }

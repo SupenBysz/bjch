@@ -4335,6 +4335,10 @@ ${contactProfileInjectedPanelRuntime}
       return value.replace(/\s+/g, ' ').trim();
     }
 
+    function normalizeText(value) {
+      return normalizeWhitespace(typeof value === 'string' ? value : String(value || ''));
+    }
+
     function isDeletedMessagePlaceholderText(value) {
       const text = normalizeWhitespace(value).toLowerCase();
       if (!text) {
@@ -7452,13 +7456,23 @@ ${contactProfileInjectedPanelRuntime}
         ? undefined
         : findActiveConversationCandidate();
       const snapshot = runtimeSessionSnapshot || buildSessionSnapshot(activeConversationCandidate);
-      if (!snapshot) {
+      if (snapshot && (snapshot.conversationId || snapshot.peerId || snapshot.title)) {
+        return {
+          conversationId: snapshot.conversationId || undefined,
+          peerId: snapshot.peerId || undefined,
+          title: snapshot.title || undefined
+        };
+      }
+
+      const routeIdentity = extractConversationRouteIdentity();
+      const routeTitle = normalizeWhitespace(document.title || '');
+      if (!routeIdentity && !routeTitle) {
         return null;
       }
       return {
-        conversationId: snapshot.conversationId || undefined,
-        peerId: snapshot.peerId || undefined,
-        title: snapshot.title || undefined
+        conversationId: routeIdentity || undefined,
+        peerId: routeIdentity || undefined,
+        title: routeTitle || undefined
       };
     }
 
@@ -11098,7 +11112,7 @@ const telegramAdapterStyles = String.raw`
   justify-content: flex-start;
   align-items: stretch;
   overflow: hidden;
-  padding: 0 0 0 var(--kt4-preview-inline-start, 0px);
+  padding: 0;
   background: transparent;
   border-radius: 0;
   box-sizing: border-box;

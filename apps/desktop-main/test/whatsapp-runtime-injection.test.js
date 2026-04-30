@@ -652,6 +652,15 @@ test('social quick toolbar anchors to webview viewport right edge', () => {
   assert.match(source, /kt4-social-quick-toolbar__button\{[^}]*border-radius:4px;/);
   assert.match(source, /kt4-social-quick-toolbar__button svg\{width:24px;height:24px;display:block;fill:currentColor;stroke:none;/);
   assert.match(source, /<svg viewBox=\"0 0 1128 1024\" aria-hidden=\"true\"><path d=\"M1076\.570636 879\.73348/);
+  assert.match(source, /function createPortraitIconMarkup\(\)/);
+  assert.match(source, /portraitButton\.title = '客户画像'/);
+  assert.match(source, /portraitIntent\.placeholder = '例如：判断成交可能性、价格敏感、下一步跟进策略'/);
+  assert.match(source, /kt4-social-quick-toolbar__panel--portrait\{width:min\(420px,calc\(100vw - 48px\)\);/);
+  assert.match(source, /chartType: chartType,/);
+  assert.match(source, /mode: 'data_collection'/);
+  assert.match(source, /status: 'pinned'/);
+  assert.match(source, /bridge\.generateCustomerPortrait/);
+  assert.match(source, /replaceExisting: state\.clearComposerBeforeInsert/);
   assert.match(
     source,
     /kt4-social-quick-toolbar-root\[data-kt4-theme="light"\] \.kt4-social-quick-toolbar__rail\{[^}]*border-left-color:rgba\(221,182,113,\.24\);/

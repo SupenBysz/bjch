@@ -612,6 +612,16 @@ function resolveKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
   return kt4BackendBaseUrl;
 }
 
+function resolveOptionalKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
+  for (const candidate of candidates) {
+    const normalized = normalizeConfiguredBaseUrl(candidate);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
 const authBaseUrl =
   resolveKt4ServiceBaseUrl(process.env.KT4_AUTH_SERVICE_URL, process.env.KT4_AUTH_BASE_URL);
 const publicBrandScopeType = normalizeConfiguredText(process.env.KT4_PUBLIC_BRAND_SCOPE_TYPE);
@@ -623,17 +633,22 @@ const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_BILLING_BASE_URL
 );
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
-const deviceServiceBaseUrl = resolveKt4ServiceBaseUrl(
+const deviceServiceBaseUrl = resolveOptionalKt4ServiceBaseUrl(
   process.env.KT4_DEVICE_SERVICE_URL,
   process.env.KT4_DEVICE_RUNTIME_BASE_URL,
   process.env.KT4_DEVICE_RUNTIME_PUBLIC_BASE_URL,
   process.env.KT4_DEVICE_BASE_URL,
   process.env.KT4_RUNTIME_CONTROL_SERVICE_URL
 );
+const deviceRuntimeServiceConfigured = Boolean(deviceServiceBaseUrl);
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
 const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
 const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CONTACT_PROFILE_SERVICE_URL);
 const quickPhraseServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_QUICK_PHRASE_SERVICE_URL);
+const customerInsightServiceBaseUrl = resolveKt4ServiceBaseUrl(
+  process.env.KT4_CUSTOMER_INSIGHT_SERVICE_URL,
+  process.env.KT4_CUSTOMER_PORTRAIT_SERVICE_URL
+);
 const announcementConfiguredBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_SERVICE_URL) ??
   normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_BASE_URL) ??
@@ -926,14 +941,19 @@ function setDesktopBrandLocale(locale: DesktopBrandLocale) {
 }
 
 const runtimeControlClient = createDeviceRuntimeClient({
-  baseUrl: deviceServiceBaseUrl,
-  getDeviceToken: () => authRuntime.ensureDeviceToken()
+  baseUrl: deviceServiceBaseUrl ?? 'https://device-runtime.example.invalid',
+  getDeviceToken: () => authRuntime.ensureDeviceToken(),
+  getDeviceId: () => authRuntime.snapshot().deviceId
 });
 
 interface Kt4ApiEnvelope<T> {
+  success?: boolean;
   code?: string;
   message?: string;
   data?: T;
+  trace_id?: string;
+  request_id?: string;
+  correlationId?: string;
 }
 
 interface Kt4ListEnvelope<T> {
@@ -1034,7 +1054,6 @@ async function sendTeamGatewayRequest<T>(args: {
   return payload.data;
 }
 
-
 async function sendTranslationGatewayRequest<T>(args: {
   method?: 'GET' | 'POST';
   endpoint: string;
@@ -1132,6 +1151,304 @@ async function failLocalTranslationExecution(
   });
 }
 
+type CustomerInsightChartPreference = 'auto' | 'radar' | 'horizontal_bar';
+type CustomerInsightMode = 'chart' | 'data_collection' | 'boundary' | 'out_of_scope';
+
+interface CustomerInsightMessageWindowItem {
+  messageId?: string;
+  clientMessageId?: string;
+  direction: 'customer' | 'business';
+  text: string;
+  occurredAt?: string;
+}
+
+interface CustomerInsightMetric {
+  key: string;
+  label: string;
+  score: number;
+  maxScore?: number;
+  reason?: string;
+  evidenceRefs?: string[];
+  messageRefs?: string[];
+}
+
+interface CustomerInsightEvaluation {
+  summary?: string;
+  positiveSignals?: string[];
+  riskSignals?: string[];
+  nextActions?: string[];
+  evidenceRefs?: string[];
+}
+
+interface CustomerInsightQuickReply {
+  title?: string;
+  goal?: string;
+  tone?: string;
+  text: string;
+}
+
+interface CustomerInsightQuickReplyGroup {
+  style?: string;
+  label?: string;
+  description?: string;
+  replies?: CustomerInsightQuickReply[];
+}
+
+interface CustomerInsightEvidence {
+  messageId?: string;
+  clientMessageId?: string;
+  direction?: 'customer' | 'business';
+  text?: string;
+  occurredAt?: string;
+}
+
+interface CustomerInsightPortraitV1 {
+  portraitId?: string;
+  id?: string;
+  mode: CustomerInsightMode;
+  title?: string;
+  chartType?: 'radar' | 'horizontal_bar' | '';
+  userIntent?: string;
+  metrics?: CustomerInsightMetric[];
+  evaluation?: CustomerInsightEvaluation | string;
+  quickReplyGroups?: CustomerInsightQuickReplyGroup[];
+  evidence?: CustomerInsightEvidence[];
+  confidence?: number;
+  completeness?: number;
+  missingSignals?: string[];
+  message?: string;
+  isPrimary?: boolean;
+  generatedAt?: string;
+  updatedAt?: string;
+}
+
+interface CustomerInsightPortraitListResultV1 {
+  items: CustomerInsightPortraitV1[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+interface RuntimeCustomerPortraitTabV1 {
+  id: string;
+  serverPortraitId?: string;
+  mode: CustomerInsightMode;
+  title: string;
+  status: 'temporary' | 'pinned';
+  chartType?: 'radar' | 'horizontal_bar';
+  userIntent: string;
+  generatedAt?: string;
+  updatedAt?: string;
+  result: {
+    metrics?: CustomerInsightMetric[];
+    evaluation?: string;
+    quickReplyGroups?: CustomerInsightQuickReplyGroup[];
+    evidence?: CustomerInsightEvidence[];
+    confidence?: number;
+    completeness?: number;
+    missingSignals?: string[];
+  };
+  message?: string;
+}
+
+function normalizeCustomerInsightText(value: unknown) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text || undefined;
+}
+
+function normalizeCustomerInsightChartPreference(value: unknown): CustomerInsightChartPreference {
+  return value === 'radar' || value === 'horizontal_bar' ? value : 'auto';
+}
+
+function normalizeCustomerInsightCompleteness(value: unknown) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return 0;
+  }
+  return numeric <= 1 ? Math.round(numeric * 100) : Math.round(numeric);
+}
+
+function normalizeCustomerInsightLimit(value: unknown) {
+  const numeric = Number(value ?? 20);
+  if (!Number.isFinite(numeric)) {
+    return 20;
+  }
+  return Math.min(50, Math.max(1, Math.floor(numeric)));
+}
+
+function normalizeCustomerInsightOffset(value: unknown) {
+  const numeric = Number(value ?? 0);
+  if (!Number.isFinite(numeric)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor(numeric));
+}
+
+function formatCustomerInsightEvaluation(value: CustomerInsightEvaluation | string | undefined, fallback: string) {
+  if (typeof value === 'string') {
+    return value.trim() || fallback;
+  }
+  const lines: string[] = [];
+  if (value?.summary) {
+    lines.push(value.summary);
+  }
+  if (value?.positiveSignals?.length) {
+    lines.push(`积极信号：${value.positiveSignals.join('；')}`);
+  }
+  if (value?.riskSignals?.length) {
+    lines.push(`风险信号：${value.riskSignals.join('；')}`);
+  }
+  if (value?.nextActions?.length) {
+    lines.push(`下一步：${value.nextActions.join('；')}`);
+  }
+  return lines.join('\n').trim() || fallback;
+}
+
+function buildCustomerInsightFallbackTarget(request: RuntimeBridgeTargetMetaV1) {
+  return `${request.platform}:${request.accountId}:${request.viewId}`;
+}
+
+function buildRuntimeCustomerPortraitTab(
+  portrait: CustomerInsightPortraitV1,
+  requestFallback: { userIntent?: string; fallbackTargetId?: string }
+): RuntimeCustomerPortraitTabV1 {
+  const mode = portrait.mode === 'out_of_scope' ? 'boundary' : portrait.mode;
+  const serverPortraitId = normalizeCustomerInsightText(portrait.portraitId ?? portrait.id);
+  const fallbackId = normalizeCustomerInsightText(requestFallback.fallbackTargetId) ?? buildCorrelationId('customer-portrait');
+  const id = serverPortraitId ?? fallbackId;
+  const userIntent = normalizeCustomerInsightText(portrait.userIntent) ?? normalizeCustomerInsightText(requestFallback.userIntent) ?? '客户画像';
+  const title = normalizeCustomerInsightText(portrait.title) ?? (mode === 'data_collection' ? '画像信息不足' : '客户画像');
+  return {
+    id,
+    ...(serverPortraitId ? { serverPortraitId } : {}),
+    mode,
+    title,
+    status: portrait.isPrimary === true ? 'pinned' : 'temporary',
+    ...(portrait.chartType === 'radar' || portrait.chartType === 'horizontal_bar'
+      ? { chartType: portrait.chartType }
+      : {}),
+    userIntent,
+    generatedAt: normalizeCustomerInsightText(portrait.generatedAt),
+    updatedAt: normalizeCustomerInsightText(portrait.updatedAt),
+    result: {
+      metrics: Array.isArray(portrait.metrics) ? portrait.metrics : [],
+      evaluation: formatCustomerInsightEvaluation(
+        portrait.evaluation,
+        mode === 'data_collection' ? '当前信息不足，建议先补齐关键沟通信号。' : '暂无评价'
+      ),
+      quickReplyGroups: Array.isArray(portrait.quickReplyGroups) ? portrait.quickReplyGroups : [],
+      evidence: Array.isArray(portrait.evidence) ? portrait.evidence : [],
+      confidence: typeof portrait.confidence === 'number' ? portrait.confidence : undefined,
+      completeness: normalizeCustomerInsightCompleteness(portrait.completeness),
+      missingSignals: Array.isArray(portrait.missingSignals) ? portrait.missingSignals : []
+    },
+    message: normalizeCustomerInsightText(portrait.message)
+  };
+}
+
+function buildCustomerInsightHeaders(correlationId: string) {
+  const accessToken = authRuntime.getAccessToken();
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
+    throw new Error('customer_insight_auth_unavailable');
+  }
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  const orgId = identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId;
+  const teamId = identity?.customerId ?? authSnapshot.privateRuntime?.customerId;
+  const employeeId = identity?.memberId ?? authSnapshot.privateRuntime?.memberId;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${accessToken}`,
+    'X-Trace-ID': correlationId,
+    'X-Correlation-Id': correlationId,
+    'X-KTC-Device-Id': authSnapshot.deviceId,
+    'X-KT4-Actor-User-Id': authSnapshot.userId
+  };
+  if (authSnapshot.username) {
+    headers['X-KT4-Actor-Username'] = authSnapshot.username;
+  }
+  if (orgId) {
+    headers['X-KT4-Actor-Org-Id'] = orgId;
+  }
+  if (teamId) {
+    headers['X-KT4-Actor-Team-Id'] = teamId;
+  }
+  if (employeeId) {
+    headers['X-KT4-Actor-Employee-Id'] = employeeId;
+  }
+  return headers;
+}
+
+async function sendCustomerInsightGatewayRequest<T>(args: {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  endpoint: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  payload?: unknown;
+}): Promise<T> {
+  const correlationId = buildCorrelationId('desktop-customer-insight');
+  const url = new URL(`${customerInsightServiceBaseUrl.replace(/\/$/, '')}${args.endpoint}`);
+  Object.entries(args.query ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') {
+      url.searchParams.set(key, String(value));
+    }
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: args.method ?? 'GET',
+      headers: buildCustomerInsightHeaders(correlationId),
+      body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+    });
+  } catch {
+    throw new Error('customer_insight_service_unreachable');
+  }
+
+  const text = await response.text();
+  let payload: Kt4ApiEnvelope<T>;
+  try {
+    payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+  } catch {
+    payload = { message: text.trim().slice(0, 500) } as Kt4ApiEnvelope<T>;
+  }
+
+  const failed = !response.ok || payload.success === false || (payload.code !== undefined && payload.code !== 'OK');
+  if (failed) {
+    const rawMessage = payload.message || payload.code || `${response.status} ${response.statusText}`;
+    const normalizedMessage = rawMessage.toLowerCase();
+    if (response.status === 401 || normalizedMessage.includes('token') || normalizedMessage.includes('unauthorized')) {
+      throw new Error('customer_insight_auth_failed');
+    }
+    if (response.status === 404 && normalizedMessage.includes('page not found')) {
+      throw new Error('customer_insight_route_not_found');
+    }
+    if (normalizedMessage.startsWith('<!doctype') || normalizedMessage.startsWith('<html')) {
+      throw new Error('customer_insight_service_invalid_response');
+    }
+    throw new Error(rawMessage);
+  }
+
+  if (payload.data === undefined) {
+    return {} as T;
+  }
+  return payload.data;
+}
+
+function buildCustomerInsightTargetPayload(request: RuntimeBridgeTargetMetaV1 & {
+  conversationId?: string;
+  contactId?: string;
+  targetUid?: string;
+}) {
+  const fallback = buildCustomerInsightFallbackTarget(request);
+  return {
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: normalizeCustomerInsightText(request.conversationId) ?? fallback,
+    contactId: normalizeCustomerInsightText(request.contactId),
+    targetUid: normalizeCustomerInsightText(request.targetUid)
+  };
+}
+
 async function listMyTeams(): Promise<DesktopTeamSummaryV1[]> {
   const result = await sendTeamGatewayRequest<Kt4ListEnvelope<DesktopTeamSummaryV1>>({
     endpoint: '/api/v1/org/my/teams'
@@ -1226,6 +1543,14 @@ const entitlementRuntime = createEntitlementRuntime({
   authRuntime,
   identityRuntime: runtimeIdentityRuntime
 });
+async function refreshEntitlementRuntime(correlationId: string) {
+  await entitlementRuntime.sync(correlationId).catch((error) => {
+    console.warn('[entitlement-runtime] refresh failed', {
+      correlationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
+}
 const consumptionModeRuntime = createConsumptionModeRuntime({
   client: consumptionModeClient,
   authRuntime,
@@ -1266,6 +1591,7 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
   authRuntime,
   clientVersion: APP_VERSION,
   platform: process.platform,
+  serviceConfigured: deviceRuntimeServiceConfigured,
   onForcedLogout: async (reason) => {
     await handleForcedLogout(reason);
   }
@@ -1878,7 +2204,6 @@ function isAIContextPlaceholderText(sourceText: string, translatedText?: string 
 function shouldBypassConversationArchiveReusableTranslation(request: TranslationArchiveAwareRequest) {
   return request.provider === 'ai-context';
 }
-
 
 function buildLocalTranslationPreviewResultCacheKey(
   request: LocalTranslationPreviewRequestV1,
@@ -5142,6 +5467,9 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
 
   const result = await translationOrchestrator.translate(request);
   translationSnapshot = translationOrchestrator.snapshot();
+  if ((result.usage?.chargedCharCount ?? result.usage?.billableCharCount ?? 0) > 0) {
+    void refreshEntitlementRuntime('desktop-entitlement-after-translation');
+  }
 
   if (
     !shouldBypassConversationArchiveReusableTranslation(request) &&
@@ -11313,6 +11641,9 @@ ipcMain.handle(
         }
         const result = await translationOrchestrator.translate(translationRequest);
         writeLocalTranslationPreviewResultCache(previewCacheKey, result);
+        if ((result.usage?.chargedCharCount ?? result.usage?.billableCharCount ?? 0) > 0) {
+          void refreshEntitlementRuntime('desktop-entitlement-after-translation-preview');
+        }
         return result;
       },
       selectedProvider
@@ -11396,6 +11727,184 @@ ipcMain.handle(
       throw new Error('runtime controller not found');
     }
     return saveRuntimeContactProfilePanel(request);
+  }
+);
+
+type RuntimeCustomerPortraitGenerateRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  userIntent?: string;
+  chartPreference?: CustomerInsightChartPreference;
+  locale?: string;
+  messageWindow?: CustomerInsightMessageWindowItem[];
+  messageRefs?: Array<Record<string, unknown>>;
+  conversationId?: string;
+  contactId?: string;
+  targetUid?: string;
+  forceRefresh?: boolean;
+};
+
+type RuntimeCustomerPortraitListRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  conversationId?: string;
+  contactId?: string;
+  targetUid?: string;
+  limit?: number;
+  offset?: number;
+};
+
+type RuntimeCustomerPortraitRefreshRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  portraitId: string;
+};
+
+type RuntimeCustomerPortraitPatchRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  portraitId: string;
+  title?: string;
+  isPrimary?: boolean;
+};
+
+type RuntimeCustomerPortraitDeleteRequest = RuntimeBridgeTargetMetaV1 & {
+  occurredAt: string;
+  portraitId: string;
+};
+
+function isRuntimeCustomerInsightRequestAllowed(request: RuntimeBridgeTargetMetaV1) {
+  if (request.platform !== 'telegram' && request.platform !== 'whatsapp') {
+    return false;
+  }
+  return Boolean(resolveRuntimeInjectionController(request));
+}
+
+function normalizeRuntimeCustomerInsightPortraitId(value: unknown) {
+  const portraitId = normalizeCustomerInsightText(value);
+  if (!portraitId) {
+    throw new Error('customer_portrait_id_required');
+  }
+  return portraitId;
+}
+
+ipcMain.handle(
+  'kt4-desktop:runtime-customer-portrait-generate',
+  async (_event, request: RuntimeCustomerPortraitGenerateRequest): Promise<RuntimeCustomerPortraitTabV1> => {
+    if (!isRuntimeCustomerInsightRequestAllowed(request)) {
+      throw new Error('runtime controller not found');
+    }
+    const target = buildCustomerInsightTargetPayload(request);
+    const portrait = await sendCustomerInsightGatewayRequest<CustomerInsightPortraitV1>({
+      method: 'POST',
+      endpoint: '/api/v1/customer-insight/portraits/generate',
+      payload: {
+        ...target,
+        userIntent:
+          normalizeCustomerInsightText(request.userIntent) ?? '综合客户画像和下一步跟进建议',
+        chartPreference: normalizeCustomerInsightChartPreference(request.chartPreference),
+        locale: normalizeCustomerInsightText(request.locale) ?? 'zh-CN',
+        messageWindow: Array.isArray(request.messageWindow) ? request.messageWindow : [],
+        messageRefs: Array.isArray(request.messageRefs) ? request.messageRefs : [],
+        forceRefresh: request.forceRefresh === true
+      }
+    });
+    return buildRuntimeCustomerPortraitTab(portrait, {
+      userIntent: request.userIntent,
+      fallbackTargetId: `${target.conversationId}:generated`
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-customer-portrait-list',
+  async (
+    _event,
+    request: RuntimeCustomerPortraitListRequest
+  ): Promise<{ items: RuntimeCustomerPortraitTabV1[]; total: number; limit: number; offset: number }> => {
+    if (!isRuntimeCustomerInsightRequestAllowed(request)) {
+      return { items: [], total: 0, limit: normalizeCustomerInsightLimit(request?.limit), offset: 0 };
+    }
+    const limit = normalizeCustomerInsightLimit(request.limit);
+    const offset = normalizeCustomerInsightOffset(request.offset);
+    const target = buildCustomerInsightTargetPayload(request);
+    const result = await sendCustomerInsightGatewayRequest<CustomerInsightPortraitListResultV1>({
+      endpoint: '/api/v1/customer-insight/portraits',
+      query: {
+        platform: target.platform,
+        accountId: target.accountId,
+        conversationId: target.conversationId,
+        contactId: target.contactId,
+        targetUid: target.targetUid,
+        limit,
+        offset
+      }
+    });
+    return {
+      items: (Array.isArray(result.items) ? result.items : []).map((portrait) =>
+        buildRuntimeCustomerPortraitTab(portrait, {
+          userIntent: portrait.userIntent,
+          fallbackTargetId: `${target.conversationId}:listed`
+        })
+      ),
+      total: Number.isFinite(result.total) ? result.total : 0,
+      limit: Number.isFinite(result.limit) ? result.limit : limit,
+      offset: Number.isFinite(result.offset) ? result.offset : offset
+    };
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-customer-portrait-refresh',
+  async (_event, request: RuntimeCustomerPortraitRefreshRequest): Promise<RuntimeCustomerPortraitTabV1> => {
+    if (!isRuntimeCustomerInsightRequestAllowed(request)) {
+      throw new Error('runtime controller not found');
+    }
+    const portraitId = normalizeRuntimeCustomerInsightPortraitId(request.portraitId);
+    const portrait = await sendCustomerInsightGatewayRequest<CustomerInsightPortraitV1>({
+      method: 'POST',
+      endpoint: `/api/v1/customer-insight/portraits/${encodeURIComponent(portraitId)}/refresh`
+    });
+    return buildRuntimeCustomerPortraitTab(portrait, {
+      fallbackTargetId: portraitId
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-customer-portrait-patch',
+  async (_event, request: RuntimeCustomerPortraitPatchRequest): Promise<RuntimeCustomerPortraitTabV1> => {
+    if (!isRuntimeCustomerInsightRequestAllowed(request)) {
+      throw new Error('runtime controller not found');
+    }
+    const portraitId = normalizeRuntimeCustomerInsightPortraitId(request.portraitId);
+    const payload: Record<string, unknown> = {};
+    const title = normalizeCustomerInsightText(request.title);
+    if (title) {
+      payload.title = title;
+    }
+    if (typeof request.isPrimary === 'boolean') {
+      payload.isPrimary = request.isPrimary;
+    }
+    const portrait = await sendCustomerInsightGatewayRequest<CustomerInsightPortraitV1>({
+      method: 'PATCH',
+      endpoint: `/api/v1/customer-insight/portraits/${encodeURIComponent(portraitId)}`,
+      payload
+    });
+    return buildRuntimeCustomerPortraitTab(portrait, {
+      fallbackTargetId: portraitId
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-customer-portrait-delete',
+  async (_event, request: RuntimeCustomerPortraitDeleteRequest): Promise<{ id: string }> => {
+    if (!isRuntimeCustomerInsightRequestAllowed(request)) {
+      throw new Error('runtime controller not found');
+    }
+    const portraitId = normalizeRuntimeCustomerInsightPortraitId(request.portraitId);
+    await sendCustomerInsightGatewayRequest<Record<string, unknown>>({
+      method: 'DELETE',
+      endpoint: `/api/v1/customer-insight/portraits/${encodeURIComponent(portraitId)}`
+    });
+    return { id: portraitId };
   }
 );
 
@@ -11763,43 +12272,56 @@ ipcMain.handle(
   }
 );
 
-ipcMain.handle('kt4-desktop:get-runtime-summary', async (): Promise<HostRuntimeSnapshot> => {
-  await syncPrivateServiceContext();
-  const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
-    proxySelector.select({
-      platform: 'telegram',
-      sessionId: 'telegram-pilot-session'
-    }),
-    runtime.snapshot(),
-    contactProfileRuntime.getServiceCompatibilitySnapshot()
-  ]);
-  return {
-    ...snapshot,
-    services: snapshot.services.map((service) =>
-      service.serviceName === contactProfileServiceSnapshot.serviceName
+ipcMain.handle(
+  'kt4-desktop:get-runtime-summary',
+  async (
+    _event,
+    args?: {
+      forceEntitlementRefresh?: boolean;
+    }
+  ): Promise<HostRuntimeSnapshot> => {
+    await syncPrivateServiceContext();
+    if (args?.forceEntitlementRefresh) {
+      await entitlementRuntime.sync('desktop-entitlement-statusbar-manual-refresh');
+    } else {
+      await entitlementRuntime.syncIfStale('desktop-entitlement-statusbar-summary', 30_000);
+    }
+    const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
+      proxySelector.select({
+        platform: 'telegram',
+        sessionId: 'telegram-pilot-session'
+      }),
+      runtime.snapshot(),
+      contactProfileRuntime.getServiceCompatibilitySnapshot()
+    ]);
+    return {
+      ...snapshot,
+      services: snapshot.services.map((service) =>
+        service.serviceName === contactProfileServiceSnapshot.serviceName
+          ? {
+              ...service,
+              status: contactProfileServiceSnapshot.status,
+              capabilities: contactProfileServiceSnapshot.capabilities,
+              requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
+              missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
+              lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
+              lastError: contactProfileServiceSnapshot.lastError
+            }
+          : service
+      ),
+      translation: {
+        ...snapshot.translation,
+        ...translationSnapshot
+      },
+      proxy: snapshot.proxy
         ? {
-            ...service,
-            status: contactProfileServiceSnapshot.status,
-            capabilities: contactProfileServiceSnapshot.capabilities,
-            requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
-            missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
-            lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
-            lastError: contactProfileServiceSnapshot.lastError
+            ...snapshot.proxy,
+            selectedNodeId: selectedNode?.id ?? snapshot.proxy.selectedNodeId ?? null
           }
-        : service
-    ),
-    translation: {
-      ...snapshot.translation,
-      ...translationSnapshot
-    },
-    proxy: snapshot.proxy
-      ? {
-          ...snapshot.proxy,
-          selectedNodeId: selectedNode?.id ?? snapshot.proxy.selectedNodeId ?? null
-        }
-      : undefined
-  };
-});
+        : undefined
+    };
+  }
+);
 
 ipcMain.handle('kt4-desktop:network-log-list', async () => networkLogRuntime.snapshot());
 
@@ -12468,6 +12990,7 @@ ipcMain.handle(
       selectedInstanceId = null;
     }
 
+    void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-dialog');
     settlePlatformPortDialogWindow({
       localPersistence,
       selectedSection: 'platform',
@@ -12533,6 +13056,7 @@ ipcMain.handle(
       status: args.status
     });
 
+    void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-create');
     return localPersistenceRuntime.snapshot();
   }
 );
@@ -12638,10 +13162,12 @@ ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { i
     destroyWorkspaceBrowserView(workspaceHandle);
   }
 
-  return localPersistenceRuntime.releasePlatformInstance({
+  const snapshot = await localPersistenceRuntime.releasePlatformInstance({
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
+  void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-release');
+  return snapshot;
 });
 
 ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { instanceId: string }) => {
@@ -12661,10 +13187,12 @@ ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { i
     destroyWorkspaceBrowserView(workspaceHandle);
   }
 
-  return localPersistenceRuntime.archivePlatformInstance({
+  const snapshot = await localPersistenceRuntime.archivePlatformInstance({
     userId: authSnapshot.userId,
     instanceId: args.instanceId
   });
+  void refreshEntitlementRuntime('desktop-entitlement-after-platform-port-archive');
+  return snapshot;
 });
 
 ipcMain.handle(

@@ -13,6 +13,7 @@ import type {
   ConversationDedupeSnapshotV1,
   DesktopAuthSnapshotV1,
   DesktopResourceSnapshotV1,
+  DesktopResourceStatusBarSnapshotV1,
   HostOsV1,
   DesktopLocalPersistenceSnapshotV1,
   Kt4EntitlementSnapshotV1,
@@ -86,6 +87,7 @@ export interface HostProxySnapshot {
 export interface HostEntitlementSnapshot {
   status: 'idle' | 'ready' | 'failed';
   resource?: DesktopResourceSnapshotV1;
+  statusBar?: DesktopResourceStatusBarSnapshotV1;
   snapshot?: Kt4EntitlementSnapshotV1;
   lastSyncAt?: string;
   lastError?: string;
