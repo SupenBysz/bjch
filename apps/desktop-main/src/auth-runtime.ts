@@ -31,6 +31,11 @@ interface LoginArgs {
   password: string;
 }
 
+interface ChangePasswordArgs {
+  currentPassword: string;
+  newPassword: string;
+}
+
 interface AuthRuntimeOptions {
   authBaseUrl: string;
   clientMode: 'official' | 'private';
@@ -48,6 +53,7 @@ export interface AuthRuntime {
   restore(): Promise<DesktopAuthSnapshotV1>;
   refreshPublicBrandProfile(overrides?: Partial<Pick<DesktopAuthSnapshotV1, 'status' | 'lastError'>>): Promise<DesktopAuthSnapshotV1>;
   login(args: LoginArgs): Promise<DesktopAuthSnapshotV1>;
+  changePassword(args: ChangePasswordArgs): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
@@ -386,6 +392,28 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           lastError: error instanceof Error ? error.message : 'login_failed'
         });
       }
+    },
+    async changePassword(args) {
+      const currentPassword = args.currentPassword.trim();
+      const newPassword = args.newPassword.trim();
+      if (!state.accessToken) {
+        throw new Error('authentication required');
+      }
+      if (!currentPassword || !newPassword) {
+        throw new Error('current_password_and_new_password_required');
+      }
+      if (currentPassword === newPassword) {
+        throw new Error('new_password_must_be_different');
+      }
+
+      await authClient.changePassword(
+        state.accessToken,
+        {
+          currentPassword,
+          newPassword
+        },
+        'desktop-auth-change-password'
+      );
     },
     async logout() {
       if (state.accessToken) {

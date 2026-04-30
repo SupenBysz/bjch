@@ -166,9 +166,51 @@ export interface DesktopLoginNetworkProbeV1 {
   error?: string;
 }
 
+export type DesktopSystemNetworkTypeV1 =
+  | 'wifi'
+  | 'ethernet'
+  | 'cellular'
+  | 'vpn'
+  | 'loopback'
+  | 'offline'
+  | 'unknown';
+
+export interface DesktopSystemProcessMemoryV1 {
+  rssBytes?: number;
+  heapTotalBytes?: number;
+  heapUsedBytes?: number;
+  externalBytes?: number;
+  arrayBuffersBytes?: number;
+  appWorkingSetBytes?: number;
+}
+
+export interface DesktopSystemDiskInfoV1 {
+  path: string;
+  freeBytes?: number;
+  totalBytes?: number;
+  error?: string;
+}
+
+export interface DesktopSystemInfoV1 {
+  platform: string;
+  osType: string;
+  osRelease: string;
+  arch: string;
+  hostname?: string;
+  cpuModel?: string;
+  cpuLogicalCores: number;
+  totalMemoryBytes: number;
+  freeMemoryBytes: number;
+  networkType: DesktopSystemNetworkTypeV1;
+  networkInterfaceNames: string[];
+  disk: DesktopSystemDiskInfoV1;
+  processMemory: DesktopSystemProcessMemoryV1;
+}
+
 export interface DesktopLoginDiagnosticsV1 {
   appName: string;
   appVersion: string;
   probes: DesktopLoginNetworkProbeV1[];
+  system?: DesktopSystemInfoV1;
   measuredAt: string;
 }

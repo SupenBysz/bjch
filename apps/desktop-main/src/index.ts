@@ -1,9 +1,12 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, statfs } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type {
   HostPluginExecutionIssueSnapshot,
   HostPluginExecutionPlatformSnapshot,
@@ -63,6 +66,8 @@ import type {
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
+  DesktopSystemInfoV1,
+  DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -224,6 +229,7 @@ loadDesktopEnv();
 
 const DEFAULT_APP_DISPLAY_NAME = '客户端';
 const APP_VERSION = '4.0.0';
+const execFileAsync = promisify(execFile);
 type DesktopBrandLocale = 'zh-CN' | 'en-US';
 let desktopBrandLocaleOverride: DesktopBrandLocale | null = null;
 const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
@@ -1600,6 +1606,8 @@ const runtimeControlRuntime = createRuntimeControlRuntime({
 const DEFAULT_WORKSPACE_ZOOM_FACTOR = 1;
 const MIN_WORKSPACE_ZOOM_FACTOR = 0.6;
 const MAX_WORKSPACE_ZOOM_FACTOR = 2;
+type WorkspaceZoomShortcutAction = 'increase' | 'decrease' | 'reset';
+let currentAppliedWorkspaceZoomFactor: number | null = null;
 
 function clampWorkspaceZoomFactor(value?: number | null) {
   if (typeof value !== 'number' || Number.isNaN(value)) {
@@ -1613,7 +1621,9 @@ function clampWorkspaceZoomFactor(value?: number | null) {
 }
 
 function getCurrentWorkspaceZoomFactor() {
-  return clampWorkspaceZoomFactor(localPersistenceRuntime.snapshot().workspacePreference?.zoomFactor);
+  return clampWorkspaceZoomFactor(
+    currentAppliedWorkspaceZoomFactor ?? localPersistenceRuntime.snapshot().workspacePreference?.zoomFactor
+  );
 }
 
 function applyZoomFactorToWebContents(target: WebContents | null | undefined, zoomFactor: number) {
@@ -1634,10 +1644,105 @@ function applyZoomFactorToWebContents(target: WebContents | null | undefined, zo
 
 function applyWorkspaceZoomFactor(zoomFactor: number) {
   const nextZoomFactor = clampWorkspaceZoomFactor(zoomFactor);
+  currentAppliedWorkspaceZoomFactor = nextZoomFactor;
   for (const handle of workspaceBrowserViewHandles.values()) {
     applyZoomFactorToWebContents(handle.view?.webContents, nextZoomFactor);
   }
   return nextZoomFactor;
+}
+
+function emitWorkspaceZoomFactorChanged(args: {
+  zoomFactor: number;
+  localPersistence: Awaited<ReturnType<typeof localPersistenceRuntime.setWorkspacePreference>>;
+}) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendCompatChannel(window.webContents, 'kt4-desktop:workspace-zoom-factor-changed', args);
+    }
+  }
+}
+
+async function setWorkspaceZoomFactorAndPersist(zoomFactor: number) {
+  const nextZoomFactor = applyWorkspaceZoomFactor(zoomFactor);
+  const localPersistence = await localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    zoomFactor: nextZoomFactor
+  });
+  emitWorkspaceZoomFactorChanged({
+    zoomFactor: nextZoomFactor,
+    localPersistence
+  });
+  return localPersistence;
+}
+
+function resolveWorkspaceZoomShortcutAction(input: {
+  type?: string;
+  key?: string;
+  code?: string;
+  control?: boolean;
+  meta?: boolean;
+  alt?: boolean;
+}): WorkspaceZoomShortcutAction | null {
+  if (input.type && input.type !== 'keyDown') {
+    return null;
+  }
+  if (!input.control && !input.meta) {
+    return null;
+  }
+  if (input.alt) {
+    return null;
+  }
+
+  const key = (input.key ?? '').toLowerCase();
+  const code = input.code ?? '';
+  if (key === '+' || key === '=' || code === 'Equal' || code === 'NumpadAdd') {
+    return 'increase';
+  }
+  if (key === '-' || key === '_' || code === 'Minus' || code === 'NumpadSubtract') {
+    return 'decrease';
+  }
+  if (key === '0' || code === 'Digit0' || code === 'Numpad0') {
+    return 'reset';
+  }
+  return null;
+}
+
+function registerWorkspaceZoomShortcutHandler(target: WebContents) {
+  target.on('before-input-event', (event, input) => {
+    const action = resolveWorkspaceZoomShortcutAction(input);
+    if (!action) {
+      return;
+    }
+
+    event.preventDefault();
+    if (
+      primaryWindow &&
+      !primaryWindow.isDestroyed() &&
+      primaryWindow.webContents === target &&
+      (localPersistenceRuntime.snapshot().workspacePreference?.lastSection ?? 'home') === 'home'
+    ) {
+      return;
+    }
+
+    const currentZoomFactor = getCurrentWorkspaceZoomFactor();
+    const nextZoomFactor =
+      action === 'increase'
+        ? clampWorkspaceZoomFactor(currentZoomFactor + 0.1)
+        : action === 'decrease'
+          ? clampWorkspaceZoomFactor(currentZoomFactor - 0.1)
+          : DEFAULT_WORKSPACE_ZOOM_FACTOR;
+
+    if (nextZoomFactor === currentZoomFactor) {
+      return;
+    }
+
+    void setWorkspaceZoomFactorAndPersist(nextZoomFactor).catch((error) => {
+      console.warn('[workspace-zoom] shortcut zoom persistence failed', {
+        zoomFactor: nextZoomFactor,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  });
 }
 const conversationArchiveRuntime = createConversationArchiveRuntime({
   userDataPath: app.getPath('userData')
@@ -2154,16 +2259,176 @@ async function measureDnsLatency(
   }
 }
 
+function resolveActiveNetworkInterfaceNames() {
+  return Object.entries(os.networkInterfaces())
+    .filter(([, addresses]) => (addresses ?? []).some((address) => !address.internal && Boolean(address.address)))
+    .map(([name]) => name)
+    .sort((left, right) => left.localeCompare(right));
+}
+
+function isVpnNetworkInterfaceName(name: string) {
+  return /(^|[-_.])(vpn|tailscale|zerotier)([-_.]|$)|^(tun|tap|utun|wg|ppp|ipsec)/.test(name.toLowerCase());
+}
+
+function isNoisyNetworkInterfaceName(name: string) {
+  const normalizedName = name.toLowerCase();
+  return (
+    /^(lo|awdl|llw|bridge|br-|veth|docker|vmnet|vboxnet|virbr|gif|stf|anpi|ap|p2p)/.test(normalizedName) ||
+    isVpnNetworkInterfaceName(normalizedName)
+  );
+}
+
+function normalizeNetworkInterfaceDisplayName(name: string) {
+  const normalizedName = name.toLowerCase();
+  if (/wi-?fi|wifi|wlan|wireless|airport|^wl/.test(normalizedName)) {
+    return 'Wi-Fi';
+  }
+  if (process.platform === 'darwin' && normalizedName === 'en0') {
+    return 'Wi-Fi';
+  }
+  if (/wwan|cell|cellular|pdp_ip|rmnet|ccmni/.test(normalizedName)) {
+    return 'Cellular';
+  }
+  if (/ethernet|^eth|^en|lan/.test(normalizedName)) {
+    return 'Ethernet';
+  }
+  return name;
+}
+
+function resolveUserFacingNetworkInterfaceNames(interfaceNames: string[]) {
+  const displayNames = interfaceNames
+    .filter((name) => !isNoisyNetworkInterfaceName(name))
+    .map(normalizeNetworkInterfaceDisplayName);
+  return [...new Set(displayNames)].sort((left, right) => left.localeCompare(right));
+}
+
+function classifyNetworkType(
+  userFacingInterfaceNames: string[],
+  activeInterfaceNames: string[]
+): DesktopSystemNetworkTypeV1 {
+  if (activeInterfaceNames.length === 0) {
+    const hasLoopback = Object.values(os.networkInterfaces()).some((addresses) =>
+      (addresses ?? []).some((address) => address.internal)
+    );
+    return hasLoopback ? 'offline' : 'unknown';
+  }
+
+  const normalizedNames = userFacingInterfaceNames.map((name) => name.toLowerCase());
+  if (normalizedNames.some((name) => /wi-?fi|wifi|wlan|wireless|airport|^wl/.test(name))) {
+    return 'wifi';
+  }
+  if (normalizedNames.some((name) => /wwan|cell|cellular|pdp_ip|rmnet|ccmni/.test(name))) {
+    return 'cellular';
+  }
+  if (normalizedNames.some((name) => /ethernet|^eth|^en|lan/.test(name))) {
+    return 'ethernet';
+  }
+  if (activeInterfaceNames.some(isVpnNetworkInterfaceName)) {
+    return 'vpn';
+  }
+  return 'unknown';
+}
+
+async function readWindowsDiskInfo(diskPath: string) {
+  const drive = (path.parse(diskPath).root.replace(/[\\/]+$/, '') || process.env.SystemDrive || 'C:').replace(/'/g, "''");
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-Command',
+      `Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='${drive}'" | Select-Object -First 1 -Property FreeSpace,Size | ConvertTo-Json -Compress`
+    ],
+    { timeout: 2_500, windowsHide: true }
+  );
+  const raw = stdout.trim();
+  if (!raw) {
+    throw new Error('windows_disk_probe_empty');
+  }
+  const parsed = JSON.parse(raw) as { FreeSpace?: number | string; Size?: number | string };
+  return {
+    path: diskPath,
+    freeBytes: Number(parsed.FreeSpace),
+    totalBytes: Number(parsed.Size)
+  };
+}
+
+async function readDiskInfo(diskPath: string): Promise<DesktopSystemInfoV1['disk']> {
+  try {
+    const stats = await statfs(diskPath);
+    return {
+      path: diskPath,
+      freeBytes: Number(stats.bavail) * Number(stats.bsize),
+      totalBytes: Number(stats.blocks) * Number(stats.bsize)
+    };
+  } catch (error) {
+    if (process.platform === 'win32') {
+      try {
+        return await readWindowsDiskInfo(diskPath);
+      } catch (windowsError) {
+        return {
+          path: diskPath,
+          error: windowsError instanceof Error ? windowsError.message : 'windows_disk_probe_failed'
+        };
+      }
+    }
+    return {
+      path: diskPath,
+      error: error instanceof Error ? error.message : 'disk_probe_failed'
+    };
+  }
+}
+
+async function buildDesktopSystemInfo(): Promise<DesktopSystemInfoV1> {
+  const cpus = os.cpus();
+  const memoryUsage = process.memoryUsage();
+  const appWorkingSetBytes = app
+    .getAppMetrics()
+    .reduce((sum, metric) => sum + (metric.memory?.workingSetSize ?? 0) * 1024, 0);
+  const activeNetworkInterfaceNames = resolveActiveNetworkInterfaceNames();
+  const networkInterfaceNames = resolveUserFacingNetworkInterfaceNames(activeNetworkInterfaceNames);
+  const diskPath = app.getPath('userData') || os.homedir() || process.cwd();
+
+  return {
+    platform: process.platform,
+    osType: os.type(),
+    osRelease: os.release(),
+    arch: process.arch,
+    hostname: os.hostname(),
+    cpuModel: cpus[0]?.model,
+    cpuLogicalCores: cpus.length,
+    totalMemoryBytes: os.totalmem(),
+    freeMemoryBytes: os.freemem(),
+    networkType: classifyNetworkType(networkInterfaceNames, activeNetworkInterfaceNames),
+    networkInterfaceNames,
+    disk: await readDiskInfo(diskPath),
+    processMemory: {
+      rssBytes: memoryUsage.rss,
+      heapTotalBytes: memoryUsage.heapTotal,
+      heapUsedBytes: memoryUsage.heapUsed,
+      externalBytes: memoryUsage.external,
+      arrayBuffersBytes: memoryUsage.arrayBuffers,
+      appWorkingSetBytes
+    }
+  };
+}
+
 async function measureLoginDiagnostics() {
-  const probes = await Promise.all([
-    measureDnsLatency('network', '网络延时', networkProbeDnsServer, networkProbeLookupHost),
-    measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
+  const [probes, system] = await Promise.all([
+    Promise.all([
+      measureDnsLatency('network', '网络延时', networkProbeDnsServer, networkProbeLookupHost),
+      measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
+    ]),
+    buildDesktopSystemInfo().catch((error) => {
+      console.warn('[login-diagnostics] system probe failed', error);
+      return undefined;
+    })
   ]);
 
   return {
     appName: resolveDesktopAppTitle(authRuntime.snapshot()),
     appVersion: APP_VERSION,
     probes,
+    system,
     measuredAt: new Date().toISOString()
   };
 }
@@ -9557,6 +9822,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     view.webContents.setUserAgent(binding.userAgent);
   }
   applyZoomFactorToWebContents(view.webContents, getCurrentWorkspaceZoomFactor());
+  registerWorkspaceZoomShortcutHandler(view.webContents);
 
   const handle: WorkspaceBrowserViewHandle = {
     binding,
@@ -10120,6 +10386,7 @@ function applyPrimaryWindowSizingForAuthState(window: BrowserWindow | null | und
 
 async function createMainWindow(): Promise<BrowserWindow> {
   const mainWindow = new BrowserWindow(resolveMainWindowOptions());
+  registerWorkspaceZoomShortcutHandler(mainWindow.webContents);
 
   console.info('[main-window] created', {
     id: mainWindow.id,
@@ -10595,10 +10862,10 @@ async function openLoginProxySettingsWindow(
     movable: true,
     skipTaskbar: true,
     alwaysOnTop: false,
-    width: 560,
-    height: 500,
-    minWidth: 520,
-    minHeight: 460,
+    width: 580,
+    height: 540,
+    minWidth: 560,
+    minHeight: 520,
     backgroundColor: windowBackgroundColor,
     maximizable: false,
     minimizable: false,
@@ -12824,11 +13091,7 @@ ipcMain.handle('kt4-desktop:set-platform-aside-width', async (_event, width: num
 });
 
 ipcMain.handle('kt4-desktop:set-workspace-zoom-factor', async (_event, zoomFactor: number) => {
-  const nextZoomFactor = applyWorkspaceZoomFactor(zoomFactor);
-  return localPersistenceRuntime.setWorkspacePreference({
-    userId: authRuntime.snapshot().userId,
-    zoomFactor: nextZoomFactor
-  });
+  return setWorkspaceZoomFactorAndPersist(zoomFactor);
 });
 
 ipcMain.handle(
@@ -13395,6 +13658,20 @@ ipcMain.handle(
     }
     applyPrimaryWindowSizingForAuthState(primaryWindow, snapshot.status === 'authenticated');
     return snapshot;
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:auth-change-password',
+  async (
+    _event,
+    args: {
+      currentPassword: string;
+      newPassword: string;
+    }
+  ): Promise<{ changed: boolean }> => {
+    await authRuntime.changePassword(args);
+    return { changed: true };
   }
 );
 

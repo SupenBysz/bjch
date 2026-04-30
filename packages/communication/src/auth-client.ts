@@ -36,6 +36,14 @@ export interface AuthClient extends ServiceClient {
   getPublicBrandProfile(correlationId: string, request?: PublicBrandProfileRequest): Promise<Kt4BrandProfileV1>;
   getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
+  changePassword(
+    accessToken: string,
+    request: {
+      currentPassword: string;
+      newPassword: string;
+    },
+    correlationId: string
+  ): Promise<void>;
   revoke(accessToken: string, correlationId: string): Promise<void>;
 }
 
@@ -517,6 +525,31 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         expiresAt: response.data.expires_at,
         expiresIn: response.data.expires_in
       };
+    },
+    async changePassword(accessToken, request, correlationId) {
+      if (contractMode !== 'kt4') {
+        throw new Error('auth_change_password_unsupported_contract');
+      }
+
+      const response = await kt4Gateway.send<
+        { current_password: string; new_password: string },
+        unknown
+      >({
+        method: 'POST',
+        endpoint: '/api/v1/auth/change-password',
+        correlationId,
+        payload: {
+          current_password: request.currentPassword,
+          new_password: request.newPassword
+        },
+        headers: {
+          Authorization: `Bearer ${accessToken}`
+        }
+      });
+
+      if (!response.success) {
+        throw new Error(response.error ?? response.code ?? 'kt4_change_password_failed');
+      }
     },
     async revoke(accessToken, correlationId) {
       if (contractMode === 'kt4') {

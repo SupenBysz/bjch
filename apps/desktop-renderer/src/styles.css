@@ -4134,6 +4134,26 @@ select.workspace-contact-profile-inline-input {
   white-space: nowrap;
 }
 
+.workspace-statusbar__button {
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.workspace-statusbar__button:hover .workspace-statusbar__value,
+.workspace-statusbar__button:focus-visible .workspace-statusbar__value {
+  color: var(--fluent-text);
+}
+
+.workspace-statusbar__button:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid color-mix(in srgb, #2563eb 42%, transparent);
+  outline-offset: 2px;
+}
+
 .workspace-statusbar__network {
   display: inline-flex;
   align-items: center;
@@ -4159,6 +4179,36 @@ select.workspace-contact-profile-inline-input {
 .workspace-statusbar__value {
   color: var(--fluent-text-muted);
   font-weight: 600;
+}
+
+.quota-amount-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28em;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.quota-amount-text__number {
+  font: inherit;
+}
+
+.quota-amount-text__unit,
+.quota-amount-text__suffix {
+  font-size: 0.68em;
+  line-height: 1;
+  font-weight: 700;
+  opacity: 0.74;
+}
+
+.home-scene-hero-card__metric-value--quota .quota-amount-text__unit,
+.home-scene-hero-card__metric-value--quota .quota-amount-text__suffix {
+  font-size: 0.58em;
+}
+
+.workspace-statusbar__quota-value .quota-amount-text__unit,
+.workspace-statusbar__quota-value .quota-amount-text__suffix {
+  font-size: 10px;
 }
 
 .workspace-statusbar__quota {
@@ -4292,11 +4342,15 @@ select.workspace-contact-profile-inline-input {
 }
 
 .plugin-debug-card {
-  background: #fafcff;
+  border-color: color-mix(in srgb, var(--home-border, #dbe5ef) 82%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--home-accent, #2563eb) 7%, transparent), transparent),
+    var(--home-surface, #fafcff);
+  color: var(--home-text, #0f172a);
 }
 
 .plugin-debug-card__label {
-  color: #64748b;
+  color: var(--home-muted, #64748b);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -4310,8 +4364,37 @@ select.workspace-contact-profile-inline-input {
 .plugin-debug-card__plugin-row {
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #e6edf5;
-  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--home-border, #e6edf5) 88%, transparent);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--home-surface, #ffffff) 92%, transparent), color-mix(in srgb, var(--home-accent, #2563eb) 5%, transparent)),
+    var(--home-surface, #ffffff);
+  color: var(--home-text, #0f172a);
+}
+
+.plugin-list-compact-card {
+  box-shadow: none;
+}
+
+.plugin-list-compact-summary {
+  padding: 2px 0;
+}
+
+.plugin-list-compact-row {
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 10px;
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .plugin-debug-card {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--home-accent) 10%, transparent), rgba(18, 17, 17, 0.9)),
+    var(--home-surface);
+}
+
+.workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .plugin-debug-card__plugin-row {
+  background:
+    linear-gradient(180deg, rgba(34, 30, 17, 0.72), color-mix(in srgb, var(--home-accent) 7%, rgba(18, 17, 17, 0.84))),
+    var(--home-surface);
 }
 
 .workspace-topbar {
@@ -5379,12 +5462,12 @@ select.workspace-contact-profile-inline-input {
 }
 
 .login-proxy-window__header {
-  min-height: 74px;
+  min-height: 64px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
-  padding: 15px 16px 12px 18px;
+  gap: 12px;
+  padding: 12px 14px 10px 16px;
   border-bottom: 1px solid var(--kt4-window-border);
   background: var(--kt4-window-header-bg);
 }
@@ -5398,7 +5481,7 @@ select.workspace-contact-profile-inline-input {
 .login-proxy-window__heading h1 {
   margin: 0;
   color: var(--kt4-window-text);
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.16;
   font-weight: 850;
 }
@@ -5407,13 +5490,13 @@ select.workspace-contact-profile-inline-input {
   margin: 0;
   color: var(--kt4-window-text-muted);
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.35;
 }
 
 .login-proxy-window__close {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5441,8 +5524,8 @@ select.workspace-contact-profile-inline-input {
 .login-proxy-window__body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 14px 16px;
-  overflow: auto;
+  padding: 12px 14px;
+  overflow: hidden;
   background: color-mix(in srgb, var(--kt4-window-surface-soft) 58%, transparent);
 }
 
@@ -5451,14 +5534,14 @@ select.workspace-contact-profile-inline-input {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 11px 16px 14px;
+  padding: 10px 14px 12px;
   border-top: 1px solid var(--kt4-window-divider);
   background: var(--kt4-window-header-bg);
 }
 
 .login-proxy-window .login-proxy-modal__summary {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .login-proxy-window .login-proxy-modal__section-label {
@@ -5468,7 +5551,7 @@ select.workspace-contact-profile-inline-input {
 .login-proxy-modal-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   color: var(--kt4-window-text);
 }
 
@@ -5512,7 +5595,7 @@ select.workspace-contact-profile-inline-input {
 }
 
 .login-proxy-modal__summary {
-  padding: 10px 12px 10px 14px;
+  padding: 8px 10px 8px 12px;
   border-left: 3px solid var(--kt4-window-accent);
   border-radius: 12px;
   background: linear-gradient(90deg, var(--kt4-window-accent-soft), transparent 88%);
@@ -5520,8 +5603,8 @@ select.workspace-contact-profile-inline-input {
 
 .login-proxy-modal__body-panel {
   display: grid;
-  gap: 12px;
-  padding: 15px 16px 17px;
+  gap: 10px;
+  padding: 12px 14px 13px;
   border: 1px solid color-mix(in srgb, var(--kt4-window-border) 72%, transparent);
   border-radius: 14px;
   background: color-mix(in srgb, var(--kt4-window-surface-soft) 68%, transparent);
@@ -5529,7 +5612,7 @@ select.workspace-contact-profile-inline-input {
 
 .login-proxy-modal__section-label {
   display: block;
-  margin-bottom: 7px;
+  margin-bottom: 5px;
   color: var(--kt4-window-accent);
   font-size: 11px;
   line-height: 1.2;
@@ -5538,7 +5621,7 @@ select.workspace-contact-profile-inline-input {
 }
 
 .login-proxy-modal__switch {
-  min-height: 28px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -5559,13 +5642,13 @@ select.workspace-contact-profile-inline-input {
 .login-proxy-modal__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .login-proxy-modal__field {
   min-width: 0;
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 
 .login-proxy-modal__field > span {
@@ -5578,7 +5661,7 @@ select.workspace-contact-profile-inline-input {
 .login-proxy-modal__input,
 .login-proxy-modal__select {
   width: 100%;
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 12px;
   appearance: none;
   -webkit-appearance: none;
@@ -5602,8 +5685,8 @@ select.workspace-contact-profile-inline-input {
     linear-gradient(45deg, transparent 50%, var(--kt4-window-text-muted) 50%),
     linear-gradient(135deg, var(--kt4-window-text-muted) 50%, transparent 50%);
   background-position:
-    calc(100% - 17px) 16px,
-    calc(100% - 12px) 16px;
+    calc(100% - 17px) 14px,
+    calc(100% - 12px) 14px;
   background-size:
     5px 5px,
     5px 5px;
@@ -7552,11 +7635,204 @@ textarea.kt4-themed-field__input {
   min-height: 124px;
 }
 
+.home-settings-account-security-card {
+  min-height: 168px;
+}
+
+.home-settings-logout-button {
+  --button-bg:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #ef4444 12%, transparent),
+      color-mix(in srgb, #ef4444 6%, transparent)
+    ),
+    var(--home-surface-soft);
+  --button-hover:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #ef4444 18%, transparent),
+      color-mix(in srgb, #ef4444 10%, transparent)
+    ),
+    var(--home-surface-soft);
+  --button-color: color-mix(in srgb, #ef4444 82%, var(--home-text));
+  --button-bd: 1px solid color-mix(in srgb, #ef4444 34%, var(--home-border));
+  border: var(--button-bd);
+  background: var(--button-bg);
+  color: var(--button-color);
+  box-shadow: none;
+}
+
+.home-settings-logout-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #ef4444 52%, var(--home-border));
+  background: var(--button-hover);
+  color: color-mix(in srgb, #ef4444 92%, var(--home-text));
+}
+
+.home-settings-theme-switch {
+  --home-switch-off-track:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--home-text-subtle) 14%, transparent),
+      color-mix(in srgb, var(--home-text-subtle) 7%, transparent)
+    ),
+    var(--home-surface-soft);
+  --home-switch-off-border: color-mix(in srgb, var(--home-border) 78%, transparent);
+  --home-switch-off-thumb: color-mix(in srgb, var(--home-text-muted) 76%, var(--home-text) 24%);
+  --home-switch-off-shadow: inset 0 0 0 1px color-mix(in srgb, var(--home-border) 52%, transparent);
+  --home-switch-on-track:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--home-accent) 84%, transparent),
+      color-mix(in srgb, var(--home-accent-strong) 72%, transparent)
+    ),
+    var(--home-surface-soft);
+  --home-switch-on-border: color-mix(in srgb, var(--home-accent) 68%, var(--home-border));
+  --home-switch-on-thumb: var(--home-surface-strong);
+  --home-switch-on-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-accent) 22%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--home-accent) 10%, transparent);
+}
+
+.workspace-shell-frame[data-home-scene='true'][data-workspace-theme='light'] .home-settings-theme-switch {
+  --home-switch-off-track:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--home-accent) 9%, transparent),
+      color-mix(in srgb, var(--home-text-subtle) 8%, transparent)
+    ),
+    var(--home-surface-soft);
+  --home-switch-off-border: color-mix(in srgb, var(--home-border) 86%, transparent);
+  --home-switch-off-thumb: #fffaf3;
+  --home-switch-off-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-border) 62%, transparent),
+    0 5px 12px rgba(151, 115, 62, 0.16);
+  --home-switch-on-track:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--home-accent) 78%, #fff5dd),
+      color-mix(in srgb, var(--home-accent-strong) 78%, #f2d190)
+    );
+  --home-switch-on-thumb: #fffaf3;
+  --home-switch-on-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-accent) 24%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--home-accent) 12%, transparent);
+}
+
+.workspace-shell-frame[data-home-scene='true'][data-workspace-theme='dark'] .home-settings-theme-switch {
+  --home-switch-off-track:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--home-accent) 9%, transparent),
+      color-mix(in srgb, #ffffff 6%, transparent)
+    ),
+    var(--home-surface-soft);
+  --home-switch-off-border: color-mix(in srgb, var(--home-border) 90%, transparent);
+  --home-switch-off-thumb: color-mix(in srgb, var(--home-text-muted) 82%, #ffffff);
+  --home-switch-off-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-border) 56%, transparent),
+    0 4px 12px rgba(0, 0, 0, 0.34);
+  --home-switch-on-track:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--home-accent) 90%, #fff4d2),
+      color-mix(in srgb, var(--home-accent-strong) 82%, #8a5f18)
+    );
+  --home-switch-on-thumb: #1b160f;
+  --home-switch-on-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--home-accent) 28%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--home-accent) 16%, transparent);
+}
+
+.home-settings-theme-switch .mantine-Switch-track {
+  border: 1px solid var(--home-switch-off-border);
+  background: var(--home-switch-off-track);
+  box-shadow: var(--home-switch-off-shadow);
+}
+
+.home-settings-theme-switch .mantine-Switch-thumb {
+  border: 1px solid color-mix(in srgb, var(--home-switch-off-border) 86%, transparent);
+  background: var(--home-switch-off-thumb);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.16);
+}
+
+.home-settings-theme-switch .mantine-Switch-input:checked + .mantine-Switch-track {
+  border-color: var(--home-switch-on-border);
+  background: var(--home-switch-on-track);
+  box-shadow: var(--home-switch-on-shadow);
+}
+
+.home-settings-theme-switch .mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb {
+  border-color: color-mix(in srgb, var(--home-accent) 72%, var(--home-border));
+  background: var(--home-switch-on-thumb);
+}
+
+.home-settings-zoom-controls .mantine-Button-root {
+  --button-bg:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--home-accent) 12%, transparent),
+      color-mix(in srgb, var(--home-accent) 6%, transparent)
+    ),
+    var(--home-surface-soft);
+  --button-hover:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--home-accent) 20%, transparent),
+      color-mix(in srgb, var(--home-accent) 10%, transparent)
+    ),
+    var(--home-surface-soft);
+  --button-color: var(--home-text);
+  --button-bd: 1px solid color-mix(in srgb, var(--home-accent) 34%, var(--home-border));
+  border: var(--button-bd);
+  background: var(--button-bg);
+  color: var(--home-text);
+  box-shadow: none;
+}
+
+.home-settings-zoom-controls .mantine-Button-root:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--home-accent) 48%, var(--home-border));
+  background: var(--button-hover);
+  color: var(--home-text);
+}
+
+.home-settings-zoom-controls .mantine-Button-root:disabled,
+.home-settings-zoom-controls .mantine-Button-root[data-disabled='true'] {
+  border-color: color-mix(in srgb, var(--home-border) 82%, transparent);
+  background: var(--home-surface-soft);
+  color: var(--home-text-subtle);
+  opacity: 1;
+}
+
 .home-settings-consumption-card {
   padding: 18px;
 }
 
+.home-settings-consumption-saving-badge {
+  min-width: 82px;
+  border: 1px solid color-mix(in srgb, var(--home-accent) 36%, var(--home-border));
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--home-accent) 18%, transparent),
+      color-mix(in srgb, var(--home-accent) 8%, transparent)
+    ),
+    var(--home-surface-soft);
+  color: var(--home-text);
+}
+
+.home-settings-consumption-saving-badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--home-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--home-accent) 16%, transparent);
+  animation: homeSettingsConsumptionPulse 1s ease-in-out infinite;
+}
+
 .home-settings-consumption-option {
+  position: relative;
   min-width: 132px;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--home-border) 88%, transparent);
@@ -7571,10 +7847,37 @@ textarea.kt4-themed-field__input {
     box-shadow 140ms ease;
 }
 
+.home-settings-consumption-option:disabled:not([data-loading='true']) {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
 .home-settings-consumption-option:hover:not(:disabled) {
   transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--home-accent) 44%, var(--home-border));
   box-shadow: 0 10px 22px rgba(15, 23, 42, 0.09);
+}
+
+.home-settings-consumption-option[data-loading='true'] {
+  border-color: color-mix(in srgb, var(--home-accent) 62%, var(--home-border));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--home-accent) 22%, transparent), rgba(255, 255, 255, 0.86)),
+    var(--home-surface);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+  opacity: 1;
+}
+
+.home-settings-consumption-option[data-loading='true']::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--home-accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--home-accent) 14%, transparent);
+  animation: homeSettingsConsumptionPulse 1s ease-in-out infinite;
 }
 
 .home-settings-consumption-option[data-active='true'],
@@ -7602,6 +7905,19 @@ textarea.kt4-themed-field__input {
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--home-accent) 20%, transparent), rgba(18, 17, 17, 0.86)),
     var(--home-surface);
+}
+
+@keyframes homeSettingsConsumptionPulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(0.82);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
 }
 
 .home-quick-entry-button {
@@ -8588,9 +8904,17 @@ textarea.kt4-themed-field__input {
   border-left: 1px solid var(--home-divider);
 }
 
+.home-scene-hero-card__metric--primary {
+  grid-column: span 2;
+}
+
 .home-scene-hero-card__metric:first-child {
   padding-left: 0;
   border-left: 0;
+}
+
+.home-scene-hero-card__metric:not(.home-scene-hero-card__metric--primary) {
+  text-align: right;
 }
 
 .home-scene-hero-card__metric-label {
@@ -9674,6 +9998,13 @@ textarea.kt4-themed-field__input {
 .workspace-shell-frame[data-home-scene='true'] .workspace-statusbar__label,
 .workspace-shell-frame[data-home-scene='true'] .workspace-statusbar__separator {
   color: var(--home-text-subtle);
+}
+
+.workspace-shell-frame[data-home-scene='true'] .workspace-statusbar__button:hover .workspace-statusbar__value,
+.workspace-shell-frame[data-home-scene='true'] .workspace-statusbar__button:focus-visible .workspace-statusbar__value,
+.workspace-shell-frame[data-inner-scene='true'] .workspace-statusbar__button:hover .workspace-statusbar__value,
+.workspace-shell-frame[data-inner-scene='true'] .workspace-statusbar__button:focus-visible .workspace-statusbar__value {
+  color: var(--home-text);
 }
 
 .workspace-shell-frame[data-home-scene='true'] .workspace-statusbar__zoom-button,

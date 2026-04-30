@@ -107,6 +107,7 @@ import type {
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
+  DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
@@ -177,7 +178,6 @@ import homeOverviewIconEntitlement from './assets/home/home-overview-icon-entitl
 import homeOverviewIconMode from './assets/home/home-overview-icon-mode.svg';
 import homeOverviewIconPlatforms from './assets/home/home-overview-icon-platforms.svg';
 import homeOverviewIconTeam from './assets/home/home-overview-icon-team.svg';
-import homeToolIconAutomation from './assets/home/tool-icons/automation.png';
 import homeToolIconContacts from './assets/home/tool-icons/contacts.svg';
 import homeToolIconQuickPhrase from './assets/home/tool-icons/quick-phrase.svg';
 import homeToolIconSettings from './assets/home/tool-icons/settings.svg';
@@ -272,6 +272,7 @@ type DesktopBridgeApi = {
   ): Promise<ConversationArchiveQueryConversationContextResultV1>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
@@ -289,6 +290,10 @@ type DesktopBridgeApi = {
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  onWorkspaceZoomFactorChanged?(listener: (payload: {
+    zoomFactor: number;
+    localPersistence: DesktopLocalPersistenceSnapshotV1;
+  }) => void): () => void;
   setWorkspaceSection(section: WorkspaceSection): Promise<DesktopLocalPersistenceSnapshotV1>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
@@ -920,6 +925,7 @@ type SettingsSection =
   | 'shortcuts'
   | 'account'
   | 'about'
+  | 'plugins'
   | 'engineering';
 type TeamSection = 'joined' | 'created' | 'manageable';
 type SecondaryNavMode = 'fixed' | 'floating';
@@ -3073,6 +3079,8 @@ function PlatformGlyph({
   );
 }
 
+const SHOW_TRANSLATION_SETTINGS = false;
+
 const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; engineeringOnly?: boolean }> = [
   { id: 'general', zh: '通用设置', en: 'General' },
   { id: 'consumption', zh: '消费偏好', en: 'Consumption' },
@@ -3081,8 +3089,8 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; enginee
   { id: 'notifications', zh: '通知与声音', en: 'Notifications & Audio' },
   { id: 'shortcuts', zh: '快捷键', en: 'Shortcuts' },
   { id: 'account', zh: '账号与安全', en: 'Account & Security' },
-  { id: 'about', zh: '关于客户端', en: 'About' },
-  { id: 'engineering', zh: '工程调试', en: 'Engineering Debug', engineeringOnly: true }
+  { id: 'plugins', zh: '插件列表', en: 'Plugins', engineeringOnly: true },
+  { id: 'about', zh: '关于客户端', en: 'About' }
 ];
 
 const TEAM_NAV: Array<{ id: TeamSection; zh: string; en: string }> = [
@@ -4585,6 +4593,162 @@ function formatQuotaStatusBarAmount(value: number | undefined) {
   return new Intl.NumberFormat('zh-CN').format(Math.max(0, Math.floor(value)));
 }
 
+function formatSystemBytes(value: number | null | undefined, locale: Locale) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return '-';
+  }
+
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let amount = value;
+  let unitIndex = 0;
+  while (amount >= 1024 && unitIndex < units.length - 1) {
+    amount /= 1024;
+    unitIndex += 1;
+  }
+
+  return `${new Intl.NumberFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+    maximumFractionDigits: amount >= 10 || unitIndex === 0 ? 0 : 1
+  }).format(amount)} ${units[unitIndex]}`;
+}
+
+function formatPlatformLabel(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+
+  const platformLabel =
+    system.platform === 'win32'
+      ? 'Windows'
+      : system.platform === 'darwin'
+        ? 'macOS'
+        : system.platform === 'linux'
+          ? 'Linux'
+          : system.osType || system.platform;
+  const release = system.osRelease ? ` ${system.osRelease}` : '';
+  const arch = system.arch ? ` (${system.arch})` : '';
+  return `${platformLabel}${release}${arch}`.trim() || (locale === 'zh-CN' ? '未知系统' : 'Unknown OS');
+}
+
+function formatCpuLabel(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+
+  const model = system.cpuModel?.trim() || (locale === 'zh-CN' ? '未知 CPU' : 'Unknown CPU');
+  const cores =
+    typeof system.cpuLogicalCores === 'number' && system.cpuLogicalCores > 0
+      ? locale === 'zh-CN'
+        ? `${system.cpuLogicalCores} 核`
+        : `${system.cpuLogicalCores} cores`
+      : '-';
+  return `${model} · ${cores}`;
+}
+
+function formatNetworkTypeLabel(type: DesktopSystemInfoV1['networkType'] | undefined, locale: Locale) {
+  switch (type) {
+    case 'wifi':
+      return locale === 'zh-CN' ? '无线网络' : 'Wi-Fi';
+    case 'ethernet':
+      return locale === 'zh-CN' ? '有线网络' : 'Ethernet';
+    case 'cellular':
+      return locale === 'zh-CN' ? '蜂窝网络' : 'Cellular';
+    case 'vpn':
+      return 'VPN';
+    case 'loopback':
+      return locale === 'zh-CN' ? '本机回环' : 'Loopback';
+    case 'offline':
+      return locale === 'zh-CN' ? '离线' : 'Offline';
+    case 'unknown':
+      return locale === 'zh-CN' ? '未知网络' : 'Unknown';
+    default:
+      return '-';
+  }
+}
+
+function formatNetworkSummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+
+  const typeLabel = formatNetworkTypeLabel(system.networkType, locale);
+  if (system.networkType !== 'unknown') {
+    return typeLabel;
+  }
+
+  const interfaceText = system.networkInterfaceNames.slice(0, 2).join(', ');
+  return interfaceText ? `${typeLabel} · ${interfaceText}` : typeLabel;
+}
+
+function formatDiskSummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+  if (system.disk.error) {
+    return locale === 'zh-CN' ? '暂不可用' : 'Unavailable';
+  }
+
+  const free = formatSystemBytes(system.disk.freeBytes, locale);
+  const total = formatSystemBytes(system.disk.totalBytes, locale);
+  return locale === 'zh-CN' ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
+}
+
+function formatMemorySummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+
+  const free = formatSystemBytes(system.freeMemoryBytes, locale);
+  const total = formatSystemBytes(system.totalMemoryBytes, locale);
+  return locale === 'zh-CN' ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
+}
+
+function formatProcessMemorySummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
+  if (!system) {
+    return '-';
+  }
+
+  const value = system.processMemory.appWorkingSetBytes ?? system.processMemory.rssBytes;
+  return formatSystemBytes(value, locale);
+}
+
+function formatAuthStatusLabel(status: string | null | undefined, locale: Locale) {
+  switch (status) {
+    case 'authenticated':
+      return locale === 'zh-CN' ? '已登录' : 'Signed in';
+    case 'anonymous':
+    case 'unauthenticated':
+    case 'signed_out':
+      return locale === 'zh-CN' ? '未登录' : 'Signed out';
+    case 'expired':
+      return locale === 'zh-CN' ? '已失效' : 'Expired';
+    case 'failed':
+    case 'error':
+      return locale === 'zh-CN' ? '登录失败' : 'Sign-in failed';
+    default:
+      return status || '-';
+  }
+}
+
+function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale) {
+  if (!value) {
+    return '-';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+}
+
 function resolveQuotaStatusBarUnit(resourceType: DesktopResourceStatusBarSnapshotV1['displayResourceType'], locale: Locale) {
   switch (resourceType) {
     case 'port':
@@ -4594,6 +4758,22 @@ function resolveQuotaStatusBarUnit(resourceType: DesktopResourceStatusBarSnapsho
     case 'character':
     default:
       return locale === 'zh-CN' ? '字符' : 'characters';
+  }
+}
+
+function resolveQuotaPrimaryLabel(
+  resourceType: DesktopResourceStatusBarSnapshotV1['displayResourceType'] | Kt4ConsumptionModeCodeV1 | null | undefined,
+  locale: Locale
+) {
+  switch (resourceType) {
+    case 'port':
+      return locale === 'zh-CN' ? '剩余端口' : 'Remaining Ports';
+    case 'day':
+      return locale === 'zh-CN' ? '剩余天数' : 'Remaining Days';
+    case 'character':
+      return locale === 'zh-CN' ? '可用字符' : 'Available Characters';
+    default:
+      return locale === 'zh-CN' ? '可用额度' : 'Available Quota';
   }
 }
 
@@ -4618,7 +4798,36 @@ function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 
   if (snapshot.displayResourceType === 'port') {
     return locale === 'zh-CN' ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
   }
-  return locale === 'zh-CN' ? `剩余 ${amount} ${unit}` : `${amount} ${unit} left`;
+  return locale === 'zh-CN' ? `${amount} ${unit}` : `${amount} ${unit}`;
+}
+
+function renderQuotaAmountValue(
+  snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  locale: Locale,
+  fallbackText: string
+) {
+  if (
+    !snapshot ||
+    snapshot.status === 'degraded' ||
+    snapshot.status === 'unavailable' ||
+    snapshot.status === 'insufficient' ||
+    snapshot.status === 'expired' ||
+    snapshot.status === 'blocked'
+  ) {
+    return fallbackText;
+  }
+
+  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount);
+  const unit = resolveQuotaStatusBarUnit(snapshot.displayResourceType, locale);
+  const suffix = locale === 'en-US' && snapshot.displayResourceType === 'port' ? 'available' : '';
+
+  return (
+    <span className="quota-amount-text">
+      <span className="quota-amount-text__number">{amount}</span>
+      <span className="quota-amount-text__unit">{unit}</span>
+      {suffix ? <span className="quota-amount-text__suffix">{suffix}</span> : null}
+    </span>
+  );
 }
 
 function resolveQuotaStatusBarTone(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined) {
@@ -4681,6 +4890,7 @@ export function App() {
   const [summary, setSummary] = useState<RuntimeSummary | null>(null);
   const [consumptionModePolicy, setConsumptionModePolicy] = useState<DesktopConsumptionModePolicyV1 | null>(null);
   const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
+  const [pendingConsumptionMode, setPendingConsumptionMode] = useState<Kt4ConsumptionModeCodeV1 | null>(null);
   const [quotaStatusBarRefreshState, setQuotaStatusBarRefreshState] = useState<'idle' | 'refreshing'>('idle');
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
@@ -4740,6 +4950,12 @@ export function App() {
   const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [changePasswordCurrent, setChangePasswordCurrent] = useState('');
+  const [changePasswordNext, setChangePasswordNext] = useState('');
+  const [changePasswordConfirm, setChangePasswordConfirm] = useState('');
+  const [changePasswordSubmitting, setChangePasswordSubmitting] = useState(false);
+  const [changePasswordError, setChangePasswordError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [appMessage, setAppMessage] = useState<AppMessageState | null>(null);
   const [isNetworkLogOpen, setIsNetworkLogOpen] = useState(false);
@@ -4912,9 +5128,8 @@ export function App() {
   const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
   const announcementFirstModalKeyRef = useRef<string | null>(null);
   const announcementModalReadKeyRef = useRef<string | null>(null);
-  const [engineeringModePreference, setEngineeringModePreference] = useState(() => {
-    return readLocalStorageWithLegacyFallback(ENGINEERING_MODE_STORAGE_KEY) === '1';
-  });
+  const [engineeringModePreference, setEngineeringModePreference] = useState(false);
+  const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copy = LOGIN_COPY[locale];
@@ -4957,13 +5172,17 @@ export function App() {
     summary?.options.mode === 'development' ||
     summary?.options.mode === 'test' ||
     import.meta.env.DEV;
-  const isEngineeringModeAvailable = isDevelopmentOrDebugMode;
-  const isEngineeringModeEnabled = isEngineeringModeAvailable && engineeringModePreference;
+  const isEngineeringModeEnabled = engineeringModePreference;
   const shouldShowTopBarDebugControls = isDevelopmentOrDebugMode || isEngineeringModeEnabled;
   const shouldAutofillDebugCredentials =
     !isAuthenticated && (isDevelopmentOrDebugMode || isEngineeringModeEnabled);
   const effectiveSelectedSettingsSection =
-    selectedSettingsSection === 'engineering' && !isEngineeringModeEnabled
+    selectedSettingsSection === 'engineering'
+      ? isEngineeringModeEnabled
+        ? 'plugins'
+        : 'general'
+      : (selectedSettingsSection === 'plugins' && !isEngineeringModeEnabled) ||
+    (selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS)
       ? 'general'
       : selectedSettingsSection;
   const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
@@ -5277,6 +5496,17 @@ export function App() {
   }, [effectiveWorkspacePreference?.zoomFactor, isAuthenticated]);
 
   useEffect(() => {
+    if (!bridge?.onWorkspaceZoomFactorChanged) {
+      return undefined;
+    }
+
+    return bridge.onWorkspaceZoomFactorChanged(({ zoomFactor, localPersistence }) => {
+      setWorkspaceZoomFactor(clampWorkspaceZoomFactor(zoomFactor));
+      applyLocalPersistenceSnapshot(localPersistence);
+    });
+  }, [bridge]);
+
+  useEffect(() => {
     if (!bridge || !isAuthenticated) {
       setTeamOverview(createEmptyTeamOverview());
       setTeamMembers([]);
@@ -5314,8 +5544,8 @@ export function App() {
   }, [bridge, locale]);
 
   useEffect(() => {
-    writeLocalStorageWithLegacyMirror(ENGINEERING_MODE_STORAGE_KEY, engineeringModePreference ? '1' : '0');
-  }, [engineeringModePreference]);
+    window.localStorage.removeItem(ENGINEERING_MODE_STORAGE_KEY);
+  }, []);
 
   useEffect(() => {
     writeLocalStorageWithLegacyMirror(COLOR_MODE_STORAGE_KEY, colorMode);
@@ -5329,10 +5559,32 @@ export function App() {
   }, [bridge, colorMode, isAuthenticated]);
 
   useEffect(() => {
-    if (!isEngineeringModeEnabled && selectedSettingsSection === 'engineering') {
+    if (selectedSettingsSection === 'engineering') {
+      setSelectedSettingsSection(isEngineeringModeEnabled ? 'plugins' : 'general');
+      return;
+    }
+    if (!isEngineeringModeEnabled && selectedSettingsSection === 'plugins') {
       setSelectedSettingsSection('general');
     }
   }, [isEngineeringModeEnabled, selectedSettingsSection]);
+
+  function handleAboutClientUnlockClick() {
+    if (isEngineeringModeEnabled) {
+      return;
+    }
+
+    const now = Date.now();
+    const unlockState = engineeringUnlockClickRef.current;
+    unlockState.count = now - unlockState.lastClickAt <= 1800 ? unlockState.count + 1 : 1;
+    unlockState.lastClickAt = now;
+
+    if (unlockState.count >= 6) {
+      unlockState.count = 0;
+      setEngineeringModePreference(true);
+      setSelectedSettingsSection('plugins');
+      showAppMessage(locale === 'zh-CN' ? '诊断模式已开启。' : 'Diagnostic mode enabled.', 'success');
+    }
+  }
 
   function handleToggleUiLanguage() {
     setLocale((value) => (value === 'zh-CN' ? 'en-US' : 'zh-CN'));
@@ -5860,8 +6112,12 @@ export function App() {
       showAppError('preload bridge unavailable');
       return;
     }
+    if (consumptionModeActionState === 'switching') {
+      return;
+    }
 
     setConsumptionModeActionState('switching');
+    setPendingConsumptionMode(selectedMode);
     clearAppError();
     try {
       const [policy, runtimeSummary] = await Promise.all([
@@ -5880,6 +6136,7 @@ export function App() {
       showAppError(error instanceof Error ? error.message : 'consumption mode switch failed');
     } finally {
       setConsumptionModeActionState('idle');
+      setPendingConsumptionMode(null);
     }
   }
 
@@ -5949,6 +6206,78 @@ export function App() {
       setIsLogoutConfirmOpen(false);
     } finally {
       setIsLogoutSubmitting(false);
+    }
+  }
+
+  function resetChangePasswordForm() {
+    setChangePasswordCurrent('');
+    setChangePasswordNext('');
+    setChangePasswordConfirm('');
+    setChangePasswordError(null);
+  }
+
+  function closeChangePasswordModal() {
+    if (changePasswordSubmitting) {
+      return;
+    }
+    setIsChangePasswordOpen(false);
+    resetChangePasswordForm();
+  }
+
+  function formatChangePasswordError(error: unknown) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    const normalized = message.toLowerCase();
+    if (normalized.includes('invalid_credentials') || normalized.includes('auth_invalid_credentials')) {
+      return locale === 'zh-CN' ? '当前密码不正确。' : 'Current password is incorrect.';
+    }
+    if (normalized.includes('authentication required') || normalized.includes('invalid token')) {
+      return locale === 'zh-CN' ? '登录状态已失效，请重新登录后再修改密码。' : 'Session expired. Sign in again before changing password.';
+    }
+    if (normalized.includes('new_password_must_be_different')) {
+      return locale === 'zh-CN' ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.';
+    }
+    return message || (locale === 'zh-CN' ? '修改密码失败。' : 'Failed to change password.');
+  }
+
+  async function handleChangePasswordSubmit() {
+    if (!bridge || changePasswordSubmitting) {
+      return;
+    }
+
+    const currentPassword = changePasswordCurrent.trim();
+    const newPassword = changePasswordNext.trim();
+    const confirmPassword = changePasswordConfirm.trim();
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setChangePasswordError(locale === 'zh-CN' ? '请完整填写当前密码、新密码和确认密码。' : 'Enter current password, new password, and confirmation.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setChangePasswordError(locale === 'zh-CN' ? '新密码至少需要 6 位。' : 'New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setChangePasswordError(locale === 'zh-CN' ? '两次输入的新密码不一致。' : 'New password confirmation does not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setChangePasswordError(locale === 'zh-CN' ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.');
+      return;
+    }
+
+    setChangePasswordSubmitting(true);
+    setChangePasswordError(null);
+    try {
+      await bridge.changePassword({
+        currentPassword,
+        newPassword
+      });
+      setIsChangePasswordOpen(false);
+      resetChangePasswordForm();
+      showAppMessage(locale === 'zh-CN' ? '登录密码已修改。' : 'Password changed.', 'success');
+    } catch (changeError) {
+      setChangePasswordError(formatChangePasswordError(changeError));
+    } finally {
+      setChangePasswordSubmitting(false);
     }
   }
 
@@ -6139,6 +6468,10 @@ export function App() {
   }
 
   function handleWorkspaceZoomStep(step: number) {
+    if (selectedSection === 'home') {
+      return;
+    }
+
     setWorkspaceZoomFactor((current) => {
       const nextZoomFactor = clampWorkspaceZoomFactor(current + step);
       void persistWorkspaceZoomFactor(nextZoomFactor);
@@ -6147,6 +6480,10 @@ export function App() {
   }
 
   function handleWorkspaceZoomReset() {
+    if (selectedSection === 'home') {
+      return;
+    }
+
     const nextZoomFactor = DEFAULT_WORKSPACE_ZOOM_FACTOR;
     setWorkspaceZoomFactor(nextZoomFactor);
     void persistWorkspaceZoomFactor(nextZoomFactor);
@@ -6963,8 +7300,9 @@ export function App() {
     workspaceSelectionRestoredForUserRef.current = currentUserId;
 
     const lastSection = effectiveWorkspacePreference?.lastSection ?? 'home';
-    if (lastSection === 'settings') {
-      const settingsTabId = buildHomeWorkspaceToolTabId('settings');
+    if (lastSection === 'settings' || lastSection === 'teams') {
+      const restoredTool: WorkbenchTool = lastSection === 'teams' ? 'teams' : 'settings';
+      const settingsTabId = buildHomeWorkspaceToolTabId(restoredTool);
       setHomeWorkspaceTabs((current) =>
         current.some((tab) => tab.id === settingsTabId)
           ? current
@@ -6972,7 +7310,7 @@ export function App() {
               ...current,
               {
                 id: settingsTabId,
-                tool: 'settings',
+                tool: restoredTool,
                 closable: true
               }
             ]
@@ -6982,8 +7320,8 @@ export function App() {
       return;
     }
 
-    if (lastSection === 'home' || lastSection === 'user' || lastSection === 'teams') {
-      setSelectedSection(lastSection);
+    if (lastSection === 'home' || lastSection === 'user') {
+      setSelectedSection('home');
       setActiveHomeWorkspaceTabId(HOME_WORKSPACE_DEFAULT_TAB_ID);
       return;
     }
@@ -7433,7 +7771,11 @@ export function App() {
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
     `${selectedRuntimePlatformLabel}${locale === 'zh-CN' ? ' 端口' : ' Port'}`;
-  const visibleSettingsNav = SETTINGS_NAV.filter((item) => !item.engineeringOnly || isEngineeringModeEnabled);
+  const visibleSettingsNav = SETTINGS_NAV.filter(
+    (item) =>
+      (SHOW_TRANSLATION_SETTINGS || item.id !== 'translation') &&
+      (!item.engineeringOnly || isEngineeringModeEnabled)
+  );
   const currentSettingsLabel =
     SETTINGS_NAV.find((item) => item.id === effectiveSelectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
   const currentUserLabel =
@@ -7456,6 +7798,7 @@ export function App() {
     : locale === 'zh-CN'
       ? '未登录'
       : 'Not signed in';
+  const quotaStatusBarDisplayValue = renderQuotaAmountValue(quotaStatusBarSnapshot, locale, quotaStatusBarText);
   const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
   const quotaStatusBarTooltip = isAuthenticated
     ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale)
@@ -7476,24 +7819,84 @@ export function App() {
     : quotaStatusBarTooltip;
   const pluginResolution = pluginResolutionSnapshot ?? summary?.pluginResolution ?? null;
   const pluginExecution = summary?.pluginExecution ?? null;
+  const pluginListRows = (() => {
+    const rows = new Map<
+      string,
+      {
+        key: string;
+        pluginId: string;
+        platform: string;
+        version: string;
+        source: string;
+        activationPolicy?: string;
+        targetPlatforms: string[];
+        targetViewIds: string[];
+        effective: boolean;
+        loaded: boolean;
+      }
+    >();
+
+    for (const plugin of pluginResolution?.effective.plugins ?? []) {
+      const key = `${plugin.pluginId}:${plugin.version}:${plugin.platform}`;
+      rows.set(key, {
+        key,
+        pluginId: plugin.pluginId,
+        platform: plugin.platform,
+        version: plugin.version,
+        source: plugin.source,
+        activationPolicy: plugin.activationPolicy,
+        targetPlatforms: [],
+        targetViewIds: [],
+        effective: true,
+        loaded: false
+      });
+    }
+
+    for (const plugin of summary?.plugins ?? []) {
+      const key = `${plugin.pluginId}:${plugin.version}:${plugin.platform}`;
+      const existing = rows.get(key);
+      const targetPlatforms = [...(existing?.targetPlatforms ?? [])];
+      if (plugin.targetPlatform && !targetPlatforms.includes(plugin.targetPlatform)) {
+        targetPlatforms.push(plugin.targetPlatform);
+      }
+      const targetViewIds = [...(existing?.targetViewIds ?? [])];
+      if (plugin.targetViewId && !targetViewIds.includes(plugin.targetViewId)) {
+        targetViewIds.push(plugin.targetViewId);
+      }
+      rows.set(key, {
+        key,
+        pluginId: plugin.pluginId,
+        platform: plugin.platform,
+        version: plugin.version,
+        source: existing?.source ?? plugin.source,
+        activationPolicy: existing?.activationPolicy ?? plugin.activationPolicy,
+        targetPlatforms,
+        targetViewIds,
+        effective: existing?.effective ?? false,
+        loaded: true
+      });
+    }
+
+    return [...rows.values()].sort((left, right) => {
+      const platformCompare = left.platform.localeCompare(right.platform);
+      if (platformCompare !== 0) {
+        return platformCompare;
+      }
+      return left.pluginId.localeCompare(right.pluginId);
+    });
+  })();
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
   const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
-  const entitlementPrimaryLabel = locale === 'zh-CN' ? '当前额度' : 'Current Quota';
-  const entitlementPrimaryValue = quotaStatusBarText;
+  const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
+    quotaStatusBarSnapshot?.displayResourceType ?? effectiveConsumptionMode,
+    locale
+  );
   const networkProbe =
     diagnostics?.probes.find((probe) => probe.probeId === 'network') ??
     diagnostics?.probes.find((probe) => probe.probeId === 'kt4-auth');
   const businessProbe = diagnostics?.probes.find((probe) => probe.probeId === 'business');
   const homeHeaderMetrics = [
-    {
-      id: 'network',
-      label: locale === 'zh-CN' ? '网络' : 'Network',
-      value:
-        networkProbe?.status === 'ok' && typeof networkProbe.latencyMs === 'number'
-          ? `${networkProbe.latencyMs}ms`
-          : resolveNetworkText()
-    },
     {
       id: 'mode',
       label: locale === 'zh-CN' ? '模式' : 'Mode',
@@ -7617,6 +8020,18 @@ export function App() {
   const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, locale === 'zh-CN' ? '网络' : 'Network');
   const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, locale === 'zh-CN' ? '业务' : 'Business');
   const visibleLatencyDisplay = businessProbe ? businessStatusDisplay : networkStatusDisplay;
+  const connectionLatencyRows = [
+    {
+      id: 'network',
+      label: locale === 'zh-CN' ? '网络延时' : 'Network latency',
+      display: networkStatusDisplay
+    },
+    {
+      id: 'business',
+      label: locale === 'zh-CN' ? '业务延时' : 'Business latency',
+      display: businessStatusDisplay
+    }
+  ];
   const networkTooltipLabel = (
     <Stack gap={2}>
       <Text size="xs">{locale === 'zh-CN' ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}</Text>
@@ -7631,30 +8046,16 @@ export function App() {
         : 'Not set'
       : summary.proxy.mode;
   const showFixedSecondaryNav = selectedSection !== 'home' && selectedSection !== 'platform' && secondaryNavMode === 'fixed';
-  const currentMainLabel =
-    selectedSection === 'home'
-      ? locale === 'zh-CN'
-        ? '首页'
-        : 'Home'
-      : selectedSection === 'platform'
-        ? selectedRuntimePlatformLabel
-        : selectedSection === 'user'
-          ? locale === 'zh-CN'
-            ? '用户'
-            : 'User'
-        : selectedSection === 'settings'
-          ? locale === 'zh-CN'
-            ? '设置'
-            : 'Settings'
-        : locale === 'zh-CN'
-            ? '团队'
-            : 'Teams';
   const isHomeScene = selectedSection === 'home';
+  const isWorkspaceZoomDisabled = isHomeScene;
   const isInnerScene = selectedSection === 'platform';
   const isWideNavScene = isHomeScene || isInnerScene;
   const effectiveSecondaryNavWidth = secondaryNavWidth;
   const navAccentColor = '#228be6';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
+  const currentAccountUsername = auth?.username ?? summary?.auth?.username ?? '-';
+  const currentAccountStatusLabel = formatAuthStatusLabel(auth?.status ?? summary?.auth?.status, locale);
+  const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (locale === 'zh-CN') {
       switch (status) {
@@ -7895,17 +8296,6 @@ export function App() {
         }]
       : []),
     {
-      tool: 'automation' as const,
-      label: workspaceCopy.tools.automation,
-      lead:
-        locale === 'zh-CN'
-          ? '自动化和标签表单联动会放到这里，当前先预留工作台。'
-          : 'Automation and tag-form linkage will land here later.',
-      accentColor: '#0f766e',
-      iconSrc: homeToolIconAutomation,
-      badge: locale === 'zh-CN' ? '规划中' : 'Planned'
-    },
-    {
       tool: 'settings' as const,
       label: workspaceCopy.tools.settings,
       lead:
@@ -8011,7 +8401,7 @@ export function App() {
     {
       id: 'entitlement',
       label: entitlementPrimaryLabel,
-      value: entitlementPrimaryValue,
+      value: quotaStatusBarDisplayValue,
       iconSrc: homeOverviewIconEntitlement
     }
   ];
@@ -11189,6 +11579,9 @@ export function App() {
                 label={item[locale === 'zh-CN' ? 'zh' : 'en']}
                 onClick={() => {
                   openSettingsWorkspace();
+                  if (item.id === 'about') {
+                    handleAboutClientUnlockClick();
+                  }
                   setSelectedSettingsSection(item.id);
                   closeIfNeeded();
                 }}
@@ -12224,157 +12617,6 @@ export function App() {
               })}
             </Stack>
 
-            <Stack gap={isWideNavScene ? 8 : 6} align="stretch" className="workspace-primary-nav__bottom">
-              <UnstyledButton
-                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
-                data-active={selectedSection === 'user' ? 'true' : 'false'}
-                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'user')}
-                onMouseEnter={() => {
-                  if (secondaryNavMode === 'floating') {
-                    if (floatingNav?.pinned && floatingNav.section === 'user') {
-                      return;
-                    }
-                    openFloatingNav('user', { pinned: false });
-                  }
-                }}
-                onMouseDown={(event) => {
-                  if (event.button !== 0) {
-                    return;
-                  }
-                  event.preventDefault();
-                  triggerPrimaryNavPointerIntent('primary:user', () => {
-                    if (secondaryNavMode === 'floating') {
-                      markManualWorkspaceSelection();
-                      openFloatingNav('user', { pinned: true });
-                    } else {
-                      openUserWorkspace();
-                    }
-                  });
-                }}
-                onClick={() => {
-                  if (consumePrimaryNavClickIntent('primary:user')) {
-                    return;
-                  }
-                  if (secondaryNavMode === 'floating') {
-                    markManualWorkspaceSelection();
-                    openFloatingNav('user', { pinned: true });
-                  } else {
-                    openUserWorkspace();
-                  }
-                }}
-              >
-                {isWideNavScene ? (
-                  <>
-                    <span className="home-secondary-nav-action__icon">
-                      <IconUserCircle size={18} stroke={1.7} />
-                    </span>
-                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '我的' : 'User'}</span>
-                  </>
-                ) : (
-                  locale === 'zh-CN' ? '我的' : 'User'
-                )}
-              </UnstyledButton>
-
-              <UnstyledButton
-                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
-                data-active={selectedSection === 'settings' ? 'true' : 'false'}
-                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'settings')}
-                onMouseEnter={() => {
-                  if (secondaryNavMode === 'floating') {
-                    if (floatingNav?.pinned && floatingNav.section === 'settings') {
-                      return;
-                    }
-                    openFloatingNav('settings', { pinned: false });
-                  }
-                }}
-                onMouseDown={(event) => {
-                  if (event.button !== 0) {
-                    return;
-                  }
-                  event.preventDefault();
-                  triggerPrimaryNavPointerIntent('primary:settings', () => {
-                    if (secondaryNavMode === 'floating') {
-                      markManualWorkspaceSelection();
-                      openFloatingNav('settings', { pinned: true });
-                    } else {
-                      openSettingsWorkspace();
-                    }
-                  });
-                }}
-                onClick={() => {
-                  if (consumePrimaryNavClickIntent('primary:settings')) {
-                    return;
-                  }
-                  if (secondaryNavMode === 'floating') {
-                    markManualWorkspaceSelection();
-                    openFloatingNav('settings', { pinned: true });
-                  } else {
-                    openSettingsWorkspace();
-                  }
-                }}
-              >
-                {isWideNavScene ? (
-                  <>
-                    <span className="home-secondary-nav-action__icon">
-                      <IconSettings size={18} stroke={1.7} />
-                    </span>
-                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '设置' : 'Setting'}</span>
-                  </>
-                ) : (
-                  locale === 'zh-CN' ? '设置' : 'Setting'
-                )}
-              </UnstyledButton>
-
-              <UnstyledButton
-                className={`workspace-nav-text-action${isWideNavScene ? ' home-secondary-nav-action' : ''}`}
-                data-active={selectedSection === 'teams' ? 'true' : 'false'}
-                style={isWideNavScene ? undefined : navTextActionStyles(selectedSection === 'teams')}
-                onMouseEnter={() => {
-                  if (secondaryNavMode === 'floating') {
-                    if (floatingNav?.pinned && floatingNav.section === 'teams') {
-                      return;
-                    }
-                    openFloatingNav('teams', { pinned: false });
-                  }
-                }}
-                onMouseDown={(event) => {
-                  if (event.button !== 0) {
-                    return;
-                  }
-                  event.preventDefault();
-                  triggerPrimaryNavPointerIntent('primary:teams', () => {
-                    if (secondaryNavMode === 'floating') {
-                      markManualWorkspaceSelection();
-                      openFloatingNav('teams', { pinned: true });
-                    } else {
-                      openTeamsWorkspace();
-                    }
-                  });
-                }}
-                onClick={() => {
-                  if (consumePrimaryNavClickIntent('primary:teams')) {
-                    return;
-                  }
-                  if (secondaryNavMode === 'floating') {
-                    markManualWorkspaceSelection();
-                    openFloatingNav('teams', { pinned: true });
-                  } else {
-                    openTeamsWorkspace();
-                  }
-                }}
-              >
-                {isWideNavScene ? (
-                  <>
-                    <span className="home-secondary-nav-action__icon">
-                      <IconUsersGroup size={18} stroke={1.7} />
-                    </span>
-                    <span className="home-secondary-nav-action__label">{locale === 'zh-CN' ? '团队' : 'Team'}</span>
-                  </>
-                ) : (
-                  locale === 'zh-CN' ? '团队' : 'Team'
-                )}
-              </UnstyledButton>
-            </Stack>
             </Box>
             <Box className="workspace-center-shell">
               {secondaryNavMode === 'floating' && floatingNav && floatingNav.section !== 'platform' ? (
@@ -13644,7 +13886,12 @@ export function App() {
                                       type="button"
                                       className="home-settings-nav__item"
                                       data-active={active ? 'true' : 'false'}
-                                      onClick={() => setSelectedSettingsSection(item.id)}
+                                      onClick={() => {
+                                        if (item.id === 'about') {
+                                          handleAboutClientUnlockClick();
+                                        }
+                                        setSelectedSettingsSection(item.id);
+                                      }}
                                     >
                                       {item[locale === 'zh-CN' ? 'zh' : 'en']}
                                     </UnstyledButton>
@@ -13657,7 +13904,17 @@ export function App() {
                               <Stack gap="lg">
                                 <Group justify="space-between" align="flex-start" wrap="nowrap">
                                   <Box>
-                                    <Text className="home-settings-panel__title">{currentSettingsLabel}</Text>
+                                    <Text
+                                      className="home-settings-panel__title"
+                                      onClick={
+                                        effectiveSelectedSettingsSection === 'about'
+                                          ? handleAboutClientUnlockClick
+                                          : undefined
+                                      }
+                                      style={effectiveSelectedSettingsSection === 'about' ? { cursor: 'default' } : undefined}
+                                    >
+                                      {currentSettingsLabel}
+                                    </Text>
                                     <Text c="dimmed" size="sm" mt={4}>
                                       {effectiveSelectedSettingsSection === 'consumption'
                                         ? locale === 'zh-CN'
@@ -13665,8 +13922,8 @@ export function App() {
                                           : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                         : effectiveSelectedSettingsSection === 'general'
                                           ? locale === 'zh-CN'
-                                            ? '调整界面语言、导航方式和工作区显示比例。'
-                                            : 'Adjust interface language, navigation style, and workspace zoom.'
+                                            ? '调整界面语言和工作区显示比例。'
+                                            : 'Adjust interface language and workspace zoom.'
                                           : effectiveSelectedSettingsSection === 'network'
                                             ? locale === 'zh-CN'
                                               ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
@@ -13689,16 +13946,20 @@ export function App() {
                                                       : 'View current sign-in status and perform account security actions.'
                                                     : effectiveSelectedSettingsSection === 'about'
                                                       ? locale === 'zh-CN'
-                                                        ? '查看版本、网络状态和工程模式开关。'
-                                                        : 'View version, network status, and engineering mode controls.'
+                                                        ? '查看客户端版本、系统和运行状态信息。'
+                                                        : 'View client version, system, and runtime information.'
+                                                      : effectiveSelectedSettingsSection === 'plugins'
+                                                        ? locale === 'zh-CN'
+                                                          ? '查看客户端当前插件解析、加载和平台运行情况。'
+                                                          : 'View current client plugin resolution, loading, and platform runtime status.'
                                                       : locale === 'zh-CN'
-                                                        ? '工程诊断入口，仅用于排查插件、运行时和网络请求问题。'
-                                                        : 'Engineering diagnostics for plugin, runtime, and network request investigation.'}
+                                                        ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
+                                                        : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                     </Text>
                                   </Box>
                                   {isEngineeringModeEnabled ? (
                                     <Badge color="blue" variant="light">
-                                      {locale === 'zh-CN' ? '工程模式' : 'Engineering'}
+                                      {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
                                     </Badge>
                                   ) : null}
                                 </Group>
@@ -13730,8 +13991,8 @@ export function App() {
                                         <Text size="xs" c="dimmed">
                                           {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
                                         </Text>
-                                        <Text fw={800} mt={4}>
-                                          {quotaStatusBarText}
+                                        <Text fw={800} mt={4} className="quota-amount-display quota-amount-display--settings">
+                                          {quotaStatusBarDisplayValue}
                                         </Text>
                                       </Card>
                                     </SimpleGrid>
@@ -13749,14 +14010,28 @@ export function App() {
                                                 : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                             </Text>
                                           </Box>
-                                          <Button size="compact-sm" variant="light" loading={quotaStatusBarRefreshState === 'refreshing'} onClick={() => void refreshQuotaStatusBar()}>
-                                            {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
-                                          </Button>
+                                          <Group gap="xs" wrap="nowrap">
+                                            {consumptionModeActionState === 'switching' ? (
+                                              <Badge className="home-settings-consumption-saving-badge" variant="light">
+                                                {locale === 'zh-CN' ? '正在保存' : 'Saving'}
+                                              </Badge>
+                                            ) : null}
+                                            <Button
+                                              size="compact-sm"
+                                              variant="light"
+                                              loading={quotaStatusBarRefreshState === 'refreshing'}
+                                              disabled={consumptionModeActionState === 'switching'}
+                                              onClick={() => void refreshQuotaStatusBar()}
+                                            >
+                                              {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                            </Button>
+                                          </Group>
                                         </Group>
                                         <Group gap={10} wrap="wrap">
                                           {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
                                             const active = consumptionModePolicy?.effectiveMode === mode;
                                             const selected = consumptionModePolicy?.selectedMode === mode;
+                                            const switching = pendingConsumptionMode === mode;
                                             return (
                                               <UnstyledButton
                                                 key={mode}
@@ -13764,6 +14039,8 @@ export function App() {
                                                 className="home-settings-consumption-option"
                                                 data-active={active ? 'true' : 'false'}
                                                 data-selected={selected ? 'true' : 'false'}
+                                                data-loading={switching ? 'true' : 'false'}
+                                                aria-busy={switching}
                                                 disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
                                                 onClick={() => {
                                                   if (!selected) {
@@ -13777,6 +14054,10 @@ export function App() {
                                                     ? locale === 'zh-CN'
                                                       ? '个人偏好'
                                                       : 'Preference'
+                                                    : switching
+                                                      ? locale === 'zh-CN'
+                                                        ? '正在切换'
+                                                        : 'Switching'
                                                     : active
                                                       ? locale === 'zh-CN'
                                                         ? '当前生效'
@@ -13798,7 +14079,7 @@ export function App() {
                                     </Card>
                                   </Stack>
                                 ) : effectiveSelectedSettingsSection === 'general' ? (
-                                  <SimpleGrid cols={3} spacing="md">
+                                  <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
@@ -13809,37 +14090,16 @@ export function App() {
                                       </Button>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '二级导航' : 'Secondary Navigation'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {secondaryNavMode === 'fixed'
-                                          ? locale === 'zh-CN'
-                                            ? '当前固定在左侧。'
-                                            : 'Pinned on the left.'
-                                          : locale === 'zh-CN'
-                                            ? '当前悬浮显示。'
-                                            : 'Floating currently.'}
-                                      </Text>
-                                      <Button size="compact-sm" variant="light" mt="md" onClick={handleToggleSecondaryNavMode}>
-                                        {secondaryNavMode === 'fixed'
-                                          ? locale === 'zh-CN'
-                                            ? '切换为悬浮'
-                                            : 'Switch to floating'
-                                          : locale === 'zh-CN'
-                                            ? '固定到左侧'
-                                            : 'Pin to left'}
-                                      </Button>
-                                    </Card>
-                                    <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {Math.round(workspaceZoomFactor * 100)}%
                                       </Text>
-                                      <Group gap="xs" mt="md">
-                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>-</Button>
-                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
+                                      <Group gap="xs" mt="md" className="home-settings-zoom-controls">
+                                        <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>-</Button>
+                                        <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
                                           {locale === 'zh-CN' ? '默认' : 'Reset'}
                                         </Button>
-                                        <Button size="compact-sm" variant="light" disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
+                                        <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
                                       </Group>
                                     </Card>
                                   </SimpleGrid>
@@ -13856,9 +14116,16 @@ export function App() {
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {networkStatusDisplay.text}
-                                      </Text>
+                                      <Stack gap={6} mt={6}>
+                                        {connectionLatencyRows.map((row) => (
+                                          <Box key={row.id}>
+                                            <Group justify="space-between" align="center" wrap="nowrap">
+                                              <Text size="sm" c="dimmed">{row.label}</Text>
+                                              <Text size="sm" fw={800}>{row.display.text}</Text>
+                                            </Group>
+                                          </Box>
+                                        ))}
+                                      </Stack>
                                     </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'translation' ? (
@@ -13891,7 +14158,11 @@ export function App() {
                                               : 'Client sound alerts are enabled.'}
                                         </Text>
                                       </Box>
-                                      <Switch checked={!isMuted} onChange={(event) => setIsMuted(!event.currentTarget.checked)} />
+                                      <Switch
+                                        className="home-settings-theme-switch"
+                                        checked={!isMuted}
+                                        onChange={(event) => setIsMuted(!event.currentTarget.checked)}
+                                      />
                                     </Group>
                                   </Card>
                                 ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
@@ -13911,54 +14182,181 @@ export function App() {
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
-                                      <Text size="sm" c="dimmed">{locale === 'zh-CN' ? `登录状态：${auth?.status ?? '-'}` : `Status: ${auth?.status ?? '-'}`}</Text>
-                                    </Card>
-                                    <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '安全操作' : 'Security'}</Text>
-                                      <Button size="compact-sm" color="red" variant="light" mt="md" onClick={() => setIsLogoutConfirmOpen(true)}>
-                                        {workspaceCopy.logout}
-                                      </Button>
-                                    </Card>
-                                  </SimpleGrid>
-                                ) : effectiveSelectedSettingsSection === 'about' ? (
-                                  <SimpleGrid cols={2} spacing="md">
-                                    <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {diagnostics?.appVersion ?? bridge.version}
+                                        {locale === 'zh-CN' ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
                                       </Text>
-                                      <Text size="sm" c="dimmed">{networkStatusDisplay.text}</Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `最后登录时间：${currentAccountLastLoginText}`
+                                          : `Last sign-in: ${currentAccountLastLoginText}`}
+                                      </Text>
                                     </Card>
-                                    <Card withBorder className="home-settings-action-card">
-                                      <Group justify="space-between" align="center">
+                                    <Card withBorder className="home-settings-action-card home-settings-account-security-card">
+                                      <Group justify="space-between" align="flex-start" gap="md">
                                         <Box>
-                                          <Text fw={800}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
+                                          <Text fw={800}>{locale === 'zh-CN' ? '登录密码' : 'Login Password'}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {isEngineeringModeAvailable
-                                              ? locale === 'zh-CN'
-                                                ? '开启后显示调试工具、网络日志和运行时诊断。'
-                                                : 'Shows debug tools, network logs, and runtime diagnostics.'
-                                              : locale === 'zh-CN'
-                                                ? '当前构建未开放工程模式。'
-                                                : 'Engineering mode is unavailable in this build.'}
+                                            {locale === 'zh-CN'
+                                              ? '定期更新密码，保护当前客户端账号。'
+                                              : 'Update your password regularly to protect this account.'}
                                           </Text>
                                         </Box>
-                                        <Switch
-                                          checked={isEngineeringModeEnabled}
-                                          disabled={!isEngineeringModeAvailable}
-                                          onChange={(event) => setEngineeringModePreference(event.currentTarget.checked)}
-                                        />
+                                        <Button size="compact-sm" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
+                                          {locale === 'zh-CN' ? '修改密码' : 'Change password'}
+                                        </Button>
+                                      </Group>
+                                      <Divider my="md" />
+                                      <Group justify="space-between" align="center" gap="md">
+                                        <Box>
+                                          <Text fw={800}>{locale === 'zh-CN' ? '退出登录' : 'Sign out'}</Text>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {locale === 'zh-CN'
+                                              ? '退出前会二次确认，不会清除本机偏好设置。'
+                                              : 'Requires confirmation and keeps local preferences.'}
+                                          </Text>
+                                        </Box>
+                                        <Button
+                                          size="compact-sm"
+                                          className="home-settings-logout-button"
+                                          variant="light"
+                                          onClick={() => setIsLogoutConfirmOpen(true)}
+                                        >
+                                          {workspaceCopy.logout}
+                                        </Button>
                                       </Group>
                                     </Card>
                                   </SimpleGrid>
+                                ) : effectiveSelectedSettingsSection === 'about' ? (
+                                  <Card withBorder className="home-settings-action-card">
+                                    <Stack gap="sm">
+                                      <Text fw={800}>{locale === 'zh-CN' ? '客户端信息' : 'Client Info'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN' ? `运行模式：${summary?.options.runtimeMode ?? '-'}` : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN' ? `设备 ID：${summary?.identity.deviceId ?? '-'}` : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
+                                          : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
+                                          : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
+                                          : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
+                                          : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
+                                          : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Text size="sm" c="dimmed">
+                                        {locale === 'zh-CN'
+                                          ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
+                                          : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
+                                      </Text>
+                                      <Divider />
+                                      <Box>
+                                        <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                        </Text>
+                                      </Box>
+                                    </Stack>
+                                  </Card>
+                                ) : effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                                  <Stack gap="sm">
+                                    <Group gap="xs" className="plugin-list-compact-summary">
+                                      <Badge size="sm" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
+                                      <Badge size="sm" variant="light" color="green">{locale === 'zh-CN' ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
+                                      <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
+                                        {locale === 'zh-CN' ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                      </Badge>
+                                    </Group>
+                                    <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
+                                      <Stack gap="sm">
+                                        <Group justify="space-between" align="center">
+                                          <Box>
+                                            <Text fw={800}>{locale === 'zh-CN' ? '插件列表' : 'Plugin List'}</Text>
+                                            <Text size="xs" c="dimmed" mt={2}>
+                                              {locale === 'zh-CN'
+                                                ? '当前解析生效与客户端加载状态。'
+                                                : 'Effective and loaded client plugins.'}
+                                            </Text>
+                                          </Box>
+                                          <Group gap="xs">
+                                            <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
+                                              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                            </Button>
+                                            <Button
+                                              size="compact-sm"
+                                              variant="subtle"
+                                              color="gray"
+                                              onClick={() => {
+                                                setEngineeringModePreference(false);
+                                                setSelectedSettingsSection('about');
+                                              }}
+                                            >
+                                              {locale === 'zh-CN' ? '关闭诊断模式' : 'Disable'}
+                                            </Button>
+                                          </Group>
+                                        </Group>
+                                        <Stack gap={4} className="plugin-list-compact-rows">
+                                          {pluginListRows.map((plugin) => (
+                                            <Group key={`plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
+                                              <Box>
+                                                <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
+                                                <Text size="xs" c="dimmed">
+                                                  {plugin.version} · {plugin.source}
+                                                  {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
+                                                  {plugin.targetPlatforms.length
+                                                    ? ` · ${locale === 'zh-CN' ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
+                                                    : ''}
+                                                </Text>
+                                                {plugin.targetViewIds.length ? (
+                                                  <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
+                                                ) : null}
+                                              </Box>
+                                              <Group gap={4}>
+                                                {plugin.effective ? (
+                                                  <Badge size="xs" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'}</Badge>
+                                                ) : null}
+                                                {plugin.loaded ? (
+                                                  <Badge size="xs" color="green" variant="light">{locale === 'zh-CN' ? '已加载' : 'Loaded'}</Badge>
+                                                ) : null}
+                                              </Group>
+                                            </Group>
+                                          ))}
+                                          {!pluginListRows.length ? (
+                                            <Text size="sm" c="dimmed">
+                                              {locale === 'zh-CN' ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                            </Text>
+                                          ) : null}
+                                        </Stack>
+                                      </Stack>
+                                    </Card>
+                                  </Stack>
                                 ) : (
                                   <Card withBorder className="home-settings-action-card">
-                                    <Text fw={800}>{locale === 'zh-CN' ? '工程调试' : 'Engineering Debug'}</Text>
+                                    <Text fw={800}>{locale === 'zh-CN' ? '诊断调试' : 'Diagnostics'}</Text>
                                     <Text size="sm" c="dimmed" mt={4}>
                                       {locale === 'zh-CN'
-                                        ? '工程诊断仍保留在原调试面板中。'
-                                        : 'Engineering diagnostics remain in the original debug panel.'}
+                                        ? '诊断工具仍保留在原调试面板中。'
+                                        : 'Diagnostics remain in the original debug panel.'}
                                     </Text>
                                   </Card>
                                 )}
@@ -14001,7 +14399,9 @@ export function App() {
                               <Box className="home-scene-hero-card__metrics">
                                 <Box className="home-scene-hero-card__metric home-scene-hero-card__metric--primary">
                                   <Text className="home-scene-hero-card__metric-label">{entitlementPrimaryLabel}</Text>
-                                  <Text className="home-scene-hero-card__metric-value">{entitlementPrimaryValue}</Text>
+                                  <Text className="home-scene-hero-card__metric-value home-scene-hero-card__metric-value--quota">
+                                    {quotaStatusBarDisplayValue}
+                                  </Text>
                                 </Box>
                                 {homeHeaderMetrics.map((metric) => (
                                   <Box key={metric.id} className="home-scene-hero-card__metric">
@@ -14222,8 +14622,8 @@ export function App() {
                           />
                           <Text c="dimmed" mt="sm">
                             {locale === 'zh-CN'
-                              ? '管理客户端体验、网络、翻译、通知和账号安全。工程诊断只在工程模式下显示。'
-                              : 'Manage client experience, network, translation, notifications, and account security. Engineering diagnostics are shown only in engineering mode.'}
+                              ? '管理客户端体验、网络、通知和账号安全。'
+                              : 'Manage client experience, network, notifications, and account security.'}
                           </Text>
                         </Paper>
                         <Paper withBorder p="lg" style={{ flex: 1 }}>
@@ -14231,7 +14631,17 @@ export function App() {
                             <Box>
                               <Group justify="space-between" align="flex-start">
                                 <Box>
-                                  <Text fw={700}>{currentSettingsLabel}</Text>
+                                  <Text
+                                    fw={700}
+                                    onClick={
+                                      effectiveSelectedSettingsSection === 'about'
+                                        ? handleAboutClientUnlockClick
+                                        : undefined
+                                    }
+                                    style={effectiveSelectedSettingsSection === 'about' ? { cursor: 'default' } : undefined}
+                                  >
+                                    {currentSettingsLabel}
+                                  </Text>
                                   <Text c="dimmed" mt="sm">
                                     {effectiveSelectedSettingsSection === 'consumption'
                                       ? locale === 'zh-CN'
@@ -14239,8 +14649,8 @@ export function App() {
                                         : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                       : effectiveSelectedSettingsSection === 'general'
                                       ? locale === 'zh-CN'
-                                        ? '调整界面语言、导航方式和工作区显示比例。'
-                                        : 'Adjust interface language, navigation style, and workspace zoom.'
+                                        ? '调整界面语言和工作区显示比例。'
+                                        : 'Adjust interface language and workspace zoom.'
                                       : effectiveSelectedSettingsSection === 'network'
                                         ? locale === 'zh-CN'
                                           ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
@@ -14263,16 +14673,20 @@ export function App() {
                                                   : 'View current sign-in status and perform account security actions.'
                                                 : effectiveSelectedSettingsSection === 'about'
                                                   ? locale === 'zh-CN'
-                                                    ? '查看版本、网络状态和工程模式开关。'
-                                                    : 'View version, network status, and engineering mode controls.'
+                                                    ? '查看客户端版本、系统和运行状态信息。'
+                                                    : 'View client version, system, and runtime information.'
+                                                  : effectiveSelectedSettingsSection === 'plugins'
+                                                    ? locale === 'zh-CN'
+                                                      ? '查看客户端当前插件解析、加载和平台运行情况。'
+                                                      : 'View current client plugin resolution, loading, and platform runtime status.'
                                                   : locale === 'zh-CN'
-                                                    ? '工程诊断入口，仅用于排查插件、运行时和网络请求问题。'
-                                                    : 'Engineering diagnostics for plugin, runtime, and network request investigation.'}
+                                                    ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
+                                                    : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                   </Text>
                                 </Box>
                                 {isEngineeringModeEnabled ? (
                                   <Badge color="blue" variant="light">
-                                    {locale === 'zh-CN' ? '工程模式' : 'Engineering'}
+                                    {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
                                   </Badge>
                                 ) : null}
                               </Group>
@@ -14309,11 +14723,13 @@ export function App() {
                                       <Text size="xs" c="dimmed">
                                         {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
                                       </Text>
-                                      <Text fw={800}>{quotaStatusBarText}</Text>
+                                      <Text fw={800} className="quota-amount-display quota-amount-display--settings">
+                                        {quotaStatusBarDisplayValue}
+                                      </Text>
                                     </Stack>
                                   </Card>
                                 </SimpleGrid>
-                                <Card withBorder>
+                                <Card withBorder className="home-settings-consumption-card">
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
@@ -14326,19 +14742,34 @@ export function App() {
                                             : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                         </Text>
                                       </Box>
-                                      <Button size="xs" variant="light" loading={quotaStatusBarRefreshState === 'refreshing'} onClick={() => void refreshQuotaStatusBar()}>
-                                        {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
-                                      </Button>
+                                      <Group gap="xs" wrap="nowrap">
+                                        {consumptionModeActionState === 'switching' ? (
+                                          <Badge className="home-settings-consumption-saving-badge" variant="light">
+                                            {locale === 'zh-CN' ? '正在保存' : 'Saving'}
+                                          </Badge>
+                                        ) : null}
+                                        <Button
+                                          size="xs"
+                                          variant="light"
+                                          loading={quotaStatusBarRefreshState === 'refreshing'}
+                                          disabled={consumptionModeActionState === 'switching'}
+                                          onClick={() => void refreshQuotaStatusBar()}
+                                        >
+                                          {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                        </Button>
+                                      </Group>
                                     </Group>
                                     <Group gap="xs" wrap="wrap">
                                       {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
                                         const active = consumptionModePolicy?.effectiveMode === mode;
                                         const selected = consumptionModePolicy?.selectedMode === mode;
+                                        const switching = pendingConsumptionMode === mode;
                                         return (
                                           <Button
                                             key={mode}
                                             size="xs"
                                             variant={active ? 'filled' : 'light'}
+                                            loading={switching}
                                             disabled={!consumptionModePolicy?.editable || consumptionModeActionState === 'switching'}
                                             onClick={() => {
                                               if (!selected) {
@@ -14376,43 +14807,20 @@ export function App() {
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '二级导航' : 'Secondary Navigation'}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {secondaryNavMode === 'fixed'
-                                        ? locale === 'zh-CN'
-                                          ? '当前固定在左侧，适合长时间管理。'
-                                          : 'Pinned on the left for long management sessions.'
-                                        : locale === 'zh-CN'
-                                          ? '当前悬浮显示，适合更大的内容空间。'
-                                          : 'Floating mode gives more room to the workspace.'}
-                                    </Text>
-                                    <Button size="xs" variant="light" onClick={handleToggleSecondaryNavMode}>
-                                      {secondaryNavMode === 'fixed'
-                                        ? locale === 'zh-CN'
-                                          ? '切换为悬浮'
-                                          : 'Switch To Floating'
-                                        : locale === 'zh-CN'
-                                          ? '固定到左侧'
-                                          : 'Pin To Left'}
-                                    </Button>
-                                  </Stack>
-                                </Card>
-                                <Card withBorder>
-                                  <Stack gap="xs">
                                     <Text fw={700}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN'
                                         ? `当前显示比例：${Math.round(workspaceZoomFactor * 100)}%`
                                         : `Current scale: ${Math.round(workspaceZoomFactor * 100)}%`}
                                     </Text>
-                                    <Group gap="xs">
-                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>
+                                    <Group gap="xs" className="home-settings-zoom-controls">
+                                      <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>
                                         -
                                       </Button>
-                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
+                                      <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
                                         {locale === 'zh-CN' ? '恢复默认' : 'Reset'}
                                       </Button>
-                                      <Button size="xs" variant="light" disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>
+                                      <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>
                                         +
                                       </Button>
                                     </Group>
@@ -14436,11 +14844,16 @@ export function App() {
                                 <Card withBorder>
                                   <Stack gap="xs">
                                     <Text fw={700}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
-                                        ? `网络延时：${networkStatusDisplay.text}`
-                                        : `Network latency: ${networkStatusDisplay.text}`}
-                                    </Text>
+                                    <Stack gap={6}>
+                                      {connectionLatencyRows.map((row) => (
+                                        <Box key={row.id}>
+                                          <Group justify="space-between" align="center" wrap="nowrap">
+                                            <Text size="sm" c="dimmed">{row.label}</Text>
+                                            <Text size="sm" fw={700}>{row.display.text}</Text>
+                                          </Group>
+                                        </Box>
+                                      ))}
+                                    </Stack>
                                     {isEngineeringModeEnabled ? (
                                       <Button
                                         size="xs"
@@ -14496,7 +14909,11 @@ export function App() {
                                             : 'Client sound alerts are enabled.'}
                                       </Text>
                                     </Box>
-                                    <Switch checked={!isMuted} onChange={(event) => setIsMuted(!event.currentTarget.checked)} />
+                                    <Switch
+                                      className="home-settings-theme-switch"
+                                      checked={!isMuted}
+                                      onChange={(event) => setIsMuted(!event.currentTarget.checked)}
+                                    />
                                   </Group>
                                 </Card>
                               </SimpleGrid>
@@ -14524,62 +14941,187 @@ export function App() {
                                 <Card withBorder>
                                   <Stack gap="xs">
                                     <Text fw={700}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
-                                    <Text size="sm" c="dimmed">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
-                                    <Text size="sm" c="dimmed">{locale === 'zh-CN' ? `登录状态：${auth?.status ?? '-'}` : `Status: ${auth?.status ?? '-'}`}</Text>
-                                  </Stack>
-                                </Card>
-                                <Card withBorder>
-                                  <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '安全操作' : 'Security'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN' ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                    </Text>
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN'
-                                        ? '退出登录前会弹出确认，避免误操作。'
-                                        : 'Sign-out requires confirmation to prevent accidental operation.'}
+                                        ? `最后登录时间：${currentAccountLastLoginText}`
+                                        : `Last sign-in: ${currentAccountLastLoginText}`}
                                     </Text>
-                                    <Button size="xs" color="red" variant="light" onClick={() => setIsLogoutConfirmOpen(true)}>
-                                      {workspaceCopy.logout}
-                                    </Button>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder className="home-settings-account-security-card">
+                                  <Stack gap="sm">
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={700}>{locale === 'zh-CN' ? '登录密码' : 'Login Password'}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {locale === 'zh-CN'
+                                            ? '修改当前客户端账号的登录密码。'
+                                            : 'Change the login password for this client account.'}
+                                        </Text>
+                                      </Box>
+                                      <Button size="xs" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
+                                        {locale === 'zh-CN' ? '修改密码' : 'Change'}
+                                      </Button>
+                                    </Group>
+                                    <Divider />
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={700}>{locale === 'zh-CN' ? '退出登录' : 'Sign out'}</Text>
+                                        <Text size="sm" c="dimmed" mt={4}>
+                                          {locale === 'zh-CN'
+                                            ? '退出前会弹出确认，避免误操作。'
+                                            : 'Sign-out requires confirmation to prevent accidental operation.'}
+                                        </Text>
+                                      </Box>
+                                      <Button
+                                        size="xs"
+                                        className="home-settings-logout-button"
+                                        variant="light"
+                                        onClick={() => setIsLogoutConfirmOpen(true)}
+                                      >
+                                        {workspaceCopy.logout}
+                                      </Button>
+                                    </Group>
                                   </Stack>
                                 </Card>
                               </SimpleGrid>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'about' ? (
-                              <SimpleGrid cols={2} spacing="md">
-                                <Card withBorder>
-                                  <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                              <Card withBorder>
+                                <Stack gap="sm">
+                                  <Box>
+                                    <Text fw={700}>{locale === 'zh-CN' ? '客户端信息' : 'Client Info'}</Text>
+                                    <Text size="sm" c="dimmed" mt={4}>
+                                      {locale === 'zh-CN'
+                                        ? `运行模式：${summary?.options.runtimeMode ?? '-'}`
+                                        : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
+                                    </Text>
                                     <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `设备 ID：${summary?.identity.deviceId ?? '-'}`
+                                        : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
+                                        : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
+                                        : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
+                                        : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
+                                        : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
+                                        : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
+                                    </Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
+                                        : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
+                                    </Text>
+                                  </Box>
+                                  <Divider />
+                                  <Box>
+                                    <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                    <Text size="sm" c="dimmed" mt={4}>
                                       {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
                                     </Text>
-                                    <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}
-                                    </Text>
+                                  </Box>
+                                </Stack>
+                              </Card>
+                            ) : null}
+                            {effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
+                              <Stack gap="sm">
+                                <Group gap="xs" className="plugin-list-compact-summary">
+                                  <Badge size="sm" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
+                                  <Badge size="sm" variant="light" color="green">{locale === 'zh-CN' ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
+                                  <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
+                                    {locale === 'zh-CN' ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                  </Badge>
+                                </Group>
+                                <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
+                                  <Stack gap="sm">
+                                    <Group justify="space-between" align="center">
+                                      <Box>
+                                        <Text fw={700}>{locale === 'zh-CN' ? '插件列表' : 'Plugin List'}</Text>
+                                        <Text size="xs" c="dimmed" mt={2}>
+                                          {locale === 'zh-CN'
+                                            ? '当前解析生效与客户端加载状态。'
+                                            : 'Effective and loaded client plugins.'}
+                                        </Text>
+                                      </Box>
+                                      <Group gap="xs">
+                                        <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
+                                          {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                        </Button>
+                                        <Button
+                                          size="xs"
+                                          variant="subtle"
+                                          color="gray"
+                                          onClick={() => {
+                                            setEngineeringModePreference(false);
+                                            setSelectedSettingsSection('about');
+                                          }}
+                                        >
+                                          {locale === 'zh-CN' ? '关闭' : 'Disable'}
+                                        </Button>
+                                      </Group>
+                                    </Group>
+                                    <Stack gap={4} className="plugin-list-compact-rows">
+                                      {pluginListRows.map((plugin) => (
+                                        <Group key={`mobile-plugin-list:${plugin.key}`} justify="space-between" className="plugin-debug-card__plugin-row plugin-list-compact-row">
+                                          <Box>
+                                            <Text size="xs" fw={800}>{plugin.pluginId} · {plugin.platform}</Text>
+                                            <Text size="xs" c="dimmed">
+                                              {plugin.version} · {plugin.source}
+                                              {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
+                                              {plugin.targetPlatforms.length
+                                                ? ` · ${locale === 'zh-CN' ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
+                                                : ''}
+                                            </Text>
+                                            {plugin.targetViewIds.length ? (
+                                              <Text size="xs" c="dimmed">{plugin.targetViewIds.join(' · ')}</Text>
+                                            ) : null}
+                                          </Box>
+                                          <Group gap={4}>
+                                            {plugin.effective ? (
+                                              <Badge size="xs" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'}</Badge>
+                                            ) : null}
+                                            {plugin.loaded ? (
+                                              <Badge size="xs" color="green" variant="light">{locale === 'zh-CN' ? '已加载' : 'Loaded'}</Badge>
+                                            ) : null}
+                                          </Group>
+                                        </Group>
+                                      ))}
+                                      {!pluginListRows.length ? (
+                                        <Text size="sm" c="dimmed">
+                                          {locale === 'zh-CN' ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                        </Text>
+                                      ) : null}
+                                    </Stack>
                                   </Stack>
                                 </Card>
-                                <Card withBorder>
-                                  <Group justify="space-between" align="center">
-                                    <Box>
-                                      <Text fw={700}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {isEngineeringModeAvailable
-                                          ? locale === 'zh-CN'
-                                            ? '开启后显示调试工具、网络日志和运行时诊断。'
-                                            : 'Shows debug tools, network logs, and runtime diagnostics.'
-                                          : locale === 'zh-CN'
-                                            ? '当前构建未开放工程模式。'
-                                            : 'Engineering mode is unavailable in this build.'}
-                                      </Text>
-                                    </Box>
-                                    <Switch
-                                      checked={isEngineeringModeEnabled}
-                                      disabled={!isEngineeringModeAvailable}
-                                      onChange={(event) => setEngineeringModePreference(event.currentTarget.checked)}
-                                    />
-                                  </Group>
-                                </Card>
-                              </SimpleGrid>
+                              </Stack>
                             ) : null}
-                            {effectiveSelectedSettingsSection === 'engineering' && isEngineeringModeEnabled ? (
+                            {selectedSettingsSection === 'engineering' && isEngineeringModeEnabled ? (
                             <Card withBorder className="plugin-debug-card">
                               <Stack gap="md">
                                 <Box>
@@ -16562,26 +17104,6 @@ export function App() {
                             ))}
                           </Stack>
                         </Box>
-                        {consumptionModePolicy && consumptionModePolicy.availableModes.length > 1 ? (
-                          <Box className="home-overview-mode-switch">
-                            <Text className="home-overview-mode-switch__label">
-                              {locale === 'zh-CN' ? '消费偏好' : 'Consumption Preference'}
-                            </Text>
-                            <Group gap={8} wrap="wrap">
-                              <UnstyledButton
-                                type="button"
-                                className="home-overview-mode-switch__button"
-                                data-active="true"
-                                onClick={() => {
-                                  setSelectedSettingsSection('consumption');
-                                  openWorkbenchTool('settings');
-                                }}
-                              >
-                                {locale === 'zh-CN' ? '配置消费偏好' : 'Configure Preference'}
-                              </UnstyledButton>
-                            </Group>
-                          </Box>
-                        ) : null}
                       </Box>
                       <Box className="home-aside-section home-aside-section--quick">
                         <Text className="home-aside-section__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
@@ -16645,7 +17167,9 @@ export function App() {
                             <Text size="sm" c="dimmed">
                               {entitlementPrimaryLabel}
                             </Text>
-                            <Text size="sm">{entitlementPrimaryValue}</Text>
+                            <Text size="sm" className="quota-amount-display quota-amount-display--inline">
+                              {quotaStatusBarDisplayValue}
+                            </Text>
                           </Group>
                         </Stack>
                       </Card>
@@ -16673,12 +17197,6 @@ export function App() {
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '网络状态' : 'Network'}
-                            </Text>
-                            <Text size="sm">{networkStatusDisplay.text}</Text>
-                          </Group>
-                          <Group justify="space-between">
-                            <Text size="sm" c="dimmed">
                               {locale === 'zh-CN' ? '版本' : 'Version'}
                             </Text>
                             <Text size="sm">{diagnostics?.appVersion ?? bridge.version}</Text>
@@ -16688,12 +17206,12 @@ export function App() {
                       <Card withBorder>
                         <Group justify="space-between" align="center">
                           <Box>
-                            <Text fw={700}>{locale === 'zh-CN' ? '工程模式' : 'Engineering Mode'}</Text>
+                            <Text fw={700}>{locale === 'zh-CN' ? '诊断模式' : 'Diagnostic Mode'}</Text>
                             <Text size="sm" c="dimmed" mt={4}>
                               {isEngineeringModeEnabled
                                 ? locale === 'zh-CN'
-                                  ? '调试工具已显示。'
-                                  : 'Debug tools are visible.'
+                                  ? '诊断工具已显示。'
+                                  : 'Diagnostic tools are visible.'
                                 : locale === 'zh-CN'
                                   ? '普通用户视图，不显示内部运行信息。'
                                   : 'User view. Internal runtime details are hidden.'}
@@ -16712,7 +17230,7 @@ export function App() {
                       </Card>
                       {isEngineeringModeEnabled ? (
                         <Card withBorder>
-                          <Text fw={700}>{locale === 'zh-CN' ? '工程诊断' : 'Engineering Diagnostics'}</Text>
+                          <Text fw={700}>{locale === 'zh-CN' ? '诊断信息' : 'Diagnostics'}</Text>
                           <Stack gap={6} mt="sm">
                             <Text size="sm" c="dimmed">
                               {workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}
@@ -16795,7 +17313,7 @@ export function App() {
 
           <Box className="workspace-bottom-shell">
             <Box className="workspace-bottom-scroll">
-              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 1220 }}>
+              <Group className="workspace-statusbar" h="100%" wrap="nowrap" style={{ minWidth: 860 }}>
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   <Tooltip label={networkTooltipLabel} withArrow openDelay={120}>
                     <Box className="workspace-statusbar__network" style={{ color: visibleLatencyColor }}>
@@ -16813,10 +17331,17 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '代理' : 'Proxy'}</Text>
-                    <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
-                  </Text>
+                  <Tooltip label={locale === 'zh-CN' ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
+                    <button
+                      type="button"
+                      className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__proxy"
+                      aria-label={locale === 'zh-CN' ? '打开代理设置' : 'Open proxy settings'}
+                      onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}
+                    >
+                      <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '代理' : 'Proxy'}</Text>
+                      <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
+                    </button>
+                  </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
                   <Text className="workspace-statusbar__item" size="sm">
                     <Text span className="workspace-statusbar__label">{copy.version}</Text>
@@ -16825,10 +17350,6 @@ export function App() {
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__value">{currentMainLabel}</Text>
-                  </Text>
-                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
                   <Tooltip label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>} withArrow openDelay={120}>
                     <button
                       type="button"
@@ -16842,32 +17363,16 @@ export function App() {
                         void refreshQuotaStatusBar();
                       }}
                     >
+                      <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '配额' : 'Quota'}</Text>
                       <Text span className="workspace-statusbar__quota-dot" aria-hidden="true" />
-                      <Text span className="workspace-statusbar__value">{quotaStatusBarText}</Text>
+                      <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
+                        {quotaStatusBarDisplayValue}
+                      </Text>
                     </button>
                   </Tooltip>
-                  {selectedSection === 'platform' ? (
-                    <>
-                      <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                      <Text className="workspace-statusbar__item" size="sm">
-                        <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '端口' : 'Port'}</Text>
-                        <Text span className="workspace-statusbar__value">{selectedPortLabel}</Text>
-                      </Text>
-                    </>
-                  ) : null}
-                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '账号' : 'Account'}</Text>
-                    <Text span className="workspace-statusbar__value">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
-                  </Text>
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '认证' : 'Auth'}</Text>
-                    <Text span className="workspace-statusbar__value">{auth?.status ?? '-'}</Text>
-                  </Text>
-                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
                   <Text className="workspace-statusbar__item" size="sm">
                     <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
                     <Text span className="workspace-statusbar__value">
@@ -16880,7 +17385,7 @@ export function App() {
                       type="button"
                       className="workspace-statusbar__zoom-button"
                       aria-label={locale === 'zh-CN' ? '缩小工作区' : 'Zoom out workspace'}
-                      disabled={workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
+                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
                       onClick={() => handleWorkspaceZoomStep(-0.1)}
                     >
                       -
@@ -16889,7 +17394,7 @@ export function App() {
                       type="button"
                       className="workspace-statusbar__zoom-value"
                       aria-label={locale === 'zh-CN' ? '重置工作区缩放' : 'Reset workspace zoom'}
-                      disabled={workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR}
+                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR}
                       onClick={handleWorkspaceZoomReset}
                     >
                       {Math.round(workspaceZoomFactor * 100)}%
@@ -16898,7 +17403,7 @@ export function App() {
                       type="button"
                       className="workspace-statusbar__zoom-button"
                       aria-label={locale === 'zh-CN' ? '放大工作区' : 'Zoom in workspace'}
-                      disabled={workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
+                      disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
                       onClick={() => handleWorkspaceZoomStep(0.1)}
                     >
                       +
@@ -17305,6 +17810,58 @@ export function App() {
             </Paper>
           </Box>
         </Stack> : null}
+      </Modal>
+      <Modal
+        opened={isChangePasswordOpen}
+        onClose={closeChangePasswordModal}
+        title={locale === 'zh-CN' ? '修改登录密码' : 'Change login password'}
+        centered
+        withCloseButton={!changePasswordSubmitting}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {locale === 'zh-CN'
+              ? '请输入当前密码并设置新密码。修改成功后当前会话保持登录。'
+              : 'Enter your current password and set a new one. The current session stays signed in after success.'}
+          </Text>
+          <TextInput
+            label={locale === 'zh-CN' ? '当前密码' : 'Current password'}
+            type="password"
+            autoComplete="current-password"
+            value={changePasswordCurrent}
+            disabled={changePasswordSubmitting}
+            onChange={(event) => setChangePasswordCurrent(event.currentTarget.value)}
+          />
+          <TextInput
+            label={locale === 'zh-CN' ? '新密码' : 'New password'}
+            type="password"
+            autoComplete="new-password"
+            value={changePasswordNext}
+            disabled={changePasswordSubmitting}
+            onChange={(event) => setChangePasswordNext(event.currentTarget.value)}
+          />
+          <TextInput
+            label={locale === 'zh-CN' ? '确认新密码' : 'Confirm new password'}
+            type="password"
+            autoComplete="new-password"
+            value={changePasswordConfirm}
+            disabled={changePasswordSubmitting}
+            onChange={(event) => setChangePasswordConfirm(event.currentTarget.value)}
+          />
+          {changePasswordError ? (
+            <Text size="sm" c="red">
+              {changePasswordError}
+            </Text>
+          ) : null}
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" disabled={changePasswordSubmitting} onClick={closeChangePasswordModal}>
+              {locale === 'zh-CN' ? '取消' : 'Cancel'}
+            </Button>
+            <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
+              {locale === 'zh-CN' ? '保存新密码' : 'Save password'}
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
       <Modal
         opened={isLogoutConfirmOpen}

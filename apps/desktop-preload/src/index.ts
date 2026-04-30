@@ -539,6 +539,7 @@ export interface DesktopBridgeApi {
   setUiLocale(args: { locale: 'zh-CN' | 'en-US' }): Promise<{ locale: 'zh-CN' | 'en-US'; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
@@ -576,6 +577,12 @@ export interface DesktopBridgeApi {
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  onWorkspaceZoomFactorChanged(
+    listener: (payload: {
+      zoomFactor: number;
+      localPersistence: DesktopLocalPersistenceSnapshotV1;
+    }) => void
+  ): () => void;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
@@ -1012,6 +1019,9 @@ const bridgeApi: DesktopBridgeApi = {
   async login(args) {
     return invokeDesktopChannel('auth-login', args);
   },
+  async changePassword(args) {
+    return invokeDesktopChannel('auth-change-password', args);
+  },
   async logout() {
     return invokeDesktopChannel('auth-logout');
   },
@@ -1083,6 +1093,18 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setWorkspaceZoomFactor(zoomFactor) {
     return invokeDesktopChannel('set-workspace-zoom-factor', zoomFactor);
+  },
+  onWorkspaceZoomFactorChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        zoomFactor: number;
+        localPersistence: DesktopLocalPersistenceSnapshotV1;
+      }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('workspace-zoom-factor-changed', handler);
   },
   async setWorkspaceSection(section) {
     return invokeDesktopChannel('set-workspace-section', section);
