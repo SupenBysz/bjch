@@ -11107,8 +11107,8 @@ async function openRegisterAccountWindow(
   }
 
   const parentBounds = resolvedParent.getBounds();
-  const width = 560;
-  const height = 660;
+  const width = 620;
+  const height = 690;
   const x = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
   const y = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
   const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;

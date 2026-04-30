@@ -6275,20 +6275,24 @@ textarea.kt4-themed-field__input {
 
 .register-account-window-shell {
   min-height: 100vh;
-  padding: 2px;
+  padding: 0;
+  color: var(--kt4-window-text);
   background: transparent;
   box-sizing: border-box;
 }
 
 .register-account-window {
-  height: calc(100vh - 4px);
+  height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border: 0;
-  border-radius: 6px;
-  clip-path: inset(0 round 6px);
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28), 0 2px 8px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(15, 23, 42, 0.05);
+  color: var(--kt4-window-text);
+  border: 1px solid var(--kt4-window-border);
+  border-radius: var(--kt4-window-radius);
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--kt4-window-accent) 10%, transparent), transparent 42%),
+    var(--kt4-window-surface);
+  clip-path: inset(0 round var(--kt4-window-radius));
+  box-shadow: var(--kt4-window-shadow);
   overflow: hidden;
 }
 
@@ -6297,28 +6301,50 @@ textarea.kt4-themed-field__input {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 20px 14px;
-  border-bottom: 1px solid #edebe9;
-  background: linear-gradient(180deg, #fff, #fbfcfe);
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid var(--kt4-window-divider);
+  background: var(--kt4-window-header-bg);
+}
+
+.register-account-window__intro {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.register-account-window__mark {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kt4-window-accent);
+  border: 1px solid var(--kt4-window-accent-border);
+  border-radius: 10px;
+  background: var(--kt4-window-accent-soft);
 }
 
 .register-account-window__heading {
   min-width: 0;
   display: grid;
-  gap: 7px;
+  gap: 5px;
 }
 
 .register-account-window__heading h1 {
   margin: 0;
-  color: var(--fluent-text);
-  font-size: 22px;
+  color: var(--kt4-window-text);
+  font-size: 20px;
   font-weight: 800;
   line-height: 1.18;
+  letter-spacing: 0;
 }
 
 .register-account-window__heading p {
   margin: 0;
-  color: var(--fluent-text-muted);
+  max-width: 410px;
+  color: var(--kt4-window-text-muted);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -6330,19 +6356,25 @@ textarea.kt4-themed-field__input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--kt4-window-border);
   border-radius: 6px;
-  background: #fff;
-  color: var(--fluent-text-muted);
+  background: var(--kt4-window-surface-soft);
+  color: var(--kt4-window-text-muted);
   cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
 }
 
 .register-account-window__close:hover,
 .register-account-window__close:focus-visible {
-  background: rgba(15, 108, 189, 0.08);
-  border-color: rgba(15, 108, 189, 0.22);
-  color: var(--fluent-accent);
+  background: var(--kt4-window-accent-soft);
+  border-color: var(--kt4-window-accent-border);
+  color: var(--kt4-window-accent);
   outline: none;
+  transform: translateY(-1px);
 }
 
 .register-account-window__form {
@@ -6356,8 +6388,74 @@ textarea.kt4-themed-field__input {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: 14px 20px 16px;
+  padding: 14px 18px 16px;
   display: grid;
+  align-content: start;
+  gap: 12px;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 44%, transparent);
+}
+
+.register-account-window__body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.register-account-window__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.register-account-window__body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kt4-window-accent) 30%, transparent);
+  background-clip: padding-box;
+}
+
+.register-account-window__section {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--kt4-window-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--kt4-window-surface) 86%, transparent);
+}
+
+.register-account-window__section--compact {
+  gap: 9px;
+}
+
+.register-account-window__section h2 {
+  margin: 0;
+  color: var(--kt4-window-accent);
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 850;
+  letter-spacing: 0;
+}
+
+.register-account-window__section-heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.register-account-window__section-heading > span {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  color: var(--kt4-window-text-muted);
+  border: 1px solid var(--kt4-window-border);
+  border-radius: 999px;
+  background: var(--kt4-window-surface-soft);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.register-account-window__field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -6367,13 +6465,47 @@ textarea.kt4-themed-field__input {
 }
 
 .register-account-window__field span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--kt4-window-text-muted);
   font-size: 13px;
-  font-weight: 700;
+  line-height: 1.25;
+  font-weight: 760;
+  white-space: nowrap;
 }
 
 .register-account-window__field input {
-  min-height: 40px;
+  min-height: 38px;
+  border: 1px solid var(--kt4-window-field-border);
+  border-radius: 8px;
+  background: var(--kt4-window-field-bg);
+  color: var(--kt4-window-text);
   font-size: 14px;
+  box-shadow: none;
+}
+
+.register-account-window__field input::placeholder {
+  color: var(--kt4-window-text-subtle);
+}
+
+.register-account-window__field input:focus {
+  border-color: var(--kt4-window-accent-border);
+  background: var(--kt4-window-field-bg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt4-window-accent) 16%, transparent);
+}
+
+.register-account-window__message {
+  margin: 0;
+  padding: 10px 12px;
+  color: color-mix(in srgb, #ff6b6b 78%, var(--kt4-window-text));
+  border: 1px solid color-mix(in srgb, #ff6b6b 38%, var(--kt4-window-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff6b6b 12%, var(--kt4-window-surface-soft));
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 700;
 }
 
 .register-account-window__footer {
@@ -6381,15 +6513,44 @@ textarea.kt4-themed-field__input {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 12px 20px 14px;
-  border-top: 1px solid #edebe9;
-  background: linear-gradient(180deg, #fbfcfe, #f6f8fb);
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--kt4-window-divider);
+  background: var(--kt4-window-header-bg);
 }
 
 .register-account-window__footer .primary-button,
 .register-account-window__footer .secondary-button {
   min-width: 112px;
   min-height: 40px;
+  border-radius: 8px;
+}
+
+.register-account-window__footer .primary-button {
+  border: 1px solid var(--kt4-window-accent-border);
+  background: var(--kt4-window-accent);
+  color: var(--kt4-window-bg);
+}
+
+.register-account-window__footer .secondary-button {
+  border: 1px solid var(--kt4-window-border);
+  background: var(--kt4-window-surface-soft);
+  color: var(--kt4-window-text-muted);
+}
+
+.register-account-window__footer .primary-button:hover,
+.register-account-window__footer .secondary-button:hover,
+.register-account-window__footer .primary-button:focus-visible,
+.register-account-window__footer .secondary-button:focus-visible {
+  outline: none;
+  border-color: var(--kt4-window-accent-border);
+  background: var(--kt4-window-accent-soft);
+  color: var(--kt4-window-accent);
+}
+
+@media (max-width: 560px) {
+  .register-account-window__field-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .platform-port-dialog-shell {
