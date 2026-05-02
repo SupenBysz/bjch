@@ -1503,6 +1503,9 @@ KT4Runtime.define({
     const conversationListDecorationRenderCache = new Map();
     let conversationEditButtonScheduled = false;
     let conversationEditButtonLastFingerprint = '';
+    let conversationEditButtonOverlayRoot = null;
+    let conversationEditButtonOverlayButton = null;
+    let conversationEditButtonOverlayBound = false;
     let translationPreviewScheduled = false;
     let translationPreviewBoundInput = null;
     let translationPreviewBoundInputHandler = null;
@@ -3108,12 +3111,196 @@ ${contactProfileInjectedPanelRuntime}
       return null;
     }
 
+    function resolveConversationEditButtonRowData(node) {
+      const rowHost = normalizeConversationRowNode(node);
+      if (!(rowHost instanceof HTMLElement) || !isElementVisible(rowHost)) {
+        return null;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      if (rowRect.bottom < 0 || rowRect.top > window.innerHeight) {
+        return null;
+      }
+      const title = extractTitleFromNode(rowHost);
+      if (!title) {
+        return null;
+      }
+      const conversationId = extractConversationIdentity(rowHost, title);
+      if (!conversationId) {
+        return null;
+      }
+      return {
+        node: rowHost,
+        conversationId,
+        peerId: extractConversationPeerId(rowHost) || conversationId,
+        title
+      };
+    }
+
+    function hideConversationEditButtonOverlay() {
+      if (conversationEditButtonOverlayRoot instanceof HTMLElement) {
+        conversationEditButtonOverlayRoot.classList.remove('is-visible');
+      }
+    }
+
+    function positionConversationEditButtonOverlay(rowHost, row) {
+      const root = ensureConversationEditButtonOverlay();
+      if (!(root instanceof HTMLElement) || !(conversationEditButtonOverlayButton instanceof HTMLButtonElement)) {
+        return;
+      }
+      if (!(rowHost instanceof HTMLElement) || !row) {
+        hideConversationEditButtonOverlay();
+        return;
+      }
+      const rect = rowHost.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right <= 0 || rect.left >= window.innerWidth) {
+        hideConversationEditButtonOverlay();
+        return;
+      }
+
+      const button = conversationEditButtonOverlayButton;
+      button.dataset.kt4ConversationId = row.conversationId;
+      button.dataset.kt4PeerId = row.peerId || row.conversationId;
+      button.dataset.kt4Title = row.title;
+      button.dataset.kt4Kind = extractConversationKind(rowHost, row.title);
+      button.dataset.kt4AvatarInitials = buildConversationAvatarInitials(row.title);
+      delete button.dataset.kt4MatchedContactId;
+
+      const x = Math.max(8, Math.min(window.innerWidth - 52, rect.right - 56));
+      const y = Math.max(16, Math.min(window.innerHeight - 16, rect.top + rect.height / 2));
+      root.style.left = x + 'px';
+      root.style.top = y + 'px';
+      root.classList.add('is-visible');
+    }
+
+    function ensureConversationEditButtonOverlay() {
+      if (
+        conversationEditButtonOverlayRoot instanceof HTMLElement
+        && conversationEditButtonOverlayButton instanceof HTMLButtonElement
+        && document.body
+        && document.body.contains(conversationEditButtonOverlayRoot)
+      ) {
+        return conversationEditButtonOverlayRoot;
+      }
+      if (!document.body) {
+        return null;
+      }
+
+      const existingRoot = document.querySelector(
+        '.kt4-telegram-conversation-edit-overlay-root[data-kt4-owned="true"][data-kt4-overlay-current="true"]'
+      );
+      const root = existingRoot instanceof HTMLElement ? existingRoot : document.createElement('div');
+      root.className = 'kt4-telegram-conversation-edit-overlay-root';
+      setElementDatasetValue(root, 'kt4Owned', 'true');
+      root.dataset.kt4OverlayCurrent = 'true';
+
+      let button = root.querySelector('.kt4-telegram-conversation-edit-button[data-kt4-owned="true"]');
+      if (!(button instanceof HTMLButtonElement)) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt4-telegram-conversation-edit-button';
+        setElementDatasetValue(button, 'kt4Owned', 'true');
+        button.setAttribute('aria-label', '编辑客户附加信息');
+        button.title = '编辑客户附加信息';
+        button.textContent = '编辑';
+        const stopEventPropagation = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof event.stopImmediatePropagation === 'function') {
+            event.stopImmediatePropagation();
+          }
+        };
+        const triggerFocusRequest = (event) => {
+          event.preventDefault();
+          stopEventPropagation(event);
+          const now = Date.now();
+          const lastTriggeredAt = Number.parseInt(button.dataset.kt4LastTriggeredAt || '0', 10);
+          if (Number.isFinite(lastTriggeredAt) && now - lastTriggeredAt < 220) {
+            return;
+          }
+          button.dataset.kt4LastTriggeredAt = String(now);
+          const conversationId = normalizeWhitespace(button.dataset.kt4ConversationId || '');
+          const peerId = normalizeWhitespace(button.dataset.kt4PeerId || '') || conversationId;
+          const title = normalizeWhitespace(button.dataset.kt4Title || '');
+          if (!conversationId || !title) {
+            return;
+          }
+          const activeSnapshot = buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+          const isActiveConversation = !!(
+            activeSnapshot &&
+            activeSnapshot.conversationId === conversationId
+          );
+          void contactProfileInjectedPanel.open({
+            conversationId,
+            peerId,
+            title,
+            kind: normalizeWhitespace(button.dataset.kt4Kind || '') || 'user',
+            avatarInitials: normalizeWhitespace(button.dataset.kt4AvatarInitials || '') || undefined,
+            firstVisibleMessageDate: isActiveConversation
+              ? normalizeWhitespace(activeSnapshot.firstVisibleMessageDate)
+              : undefined,
+            matchedContactId: normalizeWhitespace(button.dataset.kt4MatchedContactId || '') || undefined,
+            source: 'conversation-list-edit-button'
+          });
+        };
+        button.addEventListener('pointerdown', stopEventPropagation, true);
+        button.addEventListener('mousedown', stopEventPropagation, true);
+        button.addEventListener('pointerup', triggerFocusRequest, true);
+        button.addEventListener('click', triggerFocusRequest, true);
+        button.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+          }
+          triggerFocusRequest(event);
+        }, true);
+        root.appendChild(button);
+      }
+      if (!document.body.contains(root)) {
+        document.body.appendChild(root);
+      }
+
+      conversationEditButtonOverlayRoot = root;
+      conversationEditButtonOverlayButton = button;
+
+      if (!conversationEditButtonOverlayBound) {
+        conversationEditButtonOverlayBound = true;
+        document.addEventListener('pointermove', (event) => {
+          const targetNode = event.target;
+          if (
+            conversationEditButtonOverlayRoot instanceof HTMLElement &&
+            targetNode instanceof Node &&
+            conversationEditButtonOverlayRoot.contains(targetNode)
+          ) {
+            return;
+          }
+          const row = resolveConversationEditButtonRowData(targetNode);
+          if (!row) {
+            hideConversationEditButtonOverlay();
+            return;
+          }
+          positionConversationEditButtonOverlay(row.node, row);
+        }, true);
+        document.addEventListener('pointerleave', (event) => {
+          if (event.relatedTarget instanceof Node && document.documentElement.contains(event.relatedTarget)) {
+            return;
+          }
+          hideConversationEditButtonOverlay();
+        }, true);
+        window.addEventListener('scroll', hideConversationEditButtonOverlay, true);
+        window.addEventListener('resize', hideConversationEditButtonOverlay, true);
+      }
+
+      return root;
+    }
+
     function removeLegacyConversationEditButtons() {
       document.querySelectorAll(
         '.kt4-telegram-conversation-edit-overlay-root[data-kt4-owned="true"], '
         + '.kt4-telegram-conversation-edit-overlay-root[data-kt4-owned="true"]'
       ).forEach((node) => {
         if (node instanceof HTMLElement) {
+          if (node.dataset.kt4OverlayCurrent === 'true') {
+            return;
+          }
           node.remove();
         }
       });
@@ -3198,115 +3385,8 @@ ${contactProfileInjectedPanelRuntime}
       if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const rowRect = rowHost.getBoundingClientRect();
-      if (rowRect.bottom < 0 || rowRect.top > window.innerHeight) {
-        removeConversationEditButton(rowHost);
-        return;
-      }
-
-      const mount = findConversationEditButtonMount(rowHost);
-      if (!(mount instanceof HTMLElement)) {
-        removeConversationEditButton(rowHost);
-        return;
-      }
-      mount.classList.add('kt4-telegram-conversation-edit-button-mount');
-      rowHost.classList.add('kt4-telegram-conversation-edit-row');
-
-      const rowId = getConversationListRowNodeId(rowHost);
-      const existingButtons = Array.from(
-        rowHost.querySelectorAll(
-          '.kt4-telegram-conversation-edit-button[data-kt4-owned="true"][data-kt4-row-id="' + rowId + '"], '
-          + '.kt4-telegram-conversation-edit-button[data-kt4-owned="true"][data-kt4-row-id="' + rowId + '"]'
-        )
-      ).filter((button) => button instanceof HTMLButtonElement);
-      let button = existingButtons[0];
-      for (const duplicate of existingButtons.slice(1)) {
-        duplicate.remove();
-      }
-      if (!(button instanceof HTMLButtonElement)) {
-        button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'kt4-telegram-conversation-edit-button';
-        setElementDatasetValue(button, 'kt4Owned', 'true');
-        setElementDatasetValue(button, 'kt4Owned', 'true');
-        setElementDatasetValue(button, 'kt4RowId', rowId);
-        setElementDatasetValue(button, 'kt4RowId', rowId);
-        button.setAttribute('aria-label', '编辑客户附加信息');
-        button.title = '编辑客户附加信息';
-        button.textContent = '编辑';
-        const stopEventPropagation = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (typeof event.stopImmediatePropagation === 'function') {
-            event.stopImmediatePropagation();
-          }
-        };
-        const triggerFocusRequest = (event) => {
-          event.preventDefault();
-          stopEventPropagation(event);
-          const now = Date.now();
-          const lastTriggeredAt = Number.parseInt(button.dataset.kt4LastTriggeredAt || '0', 10);
-          if (Number.isFinite(lastTriggeredAt) && now - lastTriggeredAt < 220) {
-            return;
-          }
-          button.dataset.kt4LastTriggeredAt = String(now);
-          const conversationId = normalizeWhitespace(button.dataset.kt4ConversationId || '');
-          const peerId = normalizeWhitespace(button.dataset.kt4PeerId || '') || conversationId;
-          const title = normalizeWhitespace(button.dataset.kt4Title || '');
-          if (!conversationId || !title) {
-            return;
-          }
-          const activeSnapshot = buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
-          const isActiveConversation = !!(
-            activeSnapshot &&
-            activeSnapshot.conversationId === conversationId
-          );
-          void contactProfileInjectedPanel.open({
-            conversationId,
-            peerId,
-            title,
-            kind: normalizeWhitespace(button.dataset.kt4Kind || '') || 'user',
-            avatarInitials: normalizeWhitespace(button.dataset.kt4AvatarInitials || '') || undefined,
-            firstVisibleMessageDate: isActiveConversation
-              ? normalizeWhitespace(activeSnapshot.firstVisibleMessageDate)
-              : undefined,
-            matchedContactId: normalizeWhitespace(button.dataset.kt4MatchedContactId || '') || undefined,
-            source: 'conversation-list-edit-button'
-          });
-        };
-        button.addEventListener('pointerdown', stopEventPropagation, true);
-        button.addEventListener('mousedown', stopEventPropagation, true);
-        button.addEventListener('pointerup', triggerFocusRequest, true);
-        button.addEventListener('click', triggerFocusRequest, true);
-        button.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') {
-            return;
-          }
-          triggerFocusRequest(event);
-        }, true);
-      }
-      if (button.parentElement !== mount) {
-        mount.appendChild(button);
-      }
-      setElementDatasetValue(button, 'kt4Owned', 'true');
-      setElementDatasetValue(button, 'kt4Owned', 'true');
-      setElementDatasetValue(button, 'kt4RowId', rowId);
-      setElementDatasetValue(button, 'kt4RowId', rowId);
-
-      const signature = JSON.stringify([
-        row.conversationId,
-        row.peerId,
-        row.title
-      ]);
-      if (button.dataset.kt4ButtonSignature !== signature) {
-        button.dataset.kt4ButtonSignature = signature;
-        button.dataset.kt4ConversationId = row.conversationId;
-        button.dataset.kt4PeerId = row.peerId || row.conversationId;
-        button.dataset.kt4Title = row.title;
-        button.dataset.kt4Kind = extractConversationKind(node, row.title);
-        button.dataset.kt4AvatarInitials = buildConversationAvatarInitials(row.title);
-      }
-      delete button.dataset.kt4MatchedContactId;
+      removeConversationEditButton(rowHost);
+      ensureConversationEditButtonOverlay();
     }
 
     function buildConversationEditButtonFingerprint(rows) {
@@ -3327,10 +3407,12 @@ ${contactProfileInjectedPanelRuntime}
       const rows = collectVisibleConversationRows();
       if (!rows.length) {
         conversationEditButtonLastFingerprint = '';
+        hideConversationEditButtonOverlay();
         removeLegacyConversationEditButtons();
         return;
       }
 
+      ensureConversationEditButtonOverlay();
       const fingerprint = buildConversationEditButtonFingerprint(rows);
       if (fingerprint === conversationEditButtonLastFingerprint) {
         return;
@@ -10958,24 +11040,40 @@ const telegramAdapterStyles = String.raw`
   text-overflow: ellipsis !important;
 }
 
-.kt4-telegram-conversation-edit-button-mount {
-  position: relative !important;
-  z-index: 100001 !important;
-  pointer-events: auto !important;
-}
-
-.kt4-telegram-conversation-edit-button {
-  position: relative;
+.kt4-telegram-conversation-edit-overlay-root {
+  position: fixed !important;
+  left: 0;
+  top: 0;
   z-index: 100002;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 0;
-  min-width: 0;
-  max-width: 0;
-  height: auto;
+  width: 44px;
+  height: 24px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease, visibility 120ms ease;
+}
+
+.kt4-telegram-conversation-edit-overlay-root.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  height: 24px;
   margin-left: 0;
-  padding: 2px 0;
+  padding: 2px 8px;
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -10985,40 +11083,22 @@ const telegramAdapterStyles = String.raw`
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  flex: 0 0 0;
-  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, max-width 120ms ease;
-}
-
-.kt4-telegram-conversation-edit-row:hover .kt4-telegram-conversation-edit-button,
-.kt4-telegram-conversation-edit-row:focus-within .kt4-telegram-conversation-edit-button {
-  width: auto;
-  max-width: 64px;
-  margin-left: 10px;
-  padding: 2px 8px;
   opacity: 1;
+  visibility: inherit;
   overflow: visible;
-  pointer-events: auto;
-  flex: 0 0 auto;
+  pointer-events: inherit;
+  flex: 0 0 44px;
+  box-shadow: none;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.kt4-telegram-conversation-edit-button:hover {
+.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:hover {
   background: rgba(148, 163, 184, 0.18);
   color: var(--primary-text-color, rgba(255, 255, 255, 0.96));
 }
 
-.kt4-telegram-conversation-edit-button:focus-visible {
+.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:focus-visible {
   outline: none;
-  width: auto;
-  max-width: 64px;
-  margin-left: 10px;
-  padding: 2px 8px;
-  opacity: 1;
-  overflow: visible;
-  pointer-events: auto;
-  flex: 0 0 auto;
   background: rgba(148, 163, 184, 0.22);
   color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
 }

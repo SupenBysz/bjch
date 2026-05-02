@@ -1063,9 +1063,10 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
     /\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\], '\s*\+\s*'\.kt4-telegram-conversation-edit-button\[data-kt4-owned="true"\]/
   );
   assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
-  assert.match(source, /setElementDatasetValue\(button, 'kt4Owned', 'true'\)/);
-  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
-  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+  assert.match(source, /setElementDatasetValue\(root, 'kt4Owned', 'true'\)/);
+  assert.match(source, /root\.dataset\.kt4OverlayCurrent = 'true'/);
+  assert.match(source, /button\.dataset\.kt4ConversationId = row\.conversationId/);
+  assert.doesNotMatch(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
 
   assert.match(
     source,
@@ -1079,4 +1080,46 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
+});
+
+test('telegram list edit button hover visibility keeps layout geometry stable', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const overlayStyleStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root {');
+  const revealStyleStart = source.indexOf(
+    '.kt4-telegram-conversation-edit-overlay-root.is-visible'
+  );
+  const buttonStyleStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button {');
+  const buttonHoverStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:hover {');
+
+  assert.notEqual(overlayStyleStart, -1);
+  assert.notEqual(revealStyleStart, -1);
+  assert.notEqual(buttonStyleStart, -1);
+  assert.notEqual(buttonHoverStart, -1);
+
+  const overlayStyle = source.slice(overlayStyleStart, revealStyleStart);
+  const revealStyle = source.slice(revealStyleStart, buttonStyleStart);
+  const buttonStyle = source.slice(buttonStyleStart, buttonHoverStart);
+
+  assert.match(source, /function ensureConversationEditButtonOverlay\(\) \{/);
+  assert.match(source, /document\.body\.appendChild\(root\)/);
+  assert.match(source, /document\.addEventListener\('pointermove'/);
+  assert.match(source, /document\.addEventListener\('pointerleave'/);
+  assert.match(source, /document\.documentElement\.contains\(event\.relatedTarget\)/);
+  assert.match(source, /removeConversationEditButton\(rowHost\)/);
+  assert.doesNotMatch(source, /rowHost\.appendChild\(mount\)/);
+  assert.match(overlayStyle, /position:\s*fixed !important;/);
+  assert.match(overlayStyle, /width:\s*44px;/);
+  assert.match(overlayStyle, /pointer-events:\s*none;/);
+  assert.match(buttonStyle, /position:\s*relative;/);
+  assert.match(buttonStyle, /width:\s*44px;/);
+  assert.match(buttonStyle, /flex:\s*0 0 44px;/);
+  assert.match(buttonStyle, /visibility:\s*inherit;/);
+  assert.match(buttonStyle, /pointer-events:\s*inherit;/);
+  assert.match(revealStyle, /opacity:\s*1;/);
+  assert.match(revealStyle, /visibility:\s*visible;/);
+  assert.doesNotMatch(
+    revealStyle,
+    /\b(?:width|min-width|max-width|height|margin|margin-left|padding|flex|right|top|transform):/
+  );
+  assert.doesNotMatch(source, /\.kt4-telegram-conversation-edit-row:hover \.kt4-telegram-conversation-edit-button/);
 });
