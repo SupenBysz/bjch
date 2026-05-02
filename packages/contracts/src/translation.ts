@@ -104,6 +104,7 @@ export interface TranslationRequestV1 {
   targetLang: string;
   text: string;
   contextMessages?: string[];
+  expectedQuotaOwnershipVersion?: number;
 }
 
 export interface TranslationUsageV1 {
@@ -135,6 +136,9 @@ export interface TranslationUsageV1 {
   quotaSourceMode?: string;
   quotaSourceType?: string;
   quotaSourceId?: string;
+  quotaOwnershipMode?: 'shared' | 'allocated';
+  quotaOwnershipVersion?: number;
+  displayScope?: string;
 }
 
 export interface TranslationResultV1 {
@@ -166,6 +170,7 @@ export interface TranslationClientExecutionPrepareRequestV1 {
   targetLang: string;
   text: string;
   quotaSourceMode?: 'inherited' | 'personal';
+  expectedQuotaOwnershipVersion?: number;
   forceRefresh?: boolean;
 }
 

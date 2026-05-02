@@ -4211,6 +4211,19 @@ select.workspace-contact-profile-inline-input {
   font-size: 10px;
 }
 
+.workspace-statusbar__countdown {
+  min-width: 28px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fluent-text-muted) 10%, transparent);
+  color: var(--fluent-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .workspace-statusbar__quota {
   display: inline-flex;
   align-items: center;

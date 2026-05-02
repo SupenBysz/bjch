@@ -40,6 +40,9 @@ interface Kt4ResourceAvailability {
   quota_source_type?: string;
   quota_source_id?: string;
   quota_pool_id?: string;
+  quota_ownership_mode?: string;
+  quota_ownership_version?: number;
+  display_scope?: string;
   effective_mode?: string;
   available_amount?: number;
   valid_until?: string;
@@ -60,10 +63,15 @@ interface Kt4Eligibility {
 
 type Kt4StatusBarResourceType = 'character' | 'port' | 'day';
 type Kt4StatusBarSourceMode = 'inherited' | 'personal';
+type Kt4QuotaOwnershipMode = 'shared' | 'allocated';
+type Kt4DisplayScope = 'institution' | 'member' | 'institution_shared' | 'member_allocated';
 type Kt4StatusBarStatus = 'active' | 'low' | 'insufficient' | 'expired' | 'blocked' | 'degraded' | 'unavailable';
 
 interface Kt4StatusBarSnapshot {
   quotaSourceMode?: string;
+  quotaOwnershipMode?: string;
+  quotaOwnershipVersion?: number;
+  displayScope?: string;
   displayResourceType?: string;
   displayAmount?: number;
   status?: string;
@@ -186,6 +194,16 @@ function normalizeStatusBarSourceMode(value: string | undefined): Kt4StatusBarSo
   return value === 'personal' || value === 'inherited' ? value : undefined;
 }
 
+function normalizeQuotaOwnershipMode(value: string | undefined): Kt4QuotaOwnershipMode | undefined {
+  return value === 'shared' || value === 'allocated' ? value : undefined;
+}
+
+function normalizeDisplayScope(value: string | undefined): Kt4DisplayScope | undefined {
+  return value === 'institution' || value === 'member' || value === 'institution_shared' || value === 'member_allocated'
+    ? value
+    : undefined;
+}
+
 function normalizeStatusBarResourceType(value: string | undefined): Kt4StatusBarResourceType | undefined {
   return value === 'character' || value === 'port' || value === 'day' ? value : undefined;
 }
@@ -208,6 +226,12 @@ function normalizeStatusBarStatus(value: string | undefined): Kt4StatusBarStatus
 function mapKt4StatusBarSnapshot(input: Kt4StatusBarSnapshot): DesktopResourceStatusBarSnapshotV1 {
   return {
     quotaSourceMode: normalizeStatusBarSourceMode(input.quotaSourceMode),
+    quotaOwnershipMode: normalizeQuotaOwnershipMode(input.quotaOwnershipMode),
+    quotaOwnershipVersion:
+      typeof input.quotaOwnershipVersion === 'number' && Number.isFinite(input.quotaOwnershipVersion)
+        ? Math.max(0, Math.floor(input.quotaOwnershipVersion))
+        : undefined,
+    displayScope: normalizeDisplayScope(input.displayScope),
     displayResourceType: normalizeStatusBarResourceType(input.displayResourceType),
     displayAmount: typeof input.displayAmount === 'number' && Number.isFinite(input.displayAmount)
       ? Math.max(0, Math.floor(input.displayAmount))

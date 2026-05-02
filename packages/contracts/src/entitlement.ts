@@ -30,6 +30,8 @@ export interface DesktopResourceEligibilityV1 {
 }
 
 export type DesktopResourceStatusBarSourceModeV1 = 'inherited' | 'personal';
+export type DesktopQuotaOwnershipModeV1 = 'shared' | 'allocated';
+export type DesktopResourceDisplayScopeV1 = 'institution' | 'member' | 'institution_shared' | 'member_allocated';
 export type DesktopResourceStatusBarResourceTypeV1 = 'character' | 'port' | 'day';
 export type DesktopResourceStatusBarStatusV1 =
   | 'active'
@@ -42,6 +44,9 @@ export type DesktopResourceStatusBarStatusV1 =
 
 export interface DesktopResourceStatusBarSnapshotV1 {
   quotaSourceMode?: DesktopResourceStatusBarSourceModeV1;
+  quotaOwnershipMode?: DesktopQuotaOwnershipModeV1;
+  quotaOwnershipVersion?: number;
+  displayScope?: DesktopResourceDisplayScopeV1;
   displayResourceType?: DesktopResourceStatusBarResourceTypeV1;
   displayAmount?: number;
   status: DesktopResourceStatusBarStatusV1;

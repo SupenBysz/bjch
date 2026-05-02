@@ -823,6 +823,10 @@ export interface DesktopBridgeApi {
   openNetworkLogWindow(args: { locale: 'zh-CN' | 'en-US' }): Promise<void>;
   onNetworkLogEntry(listener: (entry: NetworkLogEntryV1) => void): () => void;
   getRuntimeSummary(args?: { forceEntitlementRefresh?: boolean }): Promise<HostRuntimeSnapshot>;
+  onEntitlementStatusBarChanged(listener: (payload: {
+    reason: string;
+    entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  }) => void): () => void;
 }
 
 export interface DesktopWindowState {
@@ -1384,6 +1388,18 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getRuntimeSummary(args) {
     return invokeDesktopChannel('get-runtime-summary', args);
+  },
+  onEntitlementStatusBarChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        reason: string;
+        entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+      }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('entitlement-statusbar-changed', handler);
   }
 };
 

@@ -15,6 +15,7 @@ interface RemoteRuntimeDispatchRequest {
   targetLang: string;
   text: string;
   contextMessages?: string[];
+  expectedQuotaOwnershipVersion?: number;
 }
 
 interface RemoteRuntimeDispatchUsage {
@@ -38,6 +39,9 @@ interface RemoteRuntimeDispatchUsage {
   quotaSourceMode?: string;
   quotaSourceType?: string;
   quotaSourceId?: string;
+  quotaOwnershipMode?: string;
+  quotaOwnershipVersion?: number;
+  displayScope?: string;
 }
 
 interface RemoteRuntimeDispatchResult {
@@ -101,6 +105,9 @@ function buildGatewayRequest(
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     text: request.text,
+    ...(typeof request.expectedQuotaOwnershipVersion === 'number' && Number.isFinite(request.expectedQuotaOwnershipVersion)
+      ? { expectedQuotaOwnershipVersion: Math.max(0, Math.floor(request.expectedQuotaOwnershipVersion)) }
+      : {}),
     ...(contextMessages.length > 0 ? { contextMessages } : {})
   };
 }
@@ -253,7 +260,14 @@ function assertSuccessfulDispatch(
       cachePolicy: result.usage.cachePolicy,
       quotaSourceMode: result.usage.quotaSourceMode,
       quotaSourceType: result.usage.quotaSourceType,
-      quotaSourceId: result.usage.quotaSourceId
+      quotaSourceId: result.usage.quotaSourceId,
+      quotaOwnershipMode: result.usage.quotaOwnershipMode === 'shared' || result.usage.quotaOwnershipMode === 'allocated'
+        ? result.usage.quotaOwnershipMode
+        : undefined,
+      quotaOwnershipVersion: typeof result.usage.quotaOwnershipVersion === 'number' && Number.isFinite(result.usage.quotaOwnershipVersion)
+        ? Math.max(0, Math.floor(result.usage.quotaOwnershipVersion))
+        : undefined,
+      displayScope: result.usage.displayScope
     }
   };
 }

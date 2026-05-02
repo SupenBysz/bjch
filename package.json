@@ -1,5 +1,6 @@
 {
   "name": "kt4-desktop-client",
+  "productName": "宝金出海",
   "version": "4.0.0",
   "private": true,
   "description": "KT4 desktop client mainline migrated from the kt4-desktop baseline",
@@ -25,7 +26,9 @@
     "type-check:apps": "npm run type-check -w @kt4/desktop-main && npm run type-check -w @kt4/desktop-preload && npm run type-check -w @kt4/desktop-renderer",
     "build:desktop-shell": "npm run build:packages && npm run build:apps",
     "start:desktop-shell": "npm run build:desktop-shell && electron apps/desktop-main/dist/index.js",
-    "package:mac:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"KT4 Desktop Client\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt4desktopclient --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$'"
+    "package:mac:dir": "npm run package:mac:arm64:dir",
+    "package:mac:arm64:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"bjch\" --platform=darwin --arch=arm64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt4desktopclient --executable-name=bjch --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$' && node scripts/set-macos-bundle-display-name.mjs \"release/bjch-darwin-arm64/bjch.app/Contents/Info.plist\" && codesign --force --deep --sign - \"release/bjch-darwin-arm64/bjch.app\"",
+    "package:mac:x64:dir": "npm run verify:desktop-shell && npm run build:desktop-shell && ./node_modules/.bin/electron-packager . \"bjch\" --platform=darwin --arch=x64 --out=release --overwrite --app-bundle-id=cc.ktyun.kt4desktopclient --executable-name=bjch --prune=false --ignore='^/release$' --ignore='^/tmp$' --ignore='^/.git$' && node scripts/set-macos-bundle-display-name.mjs \"release/bjch-darwin-x64/bjch.app/Contents/Info.plist\" && codesign --force --deep --sign - \"release/bjch-darwin-x64/bjch.app\""
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",

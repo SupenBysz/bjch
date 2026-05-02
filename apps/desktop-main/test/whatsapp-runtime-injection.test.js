@@ -291,6 +291,34 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
 });
 
+test('local whatsapp runtime ignores composer clicks before resolving send buttons', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const likelyStart = source.indexOf('function isLikelyWhatsAppSendButton(node, inputNode) {', runtimeStart);
+  const finderStart = source.indexOf('function findOutgoingSendButton(inputNode) {', likelyStart);
+  const handlerStart = source.indexOf('function handleOutgoingSendWindowClick(event) {', runtimeStart);
+  assert.notEqual(likelyStart, -1);
+  assert.notEqual(finderStart, -1);
+  assert.notEqual(handlerStart, -1);
+  const likelySnippet = source.slice(likelyStart, likelyStart + 2600);
+  const finderSnippet = source.slice(finderStart, finderStart + 1600);
+  const handlerSnippet = source.slice(handlerStart, handlerStart + 1800);
+
+  assert.match(source, /function resolveEventTargetElement\(target\)/);
+  assert.match(source, /function isEventInsideWhatsAppComposer\(target, inputNode\)/);
+  assert.match(likelySnippet, /if \(isEventInsideWhatsAppComposer\(candidate, inputNode\)\)/);
+  assert.match(likelySnippet, /const explicitSend =/);
+  assert.doesNotMatch(likelySnippet, /typeof candidate\.className/);
+  assert.match(handlerSnippet, /if \(isEventInsideWhatsAppComposer\(event && event\.target, inputNode\)\)/);
+  assert.ok(
+    handlerSnippet.indexOf('isEventInsideWhatsAppComposer(event && event.target, inputNode)') <
+      handlerSnippet.indexOf('resolveEventTargetElement(event && event.target)')
+  );
+  assert.doesNotMatch(finderSnippet, /\[class\*="send" i\]/);
+  assert.doesNotMatch(handlerSnippet, /\[class\*="send" i\]/);
+});
+
 test('local whatsapp runtime extracts account identity from Store and localStorage fallbacks', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');

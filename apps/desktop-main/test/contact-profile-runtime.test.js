@@ -70,13 +70,23 @@ function createDetail(overrides = {}) {
     profileData: {
       name: CONTACT.displayName,
       language: 'en-us',
-      beginTime: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      beginTime: localDateOnlyDaysAgo(1),
       ...(overrides.profileData ?? {})
     },
     schemaVersion: FIELD_SCHEMA.version,
     tagSchemaVersion: TAG_SCHEMA.version,
     tagValues: overrides.tagValues ?? []
   };
+}
+
+function localDateOnlyDaysAgo(days) {
+  const value = new Date();
+  value.setDate(value.getDate() - days);
+  return [
+    String(value.getFullYear()).padStart(4, '0'),
+    String(value.getMonth() + 1).padStart(2, '0'),
+    String(value.getDate()).padStart(2, '0')
+  ].join('-');
 }
 
 function unexpectedMethod(name) {

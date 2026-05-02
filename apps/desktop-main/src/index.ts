@@ -227,7 +227,7 @@ import { createNetworkLogRuntime } from './network-log-runtime';
 
 loadDesktopEnv();
 
-const DEFAULT_APP_DISPLAY_NAME = '客户端';
+const DEFAULT_APP_DISPLAY_NAME = '宝金出海';
 const APP_VERSION = '4.0.0';
 const execFileAsync = promisify(execFile);
 type DesktopBrandLocale = 'zh-CN' | 'en-US';
@@ -237,10 +237,10 @@ const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
   adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
-  clientTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  clientTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
   clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace' },
-  applicationTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
-  textLogo: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  applicationTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
+  textLogo: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
   horizontalLogoUrl: '',
   squareLogoUrl: '',
   enabled: true
@@ -1107,6 +1107,7 @@ async function sendTranslationGatewayRequest<T>(args: {
 function buildLocalTranslationPreparePayload(request: TranslationRequestV1): TranslationClientExecutionPrepareRequestV1 {
   const authSnapshot = authRuntime.snapshot();
   const identity = runtimeIdentityRuntime.snapshot().identity;
+  const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
   return {
     requestId: request.requestId,
     conversationId: request.conversationId,
@@ -1121,7 +1122,7 @@ function buildLocalTranslationPreparePayload(request: TranslationRequestV1): Tra
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     text: request.text,
-    quotaSourceMode: 'inherited'
+    ...(typeof expectedQuotaOwnershipVersion === 'number' ? { expectedQuotaOwnershipVersion } : {})
   };
 }
 
@@ -1546,13 +1547,71 @@ const entitlementRuntime = createEntitlementRuntime({
   authRuntime,
   identityRuntime: runtimeIdentityRuntime
 });
+const ENTITLEMENT_CHARGED_TRANSLATION_REFRESH_COALESCE_MS = 1_000;
+let chargedTranslationEntitlementRefreshTimer: NodeJS.Timeout | null = null;
+let chargedTranslationEntitlementRefreshReason: string | null = null;
+
+function resolveCurrentQuotaOwnershipVersion(preferredVersion?: number) {
+  if (typeof preferredVersion === 'number' && Number.isFinite(preferredVersion) && preferredVersion > 0) {
+    return Math.floor(preferredVersion);
+  }
+  const statusBarVersion = entitlementRuntime.snapshot().statusBar?.quotaOwnershipVersion;
+  return typeof statusBarVersion === 'number' && Number.isFinite(statusBarVersion) && statusBarVersion > 0
+    ? Math.floor(statusBarVersion)
+    : undefined;
+}
+
+function withCurrentQuotaOwnershipVersion<T extends TranslationRequestV1>(request: T): T {
+  const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
+  if (typeof expectedQuotaOwnershipVersion !== 'number') {
+    return request;
+  }
+  return {
+    ...request,
+    expectedQuotaOwnershipVersion
+  };
+}
+
+function refreshEntitlementAfterChargedTranslation(result: TranslationResultV1, reason: string) {
+  const chargedCharCount = result.usage?.chargedCharCount ?? 0;
+  if (result.usage?.billingStatus !== 'charged' || chargedCharCount <= 0) {
+    return;
+  }
+
+  chargedTranslationEntitlementRefreshReason = reason;
+  if (chargedTranslationEntitlementRefreshTimer) {
+    return;
+  }
+
+  chargedTranslationEntitlementRefreshTimer = setTimeout(() => {
+    const refreshReason = chargedTranslationEntitlementRefreshReason ?? reason;
+    chargedTranslationEntitlementRefreshTimer = null;
+    chargedTranslationEntitlementRefreshReason = null;
+    void refreshEntitlementRuntime(refreshReason);
+  }, ENTITLEMENT_CHARGED_TRANSLATION_REFRESH_COALESCE_MS);
+}
+
+function broadcastEntitlementStatusBarChanged(reason: string, entitlement: ReturnType<typeof entitlementRuntime.snapshot>) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendCompatChannel(window.webContents, 'kt4-desktop:entitlement-statusbar-changed', {
+        reason,
+        entitlement
+      });
+    }
+  }
+}
+
 async function refreshEntitlementRuntime(correlationId: string) {
-  await entitlementRuntime.sync(correlationId).catch((error) => {
+  const snapshot = await entitlementRuntime.sync(correlationId).catch((error) => {
     console.warn('[entitlement-runtime] refresh failed', {
       correlationId,
       error: error instanceof Error ? error.message : String(error)
     });
+    return entitlementRuntime.snapshot();
   });
+  broadcastEntitlementStatusBarChanged(correlationId, snapshot);
+  return snapshot;
 }
 const consumptionModeRuntime = createConsumptionModeRuntime({
   client: consumptionModeClient,
@@ -2975,7 +3034,9 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
   maxConcurrency: 0,
   async translate(request) {
     try {
-      return await translationOrchestrator.translate(request);
+      const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(request));
+      refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-message-display-translation');
+      return result;
     } finally {
       translationSnapshot = translationOrchestrator.snapshot();
     }
@@ -5046,14 +5107,19 @@ async function probeAIMessageDisplayRetranslateAvailability(
     const checkedAt = new Date().toISOString();
     const probeText = 'kt4 ai context availability probe';
     try {
+      const accessToken = normalizeRuntimeText(authRuntime.getAccessToken());
+      const headers = sanitizeHttpHeaders({
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
+        'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
+      });
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
       const response = await net.fetch(url, {
         method: 'POST',
-        headers: sanitizeHttpHeaders({
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
-          'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
-        }),
+        headers,
         body: JSON.stringify({
           requestId: `desktop-ai-context-availability-${nowMs}`,
           conversationId: 'desktop-ai-context-availability',
@@ -5727,11 +5793,10 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
     }
   });
 
-  const result = await translationOrchestrator.translate(request);
+  const meteredRequest = withCurrentQuotaOwnershipVersion(request);
+  const result = await translationOrchestrator.translate(meteredRequest);
   translationSnapshot = translationOrchestrator.snapshot();
-  if ((result.usage?.chargedCharCount ?? result.usage?.billableCharCount ?? 0) > 0) {
-    void refreshEntitlementRuntime('desktop-entitlement-after-translation');
-  }
+  refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation');
 
   if (
     !shouldBypassConversationArchiveReusableTranslation(request) &&
@@ -6272,7 +6337,9 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       appendEvent: processConversationEvent,
       async translate(translationRequest) {
         try {
-          return await translationOrchestrator.translate(translationRequest);
+          const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(translationRequest));
+          refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-outgoing-translation');
+          return result;
         } finally {
           translationSnapshot = translationOrchestrator.snapshot();
         }
@@ -11955,11 +12022,9 @@ ipcMain.handle(
         if (cached) {
           return cached;
         }
-        const result = await translationOrchestrator.translate(translationRequest);
+        const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(translationRequest));
         writeLocalTranslationPreviewResultCache(previewCacheKey, result);
-        if ((result.usage?.chargedCharCount ?? result.usage?.billableCharCount ?? 0) > 0) {
-          void refreshEntitlementRuntime('desktop-entitlement-after-translation-preview');
-        }
+        refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation-preview');
         return result;
       },
       selectedProvider
@@ -12598,7 +12663,7 @@ ipcMain.handle(
   ): Promise<HostRuntimeSnapshot> => {
     await syncPrivateServiceContext();
     if (args?.forceEntitlementRefresh) {
-      await entitlementRuntime.sync('desktop-entitlement-statusbar-manual-refresh');
+      await refreshEntitlementRuntime('desktop-entitlement-statusbar-manual-refresh');
     } else {
       await entitlementRuntime.syncIfStale('desktop-entitlement-statusbar-summary', 30_000);
     }

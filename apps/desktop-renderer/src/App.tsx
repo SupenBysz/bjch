@@ -501,6 +501,10 @@ type DesktopBridgeApi = {
   }): Promise<void>;
   setWorkspaceRuntimeTheme(args: { theme: DesktopWindowTheme }): Promise<void>;
   getRuntimeSummary(args?: { forceEntitlementRefresh?: boolean }): Promise<HostRuntimeSnapshot>;
+  onEntitlementStatusBarChanged?(listener: (payload: {
+    reason: string;
+    entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  }) => void): () => void;
 };
 
 type DesktopWindowState = {
@@ -523,6 +527,11 @@ type DesktopWindowApi = {
 };
 
 type RuntimeSummary = Awaited<ReturnType<DesktopBridgeApi['getRuntimeSummary']>>;
+type QuotaStatusBarRefreshReason = 'auto' | 'manual' | 'retry' | 'event' | 'translation';
+const QUOTA_STATUS_BAR_FOREGROUND_REFRESH_MS = 30_000;
+const QUOTA_STATUS_BAR_BACKGROUND_REFRESH_MS = 90_000;
+const QUOTA_STATUS_BAR_RETRY_MS = 15_000;
+
 type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 & {
   schemaVersion?: number;
   userDataPath?: string;
@@ -1235,7 +1244,7 @@ const LOGIN_SCENE_COPY: Record<
   'zh-CN': {
     title: '欢迎登录',
     leadLines: [
-      '保金出海，聚焦社交平台客户沟通、自动翻译、推荐回复、接粉获客、客户运营与自动化作业，',
+      '宝金出海，聚焦社交平台客户沟通、自动翻译、推荐回复、接粉获客、客户运营与自动化作业，',
       '帮助业务团队更高效、持续地跟进客户。',
       ''
     ],
@@ -1525,10 +1534,10 @@ const CLIENT_THEME_CSS_VARIABLES: Record<keyof Kt4ClientThemeTokensV1, string> =
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
   adminSubtitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
-  clientTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  clientTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
   clientSubtitle: { 'zh-CN': '业务工作台', 'en-US': 'Business Workspace' },
-  applicationTitle: { 'zh-CN': '客户端', 'en-US': 'Client' },
-  textLogo: { 'zh-CN': '客户端', 'en-US': 'Client' },
+  applicationTitle: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
+  textLogo: { 'zh-CN': '宝金出海', 'en-US': 'BJCH' },
   horizontalLogoUrl: '',
   squareLogoUrl: '',
   clientTheme: DEFAULT_CLIENT_THEME,
@@ -3090,7 +3099,7 @@ const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; enginee
   { id: 'shortcuts', zh: '快捷键', en: 'Shortcuts' },
   { id: 'account', zh: '账号与安全', en: 'Account & Security' },
   { id: 'plugins', zh: '插件列表', en: 'Plugins', engineeringOnly: true },
-  { id: 'about', zh: '关于客户端', en: 'About' }
+  { id: 'about', zh: '关于宝金出海', en: 'About' }
 ];
 
 const TEAM_NAV: Array<{ id: TeamSection; zh: string; en: string }> = [
@@ -4801,6 +4810,22 @@ function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 
   return locale === 'zh-CN' ? `${amount} ${unit}` : `${amount} ${unit}`;
 }
 
+function resolveQuotaOwnershipDisplayLabel(
+  snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  locale: Locale
+) {
+  if (snapshot?.quotaOwnershipMode === 'allocated' || snapshot?.displayScope === 'member' || snapshot?.displayScope === 'member_allocated') {
+    return locale === 'zh-CN' ? '个人可用额度' : 'Personal available quota';
+  }
+  if (snapshot?.quotaOwnershipMode === 'shared' || snapshot?.displayScope === 'institution' || snapshot?.displayScope === 'institution_shared') {
+    return locale === 'zh-CN' ? '机构共享额度' : 'Institution shared quota';
+  }
+  if (snapshot?.quotaSourceMode === 'personal') {
+    return locale === 'zh-CN' ? '个人可用额度' : 'Personal available quota';
+  }
+  return locale === 'zh-CN' ? '机构共享额度' : 'Institution shared quota';
+}
+
 function renderQuotaAmountValue(
   snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
   locale: Locale,
@@ -4837,33 +4862,29 @@ function resolveQuotaStatusBarTone(snapshot: DesktopResourceStatusBarSnapshotV1 
   if (snapshot.status === 'insufficient' || snapshot.status === 'expired' || snapshot.status === 'blocked') {
     return 'blocked';
   }
-  if (snapshot.quotaSourceMode === 'personal') {
+  if (snapshot.quotaOwnershipMode === 'allocated' || snapshot.displayScope === 'member' || snapshot.displayScope === 'member_allocated' || snapshot.quotaSourceMode === 'personal') {
     return 'personal';
   }
   return 'inherited';
 }
 
-function resolveQuotaStatusBarSourceLabel(
-  sourceMode: DesktopResourceStatusBarSnapshotV1['quotaSourceMode'],
-  locale: Locale
-) {
-  if (sourceMode === 'personal') {
-    return locale === 'zh-CN' ? '个人额度' : 'Personal quota';
-  }
-  return locale === 'zh-CN' ? '上级配额' : 'Upstream quota';
+function resolveQuotaStatusBarSourceLabel(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
+  return resolveQuotaOwnershipDisplayLabel(snapshot, locale);
 }
 
 function resolveQuotaStatusBarTooltip(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
   if (!snapshot) {
     return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota status is unavailable';
   }
-  const source = resolveQuotaStatusBarSourceLabel(snapshot.quotaSourceMode, locale);
+  const source = resolveQuotaStatusBarSourceLabel(snapshot, locale);
   const value = resolveQuotaStatusBarText(snapshot, locale);
   const updatedAt = snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString(locale) : '-';
+  const ownershipVersion = snapshot.quotaOwnershipVersion ? `v${snapshot.quotaOwnershipVersion}` : '';
   const parts =
-    locale === 'zh-CN'
-      ? [`来源：${source}`, `余额：${value}`, `更新时间：${updatedAt}`]
-      : [`Source: ${source}`, `Balance: ${value}`, `Updated: ${updatedAt}`];
+    (locale === 'zh-CN'
+      ? [`口径：${source}`, `余额：${value}`, ownershipVersion ? `策略版本：${ownershipVersion}` : '', `更新时间：${updatedAt}`]
+      : [`Scope: ${source}`, `Balance: ${value}`, ownershipVersion ? `Policy version: ${ownershipVersion}` : '', `Updated: ${updatedAt}`]
+    ).filter(Boolean);
   if (snapshot.message || snapshot.stale) {
     parts.push(
       locale === 'zh-CN'
@@ -4892,6 +4913,9 @@ export function App() {
   const [consumptionModeActionState, setConsumptionModeActionState] = useState<'idle' | 'switching'>('idle');
   const [pendingConsumptionMode, setPendingConsumptionMode] = useState<Kt4ConsumptionModeCodeV1 | null>(null);
   const [quotaStatusBarRefreshState, setQuotaStatusBarRefreshState] = useState<'idle' | 'refreshing'>('idle');
+  const [quotaStatusBarNextRefreshAt, setQuotaStatusBarNextRefreshAt] = useState<number | null>(null);
+  const [quotaStatusBarCountdownSeconds, setQuotaStatusBarCountdownSeconds] = useState<number | null>(null);
+  const [quotaStatusBarLastRefreshError, setQuotaStatusBarLastRefreshError] = useState<string | null>(null);
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
@@ -4899,6 +4923,7 @@ export function App() {
   const authRenderSignatureRef = useRef('');
   const summaryRenderSignatureRef = useRef('');
   const pluginResolutionRenderSignatureRef = useRef('');
+  const quotaStatusBarRefreshInFlightRef = useRef(false);
 
   const commitAuth = (nextAuth: DesktopAuthSnapshotV1 | null) => {
     const nextSignature = stableSerialize(nextAuth);
@@ -5263,6 +5288,27 @@ export function App() {
     setAppMessage(null);
   };
 
+  const clearQuotaStatusBarRefreshSchedule = () => {
+    setQuotaStatusBarNextRefreshAt(null);
+    setQuotaStatusBarCountdownSeconds(null);
+  };
+
+  const resolveQuotaStatusBarAutoRefreshDelayMs = () => (
+    windowState?.isFocused === false
+      ? QUOTA_STATUS_BAR_BACKGROUND_REFRESH_MS
+      : QUOTA_STATUS_BAR_FOREGROUND_REFRESH_MS
+  );
+
+  const scheduleQuotaStatusBarRefresh = (delayMs = resolveQuotaStatusBarAutoRefreshDelayMs()) => {
+    if (!isAuthenticated) {
+      clearQuotaStatusBarRefreshSchedule();
+      return;
+    }
+    const normalizedDelay = Math.max(1_000, delayMs);
+    setQuotaStatusBarNextRefreshAt(Date.now() + normalizedDelay);
+    setQuotaStatusBarCountdownSeconds(Math.max(0, Math.ceil(normalizedDelay / 1000)));
+  };
+
   const openTagCenterLivePreview = () => {
     clearTagCenterLivePreviewTimer();
     setIsTagCenterLivePreviewMounted(true);
@@ -5468,6 +5514,70 @@ export function App() {
       }
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge?.onEntitlementStatusBarChanged) {
+      return undefined;
+    }
+
+    return bridge.onEntitlementStatusBarChanged((payload) => {
+      if (!payload?.entitlement) {
+        return;
+      }
+      quotaStatusBarRefreshInFlightRef.current = false;
+      setQuotaStatusBarRefreshState('idle');
+      setQuotaStatusBarLastRefreshError(null);
+      scheduleQuotaStatusBarRefresh();
+      setSummary((current) => {
+        if (!current) {
+          return current;
+        }
+        const nextSummary = {
+          ...current,
+          entitlement: payload.entitlement
+        };
+        const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
+        if (summaryRenderSignatureRef.current === nextSignature) {
+          return current;
+        }
+        summaryRenderSignatureRef.current = nextSignature;
+        return nextSummary;
+      });
+    });
+  }, [bridge, isAuthenticated, windowState?.isFocused]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      quotaStatusBarRefreshInFlightRef.current = false;
+      setQuotaStatusBarRefreshState('idle');
+      setQuotaStatusBarLastRefreshError(null);
+      clearQuotaStatusBarRefreshSchedule();
+      return;
+    }
+
+    scheduleQuotaStatusBarRefresh();
+  }, [isAuthenticated, windowState?.isFocused]);
+
+  useEffect(() => {
+    if (!isAuthenticated || typeof quotaStatusBarNextRefreshAt !== 'number') {
+      return undefined;
+    }
+
+    const tick = () => {
+      const remainingSeconds = Math.max(0, Math.ceil((quotaStatusBarNextRefreshAt - Date.now()) / 1000));
+      setQuotaStatusBarCountdownSeconds(remainingSeconds);
+      if (remainingSeconds > 0 || quotaStatusBarRefreshInFlightRef.current) {
+        return;
+      }
+      void refreshQuotaStatusBar(quotaStatusBarLastRefreshError ? 'retry' : 'auto');
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 1_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [bridge, isAuthenticated, quotaStatusBarNextRefreshAt, quotaStatusBarLastRefreshError]);
 
   useEffect(() => {
     const persistedNavWidth = effectiveWorkspacePreference?.secondaryNavWidth;
@@ -6140,18 +6250,32 @@ export function App() {
     }
   }
 
-  async function refreshQuotaStatusBar() {
-    if (!bridge || !isAuthenticated || quotaStatusBarRefreshState === 'refreshing') {
+  async function refreshQuotaStatusBar(reason: QuotaStatusBarRefreshReason = 'manual') {
+    if (!bridge || !isAuthenticated || quotaStatusBarRefreshInFlightRef.current) {
       return;
     }
 
+    quotaStatusBarRefreshInFlightRef.current = true;
     setQuotaStatusBarRefreshState('refreshing');
     try {
       const runtimeSummary = await bridge.getRuntimeSummary({ forceEntitlementRefresh: true });
       commitSummary(runtimeSummary);
+      setQuotaStatusBarLastRefreshError(null);
+      scheduleQuotaStatusBarRefresh();
     } catch (error) {
-      showAppError(error instanceof Error ? error.message : 'quota status refresh failed');
+      const message = error instanceof Error ? error.message : 'quota status refresh failed';
+      setQuotaStatusBarLastRefreshError(message);
+      if (reason === 'manual') {
+        showAppError(message);
+      } else {
+        showAppMessage(
+          locale === 'zh-CN' ? '配额刷新失败，将自动重试。' : 'Quota refresh failed; retrying automatically.',
+          'error'
+        );
+      }
+      scheduleQuotaStatusBarRefresh(QUOTA_STATUS_BAR_RETRY_MS);
     } finally {
+      quotaStatusBarRefreshInFlightRef.current = false;
       setQuotaStatusBarRefreshState('idle');
     }
   }
@@ -7807,6 +7931,11 @@ export function App() {
     : locale === 'zh-CN'
       ? '未登录'
       : 'Not signed in';
+  const quotaStatusBarScopeLabel = isAuthenticated
+    ? resolveQuotaStatusBarSourceLabel(quotaStatusBarSnapshot, locale)
+    : locale === 'zh-CN'
+      ? '配额'
+      : 'Quota';
   const quotaStatusBarDisplayValue = renderQuotaAmountValue(quotaStatusBarSnapshot, locale, quotaStatusBarText);
   const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
   const quotaStatusBarTooltip = isAuthenticated
@@ -7814,11 +7943,26 @@ export function App() {
     : locale === 'zh-CN'
       ? '登录后显示当前配额'
       : 'Current quota is shown after sign-in';
+  const quotaStatusBarCountdownValue =
+    typeof quotaStatusBarCountdownSeconds === 'number'
+      ? Math.max(0, quotaStatusBarCountdownSeconds)
+      : null;
+  const quotaStatusBarCountdownShort = isAuthenticated && quotaStatusBarCountdownValue !== null
+    ? `${quotaStatusBarCountdownValue}s`
+    : '';
   const quotaStatusBarRefreshHint = isAuthenticated
     ? quotaStatusBarRefreshState === 'refreshing'
       ? locale === 'zh-CN'
         ? '正在刷新配额...'
         : 'Refreshing quota...'
+      : quotaStatusBarLastRefreshError
+        ? locale === 'zh-CN'
+          ? `上次刷新失败：${quotaStatusBarLastRefreshError}\n${quotaStatusBarCountdownValue ?? 0} 秒后重试，点击立即刷新`
+          : `Last refresh failed: ${quotaStatusBarLastRefreshError}\nRetrying in ${quotaStatusBarCountdownValue ?? 0}s; click to refresh now`
+        : quotaStatusBarCountdownValue !== null
+          ? locale === 'zh-CN'
+            ? `${quotaStatusBarCountdownValue} 秒后自动刷新\n点击立即刷新配额`
+            : `Auto-refresh in ${quotaStatusBarCountdownValue}s\nClick to refresh quota now`
       : locale === 'zh-CN'
         ? '点击刷新配额'
         : 'Click to refresh quota'
@@ -7896,7 +8040,9 @@ export function App() {
   })();
   const effectiveConsumptionMode =
     consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
-  const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
+  const entitlementModeLabel = quotaStatusBarSnapshot?.quotaOwnershipMode || quotaStatusBarSnapshot?.displayScope
+    ? resolveQuotaOwnershipDisplayLabel(quotaStatusBarSnapshot, locale)
+    : formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
     quotaStatusBarSnapshot?.displayResourceType ?? effectiveConsumptionMode,
     locale
@@ -8359,7 +8505,7 @@ export function App() {
           : 'Manage language, navigation, consumption mode, network, notifications, and account security in a home tab.',
       accentColor: '#475569',
       iconSrc: homeToolIconSettings,
-      badge: locale === 'zh-CN' ? '客户端' : 'Client'
+      badge: locale === 'zh-CN' ? '宝金出海' : 'BJCH'
     }
   ];
   const homeWorkbenchCardMap = new Map(homeWorkbenchCards.map((card) => [card.tool, card]));
@@ -17426,14 +17572,19 @@ export function App() {
                       aria-busy={quotaStatusBarRefreshState === 'refreshing'}
                       aria-disabled={!isAuthenticated || quotaStatusBarRefreshState === 'refreshing'}
                       onClick={() => {
-                        void refreshQuotaStatusBar();
+                        void refreshQuotaStatusBar('manual');
                       }}
                     >
-                      <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '配额' : 'Quota'}</Text>
+                      <Text span className="workspace-statusbar__label">{quotaStatusBarScopeLabel}</Text>
                       <Text span className="workspace-statusbar__quota-dot" aria-hidden="true" />
                       <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
                         {quotaStatusBarDisplayValue}
                       </Text>
+                      {quotaStatusBarCountdownShort ? (
+                        <Text span className="workspace-statusbar__countdown" aria-hidden="true">
+                          {quotaStatusBarCountdownShort}
+                        </Text>
+                      ) : null}
                     </button>
                   </Tooltip>
                 </Group>

@@ -16895,12 +16895,43 @@ ${contactProfileInjectedPanelRuntime}
       if (interactiveAncestor instanceof HTMLElement) {
         return interactiveAncestor;
       }
-      return node;
+      if (node.matches('[data-icon="send"], [data-testid*="send" i], [aria-label*="Send" i], [title*="Send" i], [aria-label*="发送"], [title*="发送"]')) {
+        return node;
+      }
+      return null;
+    }
+
+    function resolveEventTargetElement(target) {
+      if (target instanceof Element) {
+        return target;
+      }
+      const parent = target && target.parentElement;
+      return parent instanceof Element ? parent : null;
+    }
+
+    function isEventInsideWhatsAppComposer(target, inputNode) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return false;
+      }
+      const targetElement = resolveEventTargetElement(target);
+      if (!(targetElement instanceof Element)) {
+        return false;
+      }
+      if (targetElement === inputNode || inputNode.contains(targetElement)) {
+        return true;
+      }
+      const editable = targetElement.closest(
+        '[contenteditable="true"], [contenteditable="plaintext-only"], textarea, input'
+      );
+      return editable instanceof Element && (editable === inputNode || inputNode.contains(editable));
     }
 
     function isLikelyWhatsAppSendButton(node, inputNode) {
       const candidate = normalizeSendButtonCandidate(node);
       if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+        return false;
+      }
+      if (isEventInsideWhatsAppComposer(candidate, inputNode)) {
         return false;
       }
       const disabled =
@@ -16921,22 +16952,38 @@ ${contactProfileInjectedPanelRuntime}
           return false;
         }
       }
+      const candidateDataIcon = candidate.getAttribute('data-icon') || '';
+      const candidateDataTestId = candidate.getAttribute('data-testid') || '';
+      const candidateAriaLabel = candidate.getAttribute('aria-label') || '';
+      const candidateTitle = candidate.getAttribute('title') || '';
+      const nodeDataIcon = node instanceof HTMLElement ? (node.getAttribute('data-icon') || '') : '';
+      const nodeDataTestId = node instanceof HTMLElement ? (node.getAttribute('data-testid') || '') : '';
+      const isButtonLike = candidate.matches('button, [role="button"]') || candidate instanceof HTMLButtonElement;
+      const explicitSend =
+        candidateDataIcon.toLowerCase() === 'send' ||
+        nodeDataIcon.toLowerCase() === 'send' ||
+        /send/i.test(candidateDataTestId) ||
+        /send/i.test(nodeDataTestId) ||
+        /\bsend\b/i.test(candidateAriaLabel) ||
+        /\bsend\b/i.test(candidateTitle) ||
+        /发送/.test(candidateAriaLabel) ||
+        /发送/.test(candidateTitle);
       const source = [
-        candidate.getAttribute('aria-label') || '',
-        candidate.getAttribute('title') || '',
-        candidate.getAttribute('data-testid') || '',
-        candidate.getAttribute('data-icon') || '',
+        candidateAriaLabel,
+        candidateTitle,
+        candidateDataTestId,
+        candidateDataIcon,
         candidate.getAttribute('id') || '',
-        typeof candidate.className === 'string' ? candidate.className : '',
-        normalizeText(candidate.textContent || ''),
-        node instanceof HTMLElement ? (node.getAttribute('data-icon') || '') : '',
-        node instanceof HTMLElement ? (node.getAttribute('data-testid') || '') : ''
+        isButtonLike ? normalizeText(candidate.textContent || '') : '',
+        nodeDataIcon,
+        nodeDataTestId
       ].join(' ').toLowerCase();
       if (/search|attach|attachment|emoji|voice|record|microphone|mic|camera|sticker|plus|menu/.test(source)) {
         return false;
       }
-      return /\bsend\b|发送|msg-send|icon-send|data-icon send|data-testid send|submit/.test(source) ||
-        (node instanceof HTMLButtonElement && node.type === 'submit');
+      return explicitSend ||
+        (candidate instanceof HTMLButtonElement && candidate.type === 'submit') ||
+        (isButtonLike && /\bsend\b|发送|submit/.test(source));
     }
 
     function findOutgoingSendButton(inputNode) {
@@ -16959,7 +17006,6 @@ ${contactProfileInjectedPanelRuntime}
         '[role="button"][aria-label*="发送"]',
         '[data-icon="send"]',
         '[data-testid*="send" i]',
-        '[class*="send" i]',
         'button[type="submit"]'
       ];
 
@@ -17470,21 +17516,25 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function handleOutgoingSendWindowClick(event) {
-      const targetNode = event && event.target instanceof Element ? event.target : null;
-      if (!(targetNode instanceof Element)) {
-        return;
-      }
-      const candidate = targetNode.closest(
-        'button, [role="button"], [data-icon="send"], [data-testid*="send" i], [aria-label*="Send" i], [title*="Send" i], [aria-label*="发送"], [title*="发送"], [class*="send" i]'
-      );
       const inputNode =
         outgoingSendBoundInput instanceof HTMLElement
           ? outgoingSendBoundInput
           : findComposerElement();
-      if (!(candidate instanceof HTMLElement) || !isLikelyWhatsAppSendButton(candidate, inputNode)) {
+      if (isEventInsideWhatsAppComposer(event && event.target, inputNode)) {
         return;
       }
-      interceptNativeOutgoingSendEvent(event, inputNode, candidate, 'click');
+      const targetNode = resolveEventTargetElement(event && event.target);
+      if (!(targetNode instanceof Element)) {
+        return;
+      }
+      const candidate = targetNode.closest(
+        'button, [role="button"], [data-icon="send"], [data-testid*="send" i], [aria-label*="Send" i], [title*="Send" i], [aria-label*="发送"], [title*="发送"]'
+      );
+      const sendButton = normalizeSendButtonCandidate(candidate);
+      if (!(sendButton instanceof HTMLElement) || !isLikelyWhatsAppSendButton(candidate, inputNode)) {
+        return;
+      }
+      interceptNativeOutgoingSendEvent(event, inputNode, sendButton, 'click');
     }
 
     function unbindOutgoingSendInterception() {

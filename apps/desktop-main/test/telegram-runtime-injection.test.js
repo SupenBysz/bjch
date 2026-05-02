@@ -555,6 +555,8 @@ test('desktop main exposes KT4-native AI message display retranslate handlers th
   assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate-availability'/);
   assert.match(source, /'kt4-desktop:runtime-ai-message-display-retranslate'/);
   assert.match(source, /setTimeout\(\(\) => controller\.abort\('timeout'\), 12_000\)/);
+  assert.match(source, /const accessToken = normalizeRuntimeText\(authRuntime\.getAccessToken\(\)\)/);
+  assert.match(source, /headers\.Authorization = `Bearer \$\{accessToken\}`/);
   assert.match(source, /provider:\s*'ai-context'/);
   assert.match(source, /mode,\s*\n\s*sourceLang:/);
   assert.match(source, /translationPurpose:\s*'message_display'/);

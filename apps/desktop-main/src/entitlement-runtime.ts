@@ -34,6 +34,18 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
     status: 'idle'
   };
 
+  function preservePreviousStatusBar(message: string): DesktopResourceStatusBarSnapshotV1 | undefined {
+    if (!state.statusBar || typeof state.statusBar.displayAmount !== 'number') {
+      return undefined;
+    }
+
+    return {
+      ...state.statusBar,
+      message,
+      stale: true
+    };
+  }
+
   async function syncNow(correlationId: string): Promise<DesktopEntitlementRuntimeSnapshot> {
     const authSnapshot = options.authRuntime.snapshot();
     const accessToken = options.authRuntime.getAccessToken();
@@ -58,17 +70,26 @@ export function createEntitlementRuntime(options: EntitlementRuntimeOptions): En
         correlationId,
         identitySnapshot.identity
       );
+      const nextStatusBar =
+        result.statusBar?.status === 'unavailable' && result.statusBar.stale
+          ? preservePreviousStatusBar(result.statusBar.message ?? 'desktop_resource_status_bar_failed') ?? result.statusBar
+          : result.statusBar;
       state = {
         status: 'ready',
         resource: result.resource,
-        statusBar: result.statusBar,
+        statusBar: nextStatusBar,
         snapshot: result.snapshot,
         lastSyncAt: new Date().toISOString()
       };
     } catch (error) {
+      const lastError = error instanceof Error ? error.message : 'desktop_resource_sync_failed';
+      const preservedStatusBar = preservePreviousStatusBar(lastError);
       state = {
         status: 'failed',
-        lastError: error instanceof Error ? error.message : 'desktop_resource_sync_failed',
+        resource: state.resource,
+        statusBar: preservedStatusBar,
+        snapshot: state.snapshot,
+        lastError,
         lastSyncAt: new Date().toISOString()
       };
     }
