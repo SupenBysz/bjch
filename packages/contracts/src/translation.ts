@@ -25,6 +25,11 @@ export interface ConversationTranslationPreviewContextRequestV1 {
   conversationId?: string;
   peerId?: string;
   title?: string;
+  kind?: string;
+  avatarUrl?: string;
+  avatarInitials?: string;
+  avatarColor?: string;
+  firstVisibleMessageDate?: string;
 }
 
 export interface ConversationTranslationPreviewContextV1 {

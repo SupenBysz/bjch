@@ -7789,7 +7789,12 @@ ${contactProfileInjectedPanelRuntime}
         return {
           conversationId: snapshot.conversationId || undefined,
           peerId: snapshot.peerId || undefined,
-          title: snapshot.title || undefined
+          title: snapshot.title || undefined,
+          kind: snapshot.kind || undefined,
+          avatarUrl: snapshot.avatarUrl || undefined,
+          avatarInitials: snapshot.avatarInitials || undefined,
+          avatarColor: snapshot.avatarColor || undefined,
+          firstVisibleMessageDate: snapshot.firstVisibleMessageDate || undefined
         };
       }
 
@@ -7801,7 +7806,9 @@ ${contactProfileInjectedPanelRuntime}
       return {
         conversationId: routeIdentity || undefined,
         peerId: routeIdentity || undefined,
-        title: routeTitle || undefined
+        title: routeTitle || undefined,
+        kind: 'user',
+        firstVisibleMessageDate: resolveVisibleTelegramFirstMessageDate() || undefined
       };
     }
 
@@ -14354,7 +14361,12 @@ ${contactProfileInjectedPanelRuntime}
       return {
         conversationId: snapshot.conversationId || undefined,
         peerId: snapshot.chatId || undefined,
-        title: snapshot.title || undefined
+        title: snapshot.title || undefined,
+        kind: snapshot.kind || undefined,
+        avatarUrl: snapshot.avatarUrl || undefined,
+        avatarInitials: snapshot.avatarInitials || undefined,
+        avatarColor: snapshot.avatarColor || undefined,
+        firstVisibleMessageDate: snapshot.firstVisibleMessageDate || undefined
       };
     }
 
@@ -15338,9 +15350,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       try {
         const result = await bridge.selectTranslationPreviewLanguage({
-          conversationId: request.conversationId,
-          peerId: request.peerId,
-          title: request.title,
+          ...request,
           locale: resolveWhatsAppTranslationPreviewLocale()
         });
         if (result && result.context) {
@@ -16723,6 +16733,186 @@ ${contactProfileInjectedPanelRuntime}
       applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
     }
 
+    function parseWhatsAppConversationDecorationSignature(signature) {
+      if (typeof signature !== 'string' || !signature.trim()) {
+        return null;
+      }
+      try {
+        const parsed = JSON.parse(signature);
+        return parsed && typeof parsed === 'object'
+          ? {
+              conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : '',
+              matchedContactId: typeof parsed.matchedContactId === 'string' ? parsed.matchedContactId : undefined,
+              overflowCount:
+                typeof parsed.overflowCount === 'number' && Number.isFinite(parsed.overflowCount)
+                  ? parsed.overflowCount
+                  : 0,
+              chips: Array.isArray(parsed.chips)
+                ? parsed.chips
+                    .map((chip) => ({
+                      text: typeof chip.text === 'string' ? chip.text : '',
+                      color: typeof chip.color === 'string' ? chip.color : undefined,
+                      label: typeof chip.label === 'string' ? chip.label : undefined
+                    }))
+                    .filter((chip) => chip.text.trim())
+                : []
+            }
+          : null;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    function patchWhatsAppConversationDecorationLanguageChip(decoration, nextLanguageText) {
+      if (!decoration || !Array.isArray(decoration.chips)) {
+        return decoration;
+      }
+      const normalizedText = normalizeText(typeof nextLanguageText === 'string' ? nextLanguageText : '');
+      if (!normalizedText) {
+        return decoration;
+      }
+
+      let changed = false;
+      let foundLanguageChip = false;
+      const nextChips = [];
+      for (const chip of decoration.chips) {
+        if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+          continue;
+        }
+        const normalizedLabel = normalizeText(typeof chip.label === 'string' ? chip.label : '');
+        if (normalizedLabel === '语种' || normalizedLabel === '语言') {
+          if (!foundLanguageChip) {
+            nextChips.push({
+              ...chip,
+              text: normalizedText,
+              label: '语种',
+              color: typeof chip.color === 'string' && chip.color.trim() ? chip.color.trim() : '#2563eb'
+            });
+            if (normalizeText(chip.text) !== normalizedText || normalizedLabel !== '语种') {
+              changed = true;
+            }
+            foundLanguageChip = true;
+          } else {
+            changed = true;
+          }
+          continue;
+        }
+        nextChips.push(chip);
+      }
+
+      if (!foundLanguageChip) {
+        nextChips.unshift({
+          text: normalizedText,
+          color: '#2563eb',
+          label: '语种'
+        });
+        changed = true;
+      }
+
+      return changed
+        ? {
+            ...decoration,
+            chips: nextChips
+          }
+        : decoration;
+    }
+
+    function patchRenderedWhatsAppConversationDecorationLanguage(payload) {
+      if (!payload || typeof payload !== 'object') {
+        return false;
+      }
+      const matchedContactId = normalizeText(payload.matchedContactId);
+      const conversationId = normalizeText(payload.conversationId);
+      const nextLanguageText = normalizeText(payload.languageText);
+      if (!nextLanguageText || (!matchedContactId && !conversationId)) {
+        return false;
+      }
+
+      let changed = false;
+      const nodes = Array.from(document.querySelectorAll(
+        '.kt4-whatsapp-conversation-tag-slot[data-kt4-owned="true"], '
+        + '.kt4-whatsapp-header-tags[data-kt4-owned="true"]'
+      )).filter((node) => node instanceof HTMLElement);
+      for (const node of nodes) {
+        if (!(node instanceof HTMLElement)) {
+          continue;
+        }
+        const nodeMatchedContactId = normalizeText(node.dataset.kt4MatchedContactId);
+        const nodeConversationId = normalizeText(node.dataset.kt4ConversationId);
+        if (
+          matchedContactId
+            ? nodeMatchedContactId !== matchedContactId
+            : nodeConversationId !== conversationId
+        ) {
+          continue;
+        }
+        const decoration = parseWhatsAppConversationDecorationSignature(node.dataset.kt4DecorationSignature || '');
+        if (!decoration) {
+          continue;
+        }
+        const nextDecoration = patchWhatsAppConversationDecorationLanguageChip(decoration, nextLanguageText);
+        if (nextDecoration === decoration) {
+          continue;
+        }
+        if (node.classList.contains('kt4-whatsapp-header-tags')) {
+          renderWhatsAppConversationHeaderTagStrip(nextDecoration);
+          changed = true;
+          continue;
+        }
+        const rowHost = normalizeWhatsAppConversationRowNode(node);
+        if (!(rowHost instanceof HTMLElement)) {
+          continue;
+        }
+        renderWhatsAppConversationTagDecoration(rowHost, {
+          node: rowHost,
+          conversationId: nodeConversationId,
+          chatId: normalizeText(node.dataset.kt4ChatId) || nodeConversationId.replace(/^whatsapp:/, ''),
+          title: normalizeText(node.dataset.kt4Title) || nodeConversationId
+        }, nextDecoration);
+        changed = true;
+      }
+      return changed;
+    }
+
+    function patchWhatsAppConversationDecorationLanguage(payload) {
+      if (!payload || typeof payload !== 'object') {
+        return false;
+      }
+      const matchedContactId = normalizeText(payload.matchedContactId);
+      const conversationId = normalizeText(payload.conversationId);
+      const nextLanguageText = normalizeText(payload.languageText);
+      if (!nextLanguageText || (!matchedContactId && !conversationId)) {
+        return false;
+      }
+
+      let changed = false;
+      for (const [cacheKey, decoration] of conversationListDecorationRenderCache.entries()) {
+        if (!decoration) {
+          continue;
+        }
+        const decorationMatchedContactId = normalizeText(decoration.matchedContactId);
+        const decorationConversationId = normalizeText(decoration.conversationId);
+        if (
+          matchedContactId
+            ? decorationMatchedContactId !== matchedContactId
+            : decorationConversationId !== conversationId
+        ) {
+          continue;
+        }
+        const nextDecoration = patchWhatsAppConversationDecorationLanguageChip(decoration, nextLanguageText);
+        if (nextDecoration !== decoration) {
+          conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        renderVisibleWhatsAppConversationDecorationsFromCache();
+      }
+      const renderedChanged = patchRenderedWhatsAppConversationDecorationLanguage(payload);
+      return changed || renderedChanged;
+    }
+
     async function refreshWhatsAppConversationDecorations() {
       conversationListDecorationScheduled = false;
       if (conversationListDecorationInFlight) {
@@ -16866,7 +17056,15 @@ ${contactProfileInjectedPanelRuntime}
       clearWhatsAppConversationHeaderTagStrip();
       renderVisibleWhatsAppConversationDecorationsFromCache();
       scheduleWhatsAppConversationDecorationUpdate(true);
-    }
+    };
+
+    window.__kt4PatchConversationDecorationLanguage = (payload) => {
+      try {
+        return patchWhatsAppConversationDecorationLanguage(payload);
+      } catch (_error) {
+        return false;
+      }
+    };
 
     function buildWhatsAppConversationEditButtonFingerprint(rows) {
       return Array.isArray(rows)

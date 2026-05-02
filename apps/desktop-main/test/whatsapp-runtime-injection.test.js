@@ -465,6 +465,8 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(runtimeSnippet, /bridge\.requestConversationListDecorations\(\{/);
   assert.match(runtimeSnippet, /peerId: row\.chatId/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationTagDecoration/);
+  assert.match(runtimeSnippet, /function patchWhatsAppConversationDecorationLanguage\(payload\)/);
+  assert.match(runtimeSnippet, /window\.__kt4PatchConversationDecorationLanguage = \(payload\) =>/);
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowTagSlots/);
   assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowTagSlots\(rowHost, slot\)/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4RowId', rowId\)/);
@@ -637,6 +639,8 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /\(option\.dataset\.kt4PreviewSourceMode \|\| option\.dataset\.kt4PreviewSourceMode\)/);
   assert.match(runtimeSnippet, /shell\.dataset\.kt4State = options && options\.state \? options\.state : 'idle'/);
   assert.match(runtimeSnippet, /const currentContext = translationPreviewContext \|\| await resolveWhatsAppTranslationPreviewContext\(shell\)/);
+  assert.match(runtimeSnippet, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
+  assert.match(runtimeSnippet, /\.\.\.request,\n\s*locale: resolveWhatsAppTranslationPreviewLocale\(\)/);
   assert.match(runtimeSnippet, /pill\.textContent !== '选择客户语言'/);
   assert.doesNotMatch(runtimeSnippet, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-panel-provider/);

@@ -163,7 +163,6 @@ import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime, type ConversationPrivateSyncOutboxItem } from './conversation-archive-runtime';
 import {
-  buildConversationTranslationPreviewCreateContactPayload,
   normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
   resolvePreviewLanguageLabel,
@@ -4124,6 +4123,22 @@ function buildTranslationPreviewContactProfileRefreshConversation(
   request: ConversationTranslationPreviewContextRequestV1,
   context?: ConversationTranslationPreviewContextV1 | null
 ): ContactProfileRefreshConversation {
+  const conversation = buildTranslationPreviewRuntimeContactProfileConversation(request, context);
+  return {
+    conversationId: conversation.conversationId,
+    peerId: conversation.peerId || conversation.conversationId,
+    title: conversation.title || conversation.conversationId,
+    kind: normalizeContactProfileRefreshKind(conversation.kind),
+    avatarUrl: conversation.avatarUrl,
+    avatarInitials: conversation.avatarInitials,
+    avatarColor: conversation.avatarColor
+  };
+}
+
+function buildTranslationPreviewRuntimeContactProfileConversation(
+  request: ConversationTranslationPreviewContextRequestV1,
+  context?: ConversationTranslationPreviewContextV1 | null
+): RuntimeContactProfilePanelLoadRequestV1['conversation'] {
   const peerId = normalizeContactProfileRefreshText(request.peerId) || normalizeContactProfileRefreshText(context?.peerId);
   const title = normalizeContactProfileRefreshText(request.title) || normalizeContactProfileRefreshText(context?.title) || peerId;
   const conversationId =
@@ -4131,12 +4146,16 @@ function buildTranslationPreviewContactProfileRefreshConversation(
     normalizeContactProfileRefreshText(context?.conversationId) ||
     peerId ||
     title;
-  return {
+  return normalizeRuntimeContactProfilePanelConversation({
     conversationId,
     peerId: peerId || conversationId,
     title: title || conversationId,
-    kind: 'user'
-  };
+    kind: normalizeContactProfileRefreshKind(request.kind),
+    avatarUrl: normalizeContactProfileRefreshText(request.avatarUrl) || undefined,
+    avatarInitials: normalizeContactProfileRefreshText(request.avatarInitials) || undefined,
+    avatarColor: normalizeContactProfileRefreshText(request.avatarColor) || undefined,
+    firstVisibleMessageDate: normalizeContactProfileRefreshText(request.firstVisibleMessageDate) || undefined
+  });
 }
 
 function emitContactProfileRefreshRequest(request: ContactProfileRefreshRequest) {
@@ -4196,11 +4215,8 @@ async function refreshWorkspaceConversationDecorations(
   );
 }
 
-async function refreshTelegramConversationDecorations(instanceId?: string | null) {
-  await refreshWorkspaceConversationDecorations('telegram', instanceId);
-}
-
-async function patchTelegramConversationLanguageDecoration(
+async function patchRuntimeConversationLanguageDecoration(
+  platform: RuntimePlatform,
   instanceId: string | null | undefined,
   payload: {
     conversationId?: string | null;
@@ -4222,7 +4238,7 @@ async function patchTelegramConversationLanguageDecoration(
   }
 
   const handles = Array.from(workspaceBrowserViewHandles.values()).filter((handle) => {
-    if (handle.binding.platform !== 'telegram' || handle.view.webContents.isDestroyed()) {
+    if (handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
       return false;
     }
     if (normalizedInstanceId && handle.binding.instanceId !== normalizedInstanceId) {
@@ -4251,7 +4267,8 @@ async function patchTelegramConversationLanguageDecoration(
           true
         );
       } catch (error) {
-        console.warn('[workspace-browser] patch telegram conversation language decoration failed', {
+        console.warn('[workspace-browser] patch conversation language decoration failed', {
+          platform,
           instanceId: handle.binding.instanceId,
           error: error instanceof Error ? error.message : String(error)
         });
@@ -11607,11 +11624,41 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     : null;
   const scopedAccountId = buildContactProfileScopedAccountId(input.request.platform, input.request.accountId);
   const matchedContactId = input.currentContext.matchedContactId ?? null;
-  if (!matchedContactId) {
-    const createPayload = buildConversationTranslationPreviewCreateContactPayload({
-      request: input.request,
-      targetLang: nextTargetLang
+  const fieldSchemas = (await contactProfileRuntime.getEffectiveSchemas().catch((error) => {
+    console.warn('[translation-preview-language] effective schema load failed', {
+      platform: input.request.platform,
+      instanceId: input.request.accountId,
+      scopedAccountId,
+      source: input.source,
+      error: error instanceof Error ? error.message : String(error)
     });
+    return null;
+  }))?.fieldSchema ?? null;
+  const conversation = buildTranslationPreviewRuntimeContactProfileConversation(input.request, input.currentContext);
+  const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+    input.request.platform,
+    input.request.accountId,
+    conversation
+  ).catch((error) => {
+    console.warn('[translation-preview-language] first contact date resolve failed', {
+      platform: input.request.platform,
+      instanceId: input.request.accountId,
+      scopedAccountId,
+      conversationId: conversation.conversationId,
+      source: input.source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return '';
+  });
+  if (!matchedContactId) {
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(
+      conversation,
+      {
+        language: nextTargetLang
+      },
+      fieldSchemas,
+      firstContactDate
+    );
     if (!createPayload) {
       if (languageOverrideFallback) {
         return {
@@ -11635,7 +11682,12 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       };
     }
 
-    const created = await contactProfileRuntime.createContactProfile(scopedAccountId, createPayload).catch((error) => {
+    const created = await createRuntimeContactProfileWithValidationFallback(
+      scopedAccountId,
+      createPayload,
+      firstContactDate,
+      fieldSchemas
+    ).catch((error) => {
       if (!languageOverrideFallback) {
         throw error;
       }
@@ -11687,22 +11739,12 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       });
     }
 
-    if (input.request.platform === 'telegram') {
-      await patchTelegramConversationLanguageDecoration(input.request.accountId, {
-        conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
+    if (isRuntimePlatform(input.request.platform)) {
+      await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
+        conversationId: conversation.conversationId,
         matchedContactId: created.profile.contact.id,
         languageText: updatedTargetLangLabel || updatedTargetLang
       });
-      await refreshTelegramConversationDecorations(input.request.accountId);
-      setTimeout(() => {
-        void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
-          console.warn('[translation-preview-language] delayed decoration refresh failed', {
-            instanceId: input.request.accountId,
-            error: error instanceof Error ? error.message : String(error)
-          });
-        });
-      }, 240);
-    } else {
       await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
       setTimeout(() => {
         void refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId).catch((error) => {
@@ -11754,6 +11796,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       ...(detail.profileData ?? {}),
       language: nextTargetLang
     };
+    applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate);
 
     return contactProfileRuntime.patchContactProfile(scopedAccountId, matchedContactId, {
       profileData: nextProfileData
@@ -11812,22 +11855,12 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     });
   }
 
-  if (input.request.platform === 'telegram') {
-    await patchTelegramConversationLanguageDecoration(input.request.accountId, {
-      conversationId: input.request.conversationId ?? input.currentContext.conversationId ?? null,
-      matchedContactId: input.currentContext.matchedContactId,
+  if (isRuntimePlatform(input.request.platform)) {
+    await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
+      conversationId: conversation.conversationId,
+      matchedContactId: updated.profile.contact.id,
       languageText: updatedTargetLangLabel || updatedTargetLang
     });
-    await refreshTelegramConversationDecorations(input.request.accountId);
-    setTimeout(() => {
-      void refreshTelegramConversationDecorations(input.request.accountId).catch((error) => {
-        console.warn('[translation-preview-language] delayed decoration refresh failed', {
-          instanceId: input.request.accountId,
-          error: error instanceof Error ? error.message : String(error)
-        });
-      });
-    }, 240);
-  } else {
     await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
     setTimeout(() => {
       void refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId).catch((error) => {

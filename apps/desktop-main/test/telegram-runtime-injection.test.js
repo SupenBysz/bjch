@@ -592,6 +592,7 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = 'local';/);
   assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: auto !important;/);
   assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;/);
+  assert.match(source, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
 });
 
 test('main process opens customer language picker before deciding contact persistence', () => {
@@ -603,6 +604,21 @@ test('main process opens customer language picker before deciding contact persis
   assert.notEqual(pickerIndex, -1);
   const earlyReturnIndex = selectSnippet.indexOf('!buildConversationTranslationPreviewCreateContactPayload');
   assert.equal(earlyReturnIndex, -1);
+});
+
+test('translation preview language selection persists customer profile and first contact metadata', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+  const updateStart = source.indexOf('async function updateConversationTranslationPreviewContactLanguage');
+  assert.notEqual(updateStart, -1);
+  const updateSnippet = source.slice(updateStart, updateStart + 12000);
+
+  assert.match(updateSnippet, /const fieldSchemas = \(await contactProfileRuntime\.getEffectiveSchemas/);
+  assert.match(updateSnippet, /buildTranslationPreviewRuntimeContactProfileConversation\(input\.request, input\.currentContext\)/);
+  assert.match(updateSnippet, /resolveRuntimeContactProfilePanelFirstConversationDate\(/);
+  assert.match(updateSnippet, /buildRuntimeContactProfilePanelCreatePayload\(/);
+  assert.match(updateSnippet, /createRuntimeContactProfileWithValidationFallback\(/);
+  assert.match(updateSnippet, /applyRuntimeContactProfilePanelFirstContactDate\(nextProfileData, fieldSchemas, firstContactDate\)/);
+  assert.match(updateSnippet, /patchRuntimeConversationLanguageDecoration\(input\.request\.platform/);
 });
 
 test('local telegram runtime exposes provider and AI actions in the translation preview panel', () => {
