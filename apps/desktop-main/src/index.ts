@@ -1072,17 +1072,15 @@ async function sendTranslationGatewayRequest<T>(args: {
     throw new Error('translation_client_execution_auth_unavailable');
   }
   const correlationId = buildCorrelationId(args.tracePrefix ?? 'desktop-translation');
-  const headers: Record<string, string> = {
+  const headers: Record<string, string> = sanitizeHttpHeaders({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${accessToken}`,
     'X-Trace-ID': correlationId,
     'X-Correlation-Id': correlationId,
     'X-KTC-Device-Id': authSnapshot.deviceId,
-    'X-KT4-Actor-User-Id': authSnapshot.userId
-  };
-  if (authSnapshot.username) {
-    headers['X-KT4-Actor-Username'] = authSnapshot.username;
-  }
+    'X-KT4-Actor-User-Id': authSnapshot.userId,
+    ...(authSnapshot.username ? { 'X-KT4-Actor-Username': authSnapshot.username } : {})
+  });
   const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
     method: args.method ?? 'POST',
     headers,
