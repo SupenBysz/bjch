@@ -1072,17 +1072,15 @@ async function sendTranslationGatewayRequest<T>(args: {
     throw new Error('translation_client_execution_auth_unavailable');
   }
   const correlationId = buildCorrelationId(args.tracePrefix ?? 'desktop-translation');
-  const headers: Record<string, string> = {
+  const headers: Record<string, string> = sanitizeHttpHeaders({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${accessToken}`,
     'X-Trace-ID': correlationId,
     'X-Correlation-Id': correlationId,
     'X-KTC-Device-Id': authSnapshot.deviceId,
-    'X-KT4-Actor-User-Id': authSnapshot.userId
-  };
-  if (authSnapshot.username) {
-    headers['X-KT4-Actor-Username'] = authSnapshot.username;
-  }
+    'X-KT4-Actor-User-Id': authSnapshot.userId,
+    ...(authSnapshot.username ? { 'X-KT4-Actor-Username': authSnapshot.username } : {})
+  });
   const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
     method: args.method ?? 'POST',
     headers,
@@ -11107,8 +11105,8 @@ async function openRegisterAccountWindow(
   }
 
   const parentBounds = resolvedParent.getBounds();
-  const width = 560;
-  const height = 660;
+  const width = 620;
+  const height = 690;
   const x = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
   const y = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
   const theme = args.theme ? resolveDesktopWindowTheme(args.theme) : undefined;

@@ -30,21 +30,7 @@ function buildSearchDirs() {
   return dirs;
 }
 
-function resolveEnvFilePath() {
-  const explicitPath = process.env.KT4_DESKTOP_ENV_FILE?.trim();
-  if (explicitPath) {
-    return path.resolve(explicitPath);
-  }
-
-  for (const candidate of ENV_FILE_CANDIDATES) {
-    for (const userEnvDir of USER_ENV_DIR_CANDIDATES) {
-      const userFilePath = path.join(userEnvDir, candidate);
-      if (fs.existsSync(userFilePath) && fs.statSync(userFilePath).isFile()) {
-        return userFilePath;
-      }
-    }
-  }
-
+function resolveSearchDirEnvFilePath() {
   for (const dir of buildSearchDirs()) {
     for (const candidate of ENV_FILE_CANDIDATES) {
       const filePath = path.join(dir, candidate);
@@ -54,6 +40,27 @@ function resolveEnvFilePath() {
     }
   }
   return null;
+}
+
+function resolveUserEnvFilePath() {
+  for (const candidate of ENV_FILE_CANDIDATES) {
+    for (const userEnvDir of USER_ENV_DIR_CANDIDATES) {
+      const userFilePath = path.join(userEnvDir, candidate);
+      if (fs.existsSync(userFilePath) && fs.statSync(userFilePath).isFile()) {
+        return userFilePath;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveEnvFilePath() {
+  const explicitPath = process.env.KT4_DESKTOP_ENV_FILE?.trim();
+  if (explicitPath) {
+    return path.resolve(explicitPath);
+  }
+
+  return resolveSearchDirEnvFilePath() ?? resolveUserEnvFilePath();
 }
 
 function parseEnvFile(contents: string) {

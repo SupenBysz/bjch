@@ -33,6 +33,18 @@ interface Kt4Summary {
   degraded_reason?: string;
 }
 
+interface Kt4ResourceAvailability {
+  resource_type?: string;
+  allowed?: boolean;
+  quota_source_mode?: string;
+  quota_source_type?: string;
+  quota_source_id?: string;
+  quota_pool_id?: string;
+  effective_mode?: string;
+  available_amount?: number;
+  valid_until?: string;
+}
+
 interface Kt4Eligibility {
   member_id: string;
   can_login: boolean;
@@ -43,6 +55,7 @@ interface Kt4Eligibility {
   source: string;
   degraded?: boolean;
   degraded_reason?: string;
+  resources?: Kt4ResourceAvailability[];
 }
 
 type Kt4StatusBarResourceType = 'character' | 'port' | 'day';
@@ -214,6 +227,77 @@ function buildUnavailableStatusBar(message: string): DesktopResourceStatusBarSna
   };
 }
 
+function quotaUnitFromStatusBarResource(resourceType: Kt4StatusBarResourceType | undefined) {
+  switch (resourceType) {
+    case 'port':
+      return 'ports';
+    case 'day':
+      return 'days';
+    case 'character':
+    default:
+      return 'chars';
+  }
+}
+
+function statusFromStatusBar(status: Kt4StatusBarStatus | undefined, eligibility: Kt4Eligibility) {
+  if (eligibility.degraded || status === 'degraded' || status === 'unavailable') {
+    return 'degraded';
+  }
+  if (eligibility.blocked || status === 'blocked') {
+    return 'blocked';
+  }
+  if (status === 'expired') {
+    return 'expired';
+  }
+  if (status === 'low' || status === 'insufficient') {
+    return 'attention';
+  }
+  return 'active';
+}
+
+function resourceTypeFromAvailability(resource: Kt4ResourceAvailability | undefined): Kt4StatusBarResourceType | undefined {
+  return normalizeStatusBarResourceType(resource?.resource_type);
+}
+
+function selectPrimaryEligibilityResource(
+  eligibility: Kt4Eligibility,
+  statusBar: DesktopResourceStatusBarSnapshotV1
+) {
+  const resources = eligibility.resources ?? [];
+  const displayType = statusBar.displayResourceType;
+  return (
+    resources.find((resource) => resourceTypeFromAvailability(resource) === displayType) ??
+    resources.find((resource) => resource.allowed) ??
+    resources[0]
+  );
+}
+
+function buildSummaryFromMyEligibility(
+  memberId: string,
+  eligibility: Kt4Eligibility,
+  statusBar: DesktopResourceStatusBarSnapshotV1
+): Kt4Summary {
+  const resource = selectPrimaryEligibilityResource(eligibility, statusBar);
+  const resourceType = statusBar.displayResourceType ?? resourceTypeFromAvailability(resource) ?? 'character';
+  const primaryQuota =
+    typeof statusBar.displayAmount === 'number' && Number.isFinite(statusBar.displayAmount)
+      ? statusBar.displayAmount
+      : typeof resource?.available_amount === 'number' && Number.isFinite(resource.available_amount)
+        ? Math.max(0, Math.floor(resource.available_amount))
+        : 0;
+
+  return {
+    member_id: eligibility.member_id || memberId,
+    resource_mode: resource?.effective_mode || 'billing-precheck',
+    primary_quota: primaryQuota,
+    quota_unit: quotaUnitFromStatusBarResource(resourceType),
+    status: statusFromStatusBar(statusBar.status, eligibility),
+    source: eligibility.source || 'resource-my',
+    degraded: eligibility.degraded || statusBar.status === 'degraded' || statusBar.status === 'unavailable',
+    degraded_reason: eligibility.degraded_reason || statusBar.message
+  };
+}
+
 export function createEntitlementClient(options: EntitlementClientOptions): EntitlementClient {
   const gateway = createCommunicationGatewaySkeleton({
     baseUrl: options.baseUrl,
@@ -250,19 +334,9 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
         const memberId = resolveKt4MemberId(mergedIdentity);
         const authHeaders = buildAuthHeaders(accessToken, deviceId);
 
-        const summaryResponse = await kt4Gateway.send<never, { summary: Kt4Summary }>({
-          method: 'GET',
-          endpoint: `/api/v1/resources/members/${encodeURIComponent(memberId)}/summary`,
-          correlationId,
-          headers: authHeaders
-        });
-        if (!summaryResponse.success || !summaryResponse.data?.summary) {
-          throw new Error(summaryResponse.error ?? summaryResponse.code ?? 'kt4_resource_summary_failed');
-        }
-
         const eligibilityResponse = await kt4Gateway.send<never, { eligibility: Kt4Eligibility }>({
           method: 'GET',
-          endpoint: `/api/v1/resources/members/${encodeURIComponent(memberId)}/eligibility`,
+          endpoint: '/api/v1/resources/my/eligibility',
           correlationId,
           headers: authHeaders
         });
@@ -286,7 +360,8 @@ export function createEntitlementClient(options: EntitlementClientOptions): Enti
           statusBar = buildUnavailableStatusBar(error instanceof Error ? error.message : 'kt4_resource_status_bar_failed');
         }
 
-        const resource = mapKt4ProfileToResourceTruth(summaryResponse.data.summary, eligibilityResponse.data.eligibility);
+        const summary = buildSummaryFromMyEligibility(memberId, eligibilityResponse.data.eligibility, statusBar);
+        const resource = mapKt4ProfileToResourceTruth(summary, eligibilityResponse.data.eligibility);
         return {
           resource,
           statusBar,
