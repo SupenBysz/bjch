@@ -1529,6 +1529,8 @@ KT4Runtime.define({
     let outgoingSendBoundInputKeydownHandler = null;
     let outgoingSendBoundButton = null;
     let outgoingSendBoundButtonClickHandler = null;
+    let outgoingSendStateEmitScheduled = false;
+    let outgoingSendStateEmitReason = 'bootstrap';
     let outgoingSendPreparing = false;
     let outgoingSendReplayInProgress = false;
     let outgoingSendReplayGuardToken = '';
@@ -1752,7 +1754,27 @@ KT4Runtime.define({
       outgoingSendDiagnostics.lastUpdatedAt = new Date().toISOString();
       const snapshot = snapshotOutgoingSendDiagnostics();
       window.__kt4TelegramOutgoingSendDebug = snapshot;
+      scheduleOutgoingSendStateEmit(reason || 'update');
       return snapshot;
+    }
+
+    function scheduleOutgoingSendStateEmit(reason) {
+      outgoingSendStateEmitReason = reason || outgoingSendStateEmitReason || 'update';
+      if (outgoingSendStateEmitScheduled) {
+        return;
+      }
+      outgoingSendStateEmitScheduled = true;
+      window.setTimeout(() => {
+        outgoingSendStateEmitScheduled = false;
+        const payload = snapshotOutgoingSendDiagnostics();
+        payload.lastReason = outgoingSendStateEmitReason || payload.lastReason || 'update';
+        void emit('outgoing_send_state', payload).catch((error) => {
+          void bridge.log('warn', 'telegram outgoing send diagnostics emit failed', {
+            reason: outgoingSendStateEmitReason,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      }, 60);
     }
 
     function updateOutgoingSendDiagnostics(status, extra) {
@@ -9738,22 +9760,50 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function showTelegramMessageDisplayActionNotice(slot, message) {
+      const text = normalizeWhitespace(message) || 'AI 上下文重翻不可用';
+      if (!(slot instanceof HTMLElement)) {
+        return;
+      }
+      let notice = slot.querySelector(':scope > [data-kt4-message-display-notice="true"]');
+      if (!(notice instanceof HTMLElement)) {
+        notice = document.createElement('div');
+        notice.dataset.kt4MessageDisplayNotice = 'true';
+        notice.setAttribute('role', 'status');
+        notice.setAttribute('aria-live', 'polite');
+        slot.appendChild(notice);
+      }
+      setElementTextContent(notice, text);
+      setElementDatasetValue(notice, 'kt4Visible', 'true');
+      if (notice.__kt4NoticeTimer) {
+        window.clearTimeout(notice.__kt4NoticeTimer);
+      }
+      notice.__kt4NoticeTimer = window.setTimeout(() => {
+        if (notice instanceof HTMLElement) {
+          deleteElementDatasetValue(notice, 'kt4Visible');
+        }
+      }, 1800);
+    }
+
     async function requestTelegramMessageDisplayRetranslate(slot) {
       if (!(slot instanceof HTMLElement)) {
         return;
       }
       if (!bridge || typeof bridge.requestAIMessageDisplayRetranslate !== 'function') {
+        showTelegramMessageDisplayActionNotice(slot, '运行时桥接不可用');
         return;
       }
       if (slot.dataset.kt4RetranslatePending === 'true') {
+        showTelegramMessageDisplayActionNotice(slot, '正在重新翻译…');
         return;
       }
       const badge = ensureMessageDisplayAiButton(slot, true);
       setTelegramMessageDisplayRetranslatePending(slot, true);
+      showTelegramMessageDisplayActionNotice(slot, 'AI 正在重新翻译…');
       if (badge instanceof HTMLElement) {
         badge.dataset.kt4RetranslatePending = 'true';
-        badge.title = '重新翻译中…';
-        badge.setAttribute('aria-label', '重新翻译中…');
+        badge.title = 'AI 正在重新翻译…';
+        badge.setAttribute('aria-label', 'AI 正在重新翻译…');
       }
       let root = null;
       let payload = null;
@@ -9761,6 +9811,7 @@ ${contactProfileInjectedPanelRuntime}
       try {
         root = resolveTelegramMessageDisplayRootNode(slot);
         if (!(root instanceof HTMLElement)) {
+          showTelegramMessageDisplayActionNotice(slot, '当前消息暂不可重翻');
           return;
         }
         const sessionSnapshot =
@@ -9770,10 +9821,12 @@ ${contactProfileInjectedPanelRuntime}
           allowUnconfirmedPendingEchoDirection: true
         });
         if (!payload || !normalizeWhitespace(payload.conversationId || '')) {
+          showTelegramMessageDisplayActionNotice(slot, '当前会话暂不可重翻');
           return;
         }
         const availability = await resolveTelegramAIAvailabilityForAction();
         if (availability && availability.available === false) {
+          showTelegramMessageDisplayActionNotice(slot, resolveTelegramAIAvailabilityTitle(availability));
           return;
         }
         fingerprint = buildMessageDisplayTranslationFingerprint(payload, 'zh-CN');
@@ -9790,6 +9843,30 @@ ${contactProfileInjectedPanelRuntime}
           }
         });
         const currentProvider = normalizeWhitespace(slot.dataset.kt4Provider || '') || undefined;
+        const normalizedItems = Array.isArray(result && result.items)
+          ? result.items.map((item) => {
+              if (!item) {
+                return item;
+              }
+              if (item.status === 'ready') {
+                return {
+                  ...item,
+                  provider: 'ai-context',
+                  reasonCode: item.reasonCode || 'ai_message_display_retranslated'
+                };
+              }
+              if (item.status === 'failed') {
+                return {
+                  ...item,
+                  provider: currentProvider || item.provider
+                };
+              }
+              return item;
+            })
+          : result && result.items;
+        const hasAIReadyResult = Array.isArray(normalizedItems)
+          ? normalizedItems.some((item) => item && item.status === 'ready')
+          : false;
         applyMessageDisplayTranslationResults([{
           node: root,
           slot,
@@ -9805,18 +9882,11 @@ ${contactProfileInjectedPanelRuntime}
           }
         }], {
           ...result,
-          items: Array.isArray(result && result.items)
-            ? result.items.map((item) => {
-                if (!item || item.status !== 'failed') {
-                  return item;
-                }
-                return {
-                  ...item,
-                  provider: currentProvider || item.provider
-                };
-              })
-            : result && result.items
+          items: normalizedItems
         });
+        if (hasAIReadyResult) {
+          showTelegramMessageDisplayActionNotice(slot, 'AI 重翻完成');
+        }
       } catch (error) {
         if (payload && fingerprint) {
           renderMessageDisplayTranslationSlot(slot, 'failed', resolveTelegramAIRetranslateFailureText(error), {
@@ -9828,6 +9898,7 @@ ${contactProfileInjectedPanelRuntime}
             provider: normalizeWhitespace(slot.dataset.kt4Provider || '') || undefined
           });
         }
+        showTelegramMessageDisplayActionNotice(slot, resolveTelegramAIRetranslateFailureText(error));
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
       } finally {
         setTelegramMessageDisplayRetranslatePending(slot, false);
@@ -11720,6 +11791,32 @@ const telegramAdapterStyles = String.raw`
 .kt4-telegram-message-display-translation [data-kt4-message-display-ai-action="true"] text {
   fill: currentColor !important;
   font-family: Arial, sans-serif !important;
+}
+
+.kt4-telegram-message-display-translation [data-kt4-message-display-notice="true"] {
+  position: absolute !important;
+  right: 8px !important;
+  bottom: 30px !important;
+  max-width: calc(100% - 16px) !important;
+  box-sizing: border-box !important;
+  padding: 3px 7px !important;
+  border-radius: 7px !important;
+  background: rgba(15, 23, 42, 0.88) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0 !important;
+  opacity: 0 !important;
+  transform: translateY(4px) !important;
+  pointer-events: none !important;
+  transition: opacity 140ms ease, transform 140ms ease !important;
+  z-index: 3 !important;
+}
+
+.kt4-telegram-message-display-translation [data-kt4-message-display-notice="true"][data-kt4-visible="true"] {
+  opacity: 1 !important;
+  transform: translateY(0) !important;
 }
 
 [data-kt4-message-display-original-tail-hidden="true"] {

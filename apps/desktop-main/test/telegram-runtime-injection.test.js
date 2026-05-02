@@ -187,6 +187,8 @@ test('telegram runtime injection publishes message observation diagnostics and i
   assert.equal(recorder.translationRequests.length, 1);
   assert.equal(recorder.conversationEvents[0].eventType, 'message.incoming');
   assert.equal(recorder.conversationEvents[0].messageId, 'message-1');
+  assert.equal(recorder.translationRequests[0].mode, 'translate_with_context');
+  assert.deepEqual(recorder.translationRequests[0].contextMessages, ['会话：Conversation One', '渠道：Telegram']);
 
   const messageObservationStates = recorder.debugStates
     .map((state) => state.extra?.messageObservation)
@@ -209,6 +211,170 @@ test('telegram runtime injection publishes message observation diagnostics and i
 
   const snapshot = controller.snapshot();
   assert.equal(snapshot.stages.find((stage) => stage.stageId === 'message_observer')?.status, 'validated');
+});
+
+test('telegram runtime injection keeps message observation when incoming translation fails', async () => {
+  const recorder = createHostApiRecorder();
+  recorder.hostApi.requestTranslation = async (input) => {
+    recorder.translationRequests.push(input);
+    throw new Error('translation_ai_context_placeholder_response');
+  };
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal(createMessageObservedSignal());
+
+  assert.equal(recorder.conversationEvents.length, 1);
+  assert.equal(recorder.translationRequests.length, 1);
+  assert.equal(recorder.translationRequests[0].mode, 'translate_with_context');
+  assert.equal(recorder.logs.length, 1);
+  assert.equal(recorder.logs[0].level, 'warn');
+  assert.match(recorder.logs[0].message, /incoming translation request failed/);
+  assert.match(recorder.logs[0].extra.error, /translation_ai_context_placeholder_response/);
+});
+
+test('telegram runtime injection publishes runtime signal diagnostics for auth session and input', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:00:00.000Z',
+    type: 'auth_state',
+    payload: {
+      authState: 'logged_in'
+    }
+  });
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:01:00.000Z',
+    type: 'session_snapshot',
+    payload: {
+      conversationId: 'telegram:peer-1',
+      peerId: 'peer-1',
+      title: 'Peer One',
+      kind: 'user',
+      unreadCount: 2
+    }
+  });
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:02:00.000Z',
+    type: 'input_ready',
+    payload: {
+      selector: '.message-input-wrapper #editable-message-text',
+      inputKind: 'contenteditable'
+    }
+  });
+
+  const runtimeSignalStates = recorder.debugStates
+    .map((state) => state.extra?.runtimeSignals)
+    .filter(Boolean);
+  assert.equal(runtimeSignalStates.length, 3);
+  assert.deepEqual(runtimeSignalStates.at(-1), {
+    authState: 'logged_in',
+    conversationId: 'telegram:peer-1',
+    chatId: 'peer-1',
+    conversationTitle: 'Peer One',
+    inputSelector: '.message-input-wrapper #editable-message-text',
+    inputKind: 'contenteditable',
+    lastSignalType: 'input_ready',
+    lastOccurredAt: '2026-04-11T09:02:00.000Z',
+    pageRuntimeArtifact: false
+  });
+});
+
+test('telegram runtime injection publishes outgoing send diagnostics summary', async () => {
+  const recorder = createHostApiRecorder();
+  const controller = createTelegramRuntimeInjectionController({
+    accountId: 'telegram-account-1',
+    viewId: 'view-1',
+    hostApi: recorder.hostApi
+  });
+
+  await controller.handleSignal({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'telegram-account-1',
+    occurredAt: '2026-04-11T09:03:00.000Z',
+    type: 'outgoing_send_state',
+    payload: {
+      status: 'native_replayed',
+      bindCount: 2,
+      prepareCount: 1,
+      blockedCount: 0,
+      failedCount: 0,
+      replayCount: 1,
+      echoMatchedCount: 1,
+      pendingEchoCount: 0,
+      preparing: false,
+      replayInProgress: false,
+      input: {
+        selector: '.message-input-wrapper #editable-message-text',
+        textLength: 12
+      },
+      sendButton: {
+        selector: '.btn-send',
+        textLength: 0
+      },
+      lastUpdatedAt: '2026-04-11T09:03:00.000Z',
+      lastReason: 'native_replayed',
+      lastPrepareAllowed: true,
+      lastPrepareMode: 'strict',
+      lastTrigger: 'click',
+      lastTranslationId: 'telegram-translation-1',
+      lastNativeReplaySuccess: true,
+      lastEchoMatchedAt: '2026-04-11T09:03:01.000Z',
+      lastEchoMessageId: 'telegram-message-out-1'
+    }
+  });
+
+  const outgoingSendStates = recorder.debugStates
+    .map((state) => state.extra?.outgoingSend)
+    .filter(Boolean);
+  assert.equal(outgoingSendStates.length, 1);
+  assert.deepEqual(outgoingSendStates[0], {
+    status: 'native_replayed',
+    bindCount: 2,
+    prepareCount: 1,
+    blockedCount: 0,
+    failedCount: 0,
+    replayCount: 1,
+    echoMatchedCount: 1,
+    pendingEchoCount: 0,
+    preparing: false,
+    replayInProgress: false,
+    input: {
+      selector: '.message-input-wrapper #editable-message-text',
+      textLength: 12
+    },
+    sendButton: {
+      selector: '.btn-send',
+      textLength: 0
+    },
+    lastUpdatedAt: '2026-04-11T09:03:00.000Z',
+    lastReason: 'native_replayed',
+    lastPrepareAllowed: true,
+    lastPrepareMode: 'strict',
+    lastTrigger: 'click',
+    lastTranslationId: 'telegram-translation-1',
+    lastNativeReplaySuccess: true,
+    lastEchoMatchedAt: '2026-04-11T09:03:01.000Z',
+    lastEchoMessageId: 'telegram-message-out-1'
+  });
 });
 
 test('telegram runtime injection emits deleted message events after observed message', async () => {
@@ -592,13 +758,17 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   assert.match(runtimeSnippet, /function requestTelegramMessageDisplayRetranslate/);
   assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslateAvailability\(\{/);
   assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
+  assert.match(runtimeSnippet, /function showTelegramMessageDisplayActionNotice/);
+  assert.match(runtimeSnippet, /showTelegramMessageDisplayActionNotice\(slot, 'AI 正在重新翻译…'\)/);
+  assert.match(runtimeSnippet, /showTelegramMessageDisplayActionNotice\(slot, 'AI 重翻完成'\)/);
   assert.match(runtimeSnippet, /mode:\s*'translate_with_context'/);
   assert.match(runtimeSnippet, /ensureMessageDisplayAiButton\(slot, state !== 'skipped'\)/);
   const requestStart = runtimeSnippet.indexOf('async function requestTelegramMessageDisplayRetranslate(slot)');
   assert.notEqual(requestStart, -1);
-  const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 4200);
+  const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 6500);
   assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, true\)/);
   assert.match(requestSnippet, /const availability = await resolveTelegramAIAvailabilityForAction\(\)/);
+  assert.match(requestSnippet, /showTelegramMessageDisplayActionNotice\(slot, resolveTelegramAIAvailabilityTitle\(availability\)\)/);
   assert.ok(
     requestSnippet.indexOf('setTelegramMessageDisplayRetranslatePending(slot, true)') <
       requestSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
@@ -1038,6 +1208,8 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
 
   assert.match(source, /window\.__kt4ForceOutgoingSendProbe = \(\) =>/);
   assert.match(source, /window\.__kt4TelegramOutgoingSendDebug/);
+  assert.match(source, /emit\('outgoing_send_state', payload\)/);
+  assert.match(source, /telegram outgoing send diagnostics emit failed/);
   assert.match(diagnosticsSnippet, /pendingEchoCount/);
   assert.match(diagnosticsSnippet, /pendingEchoScanCount/);
   assert.match(diagnosticsSnippet, /lastPendingEchoScanSamples/);

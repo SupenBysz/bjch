@@ -8622,8 +8622,10 @@ export function App() {
     locale === 'zh-CN'
       ? '正在恢复本地平台端口与一级菜单...'
       : 'Restoring local platform ports and primary navigation...';
-  const homeSceneInjectionValue =
-    selectedSection === 'platform' && coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending;
+  const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
+  const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
+    ? workspaceCopy.seamReady
+    : workspaceCopy.seamPending;
 
   useLayoutEffect(() => {
     const listNode = homeWorkspaceTabsListRef.current;
@@ -17590,13 +17592,17 @@ export function App() {
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
-                    <Text span className="workspace-statusbar__value">
-                      {selectedSection === 'platform' ? coveredPlatforms.includes(selectedPlatform) ? workspaceCopy.seamReady : workspaceCopy.seamPending : homeSceneInjectionValue}
-                    </Text>
-                  </Text>
-                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  {showStatusBarInjection ? (
+                    <>
+                      <Text className="workspace-statusbar__item" size="sm">
+                        <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
+                        <Text span className="workspace-statusbar__value">
+                          {statusBarInjectionValue}
+                        </Text>
+                      </Text>
+                      <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                    </>
+                  ) : null}
                   <Group gap={4} wrap="nowrap" className="workspace-statusbar__zoom">
                     <UnstyledButton
                       type="button"

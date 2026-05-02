@@ -50,16 +50,90 @@ interface TelegramObservedMessage extends TelegramMessageSnapshotV1 {
   deliveryStatus?: string;
 }
 
+interface TelegramOutgoingSendStateSummary {
+  status: string;
+  bindCount: number;
+  prepareCount: number;
+  blockedCount: number;
+  failedCount: number;
+  replayCount: number;
+  echoMatchedCount: number;
+  pendingEchoCount: number;
+  preparing?: boolean;
+  replayInProgress?: boolean;
+  input?: {
+    selector?: string | null;
+    textLength?: number | null;
+  } | null;
+  sendButton?: {
+    selector?: string | null;
+    textLength?: number | null;
+  } | null;
+  lastUpdatedAt?: string;
+  lastReason?: string;
+  lastPrepareAt?: string;
+  lastPrepareAllowed?: boolean;
+  lastPrepareMode?: string;
+  lastPrepareReasonCode?: string;
+  lastPrepareMessage?: string;
+  lastClientMessageId?: string;
+  lastConversationId?: string;
+  lastSourceMode?: string;
+  lastRequestedSourceLang?: string;
+  lastTargetLang?: string;
+  lastProvider?: string;
+  lastTranslationId?: string;
+  lastTrigger?: string;
+  lastSourceTextCharCount?: number;
+  lastSendTextCharCount?: number;
+  lastNativeReplayAt?: string;
+  lastNativeReplaySuccess?: boolean;
+  lastPendingEchoAt?: string;
+  lastPendingEchoClientMessageId?: string;
+  lastEchoMatchedAt?: string;
+  lastEchoClientMessageId?: string;
+  lastEchoMessageId?: string;
+  lastEchoConversationId?: string;
+  lastEchoTextCharCount?: number;
+  lastErrorMessage?: string;
+  liveMessageObservation?: unknown;
+}
+
+interface TelegramOutgoingSendStateSignal {
+  platform: 'telegram';
+  viewId: string;
+  accountId: string;
+  occurredAt: string;
+  type: 'outgoing_send_state';
+  payload: TelegramOutgoingSendStateSummary;
+}
+
 export interface TelegramRuntimeInjectionController {
   platform: 'telegram';
   additionalArguments: string[];
   fixtureHtml: string;
   buildInjectionScript(): string;
-  handleSignal(signal: RuntimeInjectionSignalV1): Promise<void>;
+  handleSignal(signal: RuntimeInjectionSignalV1 | TelegramOutgoingSendStateSignal): Promise<void>;
   handleLog(signal: RuntimeBridgeLogSignalV1): Promise<void>;
   handleSendGateRequest(request: RuntimeSendGateRequestV1): Promise<RuntimeSendGateResultV1>;
   handleOutgoingPrepareRequest(request: RuntimeOutgoingPrepareRequestV1): Promise<RuntimeOutgoingPrepareResultV1>;
   snapshot(): PlatformRuntimeInjectionSnapshotV1;
+}
+
+function isTelegramOutgoingSendStateSignal(signal: unknown): signal is TelegramOutgoingSendStateSignal {
+  if (!signal || typeof signal !== 'object') {
+    return false;
+  }
+  const candidate = signal as Record<string, unknown>;
+  return (
+    candidate.platform === 'telegram' &&
+    candidate.type === 'outgoing_send_state' &&
+    typeof candidate.viewId === 'string' &&
+    typeof candidate.accountId === 'string' &&
+    typeof candidate.occurredAt === 'string' &&
+    candidate.payload !== null &&
+    typeof candidate.payload === 'object'
+  );
 }
 
 function createBaseSnapshot(): PlatformRuntimeInjectionSnapshotV1 {
@@ -591,7 +665,38 @@ export function createTelegramRuntimeInjectionController(
     lastSourceSignals: undefined as string[] | undefined,
     lastConfidence: undefined as number | undefined
   };
+  const runtimeSignalSummary = {
+    authState: undefined as string | undefined,
+    conversationId: undefined as string | undefined,
+    chatId: undefined as string | undefined,
+    conversationTitle: undefined as string | undefined,
+    inputSelector: undefined as string | undefined,
+    inputKind: undefined as string | undefined,
+    lastSignalType: undefined as string | undefined,
+    lastOccurredAt: undefined as string | undefined,
+    pageRuntimeArtifact: !!options.pageRuntimeSelection?.preparedArtifacts?.runtime
+  };
+  const outgoingSendSummary: TelegramOutgoingSendStateSummary = {
+    status: 'unknown',
+    bindCount: 0,
+    prepareCount: 0,
+    blockedCount: 0,
+    failedCount: 0,
+    replayCount: 0,
+    echoMatchedCount: 0,
+    pendingEchoCount: 0
+  };
   const deletedMessages = new Set<string>();
+
+  function getDebugIdentity() {
+    return {
+      pluginId: options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter',
+      version: options.pageRuntimeSelection?.plugin.version,
+      platform: 'telegram' as const,
+      viewId: options.viewId,
+      sessionId: options.accountId
+    };
+  }
 
   function markStage(stageId: RuntimeInjectionStageIdV1) {
     const stage = snapshot.stages.find((item) => item.stageId === stageId);
@@ -626,17 +731,33 @@ export function createTelegramRuntimeInjectionController(
       return;
     }
 
-    const pluginId = options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter';
-    const pluginVersion = options.pageRuntimeSelection?.plugin.version;
     await options.hostApi.debug.state({
-      pluginId,
-      platform: 'telegram',
-      version: pluginVersion,
-      viewId: options.viewId,
-      sessionId: options.accountId,
+      ...getDebugIdentity(),
       extra: {
         messageObservation: {
           ...messageObservationSummary
+        }
+      }
+    });
+  }
+
+  async function publishRuntimeSignalSummary() {
+    await options.hostApi.debug.state({
+      ...getDebugIdentity(),
+      extra: {
+        runtimeSignals: {
+          ...runtimeSignalSummary
+        }
+      }
+    });
+  }
+
+  async function publishOutgoingSendSummary() {
+    await options.hostApi.debug.state({
+      ...getDebugIdentity(),
+      extra: {
+        outgoingSend: {
+          ...outgoingSendSummary
         }
       }
     });
@@ -724,12 +845,20 @@ export function createTelegramRuntimeInjectionController(
         conversationId: message.conversationId,
         messageId: message.messageId,
         clientMessageId: message.clientMessageId,
-        mode: 'translate',
+        mode: 'translate_with_context',
         targetLang: 'zh-CN',
         text: message.text,
-        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`]
+        contextMessages: [`会话：${message.conversationTitle ?? lastConversation.title}`, '渠道：Telegram']
       } satisfies TranslationRequestV1 & { messageId?: string; clientMessageId?: string };
-      await options.hostApi.requestTranslation(translationRequest);
+      try {
+        await options.hostApi.requestTranslation(translationRequest);
+      } catch (error) {
+        await options.hostApi.log('warn', 'telegram incoming translation request failed', {
+          conversationId: message.conversationId,
+          messageId: message.messageId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
     }
 
     refreshOverallStatus();
@@ -740,14 +869,8 @@ export function createTelegramRuntimeInjectionController(
       return;
     }
 
-    const pluginId = options.pageRuntimeSelection?.plugin.pluginId ?? 'telegram-adapter';
-    const pluginVersion = options.pageRuntimeSelection?.plugin.version;
     await options.hostApi.debug.state({
-      pluginId,
-      platform: 'telegram',
-      version: pluginVersion,
-      viewId: options.viewId,
-      sessionId: options.accountId,
+      ...getDebugIdentity(),
       extra: {
         transportTap: {
           ...transportSummary
@@ -769,8 +892,8 @@ export function createTelegramRuntimeInjectionController(
     return undefined;
   }
 
-  function readStringRecordField(record: Record<string, unknown>, key: string) {
-    const value = record[key];
+  function readStringRecordField(record: Record<string, unknown> | undefined, key: string) {
+    const value = record?.[key];
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   }
 
@@ -794,6 +917,15 @@ export function createTelegramRuntimeInjectionController(
       return buildTelegramFallbackInjectionScript(bridgeTarget);
     },
     async handleSignal(signal) {
+      if (isTelegramOutgoingSendStateSignal(signal)) {
+        if (signal.viewId !== options.viewId || signal.accountId !== options.accountId) {
+          return;
+        }
+        Object.assign(outgoingSendSummary, signal.payload);
+        await publishOutgoingSendSummary();
+        refreshOverallStatus();
+        return;
+      }
       if (signal.platform !== 'telegram' || signal.viewId !== options.viewId || signal.accountId !== options.accountId) {
         return;
       }
@@ -811,9 +943,16 @@ export function createTelegramRuntimeInjectionController(
           if (signal.payload.channel === 'signal') {
             if (signal.payload.type === 'auth.signal') {
               const payload = signal.payload.payload.payload;
+              const rawAuthState =
+                payload && typeof payload === 'object'
+                  ? readStringRecordField(payload as Record<string, unknown>, 'authState')
+                  : undefined;
               const mappedAuthState = mapDerivedAuthState(
-                payload && typeof payload === 'object' ? (payload as Record<string, unknown>).authState : undefined
+                rawAuthState
               );
+              runtimeSignalSummary.authState = rawAuthState;
+              runtimeSignalSummary.lastSignalType = signal.payload.type;
+              runtimeSignalSummary.lastOccurredAt = signal.payload.occurredAt;
               if (mappedAuthState) {
                 markStage('auth_detect');
                 await options.hostApi.session.updateState({
@@ -830,6 +969,7 @@ export function createTelegramRuntimeInjectionController(
                   }
                 });
               }
+              await publishRuntimeSignalSummary();
             }
             if (signal.payload.type === 'identity.signal') {
               const payload =
@@ -866,10 +1006,19 @@ export function createTelegramRuntimeInjectionController(
           break;
         case 'auth_state':
           markStage('auth_detect');
+          runtimeSignalSummary.authState = readStringRecordField(signal.payload as Record<string, unknown>, 'authState');
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
+          await publishRuntimeSignalSummary();
           break;
         case 'session_snapshot':
           lastConversation = signal.payload;
           markStage('session_detect');
+          runtimeSignalSummary.conversationId = signal.payload.conversationId;
+          runtimeSignalSummary.chatId = signal.payload.peerId;
+          runtimeSignalSummary.conversationTitle = signal.payload.title;
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           await options.hostApi.session.updateState({
             accountId: options.accountId,
             conversationId: signal.payload.conversationId,
@@ -907,9 +1056,14 @@ export function createTelegramRuntimeInjectionController(
               lastConversation: signal.payload
             }
           });
+          await publishRuntimeSignalSummary();
           break;
         case 'input_ready':
           markStage('input_runtime');
+          runtimeSignalSummary.inputSelector = signal.payload.selector;
+          runtimeSignalSummary.inputKind = signal.payload.inputKind;
+          runtimeSignalSummary.lastSignalType = signal.type;
+          runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           await options.hostApi.session.updateState({
             accountId: options.accountId,
             isReady: true,
@@ -935,6 +1089,7 @@ export function createTelegramRuntimeInjectionController(
               inputReady: signal.payload
             }
           });
+          await publishRuntimeSignalSummary();
           break;
         case 'message_observed':
           await emitObservedMessage(signal.payload);
