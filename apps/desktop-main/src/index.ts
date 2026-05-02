@@ -1026,11 +1026,12 @@ async function sendTeamGatewayRequest<T>(args: {
   if (identity?.memberId ?? authSnapshot.privateRuntime?.memberId) {
     headers['X-KT4-Actor-Employee-Id'] = identity?.memberId ?? authSnapshot.privateRuntime?.memberId ?? '';
   }
+  const safeHeaders = sanitizeHttpHeaders(headers);
   let response: Response;
   try {
     response = await fetch(`${orgBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
       method: args.method ?? 'GET',
-      headers,
+      headers: safeHeaders,
       body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
     });
   } catch {
@@ -1381,7 +1382,7 @@ function buildCustomerInsightHeaders(correlationId: string) {
   if (employeeId) {
     headers['X-KT4-Actor-Employee-Id'] = employeeId;
   }
-  return headers;
+  return sanitizeHttpHeaders(headers);
 }
 
 async function sendCustomerInsightGatewayRequest<T>(args: {
@@ -1397,13 +1398,15 @@ async function sendCustomerInsightGatewayRequest<T>(args: {
       url.searchParams.set(key, String(value));
     }
   });
+  const headers = buildCustomerInsightHeaders(correlationId);
+  const body = args.payload === undefined ? undefined : JSON.stringify(args.payload);
 
   let response: Response;
   try {
     response = await fetch(url, {
       method: args.method ?? 'GET',
-      headers: buildCustomerInsightHeaders(correlationId),
-      body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+      headers,
+      body
     });
   } catch {
     throw new Error('customer_insight_service_unreachable');
