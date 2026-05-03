@@ -26,10 +26,18 @@
 
 ## 环境变量
 
-当前业务后端 canonical 入口优先使用：
+客户端随包内置公网默认入口，未配置本地环境变量时也会直接连接正式服务：
 
 ```bash
-KT4_BACKEND_BASE_URL=https://<business-backend-base-url>
+KT4_BACKEND_BASE_URL=https://api.bjch.cc
+KT4_DEVICE_SERVICE_URL=https://device.bjch.cc
+KT4_DEVICE_BASE_URL=https://device.bjch.cc
+KT4_DEVICE_RUNTIME_BASE_URL=https://device.bjch.cc
+KT4_DEVICE_RUNTIME_WS_BASE_URL=wss://device.bjch.cc
+KT4_ANNOUNCEMENT_SERVICE_URL=https://device.bjch.cc
+KT4_CONTACT_PROFILE_SERVICE_URL=https://device.bjch.cc
+KT4_QUICK_PHRASE_SERVICE_URL=https://api.bjch.cc
+KT4_ORG_SERVICE_URL=https://api.bjch.cc
 ```
 
 如需显式 debug override，再按服务单独覆盖：
@@ -50,10 +58,10 @@ KT4_RUNTIME_MODE=
 
 说明：
 
-- `KT4_BACKEND_BASE_URL` 是当前业务后端统一 host，必须通过本地 `.env.local` 或环境变量显式提供。
+- `.env.defaults` 会随安装包发布，保证普通用户无需手工配置 API 域名。
+- 环境变量、仓内 `.env.local`、`~/.kt4-desktop/.env.local` 仍可覆盖默认值，用于本地调试或私有化部署。
 - `KT4_*_SERVICE_URL` 只用于显式 debug override，不再建议把 `localhost` 当成客户端业务默认入口。
 - 当前正式方向仍是：桌面客户端最终只消费 `kt4-*` 服务，且默认走统一公网入口。
-- 设备域相关的真实调试、测试、发布地址不写入仓库；如需预置设备域入口，只允许写入 `.env.local` 或 `~/.kt4-desktop/.env.local`。
 - 设备域初始化约束见 [device-runtime-env-init.md](device-runtime-env-init.md)。
 
 ## 常用命令

@@ -576,9 +576,12 @@ function normalizeConfiguredText(value: string | undefined | null) {
   return trimmed || undefined;
 }
 
+const DEFAULT_PUBLIC_BACKEND_BASE_URL = 'https://api.bjch.cc';
+const DEFAULT_PUBLIC_DEVICE_BASE_URL = 'https://device.bjch.cc';
+
 const kt4BackendBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL) ??
-  'https://backend.example.invalid';
+  DEFAULT_PUBLIC_BACKEND_BASE_URL;
 
 function resolveKt4ServiceBaseUrl(...candidates: Array<string | undefined>) {
   for (const candidate of candidates) {
@@ -617,7 +620,7 @@ const deviceServiceBaseUrl = resolveOptionalKt4ServiceBaseUrl(
   process.env.KT4_DEVICE_RUNTIME_PUBLIC_BASE_URL,
   process.env.KT4_DEVICE_BASE_URL,
   process.env.KT4_RUNTIME_CONTROL_SERVICE_URL
-);
+) ?? DEFAULT_PUBLIC_DEVICE_BASE_URL;
 const deviceRuntimeServiceConfigured = Boolean(deviceServiceBaseUrl);
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
 const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
@@ -630,7 +633,8 @@ const customerInsightServiceBaseUrl = resolveKt4ServiceBaseUrl(
 const announcementConfiguredBaseUrl =
   normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_SERVICE_URL) ??
   normalizeConfiguredBaseUrl(process.env.KT4_ANNOUNCEMENT_BASE_URL) ??
-  normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL);
+  normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL) ??
+  DEFAULT_PUBLIC_DEVICE_BASE_URL;
 const announcementServiceBaseUrl = announcementConfiguredBaseUrl ?? kt4BackendBaseUrl;
 const announcementServiceConfigured = Boolean(announcementConfiguredBaseUrl);
 const announcementPollIntervalMs = Number(process.env.KT4_ANNOUNCEMENT_POLL_INTERVAL_MS);
