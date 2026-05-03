@@ -30,8 +30,8 @@ git rev-parse --short recovery/browser-keepalive-8g-plan-v1
 
 ## 执行状态
 
-- 总状态：Locked, implementation pending
-- 当前阶段：P1 生命周期诊断
+- 总状态：implementation in progress
+- 当前阶段：P2 visible / detach 语义收口
 - 当前阶段状态：pending
 - 下一步入口：`docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.md`
 - 验证记录入口：`docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.md#验证记录`
@@ -40,8 +40,8 @@ git rev-parse --short recovery/browser-keepalive-8g-plan-v1
 | 阶段 | 状态 | 开始引用 | 完成引用 | 验证记录 | 阻塞项 |
 | --- | --- | --- | --- | --- | --- |
 | P0 方案锁定 | done | `248d978` | `recovery/browser-keepalive-8g-plan-v1` | 本文档锁定条件与检查清单 | 无 |
-| P1 生命周期诊断 | pending | - | - | 待补 lifecycle reason 日志验证 | 待执行 |
-| P2 visible / detach 语义收口 | pending | - | - | 待补二级导航不触发 `visible:false` 验证 | P1 未完成 |
+| P1 生命周期诊断 | done | `8d0c985` | `recovery/browser-keepalive-8g-p1` | 长程任务文档 P1 验证记录 | 无 |
+| P2 visible / detach 语义收口 | pending | `recovery/browser-keepalive-8g-p1` | - | 待补二级导航不触发 `visible:false` 验证 | 待执行 |
 | P3 保活池上限改为 8 | pending | - | - | 待补 8/9 端口 LRU 验证 | P1/P2 未完成 |
 | P4 Windows 8G 场景验证 | pending | - | - | 待补 8G Windows 热切换验证 | P1-P3 未完成 |
 | P5 打包与回归 | pending | - | - | 待补 MSI 与功能回归记录 | P4 未完成 |

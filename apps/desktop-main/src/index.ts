@@ -449,6 +449,9 @@ interface WorkspaceBrowserViewHandle {
   runtimeInjectedUrl?: string | null;
 }
 
+type WorkspaceBrowserLifecycleReason = string;
+type WorkspaceBrowserLifecycleDetails = Record<string, unknown>;
+
 interface DesktopWorkspaceRuntimeProbeResult {
   status: 'ok' | 'missing-handle' | 'unavailable' | 'unsupported-platform' | 'failed';
   platform: string;
@@ -4500,6 +4503,43 @@ function isWorkspaceBrowserViewActuallyAttached(handle: WorkspaceBrowserViewHand
   return primaryWindow.getBrowserViews().includes(handle.view);
 }
 
+function resolveWorkspaceBrowserAvailableMemoryMb() {
+  return Math.round(os.freemem() / 1024 / 1024);
+}
+
+function buildWorkspaceBrowserLifecycleSnapshot(
+  handle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  const webContentsDestroyed = handle.view.webContents.isDestroyed();
+  return {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform,
+    reason,
+    poolSize: workspaceBrowserViewHandles.size,
+    keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+    attached: handle.attached,
+    actuallyAttached: isWorkspaceBrowserViewActuallyAttached(handle),
+    actualUrl: webContentsDestroyed ? null : handle.view.webContents.getURL(),
+    lastActivatedAt: handle.lastActivatedAt,
+    activeWorkspaceBrowserInstanceId,
+    availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb(),
+    webContentsDestroyed,
+    ...details
+  };
+}
+
+function logWorkspaceBrowserLifecycle(
+  level: 'info' | 'warn' | 'error',
+  event: string,
+  handle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  console[level](`[workspace-browser] lifecycle:${event}`, buildWorkspaceBrowserLifecycleSnapshot(handle, reason, details));
+}
+
 function resolvePreferredDevToolsTarget() {
   const desiredState = latestWorkspaceBrowserDesiredState;
   if (desiredState?.visible && desiredState.instanceId) {
@@ -4586,7 +4626,12 @@ function scheduleWorkspaceBrowserViewRetry(
   );
 }
 
-function scheduleWorkspaceBrowserHardResync(instanceId: string, delays = [160, 620, 1400]) {
+function scheduleWorkspaceBrowserHardResync(
+  instanceId: string,
+  delays = [160, 620, 1400],
+  reason: WorkspaceBrowserLifecycleReason = 'hard_resync',
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
   const desiredState = latestWorkspaceBrowserDesiredState;
   if (!desiredState || !desiredState.visible || desiredState.instanceId !== instanceId) {
     return;
@@ -4605,7 +4650,11 @@ function scheduleWorkspaceBrowserHardResync(instanceId: string, delays = [160, 6
 
       const currentHandle = workspaceBrowserViewHandles.get(instanceId);
       if (currentHandle) {
-        destroyWorkspaceBrowserView(currentHandle);
+        destroyWorkspaceBrowserView(currentHandle, reason, {
+          ...details,
+          requestId: nextDesiredState.requestId,
+          scheduledDelayMs: delay
+        });
       }
 
       void syncWorkspaceBrowserView({
@@ -4660,7 +4709,13 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
       actualUrl,
       actuallyAttached
     });
-    destroyWorkspaceBrowserView(currentHandle);
+    destroyWorkspaceBrowserView(currentHandle, 'load_watchdog_recovery', {
+      requestId: desiredState.requestId,
+      desiredVisible: desiredState.visible,
+      desiredInstanceId: desiredState.instanceId ?? null,
+      actualUrl,
+      actuallyAttached
+    });
     void syncWorkspaceBrowserView({
       requestId: desiredState.requestId,
       userId: desiredState.userId,
@@ -5040,7 +5095,7 @@ async function clearSignedInDesktopState() {
   persistedPlatformIdentityFingerprints.clear();
   runtimeControlRuntime.clear();
   runtimeIdentityRuntime.clear();
-  await disposeWorkspaceBrowserViews();
+  await disposeWorkspaceBrowserViews('auth_disposed', { source: 'clear_signed_in_desktop_state' });
   await closeAllRuntimeWindows();
   await localPersistenceRuntime.clear();
   await resetPrivateServiceContext();
@@ -9453,36 +9508,62 @@ async function applyWorkspaceAutofix(view: BrowserView, binding: WorkspaceBrowse
   }
 }
 
-function detachWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
+function detachWorkspaceBrowserView(
+  handle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
   const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(handle);
+  let removeAttempted = false;
+  let removeFailed = false;
   if (primaryWindow && !primaryWindow.isDestroyed() && (handle.attached || actuallyAttached)) {
     try {
+      removeAttempted = true;
       primaryWindow.removeBrowserView(handle.view);
     } catch {
+      removeFailed = true;
       // best effort
     }
   }
   handle.attached = false;
+  logWorkspaceBrowserLifecycle('info', 'detach', handle, reason, {
+    ...details,
+    actuallyAttachedBeforeDetach: actuallyAttached,
+    removeAttempted,
+    removeFailed
+  });
 }
 
-function detachAllWorkspaceBrowserViews(exceptInstanceId?: string | null) {
+function detachAllWorkspaceBrowserViews(
+  exceptInstanceId: string | null | undefined,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
   for (const handle of workspaceBrowserViewHandles.values()) {
     if (exceptInstanceId && handle.binding.instanceId === exceptInstanceId) {
       continue;
     }
-    detachWorkspaceBrowserView(handle);
+    detachWorkspaceBrowserView(handle, reason, {
+      ...details,
+      exceptInstanceId: exceptInstanceId ?? null
+    });
   }
   if (!exceptInstanceId) {
     activeWorkspaceBrowserInstanceId = null;
   }
 }
 
-function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
+function destroyWorkspaceBrowserView(
+  handle: WorkspaceBrowserViewHandle,
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  logWorkspaceBrowserLifecycle('warn', 'destroy-start', handle, reason, details);
   clearWorkspaceBrowserLoadWatch(handle.binding.instanceId);
   clearWorkspaceTelegramIdentityProbe(handle.binding.instanceId);
   clearWorkspaceTelegramConversationProbe(handle.binding.instanceId);
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
-  detachWorkspaceBrowserView(handle);
+  detachWorkspaceBrowserView(handle, `destroy:${reason}`, details);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
   workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
   workspaceBrowserPlatformErrorRecoveryAttempts.delete(handle.binding.instanceId);
@@ -9501,11 +9582,18 @@ function destroyWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle) {
       destroyableWebContents.destroy();
     }
   }
+  logWorkspaceBrowserLifecycle('warn', 'destroy-complete', handle, reason, {
+    ...details,
+    poolSizeAfterDelete: workspaceBrowserViewHandles.size
+  });
 }
 
-async function disposeWorkspaceBrowserViews() {
+async function disposeWorkspaceBrowserViews(
+  reason: WorkspaceBrowserLifecycleReason,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
   for (const handle of Array.from(workspaceBrowserViewHandles.values())) {
-    destroyWorkspaceBrowserView(handle);
+    destroyWorkspaceBrowserView(handle, reason, details);
   }
 }
 
@@ -9766,7 +9854,7 @@ function enforceWorkspaceBrowserPoolLimit(targetInstanceId: string) {
     if (!evictionCandidate) {
       break;
     }
-    destroyWorkspaceBrowserView(evictionCandidate);
+    destroyWorkspaceBrowserView(evictionCandidate, 'pool_limit_eviction', { targetInstanceId });
   }
 }
 
@@ -9908,7 +9996,12 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   }
 
   if (existingHandle) {
-    destroyWorkspaceBrowserView(existingHandle);
+    destroyWorkspaceBrowserView(existingHandle, 'platform_instance_update_requires_rebuild', {
+      source: 'ensure_workspace_browser_view_binding_changed',
+      nextPartitionKey: binding.partitionKey,
+      nextUserAgent: binding.userAgent ?? null,
+      nextHasRuntimeBinding: Boolean(binding.runtimeBinding)
+    });
   }
 
   enforceWorkspaceBrowserPoolLimit(binding.instanceId);
@@ -10000,7 +10093,12 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       userAgent: binding.userAgent
     });
     if (errorCode !== -3) {
-      scheduleWorkspaceBrowserHardResync(binding.instanceId);
+      scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
+        errorCode,
+        errorDescription,
+        validatedURL,
+        userAgent: binding.userAgent ?? null
+      });
     }
   });
   view.webContents.on('did-start-loading', () => {
@@ -10054,7 +10152,10 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       reason: details.reason,
       exitCode: details.exitCode
     });
-    scheduleWorkspaceBrowserHardResync(binding.instanceId);
+    scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'webcontents_crashed', {
+      crashReason: details.reason,
+      exitCode: details.exitCode
+    });
   });
   view.webContents.on('console-message', (_event, level, message) => {
     if (!message.includes('[kt4-workspace-autofix]')) {
@@ -10069,6 +10170,12 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   });
 
   workspaceBrowserViewHandles.set(binding.instanceId, handle);
+  logWorkspaceBrowserLifecycle('info', 'create', handle, 'create_workspace_browser_view', {
+    sourceUrl: binding.sourceUrl,
+    partitionKey: binding.partitionKey,
+    userAgent: binding.userAgent ?? null,
+    hasRuntimeBinding: Boolean(binding.runtimeBinding)
+  });
   void applyWorkspaceRuntimeThemeToHandle(handle);
 
   return handle;
@@ -10094,7 +10201,20 @@ async function syncWorkspaceBrowserView(args: {
     bounds.width < 16 ||
     bounds.height < 16
   ) {
-    detachAllWorkspaceBrowserViews();
+    const invalidStateReason = !args.visible
+      ? 'not_visible'
+      : !args.instanceId
+        ? 'missing_instance'
+      : !bounds
+        ? 'missing_bounds'
+      : 'invalid_bounds';
+    detachAllWorkspaceBrowserViews(null, 'visible_false_or_invalid_bounds', {
+      requestId: args.requestId,
+      visible: args.visible,
+      instanceId: args.instanceId ?? null,
+      bounds: bounds ?? null,
+      invalidStateReason
+    });
     return;
   }
 
@@ -10103,7 +10223,12 @@ async function syncWorkspaceBrowserView(args: {
     instanceId: args.instanceId
   });
   if (!instance || instance.archivedAt) {
-    await disposeWorkspaceBrowserViews();
+    await disposeWorkspaceBrowserViews('platform_instance_missing_or_archived', {
+      requestId: args.requestId,
+      instanceId: args.instanceId,
+      instanceFound: Boolean(instance),
+      archivedAt: instance?.archivedAt ?? null
+    });
     return;
   }
 
@@ -10117,7 +10242,11 @@ async function syncWorkspaceBrowserView(args: {
     return;
   }
 
-  detachAllWorkspaceBrowserViews(nextHandle.binding.instanceId);
+  detachAllWorkspaceBrowserViews(nextHandle.binding.instanceId, 'switch_active_workspace_browser', {
+    requestId: args.requestId,
+    targetInstanceId: nextHandle.binding.instanceId,
+    bounds
+  });
 
   const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(nextHandle);
   if (!nextHandle.attached || !actuallyAttached) {
@@ -10151,6 +10280,11 @@ async function syncWorkspaceBrowserView(args: {
     maybeInjectWorkspacePageRuntime(nextHandle);
     void applyWorkspaceRuntimeThemeToHandle(nextHandle);
   }
+  logWorkspaceBrowserLifecycle('info', 'attach', nextHandle, 'activate_workspace_browser', {
+    requestId: args.requestId,
+    bounds,
+    actualUrl
+  });
   scheduleWorkspacePageRuntimeValidation(nextHandle, [160, 620, 1400, 2600]);
   scheduleWorkspaceTelegramIdentityProbe(nextHandle);
   scheduleWorkspaceTelegramConversationProbe(nextHandle);
@@ -10601,7 +10735,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     if (primaryWindow === mainWindow) {
       primaryWindow = null;
     }
-    void disposeWorkspaceBrowserViews();
+    void disposeWorkspaceBrowserViews('primary_window_closed', { source: 'main_window_closed' });
     void googleLocalTranslationSurfaceManager.destroy().catch(() => undefined);
   });
 
@@ -10641,7 +10775,7 @@ async function exitApplication() {
   isHandlingPrimaryWindowClose = false;
 
   try {
-    await disposeWorkspaceBrowserViews();
+    await disposeWorkspaceBrowserViews('app_shutdown', { source: 'exit_application' });
   } catch {
     // best effort
   }
@@ -13409,7 +13543,10 @@ ipcMain.handle(
       }
       const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
       if (workspaceHandle) {
-        destroyWorkspaceBrowserView(workspaceHandle);
+        destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
+          source: 'platform_port_dialog_edit',
+          instanceId: currentHandle.payload.dialog.instanceId ?? null
+        });
       }
       selectedInstanceId = currentHandle.payload.dialog.instanceId ?? null;
     } else {
@@ -13421,7 +13558,10 @@ ipcMain.handle(
       }
       const workspaceHandle = workspaceBrowserViewHandles.get(currentHandle.payload.dialog.instanceId!);
       if (workspaceHandle) {
-        destroyWorkspaceBrowserView(workspaceHandle);
+        destroyWorkspaceBrowserView(workspaceHandle, 'user_archive_instance', {
+          source: 'platform_port_dialog_archive',
+          instanceId: currentHandle.payload.dialog.instanceId ?? null
+        });
       }
       localPersistence = await localPersistenceRuntime.archivePlatformInstance({
         userId: authSnapshot.userId,
@@ -13562,7 +13702,10 @@ ipcMain.handle(
     }
     const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
     if (workspaceHandle) {
-      destroyWorkspaceBrowserView(workspaceHandle);
+      destroyWorkspaceBrowserView(workspaceHandle, 'platform_instance_update_requires_rebuild', {
+        source: 'update_platform_instance',
+        instanceId: args.instanceId
+      });
     }
 
     return snapshot;
@@ -13599,7 +13742,10 @@ ipcMain.handle('kt4-desktop:release-platform-instance', async (_event, args: { i
   }
   const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
   if (workspaceHandle) {
-    destroyWorkspaceBrowserView(workspaceHandle);
+    destroyWorkspaceBrowserView(workspaceHandle, 'user_release_instance', {
+      source: 'release_platform_instance',
+      instanceId: args.instanceId
+    });
   }
 
   const snapshot = await localPersistenceRuntime.releasePlatformInstance({
@@ -13624,7 +13770,10 @@ ipcMain.handle('kt4-desktop:archive-platform-instance', async (_event, args: { i
   }
   const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
   if (workspaceHandle) {
-    destroyWorkspaceBrowserView(workspaceHandle);
+    destroyWorkspaceBrowserView(workspaceHandle, 'user_archive_instance', {
+      source: 'archive_platform_instance',
+      instanceId: args.instanceId
+    });
   }
 
   const snapshot = await localPersistenceRuntime.archivePlatformInstance({
@@ -13681,7 +13830,10 @@ ipcMain.handle(
 
     const workspaceHandle = workspaceBrowserViewHandles.get(args.instanceId);
     if (workspaceHandle) {
-      destroyWorkspaceBrowserView(workspaceHandle);
+      destroyWorkspaceBrowserView(workspaceHandle, 'user_refresh_instance', {
+        source: 'refresh_platform_instance',
+        instanceId: args.instanceId
+      });
     }
 
     return activatePlatformRuntimeInstance({
@@ -13716,7 +13868,7 @@ ipcMain.handle(
     if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
       latestWorkspaceBrowserDesiredState = null;
       clearWorkspaceBrowserRetryTimers();
-      await disposeWorkspaceBrowserViews();
+      await disposeWorkspaceBrowserViews('auth_disposed', { source: 'set_workspace_browser_state_unauthenticated' });
       return;
     }
 
