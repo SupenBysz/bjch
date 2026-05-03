@@ -7982,6 +7982,59 @@ function normalizeRuntimeContactProfilePanelText(value: unknown) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
 }
 
+function buildRuntimeContactProfileAccountSnapshot(target: RuntimeBridgeTargetMetaV1): ContactProfileAccountSnapshotV1 {
+  const platform = normalizeRuntimeContactProfilePanelText(target.platform);
+  const instanceId = normalizeRuntimeContactProfilePanelText(target.accountId);
+  const persistenceInstance = localPersistenceRuntime
+    .snapshot()
+    .instances.find((instance) => instance.platform === platform && instance.instanceId === instanceId);
+  const observed = pluginObservedPlatformStates.get(buildObservedPlatformStateKey(platform, instanceId));
+  const identity = observed?.identity;
+  const externalAccountUid =
+    normalizeRuntimeContactProfilePanelText(identity?.uid) ||
+    normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedUid) ||
+    undefined;
+  const displayName =
+    normalizeRuntimeContactProfilePanelText(identity?.displayName) ||
+    normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedDisplayName) ||
+    normalizeRuntimeContactProfilePanelText(persistenceInstance?.displayName) ||
+    externalAccountUid ||
+    platform ||
+    'social-account';
+  const avatarUrl =
+    normalizeRuntimeContactProfilePanelText(identity?.avatarUrl) ||
+    normalizeRuntimeContactProfilePanelText(persistenceInstance?.cachedAvatarUrl) ||
+    undefined;
+
+  return {
+    platform,
+    instanceId,
+    sessionId: instanceId || undefined,
+    externalAccountUid,
+    displayName,
+    avatarUrl,
+    authState:
+      normalizeRuntimeContactProfilePanelText(observed?.authState) ||
+      normalizeRuntimeContactProfilePanelText(persistenceInstance?.status) ||
+      'logged_in',
+    capturedAt: new Date().toISOString()
+  };
+}
+
+async function ensureRuntimeContactProfileAccountSnapshot(
+  target: RuntimeBridgeTargetMetaV1,
+  accountId = buildContactProfileScopedAccountId(target.platform, target.accountId)
+): Promise<void> {
+  const normalizedAccountId = normalizeRuntimeContactProfilePanelText(accountId);
+  if (!normalizedAccountId) {
+    return;
+  }
+  await contactProfileRuntime.upsertAccountSnapshot(
+    normalizedAccountId,
+    buildRuntimeContactProfileAccountSnapshot(target)
+  );
+}
+
 function normalizeRuntimeContactProfilePanelConversation(
   conversation: RuntimeContactProfilePanelLoadRequestV1['conversation']
 ): RuntimeContactProfilePanelLoadRequestV1['conversation'] {
@@ -8593,6 +8646,7 @@ async function loadRuntimeContactProfilePanel(
       firstContactDate
     );
     if (createPayload) {
+      await ensureRuntimeContactProfileAccountSnapshot(request, accountId);
       await createRuntimeContactProfileWithValidationFallback(
         accountId,
         createPayload,
@@ -8641,6 +8695,7 @@ async function loadRuntimeContactProfilePanel(
 const RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS = 10 * 60 * 1000;
 const runtimeContactProfileAutoCreateInFlight = new Set<string>();
 const runtimeContactProfileAutoCreatedAt = new Map<string, number>();
+const runtimeContactProfileAutoAttemptedAt = new Map<string, number>();
 
 type RuntimeConversationListLookupWithContext = RuntimeConversationListDecorationsRequestV1['rows'][number] & {
   kind?: string;
@@ -8668,6 +8723,11 @@ function pruneRuntimeContactProfileAutoCreateCache(now = Date.now()) {
   for (const [key, createdAt] of runtimeContactProfileAutoCreatedAt.entries()) {
     if (now - createdAt > RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS) {
       runtimeContactProfileAutoCreatedAt.delete(key);
+    }
+  }
+  for (const [key, attemptedAt] of runtimeContactProfileAutoAttemptedAt.entries()) {
+    if (now - attemptedAt > RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS) {
+      runtimeContactProfileAutoAttemptedAt.delete(key);
     }
   }
 }
@@ -8894,7 +8954,7 @@ async function ensureRuntimeConversationProfileRecords(
     }
 
     const autoCreateKey = `${accountId}|${conversationId}|${peerId}`;
-    if (runtimeContactProfileAutoCreateInFlight.has(autoCreateKey) || runtimeContactProfileAutoCreatedAt.has(autoCreateKey)) {
+    if (runtimeContactProfileAutoCreateInFlight.has(autoCreateKey) || runtimeContactProfileAutoAttemptedAt.has(autoCreateKey)) {
       continue;
     }
 
@@ -8926,6 +8986,7 @@ async function ensureRuntimeConversationProfileRecords(
       if (!createPayload) {
         continue;
       }
+      await ensureRuntimeContactProfileAccountSnapshot(request, accountId);
       const created = await createRuntimeContactProfileWithValidationFallback(
         accountId,
         createPayload,
@@ -8933,6 +8994,7 @@ async function ensureRuntimeConversationProfileRecords(
         fieldSchemas
       );
       runtimeContactProfileAutoCreatedAt.set(autoCreateKey, Date.now());
+      runtimeContactProfileAutoAttemptedAt.set(autoCreateKey, Date.now());
       feedback.push({
         tone: 'success',
         message: `已自动建档：${title}`,
@@ -8950,6 +9012,7 @@ async function ensureRuntimeConversationProfileRecords(
         title,
         error: error instanceof Error ? error.message : String(error)
       });
+      runtimeContactProfileAutoAttemptedAt.set(autoCreateKey, Date.now());
       feedback.push({
         tone: 'error',
         message: `自动建档失败：${title}`,
@@ -9026,7 +9089,13 @@ async function saveRuntimeContactProfilePanel(
     if (!createPayload) {
       throw new Error('contact_profile_panel_missing_target_uid');
     }
-    const created = await contactProfileRuntime.createContactProfile(accountId, createPayload);
+    await ensureRuntimeContactProfileAccountSnapshot(request, accountId);
+    const created = await createRuntimeContactProfileWithValidationFallback(
+      accountId,
+      createPayload,
+      firstContactDate,
+      fieldSchemas
+    );
     savedDetail = created.profile;
   }
 
