@@ -244,59 +244,32 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   squareLogoUrl: '',
   enabled: true
 };
-const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-const WINDOW_CHANNEL_PREFIX = 'kt4-window:';
-const LEGACY_WINDOW_CHANNEL_PREFIX = 'kt4-window:';
-
 type DesktopWindowTheme = 'light' | 'dark';
 
-function resolveCanonicalCompatChannel(channel: string) {
-  if (channel.startsWith(LEGACY_DESKTOP_CHANNEL_PREFIX)) {
-    return `${DESKTOP_CHANNEL_PREFIX}${channel.slice(LEGACY_DESKTOP_CHANNEL_PREFIX.length)}`;
-  }
-  if (channel.startsWith(LEGACY_WINDOW_CHANNEL_PREFIX)) {
-    return `${WINDOW_CHANNEL_PREFIX}${channel.slice(LEGACY_WINDOW_CHANNEL_PREFIX.length)}`;
-  }
-  return null;
-}
-
-function installCompatHandleAliases(target: Pick<typeof ipcMain, 'handle'>) {
+function installIpcHandleRegistrationGuard(target: Pick<typeof ipcMain, 'handle'>) {
   const originalHandle = target.handle.bind(target);
   const registeredChannels = new Set<string>();
 
-  const register = (channel: string, listener: (...args: any[]) => unknown) => {
+  target.handle = ((channel: string, listener: (...args: any[]) => unknown) => {
     if (registeredChannels.has(channel)) {
       return;
     }
     registeredChannels.add(channel);
     originalHandle(channel, listener);
-  };
-
-  target.handle = ((channel: string, listener: (...args: any[]) => unknown) => {
-    const canonicalChannel = resolveCanonicalCompatChannel(channel);
-    if (canonicalChannel) {
-      register(canonicalChannel, listener);
-    }
-    register(channel, listener);
   }) as typeof target.handle;
 }
 
-function sendCompatChannel(target: WebContents, channel: string, ...args: unknown[]) {
-  const canonicalChannel = resolveCanonicalCompatChannel(channel);
-  if (canonicalChannel) {
-    target.send(canonicalChannel, ...args);
-  }
+function sendDesktopChannel(target: WebContents, channel: string, ...args: unknown[]) {
   target.send(channel, ...args);
 }
 
-installCompatHandleAliases(ipcMain);
+installIpcHandleRegistrationGuard(ipcMain);
 
 const networkLogRuntime = createNetworkLogRuntime({
   onEntry(entry) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
-        sendCompatChannel(window.webContents, 'kt4-desktop:network-log-entry', entry);
+        sendDesktopChannel(window.webContents, 'kt4-desktop:network-log-entry', entry);
       }
     }
   }
@@ -1596,7 +1569,7 @@ function refreshEntitlementAfterChargedTranslation(result: TranslationResultV1, 
 function broadcastEntitlementStatusBarChanged(reason: string, entitlement: ReturnType<typeof entitlementRuntime.snapshot>) {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      sendCompatChannel(window.webContents, 'kt4-desktop:entitlement-statusbar-changed', {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:entitlement-statusbar-changed', {
         reason,
         entitlement
       });
@@ -1715,7 +1688,7 @@ function emitWorkspaceZoomFactorChanged(args: {
 }) {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      sendCompatChannel(window.webContents, 'kt4-desktop:workspace-zoom-factor-changed', args);
+      sendDesktopChannel(window.webContents, 'kt4-desktop:workspace-zoom-factor-changed', args);
     }
   }
 }
@@ -4162,7 +4135,7 @@ function emitContactProfileRefreshRequest(request: ContactProfileRefreshRequest)
   if (!primaryWindow || primaryWindow.isDestroyed()) {
     return;
   }
-  sendCompatChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-refresh-requested', request);
+  sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-refresh-requested', request);
 }
 
 async function refreshWorkspaceConversationDecorations(
@@ -10376,7 +10349,7 @@ function emitPrimaryWindowState(window: BrowserWindow) {
     return;
   }
 
-  sendCompatChannel(window.webContents, 'kt4-window:state-changed', buildPrimaryWindowState(window));
+  sendDesktopChannel(window.webContents, 'kt4-window:state-changed', buildPrimaryWindowState(window));
 }
 
 const LOGIN_WINDOW_SIZE = {
@@ -11449,7 +11422,7 @@ ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjecti
             pinned: undefined
           };
     if (primaryWindow && !primaryWindow.isDestroyed()) {
-      sendCompatChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-focus-requested', {
+      sendDesktopChannel(primaryWindow.webContents, 'kt4-desktop:contact-profile-focus-requested', {
         platform: signal.platform,
         instanceId: signal.accountId,
         matchedContactId:
@@ -13113,14 +13086,14 @@ registerAnnouncementIpcHandlers(ipcMain, announcementRuntime);
 announcementRuntime.onSnapshotChanged((snapshot) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      sendCompatChannel(window.webContents, 'kt4-desktop:announcement-snapshot-changed', snapshot);
+      sendDesktopChannel(window.webContents, 'kt4-desktop:announcement-snapshot-changed', snapshot);
     }
   }
 });
 quickPhraseRuntime.onCapabilityChanged((snapshot) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      sendCompatChannel(window.webContents, 'kt4-desktop:quick-phrase-capability-changed', snapshot);
+      sendDesktopChannel(window.webContents, 'kt4-desktop:quick-phrase-capability-changed', snapshot);
     }
   }
 });

@@ -23,27 +23,19 @@ export interface IpcMainHandleLike {
   handle(channel: string, listener: (...args: any[]) => unknown): void;
 }
 
-const DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-
-function registerCompatHandle(
+function registerQuickPhraseHandle(
   ipcMain: IpcMainHandleLike,
   channel: string,
   listener: (...args: any[]) => unknown
 ) {
   ipcMain.handle(channel, listener);
-  if (channel.startsWith(DESKTOP_CHANNEL_PREFIX)) {
-    const canonicalChannel = `${DESKTOP_CHANNEL_PREFIX}${channel.slice(DESKTOP_CHANNEL_PREFIX.length)}`;
-    if (canonicalChannel !== channel) {
-      ipcMain.handle(canonicalChannel, listener);
-    }
-  }
 }
 
 export function registerQuickPhraseIpcHandlers(
   ipcMain: IpcMainHandleLike,
   runtime: QuickPhraseRuntime
 ) {
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-get-capability',
     async (_event, args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1> => {
@@ -51,7 +43,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-list-categories',
     async (): Promise<QuickPhraseCategoryListResponseV1> => {
@@ -59,7 +51,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-create-category',
     async (_event, args: { payload: CreateQuickPhraseCategoryRequestV1 }): Promise<QuickPhraseCategoryV1> => {
@@ -67,7 +59,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-update-category',
     async (
@@ -78,7 +70,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-delete-category',
     async (_event, args: { categoryId: string }): Promise<DeleteQuickPhraseCategoryResponseV1> => {
@@ -86,7 +78,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-list',
     async (_event, args: QuickPhraseListRequestV1): Promise<QuickPhraseListResponseV1> => {
@@ -94,7 +86,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-create',
     async (_event, args: { payload: CreateQuickPhraseRequestV1 }): Promise<QuickPhraseV1> => {
@@ -102,7 +94,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-update',
     async (
@@ -113,7 +105,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-delete',
     async (_event, args: { phraseId: string }): Promise<DeleteQuickPhraseResponseV1> => {
@@ -121,7 +113,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-reorder',
     async (_event, args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1> => {
@@ -129,7 +121,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-mark-usage',
     async (_event, args: { phraseId: string }): Promise<QuickPhraseV1> => {
@@ -137,7 +129,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-import-preview',
     async (_event, args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1> => {
@@ -145,7 +137,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-import-commit',
     async (_event, args: { importId: string }): Promise<QuickPhraseImportPreviewV1> => {
@@ -153,7 +145,7 @@ export function registerQuickPhraseIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerQuickPhraseHandle(
     ipcMain,
     'kt4-desktop:quick-phrase-export',
     async (): Promise<QuickPhraseExportResultV1> => {

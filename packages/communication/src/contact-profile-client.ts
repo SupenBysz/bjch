@@ -176,7 +176,7 @@ function normalizeMutationResponse(
 export function createContactProfileClient(options: ContactProfileClientOptions): ContactProfileClient {
   const contractMode = options.contractMode ?? 'kt4';
   if (contractMode !== 'kt4') {
-    throw new Error('contact_profile_legacy_contract_removed');
+    throw new Error('contact_profile_kt4_contract_required');
   }
 
   const [kt4Info, kt4Gateway] = createKt4ConfiguredGateway('kt4-contact-profile-service', {

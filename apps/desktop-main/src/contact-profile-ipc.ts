@@ -31,28 +31,19 @@ export interface IpcMainHandleLike {
   handle(channel: string, listener: (...args: any[]) => unknown): void;
 }
 
-const LEGACY_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-const CANONICAL_DESKTOP_CHANNEL_PREFIX = 'kt4-desktop:';
-
-function registerCompatHandle(
+function registerContactProfileHandle(
   ipcMain: IpcMainHandleLike,
-  legacyChannel: string,
+  channel: string,
   listener: (...args: any[]) => unknown
 ) {
-  ipcMain.handle(legacyChannel, listener);
-  if (legacyChannel.startsWith(LEGACY_DESKTOP_CHANNEL_PREFIX)) {
-    const canonicalChannel = `${CANONICAL_DESKTOP_CHANNEL_PREFIX}${legacyChannel.slice(LEGACY_DESKTOP_CHANNEL_PREFIX.length)}`;
-    if (canonicalChannel !== legacyChannel) {
-      ipcMain.handle(canonicalChannel, listener);
-    }
-  }
+  ipcMain.handle(channel, listener);
 }
 
 export function registerContactProfileIpcHandlers(
   ipcMain: IpcMainHandleLike,
   contactProfileRuntime: ContactProfileRuntime
 ) {
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-upsert-account',
     async (_event, args: { accountId: string; payload: ContactProfileAccountSnapshotV1 }): Promise<ContactProfileAccountV1> => {
@@ -60,7 +51,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-account',
     async (_event, args: { accountId: string }): Promise<ContactProfileAccountV1> => {
@@ -68,7 +59,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-import-snapshot',
     async (
@@ -79,7 +70,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-list-contacts',
     async (_event, args: ContactProfileListRequestV1): Promise<ContactProfileListResponseV1> => {
@@ -87,7 +78,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-hydrate-list-items',
     async (
@@ -105,7 +96,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-contact',
     async (_event, args: { accountId: string; contactId: string }): Promise<ContactProfileDetailV1> => {
@@ -113,7 +104,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-find-cached-match',
     async (_event, args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse> => {
@@ -121,7 +112,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-resolve-observed-conversation',
     async (
@@ -132,7 +123,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-create-contact',
     async (
@@ -146,7 +137,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-patch-contact-profile',
     async (
@@ -161,7 +152,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-effective-schemas',
     async (): Promise<ContactProfileEffectiveSchemasV1> => {
@@ -169,7 +160,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-field-schemas',
     async (_event, args?: { version?: string | null }): Promise<ContactProfileFieldSchemaSetV1> => {
@@ -177,7 +168,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-upsert-field-schemas',
     async (_event, args: { payload: ContactProfileFieldSchemaSetV1 }): Promise<ContactProfileFieldSchemaSetV1> => {
@@ -185,7 +176,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-tag-schema',
     async (_event, args?: { version?: string | null }): Promise<ContactTagSchemaV1> => {
@@ -193,7 +184,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-upsert-tag-schema',
     async (_event, args: { payload: ContactTagSchemaV1 }): Promise<ContactTagSchemaV1> => {
@@ -201,7 +192,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-contact-tags',
     async (_event, args: { accountId: string; contactId: string }): Promise<ContactTagsResponseV1> => {
@@ -209,7 +200,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-patch-contact-tags',
     async (
@@ -224,7 +215,7 @@ export function registerContactProfileIpcHandlers(
     }
   );
 
-  registerCompatHandle(
+  registerContactProfileHandle(
     ipcMain,
     'kt4-desktop:contact-profile-get-sync-status',
     async (_event, args: { accountId: string }): Promise<ContactProfileSyncStatusV1> => {
