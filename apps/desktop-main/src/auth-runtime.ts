@@ -57,6 +57,7 @@ export interface AuthRuntime {
   logout(): Promise<DesktopAuthSnapshotV1>;
   forceLogout(reason?: string): Promise<DesktopAuthSnapshotV1>;
   getAccessToken(): string | undefined;
+  refreshAccessToken(): Promise<string | undefined>;
   getDeviceToken(): string | undefined;
   ensureDeviceToken(): Promise<string | undefined>;
   refreshDeviceToken(): Promise<string | undefined>;
@@ -127,6 +128,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   const persistFile = path.join(app.getPath('userData'), 'state', 'auth-session.json');
   let state: PersistedAuthState = loadInitialState(persistFile);
   let inflightRestore: Promise<DesktopAuthSnapshotV1> | null = null;
+  let inflightAccessTokenRefresh: Promise<string | undefined> | null = null;
   let inflightDeviceTokenRefresh: Promise<string | undefined> | null = null;
 
   async function persist() {
@@ -284,6 +286,20 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     return true;
   }
 
+  async function refreshAccessTokenValue() {
+    const restored = await restoreWithRefreshToken();
+    if (!restored) {
+      return undefined;
+    }
+    try {
+      await refreshDeviceToken();
+    } catch (error) {
+      console.warn('[auth] device token refresh after access token refresh failed', error);
+    }
+    await persist();
+    return state.accessToken;
+  }
+
   return {
     snapshot() {
       return buildSnapshot(state, options);
@@ -431,6 +447,15 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     getAccessToken() {
       return state.accessToken;
+    },
+    async refreshAccessToken() {
+      if (inflightAccessTokenRefresh) {
+        return inflightAccessTokenRefresh;
+      }
+      inflightAccessTokenRefresh = refreshAccessTokenValue().finally(() => {
+        inflightAccessTokenRefresh = null;
+      });
+      return inflightAccessTokenRefresh;
     },
     getDeviceToken() {
       return state.deviceToken;

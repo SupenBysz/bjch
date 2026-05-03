@@ -82,6 +82,7 @@ export interface RemoteRuntimeTranslationProviderOptions {
   gatewayBaseUrl?: string;
   fetchImpl?: RemoteRuntimeFetch;
   getAccessToken?: () => string | undefined;
+  refreshAccessToken?: () => Promise<string | undefined>;
   providerHint?: RemoteRuntimeDispatchRequest['providerHint'];
   modes?: TranslationModeV1[];
   supportsContext?: boolean;
@@ -152,6 +153,19 @@ function buildRemoteRuntimeUnavailableReason(input: {
 function asErrorMessage(value: unknown, fallback: string) {
   const normalized = `${value ?? ''}`.trim();
   return normalized || fallback;
+}
+
+function isRetryableGatewayAuthFailure(status: number, envelope?: RemoteRuntimeGatewayEnvelope | null) {
+  if (status !== 401) {
+    return false;
+  }
+  const source = `${envelope?.code ?? ''} ${envelope?.message ?? ''}`.toLowerCase();
+  return (
+    source.includes('auth') ||
+    source.includes('token') ||
+    source.includes('unauthorized') ||
+    source.includes('authorization')
+  );
 }
 
 function isAiContextPlaceholderText(request: TranslationRequestV1, translatedText?: string) {
@@ -314,49 +328,68 @@ export function createRemoteRuntimeTranslationProvider(
 
       const traceID = buildTraceID(request, providerHint);
       const correlationID = request.requestId;
-      const accessToken = options.getAccessToken?.();
-      const headers: Record<string, string> = sanitizeHttpHeaders({
-        'Content-Type': 'application/json',
-        'X-Trace-ID': traceID,
-        'X-Correlation-Id': correlationID
-      });
-      if (accessToken?.trim()) {
-        headers.Authorization = `Bearer ${accessToken.trim()}`;
-      }
-
-      let response: RemoteRuntimeResponseLike;
-      try {
-        response = await fetchImpl(gatewayURL, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(buildGatewayRequest(request, providerHint))
+      const gatewayRequestBody = JSON.stringify(buildGatewayRequest(request, providerHint));
+      const buildHeaders = (accessToken?: string) => {
+        const headers: Record<string, string> = sanitizeHttpHeaders({
+          'Content-Type': 'application/json',
+          'X-Trace-ID': traceID,
+          'X-Correlation-Id': correlationID
         });
-      } catch (error) {
-        throw new Error(
-          buildRemoteRuntimeUnavailableReason({
-            request,
-            code: 'gateway_request_failed',
-            message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
-            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
-            traceID
-          })
-        );
-      }
+        if (accessToken?.trim()) {
+          headers.Authorization = `Bearer ${accessToken.trim()}`;
+        }
+        return headers;
+      };
+      const dispatch = async (accessToken?: string) => {
+        let response: RemoteRuntimeResponseLike;
+        try {
+          response = await fetchImpl(gatewayURL, {
+            method: 'POST',
+            headers: buildHeaders(accessToken),
+            body: gatewayRequestBody
+          });
+        } catch (error) {
+          throw new Error(
+            buildRemoteRuntimeUnavailableReason({
+              request,
+              code: 'gateway_request_failed',
+              message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
+              baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+              traceID
+            })
+          );
+        }
 
-      let envelope: RemoteRuntimeGatewayEnvelope;
-      try {
-        envelope = await response.json();
-      } catch (error) {
-        throw new Error(
-          buildRemoteRuntimeUnavailableReason({
-            request,
-            code: 'invalid_gateway_response',
-            message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway response is not valid json'),
-            baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
-            traceID
-          })
-        );
+        let envelope: RemoteRuntimeGatewayEnvelope;
+        try {
+          envelope = await response.json();
+        } catch (error) {
+          throw new Error(
+            buildRemoteRuntimeUnavailableReason({
+              request,
+              code: 'invalid_gateway_response',
+              message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway response is not valid json'),
+              baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
+              traceID
+            })
+          );
+        }
+        return { response, envelope };
+      };
+
+      const accessToken = options.getAccessToken?.();
+      let dispatchResult = await dispatch(accessToken);
+      if (
+        !dispatchResult.response.ok &&
+        isRetryableGatewayAuthFailure(dispatchResult.response.status, dispatchResult.envelope) &&
+        options.refreshAccessToken
+      ) {
+        const refreshedAccessToken = `${await options.refreshAccessToken().catch(() => undefined) ?? ''}`.trim();
+        if (refreshedAccessToken) {
+          dispatchResult = await dispatch(refreshedAccessToken);
+        }
       }
+      const { response, envelope } = dispatchResult;
 
       if (!response.ok) {
         throw new Error(

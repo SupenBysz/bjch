@@ -2681,12 +2681,14 @@ const googleLocalTranslationProvider: TranslationProvider = {
 
 const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
-  getAccessToken: () => authRuntime.getAccessToken()
+  getAccessToken: () => authRuntime.getAccessToken(),
+  refreshAccessToken: () => authRuntime.refreshAccessToken()
 });
 
 const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
+  refreshAccessToken: () => authRuntime.refreshAccessToken(),
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'reply_suggest'],
   supportsContext: true,
@@ -5063,6 +5065,37 @@ function normalizeAIMessageDisplayRetranslateMode(_input?: string | null) {
   return 'translate_with_context' as const;
 }
 
+function isRetryableRuntimeGatewayAuthFailure(
+  statusCode: number,
+  envelope?: {
+    code?: string;
+    message?: string;
+  } | null
+) {
+  if (statusCode !== 401) {
+    return false;
+  }
+  const source = `${envelope?.code ?? ''} ${envelope?.message ?? ''}`.toLowerCase();
+  return (
+    source.includes('auth') ||
+    source.includes('token') ||
+    source.includes('unauthorized') ||
+    source.includes('authorization')
+  );
+}
+
+async function refreshRuntimeGatewayAccessToken(reason: string) {
+  try {
+    return normalizeRuntimeText(await authRuntime.refreshAccessToken());
+  } catch (error) {
+    console.warn('[runtime-bridge] runtime gateway access token refresh failed', {
+      reason,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return '';
+  }
+}
+
 async function probeAIMessageDisplayRetranslateAvailability(
   force = false
 ): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> {
@@ -5100,32 +5133,61 @@ async function probeAIMessageDisplayRetranslateAvailability(
     const checkedAt = new Date().toISOString();
     const probeText = 'kt4 ai context availability probe';
     try {
-      const accessToken = normalizeRuntimeText(authRuntime.getAccessToken());
-      const headers = sanitizeHttpHeaders({
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
-        'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
+      const buildHeaders = (accessToken?: string) => {
+        const headers = sanitizeHttpHeaders({
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
+          'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
+        });
+        if (accessToken) {
+          headers.Authorization = `Bearer ${accessToken}`;
+        }
+        return headers;
+      };
+      const requestBody = JSON.stringify({
+        requestId: `desktop-ai-context-availability-${nowMs}`,
+        conversationId: 'desktop-ai-context-availability',
+        providerHint: 'ai-context',
+        mode: 'translate_with_context',
+        sourceLang: 'en',
+        targetLang: 'zh-CN',
+        text: probeText,
+        contextMessages: ['availability probe']
       });
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`;
+      const sendProbe = async (accessToken?: string) => {
+        const response = await net.fetch(url, {
+          method: 'POST',
+          headers: buildHeaders(accessToken),
+          body: requestBody,
+          signal: controller.signal
+        });
+        const envelope = (await response.json().catch(() => null)) as {
+          code?: string;
+          message?: string;
+          data?: {
+            status?: string;
+            translatedText?: string;
+            errorCode?: string;
+            usage?: {
+              success?: boolean;
+            };
+          };
+        } | null;
+        return { response, envelope, statusCode: response.status };
+      };
+
+      let probeResult = await sendProbe(normalizeRuntimeText(authRuntime.getAccessToken()));
+      if (
+        !probeResult.response.ok &&
+        isRetryableRuntimeGatewayAuthFailure(probeResult.statusCode, probeResult.envelope)
+      ) {
+        const refreshedAccessToken = await refreshRuntimeGatewayAccessToken('ai_message_display_availability');
+        if (refreshedAccessToken) {
+          probeResult = await sendProbe(refreshedAccessToken);
+        }
       }
-      const response = await net.fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          requestId: `desktop-ai-context-availability-${nowMs}`,
-          conversationId: 'desktop-ai-context-availability',
-          providerHint: 'ai-context',
-          mode: 'translate_with_context',
-          sourceLang: 'en',
-          targetLang: 'zh-CN',
-          text: probeText,
-          contextMessages: ['availability probe']
-        }),
-        signal: controller.signal
-      });
-      const statusCode = response.status;
+      const { response, envelope, statusCode } = probeResult;
       if (statusCode === 404) {
         const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
           available: false,
@@ -5139,18 +5201,6 @@ async function probeAIMessageDisplayRetranslateAvailability(
         return result;
       }
 
-      const envelope = (await response.json().catch(() => null)) as {
-        code?: string;
-        message?: string;
-        data?: {
-          status?: string;
-          translatedText?: string;
-          errorCode?: string;
-          usage?: {
-            success?: boolean;
-          };
-        };
-      } | null;
       const data = envelope?.data;
       const dispatchFailed =
         !response.ok ||

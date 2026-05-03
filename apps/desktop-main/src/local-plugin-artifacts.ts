@@ -2016,9 +2016,14 @@ ${contactProfileInjectedPanelRuntime}
         '.row-title',
         '.person-name',
         '.chat-info h3',
+        '.ChatInfo h3',
+        '.ChatInfo [dir="auto"]',
         '[class*="title"] h3',
+        '[class*="Title"] h3',
         '[class*="chat-info"] [dir="auto"]',
+        '[class*="ChatInfo"] [dir="auto"]',
         '[class*="title"] [dir="auto"]',
+        '[class*="Title"] [dir="auto"]',
         '.profile-name',
         '.peer-title',
         'h3',
@@ -5542,12 +5547,36 @@ ${contactProfileInjectedPanelRuntime}
       return extractConversationRouteIdentity();
     }
 
+    function isTelegramConversationHeaderNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      return Boolean(
+        node.closest(
+          '.topbar, .middle-column-header, .MiddleHeader, header, .chat-info, .ChatInfo, ' +
+          '[class*="topbar"], [class*="Topbar"], [class*="header"], [class*="Header"], ' +
+          '[class*="chat-info"], [class*="ChatInfo"], [class*="MiddleHeader"]'
+        )
+      );
+    }
+
+    function isUsableTelegramConversationDocumentTitle(title) {
+      const normalized = normalizeWhitespace(title || '');
+      if (!normalized || normalized === 'Telegram') {
+        return false;
+      }
+      if (/^\d+\s+notifications?$/i.test(normalized)) {
+        return false;
+      }
+      if (/^\(\d+\)\s*Telegram$/i.test(normalized)) {
+        return false;
+      }
+      return true;
+    }
+
     function resolveActiveConversationIdentity(node, title) {
       const routeIdentity = extractConversationRouteIdentity();
-      const isHeaderNode = !!(
-        node instanceof HTMLElement &&
-        node.closest('.topbar, .middle-column-header, header, [class*="topbar"], [class*="header"], [class*="chat-info"]')
-      );
+      const isHeaderNode = isTelegramConversationHeaderNode(node);
       const directIdentity = extractConversationIdentity(node, title);
       if (routeIdentity && (isHeaderNode || directIdentity === title)) {
         return routeIdentity;
@@ -5581,11 +5610,8 @@ ${contactProfileInjectedPanelRuntime}
       let title = extractTitleFromNode(node);
       const routeIdentity = extractConversationRouteIdentity();
       const documentTitle = normalizeWhitespace(document.title || '');
-      const isHeaderNode = !!(
-        node instanceof HTMLElement &&
-        node.closest('.topbar, .middle-column-header, header, [class*="topbar"], [class*="header"], [class*="chat-info"]')
-      );
-      if (isHeaderNode && routeIdentity && documentTitle && documentTitle !== 'Telegram') {
+      const isHeaderNode = isTelegramConversationHeaderNode(node);
+      if (isHeaderNode && routeIdentity && isUsableTelegramConversationDocumentTitle(documentTitle)) {
         title = documentTitle;
       }
       if (!title) {
@@ -5616,11 +5642,22 @@ ${contactProfileInjectedPanelRuntime}
         { selector: 'a.chatlist-chat.is-active', confidence: 0.88, signal: 'selector:a.chatlist-chat.is-active' },
         { selector: '[data-peer-id].active', confidence: 0.82, signal: 'selector:[data-peer-id].active' },
         { selector: '[data-dialog-id].active', confidence: 0.81, signal: 'selector:[data-dialog-id].active' },
+        { selector: '#MiddleColumn .MiddleHeader .ChatInfo', confidence: 0.93, signal: 'selector:#MiddleColumn .MiddleHeader .ChatInfo' },
+        { selector: '#MiddleColumn [class*="MiddleHeader"] [class*="ChatInfo"]', confidence: 0.92, signal: 'selector:#MiddleColumn [class*="MiddleHeader"] [class*="ChatInfo"]' },
+        { selector: '#MiddleColumn .ChatInfo', confidence: 0.91, signal: 'selector:#MiddleColumn .ChatInfo' },
+        { selector: '#MiddleColumn [class*="ChatInfo"]', confidence: 0.9, signal: 'selector:#MiddleColumn [class*="ChatInfo"]' },
+        { selector: '#MiddleColumn .MiddleHeader', confidence: 0.9, signal: 'selector:#MiddleColumn .MiddleHeader' },
+        { selector: '#MiddleColumn [class*="MiddleHeader"]', confidence: 0.89, signal: 'selector:#MiddleColumn [class*="MiddleHeader"]' },
+        { selector: '.MiddleHeader .ChatInfo', confidence: 0.89, signal: 'selector:.MiddleHeader .ChatInfo' },
+        { selector: '[class*="MiddleHeader"] [class*="ChatInfo"]', confidence: 0.88, signal: 'selector:[class*="MiddleHeader"] [class*="ChatInfo"]' },
+        { selector: '.ChatInfo', confidence: 0.87, signal: 'selector:.ChatInfo' },
+        { selector: '[class*="ChatInfo"]', confidence: 0.86, signal: 'selector:[class*="ChatInfo"]' },
         { selector: '.topbar .chat-info', confidence: 0.9, signal: 'selector:.topbar .chat-info' },
         { selector: '.middle-column-header .chat-info', confidence: 0.89, signal: 'selector:.middle-column-header .chat-info' },
         { selector: '.chat-info-wrapper .chat-info', confidence: 0.88, signal: 'selector:.chat-info-wrapper .chat-info' },
         { selector: '[class*="topbar"] [class*="chat-info"]', confidence: 0.86, signal: 'selector:[class*=\"topbar\"] [class*=\"chat-info\"]' },
-        { selector: '[class*="header"] [class*="chat-info"]', confidence: 0.84, signal: 'selector:[class*=\"header\"] [class*=\"chat-info\"]' }
+        { selector: '[class*="header"] [class*="chat-info"]', confidence: 0.84, signal: 'selector:[class*=\"header\"] [class*=\"chat-info\"]' },
+        { selector: '[class*="Header"] [class*="ChatInfo"]', confidence: 0.84, signal: 'selector:[class*=\"Header\"] [class*=\"ChatInfo\"]' }
       ];
 
       let bestCandidate;
@@ -5649,7 +5686,7 @@ ${contactProfileInjectedPanelRuntime}
           confidence += 0.02;
           sourceSignals.push('dataset:dialog-id');
         }
-        if (/\bchat-info\b/i.test((candidate.className || '').toString())) {
+        if (/\bchat-info\b/i.test((candidate.className || '').toString()) || /\bChatInfo\b/.test((candidate.className || '').toString())) {
           confidence += 0.05;
           sourceSignals.push('class:chat-info');
         }

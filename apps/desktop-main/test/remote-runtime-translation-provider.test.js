@@ -73,6 +73,71 @@ test('remote-runtime provider calls KT4 gateway canonical route and returns boun
   assert.equal(result.usage.success, true);
 });
 
+test('remote-runtime provider refreshes access token once on gateway auth failure', async () => {
+  const receivedAuthorizations = [];
+  let token = 'expired-access-token';
+  let refreshCount = 0;
+
+  const provider = createRemoteRuntimeTranslationProvider({
+    gatewayBaseUrl: 'http://127.0.0.1:18080',
+    getAccessToken: () => token,
+    refreshAccessToken: async () => {
+      refreshCount += 1;
+      token = 'fresh-access-token';
+      return token;
+    },
+    fetchImpl: async (_url, init) => {
+      receivedAuthorizations.push(init.headers.Authorization);
+      if (receivedAuthorizations.length === 1) {
+        return {
+          ok: false,
+          status: 401,
+          async json() {
+            return {
+              code: 'gateway_auth_invalid',
+              message: 'authorization token is invalid',
+              data: null,
+              trace_id: 'trace-auth-expired'
+            };
+          }
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            code: 'OK',
+            message: 'success',
+            data: {
+              requestId: 'req-remote-refresh',
+              translatedText: 'hello',
+              detectedSourceLang: 'zh',
+              contextUsed: false,
+              usage: {
+                sourceCharCount: 2,
+                resultCharCount: 5,
+                billableCharCount: 2,
+                provider: 'remote-runtime',
+                mode: 'translate',
+                latencyMs: 18,
+                success: true
+              }
+            },
+            trace_id: 'trace-auth-refreshed'
+          };
+        }
+      };
+    }
+  });
+
+  const result = await provider.translate(createRequest({ requestId: 'req-remote-refresh' }));
+
+  assert.equal(refreshCount, 1);
+  assert.deepEqual(receivedAuthorizations, ['Bearer expired-access-token', 'Bearer fresh-access-token']);
+  assert.equal(result.translatedText, 'hello');
+});
+
 test('remote-runtime provider fails explicitly when KT4 gateway base url is missing', async () => {
   const provider = createRemoteRuntimeTranslationProvider();
 
