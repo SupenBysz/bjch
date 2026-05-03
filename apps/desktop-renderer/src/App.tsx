@@ -7630,15 +7630,13 @@ export function App() {
           }
         : platformHostBounds;
 
-    if (
-      !isAuthenticated ||
-      selectedSection !== 'platform' ||
-      !selectedInstance ||
-      effectiveBounds.width <= 0 ||
-      effectiveBounds.height <= 0
-    ) {
+    if (!isAuthenticated || selectedSection !== 'platform' || !selectedInstance) {
       workspaceBrowserStateRequestIdRef.current += 1;
       void bridge.setWorkspaceBrowserState({ requestId: workspaceBrowserStateRequestIdRef.current, visible: false });
+      return;
+    }
+
+    if (effectiveBounds.width <= 0 || effectiveBounds.height <= 0) {
       return;
     }
 

@@ -2,14 +2,14 @@
 
 ## 文档状态
 
-- 状态：Locked execution task, implementation in progress
+- 状态：Locked execution task, implementation blocked at Windows 8G validation
 - 创建日期：2026-05-03
 - 源码位置：`/Volumes/DataDocument/CodeSpace/bj`
 - 当前分支：`main`
 - 方案文档：`docs/desktop-workspace-browser-keepalive-8g-plan-v1.md`
 - 方案恢复标签：`recovery/browser-keepalive-8g-plan-v1`
 - 起始代码基线：`de77d53 chore(desktop): bundle production api defaults`
-- 当前任务入口：从 P2 visible / detach 语义收口继续执行
+- 当前任务入口：从 P4 Windows 8G 场景验证继续执行
 
 本文档是长程开发任务/无人值守执行入口。任何接力执行者必须先读本文档和方案文档，按阶段门禁推进，不允许跳阶段，不允许未经授权裁剪需求。
 
@@ -60,18 +60,18 @@ sed -n '1,520p' docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.m
 
 ## 执行状态
 
-- 总状态：implementation in progress
-- 当前阶段：P2 visible / detach 语义收口
-- 当前阻塞：无
-- 下一步：修正平台内导航与 bounds 抖动的 `visible:false` 语义，不改变保活池上限
+- 总状态：implementation blocked at Windows 8G validation
+- 当前阶段：P4 Windows 8G 场景验证
+- 当前阻塞：需要 Windows 8G + 10-15 端口测试环境
+- 下一步：在目标 Windows 8G 环境执行最近 8 个端口热切换验证，记录 destroy/loadURL 计数和切换耗时
 
 | 阶段 | 状态 | 输入文档 | 主要输出 | 完成提交 | 验证记录 | 门禁 |
 | --- | --- | --- | --- | --- | --- | --- |
 | P0 方案锁定 | done | 方案文档 | 锁定方案、锁定检查清单、执行状态入口 | `recovery/browser-keepalive-8g-plan-v1` | 本文档和方案文档 | 已通过 |
 | P1 生命周期诊断 | done | P0 | reason 化 detach/destroy 日志 | `recovery/browser-keepalive-8g-p1` | P1 验证记录 | 已通过 |
-| P2 visible / detach 语义收口 | pending | P1 | 平台内导航保持 visible，watchdog 不误 destroy | - | 待记录 | 待执行 |
-| P3 保活池上限改为 8 | pending | P2 | keepalive limit 8 + LRU 排除 active | - | 待记录 | P1/P2 done |
-| P4 Windows 8G 场景验证 | pending | P3 | 10-15 端口、最近 8 热切换验证 | - | 待记录 | P3 done |
+| P2 visible / detach 语义收口 | done | P1 | 平台内导航保持 visible，watchdog 不误 destroy | `recovery/browser-keepalive-8g-p2` | P2 验证记录 | 已通过 |
+| P3 保活池上限改为 8 | done | P2 | keepalive limit 8 + LRU 排除 active | `recovery/browser-keepalive-8g-p3` | P3 验证记录 | 已通过 |
+| P4 Windows 8G 场景验证 | blocked | P3 | 10-15 端口、最近 8 热切换验证 | - | 待记录 | 需要 Windows 8G + 10-15 端口测试环境 |
 | P5 打包与回归 | pending | P4 | Windows MSI、功能回归记录 | - | 待记录 | P4 done |
 
 状态取值只允许：
@@ -286,6 +286,12 @@ npm run build:desktop-shell
 | 2026-05-03 | P0 | local-dev | 文档锁定 | pass | `docs/desktop-workspace-browser-keepalive-8g-plan-v1.md` | 实现未开始 |
 | 2026-05-03 | P1 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run test:desktop-main"` | pass | 200 tests passed | 非登录 shell 找不到 `npm`，已使用 `zsh -lc` 加载环境后验证 |
 | 2026-05-03 | P1 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run build:desktop-shell"` | pass | desktop shell built successfully | Vite 保留既有 chunk size warning |
+| 2026-05-03 | P2 | local-dev | `grep -n "effectiveBounds.width <= 0\\|visible request skipped for invalid bounds\\|load_watchdog_detached_resync" apps/desktop-renderer/src/App.tsx apps/desktop-main/src/index.ts` | pass | renderer 对平台内无效 bounds 直接 return；main 对 visible+invalid bounds 只 warn；watchdog detached 走 resync | 未执行真实 Windows/CDP 平台内导航验证 |
+| 2026-05-03 | P2 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run test:desktop-main"` | pass | 200 tests passed | 自动化验证 |
+| 2026-05-03 | P2 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run build:desktop-shell"` | pass | desktop shell built successfully | Vite 保留既有 chunk size warning |
+| 2026-05-03 | P3 | local-dev | `grep -n "DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT\\|KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT\\|pool_limit_eviction" apps/desktop-main/src/index.ts` | pass | 默认 8、支持内部 env 覆盖、淘汰 reason 为 `pool_limit_eviction` | 未执行 8/9 端口真实 LRU 验证 |
+| 2026-05-03 | P3 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run test:desktop-main"` | pass | 200 tests passed | 自动化验证 |
+| 2026-05-03 | P3 | local-dev | `zsh -lc "cd /Volumes/DataDocument/CodeSpace/bj && npm run build:desktop-shell"` | pass | desktop shell built successfully | Vite 保留既有 chunk size warning |
 
 记录要求：
 

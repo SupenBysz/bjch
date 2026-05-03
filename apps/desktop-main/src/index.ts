@@ -2472,7 +2472,21 @@ async function measureLoginDiagnostics() {
 }
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
-const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
+const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 8;
+
+function resolveWorkspaceBrowserKeepaliveLimit() {
+  const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
+  if (!configured) {
+    return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
+  }
+  const parsed = Number.parseInt(configured, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT;
+  }
+  return Math.min(Math.max(parsed, 1), 32);
+}
+
+const WORKSPACE_BROWSER_KEEPALIVE_LIMIT = resolveWorkspaceBrowserKeepaliveLimit();
 const GOOGLE_LOCAL_TRANSLATION_PARTITION = 'persist:kt4-google-local-translation';
 const LOCAL_TRANSLATION_PREVIEW_CACHE_TTL_MS = 5 * 60_000;
 const googleLocalTranslationFetch = ((
@@ -4691,8 +4705,20 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
 
     const actualUrl = currentHandle.view.webContents.getURL();
     const actuallyAttached = isWorkspaceBrowserViewActuallyAttached(currentHandle);
+    if (!actuallyAttached) {
+      logWorkspaceBrowserLifecycle('warn', 'load-watchdog-resync', currentHandle, 'load_watchdog_detached_resync', {
+        requestId: desiredState.requestId,
+        desiredVisible: desiredState.visible,
+        desiredInstanceId: desiredState.instanceId ?? null,
+        actualUrl,
+        actuallyAttached
+      });
+      scheduleWorkspaceBrowserViewResyncForInstance(currentHandle.binding.instanceId, [0, 180, 620]);
+      return;
+    }
+
     const shouldRecover =
-      !actuallyAttached || !actualUrl || actualUrl === 'about:blank' || actualUrl === 'data:text/html,chromewebdata/';
+      !actualUrl || actualUrl === 'about:blank' || actualUrl === 'data:text/html,chromewebdata/';
     if (!shouldRecover) {
       console.info('[workspace-browser] load watchdog skipped', {
         instanceId: currentHandle.binding.instanceId,
@@ -10194,26 +10220,28 @@ async function syncWorkspaceBrowserView(args: {
   }
 
   const { bounds } = args;
-  if (
-    !args.visible ||
-    !args.instanceId ||
-    !bounds ||
-    bounds.width < 16 ||
-    bounds.height < 16
-  ) {
-    const invalidStateReason = !args.visible
-      ? 'not_visible'
-      : !args.instanceId
-        ? 'missing_instance'
-      : !bounds
-        ? 'missing_bounds'
-      : 'invalid_bounds';
+  if (!args.visible || !args.instanceId) {
+    const invalidStateReason = !args.visible ? 'not_visible' : 'missing_instance';
     detachAllWorkspaceBrowserViews(null, 'visible_false_or_invalid_bounds', {
       requestId: args.requestId,
       visible: args.visible,
       instanceId: args.instanceId ?? null,
       bounds: bounds ?? null,
       invalidStateReason
+    });
+    return;
+  }
+
+  if (!bounds || bounds.width < 16 || bounds.height < 16) {
+    console.warn('[workspace-browser] visible request skipped for invalid bounds', {
+      requestId: args.requestId,
+      platform: args.platform,
+      instanceId: args.instanceId,
+      bounds: bounds ?? null,
+      poolSize: workspaceBrowserViewHandles.size,
+      keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
+      activeWorkspaceBrowserInstanceId,
+      availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb()
     });
     return;
   }
