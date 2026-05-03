@@ -2,14 +2,17 @@
 
 ## 恢复标记
 
-- 文档状态：Draft for requirement review
+- 文档状态：Revised after quality review, pending lock
 - 创建日期：2026-05-03
 - 源码位置：`/Volumes/DataDocument/CodeSpace/bj`
 - 当前分支：`main`
 - 开始基线提交：`de77d53 chore(desktop): bundle production api defaults`
 - 本地恢复标签：`recovery/browser-keepalive-8g-start`
+- 方案基线提交：`147ade9 docs(desktop): plan 8g workspace browser keepalive`
+- 方案恢复标签：`recovery/browser-keepalive-8g-plan-v1`
 - 当前任务目标：按 8G Windows 客户机保活 8 个社交端口 Web 实例梳理方案
 - 当前实现状态：只梳理方案，尚未修改 BrowserView 生命周期实现
+- 本次修订目标：按审阅结论收紧阶段顺序、二级导航语义和热切换验收指标
 
 中断恢复时先执行：
 
@@ -19,6 +22,7 @@ git status --short
 git rev-parse --abbrev-ref HEAD
 git rev-parse --short HEAD
 git rev-parse --short recovery/browser-keepalive-8g-start
+git rev-parse --short recovery/browser-keepalive-8g-plan-v1
 ```
 
 如果继续实现，必须从本文档的范围、禁止项和验收门槛接续，不允许把需求裁剪成“8G 只保活 1 个”。
@@ -82,6 +86,7 @@ git rev-parse --short recovery/browser-keepalive-8g-start
 必须做到：
 
 - 当前 Active 端口不能因为二级导航切换被 destroy。
+- 平台内二级导航、浮动导航、宽度调整、布局重排不得触发 `visible:false`，只能保持 visible 并更新 bounds。
 - `visible: false` 只能表示当前不显示，不能等价于释放实例。
 - detached 的 BrowserView 不能被 watchdog 直接当作异常销毁。
 - 池淘汰只能淘汰非当前实例。
@@ -106,6 +111,7 @@ activeInstanceProtected = true
 evictionPolicy = LRU excluding active instance
 preloadOnStartup = false
 destroyOnSecondaryNavSwitch = false
+platformInternalNavKeepsVisible = true
 ```
 
 可选内部调试开关：
@@ -133,15 +139,26 @@ KT4_WORKSPACE_BROWSER_TRACE_LIFECYCLE=1
 4. 必要时做 runtime 注入校验。
 5. 不重新 `loadURL`，除非当前 URL 为空、about:blank 或 sourceUrl 真的变化。
 
-### 离开平台页或切二级导航
+### 平台内二级导航或布局变化
+
+当仍处于平台页且 `selectedInstance` 存在时：
+
+1. 二级导航展开、收起、悬浮、钉住、宽度调整只允许改变 BrowserView bounds。
+2. bounds 有效时继续发送 `visible: true + instanceId + bounds`。
+3. bounds 短暂为 0 或宿主尚未完成布局时，不立即发送 `visible:false`。
+4. 允许延迟等待下一次 ResizeObserver / requestAnimationFrame 后重新计算 bounds。
+5. 不 detach、不 destroy、不清理 handle、不触发 hard resync。
+
+### 真正离开平台页
 
 当 renderer 发出 `visible: false`：
 
-1. 允许 detach 当前 BrowserView。
-2. 不允许 destroy。
-3. 不清理 handle。
-4. 不清理 runtime controller，除非该 handle 后续被 LRU 淘汰。
-5. 不触发 load watchdog 的硬重建。
+1. 仅在切到首页、设置、用户中心等非平台页面，或无认证/无实例时才允许发生。
+2. 允许 detach 当前 BrowserView。
+3. 不允许 destroy。
+4. 不清理 handle。
+5. 不清理 runtime controller，除非该 handle 后续被 LRU 淘汰。
+6. 不触发 load watchdog 的硬重建。
 
 ### 池淘汰
 
@@ -200,6 +217,10 @@ attached
 actualUrl
 lastActivatedAt
 activeWorkspaceBrowserInstanceId
+requestId
+bounds
+durationMs
+availableMemoryMb
 ```
 
 ## 迭代计划
@@ -234,7 +255,27 @@ activeWorkspaceBrowserInstanceId
 - 切二级导航时不应出现 destroy reason。
 - 如果出现，必须能定位调用链。
 
-### P2 保活池上限改为 8
+### P2 visible / detach 语义收口
+
+目标：
+
+- 让二级导航和布局切换不再引起冷启动。
+
+工作项：
+
+- 平台内二级导航变化保持 `visible:true`，只更新 bounds。
+- `visible:false` 只用于真正离开平台页或无认证/无实例。
+- bounds 短暂为 0 时不触发 hard destroy。
+- watchdog 对 detached 状态先 resync / attach，不直接 destroy。
+- 当前 active instance 不因短暂不可见而被清理。
+
+验收：
+
+- 平台内二级导航切换不出现 `visible_false`。
+- 平台页和非平台页来回切换，不出现 WhatsApp/Telegram 重新初始化。
+- 二级导航切换不出现 destroy reason。
+
+### P3 保活池上限改为 8
 
 目标：
 
@@ -245,29 +286,13 @@ activeWorkspaceBrowserInstanceId
 - 将默认 keepalive limit 调整为 8。
 - 保留内部环境变量覆盖能力，便于 A/B 验证。
 - 确保 LRU 淘汰排除 active instance。
+- 不允许只交付本阶段而跳过 P1/P2。
 
 验收：
 
 - 连续打开 8 个端口后，8 个 handle 均存在。
 - 打开第 9 个端口才淘汰最旧非当前端口。
-
-### P3 visible / detach 语义收口
-
-目标：
-
-- 让二级导航和布局切换不再引起冷启动。
-
-工作项：
-
-- `visible:false` 只 detach，不 destroy。
-- bounds 短暂为 0 时不触发 hard destroy。
-- watchdog 对 detached 状态先 resync / attach，不直接 destroy。
-- 当前 active instance 不因短暂不可见而被清理。
-
-验收：
-
-- 平台页和非平台页来回切换，不出现 WhatsApp/Telegram 重新初始化。
-- 二级导航切换不出现 destroy reason。
+- 第 9 个端口淘汰时必须记录 `pool_limit_eviction`。
 
 ### P4 Windows 8G 场景验证
 
@@ -291,6 +316,10 @@ activeWorkspaceBrowserInstanceId
 - 最近 8 个端口热切换不重新 loadURL。
 - 二级导航切换不触发 destroy。
 - 第 9 个不同端口激活时只淘汰最旧非当前端口。
+- 最近 8 个端口热切换期间 `destroyWorkspaceBrowserView` 计数为 0。
+- 最近 8 个端口热切换期间 `loadURL` 计数为 0，除非 URL 为空、about:blank 或 sourceUrl 变化。
+- 单次热切换目标小于 1 秒，重负载场景允许小于 2 秒。
+- 验证记录必须包含总内存、可用内存、BrowserView handle 数、attached handle、destroy reason 列表。
 
 ### P5 打包与回归
 
@@ -331,7 +360,18 @@ activeWorkspaceBrowserInstanceId
 
 处理：
 
-- P1/P3 必须先解决 reason 和 resync 语义，不允许只改 limit。
+- P1/P2 必须先解决 reason 和 resync 语义，不允许只改 limit。
+
+## 锁定条件
+
+方案只有同时满足以下条件才可锁定：
+
+- 已确认 8G 默认目标是最近 8 个端口热保活。
+- 已确认保活 8 不等于启动预加载 8。
+- 已确认第一阶段不自动降级为保活 1。
+- 已确认平台内二级导航不应触发 `visible:false`。
+- 已确认实现顺序必须先 P1/P2，再 P3。
+- 已确认热切换验收包含 destroy/loadURL 计数和耗时指标。
 
 ## 锁定前检查清单
 
@@ -341,3 +381,6 @@ activeWorkspaceBrowserInstanceId
 - [ ] 用户确认第 9 个端口按 LRU 淘汰非当前端口
 - [ ] 用户确认二级导航切换不得 destroy 当前实例
 - [ ] 用户确认实现前先补生命周期日志
+- [ ] 用户确认平台内二级导航不得触发 `visible:false`
+- [ ] 用户确认必须先完成 P1/P2 后再改保活池上限
+- [ ] 用户确认热切换验收必须记录 destroy/loadURL 计数和耗时
