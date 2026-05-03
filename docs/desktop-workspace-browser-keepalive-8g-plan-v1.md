@@ -2,7 +2,7 @@
 
 ## 恢复标记
 
-- 文档状态：Revised after quality review, pending lock
+- 文档状态：Locked
 - 创建日期：2026-05-03
 - 源码位置：`/Volumes/DataDocument/CodeSpace/bj`
 - 当前分支：`main`
@@ -11,8 +11,9 @@
 - 方案基线提交：`147ade9 docs(desktop): plan 8g workspace browser keepalive`
 - 方案恢复标签：`recovery/browser-keepalive-8g-plan-v1`
 - 当前任务目标：按 8G Windows 客户机保活 8 个社交端口 Web 实例梳理方案
-- 当前实现状态：只梳理方案，尚未修改 BrowserView 生命周期实现
+- 当前实现状态：方案和迭代计划已锁定，尚未修改 BrowserView 生命周期实现
 - 本次修订目标：按审阅结论收紧阶段顺序、二级导航语义和热切换验收指标
+- 长程开发任务：`docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.md`
 
 中断恢复时先执行：
 
@@ -26,6 +27,24 @@ git rev-parse --short recovery/browser-keepalive-8g-plan-v1
 ```
 
 如果继续实现，必须从本文档的范围、禁止项和验收门槛接续，不允许把需求裁剪成“8G 只保活 1 个”。
+
+## 执行状态
+
+- 总状态：Locked, implementation pending
+- 当前阶段：P1 生命周期诊断
+- 当前阶段状态：pending
+- 下一步入口：`docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.md`
+- 验证记录入口：`docs/desktop-workspace-browser-keepalive-8g-unattended-task-v1.md#验证记录`
+- 状态更新规则：每完成一个阶段，必须更新本文档和长程任务文档中的阶段状态、完成提交、验证记录。
+
+| 阶段 | 状态 | 开始引用 | 完成引用 | 验证记录 | 阻塞项 |
+| --- | --- | --- | --- | --- | --- |
+| P0 方案锁定 | done | `248d978` | `recovery/browser-keepalive-8g-plan-v1` | 本文档锁定条件与检查清单 | 无 |
+| P1 生命周期诊断 | pending | - | - | 待补 lifecycle reason 日志验证 | 待执行 |
+| P2 visible / detach 语义收口 | pending | - | - | 待补二级导航不触发 `visible:false` 验证 | P1 未完成 |
+| P3 保活池上限改为 8 | pending | - | - | 待补 8/9 端口 LRU 验证 | P1/P2 未完成 |
+| P4 Windows 8G 场景验证 | pending | - | - | 待补 8G Windows 热切换验证 | P1-P3 未完成 |
+| P5 打包与回归 | pending | - | - | 待补 MSI 与功能回归记录 | P4 未完成 |
 
 ## 需求背景
 
@@ -364,7 +383,7 @@ availableMemoryMb
 
 ## 锁定条件
 
-方案只有同时满足以下条件才可锁定：
+方案已满足以下锁定条件；后续不得未经授权改变目标或裁剪需求：
 
 - 已确认 8G 默认目标是最近 8 个端口热保活。
 - 已确认保活 8 不等于启动预加载 8。
@@ -373,14 +392,14 @@ availableMemoryMb
 - 已确认实现顺序必须先 P1/P2，再 P3。
 - 已确认热切换验收包含 destroy/loadURL 计数和耗时指标。
 
-## 锁定前检查清单
+## 锁定检查清单
 
-- [ ] 用户确认 8G 默认目标保活 8 个最近端口
-- [ ] 用户确认不启动预加载 8 个
-- [ ] 用户确认第一阶段不做自动降级到 1
-- [ ] 用户确认第 9 个端口按 LRU 淘汰非当前端口
-- [ ] 用户确认二级导航切换不得 destroy 当前实例
-- [ ] 用户确认实现前先补生命周期日志
-- [ ] 用户确认平台内二级导航不得触发 `visible:false`
-- [ ] 用户确认必须先完成 P1/P2 后再改保活池上限
-- [ ] 用户确认热切换验收必须记录 destroy/loadURL 计数和耗时
+- [x] 用户确认 8G 默认目标保活 8 个最近端口
+- [x] 用户确认不启动预加载 8 个
+- [x] 用户确认第一阶段不做自动降级到 1
+- [x] 用户确认第 9 个端口按 LRU 淘汰非当前端口
+- [x] 用户确认二级导航切换不得 destroy 当前实例
+- [x] 用户确认实现前先补生命周期日志
+- [x] 用户确认平台内二级导航不得触发 `visible:false`
+- [x] 用户确认必须先完成 P1/P2 后再改保活池上限
+- [x] 用户确认热切换验收必须记录 destroy/loadURL 计数和耗时
