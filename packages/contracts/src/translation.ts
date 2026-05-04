@@ -32,6 +32,13 @@ export interface ConversationTranslationPreviewContextRequestV1 {
   firstVisibleMessageDate?: string;
 }
 
+export type EffectiveCustomerLanguageSourceV1 =
+  | 'profile'
+  | 'port_default'
+  | 'user_default'
+  | 'manual_override'
+  | 'missing';
+
 export interface ConversationTranslationPreviewContextV1 {
   platform: string;
   accountId: string;
@@ -43,6 +50,7 @@ export interface ConversationTranslationPreviewContextV1 {
   sourceLangLabel?: string | null;
   targetLang?: string | null;
   targetLangLabel?: string | null;
+  targetLangSource?: EffectiveCustomerLanguageSourceV1;
   selectedProvider: TranslationLocalProviderIdV1;
   selectedProviderLabel: string;
   availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];

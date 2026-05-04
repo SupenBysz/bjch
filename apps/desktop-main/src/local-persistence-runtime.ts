@@ -45,6 +45,7 @@ interface SetWorkspacePreferenceArgs {
   secondaryNavWidth?: number;
   platformAsideWidth?: number;
   zoomFactor?: number;
+  defaultCustomerLanguage?: string | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -177,6 +178,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       secondaryNavWidth: clampSecondaryNavWidth(options.defaultSecondaryNavWidth ?? DEFAULT_SECONDARY_NAV_WIDTH),
       platformAsideWidth: DEFAULT_PLATFORM_ASIDE_WIDTH,
       zoomFactor: clampWorkspaceZoomFactor(options.defaultWorkspaceZoomFactor ?? DEFAULT_WORKSPACE_ZOOM_FACTOR),
+      defaultCustomerLanguage: null,
       lastSection: 'home'
     },
     instances: []
@@ -208,6 +210,11 @@ function clampWorkspaceZoomFactor(value?: number | null) {
     MIN_WORKSPACE_ZOOM_FACTOR,
     Math.min(MAX_WORKSPACE_ZOOM_FACTOR, Math.round(value * 100) / 100)
   );
+}
+
+function normalizeWorkspacePreferenceLanguage(value?: string | null) {
+  const normalized = `${value ?? ''}`.trim();
+  return normalized || null;
 }
 
 function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV1 {
@@ -282,6 +289,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         secondary_nav_width INTEGER NOT NULL DEFAULT 150,
         platform_aside_width INTEGER NOT NULL DEFAULT 356,
         zoom_factor REAL NOT NULL DEFAULT 1,
+        default_customer_language TEXT,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -342,6 +350,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('zoom_factor')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN zoom_factor REAL NOT NULL DEFAULT ${DEFAULT_WORKSPACE_ZOOM_FACTOR}`);
     }
+    if (!workspacePreferenceColumns.has('default_customer_language')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN default_customer_language TEXT`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -396,6 +407,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         secondaryNavWidth: defaultSecondaryNavWidth,
         platformAsideWidth: DEFAULT_PLATFORM_ASIDE_WIDTH,
         zoomFactor: defaultWorkspaceZoomFactor,
+        defaultCustomerLanguage: null,
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -404,7 +416,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
     const row = db
       .prepare(`
-        SELECT secondary_nav_mode, secondary_nav_width, platform_aside_width, zoom_factor, last_section, last_platform, last_instance_id
+        SELECT secondary_nav_mode, secondary_nav_width, platform_aside_width, zoom_factor, default_customer_language, last_section, last_platform, last_instance_id
         FROM workspace_preference
         WHERE user_id = ?
       `)
@@ -414,6 +426,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           secondary_nav_width?: number | null;
           platform_aside_width?: number | null;
           zoom_factor?: number | null;
+          default_customer_language?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -425,6 +438,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       secondaryNavWidth: clampSecondaryNavWidth(row?.secondary_nav_width ?? defaultSecondaryNavWidth),
       platformAsideWidth: clampPlatformAsideWidth(row?.platform_aside_width ?? DEFAULT_PLATFORM_ASIDE_WIDTH),
       zoomFactor: clampWorkspaceZoomFactor(row?.zoom_factor ?? defaultWorkspaceZoomFactor),
+      defaultCustomerLanguage: normalizeWorkspacePreferenceLanguage(row?.default_customer_language),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -551,6 +565,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextZoomFactor = clampWorkspaceZoomFactor(
             args.zoomFactor ?? snapshot.workspacePreference?.zoomFactor ?? defaultWorkspaceZoomFactor
           );
+          const nextDefaultCustomerLanguage = Object.prototype.hasOwnProperty.call(args, 'defaultCustomerLanguage')
+            ? normalizeWorkspacePreferenceLanguage(args.defaultCustomerLanguage)
+            : snapshot.workspacePreference?.defaultCustomerLanguage ?? null;
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -558,17 +575,19 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               secondary_nav_width,
               platform_aside_width,
               zoom_factor,
+              default_customer_language,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
               platform_aside_width = excluded.platform_aside_width,
               zoom_factor = excluded.zoom_factor,
+              default_customer_language = excluded.default_customer_language,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -579,6 +598,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextSecondaryNavWidth,
             nextPlatformAsideWidth,
             nextZoomFactor,
+            nextDefaultCustomerLanguage,
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -623,17 +643,19 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           secondary_nav_width,
           platform_aside_width,
           zoom_factor,
+          default_customer_language,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
           platform_aside_width = excluded.platform_aside_width,
           zoom_factor = excluded.zoom_factor,
+          default_customer_language = excluded.default_customer_language,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -644,6 +666,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.secondaryNavWidth ?? defaultSecondaryNavWidth,
         snapshot.workspacePreference?.platformAsideWidth ?? DEFAULT_PLATFORM_ASIDE_WIDTH,
         snapshot.workspacePreference?.zoomFactor ?? defaultWorkspaceZoomFactor,
+        snapshot.workspacePreference?.defaultCustomerLanguage ?? null,
         'platform',
         args.platform,
         args.instanceId ?? null,

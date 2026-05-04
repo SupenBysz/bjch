@@ -586,6 +586,11 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /shell\.dataset\.kt4State = options && options\.state \? options\.state : 'idle'/);
   assert.match(source, /const currentContext = translationPreviewContext \|\| await resolveTranslationPreviewContext\(shell\)/);
   assert.match(source, /pill\.textContent = '选择客户语言'/);
+  assert.match(source, /function resolveTranslationPreviewTargetLanguageSourceLabel\(context\)/);
+  assert.match(source, /source === 'port_default'/);
+  assert.match(source, /source === 'user_default'/);
+  assert.match(source, /label \+ ' · ' \+ sourceLabel/);
+  assert.match(source, /来源：/);
   assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
   assert.match(source, /setTranslationPreviewMessage\(shell, '未识别当前会话，无法选择客户语言'/);

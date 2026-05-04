@@ -577,6 +577,7 @@ export interface DesktopBridgeApi {
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setDefaultCustomerLanguage(language: string | null): Promise<DesktopLocalPersistenceSnapshotV1>;
   onWorkspaceZoomFactorChanged(
     listener: (payload: {
       zoomFactor: number;
@@ -586,7 +587,7 @@ export interface DesktopBridgeApi {
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
-    field: 'account' | 'customer' | 'ui';
+    field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
@@ -860,7 +861,7 @@ export interface RuntimeBridgeApi {
   ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1>;
   openLanguagePicker(args: {
     locale: 'zh-CN' | 'en-US';
-    field: 'account' | 'customer' | 'ui';
+    field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
@@ -1097,6 +1098,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setWorkspaceZoomFactor(zoomFactor) {
     return invokeDesktopChannel('set-workspace-zoom-factor', zoomFactor);
+  },
+  async setDefaultCustomerLanguage(language) {
+    return invokeDesktopChannel('set-default-customer-language', language);
   },
   onWorkspaceZoomFactorChanged(listener) {
     const handler = (

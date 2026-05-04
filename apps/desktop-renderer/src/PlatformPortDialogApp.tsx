@@ -267,7 +267,7 @@ export function PlatformPortDialogApp() {
                     </button>
                   </label>
                   <label className="field platform-port-form__field">
-                    <span>{locale === 'zh-CN' ? '客户语言' : 'Customer language'}</span>
+                    <span>{locale === 'zh-CN' ? '端口默认客户语言' : 'Port default customer language'}</span>
                     <button className="field-menu-trigger" type="button" onClick={() => void handleOpenPortLanguagePicker('customer')}>
                       <span className="field-menu-trigger__value">{resolvePortLanguageLabel(locale, draft.customerLanguage)}</span>
                       <span className="field-menu-trigger__caret" aria-hidden="true">▾</span>

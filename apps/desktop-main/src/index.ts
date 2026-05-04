@@ -168,6 +168,7 @@ import {
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext
 } from './conversation-translation-preview';
+import { resolveEffectiveCustomerLanguage } from './effective-customer-language';
 import { createGoogleLocalTranslationWebApiClient } from './google-local-translation-api';
 import { createGoogleLocalTranslationDriver } from './google-local-translation-driver';
 import { createGoogleLocalTranslationSurfaceManager } from './google-local-translation-surface';
@@ -11150,7 +11151,7 @@ function resizeAnnouncementDetailWindow(height: number) {
 async function openLanguagePickerWindow(
   args: {
     locale: 'zh-CN' | 'en-US';
-    field: 'account' | 'customer' | 'ui';
+    field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   },
@@ -11813,7 +11814,56 @@ async function resolveConversationTranslationPreviewContextForRuntime(
     selectedProvider,
     availableProviders: getAvailableLocalTranslationProviderIds()
   });
-  return applyConversationTranslationPreviewLanguageOverride(request, context);
+  return applyConversationTranslationPreviewLanguageOverride(
+    request,
+    applyConversationTranslationPreviewEffectiveCustomerLanguage(request, context)
+  );
+}
+
+function resolveConversationPreviewPortDefaultCustomerLanguage(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1
+): string | null {
+  const userId = authRuntime.snapshot().userId;
+  if (!userId) {
+    return null;
+  }
+  return localPersistenceRuntime.resolvePlatformInstance({
+    userId,
+    instanceId: request.accountId
+  })?.customerLanguage ?? null;
+}
+
+function applyConversationTranslationPreviewEffectiveCustomerLanguage(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
+  context: ConversationTranslationPreviewContextV1
+): ConversationTranslationPreviewContextV1 {
+  const effective = resolveEffectiveCustomerLanguage({
+    profileLanguage: context.targetLang,
+    portDefaultLanguage: context.targetLang
+      ? null
+      : resolveConversationPreviewPortDefaultCustomerLanguage(request),
+    userDefaultLanguage: context.targetLang
+      ? null
+      : localPersistenceRuntime.snapshot().workspacePreference?.defaultCustomerLanguage ?? null
+  });
+
+  if (!effective.targetLang) {
+    return {
+      ...context,
+      targetLang: null,
+      targetLangLabel: null,
+      targetLangSource: 'missing'
+    };
+  }
+
+  return {
+    ...context,
+    targetLang: effective.targetLang,
+    targetLangLabel: effective.targetLangLabel,
+    targetLangSource: effective.source,
+    enabled: true,
+    disabledReason: null
+  };
 }
 
 type ConversationTranslationPreviewLanguageOverride = {
@@ -11873,6 +11923,7 @@ function applyConversationTranslationPreviewLanguageOverride(
     ...context,
     targetLang: override.targetLang,
     targetLangLabel: override.targetLangLabel,
+    targetLangSource: 'manual_override',
     enabled: true,
     disabledReason: null
   };
@@ -11887,6 +11938,7 @@ function buildConversationTranslationPreviewLanguageOverrideFallback(input: {
     ...input.currentContext,
     targetLang: input.override.targetLang,
     targetLangLabel: input.override.targetLangLabel,
+    targetLangSource: 'manual_override',
     enabled: true,
     disabledReason: null
   });
@@ -11920,13 +11972,14 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
   }
 
   const currentTargetLang = normalizePreviewLanguageCode(input.currentContext.targetLang) ?? '';
-  if (nextTargetLang === currentTargetLang) {
+  if (nextTargetLang === currentTargetLang && input.currentContext.targetLangSource === 'profile') {
     return {
       changed: false,
       context: {
         ...input.currentContext,
         targetLang: nextTargetLang,
         targetLangLabel: resolvePreviewLanguageLabel(nextTargetLang),
+        targetLangSource: 'profile',
         enabled: Boolean(nextTargetLang),
         disabledReason: nextTargetLang ? null : 'missing_customer_language'
       },
@@ -12088,6 +12141,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
           matchedContactId: refreshedContext.matchedContactId ?? created.profile.contact.id,
           targetLang: updatedTargetLang,
           targetLangLabel: updatedTargetLangLabel,
+          targetLangSource: 'profile',
           enabled: Boolean(updatedTargetLang),
           disabledReason: updatedTargetLang ? null : 'missing_customer_language'
         },
@@ -12103,6 +12157,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
         matchedContactId: created.profile.contact.id,
         targetLang: updatedTargetLang,
         targetLangLabel: updatedTargetLangLabel,
+        targetLangSource: 'profile',
         enabled: Boolean(updatedTargetLang),
         disabledReason: updatedTargetLang ? null : 'missing_customer_language'
       },
@@ -12205,6 +12260,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
         matchedContactId: refreshedContext.matchedContactId ?? updated.profile.contact.id,
         targetLang: updatedTargetLang,
         targetLangLabel: updatedTargetLangLabel,
+        targetLangSource: 'profile',
         enabled: Boolean(updatedTargetLang),
         disabledReason: updatedTargetLang ? null : 'missing_customer_language'
       },
@@ -12220,6 +12276,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       matchedContactId: updated.profile.contact.id,
       targetLang: updatedTargetLang,
       targetLangLabel: updatedTargetLangLabel,
+      targetLangSource: 'profile',
       enabled: Boolean(updatedTargetLang),
       disabledReason: updatedTargetLang ? null : 'missing_customer_language'
     },
@@ -12291,6 +12348,7 @@ ipcMain.handle(
         sourceLangLabel: resolvePreviewLanguageLabel('zh-Hans-CN'),
         targetLang: null,
         targetLangLabel: null,
+        targetLangSource: 'missing',
         selectedProvider,
         selectedProviderLabel: selectedProvider === 'gogopad-local' ? 'GoGoPad' : 'Google',
         availableLocalProviders,
@@ -13513,6 +13571,13 @@ ipcMain.handle('kt4-desktop:set-workspace-zoom-factor', async (_event, zoomFacto
   return setWorkspaceZoomFactorAndPersist(zoomFactor);
 });
 
+ipcMain.handle('kt4-desktop:set-default-customer-language', async (_event, language: string | null) => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    defaultCustomerLanguage: typeof language === 'string' ? language.trim() || null : null
+  });
+});
+
 ipcMain.handle(
   'kt4-desktop:set-workspace-section',
   async (_event, section: 'home' | 'platform' | 'user' | 'settings' | 'teams') => {
@@ -13529,7 +13594,7 @@ ipcMain.handle(
     event,
     args: {
       locale: 'zh-CN' | 'en-US';
-      field: 'account' | 'customer' | 'ui';
+      field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
       selectedValue?: string | null;
       theme?: DesktopWindowTheme;
     }

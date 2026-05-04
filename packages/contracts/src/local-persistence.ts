@@ -38,6 +38,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   secondaryNavWidth: number;
   platformAsideWidth: number;
   zoomFactor: number;
+  defaultCustomerLanguage?: string | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

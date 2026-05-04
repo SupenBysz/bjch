@@ -167,6 +167,7 @@ export async function resolveConversationTranslationPreviewContext(input: {
     sourceLangLabel,
     targetLang,
     targetLangLabel,
+    targetLangSource: targetLang ? 'profile' : 'missing',
     selectedProvider,
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,

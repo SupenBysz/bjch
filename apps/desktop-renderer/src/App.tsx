@@ -298,10 +298,11 @@ type DesktopBridgeApi = {
     localPersistence: DesktopLocalPersistenceSnapshotV1;
   }) => void): () => void;
   setWorkspaceSection(section: WorkspaceSection): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setDefaultCustomerLanguage(language: string | null): Promise<DesktopLocalPersistenceSnapshotV1>;
   openPlatformPortDialog(args: DesktopPlatformPortDialogPayloadV1 & { theme?: DesktopWindowTheme }): Promise<DesktopPlatformPortDialogResultV1 | null>;
   openLanguagePicker(args: {
     locale: Locale;
-    field: 'account' | 'customer' | 'ui';
+    field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
@@ -3091,7 +3092,7 @@ function PlatformGlyph({
   );
 }
 
-const SHOW_TRANSLATION_SETTINGS = false;
+const SHOW_TRANSLATION_SETTINGS = true;
 
 const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; engineeringOnly?: boolean }> = [
   { id: 'general', zh: '通用设置', en: 'General' },
@@ -5187,6 +5188,8 @@ export function App() {
   const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
+  const defaultCustomerLanguage = effectiveWorkspacePreference?.defaultCustomerLanguage ?? '';
+  const defaultCustomerLanguageLabel = resolvePortLanguageLabel(locale, defaultCustomerLanguage);
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
   const activeHomeWorkspaceTab =
     homeWorkspaceTabs.find((tab) => tab.id === activeHomeWorkspaceTabId) ?? HOME_WORKSPACE_DEFAULT_TAB;
@@ -6626,6 +6629,30 @@ export function App() {
       setSummary((current) => (current ? { ...current, localPersistence } : current));
     } catch {
       // keep local UI responsive even if persistence write fails
+    }
+  }
+
+  async function handleOpenDefaultCustomerLanguagePicker() {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+
+    const nextValue = await bridge.openLanguagePicker({
+      locale,
+      field: 'defaultCustomer',
+      selectedValue: defaultCustomerLanguage || undefined,
+      theme: colorMode
+    });
+
+    if (nextValue === null) {
+      return;
+    }
+
+    try {
+      const localPersistence = await bridge.setDefaultCustomerLanguage(nextValue);
+      applyLocalPersistenceSnapshot(localPersistence);
+    } catch (saveError) {
+      showAppError(saveError instanceof Error ? saveError.message : 'default customer language save failed');
     }
   }
 
@@ -14895,8 +14922,8 @@ export function App() {
                                           : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
                                         : effectiveSelectedSettingsSection === 'translation'
                                           ? locale === 'zh-CN'
-                                            ? '查看当前翻译通道和发送前译文预览策略。'
-                                            : 'Review translation provider and pre-send preview behavior.'
+                                            ? '查看当前翻译通道、客户默认语言和发送前译文预览策略。'
+                                            : 'Review translation provider, default customer language, and pre-send preview behavior.'
                                           : effectiveSelectedSettingsSection === 'notifications'
                                             ? locale === 'zh-CN'
                                               ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
@@ -15110,13 +15137,45 @@ export function App() {
                               </SimpleGrid>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'translation' ? (
-                              <SimpleGrid cols={2} spacing="md">
+                              <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
                                     <Text fw={700}>{locale === 'zh-CN' ? '默认翻译通道' : 'Default Provider'}</Text>
                                     <Text size="sm" c="dimmed">
                                       {summary?.translation?.defaultProvider ?? '-'}
                                     </Text>
+                                  </Stack>
+                                </Card>
+                                <Card withBorder>
+                                  <Stack gap="xs">
+                                    <Text fw={700}>{locale === 'zh-CN' ? '客户默认语言' : 'Default Customer Language'}</Text>
+                                    <Text size="sm" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? `当前：${defaultCustomerLanguageLabel}`
+                                        : `Current: ${defaultCustomerLanguageLabel}`}
+                                    </Text>
+                                    <Text size="xs" c="dimmed">
+                                      {locale === 'zh-CN'
+                                        ? '仅在客户档案和端口默认客户语言都缺失时使用，不写入客户档案。'
+                                        : 'Used only when both customer profile and port default customer language are missing; it does not write to the profile.'}
+                                    </Text>
+                                    <Group gap="xs">
+                                      <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
+                                        {locale === 'zh-CN' ? '选择语言' : 'Choose Language'}
+                                      </Button>
+                                      {defaultCustomerLanguage ? (
+                                        <Button
+                                          size="xs"
+                                          variant="subtle"
+                                          color="gray"
+                                          onClick={() => {
+                                            void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
+                                          }}
+                                        >
+                                          {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                        </Button>
+                                      ) : null}
+                                    </Group>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>

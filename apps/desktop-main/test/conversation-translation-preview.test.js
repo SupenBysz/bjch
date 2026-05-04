@@ -12,6 +12,10 @@ const {
   requestLocalTranslationPreview
 } = require('../dist/conversation-translation-preview.js');
 
+const {
+  resolveEffectiveCustomerLanguage
+} = require('../dist/effective-customer-language.js');
+
 test('normalizePreviewLanguageCode normalizes regional variants', () => {
   assert.equal(normalizePreviewLanguageCode('EN_US'), 'en-us');
   assert.equal(normalizePreviewLanguageCode('zh-Hans'), 'zh-hans-cn');
@@ -89,6 +93,7 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
   assert.equal(context.sourceLangLabel, '简体中文');
   assert.equal(context.targetLang, 'en-us');
   assert.equal(context.targetLangLabel, '英语（美国）');
+  assert.equal(context.targetLangSource, 'profile');
   assert.equal(context.matchedContactId, 'contact-1');
   assert.equal(context.selectedProvider, 'gogopad-local');
   assert.equal(context.selectedProviderLabel, 'GoGoPad');
@@ -96,6 +101,52 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
     { id: 'google-local', label: 'Google', enabled: true },
     { id: 'gogopad-local', label: 'GoGoPad', enabled: true }
   ]);
+});
+
+test('resolveEffectiveCustomerLanguage follows manual, profile, port, user default priority', () => {
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    manualOverrideLanguage: 'ja-JP',
+    profileLanguage: 'en-US',
+    portDefaultLanguage: 'fr-FR',
+    userDefaultLanguage: 'de-DE'
+  }), {
+    targetLang: 'ja-jp',
+    targetLangLabel: '日语',
+    source: 'manual_override'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    profileLanguage: 'en-US',
+    portDefaultLanguage: 'fr-FR',
+    userDefaultLanguage: 'de-DE'
+  }), {
+    targetLang: 'en-us',
+    targetLangLabel: '英语（美国）',
+    source: 'profile'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    portDefaultLanguage: 'fr-FR',
+    userDefaultLanguage: 'de-DE'
+  }), {
+    targetLang: 'fr-fr',
+    targetLangLabel: '法语',
+    source: 'port_default'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    userDefaultLanguage: 'de-DE'
+  }), {
+    targetLang: 'de-de',
+    targetLangLabel: '德语',
+    source: 'user_default'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({}), {
+    targetLang: null,
+    targetLangLabel: null,
+    source: 'missing'
+  });
 });
 
 test('resolveConversationTranslationPreviewContext disables preview when customer language is missing', async () => {
@@ -124,6 +175,7 @@ test('resolveConversationTranslationPreviewContext disables preview when custome
   assert.equal(context.sourceLang, 'zh-Hans-CN');
   assert.equal(context.sourceLangLabel, '简体中文');
   assert.equal(context.targetLang, null);
+  assert.equal(context.targetLangSource, 'missing');
   assert.equal(context.disabledReason, 'missing_customer_language');
   assert.equal(context.selectedProvider, 'google-local');
   assert.equal(context.selectedProviderLabel, 'Google');

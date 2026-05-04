@@ -7221,6 +7221,35 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function resolveTranslationPreviewTargetLanguageSourceLabel(context) {
+      const source = context && typeof context.targetLangSource === 'string'
+        ? context.targetLangSource
+        : '';
+      if (source === 'profile') {
+        return '客户档案';
+      }
+      if (source === 'port_default') {
+        return '端口默认';
+      }
+      if (source === 'user_default') {
+        return '用户默认';
+      }
+      if (source === 'manual_override') {
+        return '手动选择';
+      }
+      return '';
+    }
+
+    function resolveTranslationPreviewTargetLanguageLabel(context) {
+      return (context && (context.targetLangLabel || context.targetLang)) || '目标语言';
+    }
+
+    function resolveTranslationPreviewTargetLanguageDisplay(context) {
+      const label = resolveTranslationPreviewTargetLanguageLabel(context);
+      const sourceLabel = resolveTranslationPreviewTargetLanguageSourceLabel(context);
+      return sourceLabel ? label + ' · ' + sourceLabel : label;
+    }
+
     function syncTranslationPreviewLanguagePill(shell, context) {
       if (!(shell instanceof HTMLElement)) {
         return;
@@ -7247,8 +7276,10 @@ ${contactProfileInjectedPanelRuntime}
         pill.classList.remove('is-disabled');
         return;
       }
-      pill.textContent = '译成' + (context.targetLangLabel || context.targetLang);
-      pill.title = '目标语言：' + (context.targetLangLabel || context.targetLang) + '，点击修改';
+      const languageDisplay = resolveTranslationPreviewTargetLanguageDisplay(context);
+      const sourceLabel = resolveTranslationPreviewTargetLanguageSourceLabel(context);
+      pill.textContent = '译成' + languageDisplay;
+      pill.title = '目标语言：' + resolveTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
       pill.classList.remove('is-disabled');
     }
 
@@ -7328,7 +7359,7 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveTranslationPreviewForwardMeta(context) {
-      return resolveTranslationPreviewSourceModeMeta(context) + '，译成：' + (context.targetLangLabel || context.targetLang);
+      return resolveTranslationPreviewSourceModeMeta(context) + '，译成：' + resolveTranslationPreviewTargetLanguageDisplay(context);
     }
 
     function resolveTranslationPreviewBackwardMeta(context, forwardResult) {
@@ -14714,6 +14745,35 @@ ${contactProfileInjectedPanelRuntime}
       scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
     }
 
+    function resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context) {
+      const source = context && typeof context.targetLangSource === 'string'
+        ? context.targetLangSource
+        : '';
+      if (source === 'profile') {
+        return '客户档案';
+      }
+      if (source === 'port_default') {
+        return '端口默认';
+      }
+      if (source === 'user_default') {
+        return '用户默认';
+      }
+      if (source === 'manual_override') {
+        return '手动选择';
+      }
+      return '';
+    }
+
+    function resolveWhatsAppTranslationPreviewTargetLanguageLabel(context) {
+      return (context && (context.targetLangLabel || context.targetLang)) || '目标语言';
+    }
+
+    function resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context) {
+      const label = resolveWhatsAppTranslationPreviewTargetLanguageLabel(context);
+      const sourceLabel = resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context);
+      return sourceLabel ? label + ' · ' + sourceLabel : label;
+    }
+
     function syncWhatsAppTranslationPreviewLanguagePill(shell, context) {
       if (!(shell instanceof HTMLElement)) {
         return;
@@ -14761,8 +14821,10 @@ ${contactProfileInjectedPanelRuntime}
         scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
         return;
       }
-      const nextText = '译成' + (context.targetLangLabel || context.targetLang);
-      const nextTitle = '目标语言：' + (context.targetLangLabel || context.targetLang) + '，点击修改';
+      const languageDisplay = resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
+      const sourceLabel = resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context);
+      const nextText = '译成' + languageDisplay;
+      const nextTitle = '目标语言：' + resolveWhatsAppTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
       if (pill.textContent !== nextText) {
         pill.textContent = nextText;
       }
@@ -15004,7 +15066,7 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveWhatsAppTranslationPreviewForwardMeta(context) {
-      return resolveWhatsAppTranslationPreviewSourceModeMeta(context) + '，译成：' + (context.targetLangLabel || context.targetLang);
+      return resolveWhatsAppTranslationPreviewSourceModeMeta(context) + '，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
     }
 
     function resolveWhatsAppTranslationPreviewBackwardMeta(context, forwardResult) {
@@ -15019,7 +15081,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function resolveWhatsAppTranslationPreviewMeta(context, forwardResult) {
       if (translationPreviewActiveProvider === 'ai-context') {
-        return 'AI 上下文，译成：' + ((context && (context.targetLangLabel || context.targetLang)) || '目标语言');
+        return 'AI 上下文，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
       }
       return translationPreviewMode === 'backward'
         ? resolveWhatsAppTranslationPreviewBackwardMeta(context, forwardResult)

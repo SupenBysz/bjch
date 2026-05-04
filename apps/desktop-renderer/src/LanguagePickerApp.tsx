@@ -8,7 +8,7 @@ import {
 import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
 
 type Locale = 'zh-CN' | 'en-US';
-type LanguagePickerField = 'account' | 'customer' | 'ui';
+type LanguagePickerField = 'account' | 'customer' | 'defaultCustomer' | 'ui';
 
 const UI_LANGUAGE_GROUPS = [
   {
@@ -37,6 +37,9 @@ function resolveLocale(value: string | null): Locale {
 function resolveField(value: string | null): LanguagePickerField {
   if (value === 'ui') {
     return 'ui';
+  }
+  if (value === 'defaultCustomer') {
+    return 'defaultCustomer';
   }
   return value === 'customer' ? 'customer' : 'account';
 }
@@ -78,11 +81,15 @@ export function LanguagePickerApp() {
     locale === 'zh-CN'
       ? field === 'ui'
         ? '选择界面语言'
+        : field === 'defaultCustomer'
+        ? '选择客户默认语言'
         : field === 'account'
         ? '选择账号语言'
         : '选择客户语言'
       : field === 'ui'
         ? 'Select UI Language'
+        : field === 'defaultCustomer'
+        ? 'Select Default Customer Language'
         : field === 'account'
         ? 'Select Account Language'
         : 'Select Customer Language';
@@ -90,9 +97,13 @@ export function LanguagePickerApp() {
     locale === 'zh-CN'
       ? field === 'ui'
         ? '选择后会立即应用到当前客户端界面。'
+        : field === 'defaultCustomer'
+        ? '选择后仅作为客户语言缺失时的默认值，不会写入客户档案。'
         : '按区域筛选并选择语言。选择后会立即写回端口设置。'
       : field === 'ui'
         ? 'Choose the interface language and apply it immediately to the desktop client.'
+        : field === 'defaultCustomer'
+        ? 'Used only when customer language is missing. It does not write to customer profiles.'
         : 'Browse by region and pick a language. The selected value will be applied immediately.';
 
   const filteredGroups = useMemo(() => {
