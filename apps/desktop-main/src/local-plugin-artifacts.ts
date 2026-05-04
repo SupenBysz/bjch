@@ -21665,6 +21665,315 @@ const whatsappAdapterStyles = String.raw`
 .kt4-whatsapp-translation-preview-shell[data-kt4-state="error"] .kt4-whatsapp-translation-preview-text {
   color: rgba(255, 156, 156, 0.94);
 }
+
+:root[data-kt4-desktop-theme="light"],
+body[data-kt4-desktop-theme="light"] {
+  --kt4-wa-composer-bg: var(--compose-input-background, #ffffff);
+  --kt4-wa-composer-fg: #111b21;
+  --kt4-wa-composer-muted: rgba(17, 27, 33, 0.58);
+  --kt4-wa-composer-border: rgba(17, 27, 33, 0.14);
+  --kt4-wa-composer-shadow: 0 1px 2px rgba(17, 27, 33, 0.08);
+  --kt4-wa-composer-focus-border: rgba(0, 168, 132, 0.48);
+  --kt4-wa-composer-focus-shadow: 0 0 0 2px rgba(0, 168, 132, 0.14);
+  --kt4-wa-preview-panel-bg: var(--compose-input-background, #ffffff);
+  --kt4-wa-preview-panel-fg: #111b21;
+  --kt4-wa-preview-panel-muted: rgba(17, 27, 33, 0.62);
+  --kt4-wa-preview-panel-border: rgba(17, 27, 33, 0.1);
+  --kt4-wa-preview-panel-shadow: inset 0 0 0 1px rgba(17, 27, 33, 0.08);
+  --kt4-wa-preview-control-bg: rgba(255, 255, 255, 0.96);
+  --kt4-wa-preview-control-fg: rgba(17, 27, 33, 0.78);
+  --kt4-wa-preview-control-muted: rgba(17, 27, 33, 0.48);
+  --kt4-wa-preview-control-border: rgba(17, 27, 33, 0.14);
+  --kt4-wa-preview-control-hover-bg: rgba(0, 168, 132, 0.08);
+  --kt4-wa-preview-menu-bg: rgba(255, 255, 255, 0.98);
+  --kt4-wa-preview-menu-shadow: 0 10px 30px rgba(17, 27, 33, 0.16);
+  --kt4-wa-preview-accent: #00a884;
+  --kt4-wa-preview-accent-soft: rgba(0, 168, 132, 0.12);
+  --kt4-wa-preview-accent-strong: #008f72;
+  --kt4-wa-preview-error: #c24141;
+}
+
+:root[data-kt4-desktop-theme="dark"],
+body[data-kt4-desktop-theme="dark"] {
+  --kt4-wa-composer-bg: #2f3437;
+  --kt4-wa-composer-fg: rgba(255, 255, 255, 0.96);
+  --kt4-wa-composer-muted: rgba(255, 255, 255, 0.62);
+  --kt4-wa-composer-border: rgba(255, 255, 255, 0.12);
+  --kt4-wa-composer-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --kt4-wa-composer-focus-border: rgba(122, 92, 255, 0.56);
+  --kt4-wa-composer-focus-shadow: 0 0 0 2px rgba(122, 92, 255, 0.16);
+  --kt4-wa-preview-panel-bg: #333333;
+  --kt4-wa-preview-panel-fg: rgba(255, 255, 255, 0.96);
+  --kt4-wa-preview-panel-muted: rgba(255, 255, 255, 0.72);
+  --kt4-wa-preview-panel-border: transparent;
+  --kt4-wa-preview-panel-shadow: none;
+  --kt4-wa-preview-control-bg: rgba(51, 51, 51, 0.86);
+  --kt4-wa-preview-control-fg: rgba(255, 255, 255, 0.88);
+  --kt4-wa-preview-control-muted: rgba(255, 255, 255, 0.58);
+  --kt4-wa-preview-control-border: rgba(255, 255, 255, 0.34);
+  --kt4-wa-preview-control-hover-bg: rgba(122, 92, 255, 0.12);
+  --kt4-wa-preview-menu-bg: rgba(34, 34, 34, 0.98);
+  --kt4-wa-preview-menu-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+  --kt4-wa-preview-accent: rgba(122, 92, 255, 0.94);
+  --kt4-wa-preview-accent-soft: rgba(122, 92, 255, 0.18);
+  --kt4-wa-preview-accent-strong: rgba(122, 92, 255, 0.94);
+  --kt4-wa-preview-error: rgba(255, 156, 156, 0.94);
+}
+
+.kt4-whatsapp-managed-composer-input {
+  border-color: var(--kt4-wa-composer-border, rgba(255, 255, 255, 0.12)) !important;
+  background: var(--kt4-wa-composer-bg, #2f3437) !important;
+  color: var(--kt4-wa-composer-fg, rgba(255, 255, 255, 0.96)) !important;
+  caret-color: var(--kt4-wa-composer-fg, rgba(255, 255, 255, 0.96)) !important;
+  box-shadow: var(--kt4-wa-composer-shadow, 0 1px 2px rgba(0, 0, 0, 0.18)) !important;
+}
+
+.kt4-whatsapp-managed-composer-input::placeholder {
+  color: var(--kt4-wa-composer-muted, rgba(255, 255, 255, 0.62)) !important;
+}
+
+.kt4-whatsapp-managed-composer-input:focus {
+  border-color: var(--kt4-wa-composer-focus-border, rgba(122, 92, 255, 0.56)) !important;
+  box-shadow: var(--kt4-wa-composer-focus-shadow, 0 0 0 2px rgba(122, 92, 255, 0.16)) !important;
+}
+
+.kt4-whatsapp-translation-preview-overflow-menu,
+.kt4-whatsapp-translation-preview-provider-menu {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.18)) !important;
+  background: var(--kt4-wa-preview-menu-bg, rgba(34, 34, 34, 0.98)) !important;
+  box-shadow: var(--kt4-wa-preview-menu-shadow, 0 10px 30px rgba(0, 0, 0, 0.36)) !important;
+}
+
+.kt4-whatsapp-translation-preview-provider-option,
+.kt4-whatsapp-translation-preview-overflow-option {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.14)) !important;
+  background: transparent !important;
+  color: var(--kt4-wa-preview-control-fg, rgba(255, 255, 255, 0.9)) !important;
+}
+
+.kt4-whatsapp-translation-preview-provider-option:hover,
+.kt4-whatsapp-translation-preview-provider-option:focus-visible,
+.kt4-whatsapp-translation-preview-overflow-option:hover,
+.kt4-whatsapp-translation-preview-overflow-option:focus-visible {
+  border-color: var(--kt4-wa-preview-accent, rgba(122, 92, 255, 0.6)) !important;
+  background: var(--kt4-wa-preview-control-hover-bg, rgba(122, 92, 255, 0.12)) !important;
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.98)) !important;
+}
+
+.kt4-whatsapp-translation-preview-provider-option.is-active,
+.kt4-whatsapp-translation-preview-overflow-option.is-active {
+  border-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  background: var(--kt4-wa-preview-accent-soft, rgba(122, 92, 255, 0.18)) !important;
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.98)) !important;
+}
+
+.kt4-whatsapp-translation-preview-source-toggle {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.34)) !important;
+  background: var(--kt4-wa-preview-control-bg, rgba(51, 51, 51, 0.82)) !important;
+}
+
+.kt4-whatsapp-translation-preview-source-option {
+  color: var(--kt4-wa-preview-control-muted, rgba(255, 255, 255, 0.66)) !important;
+}
+
+.kt4-whatsapp-translation-preview-source-option:hover,
+.kt4-whatsapp-translation-preview-source-option:focus-visible {
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.96)) !important;
+}
+
+.kt4-whatsapp-translation-preview-source-option.is-active {
+  background: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  color: #ffffff !important;
+}
+
+.kt4-whatsapp-translation-preview-tab,
+.kt4-whatsapp-translation-preview-pill,
+.kt4-whatsapp-translation-preview-overflow-trigger {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.48)) !important;
+  background: var(--kt4-wa-preview-control-bg, rgba(51, 51, 51, 0.8)) !important;
+  background-color: var(--kt4-wa-preview-control-bg, rgba(51, 51, 51, 0.8)) !important;
+  color: var(--kt4-wa-preview-control-fg, rgba(255, 255, 255, 0.88)) !important;
+}
+
+.kt4-whatsapp-translation-preview-tab:hover,
+.kt4-whatsapp-translation-preview-tab:focus-visible,
+.kt4-whatsapp-translation-preview-overflow-trigger:hover,
+.kt4-whatsapp-translation-preview-overflow-trigger:focus-visible {
+  border-color: var(--kt4-wa-preview-accent, rgba(122, 92, 255, 0.85)) !important;
+  background: var(--kt4-wa-preview-control-hover-bg, rgba(122, 92, 255, 0.12)) !important;
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.96)) !important;
+}
+
+.kt4-whatsapp-translation-preview-tab.is-active {
+  border-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  background: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  color: #ffffff !important;
+}
+
+.kt4-whatsapp-translation-preview-pill.is-disabled {
+  color: var(--kt4-wa-preview-control-muted, rgba(255, 255, 255, 0.52)) !important;
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.2)) !important;
+  background: var(--kt4-wa-preview-control-bg, rgba(51, 51, 51, 0.8)) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel {
+  background-color: var(--kt4-wa-preview-panel-bg, #333333) !important;
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.96)) !important;
+  box-shadow: var(--kt4-wa-preview-panel-shadow, none) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel-provider,
+.kt4-whatsapp-translation-preview-panel-ai {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.16)) !important;
+  color: var(--kt4-wa-preview-control-fg, rgba(255, 255, 255, 0.84)) !important;
+  background: var(--kt4-wa-preview-control-bg, rgba(255, 255, 255, 0.08)) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel-provider:hover,
+.kt4-whatsapp-translation-preview-panel-provider:focus-visible,
+.kt4-whatsapp-translation-preview-panel-ai:hover,
+.kt4-whatsapp-translation-preview-panel-ai:focus-visible {
+  border-color: var(--kt4-wa-preview-accent, rgba(122, 92, 255, 0.72)) !important;
+  background: var(--kt4-wa-preview-control-hover-bg, rgba(122, 92, 255, 0.2)) !important;
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.98)) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel-provider.is-active {
+  border-color: var(--kt4-wa-preview-control-border, rgba(255, 255, 255, 0.22)) !important;
+  background: var(--kt4-wa-preview-control-bg, rgba(255, 255, 255, 0.12)) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel-provider[data-kt4-provider-kind="google"],
+.kt4-whatsapp-translation-preview-panel-provider[data-kt4-provider-kind="generic"] {
+  background: var(--kt4-wa-preview-control-bg, rgba(255, 255, 255, 0.96)) !important;
+  color: var(--kt4-wa-preview-control-fg, #5f6368) !important;
+  border-color: var(--kt4-wa-preview-control-border, transparent) !important;
+}
+
+.kt4-whatsapp-translation-preview-panel-ai.is-active {
+  border-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.9)) !important;
+  background: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.86)) !important;
+  color: #ffffff !important;
+}
+
+.kt4-whatsapp-translation-preview-text {
+  color: var(--kt4-wa-preview-panel-fg, rgba(255, 255, 255, 0.96)) !important;
+}
+
+.kt4-whatsapp-translation-preview-shell[data-kt4-state="disabled"] .kt4-whatsapp-translation-preview-text,
+.kt4-whatsapp-translation-preview-shell[data-kt4-state="idle"] .kt4-whatsapp-translation-preview-text {
+  color: var(--kt4-wa-preview-panel-muted, rgba(255, 255, 255, 0.72)) !important;
+}
+
+.kt4-whatsapp-translation-preview-shell[data-kt4-state="loading"] .kt4-whatsapp-translation-preview-text {
+  color: var(--kt4-wa-preview-control-fg, rgba(255, 255, 255, 0.84)) !important;
+}
+
+.kt4-whatsapp-translation-preview-shell[data-kt4-state="error"] .kt4-whatsapp-translation-preview-text {
+  color: var(--kt4-wa-preview-error, rgba(255, 156, 156, 0.94)) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel {
+  background-color: #ffffff !important;
+  color: #111b21 !important;
+  box-shadow: inset 0 0 0 1px rgba(17, 27, 33, 0.08) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel-provider,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel-ai,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel-provider,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-panel-ai {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: rgba(17, 27, 33, 0.78) !important;
+  border-color: rgba(17, 27, 33, 0.14) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-source-toggle,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-tab,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-pill,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-overflow-trigger,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-source-toggle,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-tab,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-pill,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-overflow-trigger {
+  background: rgba(255, 255, 255, 0.96) !important;
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  color: rgba(17, 27, 33, 0.78) !important;
+  border-color: rgba(17, 27, 33, 0.14) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-text {
+  color: #111b21 !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="disabled"] .kt4-whatsapp-translation-preview-text,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="idle"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="disabled"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="idle"] .kt4-whatsapp-translation-preview-text {
+  color: rgba(17, 27, 33, 0.62) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-managed-composer-input,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-managed-composer-input {
+  background: #ffffff !important;
+  color: #111b21 !important;
+  caret-color: #111b21 !important;
+  border-color: rgba(17, 27, 33, 0.14) !important;
+  box-shadow: 0 1px 2px rgba(17, 27, 33, 0.08) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel {
+  background-color: #333333 !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: none !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel-provider,
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel-ai,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel-provider,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-panel-ai {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(255, 255, 255, 0.84) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-source-toggle,
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-tab,
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-pill,
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-overflow-trigger,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-source-toggle,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-tab,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-pill,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-overflow-trigger {
+  background: rgba(51, 51, 51, 0.86) !important;
+  background-color: rgba(51, 51, 51, 0.86) !important;
+  color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-text {
+  color: rgba(255, 255, 255, 0.96) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="disabled"] .kt4-whatsapp-translation-preview-text,
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="idle"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="disabled"] .kt4-whatsapp-translation-preview-text,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-shell[data-kt4-state="idle"] .kt4-whatsapp-translation-preview-text {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-managed-composer-input,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-managed-composer-input {
+  background: #2f3437 !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+  caret-color: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18) !important;
+}
 `;
 
 export function createCommonRuntimeCorePilotPreparedArtifacts() {

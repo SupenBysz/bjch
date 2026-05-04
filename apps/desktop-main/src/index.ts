@@ -450,6 +450,17 @@ interface WorkspaceBrowserViewHandle {
   runtimeInjectedUrl?: string | null;
 }
 
+interface WorkspaceRuntimePreferredColorSchemeState {
+  platform: string;
+  targetTheme: DesktopWindowTheme;
+  attemptedAt: string;
+  appliedAt?: string;
+  skippedReason?: 'non_whatsapp_platform' | 'webcontents_destroyed';
+  debuggerAttachState?: 'attached' | 'already_attached' | 'failed';
+  ownsDebugger?: boolean;
+  lastError?: string | null;
+}
+
 type WorkspaceBrowserLifecycleReason = string;
 type WorkspaceBrowserLifecycleDetails = Record<string, unknown>;
 
@@ -3090,6 +3101,7 @@ const workspaceBrowserPlatformErrorRecoveryAttempts = new Set<string>();
 const workspaceBrowserBrokenLoginRecoveryAttempts = new Map<string, number>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
+const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
 let latestWorkspaceBrowserStateRequestId = 0;
 let latestWorkspaceBrowserDesiredState:
   | {
@@ -3160,12 +3172,120 @@ async function applyWorkspaceRuntimeThemeToHandle(
       error: error instanceof Error ? error.message : String(error)
     });
   }
+
+  await applyWorkspaceRuntimePreferredColorSchemeToHandle(handle, theme);
 }
 
 async function applyWorkspaceRuntimeThemeToWorkspaceViews(theme: DesktopWindowTheme = workspaceRuntimeTheme) {
   await Promise.all(
     Array.from(workspaceBrowserViewHandles.values()).map((handle) => applyWorkspaceRuntimeThemeToHandle(handle, theme))
   );
+}
+
+async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  theme: DesktopWindowTheme = workspaceRuntimeTheme
+) {
+  const attemptedAt = new Date().toISOString();
+  const instanceId = handle.binding.instanceId;
+  const platform = handle.binding.platform;
+  const previousState = workspaceRuntimePreferredColorSchemeStates.get(instanceId);
+
+  if (platform !== 'whatsapp') {
+    workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+      platform,
+      targetTheme: theme,
+      attemptedAt,
+      skippedReason: 'non_whatsapp_platform',
+      ownsDebugger: previousState?.ownsDebugger ?? false,
+      lastError: null
+    });
+    return;
+  }
+
+  if (handle.view.webContents.isDestroyed()) {
+    workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+      platform,
+      targetTheme: theme,
+      attemptedAt,
+      skippedReason: 'webcontents_destroyed',
+      ownsDebugger: previousState?.ownsDebugger ?? false,
+      lastError: null
+    });
+    return;
+  }
+
+  let ownsDebugger = previousState?.ownsDebugger ?? false;
+  let debuggerAttachState: WorkspaceRuntimePreferredColorSchemeState['debuggerAttachState'] = ownsDebugger
+    ? 'attached'
+    : 'already_attached';
+
+  try {
+    const debuggerApi = handle.view.webContents.debugger;
+
+    if (!debuggerApi.isAttached()) {
+      debuggerApi.attach('1.3');
+      ownsDebugger = true;
+      debuggerAttachState = 'attached';
+    }
+
+    await debuggerApi.sendCommand('Emulation.setEmulatedMedia', {
+      features: [
+        {
+          name: 'prefers-color-scheme',
+          value: theme
+        }
+      ]
+    });
+
+    workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+      platform,
+      targetTheme: theme,
+      attemptedAt,
+      appliedAt: new Date().toISOString(),
+      debuggerAttachState,
+      ownsDebugger,
+      lastError: null
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
+      platform,
+      targetTheme: theme,
+      attemptedAt,
+      debuggerAttachState: 'failed',
+      ownsDebugger,
+      lastError: message
+    });
+    console.warn('[workspace-browser] apply runtime preferred color scheme failed', {
+      instanceId,
+      platform,
+      theme,
+      error: message
+    });
+  }
+}
+
+function clearWorkspaceRuntimePreferredColorSchemeState(handle: WorkspaceBrowserViewHandle) {
+  const state = workspaceRuntimePreferredColorSchemeStates.get(handle.binding.instanceId);
+  workspaceRuntimePreferredColorSchemeStates.delete(handle.binding.instanceId);
+
+  if (!state?.ownsDebugger || handle.view.webContents.isDestroyed()) {
+    return;
+  }
+
+  try {
+    const debuggerApi = handle.view.webContents.debugger;
+    if (debuggerApi.isAttached()) {
+      debuggerApi.detach();
+    }
+  } catch (error) {
+    console.warn('[workspace-browser] detach runtime preferred color scheme debugger failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
 }
 
 function normalizeWorkspaceWebLink(url: string | undefined | null): string | null {
@@ -9669,6 +9789,7 @@ function destroyWorkspaceBrowserView(
   workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
   workspaceBrowserPlatformErrorRecoveryAttempts.delete(handle.binding.instanceId);
   workspaceBrowserBrokenLoginRecoveryAttempts.delete(handle.binding.instanceId);
+  clearWorkspaceRuntimePreferredColorSchemeState(handle);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
   }
