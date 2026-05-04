@@ -163,6 +163,7 @@ import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
 import { createConversationArchiveRuntime, type ConversationPrivateSyncOutboxItem } from './conversation-archive-runtime';
 import {
+  formatPreviewLanguageLabelForCompactDisplay,
   normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
   resolvePreviewLanguageLabel,
@@ -12239,7 +12240,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
         conversationId: conversation.conversationId,
         matchedContactId: created.profile.contact.id,
-        languageText: updatedTargetLangLabel || updatedTargetLang
+        languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
       });
       await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
       setTimeout(() => {
@@ -12357,7 +12358,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
       conversationId: conversation.conversationId,
       matchedContactId: updated.profile.contact.id,
-      languageText: updatedTargetLangLabel || updatedTargetLang
+      languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
     });
     await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
     setTimeout(() => {

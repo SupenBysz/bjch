@@ -43,6 +43,33 @@ const LANGUAGE_LABELS: Record<string, string> = {
   fa: '波斯语'
 };
 
+const LANGUAGE_REGION_FLAGS: Record<string, string> = {
+  美国: '🇺🇸',
+  美: '🇺🇸',
+  us: '🇺🇸',
+  usa: '🇺🇸',
+  'united states': '🇺🇸',
+  英国: '🇬🇧',
+  uk: '🇬🇧',
+  gb: '🇬🇧',
+  britain: '🇬🇧',
+  'great britain': '🇬🇧',
+  'united kingdom': '🇬🇧',
+  澳大利亚: '🇦🇺',
+  澳洲: '🇦🇺',
+  au: '🇦🇺',
+  australia: '🇦🇺',
+  新西兰: '🇳🇿',
+  nz: '🇳🇿',
+  'new zealand': '🇳🇿',
+  巴西: '🇧🇷',
+  br: '🇧🇷',
+  brazil: '🇧🇷',
+  加拿大: '🇨🇦',
+  ca: '🇨🇦',
+  canada: '🇨🇦'
+};
+
 const PROVIDER_LABELS: Record<'google-local' | 'gogopad-local', string> = {
   'google-local': 'Google',
   'gogopad-local': 'GoGoPad'
@@ -95,6 +122,25 @@ export function resolvePreviewLanguageLabel(value?: string | null): string | nul
     return null;
   }
   return LANGUAGE_LABELS[normalized] ?? LANGUAGE_LABELS[normalized.split('-')[0] ?? ''] ?? normalized;
+}
+
+export function resolvePreviewLanguageRegionFlag(regionLabel?: string | null): string {
+  const normalized = `${regionLabel ?? ''}`.trim().toLowerCase();
+  if (!normalized) {
+    return '';
+  }
+  return LANGUAGE_REGION_FLAGS[normalized] ?? '';
+}
+
+export function formatPreviewLanguageLabelForCompactDisplay(label?: string | null): string {
+  const normalized = `${label ?? ''}`.trim();
+  if (!normalized) {
+    return '';
+  }
+  return normalized.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (segment, regionLabel) => {
+    const flag = resolvePreviewLanguageRegionFlag(regionLabel);
+    return flag ? ` ${flag}` : segment;
+  });
 }
 
 export function buildConversationTranslationPreviewProviderOptions(input?: {

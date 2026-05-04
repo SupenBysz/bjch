@@ -6,7 +6,9 @@ const test = require('node:test');
 const {
   buildConversationTranslationPreviewCreateContactPayload,
   buildConversationTranslationPreviewProviderOptions,
+  formatPreviewLanguageLabelForCompactDisplay,
   normalizePreviewLanguageCode,
+  resolvePreviewLanguageRegionFlag,
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext,
   requestLocalTranslationPreview
@@ -27,6 +29,14 @@ test('resolvePreviewLanguageLabel prefers localized labels with regional fallbac
   assert.equal(resolvePreviewLanguageLabel('en-US'), '英语（美国）');
   assert.equal(resolvePreviewLanguageLabel('en-CA'), '英语');
   assert.equal(resolvePreviewLanguageLabel('xx-YY'), 'xx-yy');
+});
+
+test('formatPreviewLanguageLabelForCompactDisplay replaces supported regions with flags', () => {
+  assert.equal(resolvePreviewLanguageRegionFlag('美国'), '🇺🇸');
+  assert.equal(resolvePreviewLanguageRegionFlag('US'), '🇺🇸');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('英语（美国）'), '英语 🇺🇸');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('English (US)'), 'English 🇺🇸');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('西语（拉美）'), '西语（拉美）');
 });
 
 test('buildConversationTranslationPreviewProviderOptions preserves selected provider in available set', () => {

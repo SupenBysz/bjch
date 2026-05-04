@@ -8175,10 +8175,46 @@ ${contactProfileInjectedPanelRuntime}
       return (context && (context.targetLangLabel || context.targetLang)) || '目标语言';
     }
 
+    function resolveTranslationPreviewLanguageRegionFlag(regionLabel) {
+      const key = String(regionLabel || '').trim().toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ');
+      const regionFlags = {
+        '美国': '🇺🇸',
+        us: '🇺🇸',
+        usa: '🇺🇸',
+        'u s': '🇺🇸',
+        'united states': '🇺🇸',
+        '英国': '🇬🇧',
+        uk: '🇬🇧',
+        gb: '🇬🇧',
+        'u k': '🇬🇧',
+        britain: '🇬🇧',
+        'great britain': '🇬🇧',
+        '澳大利亚': '🇦🇺',
+        au: '🇦🇺',
+        australia: '🇦🇺',
+        '新西兰': '🇳🇿',
+        nz: '🇳🇿',
+        'new zealand': '🇳🇿',
+        '巴西': '🇧🇷',
+        br: '🇧🇷',
+        brazil: '🇧🇷',
+        '加拿大': '🇨🇦',
+        ca: '🇨🇦',
+        canada: '🇨🇦'
+      };
+      return regionFlags[key] || '';
+    }
+
+    function formatTranslationPreviewLanguageDisplay(label) {
+      const text = String(label || '').trim() || '目标语言';
+      return text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+        const flag = resolveTranslationPreviewLanguageRegionFlag(regionLabel);
+        return flag ? ' ' + flag : match;
+      });
+    }
+
     function resolveTranslationPreviewTargetLanguageDisplay(context) {
-      const label = resolveTranslationPreviewTargetLanguageLabel(context);
-      const sourceLabel = resolveTranslationPreviewTargetLanguageSourceLabel(context);
-      return sourceLabel ? label + ' · ' + sourceLabel : label;
+      return formatTranslationPreviewLanguageDisplay(resolveTranslationPreviewTargetLanguageLabel(context));
     }
 
     function syncTranslationPreviewLanguagePill(shell, context) {
@@ -12756,20 +12792,28 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-provider-m
 }
 
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-toggle,
+:root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-option,
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-tab,
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-pill,
+:root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai,
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-provider-option,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-toggle,
+:root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-option,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-tab,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-pill,
+:root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-provider-option,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-toggle,
+body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-option,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-tab,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-pill,
+body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-provider-option,
 body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-toggle,
+body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-option,
 body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-tab,
 body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-pill,
+body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai,
 body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-provider-option {
   background: var(--kt4-tg-preview-control-bg) !important;
   border-color: var(--kt4-tg-preview-border) !important;
@@ -12790,6 +12834,13 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-pill.is-di
   color: var(--kt4-tg-preview-muted) !important;
 }
 
+:root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai.is-disabled,
+:root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai.is-disabled,
+body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai.is-disabled,
+body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai.is-disabled {
+  color: var(--kt4-tg-preview-muted) !important;
+}
+
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-tab.is-active,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-tab.is-active,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-tab.is-active,
@@ -12797,7 +12848,11 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-tab.is-act
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-option.is-active,
 :root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-option.is-active,
 body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-source-option.is-active,
-body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-option.is-active {
+body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-source-option.is-active,
+:root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai.is-active,
+:root[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai.is-active,
+body[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai.is-active,
+body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai.is-active {
   background: var(--kt4-tg-accent) !important;
   border-color: var(--kt4-tg-accent) !important;
   color: var(--kt4-tg-preview-active-text) !important;
@@ -16564,10 +16619,46 @@ ${contactProfileInjectedPanelRuntime}
       return (context && (context.targetLangLabel || context.targetLang)) || '目标语言';
     }
 
+    function resolveWhatsAppTranslationPreviewLanguageRegionFlag(regionLabel) {
+      const key = String(regionLabel || '').trim().toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ');
+      const regionFlags = {
+        '美国': '🇺🇸',
+        us: '🇺🇸',
+        usa: '🇺🇸',
+        'u s': '🇺🇸',
+        'united states': '🇺🇸',
+        '英国': '🇬🇧',
+        uk: '🇬🇧',
+        gb: '🇬🇧',
+        'u k': '🇬🇧',
+        britain: '🇬🇧',
+        'great britain': '🇬🇧',
+        '澳大利亚': '🇦🇺',
+        au: '🇦🇺',
+        australia: '🇦🇺',
+        '新西兰': '🇳🇿',
+        nz: '🇳🇿',
+        'new zealand': '🇳🇿',
+        '巴西': '🇧🇷',
+        br: '🇧🇷',
+        brazil: '🇧🇷',
+        '加拿大': '🇨🇦',
+        ca: '🇨🇦',
+        canada: '🇨🇦'
+      };
+      return regionFlags[key] || '';
+    }
+
+    function formatWhatsAppTranslationPreviewLanguageDisplay(label) {
+      const text = String(label || '').trim() || '目标语言';
+      return text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+        const flag = resolveWhatsAppTranslationPreviewLanguageRegionFlag(regionLabel);
+        return flag ? ' ' + flag : match;
+      });
+    }
+
     function resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context) {
-      const label = resolveWhatsAppTranslationPreviewTargetLanguageLabel(context);
-      const sourceLabel = resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context);
-      return sourceLabel ? label + ' · ' + sourceLabel : label;
+      return formatWhatsAppTranslationPreviewLanguageDisplay(resolveWhatsAppTranslationPreviewTargetLanguageLabel(context));
     }
 
     function syncWhatsAppTranslationPreviewLanguagePill(shell, context) {

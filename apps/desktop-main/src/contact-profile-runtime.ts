@@ -28,6 +28,7 @@ import type {
   ContactProfileCachedMatchResponse,
   ContactProfileCacheRuntime
 } from './contact-profile-cache-runtime';
+import { formatPreviewLanguageLabelForCompactDisplay } from './conversation-translation-preview';
 
 interface ContactProfileRuntimeOptions {
   client: ContactProfileClient;
@@ -446,7 +447,8 @@ function resolveConversationLanguageLabel(value: unknown): string {
   if (!normalized) {
     return '';
   }
-  return LEGACY_CONVERSATION_LANGUAGE_LABELS[normalized] ?? normalized;
+  const label = LEGACY_CONVERSATION_LANGUAGE_LABELS[normalized] ?? normalized;
+  return formatPreviewLanguageLabelForCompactDisplay(label);
 }
 
 const CONVERSATION_FIRST_CONTACT_FIELD_KEYS = [
