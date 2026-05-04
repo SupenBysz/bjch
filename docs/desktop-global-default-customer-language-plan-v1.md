@@ -7,6 +7,10 @@
 关联迭代计划：`docs/desktop-global-default-customer-language-iteration-plan-v1.md`
 关联长程执行：`docs/desktop-global-default-customer-language-unattended-execution-v1.md`
 
+> 2026-05-05 修订覆盖说明：本文件为历史 V1 方案。新的“默认翻译目标语言 + 打开对话自动建档 + 短文案 tooltip”锁定方案已迁移到 `docs/desktop-default-translation-target-language-plan-v1.md`。
+> 本文件中“不自动创建客户档案”和“主界面显示默认来源文案”等旧边界不再作为新需求执行依据。
+> 接力实现时必须优先读取新的锁定方案和迭代计划。
+
 ## 背景
 
 当前桌面客户端在会话翻译预览和发送前翻译中，主要依赖客户档案里的 `profileData.language` 作为客户语言。若客户未建档，或已建档但未设置客户语言，链路会进入 `missing_customer_language`，导致译文预览不可用，发送前翻译被阻止。

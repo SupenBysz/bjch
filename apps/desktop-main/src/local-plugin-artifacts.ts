@@ -8163,7 +8163,7 @@ ${contactProfileInjectedPanelRuntime}
         return '端口默认';
       }
       if (source === 'user_default') {
-        return '用户默认';
+        return '默认目标语言';
       }
       if (source === 'manual_override') {
         return '手动选择';
@@ -8233,13 +8233,13 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (!context || (!context.matchedContactId && context.disabledReason === 'contact_not_matched')) {
         pill.textContent = '选择客户语言';
-        pill.title = '点击选择语言，必要时会为当前会话创建客户语言记录';
+        pill.title = '点击选择语言，必要时会为当前会话自动建档';
         pill.classList.remove('is-disabled');
         return;
       }
       if (!context.targetLang) {
-        pill.textContent = '未检测到语言';
-        pill.title = '当前会话未检测到目标语言，点击手动设置';
+        pill.textContent = '未设置目标语言';
+        pill.title = '当前会话未设置目标语言，点击手动设置';
         pill.classList.remove('is-disabled');
         return;
       }
@@ -8978,7 +8978,7 @@ ${contactProfileInjectedPanelRuntime}
         setTranslationPreviewMessage(
           shell,
           context && context.disabledReason === 'missing_customer_language'
-            ? '未配置客户语言'
+            ? '未设置目标语言'
             : '翻译预览不可用',
           {
             state: 'disabled',
@@ -14379,16 +14379,22 @@ ${contactProfileInjectedPanelRuntime}
         'avatar',
         'business',
         'click to edit',
+        'dark',
+        'default',
         'edit',
         'emoji',
+        'light',
         'name',
         'online',
         'phone',
         'photo',
         'profile',
+        'system',
         'status',
+        'theme',
         'whatsapp',
         'your name',
+        'auto',
         '个人资料',
         '头像',
         '您的名字',
@@ -14407,7 +14413,7 @@ ${contactProfileInjectedPanelRuntime}
         return true;
       }
       if (
-        /^(your name|about|profile|account|status)$/i.test(text) ||
+        /^(your name|about|profile|account|status|theme|light|dark|system|default|auto)$/i.test(text) ||
         /^this is not your username or pin/i.test(text) ||
         /^这不是你的用户名或 pin/i.test(text)
       ) {
@@ -14451,6 +14457,17 @@ ${contactProfileInjectedPanelRuntime}
       return /[\p{L}\p{N}]/u.test(text);
     }
 
+    function isWhatsAppLocalStorageDisplayNameKeyCandidate(key) {
+      const lowerKey = normalizeText(key).toLowerCase();
+      if (!lowerKey) {
+        return false;
+      }
+      if (/theme|appearance|color|dark|light|locale|language|lang|emoji|setting|preference|sidebar|layout|panel/.test(lowerKey)) {
+        return false;
+      }
+      return /push|name|profile|me|own|user|account|identity/.test(lowerKey);
+    }
+
     function readWhatsAppLocalStorageDisplayNameCandidate() {
       try {
         if (!window.localStorage) {
@@ -14460,6 +14477,9 @@ ${contactProfileInjectedPanelRuntime}
         for (let index = 0; index < window.localStorage.length; index += 1) {
           const key = window.localStorage.key(index);
           if (!key) {
+            continue;
+          }
+          if (!isWhatsAppLocalStorageDisplayNameKeyCandidate(key)) {
             continue;
           }
           const raw = window.localStorage.getItem(key);
@@ -14535,8 +14555,8 @@ ${contactProfileInjectedPanelRuntime}
         ).toLowerCase();
         const text = normalizeText(root.textContent || '').toLowerCase();
         return (
-          /profile|personal|个人资料|个人信息/.test(marker) ||
-          /profile|personal|个人资料|个人信息/.test(text) ||
+          /profile|personal|个人资料|个人信息|个人主页/.test(marker) ||
+          /profile|personal|个人资料|个人信息|个人主页/.test(text) ||
           (/drawer/.test(marker) && /(^|\s)(name|about)(\s|$)|名称|名字|关于|状态/.test(text))
         );
       });
@@ -14674,6 +14694,27 @@ ${contactProfileInjectedPanelRuntime}
 
     function readWhatsAppProfilePanelIdentityCandidate() {
       const roots = collectWhatsAppProfilePanelRoots();
+      const directNameSelectors = [
+        '[data-testid*="pushname-input-read-only"]',
+        '[data-testid*="pushname"]',
+        '[data-testid*="profile-name"]'
+      ];
+      for (const selector of directNameSelectors) {
+        const node = document.querySelector(selector);
+        const displayName = readWhatsAppProfileIdentityTextFromElement(node);
+        if (displayName) {
+          const root = node instanceof HTMLElement ? node.closest('[data-testid="profile-drawer"], [data-testid="drawer-left"], [role="dialog"]') : null;
+          const avatar = root instanceof HTMLElement ? readWhatsAppProfileAvatarCandidate(root) : null;
+          return {
+            displayName,
+            phone: root instanceof HTMLElement ? readWhatsAppProfilePhone(root) : '',
+            avatarUrl: avatar && avatar.avatarUrl,
+            avatarInitials: avatar && avatar.avatarInitials,
+            avatarColor: avatar && avatar.avatarColor,
+            source: 'profile-pushname'
+          };
+        }
+      }
       const selectors = [
         'input[aria-label*="Name"]',
         'input[aria-label*="name"]',
@@ -16607,7 +16648,7 @@ ${contactProfileInjectedPanelRuntime}
         return '端口默认';
       }
       if (source === 'user_default') {
-        return '用户默认';
+        return '默认目标语言';
       }
       if (source === 'manual_override') {
         return '手动选择';
@@ -16686,8 +16727,8 @@ ${contactProfileInjectedPanelRuntime}
         if (pill.textContent !== '选择客户语言') {
           pill.textContent = '选择客户语言';
         }
-        if (pill.title !== '点击选择语言，必要时会为当前会话创建客户语言记录') {
-          pill.title = '点击选择语言，必要时会为当前会话创建客户语言记录';
+        if (pill.title !== '点击选择语言，必要时会为当前会话自动建档') {
+          pill.title = '点击选择语言，必要时会为当前会话自动建档';
         }
         if (pill.classList.contains('is-disabled')) {
           pill.classList.remove('is-disabled');
@@ -16696,11 +16737,11 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       if (!context.targetLang) {
-        if (pill.textContent !== '未检测到语言') {
-          pill.textContent = '未检测到语言';
+        if (pill.textContent !== '未设置目标语言') {
+          pill.textContent = '未设置目标语言';
         }
-        if (pill.title !== '当前会话未检测到目标语言，点击手动设置') {
-          pill.title = '当前会话未检测到目标语言，点击手动设置';
+        if (pill.title !== '当前会话未设置目标语言，点击手动设置') {
+          pill.title = '当前会话未设置目标语言，点击手动设置';
         }
         if (pill.classList.contains('is-disabled')) {
           pill.classList.remove('is-disabled');
@@ -17478,7 +17519,7 @@ ${contactProfileInjectedPanelRuntime}
         setWhatsAppTranslationPreviewMessage(
           shell,
           context && context.disabledReason === 'missing_customer_language'
-            ? '未配置客户语言'
+            ? '未设置目标语言'
             : '翻译预览不可用',
           {
             state: 'disabled',

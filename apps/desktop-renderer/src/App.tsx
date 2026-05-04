@@ -7266,6 +7266,22 @@ export function App() {
     }
 
     const normalizedLower = normalized.toLowerCase();
+    if (
+      [
+        'light',
+        'dark',
+        'theme',
+        'system',
+        'default',
+        'auto',
+        'true',
+        'false',
+        'null',
+        'undefined'
+      ].includes(normalizedLower)
+    ) {
+      return true;
+    }
     const platformLabelLower = resolvePlatformLabel(platformId).trim().toLowerCase();
     if (!platformLabelLower) {
       return false;
@@ -14394,10 +14410,44 @@ export function App() {
                                     </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'translation' ? (
-                                  <SimpleGrid cols={2} spacing="md">
+                                  <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '默认翻译通道' : 'Default Provider'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>{summary?.translation?.defaultProvider ?? '-'}</Text>
+                                      <Text fw={800}>{locale === 'zh-CN' ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN'
+                                          ? `当前：${defaultCustomerLanguageLabel}`
+                                          : `Current: ${defaultCustomerLanguageLabel}`}
+                                      </Text>
+                                      <Tooltip
+                                        label={
+                                          locale === 'zh-CN'
+                                            ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
+                                            : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
+                                        }
+                                        withArrow
+                                        openDelay={120}
+                                      >
+                                        <Text size="xs" c="dimmed" mt={4} style={{ width: 'fit-content' }}>
+                                          {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                        </Text>
+                                      </Tooltip>
+                                      <Group gap="xs" mt="md">
+                                        <Button size="compact-sm" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
+                                          {locale === 'zh-CN' ? '选择语言' : 'Choose language'}
+                                        </Button>
+                                        {defaultCustomerLanguage ? (
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            color="gray"
+                                            onClick={() => {
+                                              void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
+                                            }}
+                                          >
+                                            {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                          </Button>
+                                        ) : null}
+                                      </Group>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
@@ -14865,10 +14915,6 @@ export function App() {
                               <Text>{summary?.options.runtimeMode === 'private' ? workspaceCopy.privateMode : workspaceCopy.officialMode}</Text>
                             </Group>
                             <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '翻译提供方' : 'Translation Provider'}</Text>
-                              <Text>{summary?.translation?.defaultProvider ?? '-'}</Text>
-                            </Group>
-                            <Group justify="space-between">
                               <Text c="dimmed">{locale === 'zh-CN' ? '设备 ID' : 'Device ID'}</Text>
                               <Text>{summary?.identity.deviceId ?? '-'}</Text>
                             </Group>
@@ -14922,8 +14968,8 @@ export function App() {
                                           : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
                                         : effectiveSelectedSettingsSection === 'translation'
                                           ? locale === 'zh-CN'
-                                            ? '查看当前翻译通道、客户默认语言和发送前译文预览策略。'
-                                            : 'Review translation provider, default customer language, and pre-send preview behavior.'
+                                            ? '设置默认翻译目标语言和发送前译文预览策略。'
+                                            : 'Configure default translation target and pre-send preview behavior.'
                                           : effectiveSelectedSettingsSection === 'notifications'
                                             ? locale === 'zh-CN'
                                               ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
@@ -15137,28 +15183,28 @@ export function App() {
                               </SimpleGrid>
                             ) : null}
                             {effectiveSelectedSettingsSection === 'translation' ? (
-                              <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
+                              <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '默认翻译通道' : 'Default Provider'}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {summary?.translation?.defaultProvider ?? '-'}
-                                    </Text>
-                                  </Stack>
-                                </Card>
-                                <Card withBorder>
-                                  <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '客户默认语言' : 'Default Customer Language'}</Text>
+                                    <Text fw={700}>{locale === 'zh-CN' ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN'
                                         ? `当前：${defaultCustomerLanguageLabel}`
                                         : `Current: ${defaultCustomerLanguageLabel}`}
                                     </Text>
-                                    <Text size="xs" c="dimmed">
-                                      {locale === 'zh-CN'
-                                        ? '仅在客户档案和端口默认客户语言都缺失时使用，不写入客户档案。'
-                                        : 'Used only when both customer profile and port default customer language are missing; it does not write to the profile.'}
-                                    </Text>
+                                    <Tooltip
+                                      label={
+                                        locale === 'zh-CN'
+                                          ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
+                                          : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
+                                      }
+                                      withArrow
+                                      openDelay={120}
+                                    >
+                                      <Text size="xs" c="dimmed" style={{ width: 'fit-content' }}>
+                                        {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                      </Text>
+                                    </Tooltip>
                                     <Group gap="xs">
                                       <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
                                         {locale === 'zh-CN' ? '选择语言' : 'Choose Language'}
@@ -17474,8 +17520,7 @@ export function App() {
                       <Card withBorder>
                         <Text fw={700}>{locale === 'zh-CN' ? '工作区状态' : 'Workspace State'}</Text>
                         <Stack gap={6} mt="sm">
-                          <Text size="sm">{workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}</Text>
-                    <Text size="sm">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
+                          <Text size="sm">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
                           <Text size="sm">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
                         </Stack>
                       </Card>
@@ -17530,9 +17575,6 @@ export function App() {
                         <Card withBorder>
                           <Text fw={700}>{locale === 'zh-CN' ? '诊断信息' : 'Diagnostics'}</Text>
                           <Stack gap={6} mt="sm">
-                            <Text size="sm" c="dimmed">
-                              {workspaceCopy.translationProvider}: {summary?.translation?.defaultProvider ?? '-'}
-                            </Text>
                             <Text size="sm" c="dimmed">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
                             <Text size="sm" c="dimmed">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
                           </Stack>

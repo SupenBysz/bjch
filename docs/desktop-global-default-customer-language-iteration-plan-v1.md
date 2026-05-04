@@ -8,6 +8,10 @@
 
 ## Execution Status
 
+> 2026-05-05 修订覆盖说明：本文件为历史 V1 迭代计划。新的锁定计划已迁移到 `docs/desktop-default-translation-target-language-iteration-plan-v1.md`。
+> 本文件中“不自动建档”和“语言胶囊直接显示来源文案”的旧门禁不再适用于新需求。
+> 接力者必须以新计划的 Execution Status 为准。
+
 当前阶段：`P6 进行中`
 
 已完成：

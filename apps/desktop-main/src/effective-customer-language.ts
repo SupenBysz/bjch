@@ -20,8 +20,8 @@ const LANGUAGE_PRIORITY: Array<{
 }> = [
   { source: 'manual_override', key: 'manualOverrideLanguage' },
   { source: 'profile', key: 'profileLanguage' },
-  { source: 'port_default', key: 'portDefaultLanguage' },
-  { source: 'user_default', key: 'userDefaultLanguage' }
+  { source: 'user_default', key: 'userDefaultLanguage' },
+  { source: 'port_default', key: 'portDefaultLanguage' }
 ];
 
 export function resolveEffectiveCustomerLanguage(

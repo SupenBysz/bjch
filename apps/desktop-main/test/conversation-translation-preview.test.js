@@ -73,6 +73,26 @@ test('buildConversationTranslationPreviewCreateContactPayload uses conversation 
   });
 });
 
+test('buildConversationTranslationPreviewCreateContactPayload does not write language without explicit target', () => {
+  const payload = buildConversationTranslationPreviewCreateContactPayload({
+    request: {
+      conversationId: 'wa:+852 1234 5678',
+      peerId: '+852 1234 5678',
+      title: 'Alice'
+    }
+  });
+
+  assert.deepEqual(payload, {
+    targetUid: '+852 1234 5678',
+    displayName: 'Alice',
+    profileData: {
+      name: 'Alice',
+      peerId: '+852 1234 5678',
+      conversationId: 'wa:+852 1234 5678'
+    }
+  });
+});
+
 test('resolveConversationTranslationPreviewContext enables preview when customer language exists', async () => {
   const context = await resolveConversationTranslationPreviewContext({
     platform: 'telegram',
@@ -113,7 +133,7 @@ test('resolveConversationTranslationPreviewContext enables preview when customer
   ]);
 });
 
-test('resolveEffectiveCustomerLanguage follows manual, profile, port, user default priority', () => {
+test('resolveEffectiveCustomerLanguage follows manual, profile, user default, port fallback priority', () => {
   assert.deepEqual(resolveEffectiveCustomerLanguage({
     manualOverrideLanguage: 'ja-JP',
     profileLanguage: 'en-US',
@@ -139,17 +159,17 @@ test('resolveEffectiveCustomerLanguage follows manual, profile, port, user defau
     portDefaultLanguage: 'fr-FR',
     userDefaultLanguage: 'de-DE'
   }), {
-    targetLang: 'fr-fr',
-    targetLangLabel: '法语',
-    source: 'port_default'
-  });
-
-  assert.deepEqual(resolveEffectiveCustomerLanguage({
-    userDefaultLanguage: 'de-DE'
-  }), {
     targetLang: 'de-de',
     targetLangLabel: '德语',
     source: 'user_default'
+  });
+
+  assert.deepEqual(resolveEffectiveCustomerLanguage({
+    portDefaultLanguage: 'fr-FR'
+  }), {
+    targetLang: 'fr-fr',
+    targetLangLabel: '法语',
+    source: 'port_default'
   });
 
   assert.deepEqual(resolveEffectiveCustomerLanguage({}), {

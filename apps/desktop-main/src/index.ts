@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, statfs } from 'node:fs/promises';
+import { statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -4207,7 +4207,10 @@ async function probeTelegramWorkspaceConversation(handle: WorkspaceBrowserViewHa
   });
 }
 
-type ContactProfileRefreshReason = 'translation-preview-language' | 'contact-profile-panel-save';
+type ContactProfileRefreshReason =
+  | 'translation-preview-language'
+  | 'translation-preview-auto-create'
+  | 'contact-profile-panel-save';
 
 interface ContactProfileRefreshConversation {
   conversationId: string;
@@ -6203,13 +6206,16 @@ function isPlausibleWhatsAppPersistedDisplayName(value: string) {
   if (!text || text.length > 80) {
     return false;
   }
+  if (/[\u0000-\u001f\u007f]/.test(text)) {
+    return false;
+  }
   const lower = text.toLowerCase();
   if (
     lower === 'true' ||
     lower === 'false' ||
     lower === 'null' ||
     lower === 'undefined' ||
-    /^(name|your name|profile|about|status|phone|whatsapp)$/.test(lower) ||
+    /^(name|your name|profile|about|status|phone|whatsapp|theme|light|dark|system|default|auto)$/.test(lower) ||
     /^(姓名|名字|个人资料|关于|状态|电话)$/.test(text) ||
     /^https?:\/\//i.test(text) ||
     /^[a-z]{2,3}(-[a-z0-9]{2,8})+$/i.test(text) ||
@@ -6222,57 +6228,43 @@ function isPlausibleWhatsAppPersistedDisplayName(value: string) {
   return /[\p{L}\p{N}]/u.test(text);
 }
 
-async function readWhatsAppPersistedDisplayNameFallback(instance: DesktopPlatformInstanceV1) {
-  if (instance.platform !== 'whatsapp' || !instance.partitionKey.startsWith('persist:')) {
-    return undefined;
-  }
-
-  const partitionDir = path.join(app.getPath('userData'), 'Partitions', instance.partitionKey.replace(/^persist:/, ''));
-  const roots = [
-    path.join(partitionDir, 'Local Storage', 'leveldb'),
-    path.join(partitionDir, 'IndexedDB')
-  ];
-  const candidates: Array<{ displayName: string; score: number }> = [];
-
-  for (const root of roots) {
-    let entries: string[] = [];
-    try {
-      entries = await readdir(root);
-    } catch {
+function normalizeObservedPlatformDisplayName(
+  platform: string,
+  ...values: Array<string | undefined | null>
+) {
+  for (const value of values) {
+    const normalized = value?.trim().replace(/\s+/g, ' ');
+    if (!normalized) {
       continue;
     }
-
-    for (const entry of entries.slice(0, 120)) {
-      if (!/\.(log|ldb)$/i.test(entry)) {
-        continue;
-      }
-      const filePath = path.join(root, entry);
-      let text = '';
-      try {
-        text = (await readFile(filePath)).toString('utf8');
-      } catch {
-        continue;
-      }
-
-      const quotedMatches = text.matchAll(/"([^"\\]{2,80})"/g);
-      for (const match of quotedMatches) {
-        const displayName = match[1]?.trim().replace(/\s+/g, ' ');
-        if (!displayName || !isPlausibleWhatsAppPersistedDisplayName(displayName)) {
-          continue;
-        }
-        candidates.push({
-          displayName,
-          score:
-            (root.includes('Local Storage') ? 600 : 0) +
-            (/\s/.test(displayName) ? 160 : 0) +
-            Math.max(0, 80 - displayName.length)
-        });
-      }
+    if (platform === 'whatsapp' && !isPlausibleWhatsAppPersistedDisplayName(normalized)) {
+      continue;
     }
+    return normalized;
   }
+  return undefined;
+}
 
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates[0]?.displayName;
+function shouldClearCachedPlatformDisplayName(platform: string, value?: string | null) {
+  const normalized = value?.trim();
+  return Boolean(platform === 'whatsapp' && normalized && !isPlausibleWhatsAppPersistedDisplayName(normalized));
+}
+
+function sanitizeObservedIdentityForPlatform(
+  platform: string,
+  identity?: HostPluginObservedIdentitySnapshot
+) {
+  if (!identity) {
+    return identity;
+  }
+  if (platform !== 'whatsapp') {
+    return identity;
+  }
+  const next = { ...identity };
+  if (next.displayName && !isPlausibleWhatsAppPersistedDisplayName(next.displayName)) {
+    delete next.displayName;
+  }
+  return next;
 }
 
 async function persistObservedPlatformIdentity(
@@ -6303,13 +6295,16 @@ async function persistObservedPlatformIdentity(
   }
 
   const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
-  const observedDisplayName =
-    input.displayName?.trim() ||
-    (typeof raw?.username === 'string' && raw.username.trim() ? raw.username.trim() : undefined);
-  const fallbackDisplayName = observedDisplayName
-    ? undefined
-    : await readWhatsAppPersistedDisplayNameFallback(instance);
-  const nextDisplayName = observedDisplayName || fallbackDisplayName;
+  const observedDisplayName = normalizeObservedPlatformDisplayName(
+    binding.platform,
+    input.displayName,
+    typeof raw?.username === 'string' ? raw.username : undefined
+  );
+  const nextDisplayName = observedDisplayName;
+  const shouldClearCachedDisplayName = !nextDisplayName && shouldClearCachedPlatformDisplayName(
+    binding.platform,
+    instance.cachedDisplayName
+  );
   const nextUid =
     input.uid?.trim() ||
     (typeof raw?.username === 'string' && raw.username.trim()
@@ -6322,12 +6317,13 @@ async function persistObservedPlatformIdentity(
     ? (await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl)) ?? null
     : undefined;
 
-  if (!nextDisplayName && !nextUid && nextAvatarUrl === undefined) {
+  if (!nextDisplayName && !nextUid && nextAvatarUrl === undefined && !shouldClearCachedDisplayName) {
     return;
   }
 
+  const nextCachedDisplayName = nextDisplayName ?? (shouldClearCachedDisplayName ? null : undefined);
   const nextFingerprint = [
-    nextDisplayName ?? instance.cachedDisplayName ?? '',
+    nextCachedDisplayName === undefined ? instance.cachedDisplayName ?? '' : nextCachedDisplayName ?? '',
     nextUid ?? instance.cachedUid ?? '',
     nextAvatarUrl ?? instance.cachedAvatarUrl ?? ''
   ].join('|');
@@ -6342,7 +6338,7 @@ async function persistObservedPlatformIdentity(
     userId: authSnapshot.userId,
     instanceId,
     displayName: instance.displayName,
-    cachedDisplayName: nextDisplayName,
+    cachedDisplayName: nextCachedDisplayName,
     cachedUid: nextUid,
     cachedAvatarUrl: nextAvatarUrl
   });
@@ -6756,10 +6752,11 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       async upsert(input) {
         const raw = input.raw && typeof input.raw === 'object' ? input.raw : undefined;
         const localizedAvatarUrl = await resolvePlatformIdentityAvatarUrl(binding.platform, input.avatarUrl);
+        const displayName = normalizeObservedPlatformDisplayName(binding.platform, input.displayName);
         const identityPatch: HostPluginObservedIdentitySnapshot = {
           accountId: input.accountId,
           uid: input.uid,
-          displayName: input.displayName,
+          displayName,
           fetchedAt: input.fetchedAt,
           username: typeof raw?.username === 'string' ? raw.username : undefined,
           phone: typeof raw?.phone === 'string' ? raw.phone : undefined
@@ -6781,7 +6778,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
         });
         await persistObservedPlatformIdentity(binding, {
           uid: input.uid,
-          displayName: input.displayName,
+          displayName,
           avatarUrl: localizedAvatarUrl,
           raw
         });
@@ -6963,7 +6960,9 @@ function mergeObservedPlatformState(
     activeConversationId: patch.activeConversationId ?? current.activeConversationId,
     unreadCount: patch.unreadCount ?? current.unreadCount,
     isReady: patch.isReady ?? current.isReady,
-    identity: patch.identity ? { ...(current.identity ?? {}), ...patch.identity } : current.identity,
+    identity: patch.identity
+      ? sanitizeObservedIdentityForPlatform(targetPlatform, { ...(current.identity ?? {}), ...patch.identity })
+      : sanitizeObservedIdentityForPlatform(targetPlatform, current.identity),
     authObservation: patch.authObservation
       ? { ...(current.authObservation ?? {}), ...patch.authObservation }
       : current.authObservation,
@@ -11937,9 +11936,10 @@ async function resolveConversationTranslationPreviewContextForRuntime(
     selectedProvider,
     availableProviders: getAvailableLocalTranslationProviderIds()
   });
+  const ensuredContext = await ensureRuntimeTranslationPreviewContactProfile(request, context);
   return applyConversationTranslationPreviewLanguageOverride(
     request,
-    applyConversationTranslationPreviewEffectiveCustomerLanguage(request, context)
+    applyConversationTranslationPreviewEffectiveCustomerLanguage(request, ensuredContext)
   );
 }
 
@@ -11954,6 +11954,157 @@ function resolveConversationPreviewPortDefaultCustomerLanguage(
     userId,
     instanceId: request.accountId
   })?.customerLanguage ?? null;
+}
+
+async function ensureRuntimeTranslationPreviewContactProfile(
+  request: ConversationTranslationPreviewContextRequestV1 & RuntimeBridgeTargetMetaV1,
+  context: ConversationTranslationPreviewContextV1
+): Promise<ConversationTranslationPreviewContextV1> {
+  if (context.matchedContactId) {
+    return context;
+  }
+
+  const scopedAccountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
+  const conversation = buildTranslationPreviewRuntimeContactProfileConversation(request, context);
+  const conversationId = normalizeRuntimeContactProfilePanelText(conversation.conversationId);
+  const peerId = normalizeRuntimeContactProfilePanelText(conversation.peerId) || conversationId;
+  const title = normalizeRuntimeContactProfilePanelText(conversation.title) || peerId || conversationId;
+  if (!scopedAccountId || !conversationId || !peerId || !title) {
+    return context;
+  }
+
+  const autoCreateKey = `${scopedAccountId}|${conversationId}|${peerId}`;
+  pruneRuntimeContactProfileAutoCreateCache(Date.now());
+  if (
+    runtimeContactProfileAutoCreateInFlight.has(autoCreateKey) ||
+    runtimeContactProfileAutoAttemptedAt.has(autoCreateKey)
+  ) {
+    return context;
+  }
+
+  runtimeContactProfileAutoCreateInFlight.add(autoCreateKey);
+  try {
+    const fieldSchemas = (await contactProfileRuntime.getEffectiveSchemas().catch((error) => {
+      console.warn('[translation-preview-profile] effective schema load failed for auto create', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        scopedAccountId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return null;
+    }))?.fieldSchema ?? null;
+    const firstContactDate = await resolveRuntimeContactProfilePanelFirstConversationDate(
+      request.platform,
+      request.accountId,
+      {
+        ...conversation,
+        conversationId,
+        peerId,
+        title
+      }
+    ).catch((error) => {
+      console.warn('[translation-preview-profile] first contact date resolve failed for auto create', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        scopedAccountId,
+        conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return '';
+    });
+    const createPayload = buildRuntimeContactProfilePanelCreatePayload(
+      {
+        ...conversation,
+        conversationId,
+        peerId,
+        title
+      },
+      {},
+      fieldSchemas,
+      firstContactDate
+    );
+    if (!createPayload) {
+      return context;
+    }
+
+    await ensureRuntimeContactProfileAccountSnapshot(request, scopedAccountId);
+    const created = await createRuntimeContactProfileWithValidationFallback(
+      scopedAccountId,
+      createPayload,
+      firstContactDate,
+      fieldSchemas
+    );
+    runtimeContactProfileAutoCreatedAt.set(autoCreateKey, Date.now());
+    runtimeContactProfileAutoAttemptedAt.set(autoCreateKey, Date.now());
+
+    console.info('[translation-preview-profile] contact profile auto created from active conversation', {
+      platform: request.platform,
+      instanceId: request.accountId,
+      scopedAccountId,
+      conversationId,
+      contactId: created.profile.contact.id
+    });
+
+    if (isRuntimePlatform(request.platform)) {
+      emitContactProfileRefreshRequest({
+        platform: request.platform,
+        instanceId: request.accountId,
+        contactId: created.profile.contact.id,
+        reason: 'translation-preview-auto-create',
+        conversation: buildTranslationPreviewContactProfileRefreshConversation(request, context)
+      });
+      void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
+        console.warn('[translation-preview-profile] auto create decoration refresh failed', {
+          platform: request.platform,
+          instanceId: request.accountId,
+          conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }
+
+    return {
+      ...context,
+      matchedContactId: created.profile.contact.id,
+      disabledReason: context.disabledReason === 'contact_not_matched'
+        ? 'missing_customer_language'
+        : context.disabledReason
+    };
+  } catch (error) {
+    runtimeContactProfileAutoAttemptedAt.set(autoCreateKey, Date.now());
+    const recovered = await contactProfileRuntime.resolveObservedConversation({
+      accountId: scopedAccountId,
+      conversationId,
+      peerId,
+      title
+    }).catch(() => null);
+    if (recovered?.matched) {
+      const recoveredTargetLang = normalizePreviewLanguageCode(
+        typeof recovered.detail?.profileData?.language === 'string'
+          ? recovered.detail.profileData.language
+          : null
+      );
+      return {
+        ...context,
+        matchedContactId: recovered.matched.id,
+        targetLang: recoveredTargetLang,
+        targetLangLabel: resolvePreviewLanguageLabel(recoveredTargetLang),
+        targetLangSource: recoveredTargetLang ? 'profile' : context.targetLangSource,
+        disabledReason: recoveredTargetLang ? null : 'missing_customer_language'
+      };
+    }
+    console.warn('[translation-preview-profile] contact profile auto create skipped', {
+      platform: request.platform,
+      instanceId: request.accountId,
+      scopedAccountId,
+      conversationId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return context;
+  } finally {
+    runtimeContactProfileAutoCreateInFlight.delete(autoCreateKey);
+  }
 }
 
 function applyConversationTranslationPreviewEffectiveCustomerLanguage(

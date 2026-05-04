@@ -8,6 +8,10 @@
 
 ## Execution Status
 
+> 2026-05-05 修订覆盖说明：本文件为历史 V1 长程执行台账。新的执行入口应基于 `docs/desktop-default-translation-target-language-iteration-plan-v1.md` 创建或继续。
+> 本文件中“不自动创建客户档案”的旧禁止项已被新锁定方案覆盖。
+> 不得继续按本文件旧边界裁剪新需求。
+
 当前阶段：`P6 进行中`
 
 当前目标：完成手动验证与打包前复核，自动化实现和验证已完成。
