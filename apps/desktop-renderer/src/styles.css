@@ -4135,7 +4135,7 @@ select.workspace-contact-profile-inline-input {
 }
 
 .workspace-statusbar__button {
-  gap: 0;
+  gap: 6px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -4169,6 +4169,47 @@ select.workspace-contact-profile-inline-input {
   margin: 0;
   color: currentColor;
   font-weight: 700;
+}
+
+.workspace-statusbar__account {
+  min-width: 0;
+  max-width: 160px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fluent-text-muted);
+  white-space: nowrap;
+}
+
+.workspace-statusbar__account[data-authenticated='false'] {
+  opacity: 0.72;
+}
+
+.workspace-statusbar__account-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fluent-text-muted);
+}
+
+.workspace-statusbar__meta-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fluent-text-muted);
+}
+
+.workspace-statusbar__account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .workspace-statusbar__label {
@@ -4245,6 +4286,16 @@ select.workspace-contact-profile-inline-input {
   box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 16%, transparent);
 }
 
+.workspace-statusbar__quota-scope-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #2563eb;
+}
+
 .workspace-statusbar__quota:hover .workspace-statusbar__value {
   color: var(--fluent-text);
 }
@@ -4259,7 +4310,8 @@ select.workspace-contact-profile-inline-input {
   cursor: default;
 }
 
-.workspace-statusbar__quota[data-refreshing='true'] .workspace-statusbar__quota-dot {
+.workspace-statusbar__quota[data-refreshing='true'] .workspace-statusbar__quota-dot,
+.workspace-statusbar__quota[data-refreshing='true'] .workspace-statusbar__quota-scope-icon {
   animation: workspace-quota-refresh-pulse 0.72s ease-in-out infinite alternate;
 }
 
@@ -4268,14 +4320,26 @@ select.workspace-contact-profile-inline-input {
   box-shadow: 0 0 0 2px color-mix(in srgb, #d97706 18%, transparent);
 }
 
+.workspace-statusbar__quota[data-tone='personal'] .workspace-statusbar__quota-scope-icon {
+  color: #d97706;
+}
+
 .workspace-statusbar__quota[data-tone='blocked'] .workspace-statusbar__quota-dot {
   background: #dc2626;
   box-shadow: 0 0 0 2px color-mix(in srgb, #dc2626 16%, transparent);
 }
 
+.workspace-statusbar__quota[data-tone='blocked'] .workspace-statusbar__quota-scope-icon {
+  color: #dc2626;
+}
+
 .workspace-statusbar__quota[data-tone='degraded'] .workspace-statusbar__quota-dot {
   background: #94a3b8;
   box-shadow: 0 0 0 2px color-mix(in srgb, #94a3b8 18%, transparent);
+}
+
+.workspace-statusbar__quota[data-tone='degraded'] .workspace-statusbar__quota-scope-icon {
+  color: #64748b;
 }
 
 .workspace-statusbar__quota[data-tone='blocked'] .workspace-statusbar__value {

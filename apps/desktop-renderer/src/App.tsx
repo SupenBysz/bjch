@@ -54,6 +54,7 @@ import {
   IconBrandTiktok,
   IconBrandWhatsapp,
   IconBrain,
+  IconCloudNetwork,
   IconLanguage,
   IconLogout,
   IconHome2,
@@ -61,6 +62,8 @@ import {
   IconPhone,
   IconPinned,
   IconPinnedOff,
+  IconPackage,
+  IconPlugConnected,
   IconRefresh,
   IconSettings,
   IconSparkles,
@@ -1323,8 +1326,8 @@ const WORKBENCH_COPY: Record<
     nativeList: '原生会话列表',
     nativeChat: '原生聊天内容区',
     nativeInput: '原生输入区',
-    seamReady: '已接入新运行时桥',
-    seamPending: '等待后续脚本方案',
+    seamReady: '已就绪',
+    seamPending: '未接入',
     replySuggestions: '推荐回复',
     contactProfile: '客户画像',
     quickActions: '快捷动作',
@@ -1366,8 +1369,8 @@ const WORKBENCH_COPY: Record<
     nativeList: 'Native Session List',
     nativeChat: 'Native Conversation Area',
     nativeInput: 'Native Input Area',
-    seamReady: 'Runtime bridge ready',
-    seamPending: 'Waiting for next script plan',
+    seamReady: 'Ready',
+    seamPending: 'Not connected',
     replySuggestions: 'Reply Suggestions',
     contactProfile: 'Contact Profile',
     quickActions: 'Quick Actions',
@@ -7936,6 +7939,14 @@ export function App() {
       : 'Quota';
   const quotaStatusBarDisplayValue = renderQuotaAmountValue(quotaStatusBarSnapshot, locale, quotaStatusBarText);
   const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
+  const quotaStatusBarScopeIcon =
+    quotaStatusBarTone === 'personal' ? (
+      <IconUserCircle size={15} stroke={1.85} />
+    ) : quotaStatusBarTone === 'inherited' ? (
+      <IconUsersGroup size={15} stroke={1.85} />
+    ) : (
+      <IconActivity size={15} stroke={1.85} />
+    );
   const quotaStatusBarTooltip = isAuthenticated
     ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale)
     : locale === 'zh-CN'
@@ -8208,6 +8219,15 @@ export function App() {
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const currentAccountUsername = auth?.username ?? summary?.auth?.username ?? '-';
   const currentAccountStatusLabel = formatAuthStatusLabel(auth?.status ?? summary?.auth?.status, locale);
+  const currentStatusBarUsername = isAuthenticated
+    ? currentAccountUsername
+    : locale === 'zh-CN'
+      ? '未登录'
+      : 'Signed out';
+  const currentStatusBarUserTooltip =
+    locale === 'zh-CN'
+      ? `当前登录用户：${currentStatusBarUsername}`
+      : `Current user: ${currentStatusBarUsername}`;
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
     if (locale === 'zh-CN') {
@@ -8624,6 +8644,13 @@ export function App() {
   const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
+  const statusBarInjectionTooltip = coveredPlatforms.includes(selectedPlatform)
+    ? locale === 'zh-CN'
+      ? '页面能力已接入，翻译和客户识别可用'
+      : 'Page capabilities are ready for translation and contact recognition'
+    : locale === 'zh-CN'
+      ? '当前页面能力未接入，相关辅助功能可能不可用'
+      : 'Page capabilities are not connected; assistant features may be unavailable';
 
   useLayoutEffect(() => {
     const listNode = homeWorkspaceTabsListRef.current;
@@ -17543,6 +17570,21 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                  <Tooltip label={currentStatusBarUserTooltip} withArrow openDelay={120}>
+                    <Box
+                      className="workspace-statusbar__account"
+                      data-authenticated={isAuthenticated ? 'true' : 'false'}
+                      aria-label={currentStatusBarUserTooltip}
+                    >
+                      <span className="workspace-statusbar__account-icon" aria-hidden="true">
+                        <IconUserCircle size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value workspace-statusbar__account-name">
+                        {currentStatusBarUsername}
+                      </Text>
+                    </Box>
+                  </Tooltip>
+                  <Text className="workspace-statusbar__separator" size="sm">|</Text>
                   <Tooltip label={locale === 'zh-CN' ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
                     <button
                       type="button"
@@ -17550,13 +17592,21 @@ export function App() {
                       aria-label={locale === 'zh-CN' ? '打开代理设置' : 'Open proxy settings'}
                       onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}
                     >
-                      <Text span className="workspace-statusbar__label">{locale === 'zh-CN' ? '代理' : 'Proxy'}</Text>
+                      <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={locale === 'zh-CN' ? '代理' : 'Proxy'}>
+                        <IconCloudNetwork size={16} stroke={1.85} />
+                      </span>
                       <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
                     </button>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Text className="workspace-statusbar__item" size="sm">
-                    <Text span className="workspace-statusbar__label">{copy.version}</Text>
+                  <Text
+                    className="workspace-statusbar__item workspace-statusbar__version"
+                    size="sm"
+                    aria-label={`${copy.version} ${diagnostics?.appVersion ?? bridge.version}`}
+                  >
+                    <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={copy.version}>
+                      <IconPackage size={16} stroke={1.85} />
+                    </span>
                     <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
                   </Text>
                 </Group>
@@ -17575,8 +17625,9 @@ export function App() {
                         void refreshQuotaStatusBar('manual');
                       }}
                     >
-                      <Text span className="workspace-statusbar__label">{quotaStatusBarScopeLabel}</Text>
-                      <Text span className="workspace-statusbar__quota-dot" aria-hidden="true" />
+                      <span className="workspace-statusbar__quota-scope-icon" aria-hidden="true" title={quotaStatusBarScopeLabel}>
+                        {quotaStatusBarScopeIcon}
+                      </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
                         {quotaStatusBarDisplayValue}
                       </Text>
@@ -17592,12 +17643,20 @@ export function App() {
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   {showStatusBarInjection ? (
                     <>
-                      <Text className="workspace-statusbar__item" size="sm">
-                        <Text span className="workspace-statusbar__label">{workspaceCopy.injection}</Text>
-                        <Text span className="workspace-statusbar__value">
-                          {statusBarInjectionValue}
+                      <Tooltip label={statusBarInjectionTooltip} withArrow openDelay={120}>
+                        <Text
+                          className="workspace-statusbar__item workspace-statusbar__injection"
+                          size="sm"
+                          aria-label={`${workspaceCopy.injection} ${statusBarInjectionValue}: ${statusBarInjectionTooltip}`}
+                        >
+                          <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={workspaceCopy.injection}>
+                            <IconPlugConnected size={16} stroke={1.85} />
+                          </span>
+                          <Text span className="workspace-statusbar__value">
+                            {statusBarInjectionValue}
+                          </Text>
                         </Text>
-                      </Text>
+                      </Tooltip>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
                     </>
                   ) : null}

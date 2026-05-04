@@ -3313,6 +3313,11 @@ let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
+let shutdownCleanupPromise: Promise<void> | null = null;
+let isShutdownCleanupComplete = false;
+let forceExitTimer: NodeJS.Timeout | null = null;
+
+const FORCE_EXIT_AFTER_MS = 8000;
 
 function configureDevRemoteDebugging() {
   if (!IS_DESKTOP_DEV_MODE) {
@@ -10832,8 +10837,10 @@ async function createMainWindow(): Promise<BrowserWindow> {
     if (primaryWindow === mainWindow) {
       primaryWindow = null;
     }
-    void disposeWorkspaceBrowserViews('primary_window_closed', { source: 'main_window_closed' });
-    void googleLocalTranslationSurfaceManager.destroy().catch(() => undefined);
+    if (!isQuitting) {
+      void disposeWorkspaceBrowserViews('primary_window_closed', { source: 'main_window_closed' });
+      void googleLocalTranslationSurfaceManager.destroy().catch(() => undefined);
+    }
   });
 
   mainWindow.on('maximize', () => {
@@ -10867,35 +10874,91 @@ async function createMainWindow(): Promise<BrowserWindow> {
   return mainWindow;
 }
 
-async function exitApplication() {
+function focusPrimaryWindow() {
+  if (!primaryWindow || primaryWindow.isDestroyed()) {
+    return;
+  }
+
+  if (primaryWindow.isMinimized()) {
+    primaryWindow.restore();
+  }
+  primaryWindow.show();
+  primaryWindow.focus();
+}
+
+function scheduleForcedExit(source: string) {
+  if (forceExitTimer) {
+    return;
+  }
+
+  forceExitTimer = setTimeout(() => {
+    console.warn('[app] forcing exit after shutdown timeout', { source });
+    app.exit(0);
+  }, FORCE_EXIT_AFTER_MS);
+  forceExitTimer.unref?.();
+}
+
+async function runShutdownCleanup(source: string) {
+  if (shutdownCleanupPromise) {
+    return shutdownCleanupPromise;
+  }
+
+  shutdownCleanupPromise = (async () => {
+    try {
+      await disposeWorkspaceBrowserViews('app_shutdown', { source });
+    } catch {
+      // best effort
+    }
+
+    try {
+      await closeAllRuntimeWindows();
+    } catch {
+      // best effort
+    }
+
+    try {
+      await googleLocalTranslationSurfaceManager.destroy();
+    } catch {
+      // best effort
+    }
+
+    try {
+      runtimeControlRuntime.stop();
+    } catch {
+      // best effort
+    }
+
+    try {
+      await runtime.stop();
+    } catch {
+      // best effort
+    }
+  })().finally(() => {
+    isShutdownCleanupComplete = true;
+  });
+
+  return shutdownCleanupPromise;
+}
+
+function closeApplicationWindows() {
+  const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
+  if (windows.length === 0) {
+    app.quit();
+    return;
+  }
+
+  for (const window of windows) {
+    window.close();
+  }
+}
+
+async function exitApplication(source = 'exit_application') {
   isQuitting = true;
   isHandlingPrimaryWindowClose = false;
+  scheduleForcedExit(source);
 
-  try {
-    await disposeWorkspaceBrowserViews('app_shutdown', { source: 'exit_application' });
-  } catch {
-    // best effort
-  }
-
-  try {
-    await closeAllRuntimeWindows();
-  } catch {
-    // best effort
-  }
-
-  try {
-    await googleLocalTranslationSurfaceManager.destroy();
-  } catch {
-    // best effort
-  }
-
-  try {
-    await runtime.stop();
-  } catch {
-    // best effort
-  }
-
-  app.exit(0);
+  await runShutdownCleanup(source);
+  closeApplicationWindows();
 }
 
 async function handlePrimaryWindowClose(mainWindow: BrowserWindow) {
@@ -14140,77 +14203,97 @@ ipcMain.handle('kt4-window:close', async () => {
   await handlePrimaryWindowClose(primaryWindow);
 });
 
-configureDevRemoteDebugging();
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
-app.whenReady().then(async () => {
-  configureGeolocationPermissions();
-  networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
-  await avatarCacheRuntime.registerProtocol(session.defaultSession);
-  await conversationArchiveRuntime.init();
-  let restoredAuth = await authRuntime.restore();
-  if (restoredAuth.status !== 'authenticated') {
-    restoredAuth = await authRuntime.refreshPublicBrandProfile({
-      status: restoredAuth.status,
-      lastError: restoredAuth.lastError
-    });
-  }
-  syncDesktopBrandPresentation(restoredAuth);
-  runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
-  if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
-    await hydrateAuthenticatedDesktopState(restoredAuth, 'restore');
-  } else {
-    resetConversationArchiveTranslationReuseState(
-      conversationArchiveReusableTranslationCache,
-      conversationArchiveGapFillInFlight
-    );
-    conversationArchiveHydrationInFlight.clear();
-    lastConversationArchiveHydrationState = null;
-    await localPersistenceRuntime.restore({
-      userId: restoredAuth.userId
-    });
-    runtimeControlRuntime.clear();
-    runtimeIdentityRuntime.clear();
-    await resetPrivateServiceContext();
-    entitlementRuntime.clear();
-    conversationAssetRuntime.clear();
-    runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
-  }
-  await createMainWindow();
-  if (!runtimeStartPromise) {
-    runtimeStartPromise = runtime
-      .start()
-      .then(() => {
-        console.info('[runtime] start:resolved');
-      })
-      .catch((error) => {
-        console.error('[runtime] start:failed', error);
-      });
-  }
+if (!hasSingleInstanceLock) {
+  isQuitting = true;
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    focusPrimaryWindow();
+  });
 
-  app.on('activate', async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      await createMainWindow();
-      return;
-    }
+  app.on('before-quit', (event) => {
+    isQuitting = true;
+    isHandlingPrimaryWindowClose = false;
 
-    if (primaryWindow && !primaryWindow.isDestroyed()) {
-      if (primaryWindow.isMinimized()) {
-        primaryWindow.restore();
-      }
-      primaryWindow.show();
-      primaryWindow.focus();
+    if (!isShutdownCleanupComplete) {
+      event.preventDefault();
+      void exitApplication('before_quit');
     }
   });
-});
 
-app.on('window-all-closed', async () => {
-  if (isQuitting || process.platform !== 'darwin') {
-    try {
-      runtimeControlRuntime.stop();
-      await runtime.stop();
-    } catch {
-      // best effort
+  process.once('SIGTERM', () => {
+    void exitApplication('sigterm');
+  });
+
+  process.once('SIGINT', () => {
+    void exitApplication('sigint');
+  });
+
+  configureDevRemoteDebugging();
+
+  app.whenReady().then(async () => {
+    configureGeolocationPermissions();
+    networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
+    await avatarCacheRuntime.registerProtocol(session.defaultSession);
+    await conversationArchiveRuntime.init();
+    let restoredAuth = await authRuntime.restore();
+    if (restoredAuth.status !== 'authenticated') {
+      restoredAuth = await authRuntime.refreshPublicBrandProfile({
+        status: restoredAuth.status,
+        lastError: restoredAuth.lastError
+      });
     }
-    app.quit();
-  }
-});
+    syncDesktopBrandPresentation(restoredAuth);
+    runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+    if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
+      await hydrateAuthenticatedDesktopState(restoredAuth, 'restore');
+    } else {
+      resetConversationArchiveTranslationReuseState(
+        conversationArchiveReusableTranslationCache,
+        conversationArchiveGapFillInFlight
+      );
+      conversationArchiveHydrationInFlight.clear();
+      lastConversationArchiveHydrationState = null;
+      await localPersistenceRuntime.restore({
+        userId: restoredAuth.userId
+      });
+      runtimeControlRuntime.clear();
+      runtimeIdentityRuntime.clear();
+      await resetPrivateServiceContext();
+      entitlementRuntime.clear();
+      conversationAssetRuntime.clear();
+      runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+    }
+    await createMainWindow();
+    if (!runtimeStartPromise) {
+      runtimeStartPromise = runtime
+        .start()
+        .then(() => {
+          console.info('[runtime] start:resolved');
+        })
+        .catch((error) => {
+          console.error('[runtime] start:failed', error);
+        });
+    }
+
+    app.on('activate', async () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        await createMainWindow();
+        return;
+      }
+
+      focusPrimaryWindow();
+    });
+  });
+
+  app.on('window-all-closed', async () => {
+    if (isQuitting || process.platform !== 'darwin') {
+      if (!isShutdownCleanupComplete) {
+        await runShutdownCleanup('window_all_closed');
+      }
+      app.quit();
+    }
+  });
+}
