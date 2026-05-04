@@ -17,15 +17,15 @@ test('workspace browser opens external chat links in popup instead of current so
   assert.doesNotMatch(source, /setWindowOpenHandler\(\(\{ url \}\) => \{\n    void view\.webContents\.loadURL\(url\);\n    return \{ action: 'deny' \};\n  \}\);/);
 });
 
-test('workspace browser applies WhatsApp preferred color scheme without global native theme', () => {
+test('workspace browser applies social preferred color scheme without global native theme', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
 
   assert.match(source, /interface WorkspaceRuntimePreferredColorSchemeState/);
   assert.match(source, /workspaceRuntimePreferredColorSchemeStates = new Map/);
   assert.match(source, /async function applyWorkspaceRuntimePreferredColorSchemeToHandle/);
   assert.match(source, /await applyWorkspaceRuntimePreferredColorSchemeToHandle\(handle, theme\);/);
-  assert.match(source, /platform !== 'whatsapp'/);
-  assert.match(source, /skippedReason: 'non_whatsapp_platform'/);
+  assert.match(source, /platform !== 'whatsapp' && platform !== 'telegram'/);
+  assert.match(source, /skippedReason: 'unsupported_social_platform'/);
   assert.match(source, /debuggerApi\.attach\('1\.3'\)/);
   assert.match(source, /debuggerApi\.sendCommand\('Emulation\.setEmulatedMedia'/);
   assert.match(source, /name: 'prefers-color-scheme'/);

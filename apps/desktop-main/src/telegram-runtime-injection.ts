@@ -61,6 +61,8 @@ interface TelegramOutgoingSendStateSummary {
   pendingEchoCount: number;
   preparing?: boolean;
   replayInProgress?: boolean;
+  inputMode?: string;
+  managedComposer?: unknown;
   input?: {
     selector?: string | null;
     textLength?: number | null;
@@ -88,6 +90,8 @@ interface TelegramOutgoingSendStateSummary {
   lastSendTextCharCount?: number;
   lastNativeReplayAt?: string;
   lastNativeReplaySuccess?: boolean;
+  lastNativeSendButtonWaitAttempts?: number;
+  lastNativeSendButtonWaitResult?: string;
   lastPendingEchoAt?: string;
   lastPendingEchoClientMessageId?: string;
   lastEchoMatchedAt?: string;

@@ -593,6 +593,11 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /来源：/);
   assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
+  assert.match(source, /--kt4-tg-preview-control-text/);
+  assert.match(source, /--kt4-tg-preview-pill-text/);
+  assert.match(source, /--kt4-tg-preview-active-text/);
+  assert.match(source, /\.kt4-telegram-translation-preview-tab\.is-active/);
+  assert.match(source, /\.kt4-telegram-translation-preview-pill\.is-disabled/);
   assert.match(source, /setTranslationPreviewMessage\(shell, '未识别当前会话，无法选择客户语言'/);
   assert.match(source, /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = 'local';/);
   assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: auto !important;/);
@@ -803,7 +808,7 @@ test('local telegram live runtime gates native sends and replays translated text
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const liveStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {');
   assert.notEqual(liveStart, -1);
-  const liveSnippet = source.slice(liveStart, liveStart + 9000);
+  const liveSnippet = source.slice(liveStart, liveStart + 12000);
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /function rememberTelegramPreparedOutgoingTranslation\(input\)/);
@@ -815,14 +820,66 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading'\)/);
   assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(liveSnippet, /setTelegramComposerInputText\(input\.inputNode, sendText\)/);
+  assert.match(liveSnippet, /getTelegramNativeComposerText\(input\.inputNode\)\.trim\(\)/);
+  assert.match(liveSnippet, /write_verify_failed/);
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
-  assert.match(liveSnippet, /triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger\)/);
+  assert.match(liveSnippet, /await triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger, sendText\)/);
+  assert.match(liveSnippet, /clearTelegramManagedComposerDraft\(prepareRequest\.conversationId\)/);
+  assert.match(liveSnippet, /scheduleTelegramNativeComposerCleanup\(input\.inputNode, sendText\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /event\.__kt4OutgoingSendIntercepted/);
   assert.match(source, /inputNode\.addEventListener\('keydown', outgoingSendBoundInputKeydownHandler, true\)/);
   assert.match(source, /window\.addEventListener\('click', handleOutgoingSendWindowClick, true\)/);
+  assert.match(source, /window\.addEventListener\('keydown', outgoingSendGlobalKeydownHandler, true\)/);
+  assert.match(source, /window\.addEventListener\('beforeinput', outgoingSendGlobalBeforeInputHandler, true\)/);
   assert.doesNotMatch(liveSnippet, /发送前翻译中/);
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
+});
+
+test('local telegram managed composer makes proxy input the source of outgoing text', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const proxyStart = source.indexOf('function ensureTelegramManagedComposer(inputNode) {', runtimeStart);
+  const sendStart = source.indexOf('function handleTelegramManagedComposerSend(event, inputNode, trigger) {', runtimeStart);
+  const interceptStart = source.indexOf('function interceptNativeOutgoingSendEvent(event, inputNode, sendButton, trigger) {', runtimeStart);
+  const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
+  const diagnosticsStart = source.indexOf('function snapshotTelegramManagedComposerDiagnostics() {', runtimeStart);
+  assert.notEqual(proxyStart, -1);
+  assert.notEqual(sendStart, -1);
+  assert.notEqual(interceptStart, -1);
+  assert.notEqual(prepareStart, -1);
+  assert.notEqual(diagnosticsStart, -1);
+
+  const proxySnippet = source.slice(proxyStart, proxyStart + 9000);
+  const sendSnippet = source.slice(sendStart, sendStart + 2200);
+  const interceptSnippet = source.slice(interceptStart, interceptStart + 2400);
+  const prepareSnippet = source.slice(prepareStart, prepareStart + 3200);
+  const diagnosticsSnippet = source.slice(diagnosticsStart, diagnosticsStart + 2600);
+
+  assert.match(source, /const telegramManagedComposerDrafts = window\.__kt4TelegramManagedComposerDrafts instanceof Map/);
+  assert.match(source, /window\.__kt4TelegramManagedComposerDiagnostics = telegramManagedComposerDiagnostics/);
+  assert.match(proxySnippet, /markTelegramNativeComposerProxied\(inputNode\)/);
+  assert.match(proxySnippet, /class="kt4-telegram-managed-composer-input"/);
+  assert.match(proxySnippet, /class="kt4-telegram-managed-composer-send"/);
+  assert.match(proxySnippet, /textarea\.addEventListener\('keydown'/);
+  assert.match(proxySnippet, /handleTelegramManagedComposerSend\(event, inputNode, 'proxy_enter'\)/);
+  assert.match(proxySnippet, /handleTelegramManagedComposerSend\(event, inputNode, 'proxy_button'\)/);
+  assert.match(source, /function readTelegramManagedComposerText\(\) \{/);
+  assert.match(source, /function getTelegramManagedComposerNativeInput\(preferredNode\) \{/);
+  assert.match(source, /function syncTelegramManagedComposerLayout\(inputNode, reason\) \{/);
+  assert.match(source, /function updateTelegramManagedComposerSendButton\(inputNode, reason\) \{/);
+  assert.match(source, /function ensureTelegramManagedComposerLayoutObservers\(host, inputNode\) \{/);
+  assert.match(sendSnippet, /inputNode: nativeInput/);
+  assert.match(sendSnippet, /sendButton:\s*null/);
+  assert.match(sendSnippet, /sourceText/);
+  assert.match(interceptSnippet, /const nativeText = getTelegramNativeComposerText\(inputNode\)\.trim\(\)/);
+  assert.match(interceptSnippet, /const sourceText = readTelegramManagedComposerText\(\)\.trim\(\) \|\| nativeText/);
+  assert.match(interceptSnippet, /clearTelegramNativeComposerIfUnauthorized\(inputNode, 'native_send_intercept_before_prepare'\)/);
+  assert.match(prepareSnippet, /typeof \(input && input\.sourceText\) === 'string' \? input\.sourceText\.trim\(\) : ''/);
+  assert.match(diagnosticsSnippet, /sourceTextOrigin: managedInput \? 'managed-composer' : 'native-fallback'/);
+  assert.match(source, /window\.__kt4TelegramManagedComposerDebug = snapshot/);
+  assert.match(source, /kt4-telegram-native-composer-proxied/);
 });
 
 test('local telegram live composer extraction ignores placeholder and clone nodes', () => {
@@ -1226,7 +1283,7 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.notEqual(pendingStart, -1);
 
   const diagnosticsSnippet = source.slice(diagnosticsStart, diagnosticsStart + 3800);
-  const prepareSnippet = source.slice(prepareStart, prepareStart + 7600);
+  const prepareSnippet = source.slice(prepareStart, prepareStart + 11200);
   const pendingSnippet = source.slice(pendingStart, pendingStart + 3600);
 
   assert.match(source, /window\.__kt4ForceOutgoingSendProbe = \(\) =>/);
@@ -1241,7 +1298,15 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
   assert.match(prepareSnippet, /updateOutgoingSendDiagnostics\('preparing'/);
   assert.match(prepareSnippet, /updateOutgoingSendDiagnostics\('blocked'/);
   assert.match(prepareSnippet, /updateOutgoingSendDiagnostics\(sent \? 'native_replayed' : 'native_replay_unavailable'/);
-  assert.match(source, /function setOutgoingReplayGuard\(inputNode\) \{/);
+  assert.match(source, /function setOutgoingReplayGuard\(inputNode, allowedTextOverride\) \{/);
+  assert.match(source, /async function waitForTelegramNativeSendButton\(inputNode, expectedText\) \{/);
+  assert.match(source, /function dispatchTelegramNativeSendButtonActivation\(sendButton\) \{/);
+  assert.match(source, /new PointerEvent\('pointerdown'/);
+  assert.match(source, /new MouseEvent\('mousedown'/);
+  assert.match(source, /async function waitForTelegramNativeReplayAccepted\(inputNode, expectedText, phase\) \{/);
+  assert.match(source, /updateOutgoingSendDiagnostics\('native_replay_accepted'/);
+  assert.match(source, /updateOutgoingSendDiagnostics\('native_replay_unconfirmed'/);
+  assert.match(source, /async function triggerNativeOutgoingSend\(inputNode, sendButton, trigger, allowedTextOverride\) \{/);
   assert.match(source, /function isAllowedNativeOutgoingReplayText\(sourceText\) \{/);
   assert.match(source, /window\.__kt4TelegramOutgoingSendReplayGuard = outgoingSendReplayGuard/);
   assert.match(source, /outgoingSendReplayGuard\.allowedUntil = Date\.now\(\) \+ 5000/);

@@ -455,7 +455,7 @@ interface WorkspaceRuntimePreferredColorSchemeState {
   targetTheme: DesktopWindowTheme;
   attemptedAt: string;
   appliedAt?: string;
-  skippedReason?: 'non_whatsapp_platform' | 'webcontents_destroyed';
+  skippedReason?: 'unsupported_social_platform' | 'webcontents_destroyed';
   debuggerAttachState?: 'attached' | 'already_attached' | 'failed';
   ownsDebugger?: boolean;
   lastError?: string | null;
@@ -3191,12 +3191,12 @@ async function applyWorkspaceRuntimePreferredColorSchemeToHandle(
   const platform = handle.binding.platform;
   const previousState = workspaceRuntimePreferredColorSchemeStates.get(instanceId);
 
-  if (platform !== 'whatsapp') {
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
     workspaceRuntimePreferredColorSchemeStates.set(instanceId, {
       platform,
       targetTheme: theme,
       attemptedAt,
-      skippedReason: 'non_whatsapp_platform',
+      skippedReason: 'unsupported_social_platform',
       ownsDebugger: previousState?.ownsDebugger ?? false,
       lastError: null
     });
@@ -10214,6 +10214,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     existingHandle.binding = binding;
     syncWorkspaceRuntimeController(existingHandle);
     existingHandle.lastActivatedAt = Date.now();
+    void applyWorkspaceRuntimeThemeToHandle(existingHandle);
     return existingHandle;
   }
 
