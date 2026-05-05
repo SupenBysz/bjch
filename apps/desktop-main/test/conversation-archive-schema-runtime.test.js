@@ -126,6 +126,36 @@ test('conversation archive v5 migration adds private sync outbox and cursor', ()
   assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_private_sync_cursor_scope/);
 });
 
+test('conversation archive v6 migration adds risk mirror dual target outbox', () => {
+  const migration = conversationArchiveMigrations.find((entry) => entry.version === 6);
+
+  assert.ok(migration);
+  assert.equal(migration.description, 'conversation risk mirror dual target outbox');
+
+  const migrationSql = migration.statements.join('\n');
+  assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS conversation_risk_mirror_outbox/);
+  assert.match(migrationSql, /target_type TEXT NOT NULL/);
+  assert.match(migrationSql, /target_key TEXT NOT NULL/);
+  assert.match(migrationSql, /UNIQUE\(target_type, target_key, event_id, member_id, tenant_id\)/);
+  assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_outbox_status/);
+  assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_outbox_event/);
+});
+
+test('conversation archive v7 migration adds durable risk mirror backfill runs', () => {
+  const migration = conversationArchiveMigrations.find((entry) => entry.version === 7);
+
+  assert.ok(migration);
+  assert.equal(migration.description, 'conversation risk mirror backfill runs');
+
+  const migrationSql = migration.statements.join('\n');
+  assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS conversation_risk_mirror_backfill_run/);
+  assert.match(migrationSql, /started_at TEXT NOT NULL/);
+  assert.match(migrationSql, /ended_at TEXT NOT NULL/);
+  assert.match(migrationSql, /last_occurred_at TEXT/);
+  assert.match(migrationSql, /last_event_id TEXT/);
+  assert.match(migrationSql, /CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_backfill_run_user/);
+});
+
 test('conversation archive v1 migration freezes the seven tables and expected indexes', () => {
   const migration = conversationArchiveMigrations.find((entry) => entry.version === 1);
 
@@ -199,7 +229,7 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
     assert.equal(afterOpen.databasePath, databasePath);
     assert.equal(afterOpen.relativePath, path.join('state', `conversation-archive.${userId}.sqlite`));
     assert.equal(afterOpen.assetStagingPath, path.join(userDataPath, 'state', 'conversation-asset-staging', userId));
-    assert.equal(afterOpen.schemaVersion, 5);
+    assert.equal(afterOpen.schemaVersion, 7);
     assert.deepEqual(afterOpen.counts, {
       threadCount: 0,
       messageEventCount: 0,
@@ -225,17 +255,22 @@ test('conversation archive runtime init open ensureReady and snapshot prepare th
         'conversation_message_event',
         'conversation_private_sync_cursor',
         'conversation_private_sync_outbox',
+        'conversation_risk_mirror_backfill_run',
+        'conversation_risk_mirror_outbox',
         'conversation_thread',
         'conversation_translation',
         'storage_meta'
       ]
     );
-    assert.equal(sqliteState.schemaVersion, 5);
+    assert.equal(sqliteState.schemaVersion, 7);
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_translation_purpose_lookup'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_message_conversation'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_private_sync_outbox_status'));
     assert.ok(sqliteState.indexes.includes('idx_conversation_private_sync_cursor_scope'));
+    assert.ok(sqliteState.indexes.includes('idx_conversation_risk_mirror_backfill_run_user'));
+    assert.ok(sqliteState.indexes.includes('idx_conversation_risk_mirror_outbox_status'));
+    assert.ok(sqliteState.indexes.includes('idx_conversation_risk_mirror_outbox_event'));
     for (const columnName of [
       'delivered_text',
       'delivered_lang',
@@ -339,6 +374,257 @@ test('conversation archive private sync outbox supports durable retry and confir
     } finally {
       db.close();
     }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive risk mirror outbox supports dual targets retry conflict and recovery', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.open(userId);
+    const event = {
+      eventId: 'evt-risk-mirror-001',
+      conversationId: 'chat-001',
+      platform: 'telegram',
+      accountId: 'account-001',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'msg-001',
+      seq: 1,
+      occurredAt: '2026-04-17T08:00:00.000Z',
+      payload: {
+        text: 'hello',
+        conversationTitle: 'Customer A'
+      }
+    };
+    const payloadJson = JSON.stringify({
+      eventId: event.eventId,
+      platform: event.platform,
+      accountId: event.accountId,
+      conversationId: event.conversationId,
+      originalText: 'hello'
+    });
+
+    const platformQueued = await runtime.enqueueRiskMirrorEvent({
+      event,
+      targetType: 'platform',
+      targetKey: 'platform:risk-mirror',
+      memberId: 'member-001',
+      tenantId: 'tenant-001',
+      payloadJson,
+      payloadHash: 'hash-platform-001'
+    });
+    const privateQueued = await runtime.enqueueRiskMirrorEvent({
+      event,
+      targetType: 'private',
+      targetKey: 'private:tenant-001:member-001',
+      memberId: 'member-001',
+      tenantId: 'tenant-001',
+      payloadJson,
+      payloadHash: 'hash-private-001'
+    });
+    assert.equal(platformQueued.status, 'pending');
+    assert.equal(privateQueued.status, 'pending');
+    assert.notEqual(platformQueued.syncId, privateQueued.syncId);
+
+    const firstClaim = await runtime.claimPendingRiskMirrorEvents({
+      limit: 10,
+      now: '2026-04-17T08:01:00.000Z'
+    });
+    assert.equal(firstClaim.length, 2);
+    assert.deepEqual(
+      firstClaim.map((item) => item.targetType).sort(),
+      ['platform', 'private']
+    );
+    assert.equal(firstClaim[0].status, 'syncing');
+    assert.equal(firstClaim[0].attemptCount, 1);
+
+    const platformClaim = firstClaim.find((item) => item.targetType === 'platform');
+    const privateClaim = firstClaim.find((item) => item.targetType === 'private');
+    assert.ok(platformClaim);
+    assert.ok(privateClaim);
+
+    await runtime.markRiskMirrorEventFailed({
+      syncId: platformClaim.syncId,
+      error: 'network_timeout',
+      retryable: true,
+      nextAttemptAt: '2026-04-17T08:05:00.000Z'
+    });
+    await runtime.markRiskMirrorEventConflict({
+      syncId: privateClaim.syncId,
+      error: 'private_target_conflict'
+    });
+
+    const blockedClaim = await runtime.claimPendingRiskMirrorEvents({
+      limit: 10,
+      now: '2026-04-17T08:04:59.000Z'
+    });
+    assert.equal(blockedClaim.length, 0);
+
+    const retryClaim = await runtime.claimPendingRiskMirrorEvents({
+      limit: 10,
+      now: '2026-04-17T08:05:00.000Z'
+    });
+    assert.equal(retryClaim.length, 1);
+    assert.equal(retryClaim[0].targetType, 'platform');
+    assert.equal(retryClaim[0].attemptCount, 2);
+
+    const confirmed = await runtime.markRiskMirrorEventSynced({
+      syncId: retryClaim[0].syncId,
+      confirmationId: 'conf-platform-001',
+      confirmedAt: '2026-04-17T08:05:02.000Z'
+    });
+    assert.equal(confirmed.status, 'synced');
+    assert.equal(confirmed.confirmationId, 'conf-platform-001');
+
+    const duplicatePlatform = await runtime.enqueueRiskMirrorEvent({
+      event,
+      targetType: 'platform',
+      targetKey: 'platform:risk-mirror',
+      memberId: 'member-001',
+      tenantId: 'tenant-001',
+      payloadJson,
+      payloadHash: 'hash-platform-001'
+    });
+    assert.equal(duplicatePlatform.status, 'synced');
+    assert.equal(duplicatePlatform.confirmationId, 'conf-platform-001');
+
+    const abandonedEvent = {
+      ...event,
+      eventId: 'evt-risk-mirror-002',
+      messageId: 'msg-002',
+      seq: 2
+    };
+    const abandonedQueued = await runtime.enqueueRiskMirrorEvent({
+      event: abandonedEvent,
+      targetType: 'platform',
+      targetKey: 'platform:risk-mirror',
+      memberId: 'member-001',
+      tenantId: 'tenant-001',
+      payloadJson: JSON.stringify({ eventId: abandonedEvent.eventId }),
+      payloadHash: 'hash-platform-002'
+    });
+    const abandonedClaim = await runtime.claimPendingRiskMirrorEvents({
+      limit: 10,
+      now: '2026-04-17T08:06:00.000Z'
+    });
+    assert.equal(abandonedClaim.length, 1);
+    assert.equal(abandonedClaim[0].syncId, abandonedQueued.syncId);
+
+    const recoveredCount = await runtime.recoverAbandonedRiskMirrorEvents();
+    assert.equal(recoveredCount, 1);
+
+    const recoveredClaim = await runtime.claimPendingRiskMirrorEvents({
+      limit: 10,
+      now: '2026-04-17T08:06:01.000Z'
+    });
+    assert.equal(recoveredClaim.length, 1);
+    assert.equal(recoveredClaim[0].syncId, abandonedQueued.syncId);
+    assert.equal(recoveredClaim[0].attemptCount, 2);
+
+    const snapshot = await runtime.getRiskMirrorSnapshot();
+    assert.equal(snapshot.totals.total, 3);
+    assert.equal(snapshot.targets.platform.total, 2);
+    assert.equal(snapshot.targets.platform.synced, 1);
+    assert.equal(snapshot.targets.private.conflict, 1);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('conversation archive risk mirror backfill run stores parameters cursor and counters', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+
+  try {
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'evt-backfill-001',
+      conversationId: 'chat-001',
+      platform: 'whatsapp',
+      accountId: 'account-001',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'msg-001',
+      seq: 1,
+      occurredAt: '2026-04-17T08:00:00.000Z',
+      payload: {
+        text: 'hello'
+      }
+    });
+    await runtime.append({
+      eventId: 'evt-backfill-002',
+      conversationId: 'chat-001',
+      platform: 'whatsapp',
+      accountId: 'account-001',
+      eventType: 'translation.requested',
+      direction: 'incoming',
+      messageId: 'msg-001',
+      seq: 2,
+      occurredAt: '2026-04-17T08:01:00.000Z',
+      payload: {
+        text: 'hello'
+      }
+    });
+
+    const run = await runtime.createRiskMirrorBackfillRun({
+      runId: 'risk-backfill-run-001',
+      userId,
+      startedAt: '2026-04-17T00:00:00.000Z',
+      endedAt: '2026-04-18T00:00:00.000Z',
+      includePrivate: false,
+      triggerSource: 'test'
+    });
+    assert.equal(run.status, 'running');
+    assert.equal(run.includePrivate, false);
+
+    const firstPage = await runtime.queryRiskMirrorBackfillEvents({
+      runId: run.runId,
+      limit: 1
+    });
+    assert.equal(firstPage.events.length, 1);
+    assert.equal(firstPage.events[0].event.eventId, 'evt-backfill-001');
+
+    const progress = await runtime.updateRiskMirrorBackfillProgress({
+      runId: run.runId,
+      scannedIncrement: 1,
+      enqueuedIncrement: 1,
+      lastOccurredAt: firstPage.events[0].event.occurredAt,
+      lastEventId: firstPage.events[0].event.eventId
+    });
+    assert.equal(progress.scannedCount, 1);
+    assert.equal(progress.enqueuedCount, 1);
+
+    const secondPage = await runtime.queryRiskMirrorBackfillEvents({
+      runId: run.runId,
+      limit: 10
+    });
+    assert.equal(secondPage.events.length, 1);
+    assert.equal(secondPage.events[0].event.eventId, 'evt-backfill-002');
+
+    const completed = await runtime.updateRiskMirrorBackfillProgress({
+      runId: run.runId,
+      scannedIncrement: 1,
+      skippedIncrement: 1,
+      lastOccurredAt: secondPage.events[0].event.occurredAt,
+      lastEventId: secondPage.events[0].event.eventId,
+      status: 'completed',
+      lastError: null
+    });
+    assert.equal(completed.status, 'completed');
+    assert.equal(completed.scannedCount, 2);
+    assert.equal(completed.enqueuedCount, 1);
+    assert.equal(completed.skippedCount, 1);
+    assert.ok(completed.completedAt);
+
+    const restored = await runtime.getRiskMirrorBackfillRun(run.runId);
+    assert.equal(restored.status, 'completed');
+    assert.equal(restored.lastEventId, 'evt-backfill-002');
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

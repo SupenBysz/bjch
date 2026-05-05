@@ -1,4 +1,5 @@
 import type { ConversationEventV1 } from './conversation-event';
+import type { RiskParticipantIdentityV1 } from './risk-participant-identity';
 import type { SendGateModeV1 } from './send-gate';
 import type { TranslationModeV1, TranslationProviderIdV1 } from './translation';
 
@@ -93,9 +94,12 @@ export interface PrivateRiskEvaluateRequestV1 {
   app?: string;
   account?: string;
   accountId?: string;
+  accountIdentity?: RiskParticipantIdentityV1;
   target?: string;
   conversationId?: string;
   conversationTitle?: string;
+  customerIdentity?: RiskParticipantIdentityV1;
+  conversationLabel?: string;
   direction?: 'incoming' | 'outgoing' | string;
   eventType?: ConversationEventV1['eventType'] | string;
   messageId?: string;

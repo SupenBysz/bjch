@@ -531,6 +531,22 @@ export interface DesktopWorkspaceRuntimeReinjectResult {
   url?: string | null;
   error?: string;
 }
+export interface DesktopRiskMirrorBackfillRequest {
+  userId?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  includePrivate?: boolean | null;
+  pageSize?: number | null;
+  runId?: string | null;
+  triggerSource?: string | null;
+  flush?: boolean | null;
+}
+
+export interface DesktopRiskMirrorBackfillResult {
+  run: unknown;
+  pages: number;
+  flushed: boolean;
+}
 
 export interface DesktopBridgeApi {
   version: string;
@@ -555,6 +571,10 @@ export interface DesktopBridgeApi {
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
+  runConversationRiskMirrorBackfill(
+    args: DesktopRiskMirrorBackfillRequest
+  ): Promise<DesktopRiskMirrorBackfillResult>;
+  getConversationRiskMirrorBackfillRun(args: { runId: string }): Promise<unknown | null>;
   getConversationAssetRuntimeSnapshot(): Promise<DesktopConversationAssetRuntimeSnapshot>;
   getConversationAssetProcessingSnapshot(): Promise<DesktopConversationAssetProcessingSnapshot>;
   runConversationAssetProcessingReconcile(): Promise<DesktopConversationAssetProcessingSnapshot>;
@@ -1065,6 +1085,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getConversationArchiveSnapshot() {
     return invokeDesktopChannel('get-conversation-archive-snapshot');
+  },
+  async runConversationRiskMirrorBackfill(args) {
+    return invokeDesktopChannel('conversation-risk-mirror-backfill', args);
+  },
+  async getConversationRiskMirrorBackfillRun(args) {
+    return invokeDesktopChannel('get-conversation-risk-mirror-backfill-run', args);
   },
   async getConversationAssetRuntimeSnapshot() {
     return invokeDesktopChannel('get-conversation-asset-runtime-snapshot');

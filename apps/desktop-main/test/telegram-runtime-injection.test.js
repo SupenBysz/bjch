@@ -474,6 +474,29 @@ test('telegram runtime injection preserves outgoing translated delivery metadata
   assert.equal(recorder.translationRequests.length, 0);
   assert.equal(recorder.conversationEvents[0].eventType, 'message.outgoing.sent');
   assert.deepEqual(recorder.conversationEvents[0].payload, {
+    accountIdentity: {
+      id: 'telegram-account-1',
+      username: '',
+      displayName: '',
+      label: '',
+      platform: 'telegram',
+      idKind: 'unknown',
+      source: 'current_capture',
+      confidence: 'low',
+      observedAt: '2026-04-11T08:00:01.000Z'
+    },
+    customerIdentity: {
+      id: 'telegram-fixture-peer',
+      username: '',
+      displayName: 'Conversation One',
+      label: 'Conversation One',
+      platform: 'telegram',
+      idKind: 'platform_global_user_id',
+      source: 'current_capture',
+      confidence: 'high',
+      observedAt: '2026-04-11T08:00:01.000Z'
+    },
+    conversationLabel: 'Conversation One',
     text: 'Hola',
     html: '<p>hello from telegram</p>',
     attachments: undefined,

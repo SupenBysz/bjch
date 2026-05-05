@@ -24,6 +24,76 @@ const executableName = 'bjch';
 const appDisplayName = '宝金出海';
 const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default.icns');
 const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
+const stagingDir = path.join(rootDir, 'tmp', `package-macos-app-source-${arch}`);
+
+function copyDirectory(source, destination) {
+  if (!fs.existsSync(source)) {
+    throw new Error(`Required package source is missing: ${source}`);
+  }
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.cpSync(source, destination, { recursive: true });
+}
+
+function copyFileIfExists(source, destination) {
+  if (!fs.existsSync(source)) {
+    return;
+  }
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.copyFileSync(source, destination);
+}
+
+function readRootPackageJson() {
+  return JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+}
+
+function writeStagingPackageJson() {
+  const rootPackage = readRootPackageJson();
+  const packageJson = {
+    name: rootPackage.name ?? packagerName,
+    version: rootPackage.version ?? '0.0.0',
+    private: true,
+    main: rootPackage.main ?? 'apps/desktop-main/dist/index.js'
+  };
+  fs.writeFileSync(
+    path.join(stagingDir, 'package.json'),
+    `${JSON.stringify(packageJson, null, 2)}\n`
+  );
+}
+
+function copyDesktopAppBuild(appName) {
+  const sourceDir = path.join(rootDir, 'apps', appName);
+  const targetDir = path.join(stagingDir, 'apps', appName);
+  copyDirectory(path.join(sourceDir, 'dist'), path.join(targetDir, 'dist'));
+  copyFileIfExists(path.join(sourceDir, 'package.json'), path.join(targetDir, 'package.json'));
+}
+
+function copyKt4PackageBuilds() {
+  const packagesDir = path.join(rootDir, 'packages');
+  const targetRoot = path.join(stagingDir, 'node_modules', '@kt4');
+  fs.mkdirSync(targetRoot, { recursive: true });
+
+  for (const entry of fs.readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDir = path.join(packagesDir, entry.name);
+    const targetDir = path.join(targetRoot, entry.name);
+    copyFileIfExists(path.join(sourceDir, 'package.json'), path.join(targetDir, 'package.json'));
+    copyDirectory(path.join(sourceDir, 'dist'), path.join(targetDir, 'dist'));
+  }
+}
+
+function prepareStagingDir() {
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  fs.mkdirSync(stagingDir, { recursive: true });
+
+  writeStagingPackageJson();
+  copyFileIfExists(path.join(rootDir, '.env.defaults'), path.join(stagingDir, '.env.defaults'));
+  copyDesktopAppBuild('desktop-main');
+  copyDesktopAppBuild('desktop-preload');
+  copyDesktopAppBuild('desktop-renderer');
+  copyKt4PackageBuilds();
+}
 
 function findElectronZipDir(version, platform, targetArch) {
   const envDir = process.env.KT4_ELECTRON_ZIP_DIR || process.env.ELECTRON_ZIP_DIR;
@@ -57,9 +127,15 @@ function findElectronZipDir(version, platform, targetArch) {
 }
 
 const electronZipDir = findElectronZipDir(electronVersion, 'darwin', arch);
+prepareStagingDir();
+
+fs.rmSync(path.join(rootDir, 'release', `${packagerName}-darwin-${arch}`), {
+  recursive: true,
+  force: true
+});
 
 const appPaths = await packager({
-  dir: rootDir,
+  dir: stagingDir,
   name: packagerName,
   platform: 'darwin',
   arch,
@@ -71,11 +147,7 @@ const appPaths = await packager({
   executableName,
   icon: iconPath,
   prune: false,
-  ignore: [
-    /^\/release(?:\/|$)/,
-    /^\/tmp(?:\/|$)/,
-    /^\/\.git(?:\/|$)/
-  ]
+  ignore: []
 });
 
 const outputDir = Array.isArray(appPaths) ? appPaths[0] : appPaths;

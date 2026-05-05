@@ -23,7 +23,7 @@ test('workspace browser applies social preferred color scheme without global nat
   assert.match(source, /interface WorkspaceRuntimePreferredColorSchemeState/);
   assert.match(source, /workspaceRuntimePreferredColorSchemeStates = new Map/);
   assert.match(source, /async function applyWorkspaceRuntimePreferredColorSchemeToHandle/);
-  assert.match(source, /await applyWorkspaceRuntimePreferredColorSchemeToHandle\(handle, theme\);/);
+  assert.match(source, /await applyWorkspaceRuntimePreferredColorSchemeToHandle\(handle, targetTheme\);/);
   assert.match(source, /platform !== 'whatsapp' && platform !== 'telegram'/);
   assert.match(source, /skippedReason: 'unsupported_social_platform'/);
   assert.match(source, /debuggerApi\.attach\('1\.3'\)/);

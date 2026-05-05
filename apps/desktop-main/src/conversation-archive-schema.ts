@@ -14,7 +14,9 @@ export const CONVERSATION_ARCHIVE_TABLES = [
   'conversation_message_asset',
   'conversation_analysis_snapshot',
   'conversation_private_sync_outbox',
-  'conversation_private_sync_cursor'
+  'conversation_private_sync_cursor',
+  'conversation_risk_mirror_outbox',
+  'conversation_risk_mirror_backfill_run'
 ] as const;
 
 function resolveArchiveUserId(userId: string) {

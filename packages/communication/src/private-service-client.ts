@@ -7,7 +7,8 @@ import type {
   PrivateRiskEvaluateRequestV1,
   PrivateRiskEvaluateResultV1,
   PrivateRiskIntentDispatchBatchV1,
-  PrivateSessionContextV1
+  PrivateSessionContextV1,
+  RiskParticipantIdentityV1
 } from '@kt4/contracts';
 import {
   createConfiguredGateway,
@@ -85,6 +86,101 @@ function readPayloadText(payload: Record<string, unknown>, keys: readonly string
   return firstText(...keys.map((key) => payload[key]));
 }
 
+function isRiskTechnicalIdentifier(value?: string) {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const lower = trimmed.toLowerCase();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+    return true;
+  }
+  if (/^[0-9a-f]{16,}$/i.test(trimmed)) {
+    return true;
+  }
+  if (lower.includes('_uuid') || lower.includes('-uuid')) {
+    return true;
+  }
+  return [
+    'usr_',
+    'user_',
+    'member_',
+    'tenant_',
+    'tenant-',
+    'contact_',
+    'conversation_',
+    'conversation-',
+    'thread_',
+    'thread-',
+    'chat_',
+    'chat-',
+    'msg_',
+    'msg-',
+    'evt_',
+    'evt-',
+    'risk_',
+    'risk-'
+  ].some((prefix) => lower.startsWith(prefix));
+}
+
+function firstReadableText(...values: unknown[]) {
+  for (const value of values) {
+    const text = firstText(value);
+    if (text && !isRiskTechnicalIdentifier(text)) {
+      return text;
+    }
+  }
+  return '';
+}
+
+function readParticipantIdentityPayload(value: unknown): RiskParticipantIdentityV1 | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+  const payload = value as Record<string, unknown>;
+  const identity: RiskParticipantIdentityV1 = {
+    id: firstText(payload.id, payload.accountId, payload.customerId, payload.conversationId, payload.userId),
+    username: firstReadableText(payload.username, payload.userName),
+    displayName: firstReadableText(payload.displayName, payload.name, payload.nickname),
+    label: firstReadableText(payload.label),
+    platform: firstText(payload.platform),
+    idKind: firstText(payload.idKind),
+    source: firstText(payload.source),
+    confidence: firstText(payload.confidence),
+    observedAt: firstText(payload.observedAt)
+  };
+  if (!identity.id && !identity.username && !identity.displayName && !identity.label && !identity.platform) {
+    return undefined;
+  }
+  return identity;
+}
+
+function buildParticipantIdentity(
+  value: unknown,
+  fallback: RiskParticipantIdentityV1
+): RiskParticipantIdentityV1 | undefined {
+  const existing = readParticipantIdentityPayload(value);
+  const identity: RiskParticipantIdentityV1 = {
+    id: firstText(existing?.id, fallback.id),
+    username: firstReadableText(existing?.username, fallback.username),
+    displayName: firstReadableText(existing?.displayName, fallback.displayName),
+    label: firstReadableText(existing?.label, existing?.displayName, existing?.username, fallback.label, fallback.displayName, fallback.username),
+    platform: firstText(existing?.platform, fallback.platform),
+    idKind: firstText(existing?.idKind, fallback.idKind),
+    source: firstText(existing?.source, fallback.source),
+    confidence: firstText(existing?.confidence, fallback.confidence),
+    observedAt: firstText(existing?.observedAt, fallback.observedAt)
+  };
+  if (!identity.id && !identity.username && !identity.displayName && !identity.label && !identity.platform) {
+    return undefined;
+  }
+  return identity;
+}
+
+function participantLabel(identity?: RiskParticipantIdentityV1) {
+  return firstReadableText(identity?.label, identity?.displayName, identity?.username);
+}
+
 function resolveEventDirection(event: ConversationEventV1) {
   const payloadDirection = readPayloadText(event.payload, ['direction', 'messageDirection']);
   if (payloadDirection === 'incoming' || payloadDirection === 'outgoing') {
@@ -113,6 +209,27 @@ export function buildKt4PrivateEventMirrorPayload(
   const conversationTitle = readPayloadText(event.payload, ['conversationTitle', 'chatTitle', 'customerName', 'title']);
   const direction = resolveEventDirection(event);
   const sourceType = `desktop.${event.platform}`;
+  const accountIdentity = buildParticipantIdentity(event.accountIdentity ?? event.payload.accountIdentity, {
+    id: firstText(event.payload.accountId, event.payload.account, event.payload.socialAccount, event.accountId),
+    username: firstReadableText(event.payload.accountUsername, event.payload.socialAccountUsername),
+    displayName: firstReadableText(event.payload.accountDisplayName, event.payload.socialAccountName, event.payload.accountName),
+    label: firstReadableText(event.payload.accountLabel, event.payload.accountDisplayName, event.payload.socialAccountName),
+    platform: event.platform,
+    idKind: 'unknown',
+    source: 'current_capture',
+    observedAt: event.occurredAt
+  });
+  const customerIdentity = buildParticipantIdentity(event.customerIdentity ?? event.payload.customerIdentity, {
+    id: firstText(event.payload.customerId, event.payload.target, event.payload.targetAccount, event.payload.conversationId, event.conversationId),
+    username: firstReadableText(event.payload.customerUsername, event.payload.targetUsername, event.payload.peerUsername),
+    displayName: firstReadableText(event.payload.customerDisplayName, event.payload.customerName, conversationTitle),
+    label: firstReadableText(event.payload.customerLabel, event.payload.conversationLabel, conversationTitle),
+    platform: event.platform,
+    idKind: 'unknown',
+    source: 'current_capture',
+    observedAt: event.occurredAt
+  });
+  const conversationLabel = firstReadableText(event.conversationLabel, event.payload.conversationLabel, participantLabel(customerIdentity), conversationTitle);
 
   return {
     ...event.payload,
@@ -125,10 +242,19 @@ export function buildKt4PrivateEventMirrorPayload(
     account: event.accountId,
     socialAccount: event.accountId,
     accountId: event.accountId,
+    accountIdentity,
+    accountLabel: participantLabel(accountIdentity),
+    accountDisplayName: accountIdentity?.displayName,
+    accountUsername: accountIdentity?.username,
     target: event.conversationId,
     conversationId: event.conversationId,
     chatId: event.conversationId,
     threadId: event.conversationId,
+    customerIdentity,
+    customerLabel: participantLabel(customerIdentity),
+    customerDisplayName: customerIdentity?.displayName,
+    customerUsername: customerIdentity?.username,
+    conversationLabel,
     messageId,
     clientMessageId,
     direction,
@@ -141,7 +267,7 @@ export function buildKt4PrivateEventMirrorPayload(
     translation: translatedText,
     translatedTextPreview: translatedText,
     summary: readPayloadText(event.payload, ['summary']) || originalText || translatedText || event.eventType,
-    conversationTitle: conversationTitle || event.conversationId,
+    conversationTitle: conversationTitle || conversationLabel || event.conversationId,
     msgTime: readPayloadText(event.payload, ['msgTime', 'messageTime', 'createdAt']) || event.occurredAt,
     messageTime: readPayloadText(event.payload, ['messageTime', 'msgTime', 'createdAt']) || event.occurredAt,
     occurredAt: event.occurredAt,

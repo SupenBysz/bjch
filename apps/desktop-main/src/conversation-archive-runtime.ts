@@ -149,6 +149,135 @@ export interface ConversationPrivateSyncSuccessInput {
   confirmedAt: string;
 }
 
+export type ConversationRiskMirrorTargetType = 'platform' | 'private';
+export type ConversationRiskMirrorStatus = 'pending' | 'syncing' | 'synced' | 'failed' | 'conflict';
+
+export interface ConversationRiskMirrorEnqueueInput {
+  event: ConversationEventV1;
+  targetType: ConversationRiskMirrorTargetType;
+  targetKey: string;
+  memberId: string;
+  tenantId: string;
+  payloadJson: string;
+  payloadHash: string;
+  status?: ConversationRiskMirrorStatus;
+  lastError?: string | null;
+  nextAttemptAt?: string | null;
+}
+
+export interface ConversationRiskMirrorOutboxItem {
+  syncId: string;
+  targetType: ConversationRiskMirrorTargetType;
+  targetKey: string;
+  eventId: string;
+  userId: string;
+  memberId: string;
+  tenantId: string;
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  eventType: ConversationEventV1['eventType'];
+  occurredAt: string;
+  payloadJson: string;
+  payloadHash: string;
+  status: ConversationRiskMirrorStatus;
+  attemptCount: number;
+  confirmationId?: string | null;
+  confirmedAt?: string | null;
+  lastError?: string | null;
+  nextAttemptAt?: string | null;
+  lastAttemptAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationRiskMirrorFailureInput {
+  syncId: string;
+  error: string;
+  retryable?: boolean;
+  nextAttemptAt?: string | null;
+}
+
+export interface ConversationRiskMirrorSuccessInput {
+  syncId: string;
+  confirmationId: string;
+  confirmedAt: string;
+}
+
+export interface ConversationRiskMirrorSnapshot {
+  totals: {
+    total: number;
+    pending: number;
+    syncing: number;
+    synced: number;
+    failed: number;
+    conflict: number;
+  };
+  targets: Record<
+    ConversationRiskMirrorTargetType,
+    {
+      total: number;
+      pending: number;
+      syncing: number;
+      synced: number;
+      failed: number;
+      conflict: number;
+      lastError?: string | null;
+      lastUpdatedAt?: string | null;
+    }
+  >;
+}
+
+export type ConversationRiskMirrorBackfillStatus = 'running' | 'completed' | 'failed';
+
+export interface ConversationRiskMirrorBackfillRunInput {
+  runId: string;
+  userId: string;
+  startedAt: string;
+  endedAt: string;
+  includePrivate?: boolean;
+  triggerSource?: string;
+}
+
+export interface ConversationRiskMirrorBackfillRun {
+  runId: string;
+  userId: string;
+  startedAt: string;
+  endedAt: string;
+  includePrivate: boolean;
+  triggerSource: string;
+  status: ConversationRiskMirrorBackfillStatus;
+  scannedCount: number;
+  enqueuedCount: number;
+  skippedCount: number;
+  existingCount: number;
+  failedCount: number;
+  lastOccurredAt?: string | null;
+  lastEventId?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
+export interface ConversationRiskMirrorBackfillEventItem {
+  event: ConversationEventV1;
+  observedAt: string;
+}
+
+export interface ConversationRiskMirrorBackfillProgressInput {
+  runId: string;
+  scannedIncrement?: number;
+  enqueuedIncrement?: number;
+  skippedIncrement?: number;
+  existingIncrement?: number;
+  failedIncrement?: number;
+  lastOccurredAt?: string | null;
+  lastEventId?: string | null;
+  status?: ConversationRiskMirrorBackfillStatus;
+  lastError?: string | null;
+}
+
 export interface ConversationArchiveRuntimeOptions {
   userDataPath: string;
 }
@@ -210,6 +339,26 @@ export interface ConversationArchiveRuntime {
   claimPendingPrivateSyncEvents(input?: { limit?: number; now?: string }): Promise<ConversationPrivateSyncOutboxItem[]>;
   markPrivateSyncEventSynced(input: ConversationPrivateSyncSuccessInput): Promise<ConversationPrivateSyncOutboxItem | null>;
   markPrivateSyncEventFailed(input: ConversationPrivateSyncFailureInput): Promise<ConversationPrivateSyncOutboxItem | null>;
+  enqueueRiskMirrorEvent(input: ConversationRiskMirrorEnqueueInput): Promise<ConversationRiskMirrorOutboxItem | null>;
+  claimPendingRiskMirrorEvents(input?: {
+    limit?: number;
+    now?: string;
+    targetType?: ConversationRiskMirrorTargetType;
+  }): Promise<ConversationRiskMirrorOutboxItem[]>;
+  markRiskMirrorEventSynced(input: ConversationRiskMirrorSuccessInput): Promise<ConversationRiskMirrorOutboxItem | null>;
+  markRiskMirrorEventFailed(input: ConversationRiskMirrorFailureInput): Promise<ConversationRiskMirrorOutboxItem | null>;
+  markRiskMirrorEventConflict(input: { syncId: string; error: string }): Promise<ConversationRiskMirrorOutboxItem | null>;
+  recoverAbandonedRiskMirrorEvents(): Promise<number>;
+  getRiskMirrorSnapshot(): Promise<ConversationRiskMirrorSnapshot>;
+  createRiskMirrorBackfillRun(input: ConversationRiskMirrorBackfillRunInput): Promise<ConversationRiskMirrorBackfillRun>;
+  getRiskMirrorBackfillRun(runId: string): Promise<ConversationRiskMirrorBackfillRun | null>;
+  queryRiskMirrorBackfillEvents(input: {
+    runId: string;
+    limit?: number;
+  }): Promise<{ run: ConversationRiskMirrorBackfillRun; events: ConversationRiskMirrorBackfillEventItem[] }>;
+  updateRiskMirrorBackfillProgress(
+    input: ConversationRiskMirrorBackfillProgressInput
+  ): Promise<ConversationRiskMirrorBackfillRun | null>;
   findCurrentMessage(input: {
     platform: string;
     accountId: string;
@@ -587,6 +736,564 @@ function recoverAbandonedPrivateSyncOutboxEvents(db: ConversationArchiveWriteCon
     WHERE user_id = ?
       AND status = 'syncing'
   `).run(now, userId);
+}
+
+function buildRiskMirrorSyncId(
+  targetType: ConversationRiskMirrorTargetType,
+  targetKey: string,
+  memberId: string,
+  tenantId: string,
+  eventId: string
+) {
+  return [targetType.trim(), targetKey.trim(), memberId.trim(), tenantId.trim(), eventId.trim()]
+    .map((value) => encodeURIComponent(value))
+    .join('::');
+}
+
+function coerceRiskMirrorTargetType(value: unknown): ConversationRiskMirrorTargetType {
+  return value === 'private' ? 'private' : 'platform';
+}
+
+function mapRiskMirrorOutboxRow(row: Record<string, unknown> | undefined): ConversationRiskMirrorOutboxItem | null {
+  if (!row) {
+    return null;
+  }
+
+  return {
+    syncId: `${row.sync_id ?? ''}`,
+    targetType: coerceRiskMirrorTargetType(row.target_type),
+    targetKey: `${row.target_key ?? ''}`,
+    eventId: `${row.event_id ?? ''}`,
+    userId: `${row.user_id ?? ''}`,
+    memberId: `${row.member_id ?? ''}`,
+    tenantId: `${row.tenant_id ?? ''}`,
+    platform: `${row.platform ?? ''}`,
+    accountId: `${row.account_id ?? ''}`,
+    conversationId: `${row.conversation_id ?? ''}`,
+    eventType: `${row.event_type ?? ''}` as ConversationEventV1['eventType'],
+    occurredAt: `${row.occurred_at ?? ''}`,
+    payloadJson: `${row.payload_json ?? '{}'}`,
+    payloadHash: `${row.payload_hash ?? ''}`,
+    status: `${row.status ?? 'pending'}` as ConversationRiskMirrorStatus,
+    attemptCount: Number(row.attempt_count ?? 0),
+    confirmationId: typeof row.confirmation_id === 'string' ? row.confirmation_id : null,
+    confirmedAt: typeof row.confirmed_at === 'string' ? row.confirmed_at : null,
+    lastError: typeof row.last_error === 'string' ? row.last_error : null,
+    nextAttemptAt: typeof row.next_attempt_at === 'string' ? row.next_attempt_at : null,
+    lastAttemptAt: typeof row.last_attempt_at === 'string' ? row.last_attempt_at : null,
+    createdAt: `${row.created_at ?? ''}`,
+    updatedAt: `${row.updated_at ?? ''}`
+  };
+}
+
+function readRiskMirrorOutboxItem(
+  db: ConversationArchiveWriteConnection,
+  syncId: string
+): ConversationRiskMirrorOutboxItem | null {
+  const row = db.prepare(`
+    SELECT *
+    FROM conversation_risk_mirror_outbox
+    WHERE sync_id = ?
+    LIMIT 1
+  `).get(syncId) as Record<string, unknown> | undefined;
+
+  return mapRiskMirrorOutboxRow(row);
+}
+
+function enqueueRiskMirrorOutboxEvent(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  input: ConversationRiskMirrorEnqueueInput
+): ConversationRiskMirrorOutboxItem | null {
+  const targetType = input.targetType;
+  const targetKey = input.targetKey.trim();
+  const memberId = input.memberId.trim();
+  const tenantId = input.tenantId.trim();
+  const eventId = input.event.eventId.trim();
+  const payloadJson = input.payloadJson.trim();
+  const payloadHash = input.payloadHash.trim();
+  if (!targetKey || !memberId || !tenantId || !eventId || !payloadJson || !payloadHash) {
+    return null;
+  }
+
+  const syncId = buildRiskMirrorSyncId(targetType, targetKey, memberId, tenantId, eventId);
+  const status = input.status ?? 'pending';
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO conversation_risk_mirror_outbox (
+      sync_id,
+      target_type,
+      target_key,
+      event_id,
+      user_id,
+      member_id,
+      tenant_id,
+      platform,
+      account_id,
+      conversation_id,
+      event_type,
+      occurred_at,
+      payload_json,
+      payload_hash,
+      status,
+      attempt_count,
+      last_error,
+      next_attempt_at,
+      created_at,
+      updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+    ON CONFLICT(target_type, target_key, event_id, member_id, tenant_id) DO UPDATE SET
+      payload_json = CASE
+        WHEN conversation_risk_mirror_outbox.status = 'synced' THEN conversation_risk_mirror_outbox.payload_json
+        ELSE excluded.payload_json
+      END,
+      payload_hash = CASE
+        WHEN conversation_risk_mirror_outbox.status = 'synced' THEN conversation_risk_mirror_outbox.payload_hash
+        ELSE excluded.payload_hash
+      END,
+      status = CASE
+        WHEN conversation_risk_mirror_outbox.status = 'synced' THEN conversation_risk_mirror_outbox.status
+        ELSE excluded.status
+      END,
+      last_error = CASE
+        WHEN conversation_risk_mirror_outbox.status = 'synced' THEN conversation_risk_mirror_outbox.last_error
+        ELSE excluded.last_error
+      END,
+      next_attempt_at = CASE
+        WHEN conversation_risk_mirror_outbox.status = 'synced' THEN conversation_risk_mirror_outbox.next_attempt_at
+        ELSE excluded.next_attempt_at
+      END,
+      updated_at = excluded.updated_at
+  `).run(
+    syncId,
+    targetType,
+    targetKey,
+    eventId,
+    userId,
+    memberId,
+    tenantId,
+    input.event.platform,
+    input.event.accountId,
+    input.event.conversationId,
+    input.event.eventType,
+    input.event.occurredAt,
+    payloadJson,
+    payloadHash,
+    status,
+    input.lastError ?? null,
+    input.nextAttemptAt ?? null,
+    now,
+    now
+  );
+
+  return readRiskMirrorOutboxItem(db, syncId);
+}
+
+function claimPendingRiskMirrorOutboxEvents(
+  db: ConversationArchiveWriteConnection,
+  userId: string,
+  input?: { limit?: number; now?: string; targetType?: ConversationRiskMirrorTargetType }
+): ConversationRiskMirrorOutboxItem[] {
+  const now = input?.now ?? new Date().toISOString();
+  const limit = Math.max(1, Math.min(input?.limit ?? 25, 100));
+  const rows = input?.targetType
+    ? (db.prepare(`
+        SELECT *
+        FROM conversation_risk_mirror_outbox
+        WHERE user_id = ?
+          AND target_type = ?
+          AND status IN ('pending', 'failed')
+          AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+        ORDER BY occurred_at ASC, created_at ASC
+        LIMIT ?
+      `).all(userId, input.targetType, now, limit) as Record<string, unknown>[])
+    : (db.prepare(`
+        SELECT *
+        FROM conversation_risk_mirror_outbox
+        WHERE user_id = ?
+          AND status IN ('pending', 'failed')
+          AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+        ORDER BY occurred_at ASC, created_at ASC
+        LIMIT ?
+      `).all(userId, now, limit) as Record<string, unknown>[]);
+
+  const items = rows.map((row) => mapRiskMirrorOutboxRow(row)).filter((item): item is ConversationRiskMirrorOutboxItem => Boolean(item));
+  for (const item of items) {
+    db.prepare(`
+      UPDATE conversation_risk_mirror_outbox
+      SET status = 'syncing',
+        attempt_count = attempt_count + 1,
+        last_attempt_at = ?,
+        updated_at = ?
+      WHERE sync_id = ?
+    `).run(now, now, item.syncId);
+    item.status = 'syncing';
+    item.attemptCount += 1;
+    item.lastAttemptAt = now;
+    item.updatedAt = now;
+  }
+
+  return items;
+}
+
+function markRiskMirrorOutboxEventSynced(
+  db: ConversationArchiveWriteConnection,
+  input: ConversationRiskMirrorSuccessInput
+): ConversationRiskMirrorOutboxItem | null {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_risk_mirror_outbox
+    SET status = 'synced',
+      confirmation_id = ?,
+      confirmed_at = ?,
+      last_error = NULL,
+      next_attempt_at = NULL,
+      updated_at = ?
+    WHERE sync_id = ?
+  `).run(input.confirmationId, input.confirmedAt, now, input.syncId);
+
+  return readRiskMirrorOutboxItem(db, input.syncId);
+}
+
+function markRiskMirrorOutboxEventFailed(
+  db: ConversationArchiveWriteConnection,
+  input: ConversationRiskMirrorFailureInput
+): ConversationRiskMirrorOutboxItem | null {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_risk_mirror_outbox
+    SET status = ?,
+      last_error = ?,
+      next_attempt_at = ?,
+      updated_at = ?
+    WHERE sync_id = ?
+  `).run(input.retryable === false ? 'conflict' : 'failed', input.error, input.nextAttemptAt ?? null, now, input.syncId);
+
+  return readRiskMirrorOutboxItem(db, input.syncId);
+}
+
+function markRiskMirrorOutboxEventConflict(
+  db: ConversationArchiveWriteConnection,
+  input: { syncId: string; error: string }
+): ConversationRiskMirrorOutboxItem | null {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE conversation_risk_mirror_outbox
+    SET status = 'conflict',
+      last_error = ?,
+      next_attempt_at = NULL,
+      updated_at = ?
+    WHERE sync_id = ?
+  `).run(input.error, now, input.syncId);
+
+  return readRiskMirrorOutboxItem(db, input.syncId);
+}
+
+function recoverAbandonedRiskMirrorOutboxEvents(db: ConversationArchiveWriteConnection, userId: string) {
+  const now = new Date().toISOString();
+  const result = db.prepare(`
+    UPDATE conversation_risk_mirror_outbox
+    SET status = 'failed',
+      last_error = COALESCE(last_error, 'risk_mirror_recovered_after_restart'),
+      next_attempt_at = NULL,
+      updated_at = ?
+    WHERE user_id = ?
+      AND status = 'syncing'
+  `).run(now, userId);
+  return Number(result.changes ?? 0);
+}
+
+function createEmptyRiskMirrorSnapshot(): ConversationRiskMirrorSnapshot {
+  const emptyTarget = {
+    total: 0,
+    pending: 0,
+    syncing: 0,
+    synced: 0,
+    failed: 0,
+    conflict: 0,
+    lastError: null,
+    lastUpdatedAt: null
+  };
+  return {
+    totals: {
+      total: 0,
+      pending: 0,
+      syncing: 0,
+      synced: 0,
+      failed: 0,
+      conflict: 0
+    },
+    targets: {
+      platform: { ...emptyTarget },
+      private: { ...emptyTarget }
+    }
+  };
+}
+
+function readRiskMirrorSnapshot(db: ConversationArchiveWriteConnection, userId: string): ConversationRiskMirrorSnapshot {
+  const snapshot = createEmptyRiskMirrorSnapshot();
+  const rows = db.prepare(`
+    SELECT target_type, status, COUNT(*) AS count, MAX(updated_at) AS updated_at
+    FROM conversation_risk_mirror_outbox
+    WHERE user_id = ?
+    GROUP BY target_type, status
+  `).all(userId) as Array<{ target_type?: unknown; status?: unknown; count?: unknown; updated_at?: unknown }>;
+
+  for (const row of rows) {
+    const targetType = coerceRiskMirrorTargetType(row.target_type);
+    const status = `${row.status ?? ''}` as ConversationRiskMirrorStatus;
+    const count = Number(row.count ?? 0);
+    if (!['pending', 'syncing', 'synced', 'failed', 'conflict'].includes(status)) {
+      continue;
+    }
+    snapshot.targets[targetType][status] += count;
+    snapshot.targets[targetType].total += count;
+    snapshot.targets[targetType].lastUpdatedAt =
+      typeof row.updated_at === 'string' ? row.updated_at : snapshot.targets[targetType].lastUpdatedAt;
+    snapshot.totals[status] += count;
+    snapshot.totals.total += count;
+  }
+
+  const errorRows = db.prepare(`
+    SELECT target_type, last_error, updated_at
+    FROM conversation_risk_mirror_outbox
+    WHERE user_id = ?
+      AND last_error IS NOT NULL
+    ORDER BY updated_at DESC
+    LIMIT 20
+  `).all(userId) as Array<{ target_type?: unknown; last_error?: unknown; updated_at?: unknown }>;
+
+  for (const row of errorRows) {
+    const targetType = coerceRiskMirrorTargetType(row.target_type);
+    if (!snapshot.targets[targetType].lastError && typeof row.last_error === 'string') {
+      snapshot.targets[targetType].lastError = row.last_error;
+      snapshot.targets[targetType].lastUpdatedAt = typeof row.updated_at === 'string' ? row.updated_at : null;
+    }
+  }
+
+  return snapshot;
+}
+
+function coerceRiskMirrorBackfillStatus(value: unknown): ConversationRiskMirrorBackfillStatus {
+  if (value === 'completed' || value === 'failed') {
+    return value;
+  }
+  return 'running';
+}
+
+function mapRiskMirrorBackfillRunRow(
+  row: Record<string, unknown> | undefined
+): ConversationRiskMirrorBackfillRun | null {
+  if (!row) {
+    return null;
+  }
+
+  return {
+    runId: `${row.run_id ?? ''}`,
+    userId: `${row.user_id ?? ''}`,
+    startedAt: `${row.started_at ?? ''}`,
+    endedAt: `${row.ended_at ?? ''}`,
+    includePrivate: Number(row.include_private ?? 0) === 1,
+    triggerSource: `${row.trigger_source ?? 'manual'}`,
+    status: coerceRiskMirrorBackfillStatus(row.status),
+    scannedCount: Number(row.scanned_count ?? 0),
+    enqueuedCount: Number(row.enqueued_count ?? 0),
+    skippedCount: Number(row.skipped_count ?? 0),
+    existingCount: Number(row.existing_count ?? 0),
+    failedCount: Number(row.failed_count ?? 0),
+    lastOccurredAt: typeof row.last_occurred_at === 'string' ? row.last_occurred_at : null,
+    lastEventId: typeof row.last_event_id === 'string' ? row.last_event_id : null,
+    lastError: typeof row.last_error === 'string' ? row.last_error : null,
+    createdAt: `${row.created_at ?? ''}`,
+    updatedAt: `${row.updated_at ?? ''}`,
+    completedAt: typeof row.completed_at === 'string' ? row.completed_at : null
+  };
+}
+
+function readRiskMirrorBackfillRun(
+  db: ConversationArchiveWriteConnection,
+  runId: string
+): ConversationRiskMirrorBackfillRun | null {
+  const row = db.prepare(`
+    SELECT *
+    FROM conversation_risk_mirror_backfill_run
+    WHERE run_id = ?
+    LIMIT 1
+  `).get(runId) as Record<string, unknown> | undefined;
+
+  return mapRiskMirrorBackfillRunRow(row);
+}
+
+function createRiskMirrorBackfillRunRecord(
+  db: ConversationArchiveWriteConnection,
+  activeUserId: string,
+  input: ConversationRiskMirrorBackfillRunInput
+): ConversationRiskMirrorBackfillRun {
+  const runId = input.runId.trim();
+  const userId = input.userId.trim();
+  const startedAt = input.startedAt.trim();
+  const endedAt = input.endedAt.trim();
+  if (!runId || !userId || !startedAt || !endedAt) {
+    throw new Error('risk_mirror_backfill_invalid_request');
+  }
+  if (userId !== activeUserId) {
+    throw new Error('risk_mirror_backfill_user_mismatch');
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO conversation_risk_mirror_backfill_run (
+      run_id,
+      user_id,
+      started_at,
+      ended_at,
+      include_private,
+      trigger_source,
+      status,
+      created_at,
+      updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)
+    ON CONFLICT(run_id) DO NOTHING
+  `).run(
+    runId,
+    userId,
+    startedAt,
+    endedAt,
+    input.includePrivate ? 1 : 0,
+    input.triggerSource?.trim() || 'manual',
+    now,
+    now
+  );
+
+  const run = readRiskMirrorBackfillRun(db, runId);
+  if (!run) {
+    throw new Error('risk_mirror_backfill_run_create_failed');
+  }
+  return run;
+}
+
+function parseArchivedConversationEventRow(row: Record<string, unknown>): ConversationRiskMirrorBackfillEventItem | null {
+  const eventId = `${row.event_id ?? ''}`.trim();
+  const conversationId = `${row.conversation_id ?? ''}`.trim();
+  const platform = `${row.platform ?? ''}`.trim();
+  const accountId = `${row.account_id ?? ''}`.trim();
+  const eventType = `${row.event_type ?? ''}` as ConversationEventV1['eventType'];
+  const occurredAt = `${row.occurred_at ?? ''}`.trim();
+  const payloadJson = typeof row.payload_json === 'string' ? row.payload_json : '{}';
+  if (!eventId || !conversationId || !platform || !accountId || !eventType || !occurredAt) {
+    return null;
+  }
+
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(payloadJson) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      payload = parsed as Record<string, unknown>;
+    }
+  } catch {
+    payload = {};
+  }
+
+  return {
+    event: {
+      eventId,
+      conversationId,
+      platform,
+      accountId,
+      eventType,
+      direction: row.direction === 'incoming' || row.direction === 'outgoing' ? row.direction : undefined,
+      messageId: typeof row.message_id === 'string' ? row.message_id : undefined,
+      clientMessageId: typeof row.client_message_id === 'string' ? row.client_message_id : undefined,
+      seq: Number(row.seq ?? 0),
+      occurredAt,
+      payload
+    },
+    observedAt: `${row.observed_at ?? ''}`
+  };
+}
+
+function queryRiskMirrorBackfillEventRows(
+  db: ConversationArchiveWriteConnection,
+  run: ConversationRiskMirrorBackfillRun,
+  limit: number
+): ConversationRiskMirrorBackfillEventItem[] {
+  const safeLimit = Math.max(1, Math.min(limit, 500));
+  const hasCursor = Boolean(run.lastOccurredAt && run.lastEventId);
+  const cursorOccurredAt = run.lastOccurredAt ?? '';
+  const cursorEventId = run.lastEventId ?? '';
+  const rows = hasCursor
+    ? (db.prepare(`
+        SELECT *
+        FROM conversation_message_event
+        WHERE user_id = ?
+          AND occurred_at >= ?
+          AND occurred_at <= ?
+          AND (occurred_at > ? OR (occurred_at = ? AND event_id > ?))
+        ORDER BY occurred_at ASC, event_id ASC
+        LIMIT ?
+      `).all(
+        run.userId,
+        run.startedAt,
+        run.endedAt,
+        cursorOccurredAt,
+        cursorOccurredAt,
+        cursorEventId,
+        safeLimit
+      ) as Record<string, unknown>[])
+    : (db.prepare(`
+        SELECT *
+        FROM conversation_message_event
+        WHERE user_id = ?
+          AND occurred_at >= ?
+          AND occurred_at <= ?
+        ORDER BY occurred_at ASC, event_id ASC
+        LIMIT ?
+      `).all(run.userId, run.startedAt, run.endedAt, safeLimit) as Record<string, unknown>[]);
+
+  return rows
+    .map((row) => parseArchivedConversationEventRow(row))
+    .filter((item): item is ConversationRiskMirrorBackfillEventItem => Boolean(item));
+}
+
+function updateRiskMirrorBackfillRunProgressRecord(
+  db: ConversationArchiveWriteConnection,
+  input: ConversationRiskMirrorBackfillProgressInput
+): ConversationRiskMirrorBackfillRun | null {
+  const now = new Date().toISOString();
+  const status = input.status ?? 'running';
+  const completedAt = status === 'completed' || status === 'failed' ? now : null;
+  db.prepare(`
+    UPDATE conversation_risk_mirror_backfill_run
+    SET scanned_count = scanned_count + ?,
+      enqueued_count = enqueued_count + ?,
+      skipped_count = skipped_count + ?,
+      existing_count = existing_count + ?,
+      failed_count = failed_count + ?,
+      last_occurred_at = COALESCE(?, last_occurred_at),
+      last_event_id = COALESCE(?, last_event_id),
+      status = ?,
+      last_error = ?,
+      updated_at = ?,
+      completed_at = COALESCE(?, completed_at)
+    WHERE run_id = ?
+  `).run(
+    Math.max(0, input.scannedIncrement ?? 0),
+    Math.max(0, input.enqueuedIncrement ?? 0),
+    Math.max(0, input.skippedIncrement ?? 0),
+    Math.max(0, input.existingIncrement ?? 0),
+    Math.max(0, input.failedIncrement ?? 0),
+    input.lastOccurredAt ?? null,
+    input.lastEventId ?? null,
+    status,
+    input.lastError ?? null,
+    now,
+    completedAt,
+    input.runId
+  );
+
+  return readRiskMirrorBackfillRun(db, input.runId);
 }
 
 function applyMigrations(db: DatabaseSync) {
@@ -3024,6 +3731,169 @@ export function createConversationArchiveRuntime(options: ConversationArchiveRun
       }
 
       return withImmediateTransaction(database, () => markPrivateSyncOutboxEventFailed(database!, input));
+    },
+    async enqueueRiskMirrorEvent(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => enqueueRiskMirrorOutboxEvent(database!, activeUserId, input));
+    },
+    async claimPendingRiskMirrorEvents(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => claimPendingRiskMirrorOutboxEvents(database!, activeUserId, input));
+    },
+    async markRiskMirrorEventSynced(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => markRiskMirrorOutboxEventSynced(database!, input));
+    },
+    async markRiskMirrorEventFailed(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => markRiskMirrorOutboxEventFailed(database!, input));
+    },
+    async markRiskMirrorEventConflict(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => markRiskMirrorOutboxEventConflict(database!, input));
+    },
+    async recoverAbandonedRiskMirrorEvents() {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => recoverAbandonedRiskMirrorOutboxEvents(database!, activeUserId));
+    },
+    async getRiskMirrorSnapshot() {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        return createEmptyRiskMirrorSnapshot();
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        return createEmptyRiskMirrorSnapshot();
+      }
+
+      return readRiskMirrorSnapshot(database, activeUserId);
+    },
+    async createRiskMirrorBackfillRun(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () =>
+        createRiskMirrorBackfillRunRecord(database!, activeUserId, input)
+      );
+    },
+    async getRiskMirrorBackfillRun(runId) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const run = readRiskMirrorBackfillRun(database, `${runId ?? ''}`.trim());
+      if (run && run.userId !== activeUserId) {
+        return null;
+      }
+      return run;
+    },
+    async queryRiskMirrorBackfillEvents(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      const run = readRiskMirrorBackfillRun(database, `${input.runId ?? ''}`.trim());
+      if (!run || run.userId !== activeUserId) {
+        throw new Error('risk_mirror_backfill_run_not_found');
+      }
+
+      return {
+        run,
+        events: queryRiskMirrorBackfillEventRows(database, run, input.limit ?? 100)
+      };
+    },
+    async updateRiskMirrorBackfillProgress(input) {
+      const activeUserId = currentUserId;
+      if (!activeUserId) {
+        throw new Error('conversation_archive_user_required');
+      }
+
+      await prepareReadyDatabase(activeUserId);
+      if (!database) {
+        throw new Error('conversation_archive_database_unavailable');
+      }
+
+      return withImmediateTransaction(database, () => {
+        const run = readRiskMirrorBackfillRun(database!, `${input.runId ?? ''}`.trim());
+        if (!run || run.userId !== activeUserId) {
+          return null;
+        }
+        return updateRiskMirrorBackfillRunProgressRecord(database!, input);
+      });
     },
     async updateAssetUploadRecord(input) {
       const activeUserId = currentUserId;

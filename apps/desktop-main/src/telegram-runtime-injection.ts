@@ -17,6 +17,7 @@ import type {
   TranslationRequestV1
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
+import { buildRiskParticipantSnapshot } from './risk-participant-identity';
 import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface TelegramRuntimeInjectionControllerOptions {
@@ -641,6 +642,12 @@ export function createTelegramRuntimeInjectionController(
 ): TelegramRuntimeInjectionController {
   const snapshot = createBaseSnapshot();
   let nextSeq = 100;
+  let lastAccountIdentityHints: {
+    accountUid?: string;
+    accountUsername?: string;
+    accountDisplayName?: string;
+    accountLabel?: string;
+  } = {};
   let lastConversation: TelegramConversationSnapshotV1 = {
     conversationId: 'telegram-fixture-conversation',
     peerId: 'telegram-fixture-peer',
@@ -803,6 +810,23 @@ export function createTelegramRuntimeInjectionController(
     messageObservationSummary.lastSourceSignals = readMessageSourceSignals(message);
     messageObservationSummary.lastConfidence =
       typeof message.confidence === 'number' && Number.isFinite(message.confidence) ? message.confidence : undefined;
+    const participantSnapshot = buildRiskParticipantSnapshot({
+      platform: 'telegram',
+      accountId: options.accountId,
+      accountUid: lastAccountIdentityHints.accountUid,
+      accountUsername: lastAccountIdentityHints.accountUsername,
+      accountDisplayName: lastAccountIdentityHints.accountDisplayName,
+      accountLabel: lastAccountIdentityHints.accountLabel,
+      conversationId: message.conversationId,
+      conversationPeerId: lastConversation.peerId,
+      conversationKind: lastConversation.kind,
+      conversationTitle: message.conversationTitle ?? lastConversation.title,
+      customerId:
+        lastConversation.kind === 'user' || lastConversation.kind === 'bot'
+          ? lastConversation.peerId
+          : message.conversationId,
+      observedAt: message.observedAt ?? message.deletedAt ?? message.sentAt
+    });
 
     const event: ConversationEventV1 = {
       eventId: isDeleted ? `telegram-runtime:deleted:${message.messageId}` : `telegram-runtime:${message.messageId}`,
@@ -813,9 +837,15 @@ export function createTelegramRuntimeInjectionController(
       direction: message.direction,
       messageId: message.messageId,
       clientMessageId: message.clientMessageId,
+      accountIdentity: participantSnapshot.accountIdentity,
+      customerIdentity: participantSnapshot.customerIdentity,
+      conversationLabel: participantSnapshot.conversationLabel,
       seq: nextSeq++,
       occurredAt: message.deletedAt ?? message.sentAt,
       payload: {
+        accountIdentity: participantSnapshot.accountIdentity,
+        customerIdentity: participantSnapshot.customerIdentity,
+        conversationLabel: participantSnapshot.conversationLabel,
         text: message.text,
         html: message.html,
         attachments: message.attachments,
@@ -981,6 +1011,12 @@ export function createTelegramRuntimeInjectionController(
                   ? (signal.payload.payload.payload as Record<string, unknown>)
                   : undefined;
               if (payload) {
+                lastAccountIdentityHints = {
+                  accountUid: readStringRecordField(payload, 'uid'),
+                  accountUsername: readStringRecordField(payload, 'username'),
+                  accountDisplayName: readStringRecordField(payload, 'displayName'),
+                  accountLabel: readStringRecordField(payload, 'displayName') ?? readStringRecordField(payload, 'username')
+                };
                 await options.hostApi.identity.upsert({
                   platform: 'telegram',
                   accountId: readStringRecordField(payload, 'accountId') ?? options.accountId,
@@ -1126,6 +1162,23 @@ export function createTelegramRuntimeInjectionController(
 
       markStage('send_gate');
       refreshOverallStatus();
+      const participantSnapshot = buildRiskParticipantSnapshot({
+        platform: 'telegram',
+        accountId: options.accountId,
+        accountUid: lastAccountIdentityHints.accountUid,
+        accountUsername: lastAccountIdentityHints.accountUsername,
+        accountDisplayName: lastAccountIdentityHints.accountDisplayName,
+        accountLabel: lastAccountIdentityHints.accountLabel,
+        conversationId: request.conversationId,
+        conversationPeerId: lastConversation.peerId,
+        conversationKind: lastConversation.kind,
+        conversationTitle: lastConversation.title,
+        customerId:
+          lastConversation.kind === 'user' || lastConversation.kind === 'bot'
+            ? lastConversation.peerId
+            : request.conversationId,
+        observedAt: request.occurredAt
+      });
 
       return options.hostApi.requestSendGate({
         eventId: `telegram-runtime:draft:${request.clientMessageId ?? Date.now()}`,
@@ -1135,10 +1188,17 @@ export function createTelegramRuntimeInjectionController(
         eventType: 'message.outgoing.draft',
         direction: 'outgoing',
         clientMessageId: request.clientMessageId,
+        accountIdentity: participantSnapshot.accountIdentity,
+        customerIdentity: participantSnapshot.customerIdentity,
+        conversationLabel: participantSnapshot.conversationLabel,
         seq: nextSeq++,
         occurredAt: request.occurredAt,
         payload: {
+          accountIdentity: participantSnapshot.accountIdentity,
+          customerIdentity: participantSnapshot.customerIdentity,
+          conversationLabel: participantSnapshot.conversationLabel,
           text: request.text,
+          conversationTitle: lastConversation.title,
           replyToMessageId: request.replyToMessageId,
           translationStatus: 'pending'
         }

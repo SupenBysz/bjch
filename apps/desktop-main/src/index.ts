@@ -161,7 +161,11 @@ import { createAnnouncementRuntime } from './announcement-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
-import { createConversationArchiveRuntime, type ConversationPrivateSyncOutboxItem } from './conversation-archive-runtime';
+import {
+  createConversationArchiveRuntime,
+  type ConversationPrivateSyncOutboxItem,
+  type ConversationRiskMirrorOutboxItem
+} from './conversation-archive-runtime';
 import {
   formatPreviewLanguageLabelForCompactDisplay,
   normalizePreviewLanguageCode,
@@ -442,6 +446,7 @@ interface WorkspaceBrowserBounds {
 interface WorkspaceBrowserViewHandle {
   binding: WorkspaceBrowserBinding;
   view: BrowserView;
+  generation: number;
   currentUrl: string;
   attached: boolean;
   lastActivatedAt: number;
@@ -449,6 +454,69 @@ interface WorkspaceBrowserViewHandle {
   runtimeControllerKey?: string;
   runtimeSelectionSignature?: string | null;
   runtimeInjectedUrl?: string | null;
+  navigationTargetUrl?: string | null;
+  navigationPromise?: Promise<void> | null;
+  runtimeThemeApplyPromise?: Promise<void> | null;
+  runtimeThemeApplyTarget?: DesktopWindowTheme | null;
+  runtimeThemePendingTarget?: DesktopWindowTheme | null;
+}
+
+type WorkspaceBrowserRecoveryLevel = 'L0' | 'L1' | 'L2' | 'L3';
+type WorkspaceBrowserRecoveryAction = 'observe' | 'autofix' | 'delayed_reload' | 'hard_rebuild';
+type WorkspaceBrowserRecoveryTimerPurpose = 'probe' | 'hard-resync' | 'takeover';
+
+interface WorkspaceBrowserRecoveryDetectorSnapshot {
+  hasError?: boolean;
+  hasBrokenLogin?: boolean;
+  hasTakeoverPrompt?: boolean;
+  hasQr?: boolean;
+  hasPaneSide?: boolean;
+  hasMessageList?: boolean;
+  hasComposer?: boolean;
+  hasRuntimeInstalled?: boolean;
+  hasConversationSnapshot?: boolean;
+  hasVisibleDialog?: boolean;
+  hasNormalSignal?: boolean;
+  looksLikeSyncLoading?: boolean;
+  readyState?: string;
+  elapsedMs?: number;
+  serviceWorkerState?: string;
+  serviceWorkerError?: string | null;
+  title?: string;
+  url?: string;
+  textPreview?: string;
+  visibleDialogTextPreview?: string;
+}
+
+interface WorkspaceBrowserRecoveryInputSnapshot {
+  draftLength: number;
+  nativeDraftLength: number;
+  composing: boolean;
+  activeElement?: string | null;
+  draftStateReadable: boolean;
+}
+
+interface WorkspaceBrowserRecoverySnapshot {
+  detectorSnapshot: WorkspaceBrowserRecoveryDetectorSnapshot;
+  inputSnapshot: WorkspaceBrowserRecoveryInputSnapshot;
+}
+
+interface WorkspaceBrowserRecoveryTimerRecord {
+  purpose: WorkspaceBrowserRecoveryTimerPurpose;
+  timer: NodeJS.Timeout;
+}
+
+interface WorkspaceBrowserRecoveryState {
+  generation: number;
+  inFlight: boolean;
+  lastAction?: WorkspaceBrowserRecoveryAction;
+  lastReason?: string;
+  lastDetectorSnapshot?: WorkspaceBrowserRecoveryDetectorSnapshot;
+  lastBlockedByDraftAt?: string;
+  platformErrorStableCount: number;
+  brokenLoginStableCount: number;
+  takeoverStableCount: number;
+  timers: WorkspaceBrowserRecoveryTimerRecord[];
 }
 
 interface WorkspaceRuntimePreferredColorSchemeState {
@@ -630,6 +698,10 @@ const billingServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_BILLING_BASE_URL
 );
 const privateServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL);
+const privateServiceConfigured = Boolean(
+  normalizeConfiguredBaseUrl(process.env.KT4_PRIVATE_SERVICE_URL) ??
+  normalizeConfiguredBaseUrl(process.env.KT4_BACKEND_BASE_URL)
+);
 const deviceServiceBaseUrl = resolveOptionalKt4ServiceBaseUrl(
   process.env.KT4_DEVICE_SERVICE_URL,
   process.env.KT4_DEVICE_RUNTIME_BASE_URL,
@@ -2819,12 +2891,28 @@ class PrivateConversationSyncError extends Error {
     this.retryable = retryable;
   }
 }
+class RiskMirrorSyncError extends Error {
+  retryable: boolean;
+
+  constructor(message: string, retryable = true) {
+    super(message);
+    this.name = 'RiskMirrorSyncError';
+    this.retryable = retryable;
+  }
+}
 
 function hashPrivateConversationSyncPayload(payloadJson: string) {
   return createHash('sha256').update(payloadJson).digest('hex');
 }
+function hashRiskMirrorPayload(payloadJson: string) {
+  return createHash('sha256').update(payloadJson).digest('hex');
+}
 
 function nextPrivateConversationSyncAttemptAt(attemptCount: number) {
+  const retryDelayMs = Math.min(5 * 60 * 1000, Math.max(1000, 2 ** Math.min(attemptCount, 8) * 1000));
+  return new Date(Date.now() + retryDelayMs).toISOString();
+}
+function nextRiskMirrorAttemptAt(attemptCount: number) {
   const retryDelayMs = Math.min(5 * 60 * 1000, Math.max(1000, 2 ** Math.min(attemptCount, 8) * 1000));
   return new Date(Date.now() + retryDelayMs).toISOString();
 }
@@ -2861,6 +2949,46 @@ async function queryPrivateConfirmation(
   const confirmation = payload.data?.confirmation;
   if (!response.ok || !payload.success || !confirmation?.confirmationId || !confirmation.confirmedAt) {
     throw new Error(payload.message ?? payload.code ?? 'private_confirmation_query_failed');
+  }
+
+  return {
+    confirmationId: confirmation.confirmationId,
+    confirmedAt: confirmation.confirmedAt
+  };
+}
+
+function buildRiskMirrorRequestHeaders(correlationId: string, requireAuth: boolean) {
+  const accessToken = authRuntime.getAccessToken();
+  if (requireAuth && !accessToken) {
+    throw new RiskMirrorSyncError('risk_mirror_auth_unavailable', true);
+  }
+
+  return sanitizeHttpHeaders({
+    'Content-Type': 'application/json',
+    'X-Trace-ID': correlationId,
+    'X-Correlation-Id': correlationId,
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+  });
+}
+
+async function queryRiskMirrorConfirmation(
+  baseUrl: string,
+  item: ConversationRiskMirrorOutboxItem,
+  correlationId: string
+): Promise<PrivateDispatchConfirmationProof> {
+  const url = new URL(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/confirmations/event-mirror/${encodeURIComponent(item.eventId)}`);
+  url.searchParams.set('memberId', item.memberId);
+  url.searchParams.set('tenantId', item.tenantId);
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: buildRiskMirrorRequestHeaders(correlationId, item.targetType === 'platform')
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as PrivateConfirmationQueryPayload;
+  const confirmation = payload.data?.confirmation;
+  if (!response.ok || !payload.success || !confirmation?.confirmationId || !confirmation.confirmedAt) {
+    throw new RiskMirrorSyncError(payload.message ?? payload.code ?? 'risk_mirror_confirmation_query_failed', response.status !== 404);
   }
 
   return {
@@ -2921,6 +3049,78 @@ async function dispatchPrivateConversationSyncOutboxItem(
     memberId: item.memberId,
     tenantId: item.tenantId
   });
+}
+
+function resolveRiskMirrorDispatchBaseUrl(item: ConversationRiskMirrorOutboxItem) {
+  if (item.targetType === 'platform') {
+    if (!privateServiceConfigured) {
+      throw new RiskMirrorSyncError('risk_mirror_platform_config_missing', true);
+    }
+    return privateServiceBaseUrl;
+  }
+
+  const runtime = authRuntime.snapshot().privateRuntime;
+  if (runtime?.enabled && runtime.runtimeMode === 'private' && runtime.mirrorBaseUrl) {
+    return resolveKt4ServiceBaseUrl(runtime.mirrorBaseUrl);
+  }
+
+  throw new RiskMirrorSyncError('risk_mirror_private_target_unavailable', true);
+}
+
+async function dispatchRiskMirrorOutboxItem(
+  item: ConversationRiskMirrorOutboxItem,
+  correlationId: string
+): Promise<PrivateDispatchConfirmationProof> {
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(item.payloadJson) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('risk_mirror_payload_invalid');
+    }
+    payload = parsed as Record<string, unknown>;
+  } catch (error) {
+    throw new RiskMirrorSyncError(error instanceof Error ? error.message : 'risk_mirror_payload_invalid', false);
+  }
+
+  const baseUrl = resolveRiskMirrorDispatchBaseUrl(item);
+  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/api/v1/privacy/events/mirror`, {
+    method: 'POST',
+    headers: buildRiskMirrorRequestHeaders(correlationId, item.targetType === 'platform'),
+    body: JSON.stringify({
+      eventId: item.eventId,
+      memberId: item.memberId,
+      tenantId: item.tenantId,
+      sourceType: `desktop.${item.platform}`,
+      payload,
+      occurredAt: item.occurredAt
+    })
+  });
+
+  const body = (await response.json().catch(() => ({}))) as {
+    success?: boolean;
+    code?: string;
+    message?: string;
+  };
+
+  if (response.status === 409) {
+    try {
+      return await queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`);
+    } catch (error) {
+      throw new RiskMirrorSyncError(
+        error instanceof Error ? error.message : 'risk_mirror_conflict_unconfirmed',
+        false
+      );
+    }
+  }
+
+  if (!response.ok || body.success === false) {
+    throw new RiskMirrorSyncError(
+      body.message ?? body.code ?? `risk_mirror_failed_${response.status}`,
+      response.status >= 500 || response.status === 408 || response.status === 429
+    );
+  }
+
+  return queryRiskMirrorConfirmation(baseUrl, item, `${correlationId}-confirmation`);
 }
 
 const privateModeModule = createPrivateModeModuleSkeleton({
@@ -3091,15 +3291,29 @@ let privateSyncSnapshot: {
   lastBatchSize: 0
 };
 let privateConversationSyncFlushInFlight: Promise<void> | null = null;
+let riskMirrorSnapshot: {
+  status: 'idle' | 'success' | 'failed';
+  lastBatchSize: number;
+  platformAcceptedCount?: number;
+  platformRejectedCount?: number;
+  privateAcceptedCount?: number;
+  privateRejectedCount?: number;
+  recoveredCount?: number;
+  recoverableCount?: number;
+  lastError?: string;
+} = {
+  status: 'idle',
+  lastBatchSize: 0
+};
+let riskMirrorFlushInFlight: Promise<void> | null = null;
 const pluginObservedPlatformStates = new Map<string, HostPluginObservedPlatformSnapshot>();
 let lastPrivateServiceContextSyncAt = 0;
 const runtimeWindowHandles = new Map<RuntimePlatform, RuntimeWindowHandle>();
 const runtimeInjectionControllers = new Map<string, RuntimeInjectionController>();
 let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSelection>();
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
-const workspaceBrowserResetAttempts = new Set<string>();
-const workspaceBrowserPlatformErrorRecoveryAttempts = new Set<string>();
-const workspaceBrowserBrokenLoginRecoveryAttempts = new Map<string, number>();
+let workspaceBrowserGenerationCounter = 0;
+const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
@@ -3163,18 +3377,50 @@ async function applyWorkspaceRuntimeThemeToHandle(
     return;
   }
 
-  try {
-    await handle.view.webContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(theme), true);
-  } catch (error) {
-    console.warn('[workspace-browser] apply runtime theme failed', {
-      instanceId: handle.binding.instanceId,
-      platform: handle.binding.platform,
-      theme,
-      error: error instanceof Error ? error.message : String(error)
-    });
+  if (handle.runtimeThemeApplyPromise) {
+    handle.runtimeThemePendingTarget = theme;
+    return handle.runtimeThemeApplyPromise;
   }
 
-  await applyWorkspaceRuntimePreferredColorSchemeToHandle(handle, theme);
+  const applyPromise = (async () => {
+    let nextTheme: DesktopWindowTheme | null = theme;
+    while (nextTheme) {
+      const targetTheme = nextTheme;
+      handle.runtimeThemeApplyTarget = targetTheme;
+      handle.runtimeThemePendingTarget = null;
+
+      if (handle.view.webContents.isDestroyed()) {
+        return;
+      }
+
+      try {
+        await handle.view.webContents.executeJavaScript(buildWorkspaceRuntimeThemeScript(targetTheme), true);
+      } catch (error) {
+        console.warn('[workspace-browser] apply runtime theme failed', {
+          instanceId: handle.binding.instanceId,
+          platform: handle.binding.platform,
+          theme: targetTheme,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+
+      await applyWorkspaceRuntimePreferredColorSchemeToHandle(handle, targetTheme);
+      if (handle.runtimeThemePendingTarget && handle.runtimeThemePendingTarget !== targetTheme) {
+        nextTheme = handle.runtimeThemePendingTarget;
+        continue;
+      }
+      nextTheme = null;
+    }
+  })().finally(() => {
+    if (handle.runtimeThemeApplyPromise === applyPromise) {
+      handle.runtimeThemeApplyPromise = null;
+      handle.runtimeThemeApplyTarget = null;
+      handle.runtimeThemePendingTarget = null;
+    }
+  });
+
+  handle.runtimeThemeApplyPromise = applyPromise;
+  return applyPromise;
 }
 
 async function applyWorkspaceRuntimeThemeToWorkspaceViews(theme: DesktopWindowTheme = workspaceRuntimeTheme) {
@@ -4661,6 +4907,7 @@ function buildWorkspaceBrowserLifecycleSnapshot(
     instanceId: handle.binding.instanceId,
     platform: handle.binding.platform,
     reason,
+    generation: handle.generation,
     poolSize: workspaceBrowserViewHandles.size,
     keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
     attached: handle.attached,
@@ -4682,6 +4929,141 @@ function logWorkspaceBrowserLifecycle(
   details: WorkspaceBrowserLifecycleDetails = {}
 ) {
   console[level](`[workspace-browser] lifecycle:${event}`, buildWorkspaceBrowserLifecycleSnapshot(handle, reason, details));
+}
+
+function createWorkspaceBrowserGeneration() {
+  workspaceBrowserGenerationCounter += 1;
+  return workspaceBrowserGenerationCounter;
+}
+
+function createWorkspaceBrowserRecoveryState(generation: number): WorkspaceBrowserRecoveryState {
+  return {
+    generation,
+    inFlight: false,
+    platformErrorStableCount: 0,
+    brokenLoginStableCount: 0,
+    takeoverStableCount: 0,
+    timers: []
+  };
+}
+
+function clearWorkspaceBrowserRecoveryTimers(
+  instanceId: string,
+  purpose?: WorkspaceBrowserRecoveryTimerPurpose
+) {
+  const state = workspaceBrowserRecoveryStates.get(instanceId);
+  if (!state) {
+    return;
+  }
+
+  const remaining: WorkspaceBrowserRecoveryTimerRecord[] = [];
+  for (const record of state.timers) {
+    if (!purpose || record.purpose === purpose) {
+      clearTimeout(record.timer);
+    } else {
+      remaining.push(record);
+    }
+  }
+  state.timers = remaining;
+}
+
+function clearWorkspaceBrowserRecoveryState(instanceId: string) {
+  clearWorkspaceBrowserRecoveryTimers(instanceId);
+  workspaceBrowserRecoveryStates.delete(instanceId);
+}
+
+function getWorkspaceBrowserRecoveryState(handle: WorkspaceBrowserViewHandle) {
+  const existing = workspaceBrowserRecoveryStates.get(handle.binding.instanceId);
+  if (existing && existing.generation === handle.generation) {
+    return existing;
+  }
+
+  if (existing) {
+    clearWorkspaceBrowserRecoveryTimers(handle.binding.instanceId);
+  }
+  const next = createWorkspaceBrowserRecoveryState(handle.generation);
+  workspaceBrowserRecoveryStates.set(handle.binding.instanceId, next);
+  return next;
+}
+
+function resetWorkspaceBrowserRecoveryStableCounts(state: WorkspaceBrowserRecoveryState) {
+  state.platformErrorStableCount = 0;
+  state.brokenLoginStableCount = 0;
+  state.takeoverStableCount = 0;
+}
+
+function removeWorkspaceBrowserRecoveryTimer(
+  state: WorkspaceBrowserRecoveryState,
+  timer: NodeJS.Timeout
+) {
+  state.timers = state.timers.filter((record) => record.timer !== timer);
+}
+
+function logWorkspaceBrowserRecovery(
+  level: 'info' | 'warn' | 'error',
+  event: string,
+  handle: WorkspaceBrowserViewHandle,
+  details: WorkspaceBrowserLifecycleDetails = {}
+) {
+  const state = workspaceBrowserRecoveryStates.get(handle.binding.instanceId);
+  console[level](`[workspace-browser] recovery:${event}`, {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform,
+    generation: handle.generation,
+    timerCount: state?.timers.length ?? 0,
+    inFlight: state?.inFlight ?? false,
+    ...details
+  });
+}
+
+function hasWorkspaceBrowserBlockingInput(snapshot?: WorkspaceBrowserRecoveryInputSnapshot | null) {
+  if (!snapshot || !snapshot.draftStateReadable) {
+    return false;
+  }
+  return snapshot.draftLength > 0 || snapshot.nativeDraftLength > 0 || snapshot.composing;
+}
+
+function buildWorkspaceBrowserRecoveryBlockedReason(snapshot: WorkspaceBrowserRecoveryInputSnapshot) {
+  if (snapshot.composing) {
+    return 'composition_in_progress';
+  }
+  if (snapshot.draftLength > 0) {
+    return 'managed_composer_draft';
+  }
+  if (snapshot.nativeDraftLength > 0) {
+    return 'native_composer_draft';
+  }
+  return 'none';
+}
+
+function scheduleWorkspaceBrowserRecoveryTimers(
+  handle: WorkspaceBrowserViewHandle,
+  purpose: WorkspaceBrowserRecoveryTimerPurpose,
+  delays: number[],
+  run: (currentHandle: WorkspaceBrowserViewHandle, scheduledDelayMs: number) => void
+) {
+  const state = getWorkspaceBrowserRecoveryState(handle);
+  clearWorkspaceBrowserRecoveryTimers(handle.binding.instanceId, purpose);
+  const generation = handle.generation;
+  for (const delay of delays) {
+    const timer = setTimeout(() => {
+      const currentState = workspaceBrowserRecoveryStates.get(handle.binding.instanceId);
+      if (currentState) {
+        removeWorkspaceBrowserRecoveryTimer(currentState, timer);
+      }
+
+      const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
+      if (
+        !currentHandle ||
+        currentHandle.generation !== generation ||
+        currentHandle.view.webContents.isDestroyed()
+      ) {
+        return;
+      }
+      run(currentHandle, delay);
+    }, delay);
+    state.timers.push({ purpose, timer });
+  }
 }
 
 function resolvePreferredDevToolsTarget() {
@@ -4781,8 +5163,60 @@ function scheduleWorkspaceBrowserHardResync(
     return;
   }
 
-  delays.forEach((delay) => {
-    setTimeout(() => {
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.view.webContents.isDestroyed()) {
+    return;
+  }
+
+  scheduleWorkspaceBrowserRecoveryTimers(handle, 'hard-resync', delays, (currentHandle, delay) => {
+    const state = getWorkspaceBrowserRecoveryState(currentHandle);
+    if (state.inFlight) {
+      logWorkspaceBrowserRecovery('info', 'hard-resync-skipped', currentHandle, {
+        reason,
+        action: 'hard_rebuild',
+        level: 'L3',
+        skippedReason: 'recovery_in_flight',
+        scheduledDelayMs: delay,
+        ...details
+      });
+      return;
+    }
+
+    const actualUrl = currentHandle.view.webContents.getURL();
+    const allowHardRebuild =
+      reason === 'webcontents_crashed' ||
+      currentHandle.view.webContents.isDestroyed() ||
+      !actualUrl ||
+      actualUrl === 'about:blank' ||
+      actualUrl === 'data:text/html,chromewebdata/' ||
+      actualUrl.startsWith('data:text/html,');
+
+    if (!allowHardRebuild) {
+      logWorkspaceBrowserRecovery('info', 'hard-resync-deferred', currentHandle, {
+        reason,
+        action: 'observe',
+        level: 'L0',
+        actualUrl,
+        scheduledDelayMs: delay,
+        ...details
+      });
+      return;
+    }
+
+    state.inFlight = true;
+    state.lastAction = 'hard_rebuild';
+    state.lastReason = String(reason);
+    clearWorkspaceBrowserRecoveryTimers(currentHandle.binding.instanceId, 'hard-resync');
+    logWorkspaceBrowserRecovery('warn', 'hard-resync-start', currentHandle, {
+      reason,
+      action: 'hard_rebuild',
+      level: 'L3',
+      actualUrl,
+      scheduledDelayMs: delay,
+      ...details
+    });
+
+    try {
       const nextDesiredState = latestWorkspaceBrowserDesiredState;
       if (
         !nextDesiredState ||
@@ -4792,14 +5226,13 @@ function scheduleWorkspaceBrowserHardResync(
         return;
       }
 
-      const currentHandle = workspaceBrowserViewHandles.get(instanceId);
-      if (currentHandle) {
-        destroyWorkspaceBrowserView(currentHandle, reason, {
-          ...details,
-          requestId: nextDesiredState.requestId,
-          scheduledDelayMs: delay
-        });
-      }
+      destroyWorkspaceBrowserView(currentHandle, reason, {
+        ...details,
+        requestId: nextDesiredState.requestId,
+        scheduledDelayMs: delay,
+        recoveryLevel: 'L3',
+        recoveryAction: 'hard_rebuild'
+      });
 
       void syncWorkspaceBrowserView({
         requestId: nextDesiredState.requestId,
@@ -4809,7 +5242,9 @@ function scheduleWorkspaceBrowserHardResync(
         instanceId: nextDesiredState.instanceId ?? null,
         bounds: nextDesiredState.bounds ?? null
       });
-    }, delay);
+    } finally {
+      state.inFlight = false;
+    }
   });
 }
 
@@ -4865,23 +5300,391 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
       actualUrl,
       actuallyAttached
     });
-    destroyWorkspaceBrowserView(currentHandle, 'load_watchdog_recovery', {
+    scheduleWorkspaceBrowserHardResync(currentHandle.binding.instanceId, [0], 'load_watchdog_recovery', {
       requestId: desiredState.requestId,
       desiredVisible: desiredState.visible,
       desiredInstanceId: desiredState.instanceId ?? null,
       actualUrl,
       actuallyAttached
     });
-    void syncWorkspaceBrowserView({
-      requestId: desiredState.requestId,
-      userId: desiredState.userId,
-      visible: desiredState.visible,
-      platform: desiredState.platform,
-      instanceId: desiredState.instanceId ?? null,
-      bounds: desiredState.bounds ?? null
-    });
   }, delay);
   workspaceBrowserLoadWatchTimers.set(handle.binding.instanceId, timer);
+}
+
+async function flushRiskMirrorOutbox(reason = 'manual') {
+  if (riskMirrorFlushInFlight) {
+    return riskMirrorFlushInFlight;
+  }
+
+  riskMirrorFlushInFlight = (async () => {
+    const items = await conversationArchiveRuntime.claimPendingRiskMirrorEvents({ limit: 25 });
+    if (items.length === 0) {
+      riskMirrorSnapshot = {
+        status: 'success',
+        lastBatchSize: 0,
+        platformAcceptedCount: 0,
+        platformRejectedCount: 0,
+        privateAcceptedCount: 0,
+        privateRejectedCount: 0
+      };
+      return;
+    }
+
+    let platformAcceptedCount = 0;
+    let platformRejectedCount = 0;
+    let privateAcceptedCount = 0;
+    let privateRejectedCount = 0;
+    let recoveredCount = 0;
+    let recoverableCount = 0;
+    let lastError: string | undefined;
+
+    for (const item of items) {
+      try {
+        const confirmation = await dispatchRiskMirrorOutboxItem(item, `risk-mirror-${reason}-${item.syncId}`);
+        await conversationArchiveRuntime.markRiskMirrorEventSynced({
+          syncId: item.syncId,
+          confirmationId: confirmation.confirmationId,
+          confirmedAt: confirmation.confirmedAt
+        });
+        if (item.targetType === 'platform') {
+          platformAcceptedCount += 1;
+        } else {
+          privateAcceptedCount += 1;
+        }
+        if (item.attemptCount > 1) {
+          recoveredCount += 1;
+        }
+      } catch (error) {
+        if (item.targetType === 'platform') {
+          platformRejectedCount += 1;
+        } else {
+          privateRejectedCount += 1;
+        }
+        const retryable = error instanceof RiskMirrorSyncError ? error.retryable : true;
+        if (retryable) {
+          recoverableCount += 1;
+        }
+        lastError = error instanceof Error ? error.message : 'risk_mirror_failed';
+        await conversationArchiveRuntime.markRiskMirrorEventFailed({
+          syncId: item.syncId,
+          error: lastError,
+          retryable,
+          nextAttemptAt: retryable ? nextRiskMirrorAttemptAt(item.attemptCount) : null
+        });
+      }
+    }
+
+    riskMirrorSnapshot = {
+      status: platformRejectedCount + privateRejectedCount > 0 ? 'failed' : 'success',
+      lastBatchSize: items.length,
+      platformAcceptedCount,
+      platformRejectedCount,
+      privateAcceptedCount,
+      privateRejectedCount,
+      recoveredCount,
+      recoverableCount,
+      lastError
+    };
+  })();
+
+  try {
+    await riskMirrorFlushInFlight;
+  } finally {
+    riskMirrorFlushInFlight = null;
+  }
+}
+
+function resolveRiskMirrorPrivateTargetKey(runtime: NonNullable<DesktopAuthSnapshotV1['privateRuntime']>, identity: {
+  memberId: string;
+  tenantId: string;
+  customerId?: string;
+}) {
+  const customerId = runtime.customerId?.trim() || identity.customerId?.trim();
+  const instanceId = runtime.instanceId?.trim();
+  if (customerId && instanceId) {
+    return `private:${customerId}:${instanceId}`;
+  }
+  return `private:${identity.tenantId}:${identity.memberId}`;
+}
+
+interface RiskMirrorConversationEnqueueResult {
+  scannedCount: number;
+  enqueuedCount: number;
+  skippedCount: number;
+  existingCount: number;
+  failedCount: number;
+  lastError?: string;
+}
+
+function createEmptyRiskMirrorConversationEnqueueResult(): RiskMirrorConversationEnqueueResult {
+  return {
+    scannedCount: 1,
+    enqueuedCount: 0,
+    skippedCount: 0,
+    existingCount: 0,
+    failedCount: 0
+  };
+}
+
+function isExistingRiskMirrorOutboxItem(item: ConversationRiskMirrorOutboxItem | null) {
+  if (!item) {
+    return false;
+  }
+  if (item.status === 'synced' || item.status === 'syncing' || item.attemptCount > 0) {
+    return true;
+  }
+  return Boolean(item.createdAt && item.updatedAt && item.createdAt !== item.updatedAt);
+}
+
+async function enqueueRiskMirrorConversationEvent(
+  event: ConversationEventV1,
+  options: { includePrivate?: boolean; flush?: boolean } = {}
+): Promise<RiskMirrorConversationEnqueueResult> {
+  const result = createEmptyRiskMirrorConversationEnqueueResult();
+  if (!PRIVATE_CHAT_SYNC_EVENT_TYPES.has(event.eventType)) {
+    result.skippedCount += 1;
+    result.lastError = 'risk_mirror_event_not_supported';
+    return result;
+  }
+
+  let identity: Awaited<ReturnType<typeof ensureRuntimeIdentityProjection>>;
+  try {
+    identity = await ensureRuntimeIdentityProjection(`risk-mirror-enqueue-${event.eventId}`);
+  } catch (error) {
+    riskMirrorSnapshot = {
+      status: 'failed',
+      lastBatchSize: 0,
+      lastError: error instanceof Error ? error.message : 'risk_mirror_identity_missing'
+    };
+    result.skippedCount += 1;
+    result.lastError = riskMirrorSnapshot.lastError;
+    return result;
+  }
+
+  const targets: Array<{ targetType: 'platform' | 'private'; targetKey: string }> = [
+    {
+      targetType: 'platform',
+      targetKey: 'platform:risk-mirror'
+    }
+  ];
+  const privateRuntime = authRuntime.snapshot().privateRuntime;
+  if (
+    options.includePrivate !== false &&
+    privateRuntime?.enabled &&
+    privateRuntime.runtimeMode === 'private' &&
+    privateRuntime.mirrorBaseUrl
+  ) {
+    targets.push({
+      targetType: 'private',
+      targetKey: resolveRiskMirrorPrivateTargetKey(privateRuntime, identity)
+    });
+  }
+
+  const payloadJson = JSON.stringify(
+    buildKt4PrivateEventMirrorPayload({
+      event,
+      deviceId: runtimeIdentityRuntime.deviceId(),
+      memberId: identity.memberId,
+      tenantId: identity.tenantId,
+      ktUsername: identity.username
+    })
+  );
+  const payloadHash = hashRiskMirrorPayload(payloadJson);
+
+  for (const target of targets) {
+    try {
+      const queued = await conversationArchiveRuntime.enqueueRiskMirrorEvent({
+        event,
+        targetType: target.targetType,
+        targetKey: target.targetKey,
+        memberId: identity.memberId,
+        tenantId: identity.tenantId,
+        payloadJson,
+        payloadHash
+      });
+      if (isExistingRiskMirrorOutboxItem(queued)) {
+        result.existingCount += 1;
+      } else if (queued) {
+        result.enqueuedCount += 1;
+      } else {
+        result.skippedCount += 1;
+      }
+    } catch (error) {
+      result.failedCount += 1;
+      result.lastError = error instanceof Error ? error.message : 'risk_mirror_enqueue_failed';
+    }
+  }
+  if (result.failedCount > 0) {
+    riskMirrorSnapshot = {
+      status: 'failed',
+      lastBatchSize: targets.length,
+      lastError: result.lastError ?? 'risk_mirror_enqueue_failed'
+    };
+  }
+  if (options.flush !== false) {
+    await flushRiskMirrorOutbox('live');
+  }
+  return result;
+}
+
+function normalizeRiskMirrorBackfillTimestamp(value: unknown, fieldName: string) {
+  const raw = `${value ?? ''}`.trim();
+  if (!raw) {
+    throw new Error(`${fieldName}_required`);
+  }
+  const date = new Date(raw);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error(`${fieldName}_invalid`);
+  }
+  return date.toISOString();
+}
+
+function buildRiskMirrorBackfillRunId(input: {
+  userId: string;
+  startedAt: string;
+  endedAt: string;
+  includePrivate: boolean;
+  triggerSource: string;
+}) {
+  const hash = createHash('sha256')
+    .update(
+      JSON.stringify({
+        userId: input.userId,
+        startedAt: input.startedAt,
+        endedAt: input.endedAt,
+        includePrivate: input.includePrivate,
+        triggerSource: input.triggerSource
+      })
+    )
+    .digest('hex')
+    .slice(0, 16);
+  return `risk-mirror-backfill:${input.userId}:${hash}`;
+}
+
+async function runRiskMirrorBackfill(args?: {
+  userId?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  includePrivate?: boolean | null;
+  pageSize?: number | null;
+  runId?: string | null;
+  triggerSource?: string | null;
+  flush?: boolean | null;
+}) {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('risk_mirror_backfill_auth_required');
+  }
+
+  const userId = `${args?.userId ?? authSnapshot.userId}`.trim();
+  if (!userId || userId !== authSnapshot.userId) {
+    throw new Error('risk_mirror_backfill_user_mismatch');
+  }
+
+  const startedAt = normalizeRiskMirrorBackfillTimestamp(args?.startedAt, 'started_at');
+  const endedAt = normalizeRiskMirrorBackfillTimestamp(args?.endedAt, 'ended_at');
+  if (new Date(startedAt).getTime() > new Date(endedAt).getTime()) {
+    throw new Error('risk_mirror_backfill_range_invalid');
+  }
+
+  const includePrivate = Boolean(args?.includePrivate);
+  const triggerSource = `${args?.triggerSource ?? 'manual'}`.trim() || 'manual';
+  const pageSize = Math.max(1, Math.min(Number(args?.pageSize ?? 100) || 100, 500));
+  const runId = `${args?.runId ?? ''}`.trim() || buildRiskMirrorBackfillRunId({
+    userId,
+    startedAt,
+    endedAt,
+    includePrivate,
+    triggerSource
+  });
+
+  let run = await conversationArchiveRuntime.createRiskMirrorBackfillRun({
+    runId,
+    userId,
+    startedAt,
+    endedAt,
+    includePrivate,
+    triggerSource
+  });
+
+  if (run.status !== 'running') {
+    return {
+      run,
+      pages: 0,
+      flushed: false
+    };
+  }
+
+  let pages = 0;
+  while (run.status === 'running') {
+    const page = await conversationArchiveRuntime.queryRiskMirrorBackfillEvents({
+      runId,
+      limit: pageSize
+    });
+    run = page.run;
+    if (page.events.length === 0) {
+      const completed = await conversationArchiveRuntime.updateRiskMirrorBackfillProgress({
+        runId,
+        status: 'completed',
+        lastError: null
+      });
+      run = completed ?? run;
+      break;
+    }
+
+    pages += 1;
+    let scannedIncrement = 0;
+    let enqueuedIncrement = 0;
+    let skippedIncrement = 0;
+    let existingIncrement = 0;
+    let failedIncrement = 0;
+    let lastError: string | null = null;
+    const lastItem = page.events[page.events.length - 1];
+
+    for (const item of page.events) {
+      const enqueueResult = await enqueueRiskMirrorConversationEvent(item.event, {
+        includePrivate,
+        flush: false
+      });
+      scannedIncrement += enqueueResult.scannedCount;
+      enqueuedIncrement += enqueueResult.enqueuedCount;
+      skippedIncrement += enqueueResult.skippedCount;
+      existingIncrement += enqueueResult.existingCount;
+      failedIncrement += enqueueResult.failedCount;
+      lastError = enqueueResult.lastError ?? lastError;
+    }
+
+    const updated = await conversationArchiveRuntime.updateRiskMirrorBackfillProgress({
+      runId,
+      scannedIncrement,
+      enqueuedIncrement,
+      skippedIncrement,
+      existingIncrement,
+      failedIncrement,
+      lastOccurredAt: lastItem.event.occurredAt,
+      lastEventId: lastItem.event.eventId,
+      status: 'running',
+      lastError
+    });
+    run = updated ?? run;
+  }
+
+  const shouldFlush = args?.flush !== false;
+  if (shouldFlush) {
+    await flushRiskMirrorOutbox('backfill').catch((error) => {
+      riskMirrorSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'risk_mirror_backfill_flush_failed'
+      };
+    });
+  }
+
+  return {
+    run,
+    pages,
+    flushed: shouldFlush
+  };
 }
 
 async function flushConversationPrivateSyncOutbox(reason = 'manual') {
@@ -5122,6 +5925,23 @@ function buildPrivateRiskEvaluateRequest(event: ConversationEventV1): PrivateRis
     'deliveredText'
   ]);
   const direction = firstEventPayloadText(event.payload.direction, event.payload.messageDirection, event.direction, 'outgoing');
+  const accountIdentity =
+    event.accountIdentity ??
+    (event.payload.accountIdentity && typeof event.payload.accountIdentity === 'object'
+      ? (event.payload.accountIdentity as PrivateRiskEvaluateRequestV1['accountIdentity'])
+      : undefined);
+  const customerIdentity =
+    event.customerIdentity ??
+    (event.payload.customerIdentity && typeof event.payload.customerIdentity === 'object'
+      ? (event.payload.customerIdentity as PrivateRiskEvaluateRequestV1['customerIdentity'])
+      : undefined);
+  const conversationLabel = firstEventPayloadText(event.conversationLabel, event.payload.conversationLabel);
+  const enrichedPayload = {
+    ...event.payload,
+    ...(accountIdentity ? { accountIdentity } : {}),
+    ...(customerIdentity ? { customerIdentity } : {}),
+    ...(conversationLabel ? { conversationLabel } : {})
+  };
 
   return {
     evaluationId: `eval:${event.eventId}`,
@@ -5130,9 +5950,12 @@ function buildPrivateRiskEvaluateRequest(event: ConversationEventV1): PrivateRis
     app: event.platform,
     account: event.accountId,
     accountId: event.accountId,
+    accountIdentity,
     target: event.conversationId,
     conversationId: event.conversationId,
-    conversationTitle: readEventPayloadText(event.payload, ['conversationTitle', 'chatTitle', 'customerName', 'title']),
+    conversationTitle: readEventPayloadText(enrichedPayload, ['conversationTitle', 'conversationLabel', 'chatTitle', 'customerName', 'title']),
+    customerIdentity,
+    conversationLabel,
     direction,
     eventType: event.eventType,
     messageId: firstEventPayloadText(event.messageId, event.payload.messageId, event.payload.message_id),
@@ -5144,7 +5967,7 @@ function buildPrivateRiskEvaluateRequest(event: ConversationEventV1): PrivateRis
     translatedTextPreview: translatedText,
     summary: readEventPayloadText(event.payload, ['summary']) || originalText || translatedText,
     occurredAt: event.occurredAt,
-    payload: event.payload
+    payload: enrichedPayload
   };
 }
 
@@ -5230,6 +6053,39 @@ async function hydrateAuthenticatedDesktopState(
   if (snapshot.userId) {
     await conversationArchiveRuntime.open(snapshot.userId);
     await syncConversationAssetRuntimeFromArchiveQueue();
+    const recoveredRiskMirrorCount = await conversationArchiveRuntime.recoverAbandonedRiskMirrorEvents().catch((error) => {
+      riskMirrorSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'risk_mirror_recover_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-risk-mirror-recover-failed', {
+        phase,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return 0;
+    });
+    if (recoveredRiskMirrorCount > 0) {
+      riskMirrorSnapshot = {
+        status: 'idle',
+        lastBatchSize: 0,
+        recoveredCount: recoveredRiskMirrorCount,
+        recoverableCount: recoveredRiskMirrorCount
+      };
+    }
+    await flushRiskMirrorOutbox(`desktop-${phase}`).catch((error) => {
+      riskMirrorSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        recoveredCount: recoveredRiskMirrorCount,
+        recoverableCount: recoveredRiskMirrorCount,
+        lastError: error instanceof Error ? error.message : 'risk_mirror_flush_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-risk-mirror-flush-failed', {
+        phase,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
     scheduleCurrentUserAvatarCacheMaintenance(snapshot.userId);
   }
 
@@ -5255,6 +6111,12 @@ async function clearSignedInDesktopState() {
   await closeAllRuntimeWindows();
   await localPersistenceRuntime.clear();
   await resetPrivateServiceContext();
+  riskMirrorSnapshot = {
+    status: 'idle',
+    lastBatchSize: 0,
+    recoveredCount: 0,
+    recoverableCount: 0
+  };
   entitlementRuntime.clear();
   consumptionModeRuntime.clear();
   conversationAssetRuntime.clear();
@@ -5938,7 +6800,30 @@ async function processConversationEvent(event: ConversationEventV1) {
     if (Array.isArray(event.payload.attachments) && event.payload.attachments.length > 0) {
       await syncConversationAssetRuntimeFromArchiveQueue();
     }
-    await enqueuePrivateConversationSyncEvent(event);
+    await enqueueRiskMirrorConversationEvent(event).catch((error) => {
+      riskMirrorSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'risk_mirror_enqueue_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-risk-mirror-enqueue-failed', {
+        eventType: event.eventType,
+        conversationId: event.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    await enqueuePrivateConversationSyncEvent(event).catch((error) => {
+      privateSyncSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'private_chat_sync_enqueue_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-private-sync-enqueue-failed', {
+        eventType: event.eventType,
+        conversationId: event.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
   } catch (error) {
     console.error('[kt4-desktop-client] conversation-archive-append-failed', {
       eventType: event.eventType,
@@ -9784,11 +10669,9 @@ function destroyWorkspaceBrowserView(
   clearWorkspaceTelegramIdentityProbe(handle.binding.instanceId);
   clearWorkspaceTelegramConversationProbe(handle.binding.instanceId);
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
+  clearWorkspaceBrowserRecoveryState(handle.binding.instanceId);
   detachWorkspaceBrowserView(handle, `destroy:${reason}`, details);
   workspaceBrowserViewHandles.delete(handle.binding.instanceId);
-  workspaceBrowserResetAttempts.delete(handle.binding.instanceId);
-  workspaceBrowserPlatformErrorRecoveryAttempts.delete(handle.binding.instanceId);
-  workspaceBrowserBrokenLoginRecoveryAttempts.delete(handle.binding.instanceId);
   clearWorkspaceRuntimePreferredColorSchemeState(handle);
   if (handle.runtimeControllerKey) {
     runtimeInjectionControllers.delete(handle.runtimeControllerKey);
@@ -9819,56 +10702,7 @@ async function disposeWorkspaceBrowserViews(
   }
 }
 
-function buildWorkspaceTakeoverDetectScript(platform: string) {
-  if (platform !== 'whatsapp') {
-    return null;
-  }
-
-  return `
-    (() => {
-      const patterns = [
-        /另一窗口/i,
-        /已在另一窗口中打开/i,
-        /open in another window/i,
-        /already open in another window/i
-      ];
-      const text = (document.body?.innerText || document.documentElement?.innerText || '').trim();
-      return patterns.some((pattern) => pattern.test(text));
-    })();
-  `;
-}
-
-async function maybeResetWorkspaceSessionForTakeover(view: BrowserView, binding: WorkspaceBrowserBinding) {
-  const detectScript = buildWorkspaceTakeoverDetectScript(binding.platform);
-  if (!detectScript || workspaceBrowserResetAttempts.has(binding.instanceId)) {
-    return;
-  }
-
-  try {
-    const hasTakeoverPrompt = await view.webContents.executeJavaScript(detectScript, true);
-    if (!hasTakeoverPrompt) {
-      return;
-    }
-
-    workspaceBrowserResetAttempts.add(binding.instanceId);
-    console.warn('[workspace-browser] takeover prompt detected, attempting soft recovery', {
-      instanceId: binding.instanceId,
-      platform: binding.platform,
-      partitionKey: binding.partitionKey
-    });
-
-    view.webContents.reloadIgnoringCache();
-    await applyWorkspaceAutofix(view, binding);
-  } catch (error) {
-    console.warn('[workspace-browser] takeover reset failed', {
-      instanceId: binding.instanceId,
-      platform: binding.platform,
-      error: error instanceof Error ? error.message : String(error)
-    });
-  }
-}
-
-function buildWorkspacePlatformErrorDetectScript(platform: string) {
+function buildWorkspaceRecoverySnapshotScript(platform: string) {
   if (platform !== 'whatsapp') {
     return null;
   }
@@ -9877,16 +10711,55 @@ function buildWorkspacePlatformErrorDetectScript(platform: string) {
     (async () => {
       const title = (document.title || '').trim();
       const text = (document.body?.innerText || document.documentElement?.innerText || '').trim();
+      const isVisible = (node) => {
+        if (!(node instanceof HTMLElement)) {
+          return false;
+        }
+        const rect = node.getBoundingClientRect();
+        const style = window.getComputedStyle(node);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      };
+      const visibleElement = (selector) =>
+        Array.from(document.querySelectorAll(selector)).find((node) => isVisible(node));
+      const visibleElements = (selector) =>
+        Array.from(document.querySelectorAll(selector)).filter((node) => isVisible(node));
       const hasQr = !!(
         document.querySelector('canvas[aria-label*="Scan"]') ||
         document.querySelector('[data-testid="qrcode"]') ||
         document.querySelector('[data-ref] canvas')
       );
       const hasPaneSide = !!(
-        document.querySelector('#pane-side') ||
-        document.querySelector('[data-testid="chat-list-search"]')
+        visibleElement('#pane-side') ||
+        visibleElement('[data-testid="chat-list-search"]')
       );
-      const hasError = /whatsapp error/i.test(title) || /^whatsapp error$/i.test(text);
+      const hasMessageList = !!(
+        visibleElement('[data-testid="conversation-panel-messages"]') ||
+        visibleElement('[data-testid="msg-container"]') ||
+        visibleElement('[aria-label*="Message"]') ||
+        visibleElement('[aria-label*="消息"]') ||
+        visibleElement('main [role="list"]')
+      );
+      const nativeComposerNodes = visibleElements(
+        'footer [contenteditable="true"], [contenteditable="true"][role="textbox"], div[contenteditable="true"][data-tab], [data-testid="conversation-compose-box-input"]'
+      );
+      const managedComposerNodes = visibleElements(
+        '.kt4-whatsapp-managed-composer-input, [data-kt4-managed-composer-input="true"], [data-kt4-whatsapp-managed-composer-input="true"]'
+      );
+      const hasComposer = nativeComposerNodes.length > 0 || managedComposerNodes.length > 0;
+      const hasRuntimeInstalled = !!(
+        window.__kt4WhatsAppPageRuntimeInstalled ||
+        window.__kt4WhatsAppArtifactRuntimeInstalled
+      );
+      const outgoingDiagnostics =
+        window.__kt4WhatsAppOutgoingSendDiagnostics &&
+        typeof window.__kt4WhatsAppOutgoingSendDiagnostics === 'object'
+          ? window.__kt4WhatsAppOutgoingSendDiagnostics
+          : null;
+      const hasConversationSnapshot = !!(
+        outgoingDiagnostics?.lastConversationId ||
+        outgoingDiagnostics?.conversationId ||
+        window.__kt4WhatsAppOutgoingSendDebug?.lastConversationId
+      );
       const loginPatterns = [
         /在手机上使用\\s*WhatsApp/i,
         /use\\s+whatsapp\\s+on\\s+your\\s+computer/i,
@@ -9903,6 +10776,25 @@ function buildWorkspacePlatformErrorDetectScript(platform: string) {
       ];
       const looksLikeLoginSurface = loginPatterns.some((pattern) => pattern.test(text));
       const looksLikeSyncLoading = syncLoadingPatterns.some((pattern) => pattern.test(text));
+      const takeoverPatterns = [
+        /另一窗口/i,
+        /已在另一窗口中打开/i,
+        /open in another window/i,
+        /already open in another window/i
+      ];
+      const dialogCandidates = visibleElements('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-testid*="modal"], [data-animate-modal-popup="true"]')
+        .filter((node) => node !== document.body && node !== document.documentElement)
+        .filter((node) => {
+          const rect = node.getBoundingClientRect();
+          return rect.width >= 180 && rect.height >= 80;
+        });
+      const visibleDialogText = dialogCandidates
+        .map((node) => (node.textContent || '').trim())
+        .filter(Boolean)
+        .join('\\n')
+        .slice(0, 500);
+      const hasVisibleDialog = dialogCandidates.length > 0;
+      const hasTakeoverPrompt = hasVisibleDialog && takeoverPatterns.some((pattern) => pattern.test(visibleDialogText));
       let serviceWorkerState = 'unsupported';
       let serviceWorkerError = null;
       if ('serviceWorker' in navigator) {
@@ -9919,123 +10811,322 @@ function buildWorkspacePlatformErrorDetectScript(platform: string) {
       }
       const elapsedMs = Math.round(performance.now());
       const readyState = document.readyState;
+      const hasNormalSignal = !!(
+        hasPaneSide ||
+        hasMessageList ||
+        hasComposer ||
+        hasRuntimeInstalled ||
+        hasConversationSnapshot
+      );
+      const hasVisibleErrorSurface = !!(
+        /whatsapp error/i.test(title) ||
+        /^whatsapp error$/i.test(text) ||
+        visibleElement('[data-testid="whatsapp-error"]')
+      );
+      const hasError = hasVisibleErrorSurface && !hasNormalSignal;
       const hasBrokenLogin =
         !hasError &&
+        !hasNormalSignal &&
         !hasPaneSide &&
+        !hasMessageList &&
+        !hasComposer &&
         !hasQr &&
         readyState === 'complete' &&
         elapsedMs >= 5000 &&
         !looksLikeSyncLoading &&
+        looksLikeLoginSurface &&
         (
           serviceWorkerState === 'invalid_state' ||
-          ((serviceWorkerState === 'failed' || serviceWorkerState === 'unsupported') && looksLikeLoginSurface)
+          serviceWorkerState === 'failed' ||
+          serviceWorkerState === 'unsupported'
         );
+      const readNodeTextLength = (node) => {
+        if (!(node instanceof HTMLElement)) {
+          return 0;
+        }
+        return (node.innerText || node.textContent || '').trim().length;
+      };
+      const draftLength = managedComposerNodes.reduce((max, node) => Math.max(max, readNodeTextLength(node)), 0);
+      const nativeDraftLength = nativeComposerNodes.reduce((max, node) => Math.max(max, readNodeTextLength(node)), 0);
+      const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const activeElementLabel = activeElement
+        ? [
+            activeElement.tagName.toLowerCase(),
+            activeElement.getAttribute('role') || '',
+            activeElement.getAttribute('data-testid') || '',
+            activeElement.getAttribute('aria-label') || '',
+            activeElement.className && typeof activeElement.className === 'string' ? activeElement.className.slice(0, 80) : ''
+          ]
+            .filter(Boolean)
+            .join(':')
+        : null;
+      const composing = !!(
+        window.__kt4WhatsAppManagedComposerComposing ||
+        window.__kt4WhatsAppTranslationPreviewComposing ||
+        activeElement?.dataset?.kt4Composing === 'true' ||
+        activeElement?.getAttribute?.('data-kt4-composing') === 'true'
+      );
       return {
-        hasError,
-        hasBrokenLogin,
-        hasQr,
-        hasPaneSide,
-        looksLikeSyncLoading,
-        readyState,
-        elapsedMs,
-        serviceWorkerState,
-        serviceWorkerError,
-        title,
-        textPreview: text.slice(0, 240)
+        detectorSnapshot: {
+          hasError,
+          hasBrokenLogin,
+          hasTakeoverPrompt,
+          hasQr,
+          hasPaneSide,
+          hasMessageList,
+          hasComposer,
+          hasRuntimeInstalled,
+          hasConversationSnapshot,
+          hasVisibleDialog,
+          hasNormalSignal,
+          looksLikeSyncLoading,
+          readyState,
+          elapsedMs,
+          serviceWorkerState,
+          serviceWorkerError,
+          title,
+          url: location.href,
+          textPreview: text.slice(0, 240),
+          visibleDialogTextPreview: visibleDialogText.slice(0, 240)
+        },
+        inputSnapshot: {
+          draftLength,
+          nativeDraftLength,
+          composing,
+          activeElement: activeElementLabel,
+          draftStateReadable: true
+        }
       };
     })();
   `;
 }
 
-async function maybeRecoverWorkspacePlatformError(handle: WorkspaceBrowserViewHandle) {
-  const detectScript = buildWorkspacePlatformErrorDetectScript(handle.binding.platform);
+async function readWorkspaceRecoverySnapshot(handle: WorkspaceBrowserViewHandle) {
+  const detectScript = buildWorkspaceRecoverySnapshotScript(handle.binding.platform);
   if (!detectScript) {
+    return null;
+  }
+
+  try {
+    return (await handle.view.webContents.executeJavaScript(detectScript, true)) as
+      | WorkspaceBrowserRecoverySnapshot
+      | null;
+  } catch (error) {
+    console.warn('[workspace-browser] recovery snapshot failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return {
+      detectorSnapshot: {
+        title: '',
+        url: handle.view.webContents.isDestroyed() ? undefined : handle.view.webContents.getURL()
+      },
+      inputSnapshot: {
+        draftLength: 0,
+        nativeDraftLength: 0,
+        composing: false,
+        activeElement: null,
+        draftStateReadable: false
+      }
+    };
+  }
+}
+
+async function runWorkspaceRecoveryAutofix(handle: WorkspaceBrowserViewHandle, reason: string, snapshot: WorkspaceBrowserRecoverySnapshot) {
+  const state = getWorkspaceBrowserRecoveryState(handle);
+  state.lastAction = 'autofix';
+  state.lastReason = reason;
+  state.lastDetectorSnapshot = snapshot.detectorSnapshot;
+  logWorkspaceBrowserRecovery('warn', 'autofix', handle, {
+    reason,
+    action: 'autofix',
+    level: 'L1',
+    detectorSnapshot: snapshot.detectorSnapshot,
+    inputSnapshot: snapshot.inputSnapshot
+  });
+  await applyWorkspaceAutofix(handle.view, handle.binding);
+  maybeInjectWorkspacePageRuntime(handle);
+  void applyWorkspaceRuntimeThemeToHandle(handle);
+}
+
+async function runWorkspaceDelayedReload(handle: WorkspaceBrowserViewHandle, reason: string, snapshot: WorkspaceBrowserRecoverySnapshot) {
+  const state = getWorkspaceBrowserRecoveryState(handle);
+  if (state.inFlight) {
+    logWorkspaceBrowserRecovery('info', 'delayed-reload-skipped', handle, {
+      reason,
+      action: 'delayed_reload',
+      level: 'L2',
+      skippedReason: 'recovery_in_flight',
+      detectorSnapshot: snapshot.detectorSnapshot,
+      inputSnapshot: snapshot.inputSnapshot
+    });
+    return;
+  }
+
+  if (hasWorkspaceBrowserBlockingInput(snapshot.inputSnapshot)) {
+    state.lastBlockedByDraftAt = new Date().toISOString();
+    logWorkspaceBrowserRecovery('warn', 'blocked-by-input', handle, {
+      reason,
+      action: 'observe',
+      level: 'L0',
+      blocked: true,
+      blockedReason: buildWorkspaceBrowserRecoveryBlockedReason(snapshot.inputSnapshot),
+      detectorSnapshot: snapshot.detectorSnapshot,
+      inputSnapshot: snapshot.inputSnapshot
+    });
+    return;
+  }
+
+  if (state.lastAction === 'delayed_reload' && state.lastReason === reason) {
+    logWorkspaceBrowserRecovery('info', 'delayed-reload-skipped', handle, {
+      reason,
+      action: 'observe',
+      level: 'L0',
+      skippedReason: 'already_attempted_for_generation',
+      detectorSnapshot: snapshot.detectorSnapshot,
+      inputSnapshot: snapshot.inputSnapshot
+    });
+    return;
+  }
+
+  state.inFlight = true;
+  state.lastAction = 'delayed_reload';
+  state.lastReason = reason;
+  state.lastDetectorSnapshot = snapshot.detectorSnapshot;
+  clearWorkspaceBrowserRecoveryTimers(handle.binding.instanceId, 'probe');
+  logWorkspaceBrowserRecovery('warn', 'delayed-reload-start', handle, {
+    reason,
+    action: 'delayed_reload',
+    level: 'L2',
+    cacheClearAllowed: false,
+    detectorSnapshot: snapshot.detectorSnapshot,
+    inputSnapshot: snapshot.inputSnapshot
+  });
+
+  try {
+    await handle.view.webContents.loadURL(handle.binding.sourceUrl);
+    await applyWorkspaceAutofix(handle.view, handle.binding);
+    maybeInjectWorkspacePageRuntime(handle);
+    void applyWorkspaceRuntimeThemeToHandle(handle);
+    resetWorkspaceBrowserRecoveryStableCounts(state);
+  } catch (error) {
+    logWorkspaceBrowserRecovery('warn', 'delayed-reload-failed', handle, {
+      reason,
+      action: 'delayed_reload',
+      level: 'L2',
+      error: error instanceof Error ? error.message : String(error),
+      detectorSnapshot: snapshot.detectorSnapshot,
+      inputSnapshot: snapshot.inputSnapshot
+    });
+  } finally {
+    state.inFlight = false;
+  }
+}
+
+async function maybeResetWorkspaceSessionForTakeover(handle: WorkspaceBrowserViewHandle) {
+  if (handle.binding.platform !== 'whatsapp') {
     return;
   }
 
   try {
-    const result = (await handle.view.webContents.executeJavaScript(detectScript, true)) as
-      | {
-          hasError?: boolean;
-          hasBrokenLogin?: boolean;
-          hasQr?: boolean;
-          hasPaneSide?: boolean;
-          looksLikeSyncLoading?: boolean;
-          readyState?: string;
-          elapsedMs?: number;
-          serviceWorkerState?: string;
-          serviceWorkerError?: string | null;
-          title?: string;
-          textPreview?: string;
-        }
-      | null;
-    if (!result) {
+    const snapshot = await readWorkspaceRecoverySnapshot(handle);
+    if (!snapshot?.detectorSnapshot.hasTakeoverPrompt) {
       return;
     }
 
-    if (result.hasQr || result.hasPaneSide) {
-      workspaceBrowserBrokenLoginRecoveryAttempts.delete(handle.binding.instanceId);
+    const state = getWorkspaceBrowserRecoveryState(handle);
+    state.takeoverStableCount += 1;
+    state.lastDetectorSnapshot = snapshot.detectorSnapshot;
+    if (hasWorkspaceBrowserBlockingInput(snapshot.inputSnapshot)) {
+      state.lastBlockedByDraftAt = new Date().toISOString();
+      logWorkspaceBrowserRecovery('warn', 'takeover-blocked-by-input', handle, {
+        reason: 'takeover_prompt',
+        action: 'observe',
+        level: 'L0',
+        blocked: true,
+        blockedReason: buildWorkspaceBrowserRecoveryBlockedReason(snapshot.inputSnapshot),
+        detectorSnapshot: snapshot.detectorSnapshot,
+        inputSnapshot: snapshot.inputSnapshot
+      });
       return;
     }
 
-    if (result.hasError) {
-      if (workspaceBrowserPlatformErrorRecoveryAttempts.has(handle.binding.instanceId)) {
+    await runWorkspaceRecoveryAutofix(handle, 'takeover_prompt', snapshot);
+  } catch (error) {
+    console.warn('[workspace-browser] takeover recovery failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function maybeRecoverWorkspacePlatformError(
+  handle: WorkspaceBrowserViewHandle,
+  reason = 'platform_probe'
+) {
+  if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+
+  try {
+    const snapshot = await readWorkspaceRecoverySnapshot(handle);
+    if (!snapshot) {
+      return;
+    }
+
+    const state = getWorkspaceBrowserRecoveryState(handle);
+    state.lastDetectorSnapshot = snapshot.detectorSnapshot;
+    if (snapshot.detectorSnapshot.hasQr || snapshot.detectorSnapshot.hasNormalSignal) {
+      resetWorkspaceBrowserRecoveryStableCounts(state);
+      logWorkspaceBrowserRecovery('info', 'observe-normal', handle, {
+        reason,
+        action: 'observe',
+        level: 'L0',
+        detectorSnapshot: snapshot.detectorSnapshot,
+        inputSnapshot: snapshot.inputSnapshot
+      });
+      return;
+    }
+
+    if (snapshot.detectorSnapshot.hasError) {
+      state.platformErrorStableCount += 1;
+      state.brokenLoginStableCount = 0;
+      if (state.platformErrorStableCount < 2) {
+        logWorkspaceBrowserRecovery('warn', 'observe-platform-error', handle, {
+          reason,
+          action: 'observe',
+          level: 'L0',
+          stableCount: state.platformErrorStableCount,
+          detectorSnapshot: snapshot.detectorSnapshot,
+          inputSnapshot: snapshot.inputSnapshot
+        });
         return;
       }
-
-      workspaceBrowserPlatformErrorRecoveryAttempts.add(handle.binding.instanceId);
-      console.warn('[workspace-browser] platform error detected, refreshing runtime cache', {
-        instanceId: handle.binding.instanceId,
-        platform: handle.binding.platform,
-        title: result.title ?? null,
-        textPreview: result.textPreview ?? null
-      });
-
-      await clearPlatformRuntimeCaches({
-        partitionKey: handle.binding.partitionKey,
-        platform: handle.binding.platform,
-        sourceUrl: handle.binding.sourceUrl,
-        instanceId: handle.binding.instanceId
-      });
-      await handle.view.webContents.loadURL(handle.binding.sourceUrl);
-      await applyWorkspaceAutofix(handle.view, handle.binding);
+      await runWorkspaceDelayedReload(handle, 'platform_error', snapshot);
       return;
     }
 
-    if (!result.hasBrokenLogin) {
+    if (snapshot.detectorSnapshot.hasBrokenLogin) {
+      state.brokenLoginStableCount += 1;
+      state.platformErrorStableCount = 0;
+      if (state.brokenLoginStableCount < 2) {
+        logWorkspaceBrowserRecovery('warn', 'observe-broken-login', handle, {
+          reason,
+          action: 'observe',
+          level: 'L0',
+          stableCount: state.brokenLoginStableCount,
+          detectorSnapshot: snapshot.detectorSnapshot,
+          inputSnapshot: snapshot.inputSnapshot
+        });
+        return;
+      }
+      await runWorkspaceDelayedReload(handle, 'broken_login', snapshot);
       return;
     }
 
-    const brokenLoginAttempt = workspaceBrowserBrokenLoginRecoveryAttempts.get(handle.binding.instanceId) ?? 0;
-    if (brokenLoginAttempt >= 2) {
-      return;
-    }
-
-    const aggressive = brokenLoginAttempt >= 1;
-    workspaceBrowserBrokenLoginRecoveryAttempts.set(handle.binding.instanceId, brokenLoginAttempt + 1);
-    console.warn('[workspace-browser] whatsapp broken login detected, refreshing runtime cache', {
-      instanceId: handle.binding.instanceId,
-      platform: handle.binding.platform,
-      attempt: brokenLoginAttempt + 1,
-      aggressive,
-      looksLikeSyncLoading: result.looksLikeSyncLoading ?? null,
-      readyState: result.readyState ?? null,
-      elapsedMs: result.elapsedMs ?? null,
-      serviceWorkerState: result.serviceWorkerState ?? null,
-      serviceWorkerError: result.serviceWorkerError ?? null,
-      title: result.title ?? null,
-      textPreview: result.textPreview ?? null
-    });
-
-    await clearPlatformRuntimeCaches({
-      partitionKey: handle.binding.partitionKey,
-      platform: handle.binding.platform,
-      sourceUrl: handle.binding.sourceUrl,
-      instanceId: handle.binding.instanceId,
-      aggressive
-    });
-    await handle.view.webContents.loadURL(handle.binding.sourceUrl);
-    await applyWorkspaceAutofix(handle.view, handle.binding);
+    resetWorkspaceBrowserRecoveryStableCounts(state);
   } catch (error) {
     console.warn('[workspace-browser] platform error recovery failed', {
       instanceId: handle.binding.instanceId,
@@ -10053,18 +11144,18 @@ function scheduleWorkspacePlatformErrorRecoveryProbe(
     return;
   }
 
-  delays.forEach((delay) => {
-    setTimeout(() => {
-      const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
-      if (
-        !currentHandle ||
-        currentHandle.view !== handle.view ||
-        currentHandle.view.webContents.isDestroyed()
-      ) {
-        return;
-      }
-      void maybeRecoverWorkspacePlatformError(currentHandle);
-    }, delay);
+  scheduleWorkspaceBrowserRecoveryTimers(handle, 'probe', delays, (currentHandle) => {
+    void maybeRecoverWorkspacePlatformError(currentHandle, 'scheduled_probe');
+  });
+}
+
+function scheduleWorkspaceTakeoverRecoveryProbe(handle: WorkspaceBrowserViewHandle, delays = [1200]) {
+  if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+
+  scheduleWorkspaceBrowserRecoveryTimers(handle, 'takeover', delays, (currentHandle) => {
+    void maybeResetWorkspaceSessionForTakeover(currentHandle);
   });
 }
 
@@ -10185,21 +11276,40 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
 }
 
 function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
-  handle.currentUrl = binding.sourceUrl;
+  const targetUrl = binding.sourceUrl;
+  if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
+    console.info('[workspace-browser] loadURL skipped', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      sourceUrl: targetUrl,
+      reason: 'navigation_in_flight'
+    });
+    return;
+  }
+
+  handle.currentUrl = targetUrl;
   handle.runtimeInjectedUrl = null;
+  handle.navigationTargetUrl = targetUrl;
   resetWorkspaceBrowserRuntimeValidation(handle.binding.instanceId);
   scheduleWorkspaceBrowserLoadWatch(handle);
-  void handle.view.webContents
-    .loadURL(binding.sourceUrl)
+  const navigationPromise = handle.view.webContents
+    .loadURL(targetUrl)
     .then(() => applyWorkspaceAutofix(handle.view, binding))
     .catch((error) => {
       console.error('[workspace-browser] loadURL failed', {
         instanceId: binding.instanceId,
         platform: binding.platform,
-        sourceUrl: binding.sourceUrl,
+        sourceUrl: targetUrl,
         error: error instanceof Error ? error.message : String(error)
       });
+    })
+    .finally(() => {
+      if (handle.navigationPromise === navigationPromise) {
+        handle.navigationPromise = null;
+        handle.navigationTargetUrl = null;
+      }
     });
+  handle.navigationPromise = navigationPromise;
 }
 
 async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Promise<WorkspaceBrowserViewHandle> {
@@ -10254,6 +11364,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   const handle: WorkspaceBrowserViewHandle = {
     binding,
     view,
+    generation: createWorkspaceBrowserGeneration(),
     currentUrl: binding.sourceUrl,
     attached: false,
     lastActivatedAt: Date.now(),
@@ -10262,7 +11373,12 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       ? buildRuntimeControllerKey(binding.runtimeBinding)
       : undefined,
     runtimeSelectionSignature: binding.runtimeSelectionSignature ?? null,
-    runtimeInjectedUrl: null
+    runtimeInjectedUrl: null,
+    navigationTargetUrl: null,
+    navigationPromise: null,
+    runtimeThemeApplyPromise: null,
+    runtimeThemeApplyTarget: null,
+    runtimeThemePendingTarget: null
   };
   if (handle.runtimeController && handle.runtimeControllerKey) {
     runtimeInjectionControllers.set(handle.runtimeControllerKey, handle.runtimeController);
@@ -10316,12 +11432,24 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       userAgent: binding.userAgent
     });
     if (errorCode !== -3) {
-      scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
-        errorCode,
-        errorDescription,
-        validatedURL,
-        userAgent: binding.userAgent ?? null
-      });
+      const actualUrl = view.webContents.isDestroyed() ? null : view.webContents.getURL();
+      const shouldHardRecover =
+        !actualUrl ||
+        actualUrl === 'about:blank' ||
+        actualUrl === 'data:text/html,chromewebdata/' ||
+        actualUrl.startsWith('data:text/html,');
+      if (shouldHardRecover) {
+        scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
+          errorCode,
+          errorDescription,
+          validatedURL,
+          actualUrl,
+          userAgent: binding.userAgent ?? null
+        });
+        return;
+      }
+      void maybeRecoverWorkspacePlatformError(handle, 'did_fail_load');
+      scheduleWorkspacePlatformErrorRecoveryProbe(handle, [1200, 2800]);
     }
   });
   view.webContents.on('did-start-loading', () => {
@@ -10343,9 +11471,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceTelegramConversationProbe(handle);
     void maybeRecoverWorkspacePlatformError(handle);
     scheduleWorkspacePlatformErrorRecoveryProbe(handle);
-    setTimeout(() => {
-      void maybeResetWorkspaceSessionForTakeover(view, binding);
-    }, 1200);
+    scheduleWorkspaceTakeoverRecoveryProbe(handle);
   });
   view.webContents.on('dom-ready', () => {
     void applyWorkspaceAutofix(view, binding);
@@ -10363,9 +11489,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     scheduleWorkspaceTelegramConversationProbe(handle);
     void maybeRecoverWorkspacePlatformError(handle);
     scheduleWorkspacePlatformErrorRecoveryProbe(handle);
-    setTimeout(() => {
-      void maybeResetWorkspaceSessionForTakeover(view, binding);
-    }, 1200);
+    scheduleWorkspaceTakeoverRecoveryProbe(handle);
   });
   view.webContents.on('render-process-gone', (_event, details) => {
     clearWorkspaceBrowserLoadWatch(binding.instanceId);
@@ -13541,14 +14665,42 @@ ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<D
 });
 
 ipcMain.handle('kt4-desktop:get-conversation-archive-snapshot', async () => {
+  const riskMirrorOutbox = await conversationArchiveRuntime.getRiskMirrorSnapshot().catch((error) => ({
+    error: error instanceof Error ? error.message : 'risk_mirror_snapshot_failed'
+  }));
   return {
     ...conversationArchiveRuntime.snapshot(),
+    riskMirror: {
+      outbox: riskMirrorOutbox,
+      dispatch: riskMirrorSnapshot
+    },
     translationReuse: {
       reusableTranslationCacheSize: conversationArchiveReusableTranslationCache.size,
       gapFillInFlightCount: conversationArchiveGapFillInFlight.size,
       lastHydration: lastConversationArchiveHydrationState
     }
   };
+});
+
+ipcMain.handle('kt4-desktop:conversation-risk-mirror-backfill', async (_event, args?: {
+  userId?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  includePrivate?: boolean | null;
+  pageSize?: number | null;
+  runId?: string | null;
+  triggerSource?: string | null;
+  flush?: boolean | null;
+}) => {
+  return runRiskMirrorBackfill(args);
+});
+
+ipcMain.handle('kt4-desktop:get-conversation-risk-mirror-backfill-run', async (_event, args?: { runId?: string | null }) => {
+  const runId = `${args?.runId ?? ''}`.trim();
+  if (!runId) {
+    return null;
+  }
+  return conversationArchiveRuntime.getRiskMirrorBackfillRun(runId);
 });
 
 ipcMain.handle('kt4-desktop:get-conversation-asset-runtime-snapshot', async () => {

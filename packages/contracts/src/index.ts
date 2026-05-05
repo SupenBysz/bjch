@@ -11,6 +11,7 @@ export * from './quick-phrase';
 export * from './asset';
 export * from './announcement';
 export * from './conversation-event';
+export * from './risk-participant-identity';
 export * from './conversation-archive';
 export * from './checkpoint';
 export * from './translation';

@@ -312,5 +312,79 @@ export const conversationArchiveMigrations: ConversationArchiveMigration[] = [
       ON conversation_private_sync_cursor (member_id, tenant_id, updated_at DESC)
       `
     ]
+  },
+  {
+    version: 6,
+    description: 'conversation risk mirror dual target outbox',
+    statements: [
+      `
+      CREATE TABLE IF NOT EXISTS conversation_risk_mirror_outbox (
+        sync_id TEXT PRIMARY KEY,
+        target_type TEXT NOT NULL,
+        target_key TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        member_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        confirmation_id TEXT,
+        confirmed_at TEXT,
+        last_error TEXT,
+        next_attempt_at TEXT,
+        last_attempt_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(target_type, target_key, event_id, member_id, tenant_id)
+      )
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_outbox_status
+      ON conversation_risk_mirror_outbox (user_id, target_type, status, next_attempt_at, updated_at)
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_outbox_event
+      ON conversation_risk_mirror_outbox (target_type, target_key, event_id, member_id, tenant_id)
+      `
+    ]
+  },
+  {
+    version: 7,
+    description: 'conversation risk mirror backfill runs',
+    statements: [
+      `
+      CREATE TABLE IF NOT EXISTS conversation_risk_mirror_backfill_run (
+        run_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        ended_at TEXT NOT NULL,
+        include_private INTEGER NOT NULL DEFAULT 0,
+        trigger_source TEXT NOT NULL,
+        status TEXT NOT NULL,
+        scanned_count INTEGER NOT NULL DEFAULT 0,
+        enqueued_count INTEGER NOT NULL DEFAULT 0,
+        skipped_count INTEGER NOT NULL DEFAULT 0,
+        existing_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        last_occurred_at TEXT,
+        last_event_id TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT
+      )
+      `,
+      `
+      CREATE INDEX IF NOT EXISTS idx_conversation_risk_mirror_backfill_run_user
+      ON conversation_risk_mirror_backfill_run (user_id, status, created_at DESC)
+      `
+    ]
   }
 ];

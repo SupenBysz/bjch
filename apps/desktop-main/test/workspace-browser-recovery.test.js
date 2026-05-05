@@ -1,0 +1,155 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+function readMainSource() {
+  return fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
+}
+
+function sourceSection(source, startMarker, endMarker) {
+  const start = source.indexOf(startMarker);
+  assert.notEqual(start, -1, `${startMarker} should exist`);
+  const end = source.indexOf(endMarker, start + startMarker.length);
+  assert.notEqual(end, -1, `${endMarker} should exist after ${startMarker}`);
+  return source.slice(start, end);
+}
+
+test('workspace recovery uses snapshot detector and input guard before destructive actions', () => {
+  const source = readMainSource();
+
+  assert.match(source, /interface WorkspaceBrowserRecoveryDetectorSnapshot/);
+  assert.match(source, /interface WorkspaceBrowserRecoveryInputSnapshot/);
+  assert.match(source, /function buildWorkspaceRecoverySnapshotScript\(platform: string\)/);
+  assert.match(source, /hasMessageList/);
+  assert.match(source, /hasComposer/);
+  assert.match(source, /hasRuntimeInstalled/);
+  assert.match(source, /hasConversationSnapshot/);
+  assert.match(source, /hasTakeoverPrompt/);
+  assert.match(source, /draftLength/);
+  assert.match(source, /nativeDraftLength/);
+  assert.match(source, /composing/);
+  assert.match(source, /function hasWorkspaceBrowserBlockingInput/);
+  assert.match(source, /blockedReason: buildWorkspaceBrowserRecoveryBlockedReason/);
+});
+
+test('workspace recovery no longer treats normal WhatsApp copy as a standalone broken-login trigger', () => {
+  const source = readMainSource();
+  const snapshotSection = sourceSection(
+    source,
+    'function buildWorkspaceRecoverySnapshotScript(platform: string)',
+    'async function readWorkspaceRecoverySnapshot'
+  );
+
+  assert.match(snapshotSection, /const hasNormalSignal = !!\(/);
+  assert.match(snapshotSection, /hasRuntimeInstalled/);
+  assert.match(snapshotSection, /hasConversationSnapshot/);
+  assert.match(snapshotSection, /looksLikeLoginSurface &&/);
+  assert.match(snapshotSection, /!hasNormalSignal &&/);
+  assert.doesNotMatch(snapshotSection, /looksLikeLoginSurface\)\s*;/);
+});
+
+test('workspace recovery removed automatic cache clearing and reloadIgnoringCache from platform recovery', () => {
+  const source = readMainSource();
+  const recoverySection = sourceSection(
+    source,
+    'async function maybeRecoverWorkspacePlatformError',
+    'function scheduleWorkspacePlatformErrorRecoveryProbe'
+  );
+  const takeoverSection = sourceSection(
+    source,
+    'async function maybeResetWorkspaceSessionForTakeover',
+    'async function maybeRecoverWorkspacePlatformError'
+  );
+
+  assert.doesNotMatch(recoverySection, /clearPlatformRuntimeCaches\(/);
+  assert.doesNotMatch(recoverySection, /reloadIgnoringCache/);
+  assert.doesNotMatch(takeoverSection, /reloadIgnoringCache/);
+  assert.match(recoverySection, /runWorkspaceDelayedReload\(handle, 'platform_error'/);
+  assert.match(recoverySection, /runWorkspaceDelayedReload\(handle, 'broken_login'/);
+  assert.match(takeoverSection, /runWorkspaceRecoveryAutofix\(handle, 'takeover_prompt'/);
+});
+
+test('workspace hard recovery is generation guarded and single-flight', () => {
+  const source = readMainSource();
+  const stateSection = sourceSection(
+    source,
+    'interface WorkspaceBrowserRecoveryState',
+    'interface WorkspaceRuntimePreferredColorSchemeState'
+  );
+  const schedulerSection = sourceSection(
+    source,
+    'function scheduleWorkspaceBrowserHardResync',
+    'function scheduleWorkspaceBrowserLoadWatch'
+  );
+  const timerSection = sourceSection(
+    source,
+    'function scheduleWorkspaceBrowserRecoveryTimers',
+    'function resolvePreferredDevToolsTarget'
+  );
+
+  assert.match(stateSection, /generation: number/);
+  assert.match(stateSection, /inFlight: boolean/);
+  assert.match(stateSection, /timers: WorkspaceBrowserRecoveryTimerRecord\[\]/);
+  assert.match(timerSection, /currentHandle\.generation !== generation/);
+  assert.match(schedulerSection, /state\.inFlight/);
+  assert.match(schedulerSection, /allowHardRebuild/);
+  assert.match(schedulerSection, /reason === 'webcontents_crashed'/);
+});
+
+test('workspace did-fail-load enters tiered recovery instead of unconditional hard rebuild', () => {
+  const source = readMainSource();
+  const eventSection = sourceSection(
+    source,
+    "view.webContents.on('did-fail-load'",
+    "view.webContents.on('did-start-loading'"
+  );
+
+  assert.match(eventSection, /const shouldHardRecover =/);
+  assert.match(eventSection, /actualUrl === 'about:blank'/);
+  assert.match(eventSection, /scheduleWorkspaceBrowserHardResync/);
+  assert.match(eventSection, /maybeRecoverWorkspacePlatformError\(handle, 'did_fail_load'\)/);
+  assert.match(eventSection, /scheduleWorkspacePlatformErrorRecoveryProbe\(handle, \[1200, 2800\]\)/);
+});
+
+test('workspace navigation skips duplicate in-flight loadURL calls for the same target', () => {
+  const source = readMainSource();
+  const handleSection = sourceSection(
+    source,
+    'interface WorkspaceBrowserViewHandle',
+    'type WorkspaceBrowserRecoveryLevel'
+  );
+  const navigationSection = sourceSection(
+    source,
+    'function navigateWorkspaceBrowserView',
+    'async function ensureWorkspaceBrowserView'
+  );
+
+  assert.match(handleSection, /navigationTargetUrl\?: string \| null/);
+  assert.match(handleSection, /navigationPromise\?: Promise<void> \| null/);
+  assert.match(navigationSection, /handle\.navigationPromise && handle\.navigationTargetUrl === targetUrl/);
+  assert.match(navigationSection, /reason: 'navigation_in_flight'/);
+  assert.match(navigationSection, /handle\.navigationPromise = navigationPromise/);
+  assert.match(navigationSection, /handle\.navigationPromise === navigationPromise/);
+});
+
+test('workspace runtime theme application is single-flight per BrowserView handle', () => {
+  const source = readMainSource();
+  const handleSection = sourceSection(
+    source,
+    'interface WorkspaceBrowserViewHandle',
+    'type WorkspaceBrowserRecoveryLevel'
+  );
+  const themeSection = sourceSection(
+    source,
+    'async function applyWorkspaceRuntimeThemeToHandle',
+    'async function applyWorkspaceRuntimeThemeToWorkspaceViews'
+  );
+
+  assert.match(handleSection, /runtimeThemeApplyPromise\?: Promise<void> \| null/);
+  assert.match(handleSection, /runtimeThemePendingTarget\?: DesktopWindowTheme \| null/);
+  assert.match(themeSection, /if \(handle\.runtimeThemeApplyPromise\)/);
+  assert.match(themeSection, /handle\.runtimeThemePendingTarget = theme/);
+  assert.match(themeSection, /handle\.runtimeThemeApplyPromise = applyPromise/);
+  assert.match(themeSection, /handle\.runtimeThemeApplyPromise === applyPromise/);
+});

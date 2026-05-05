@@ -1216,17 +1216,15 @@ const LOGIN_COPY: Record<
   }
 };
 
-const DEBUG_QUICK_LOGIN_ACCOUNTS = [
-  {
-    key: 'member-demo',
-    username: 'member-demo',
-    password: 'Demo@123',
-    zhLabel: '业务演示账号',
-    enLabel: 'Business Demo',
-    zhHint: '客户端用户 · 可测试团队/私有化/社交平台',
-    enHint: 'Client user · Team/private/platform testing'
-  }
-];
+const DEBUG_QUICK_LOGIN_ACCOUNTS: Array<{
+  key: string;
+  username: string;
+  password: string;
+  zhLabel: string;
+  enLabel: string;
+  zhHint: string;
+  enHint: string;
+}> = [];
 
 const DEFAULT_DEBUG_LOGIN_ACCOUNT = DEBUG_QUICK_LOGIN_ACCOUNTS[0] ?? null;
 
@@ -5216,7 +5214,8 @@ export function App() {
     (selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS)
       ? 'general'
       : selectedSettingsSection;
-  const shouldShowDebugQuickLogin = !isAuthenticated && isDevelopmentOrDebugMode;
+  const shouldShowDebugQuickLogin =
+    !isAuthenticated && isDevelopmentOrDebugMode && DEBUG_QUICK_LOGIN_ACCOUNTS.length > 0;
   const didAutofillDebugCredentialsRef = useRef(false);
 
   useEffect(() => {

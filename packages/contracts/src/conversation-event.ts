@@ -1,3 +1,5 @@
+import type { RiskParticipantIdentityV1 } from './risk-participant-identity';
+
 export type ConversationEventTypeV1 =
   | 'message.incoming'
   | 'message.outgoing.draft'
@@ -19,6 +21,9 @@ export interface ConversationEventV1 {
   direction?: 'incoming' | 'outgoing';
   messageId?: string;
   clientMessageId?: string;
+  accountIdentity?: RiskParticipantIdentityV1;
+  customerIdentity?: RiskParticipantIdentityV1;
+  conversationLabel?: string;
   seq: number;
   occurredAt: string;
   payload: Record<string, unknown>;

@@ -18,6 +18,7 @@ import type {
   WhatsAppMessageSnapshotV1
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
+import { buildRiskParticipantSnapshot } from './risk-participant-identity';
 import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
@@ -161,6 +162,18 @@ function readNumberRecordField(record: Record<string, unknown> | undefined, key:
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : undefined;
 }
 
+function readWhatsAppAccountIdentityHints(fallbackAccountId: string, account?: WhatsAppAccountSnapshotV1) {
+  const record = account && typeof account === 'object' ? (account as unknown as Record<string, unknown>) : undefined;
+  return {
+    accountId: readStringRecordField(record, 'accountId') ?? fallbackAccountId,
+    accountUid: readStringRecordField(record, 'phone') ?? readStringRecordField(record, 'uid'),
+    accountDisplayName: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName'),
+    accountLabel: readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName'),
+    businessName: readStringRecordField(record, 'businessName'),
+    avatarUrl: readStringRecordField(record, 'avatarUrl')
+  };
+}
+
 async function upsertWhatsAppAccountIdentity(
   hostApi: PluginHostApiV1,
   fallbackAccountId: string,
@@ -169,13 +182,8 @@ async function upsertWhatsAppAccountIdentity(
   if (!account || typeof account !== 'object') {
     return;
   }
-  const record = account as unknown as Record<string, unknown>;
-  const accountId = readStringRecordField(record, 'accountId') ?? fallbackAccountId;
-  const phone = readStringRecordField(record, 'phone') ?? readStringRecordField(record, 'uid');
-  const displayName =
-    readStringRecordField(record, 'displayName') ?? readStringRecordField(record, 'businessName');
-  const businessName = readStringRecordField(record, 'businessName');
-  const avatarUrl = readStringRecordField(record, 'avatarUrl');
+  const { accountId, accountUid: phone, accountDisplayName: displayName, businessName, avatarUrl } =
+    readWhatsAppAccountIdentityHints(fallbackAccountId, account);
   if (!phone && !displayName && !businessName && !avatarUrl) {
     return;
   }
@@ -648,6 +656,7 @@ export function createWhatsAppRuntimeInjectionController(
 ): WhatsAppRuntimeInjectionController {
   const snapshot = createBaseSnapshot();
   let nextSeq = 200;
+  let lastAccountIdentityHints = readWhatsAppAccountIdentityHints(options.accountId);
   let lastConversation: WhatsAppConversationSnapshotV1 = {
     conversationId: 'whatsapp-fixture-conversation',
     chatId: 'whatsapp-fixture-chat',
@@ -792,6 +801,19 @@ export function createWhatsAppRuntimeInjectionController(
     messageObservationSummary.lastDirection = message.direction;
     messageObservationSummary.lastTextCharCount = message.text?.length ?? 0;
     messageObservationSummary.lastObservedAt = new Date().toISOString();
+    const participantSnapshot = buildRiskParticipantSnapshot({
+      platform: 'whatsapp',
+      accountId: options.accountId,
+      accountUid: lastAccountIdentityHints.accountUid,
+      accountDisplayName: lastAccountIdentityHints.accountDisplayName,
+      accountLabel: lastAccountIdentityHints.accountLabel,
+      conversationId: message.conversationId,
+      conversationPeerId: lastConversation.chatId,
+      conversationKind: lastConversation.kind,
+      conversationTitle: message.conversationTitle ?? lastConversation.title,
+      customerId: message.direction === 'incoming' ? message.senderId : undefined,
+      observedAt: message.deletedAt ?? message.sentAt
+    });
 
     const event: ConversationEventV1 = {
       eventId: isDeleted ? `whatsapp-runtime:deleted:${message.messageId}` : `whatsapp-runtime:${message.messageId}`,
@@ -802,9 +824,15 @@ export function createWhatsAppRuntimeInjectionController(
       direction: message.direction,
       messageId: message.messageId,
       clientMessageId: message.clientMessageId,
+      accountIdentity: participantSnapshot.accountIdentity,
+      customerIdentity: participantSnapshot.customerIdentity,
+      conversationLabel: participantSnapshot.conversationLabel,
       seq: nextSeq++,
       occurredAt: message.deletedAt ?? message.sentAt,
       payload: {
+        accountIdentity: participantSnapshot.accountIdentity,
+        customerIdentity: participantSnapshot.customerIdentity,
+        conversationLabel: participantSnapshot.conversationLabel,
         text: message.text,
         html: message.html,
         attachments: message.attachments,
@@ -904,6 +932,7 @@ export function createWhatsAppRuntimeInjectionController(
           runtimeSignalSummary.lastSignalType = signal.type;
           runtimeSignalSummary.lastOccurredAt = signal.occurredAt;
           const unreadCount = readNumberRecordField(accountRecord, 'unreadCount');
+          lastAccountIdentityHints = readWhatsAppAccountIdentityHints(options.accountId, signal.payload.account);
           await options.hostApi.session.updateState({
             accountId: options.accountId,
             authState: mappedAuthState ?? 'unknown',
@@ -992,6 +1021,18 @@ export function createWhatsAppRuntimeInjectionController(
 
       markStage('send_gate');
       refreshOverallStatus();
+      const participantSnapshot = buildRiskParticipantSnapshot({
+        platform: 'whatsapp',
+        accountId: options.accountId,
+        accountUid: lastAccountIdentityHints.accountUid,
+        accountDisplayName: lastAccountIdentityHints.accountDisplayName,
+        accountLabel: lastAccountIdentityHints.accountLabel,
+        conversationId: request.conversationId,
+        conversationPeerId: lastConversation.chatId,
+        conversationKind: lastConversation.kind,
+        conversationTitle: lastConversation.title,
+        observedAt: request.occurredAt
+      });
 
       return options.hostApi.requestSendGate({
         eventId: `whatsapp-runtime:draft:${request.clientMessageId ?? Date.now()}`,
@@ -1001,10 +1042,17 @@ export function createWhatsAppRuntimeInjectionController(
         eventType: 'message.outgoing.draft',
         direction: 'outgoing',
         clientMessageId: request.clientMessageId,
+        accountIdentity: participantSnapshot.accountIdentity,
+        customerIdentity: participantSnapshot.customerIdentity,
+        conversationLabel: participantSnapshot.conversationLabel,
         seq: nextSeq++,
         occurredAt: request.occurredAt,
         payload: {
+          accountIdentity: participantSnapshot.accountIdentity,
+          customerIdentity: participantSnapshot.customerIdentity,
+          conversationLabel: participantSnapshot.conversationLabel,
           text: request.text,
+          conversationTitle: lastConversation.title,
           replyToMessageId: request.replyToMessageId,
           translationStatus: 'pending'
         }
