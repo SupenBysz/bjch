@@ -2,29 +2,26 @@
 
 ## 项目概述
 
-`kt4-desktop-client` 是 `KT4` 的桌面客户端主线仓，当前以 `kt4-desktop` 的成熟宿主代码作为迁移基线，在 `Electron + React + TypeScript` 桌面宿主上逐步把客户端接入从 `kt4-*` 服务切到 `kt4-*` 服务。
+`kt4-desktop-client` 是 KT4 桌面客户端主线仓，当前产品名为 `宝金出海`，以 `Electron + React + TypeScript` 承载桌面工作台、社交平台 BrowserView、翻译预览、客户档案、风控镜像和私有化同步等客户端运行时能力。
 
-当前仓已经 checkout 到 `nkt` 工作空间，后续应在本仓继续推进，不再以 `nkt` 里旧的实验性 `kt4-desktop-client` 脚手架作为主线。
+当前实现已经从早期迁移验证进入产品化迭代阶段，README 以本仓 `package.json`、`apps/`、`packages/`、运行时注入脚本和打包脚本为准，不再引用旧实验工作区作为主线来源。
 
 ## 核心职责
 
-- 提供 `KT4` 桌面客户端的 Electron 主宿主、preload bridge 和 React renderer 壳。
-- 承接 `KT4` 的客户端认证、资源资格、私有化数据面和运行时控制第一刀接入。
-- 继续承载 BrowserView / webview、plugin host、module host、本地持久化、translation、private-mode 等桌面宿主能力。
-- 作为未来 `KT4` 平台运行时和业务插件的客户端执行载体。
+- 提供 Electron 主进程、preload bridge 和 React renderer 工作台。
+- 承接登录、会话恢复、资源资格、个人/机构额度展示和强制下线提示。
+- 承载 WhatsApp 与 Telegram 社交工作区、客户建档、语言解析、定制输入框和翻译预览。
+- 维护本地会话归档、译文复用、风控双通道镜像、私有化同步与运行时恢复。
+- 提供 macOS/Windows 桌面端目录打包、图标、应用名和安装包边界控制。
 
 ## 核心功能特性
 
-- macOS 优先的桌面宿主与 React 工作台。
-- 已有成熟的多平台运行时骨架与 WhatsApp / Telegram / LINE pilot 能力基线。
-- 已冻结 `KT4` 第一刀接入目标：
-  - `kt4-auth-service`
-  - `kt4-org-service`
-  - `kt4-resource-service`
-  - `kt4-private-service`
-  - `kt4-runtime-control-service`
-- 当前仓身份和内部工作区包名都已收口到 `kt4-desktop-client / @kt4/*`。
-- 历史 `kt4-desktop / KT4_*` 运行时兼容标识仍处于受控清理阶段。
+- Electron 主进程统一管理 BrowserView 生命周期、工作区保活、主题桥和异常恢复。
+- WhatsApp / Telegram 注入脚本支持客户列表附加信息、顶部胶囊信息、译文展示、AI 重译和定制输入框。
+- 翻译链路支持本地 Google 通道、远端网关通道和 AI 上下文通道，并与额度归属、消费后刷新和译文缓存协作。
+- 会话归档使用本地 SQLite append-only 事件模型，支持消息、译文、附件处理状态和风险镜像 outbox。
+- 风控上报支持可读参与者身份、历史身份补全、消息方向归一和平台侧/私有化侧双通道镜像。
+- 应用品牌支持 `宝金出海` 应用名、macOS/Windows 图标、登录页品牌与用户偏好语言。
 
 ## 依赖关系
 
@@ -58,31 +55,24 @@
 
 ## 多开与互斥说明
 
-当前正式多开策略仍未冻结。第一刀只验证 `KT4` 登录、恢复、资源、私有化和 forced logout 主链路，不在本轮定义正式多实例发布策略。
+桌面端支持同一客户端内多社交平台账号工作区并行使用。账号级互斥登录由 `kt4-auth-service` 和 `kt4-runtime-control-service` 承接；社交工作区保活数量、恢复策略和内存占用由客户端运行时配置控制。
 
 ## 边界与非职责
 
-- 不继续把 `kt4-*` 服务作为正式客户端运行依赖。
-- 不把私有化数据面塞进 `kt4-admin-service` 或 `kt4-runtime-control-service`。
-- 不承担后台宿主或后台业务插件职责。
-- 本轮不迁移 `plugin-registry / plugin-control / contact-profile / asset / bus` 到 `KT4` 第一刀。
-- 本轮不直接执行远程 `kt4-desktop-client` 覆盖推送。
+- 不承担后台宿主、后台插件或服务端业务规则职责。
+- 不直接改写账务、组织、风控规则、翻译模型等服务端事实源。
+- 不把真实部署域名、token、私有化客户配置或本地 `.env.local` 固化进源码。
+- 不在客户端绕过 `kt4-gateway-service`、`kt4-admin-service` 或各服务的鉴权与权限边界。
+- 不通过自动恢复逻辑清理用户登录态、缓存或社交平台会话，除非后续需求明确授权。
 
 ## 当前开发状态
 
-- 当前阶段：`first-slice accepted + remote replacement completed`
-- 当前结论：
-  - 本仓第一刀已经把客户端接入切到：
-    - `kt4-auth-service`
-    - `kt4-org-service`
-    - `kt4-resource-service`
-    - `kt4-private-service`
-    - `kt4-runtime-control-service`
-  - `kt4/kt4-desktop-client` 远程 `main` 已完成受控替换，备份分支和标签已保留。
-  - 当前第二刀已收口两条 lane：
-    - `R8-S1 private-mode hardening` 已完成实现与验收
-    - `R8-S2 plugin resolve / debug control` 已完成 KT4 第一批服务端与桌面端接入
-    - `contact-profile / asset` 仍受 KT4 服务缺口阻断
+- 当前阶段：桌面客户端产品化主线。
+- 当前实现重点：
+  - 已接入认证、组织、资源/计费、翻译、客户属性、私有化数据面、运行时控制和风控镜像主链路。
+  - 已完成 WhatsApp 与 Telegram 定制输入框、主题跟随、译文展示、客户默认语言和社交会话恢复等体验治理。
+  - 已补齐会话归档、风险镜像 outbox、参与者身份补全和平台侧/私有化侧双通道上报。
+  - 已支持 macOS Intel/ARM 与 Windows x64 目录或安装包构建，打包脚本负责应用名、图标和无关文件排除。
 
 ## 目录结构
 
@@ -93,6 +83,19 @@ plugins/     平台 pilot 插件与 manifest 示例
 docs/        迁移方案、开发计划、本地开发与历史阶段文档
 scripts/     本地调试与构建脚本
 ```
+
+## 实现对齐快照
+
+> 本节按当前 `package.json` workspaces、`apps/`、`packages/` 和打包脚本维护，用于防止 README 与实现漂移。
+
+- 仓库类型：Electron + React + TypeScript 桌面客户端 monorepo。
+- 产品名：`宝金出海`，应用版本：`4.0.0`。
+- 应用入口：`desktop-main`、`desktop-preload`、`desktop-renderer`。
+- 共享包：`automation`、`communication`、`contracts`、`conversation-pipeline`、`debug-agent`、`host-core`、`lead-gen`、`module-host`、`plugin-host`、`private-mode`、`proxy`、`translation`。
+- 核心脚本：`test`、`verify:desktop-shell`、`build:desktop-shell`、`start:desktop-shell`、`package:mac:x64:dir`、`package:mac:arm64:dir`、`package:win:x64:dir`、`package:win:arm64:dir`。
+- 图标资源：`bjch-macos-default.icns`、`bjch-macos-default.png`、`bjch.ico`。
+- 打包边界：macOS/Windows 打包脚本会排除 `release`、`tmp`、`.git` 等无关目录；环境默认值只从受控配置文件进入安装包，不能把本地 `.env.local` 提交为源码。
+- 运行边界：桌面端负责 Electron 主进程、preload bridge、React renderer、社交平台 BrowserView、翻译预览、风控镜像、私有化同步和本地会话归档，不承接后台宿主或服务端业务规则。
 
 ## 本地开发
 
