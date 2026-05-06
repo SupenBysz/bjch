@@ -316,6 +316,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
 
 test('local whatsapp managed composer makes proxy input the source of outgoing text', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const mainSource = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
   const proxyStart = source.indexOf('function ensureWhatsAppManagedComposer(inputNode) {', runtimeStart);
@@ -338,12 +339,18 @@ test('local whatsapp managed composer makes proxy input the source of outgoing t
   assert.match(proxySnippet, /handleWhatsAppManagedComposerSend\(event, inputNode, 'proxy_enter'\)/);
   assert.match(proxySnippet, /handleWhatsAppManagedComposerSend\(event, inputNode, 'proxy_button'\)/);
   assert.match(proxySnippet, /updateWhatsAppManagedComposerSendButton\(inputNode, 'managed_composer_ready'\)/);
+  assert.match(source, /function buildWhatsAppManagedComposerInjectedText\(currentText, insertedText, replaceExisting\) \{/);
+  assert.match(source, /function applyWhatsAppManagedComposerText\(args\) \{/);
+  assert.match(source, /window\.__kt4ApplyWhatsAppManagedComposerText = applyWhatsAppManagedComposerText;/);
   assert.match(source, /function getWhatsAppManagedComposerNativeInput\(preferredNode\)/);
   assert.match(source, /const nativeInput = getWhatsAppManagedComposerNativeInput\(inputNode\)/);
   assert.match(source, /inputNode: nativeInput/);
   assert.match(source, /sendButton:\s*null/);
   assert.match(source, /function saveWhatsAppManagedComposerDraft\(options\)/);
   assert.match(source, /saveWhatsAppManagedComposerDraft\(\{ deleteEmpty: false \}\)/);
+  assert.match(source, /window\.__kt4ComposerInjectionIntent = \{/);
+  assert.match(source, /source: 'whatsapp_native_transport'/);
+  assert.match(source, /delete window\.__kt4ComposerInjectionIntent/);
   assert.match(readSourceSnippet, /return readWhatsAppManagedComposerText\(\)/);
   assert.doesNotMatch(readSourceSnippet, /readWhatsAppComposerText/);
   assert.match(interceptSnippet, /const nativeText = readWhatsAppComposerText\(inputNode\)\.trim\(\)/);
@@ -353,6 +360,14 @@ test('local whatsapp managed composer makes proxy input the source of outgoing t
   assert.match(source, /inputType !== 'insertParagraph' && inputType !== 'insertLineBreak'/);
   assert.match(source, /isWhatsAppManagedComposerEventTarget\(event && event\.target\)/);
   assert.match(source, /lastProtectiveBlockReason/);
+  assert.match(source, /composerTargetKind/);
+  assert.match(source, /lastInjectedSource/);
+  assert.match(source, /lastInjectedReplaceExisting/);
+  assert.match(mainSource, /const readComposerInjectionIntent = \(\) => \{/);
+  assert.match(mainSource, /const resolveManagedComposerApply = \(\) => \{/);
+  assert.match(mainSource, /typeof window\.__kt4ApplyWhatsAppManagedComposerText === 'function'/);
+  assert.match(mainSource, /requestedTargetKind !== 'native'/);
+  assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
 });
 
 test('local whatsapp runtime ignores composer clicks before resolving send buttons', () => {

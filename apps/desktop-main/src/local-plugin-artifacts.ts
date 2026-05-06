@@ -1725,20 +1725,24 @@ KT4Runtime.define({
     }
 
     function snapshotTelegramManagedComposerDiagnostics() {
-      const managedInput = telegramManagedComposerInput instanceof HTMLTextAreaElement &&
-        document.contains(telegramManagedComposerInput)
-        ? telegramManagedComposerInput
-        : null;
+      const managedInput = getTelegramManagedComposerInputNode();
       const nativeInput = getTelegramManagedComposerNativeInput(null);
       const nativeText = nativeInput instanceof HTMLElement
         ? getTelegramNativeComposerText(nativeInput).trim()
         : '';
       const snapshot = {
         mounted: !!managedInput,
+        managedComposerPresent: !!managedInput,
         state: telegramManagedComposerState || 'idle',
         conversationId: telegramManagedComposerConversationId || '',
         draftVersion: telegramManagedComposerDraftVersion || 0,
         draftCharCount: managedInput ? normalizeText(managedInput.value).length : 0,
+        composerTargetKind: telegramManagedComposerDiagnostics.composerTargetKind || (managedInput ? 'managed' : 'native'),
+        lastInjectedSource: telegramManagedComposerDiagnostics.lastInjectedSource || null,
+        lastInjectedReplaceExisting:
+          typeof telegramManagedComposerDiagnostics.lastInjectedReplaceExisting === 'boolean'
+            ? telegramManagedComposerDiagnostics.lastInjectedReplaceExisting
+            : undefined,
         nativeComposerMounted: !!(nativeInput instanceof HTMLElement && document.contains(nativeInput)),
         nativeComposerTextCharCount: nativeText.length,
         sendButtonMounted: !!(
@@ -1762,6 +1766,12 @@ KT4Runtime.define({
           lastReason: telegramManagedComposerDiagnostics.lastReason,
           lastUpdatedAt: telegramManagedComposerDiagnostics.lastUpdatedAt,
           lastMountReason: telegramManagedComposerDiagnostics.lastMountReason,
+          composerTargetKind: telegramManagedComposerDiagnostics.composerTargetKind || (managedInput ? 'managed' : 'native'),
+          lastInjectedSource: telegramManagedComposerDiagnostics.lastInjectedSource || null,
+          lastInjectedReplaceExisting:
+            typeof telegramManagedComposerDiagnostics.lastInjectedReplaceExisting === 'boolean'
+              ? telegramManagedComposerDiagnostics.lastInjectedReplaceExisting
+              : undefined,
           blockedCount: telegramManagedComposerDiagnostics.blockedCount || 0,
           nativeCleanupCount: telegramManagedComposerDiagnostics.nativeCleanupCount || 0,
           replayCount: outgoingSendDiagnostics.replayCount || 0,
@@ -1774,6 +1784,7 @@ KT4Runtime.define({
 
     function snapshotOutgoingSendDiagnostics() {
       const pendingEchoCount = countPendingOutgoingSentEchoes();
+      const managedInput = getTelegramManagedComposerInputNode();
       outgoingSendDiagnostics.pendingEchoCount = pendingEchoCount;
       return {
         status: outgoingSendDiagnostics.status || 'unknown',
@@ -1787,6 +1798,20 @@ KT4Runtime.define({
         preparing: !!outgoingSendPreparing,
         replayInProgress: !!outgoingSendReplayInProgress || !!outgoingSendReplayGuard.active,
         inputMode: outgoingSendDiagnostics.inputMode || 'native',
+        composerTargetKind:
+          outgoingSendDiagnostics.composerTargetKind ||
+          (managedInput instanceof HTMLElement && document.contains(managedInput)
+            ? 'managed'
+            : 'native'),
+        managedComposerPresent: !!(
+          managedInput instanceof HTMLElement &&
+          document.contains(managedInput)
+        ),
+        lastInjectedSource: outgoingSendDiagnostics.lastInjectedSource || null,
+        lastInjectedReplaceExisting:
+          typeof outgoingSendDiagnostics.lastInjectedReplaceExisting === 'boolean'
+            ? outgoingSendDiagnostics.lastInjectedReplaceExisting
+            : undefined,
         managedComposer: snapshotTelegramManagedComposerDiagnostics(),
         input: describeOutgoingSendElement(outgoingSendBoundInput),
         sendButton: describeOutgoingSendElement(outgoingSendBoundButton),
@@ -5868,6 +5893,29 @@ ${contactProfileInjectedPanelRuntime}
       );
     }
 
+    function getTelegramManagedComposerInputNode() {
+      if (
+        telegramManagedComposerInput instanceof HTMLTextAreaElement &&
+        document.contains(telegramManagedComposerInput)
+      ) {
+        return telegramManagedComposerInput;
+      }
+      const textarea = document.querySelector('textarea[data-kt4-telegram-managed-composer-input="true"]');
+      if (!(textarea instanceof HTMLTextAreaElement) || !document.contains(textarea)) {
+        return null;
+      }
+      const shell = textarea.closest('[data-kt4-telegram-managed-composer="true"]');
+      if (shell instanceof HTMLElement) {
+        telegramManagedComposerShell = shell;
+        const sendButton = shell.querySelector('button[data-kt4-telegram-managed-composer-send="true"]');
+        if (sendButton instanceof HTMLButtonElement) {
+          telegramManagedComposerSendButton = sendButton;
+        }
+      }
+      telegramManagedComposerInput = textarea;
+      return telegramManagedComposerInput;
+    }
+
     function isTelegramNativeComposerProxiedNode(node) {
       return !!(
         node instanceof HTMLElement &&
@@ -6185,11 +6233,93 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function readTelegramManagedComposerText() {
-      return telegramManagedComposerInput instanceof HTMLTextAreaElement &&
-        document.contains(telegramManagedComposerInput)
-        ? String(telegramManagedComposerInput.value || '')
+      const inputNode = getTelegramManagedComposerInputNode();
+      return inputNode instanceof HTMLTextAreaElement
+        ? String(inputNode.value || '')
         : '';
     }
+
+    function buildTelegramManagedComposerInjectedText(currentText, insertedText, replaceExisting) {
+      const normalizedCurrentText = typeof currentText === 'string' ? currentText : '';
+      const normalizedInsertedText = typeof insertedText === 'string' ? insertedText : '';
+      if (replaceExisting) {
+        return normalizedInsertedText;
+      }
+      if (!normalizedCurrentText) {
+        return normalizedInsertedText;
+      }
+      if (!normalizedInsertedText) {
+        return normalizedCurrentText;
+      }
+      return normalizedCurrentText + '\n' + normalizedInsertedText;
+    }
+
+    function focusTelegramManagedComposerCaretAtEnd(inputNode) {
+      if (!(inputNode instanceof HTMLTextAreaElement)) {
+        return false;
+      }
+      inputNode.focus();
+      if (typeof inputNode.setSelectionRange === 'function') {
+        const end = inputNode.value.length;
+        inputNode.setSelectionRange(end, end);
+      }
+      return true;
+    }
+
+    function applyTelegramManagedComposerText(args) {
+      const inputNode = getTelegramManagedComposerInputNode();
+      if (!(inputNode instanceof HTMLTextAreaElement)) {
+        updateTelegramManagedComposerDiagnostics('managed_composer_external_inject_unavailable', {
+          composerTargetKind: 'native',
+          managedComposerPresent: false
+        });
+        return {
+          ok: false,
+          recoverable: true,
+          reason: 'managed_composer_unavailable',
+          targetKind: 'managed'
+        };
+      }
+      const replaceExisting = !(args && args.replaceExisting === false);
+      const insertedText = String(args && typeof args.text === 'string' ? args.text : '');
+      const nextText = buildTelegramManagedComposerInjectedText(
+        String(inputNode.value || ''),
+        insertedText,
+        replaceExisting
+      );
+      inputNode.value = nextText;
+      focusTelegramManagedComposerCaretAtEnd(inputNode);
+      dispatchComposerInputEvents(inputNode);
+      const finalText = String(inputNode.value || '');
+      if (finalText !== nextText) {
+        updateTelegramManagedComposerDiagnostics('managed_composer_external_inject_verify_failed', {
+          composerTargetKind: 'managed',
+          managedComposerPresent: true,
+          lastInjectedSource: args && typeof args.source === 'string' ? args.source : 'runtime_bridge',
+          lastInjectedReplaceExisting: replaceExisting
+        });
+        return {
+          ok: false,
+          recoverable: false,
+          reason: 'managed_composer_write_verify_failed',
+          targetKind: 'managed'
+        };
+      }
+      updateTelegramManagedComposerDiagnostics('managed_composer_external_inject', {
+        composerTargetKind: 'managed',
+        managedComposerPresent: true,
+        lastInjectedSource: args && typeof args.source === 'string' ? args.source : 'runtime_bridge',
+        lastInjectedReplaceExisting: replaceExisting,
+        lastInjectedTextCharCount: insertedText.length,
+        lastInjectedResultCharCount: finalText.length
+      });
+      return {
+        ok: true,
+        targetKind: 'managed'
+      };
+    }
+
+    window.__kt4ApplyTelegramManagedComposerText = applyTelegramManagedComposerText;
 
     function updateTelegramManagedComposerDiagnostics(reason, patch) {
       telegramManagedComposerDiagnostics.lastReason = reason || telegramManagedComposerDiagnostics.lastReason || 'update';
@@ -13817,6 +13947,13 @@ ${contactProfileInjectedPanelRuntime}
         preparing: !!outgoingSendPreparing,
         replayInProgress: !!outgoingSendReplayGuard.active,
         inputMode: outgoingSendDiagnostics.inputMode || 'native',
+        composerTargetKind: outgoingSendDiagnostics.composerTargetKind || (managedComposerInput instanceof HTMLElement && document.contains(managedComposerInput) ? 'managed' : 'native'),
+        managedComposerPresent: !!(managedComposerInput instanceof HTMLElement && document.contains(managedComposerInput)),
+        lastInjectedSource: outgoingSendDiagnostics.lastInjectedSource || null,
+        lastInjectedReplaceExisting:
+          typeof outgoingSendDiagnostics.lastInjectedReplaceExisting === 'boolean'
+            ? outgoingSendDiagnostics.lastInjectedReplaceExisting
+            : undefined,
         managedComposerState,
         managedComposerMounted: !!(managedComposerInput instanceof HTMLElement && document.contains(managedComposerInput)),
         managedComposerConversationId,
@@ -15326,6 +15463,88 @@ ${contactProfileInjectedPanelRuntime}
       const input = getWhatsAppManagedComposerInput();
       return input ? normalizeText(input.value || '') : '';
     }
+
+    function buildWhatsAppManagedComposerInjectedText(currentText, insertedText, replaceExisting) {
+      const normalizedCurrentText = typeof currentText === 'string' ? currentText : '';
+      const normalizedInsertedText = typeof insertedText === 'string' ? insertedText : '';
+      if (replaceExisting) {
+        return normalizedInsertedText;
+      }
+      if (!normalizedCurrentText) {
+        return normalizedInsertedText;
+      }
+      if (!normalizedInsertedText) {
+        return normalizedCurrentText;
+      }
+      return normalizedCurrentText + '\n' + normalizedInsertedText;
+    }
+
+    function focusWhatsAppManagedComposerCaretAtEnd(inputNode) {
+      if (!(inputNode instanceof HTMLTextAreaElement)) {
+        return false;
+      }
+      inputNode.focus();
+      if (typeof inputNode.setSelectionRange === 'function') {
+        const end = inputNode.value.length;
+        inputNode.setSelectionRange(end, end);
+      }
+      return true;
+    }
+
+    function applyWhatsAppManagedComposerText(args) {
+      const inputNode = getWhatsAppManagedComposerInput();
+      if (!(inputNode instanceof HTMLTextAreaElement)) {
+        updateOutgoingSendDiagnostics('managed_composer_external_inject_unavailable', {
+          composerTargetKind: 'native',
+          managedComposerPresent: false
+        });
+        return {
+          ok: false,
+          recoverable: true,
+          reason: 'managed_composer_unavailable',
+          targetKind: 'managed'
+        };
+      }
+      const replaceExisting = !(args && args.replaceExisting === false);
+      const insertedText = String(args && typeof args.text === 'string' ? args.text : '');
+      const nextText = buildWhatsAppManagedComposerInjectedText(
+        String(inputNode.value || ''),
+        insertedText,
+        replaceExisting
+      );
+      inputNode.value = nextText;
+      focusWhatsAppManagedComposerCaretAtEnd(inputNode);
+      dispatchComposerInputEvents(inputNode);
+      const finalText = String(inputNode.value || '');
+      if (finalText !== nextText) {
+        updateOutgoingSendDiagnostics('managed_composer_external_inject_verify_failed', {
+          composerTargetKind: 'managed',
+          managedComposerPresent: true,
+          lastInjectedSource: args && typeof args.source === 'string' ? args.source : 'runtime_bridge',
+          lastInjectedReplaceExisting: replaceExisting
+        });
+        return {
+          ok: false,
+          recoverable: false,
+          reason: 'managed_composer_write_verify_failed',
+          targetKind: 'managed'
+        };
+      }
+      updateOutgoingSendDiagnostics('managed_composer_external_inject', {
+        composerTargetKind: 'managed',
+        managedComposerPresent: true,
+        lastInjectedSource: args && typeof args.source === 'string' ? args.source : 'runtime_bridge',
+        lastInjectedReplaceExisting: replaceExisting,
+        lastInjectedTextCharCount: insertedText.length,
+        lastInjectedResultCharCount: finalText.length
+      });
+      return {
+        ok: true,
+        targetKind: 'managed'
+      };
+    }
+
+    window.__kt4ApplyWhatsAppManagedComposerText = applyWhatsAppManagedComposerText;
 
     function getWhatsAppManagedComposerNativeInput(preferredNode) {
       if (preferredNode instanceof HTMLElement && document.contains(preferredNode)) {
@@ -19238,10 +19457,23 @@ ${contactProfileInjectedPanelRuntime}
       prepareWhatsAppComposerTextSelection(inputNode, true);
       let result = null;
       try {
-        result = await bridge.injectComposerText({
-          text: normalizedText,
-          replaceExisting: true
-        });
+        window.__kt4ComposerInjectionIntent = {
+          targetKind: 'native',
+          source: 'whatsapp_native_transport',
+          createdAt: Date.now()
+        };
+        try {
+          result = await bridge.injectComposerText({
+            text: normalizedText,
+            replaceExisting: true
+          });
+        } finally {
+          try {
+            delete window.__kt4ComposerInjectionIntent;
+          } catch (_error) {
+            window.__kt4ComposerInjectionIntent = null;
+          }
+        }
       } catch (_error) {
         result = null;
       }
@@ -19250,11 +19482,28 @@ ${contactProfileInjectedPanelRuntime}
       }
       for (let attempt = 0; attempt < 4; attempt += 1) {
         if (whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText)) {
+          updateOutgoingSendDiagnostics('native_transport_host_inject', {
+            composerTargetKind: 'native',
+            lastInjectedSource: 'whatsapp_native_transport',
+            lastInjectedReplaceExisting: true,
+            lastInjectedTextCharCount: normalizedText.length,
+            lastInjectedResultCharCount: normalizedText.length
+          });
           return true;
         }
         await waitForWhatsAppComposerWriteFrame();
       }
-      return whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText);
+      const hostWriteMatched = whatsappComposerTextsEqual(readWhatsAppComposerText(inputNode), normalizedText);
+      if (hostWriteMatched) {
+        updateOutgoingSendDiagnostics('native_transport_host_inject', {
+          composerTargetKind: 'native',
+          lastInjectedSource: 'whatsapp_native_transport',
+          lastInjectedReplaceExisting: true,
+          lastInjectedTextCharCount: normalizedText.length,
+          lastInjectedResultCharCount: normalizedText.length
+        });
+      }
+      return hostWriteMatched;
     }
 
     async function setWhatsAppComposerInputText(inputNode, text) {

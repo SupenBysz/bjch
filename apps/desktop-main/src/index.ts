@@ -3906,7 +3906,7 @@ async function forceWorkspaceRuntimeProbe(args: {
     };
   }
 
-  if (platform !== 'whatsapp') {
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
     return {
       status: 'unsupported-platform',
       platform,
@@ -3917,20 +3917,35 @@ async function forceWorkspaceRuntimeProbe(args: {
 
   try {
     const result = await handle.view.webContents.executeJavaScript(
-      String.raw`(async () => {
-        const runtime =
-          typeof window.__kt4ForceWhatsAppRuntimeProbe === 'function'
-            ? await window.__kt4ForceWhatsAppRuntimeProbe()
-            : null;
-        const outgoingSend =
-          typeof window.__kt4ForceWhatsAppOutgoingSendProbe === 'function'
-            ? await window.__kt4ForceWhatsAppOutgoingSendProbe()
-            : null;
-        return {
-          runtime,
-          outgoingSend
-        };
-      })()`,
+      platform === 'whatsapp'
+        ? String.raw`(async () => {
+            const runtime =
+              typeof window.__kt4ForceWhatsAppRuntimeProbe === 'function'
+                ? await window.__kt4ForceWhatsAppRuntimeProbe()
+                : null;
+            const outgoingSend =
+              typeof window.__kt4ForceWhatsAppOutgoingSendProbe === 'function'
+                ? await window.__kt4ForceWhatsAppOutgoingSendProbe()
+                : null;
+            return {
+              runtime,
+              outgoingSend
+            };
+          })()`
+        : String.raw`(async () => {
+            const runtime =
+              typeof window.__kt4ForceTranslationPreviewProbe === 'function'
+                ? await window.__kt4ForceTranslationPreviewProbe()
+                : null;
+            const outgoingSend =
+              typeof window.__kt4ForceOutgoingSendProbe === 'function'
+                ? await window.__kt4ForceOutgoingSendProbe()
+                : null;
+            return {
+              runtime,
+              outgoingSend
+            };
+          })()`,
       true
     );
     mergeObservedPlatformRuntimeValidationState(handle, {
@@ -11855,6 +11870,7 @@ async function injectRuntimeComposerText(
 ): Promise<RuntimeComposerTextInjectionResultV1> {
   const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
   const replaceExisting = request.replaceExisting !== false;
+  const text = String(request.text ?? '');
   if (!handle) {
     return {
       ok: false,
@@ -11870,9 +11886,102 @@ async function injectRuntimeComposerText(
     }
     handle.view.webContents.focus();
 
+    const platform = handle.binding.platform;
     const selectionState = await handle.view.webContents.executeJavaScript(
-      `(() => {
+      `(async () => {
+        const text = ${JSON.stringify(text)};
         const replaceExisting = ${replaceExisting ? 'true' : 'false'};
+        const platform = ${JSON.stringify(platform)};
+        const readComposerInjectionIntent = () => {
+          const rawIntent = window.__kt4ComposerInjectionIntent;
+          const requestedSource =
+            rawIntent &&
+            typeof rawIntent === 'object' &&
+            typeof rawIntent.source === 'string' &&
+            rawIntent.source.trim()
+              ? rawIntent.source.trim()
+              : 'runtime_bridge';
+          return {
+            requestedTargetKind:
+              rawIntent && typeof rawIntent === 'object' && rawIntent.targetKind === 'native'
+                ? 'native'
+                : 'managed',
+            requestedSource
+          };
+        };
+        const updateComposerInjectionDebug = (targetKind, source) => {
+          const diagnostics =
+            platform === 'whatsapp'
+              ? window.__kt4WhatsAppOutgoingSendDiagnostics
+              : platform === 'telegram'
+                ? window.__kt4TelegramManagedComposerDiagnostics
+                : null;
+          if (!diagnostics || typeof diagnostics !== 'object') {
+            return;
+          }
+          try {
+            diagnostics.lastReason = 'runtime_bridge_native_inject';
+            diagnostics.lastUpdatedAt = new Date().toISOString();
+            diagnostics.composerTargetKind = targetKind;
+            diagnostics.managedComposerPresent =
+              typeof diagnostics.managedComposerPresent === 'boolean'
+                ? diagnostics.managedComposerPresent
+                : targetKind === 'managed';
+            diagnostics.lastInjectedSource = source;
+            diagnostics.lastInjectedReplaceExisting = replaceExisting;
+            diagnostics.lastInjectedTextCharCount = text.length;
+          } catch (_error) {
+            return;
+          }
+        };
+        const resolveManagedComposerApply = () => {
+          if (platform === 'whatsapp' && typeof window.__kt4ApplyWhatsAppManagedComposerText === 'function') {
+            return window.__kt4ApplyWhatsAppManagedComposerText;
+          }
+          if (platform === 'telegram' && typeof window.__kt4ApplyTelegramManagedComposerText === 'function') {
+            return window.__kt4ApplyTelegramManagedComposerText;
+          }
+          return null;
+        };
+        const { requestedTargetKind, requestedSource } = readComposerInjectionIntent();
+        if (requestedTargetKind !== 'native') {
+          const applyManagedComposerText = resolveManagedComposerApply();
+          if (typeof applyManagedComposerText === 'function') {
+            try {
+              const managedResult = await Promise.resolve(
+                applyManagedComposerText({
+                  text,
+                  replaceExisting,
+                  source: requestedSource
+                })
+              );
+              if (managedResult && managedResult.ok) {
+                return {
+                  ok: true,
+                  mode: 'managed',
+                  kind: 'managed',
+                  requestedTargetKind,
+                  requestedSource
+                };
+              }
+              if (managedResult && managedResult.recoverable === false) {
+                return {
+                  ok: false,
+                  reason: managedResult.reason || 'managed_composer_apply_failed',
+                  requestedTargetKind,
+                  requestedSource
+                };
+              }
+            } catch (error) {
+              return {
+                ok: false,
+                reason: error instanceof Error ? error.message : String(error),
+                requestedTargetKind,
+                requestedSource
+              };
+            }
+          }
+        }
         const candidates = [];
         if (document.activeElement) {
           candidates.push(document.activeElement);
@@ -11902,7 +12011,12 @@ async function injectRuntimeComposerText(
           );
         });
         if (!(editable instanceof HTMLElement)) {
-          return { ok: false, reason: 'composer_not_found' };
+          return {
+            ok: false,
+            reason: 'composer_not_found',
+            requestedTargetKind,
+            requestedSource
+          };
         }
         editable.focus();
         if (editable instanceof HTMLTextAreaElement || editable instanceof HTMLInputElement) {
@@ -11912,14 +12026,31 @@ async function injectRuntimeComposerText(
             const end = editable.value.length;
             editable.setSelectionRange(end, end);
           }
-          return { ok: true, kind: editable.tagName.toLowerCase() };
+          updateComposerInjectionDebug('native', requestedSource);
+          return {
+            ok: true,
+            mode: 'native',
+            kind: editable.tagName.toLowerCase(),
+            requestedTargetKind,
+            requestedSource
+          };
         }
         if (!editable.isContentEditable) {
-          return { ok: false, reason: 'composer_not_editable' };
+          return {
+            ok: false,
+            reason: 'composer_not_editable',
+            requestedTargetKind,
+            requestedSource
+          };
         }
         const selection = window.getSelection();
         if (!selection) {
-          return { ok: false, reason: 'selection_unavailable' };
+          return {
+            ok: false,
+            reason: 'selection_unavailable',
+            requestedTargetKind,
+            requestedSource
+          };
         }
         const range = document.createRange();
         range.selectNodeContents(editable);
@@ -11928,10 +12059,26 @@ async function injectRuntimeComposerText(
         }
         selection.removeAllRanges();
         selection.addRange(range);
-        return { ok: true, kind: 'contenteditable' };
+        updateComposerInjectionDebug('native', requestedSource);
+        return {
+          ok: true,
+          mode: 'native',
+          kind: 'contenteditable',
+          requestedTargetKind,
+          requestedSource
+        };
       })()`,
       true
-    ) as { ok?: boolean; reason?: string } | null;
+    ) as
+      | {
+          ok?: boolean;
+          reason?: string;
+          mode?: 'managed' | 'native';
+          kind?: string;
+          requestedTargetKind?: 'managed' | 'native';
+          requestedSource?: string;
+        }
+      | null;
 
     if (!selectionState?.ok) {
       return {
@@ -11942,7 +12089,47 @@ async function injectRuntimeComposerText(
       };
     }
 
-    await handle.view.webContents.insertText(String(request.text ?? ''));
+    if (selectionState.mode === 'managed') {
+      return {
+        ok: true,
+        method: 'host_insert_text',
+        replaceExisting
+      };
+    }
+
+    await handle.view.webContents.insertText(text);
+    if (selectionState.mode === 'native' && selectionState.requestedSource) {
+      await handle.view.webContents
+        .executeJavaScript(
+          `(() => {
+            const source = ${JSON.stringify(selectionState.requestedSource)};
+            const replaceExisting = ${replaceExisting ? 'true' : 'false'};
+            const textLength = ${text.length};
+            const diagnostics =
+              ${JSON.stringify(platform)} === 'whatsapp'
+                ? window.__kt4WhatsAppOutgoingSendDiagnostics
+                : ${JSON.stringify(platform)} === 'telegram'
+                  ? window.__kt4TelegramManagedComposerDiagnostics
+                  : null;
+            if (!diagnostics || typeof diagnostics !== 'object') {
+              return false;
+            }
+            try {
+              diagnostics.lastReason = 'runtime_bridge_native_inject';
+              diagnostics.lastUpdatedAt = new Date().toISOString();
+              diagnostics.composerTargetKind = 'native';
+              diagnostics.lastInjectedSource = source;
+              diagnostics.lastInjectedReplaceExisting = replaceExisting;
+              diagnostics.lastInjectedTextCharCount = textLength;
+              return true;
+            } catch (_error) {
+              return false;
+            }
+          })()`,
+          true
+        )
+        .catch(() => undefined);
+    }
     return {
       ok: true,
       method: 'host_insert_text',
