@@ -39,18 +39,21 @@ body {
 html.support-feedback-scroll-page,
 body.support-feedback-scroll-page,
 body.support-feedback-scroll-page #root {
-  height: auto;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
   min-height: 100vh;
   overflow-x: hidden;
+  background: var(--kt4-window-bg);
 }
 
 html.support-feedback-scroll-page,
 body.support-feedback-scroll-page {
-  overflow-y: auto;
+  overflow-y: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--kt4-scrollbar-thumb) transparent;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   -webkit-app-region: no-drag;
 }
 
@@ -12896,11 +12899,14 @@ textarea.kt4-themed-field__input {
 }
 
 .support-feedback-window-shell {
-  width: 100vw;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
   min-height: 100vh;
+  min-width: 0;
   color: var(--kt4-window-text);
   background: var(--kt4-window-bg);
-  overflow: visible;
+  overflow: hidden;
   --support-button-primary-text: #24170b;
   --support-button-primary-hover: color-mix(in srgb, var(--kt4-window-accent) 82%, #ffffff);
   --support-button-secondary-hover: color-mix(in srgb, var(--kt4-window-accent-soft) 78%, var(--kt4-window-surface));
@@ -12914,6 +12920,8 @@ textarea.kt4-themed-field__input {
 
 .support-feedback-window {
   width: 100%;
+  max-width: 100%;
+  height: 100%;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -12921,7 +12929,7 @@ textarea.kt4-themed-field__input {
   border-radius: var(--kt4-window-radius);
   background: var(--kt4-window-surface);
   box-shadow: var(--kt4-window-shadow);
-  overflow: visible;
+  overflow: hidden;
 }
 
 .support-feedback-window__header {
@@ -12996,10 +13004,34 @@ textarea.kt4-themed-field__input {
 
 .support-feedback-window__body {
   min-height: 0;
-  flex: 1 0 auto;
-  overflow: visible;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 18px 18px;
   -webkit-app-region: no-drag;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--kt4-scrollbar-thumb) transparent;
+}
+
+.support-feedback-window__body::-webkit-scrollbar {
+  width: var(--kt4-scrollbar-size);
+  height: var(--kt4-scrollbar-size);
+}
+
+.support-feedback-window__body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.support-feedback-window__body::-webkit-scrollbar-thumb {
+  min-height: 48px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(var(--kt4-scrollbar-thumb), var(--kt4-scrollbar-thumb)) padding-box;
+}
+
+.support-feedback-window__body::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(var(--kt4-scrollbar-thumb-hover), var(--kt4-scrollbar-thumb-hover)) padding-box;
 }
 
 .support-feedback-window .mantine-Tabs-list {
@@ -13087,12 +13119,24 @@ textarea.kt4-themed-field__input {
   box-shadow: 0 10px 22px color-mix(in srgb, var(--kt4-window-accent) 22%, transparent);
 }
 
+.support-feedback-window .mantine-Button-root[data-variant=filled]:disabled,
+.support-feedback-window .mantine-Button-root[data-variant=filled][data-disabled=true],
+.support-feedback-window .mantine-Button-root:not([data-variant]):disabled,
+.support-feedback-window .mantine-Button-root:not([data-variant])[data-disabled=true] {
+  border-color: color-mix(in srgb, var(--kt4-window-accent) 38%, var(--kt4-window-accent-border)) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 88%, var(--kt4-window-surface)) !important;
+  color: color-mix(in srgb, var(--kt4-window-accent) 72%, var(--kt4-window-text)) !important;
+  opacity: 1;
+  transform: none;
+  box-shadow: none;
+}
+
 .support-feedback-window .mantine-Button-root:disabled,
-.support-feedback-window .mantine-Button-root[data-disabled='true'] {
-  border-color: color-mix(in srgb, var(--kt4-window-border) 70%, transparent) !important;
-  background: color-mix(in srgb, var(--kt4-window-surface-soft) 72%, transparent) !important;
-  color: var(--kt4-window-text-subtle) !important;
-  opacity: 0.62;
+.support-feedback-window .mantine-Button-root[data-disabled=true] {
+  border-color: color-mix(in srgb, var(--kt4-window-border) 72%, transparent) !important;
+  background: color-mix(in srgb, var(--kt4-window-surface-soft) 78%, transparent) !important;
+  color: color-mix(in srgb, var(--kt4-window-text-muted) 74%, var(--kt4-window-surface)) !important;
+  opacity: 0.88;
   transform: none;
   box-shadow: none;
 }
@@ -13121,12 +13165,37 @@ textarea.kt4-themed-field__input {
   font-weight: 850;
 }
 
+.support-feedback-scroll-page .mantine-Select-options {
+  border: 1px solid var(--kt4-window-border) !important;
+  border-radius: 12px !important;
+  background: var(--kt4-window-surface-soft) !important;
+  box-shadow: var(--kt4-window-shadow) !important;
+  color: var(--kt4-window-text) !important;
+}
+
+.support-feedback-scroll-page .mantine-Select-option {
+  color: var(--kt4-window-text) !important;
+  background: transparent !important;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.support-feedback-scroll-page .mantine-Select-option[data-combobox-active],
+.support-feedback-scroll-page .mantine-Select-option:hover {
+  color: var(--kt4-window-text) !important;
+  background: var(--kt4-window-accent-soft) !important;
+}
+
+.support-feedback-scroll-page .mantine-Select-option[data-checked='true'] {
+  color: var(--kt4-window-accent) !important;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 88%, var(--kt4-window-surface-soft)) !important;
+  font-weight: 700;
+}
+
 html[data-kt4-support-capture='true'] .support-feedback-modal {
   opacity: 0 !important;
   pointer-events: none !important;
 }
 
-.support-feedback-system-note,
 .support-feedback-attachments,
 .support-ticket-card {
   border-color: var(--kt4-window-border) !important;
@@ -13135,16 +13204,8 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   color: var(--kt4-window-text) !important;
 }
 
-.support-feedback-system-note,
 .support-feedback-attachments {
   padding: 12px 14px;
-}
-
-.support-feedback-system-note {
-  border-style: solid !important;
-}
-
-.support-feedback-attachments {
   border-style: dashed !important;
 }
 
@@ -13321,7 +13382,10 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 .support-ticket-thread {
   display: grid;
   grid-template-rows: 1fr;
-  border-top: 1px solid var(--kt4-window-divider);
+  margin: 0;
+  border-top: 1px solid color-mix(in srgb, var(--kt4-window-border) 84%, transparent);
+  background: color-mix(in srgb, var(--kt4-window-surface) 96%, var(--kt4-window-accent-soft));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 26%, transparent);
   overflow: hidden;
   animation: support-ticket-thread-expand 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -13330,7 +13394,7 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   min-height: 0;
   display: grid;
   gap: 12px;
-  padding: 0 14px 14px 36px;
+  padding: 12px 14px 14px 14px;
   overflow: hidden;
   transform-origin: top;
   animation: support-ticket-thread-content-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -13340,7 +13404,7 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 12px;
+  padding-top: 0;
   color: var(--kt4-window-text-muted);
   font-size: 12px;
   font-weight: 650;
@@ -13380,14 +13444,17 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 }
 
 .support-ticket-message[data-sender='user'] {
-  margin-right: auto;
+  margin-left: auto;
+  border-color: var(--kt4-window-accent-border);
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 88%, var(--kt4-window-surface));
+  color: var(--kt4-window-text);
 }
 
 .support-ticket-message[data-sender='support'],
 .support-ticket-message[data-sender='agent'] {
-  margin-left: auto;
-  border-color: var(--kt4-window-accent-border);
-  background: var(--kt4-window-accent-soft);
+  margin-right: auto;
+  border-color: color-mix(in srgb, var(--kt4-window-border) 92%, transparent);
+  background: var(--kt4-window-surface);
   color: var(--kt4-window-text);
 }
 
@@ -13419,6 +13486,22 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   border-radius: 8px;
   background: var(--kt4-window-surface-soft);
   color: var(--kt4-window-text);
+  appearance: none;
+  text-align: left;
+  cursor: default;
+}
+
+.support-ticket-attachment-chip[data-clickable='true'] {
+  cursor: pointer;
+}
+
+.support-ticket-attachment-chip[data-clickable='true']:hover {
+  border-color: var(--kt4-window-accent-border);
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 70%, var(--kt4-window-surface-soft));
+}
+
+.support-ticket-attachment-chip:disabled {
+  opacity: 1;
 }
 
 .support-ticket-attachment-chip[data-role='system_screenshot'] {
@@ -13442,7 +13525,6 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   font-weight: 650;
 }
 
-.support-ticket-diagnostic-note,
 .support-ticket-closed-note {
   padding: 8px 10px;
   border: 1px solid var(--kt4-window-border);

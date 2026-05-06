@@ -34,6 +34,7 @@ export interface DesktopSupportLocalAttachmentInputV1 {
 export interface DesktopSupportAttachmentV1 extends DesktopSupportAttachmentInputV1 {
   id: string;
   ticketId: string;
+  messageId?: string;
   createdAt: string;
 }
 
@@ -67,6 +68,7 @@ export interface DesktopSupportMessageV1 {
   senderId?: string;
   visibility: DesktopSupportMessageVisibilityV1;
   content: string;
+  attachments?: DesktopSupportAttachmentV1[];
   createdAt: string;
 }
 
@@ -93,6 +95,16 @@ export interface DesktopSupportCreateTicketRequestV1 {
 
 export interface DesktopSupportAddMessageRequestV1 {
   content: string;
+  attachments?: DesktopSupportAttachmentInputV1[];
+  localAttachments?: DesktopSupportLocalAttachmentInputV1[];
+}
+
+export interface DesktopSupportAttachmentPreviewV1 {
+  attachmentId: string;
+  assetId: string;
+  fileName: string;
+  contentType: string;
+  url: string;
 }
 
 export type DesktopSupportCreateFeedbackInputV1 = Omit<

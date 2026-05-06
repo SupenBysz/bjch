@@ -131,6 +131,7 @@ function normalizeMessage(value: unknown): DesktopSupportTicketDetailV1['message
     senderId: normalizeOptionalString(record.senderId ?? record.sender_id),
     visibility: normalizeString(record.visibility) as DesktopSupportTicketDetailV1['messages'][number]['visibility'],
     content: normalizeString(record.content),
+    attachments: Array.isArray(record.attachments) ? record.attachments.map(normalizeAttachment) : [],
     createdAt: normalizeString(record.createdAt ?? record.created_at)
   };
 }
@@ -140,6 +141,7 @@ function normalizeAttachment(value: unknown): DesktopSupportAttachmentV1 {
   return {
     id: normalizeString(record.id),
     ticketId: normalizeString(record.ticketId ?? record.ticket_id),
+    messageId: normalizeOptionalString(record.messageId ?? record.message_id),
     assetId: normalizeString(record.assetId ?? record.asset_id),
     fileName: normalizeString(record.fileName ?? record.file_name),
     contentType: normalizeString(record.contentType ?? record.content_type),

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { stat } from 'node:fs/promises';
 import type {
   DesktopSupportAddMessageRequestV1,
+  DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopSupportTicketDetailV1,
@@ -85,5 +86,11 @@ export function registerSupportIpcHandlers(ipcMain: IpcMain, runtime: SupportRun
     'kt4-desktop:support-add-my-message',
     async (_event, args?: { ticketId?: string; message?: DesktopSupportAddMessageRequestV1 }): Promise<DesktopSupportTicketDetailV1> =>
       runtime.addMyMessage(args?.ticketId ?? '', args?.message ?? { content: '' })
+  );
+
+  ipcMain.handle(
+    'kt4-desktop:support-get-attachment-preview',
+    async (_event, args?: { ticketId?: string; attachmentId?: string }): Promise<DesktopSupportAttachmentPreviewV1> =>
+      runtime.getAttachmentPreview(args?.ticketId ?? '', args?.attachmentId ?? '')
   );
 }

@@ -2061,10 +2061,6 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       });
       appendSupportField(supportBody, '内容', descriptionInput);
 
-      const note = document.createElement('div');
-      note.className = 'kt4-social-quick-toolbar__support-note';
-      note.textContent = '提交时会附带必要运行诊断，便于定位问题。';
-      supportBody.appendChild(note);
 
       const attachmentList = document.createElement('div');
       attachmentList.className = 'kt4-social-quick-toolbar__support-attachments';

@@ -4,6 +4,7 @@ import { readFile, stat, unlink } from 'node:fs/promises';
 import type {
   DesktopSupportAddMessageRequestV1,
   DesktopSupportAttachmentInputV1,
+  DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopSupportTicketDetailV1,
@@ -18,6 +19,7 @@ export interface SupportRuntime {
   listMyTickets(): Promise<DesktopSupportTicketListResultV1>;
   getMyTicket(ticketId: string): Promise<DesktopSupportTicketDetailV1>;
   addMyMessage(ticketId: string, input: DesktopSupportAddMessageRequestV1): Promise<DesktopSupportTicketDetailV1>;
+  getAttachmentPreview(ticketId: string, attachmentId: string): Promise<DesktopSupportAttachmentPreviewV1>;
 }
 
 interface SupportRuntimeOptions {
@@ -136,6 +138,38 @@ function normalizeCreateInput(input: DesktopSupportCreateFeedbackInputV1): Deskt
     description,
     priority: trimString(input.priority) || undefined,
     includeDiagnostic: true,
+    localAttachments: Array.isArray(input.localAttachments)
+      ? input.localAttachments
+          .slice(0, SUPPORT_ATTACHMENT_MAX_COUNT)
+          .map(normalizeSupportLocalAttachment)
+          .filter((item): item is DesktopSupportLocalAttachmentInputV1 => Boolean(item))
+      : []
+  };
+}
+
+function normalizeAddMessageInput(input: DesktopSupportAddMessageRequestV1): DesktopSupportAddMessageRequestV1 {
+  const content = trimString(input.content);
+  if (!content) {
+    throw new Error('support_ticket_message_required');
+  }
+  return {
+    content,
+    attachments: Array.isArray(input.attachments)
+      ? input.attachments
+          .slice(0, SUPPORT_ATTACHMENT_MAX_COUNT)
+          .filter((item): item is DesktopSupportAttachmentInputV1 => {
+            return Boolean(
+              item &&
+              trimString(item.assetId) &&
+              trimString(item.fileName) &&
+              trimString(item.contentType) &&
+              Number.isFinite(item.sizeBytes) &&
+              item.sizeBytes > 0 &&
+              item.sizeBytes <= SUPPORT_ATTACHMENT_MAX_SIZE_BYTES
+            );
+          })
+      : []
+    ,
     localAttachments: Array.isArray(input.localAttachments)
       ? input.localAttachments
           .slice(0, SUPPORT_ATTACHMENT_MAX_COUNT)
@@ -321,16 +355,53 @@ export function createSupportRuntime(options: SupportRuntimeOptions): SupportRun
     },
     async addMyMessage(ticketId, input) {
       ensureConfigured();
-      const content = trimString(input.content);
-      if (!content) {
-        throw new Error('support_ticket_message_required');
-      }
+      const normalized = normalizeAddMessageInput(input);
+      const auth = buildAuthContext(options);
+      const uploadedLocalAttachments = await uploadSupportAttachments(options, auth, normalized.localAttachments);
+      const attachments = [
+        ...(normalized.attachments ?? []),
+        ...uploadedLocalAttachments
+      ];
       return options.client.addMyMessage(
         normalizeTicketId(ticketId),
-        { content },
-        buildAuthContext(options),
+        {
+          content: normalized.content,
+          attachments: attachments.length ? attachments : undefined
+        },
+        auth,
         options.correlationIdFactory('support-ticket-message')
       );
+    },
+    async getAttachmentPreview(ticketId, attachmentId) {
+      ensureConfigured();
+      const normalizedTicketId = normalizeTicketId(ticketId);
+      const normalizedAttachmentId = trimString(attachmentId);
+      if (!normalizedAttachmentId) {
+        throw new Error('support_attachment_id_required');
+      }
+      const auth = buildAuthContext(options);
+      const detail = await options.client.getMyTicket(
+        normalizedTicketId,
+        auth,
+        options.correlationIdFactory('support-ticket-preview-detail')
+      );
+      const attachment = (detail.attachments ?? []).find((item) => item.id === normalizedAttachmentId);
+      if (!attachment) {
+        throw new Error('support_attachment_not_found');
+      }
+      const download = await options.assetClient.createDownloadUrl(
+        attachment.assetId,
+        undefined,
+        buildAssetAuthContext(auth),
+        options.correlationIdFactory('support-attachment-preview')
+      );
+      return {
+        attachmentId: attachment.id,
+        assetId: attachment.assetId,
+        fileName: attachment.fileName,
+        contentType: attachment.contentType,
+        url: download.url
+      };
     }
   };
 }

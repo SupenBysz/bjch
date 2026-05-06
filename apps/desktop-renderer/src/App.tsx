@@ -211,6 +211,11 @@ import {
 } from './components/shared/platform-port-dialog';
 import type { DesktopWindowTheme } from './components/shared/window-appearance';
 import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
+import {
+  SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
+  resolveLatestPublicReplyMessage,
+  resolveSupportFeedbackSeenAt
+} from './support-feedback-state';
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -341,7 +346,17 @@ type DesktopBridgeApi = {
   selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
   listMySupportTickets(): Promise<DesktopSupportTicketListResultV1>;
   getMySupportTicket(args: { ticketId: string }): Promise<DesktopSupportTicketDetailV1>;
-  addMySupportTicketMessage(args: { ticketId: string; message: { content: string } }): Promise<DesktopSupportTicketDetailV1>;
+  addMySupportTicketMessage(args: {
+    ticketId: string;
+    message: {
+      content: string;
+      localAttachments?: DesktopSupportLocalAttachmentInputV1[];
+    };
+  }): Promise<DesktopSupportTicketDetailV1>;
+  getSupportAttachmentPreview(args: {
+    ticketId: string;
+    attachmentId: string;
+  }): Promise<{ url: string }>;
   onAnnouncementSnapshotChanged(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
@@ -995,6 +1010,7 @@ const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
 const COLOR_MODE_STORAGE_KEY = 'kt4-desktop-color-mode';
 const SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY = 'kt4-desktop-support-feedback-draft';
 const SUPPORT_FEEDBACK_INCLUDE_DIAGNOSTIC = true;
+const SUPPORT_FEEDBACK_UNREAD_POLL_MS = 60_000;
 
 const LOGIN_TOOL_VISUALS = {
   dark: {
@@ -3271,12 +3287,6 @@ function writeSupportFeedbackDraft(draft: SupportFeedbackDraftStorage) {
   window.localStorage.setItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY, JSON.stringify(draft));
 }
 
-function resolveSupportFeedbackSubmissionNotice(locale: Locale) {
-  return locale === 'zh-CN'
-    ? '提交时会附带当前界面截图和运行诊断'
-    : 'Submitting includes the current screen snapshot and runtime diagnostics.';
-}
-
 function buildSupportFeedbackSubmitInput(input: {
   type: DesktopSupportTicketTypeV1;
   title: string;
@@ -5294,6 +5304,8 @@ export function App() {
   const [supportTickets, setSupportTickets] = useState<DesktopSupportTicketListResultV1 | null>(null);
   const [supportSelectedTicket, setSupportSelectedTicket] = useState<DesktopSupportTicketDetailV1 | null>(null);
   const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportUnreadCount, setSupportUnreadCount] = useState(0);
+  const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
 
@@ -5490,6 +5502,39 @@ export function App() {
     }
   }, [bridge, isAuthenticated, supportSelectedTicket]);
 
+  const refreshSupportUnreadState = useCallback(async () => {
+    if (!bridge || !isAuthenticated) {
+      setSupportUnreadCount(0);
+      return;
+    }
+    const refreshSeq = ++supportUnreadRefreshSeqRef.current;
+    try {
+      const result = await bridge.listMySupportTickets();
+      let unreadCount = 0;
+      for (const ticket of result.items) {
+        const seenAt = resolveSupportFeedbackSeenAt(ticket.id);
+        if (seenAt && seenAt >= ticket.updatedAt) {
+          continue;
+        }
+        const detail = await bridge.getMySupportTicket({ ticketId: ticket.id });
+        if (refreshSeq !== supportUnreadRefreshSeqRef.current) {
+          return;
+        }
+        const latestReply = resolveLatestPublicReplyMessage(detail);
+        if (latestReply?.createdAt && latestReply.createdAt > seenAt) {
+          unreadCount += 1;
+        }
+      }
+      if (refreshSeq === supportUnreadRefreshSeqRef.current) {
+        setSupportUnreadCount(unreadCount);
+      }
+    } catch {
+      if (refreshSeq === supportUnreadRefreshSeqRef.current) {
+        setSupportUnreadCount(0);
+      }
+    }
+  }, [bridge, isAuthenticated]);
+
   const openSupportModal = () => {
     setSupportModalOpen(true);
     setSupportError(null);
@@ -5507,6 +5552,32 @@ export function App() {
       showAppMessage(normalizeDesktopBridgeError(error), 'error');
     }
   };
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setSupportUnreadCount(0);
+      return undefined;
+    }
+    void refreshSupportUnreadState();
+    const intervalId = window.setInterval(() => {
+      void refreshSupportUnreadState();
+    }, SUPPORT_FEEDBACK_UNREAD_POLL_MS);
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === SUPPORT_FEEDBACK_SEEN_STORAGE_KEY) {
+        void refreshSupportUnreadState();
+      }
+    };
+    const handleFocus = () => {
+      void refreshSupportUnreadState();
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [isAuthenticated, refreshSupportUnreadState]);
 
   const handleSelectSupportAttachments = async () => {
     if (!bridge) {
@@ -12759,16 +12830,18 @@ export function App() {
                 </>
               ) : null}
 
-              <ActionIcon
-                size={42}
-                variant="subtle"
-                color="gray"
-                aria-label={locale === 'zh-CN' ? '反馈' : 'Support'}
-                title={locale === 'zh-CN' ? '反馈' : 'Support'}
-                onClick={() => void openSupportEntry()}
-              >
-                <IconLifebuoy size={25} stroke={1.35} />
-              </ActionIcon>
+              <Indicator inline processing={supportUnreadCount > 0} disabled={supportUnreadCount <= 0} size={8} offset={5} color="red">
+                <ActionIcon
+                  size={42}
+                  variant="subtle"
+                  color="gray"
+                  aria-label={locale === 'zh-CN' ? '反馈' : 'Support'}
+                  title={locale === 'zh-CN' ? '反馈' : 'Support'}
+                  onClick={() => void openSupportEntry()}
+                >
+                  <IconLifebuoy size={25} stroke={1.35} />
+                </ActionIcon>
+              </Indicator>
 
               <ActionIcon
                 size={42}
@@ -18147,23 +18220,21 @@ export function App() {
           </Tabs.List>
           <Tabs.Panel value="create" pt="md">
             <Stack gap="md" className="support-feedback-form">
-              <Group gap="sm" grow>
-                <Select
-                  label={locale === 'zh-CN' ? '类型' : 'Type'}
-                  data={supportTicketTypeOptions}
-                  value={supportDraftType}
-                  onChange={(value) => setSupportDraftType((value as DesktopSupportTicketTypeV1 | null) ?? 'feedback')}
-                  classNames={themedFieldClassNames}
-                  allowDeselect={false}
-                />
-                <TextInput
-                  label={locale === 'zh-CN' ? '标题' : 'Title'}
-                  value={supportDraftTitle}
-                  onChange={(event) => setSupportDraftTitle(event.currentTarget.value)}
-                  placeholder={locale === 'zh-CN' ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
-                  classNames={themedFieldClassNames}
-                />
-              </Group>
+              <Select
+                label={locale === 'zh-CN' ? '类型' : 'Type'}
+                data={supportTicketTypeOptions}
+                value={supportDraftType}
+                onChange={(value) => setSupportDraftType((value as DesktopSupportTicketTypeV1 | null) ?? 'feedback')}
+                classNames={themedFieldClassNames}
+                allowDeselect={false}
+              />
+              <TextInput
+                label={locale === 'zh-CN' ? '标题' : 'Title'}
+                value={supportDraftTitle}
+                onChange={(event) => setSupportDraftTitle(event.currentTarget.value)}
+                placeholder={locale === 'zh-CN' ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
+                classNames={themedFieldClassNames}
+              />
               <Textarea
                 label={locale === 'zh-CN' ? '内容' : 'Description'}
                 value={supportDraftDescription}
@@ -18173,9 +18244,6 @@ export function App() {
                 autosize
                 classNames={themedFieldClassNames}
               />
-              <Paper withBorder className="support-feedback-system-note">
-                <Text size="sm">{resolveSupportFeedbackSubmissionNotice(locale)}</Text>
-              </Paper>
               <Paper withBorder className="support-feedback-attachments">
                 <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
                   <Stack gap={2}>

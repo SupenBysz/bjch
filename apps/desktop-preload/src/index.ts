@@ -32,6 +32,7 @@ import type {
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
   DesktopSupportAddMessageRequestV1,
+  DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopSupportTicketDetailV1,
@@ -674,6 +675,10 @@ export interface DesktopBridgeApi {
     ticketId: string;
     message: DesktopSupportAddMessageRequestV1;
   }): Promise<DesktopSupportTicketDetailV1>;
+  getSupportAttachmentPreview(args: {
+    ticketId: string;
+    attachmentId: string;
+  }): Promise<DesktopSupportAttachmentPreviewV1>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
@@ -980,6 +985,10 @@ export interface RuntimeBridgeApi {
     ticketId: string;
     message: DesktopSupportAddMessageRequestV1;
   }): Promise<DesktopSupportTicketDetailV1>;
+  getSupportAttachmentPreview(args: {
+    ticketId: string;
+    attachmentId: string;
+  }): Promise<DesktopSupportAttachmentPreviewV1>;
   generateCustomerPortrait(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   listCustomerPortraits(args?: Record<string, unknown>): Promise<Record<string, unknown>>;
   refreshCustomerPortrait(args: { portraitId: string }): Promise<Record<string, unknown>>;
@@ -1222,6 +1231,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async addMySupportTicketMessage(args) {
     return invokeDesktopChannel('support-add-my-message', args);
+  },
+  async getSupportAttachmentPreview(args) {
+    return invokeDesktopChannel('support-get-attachment-preview', args);
   },
   async resizeAnnouncementsPanel(args) {
     await invokeDesktopChannel('resize-announcements-panel', args);
@@ -1715,6 +1727,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
   },
   async addMySupportTicketMessage(args) {
     return invokeDesktopChannel('support-add-my-message', args);
+  },
+  async getSupportAttachmentPreview(args) {
+    return invokeDesktopChannel('support-get-attachment-preview', args);
   },
   async generateCustomerPortrait(args) {
     if (!runtimeTarget) {
