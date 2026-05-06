@@ -10,6 +10,7 @@ export * from './contact-profile';
 export * from './quick-phrase';
 export * from './asset';
 export * from './announcement';
+export * from './support';
 export * from './conversation-event';
 export * from './risk-participant-identity';
 export * from './conversation-archive';

@@ -11,6 +11,7 @@ import { NetworkLogWindowApp } from './NetworkLogWindowApp';
 import { PlatformPortDialogApp } from './PlatformPortDialogApp';
 import { ProxySettingsWindowApp } from './ProxySettingsWindowApp';
 import { RegisterAccountWindowApp } from './RegisterAccountWindowApp';
+import { SupportFeedbackWindowApp } from './SupportFeedbackWindowApp';
 import './styles.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -23,10 +24,13 @@ const isNetworkLogWindow = params.get('modal') === 'network-log';
 const isPlatformPortDialogModal = params.get('modal') === 'platform-port-dialog';
 const isProxySettingsWindow = params.get('modal') === 'login-proxy-settings';
 const isRegisterAccountWindow = params.get('modal') === 'register-account';
+const isSupportFeedbackWindow = params.get('modal') === 'support-feedback';
+const queryTheme = params.get('theme');
+const forcedColorScheme = queryTheme === 'dark' || queryTheme === 'light' ? queryTheme : undefined;
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <MantineProvider defaultColorScheme="light">
+    <MantineProvider defaultColorScheme="light" forceColorScheme={forcedColorScheme}>
       {isAnnouncementDetailModal ? (
         <AnnouncementDetailApp />
       ) : isAnnouncementsListModal ? (
@@ -43,6 +47,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <ProxySettingsWindowApp />
       ) : isRegisterAccountWindow ? (
         <RegisterAccountWindowApp />
+      ) : isSupportFeedbackWindow ? (
+        <SupportFeedbackWindowApp />
       ) : (
         <App />
       )}

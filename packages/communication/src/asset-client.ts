@@ -2,10 +2,16 @@ import type { AssetDownloadURLRequestV1, AssetDownloadURLResponseV1 } from '@kt4
 import {
   createConfiguredGateway,
   createRequestContext,
+  sanitizeHttpHeaders,
   type ServiceClient,
   type ServiceClientFactoryOptions
 } from './client';
 import { createKt4Gateway, type Kt4ContractMode } from './kt4-client';
+import {
+  emitCommunicationNetworkLog,
+  headersToRecord,
+  markNetworkLogSkipHostFetch
+} from './network-log';
 
 export interface AssetServiceAuthContext {
   accessToken?: string;
@@ -13,7 +19,13 @@ export interface AssetServiceAuthContext {
   userId?: string;
   username?: string;
   tenantId?: string;
+  institutionId?: string;
+  teamId?: string;
+  scopeType?: string;
 }
+
+export type AssetUploadMode = 'proxy' | 'direct';
+export type AssetPreferredUploadMode = AssetUploadMode | 'auto';
 
 export interface AssetClientOptions extends ServiceClientFactoryOptions {
   contractMode?: Kt4ContractMode;
@@ -47,6 +59,10 @@ export interface AssetUploadSessionRequest {
   conversationId: string;
   messageId?: string;
   kind: string;
+  purpose?: string;
+  preferredUploadMode?: AssetPreferredUploadMode;
+  businessRefType?: string;
+  businessRefId?: string;
   mimeType?: string;
   fileName?: string;
   sizeBytes?: number;
@@ -58,11 +74,36 @@ export interface AssetUploadSessionAuthorization {
   uploadAuthorizationId: string;
   uploadAuthorizationExpiresAt: string;
   objectKey?: string;
+  uploadMode?: AssetUploadMode;
+  uploadUrl?: string;
+  uploadHeaders?: Record<string, string>;
+  maxSizeBytes?: number;
   status: string;
 }
 
 export interface AssetUploadSessionCompleteRequest {
   objectKey: string;
+  sizeBytes?: number;
+  sha256?: string;
+}
+
+export interface AssetUploadObjectRequest {
+  uploadMode: AssetUploadMode;
+  uploadUrl?: string;
+  uploadHeaders?: Record<string, string>;
+  content: BodyInit;
+  contentType: string;
+  contentLength: number;
+  sha256?: string;
+  timeoutMs?: number;
+}
+
+export interface AssetUploadObjectResult {
+  uploadSessionId: string;
+  objectKey?: string;
+  uploadMode: AssetUploadMode;
+  status: string;
+  updatedAt?: string;
 }
 
 export interface AssetUploadSessionCompletion {
@@ -91,6 +132,12 @@ export interface AssetClient extends ServiceClient {
     auth: AssetServiceAuthContext,
     correlationId: string
   ): Promise<AssetUploadSessionAuthorization>;
+  uploadObject(
+    uploadSessionId: string,
+    payload: AssetUploadObjectRequest,
+    auth: AssetServiceAuthContext,
+    correlationId: string
+  ): Promise<AssetUploadObjectResult>;
   completeUploadSession(
     uploadSessionId: string,
     payload: AssetUploadSessionCompleteRequest,
@@ -121,21 +168,147 @@ function buildAuthHeaders(auth: AssetServiceAuthContext) {
 
 function buildKt4AuthHeaders(auth: AssetServiceAuthContext) {
   const headers: Record<string, string> = {};
+  const institutionId = auth.institutionId ?? auth.tenantId;
 
   if (auth.accessToken) {
     headers.Authorization = `Bearer ${auth.accessToken}`;
   }
   if (auth.deviceId) {
     headers['X-KTC-Device-Id'] = auth.deviceId;
+    headers['X-KT4-Device-Id'] = auth.deviceId;
   }
   if (auth.userId) {
     headers['X-Debug-User-Id'] = auth.userId;
+    headers['X-KT4-Actor-Id'] = auth.userId;
+    headers['X-KT4-User-Id'] = auth.userId;
   }
-  if (auth.tenantId) {
-    headers['X-Debug-Tenant-Id'] = auth.tenantId;
+  if (auth.username) {
+    headers['X-KT4-Username'] = auth.username;
   }
+  if (institutionId) {
+    headers['X-Debug-Tenant-Id'] = institutionId;
+    headers['X-KT4-Institution-Id'] = institutionId;
+  }
+  if (auth.teamId) {
+    headers['X-KT4-Team-Id'] = auth.teamId;
+  }
+  if (auth.scopeType) {
+    headers['X-KT4-Scope-Type'] = auth.scopeType;
+  }
+  headers['X-KT4-Created-By'] = 'desktop-client';
 
   return headers;
+}
+
+function normalizeUploadMode(value: unknown): AssetUploadMode {
+  return value === 'direct' ? 'direct' : 'proxy';
+}
+
+function buildKt4ProxyUploadUrl(baseUrl: string, uploadSessionId: string) {
+  return new URL(`/api/v1/assets/upload-sessions/${encodeURIComponent(uploadSessionId)}/object`, baseUrl).toString();
+}
+
+async function uploadObjectViaProxy(
+  baseUrl: string,
+  uploadSessionId: string,
+  payload: AssetUploadObjectRequest,
+  auth: AssetServiceAuthContext,
+  correlationId: string
+): Promise<AssetUploadObjectResult> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), payload.timeoutMs ?? 30_000);
+  const url = buildKt4ProxyUploadUrl(baseUrl, uploadSessionId);
+  const headers = sanitizeHttpHeaders({
+    ...buildKt4AuthHeaders(auth),
+    'Content-Type': payload.contentType,
+    'Content-Length': String(payload.contentLength),
+    'X-Trace-ID': correlationId,
+    'X-Correlation-Id': correlationId,
+    ...(payload.sha256 ? { 'X-KT4-Content-Sha256': payload.sha256 } : {})
+  });
+  const startedAt = Date.now();
+
+  try {
+    const response = await fetch(url, markNetworkLogSkipHostFetch({
+      method: 'PUT',
+      headers,
+      body: payload.content,
+      signal: controller.signal
+    }));
+    const text = await response.text();
+    emitCommunicationNetworkLog({
+      serviceName: 'kt4-asset-service',
+      method: 'PUT',
+      url,
+      startedAt,
+      endedAt: Date.now(),
+      status: response.status,
+      ok: response.ok,
+      requestHeaders: headers,
+      responseHeaders: headersToRecord(response.headers),
+      responseBodyText: text,
+      traceId: response.headers.get('x-trace-id') ?? response.headers.get('x-request-id') ?? undefined,
+      correlationId: response.headers.get('x-correlation-id') ?? correlationId
+    });
+    const parsed = text.trim() ? JSON.parse(text) as {
+      success?: boolean;
+      code?: string;
+      message?: string;
+      data?: AssetUploadObjectResult;
+    } : {};
+    if (!response.ok || parsed.success === false || !parsed.data) {
+      throw new Error(parsed.message ?? parsed.code ?? `asset_upload_object_http_${response.status}`);
+    }
+    return {
+      ...parsed.data,
+      uploadMode: normalizeUploadMode(parsed.data.uploadMode)
+    };
+  } catch (error) {
+    emitCommunicationNetworkLog({
+      serviceName: 'kt4-asset-service',
+      method: 'PUT',
+      url,
+      startedAt,
+      endedAt: Date.now(),
+      requestHeaders: headers,
+      error: error instanceof Error ? error.message : 'asset_upload_object_failed',
+      correlationId
+    });
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function uploadObjectViaDirect(payload: AssetUploadObjectRequest): Promise<AssetUploadObjectResult> {
+  if (!payload.uploadUrl) {
+    throw new Error('asset_direct_upload_url_missing');
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), payload.timeoutMs ?? 60_000);
+  const headers = sanitizeHttpHeaders({
+    ...(payload.uploadHeaders ?? {}),
+    'Content-Type': payload.contentType
+  });
+  try {
+    const response = await fetch(payload.uploadUrl, markNetworkLogSkipHostFetch({
+      method: 'PUT',
+      headers,
+      body: payload.content,
+      signal: controller.signal
+    }));
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(text.trim() || `asset_direct_upload_http_${response.status}`);
+    }
+    return {
+      uploadSessionId: '',
+      uploadMode: 'direct',
+      status: 'uploaded'
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function createAssetClient(options: AssetClientOptions): AssetClient {
@@ -213,6 +386,16 @@ export function createAssetClient(options: AssetClientOptions): AssetClient {
         throw new Error(response.error ?? response.code ?? 'asset_upload_session_failed');
       }
       return response.data;
+    },
+    async uploadObject(uploadSessionId, payload, auth, correlationId) {
+      if (contractMode !== 'kt4') {
+        throw new Error('asset_upload_object_requires_kt4_contract');
+      }
+      const uploadMode = normalizeUploadMode(payload.uploadMode);
+      if (uploadMode === 'direct') {
+        return uploadObjectViaDirect(payload);
+      }
+      return uploadObjectViaProxy(options.baseUrl, uploadSessionId, { ...payload, uploadMode }, auth, correlationId);
     },
     async completeUploadSession(uploadSessionId, payload, auth, correlationId) {
       if (contractMode !== 'kt4') {

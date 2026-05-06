@@ -31,6 +31,11 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DesktopSupportAddMessageRequestV1,
+  DesktopSupportCreateFeedbackInputV1,
+  DesktopSupportLocalAttachmentInputV1,
+  DesktopSupportTicketDetailV1,
+  DesktopSupportTicketListResultV1,
   DebugSessionV1,
   DesktopConsumptionModePolicyV1,
   DesktopPlatformPortDialogPayloadV1,
@@ -531,6 +536,7 @@ export interface DesktopWorkspaceRuntimeReinjectResult {
   url?: string | null;
   error?: string;
 }
+
 export interface DesktopRiskMirrorBackfillRequest {
   userId?: string | null;
   startedAt?: string | null;
@@ -660,6 +666,14 @@ export interface DesktopBridgeApi {
     locale: AnnouncementLocaleV1;
     source: AnnouncementOpenSourceV1;
   }): Promise<ClientAnnouncementSnapshotV1>;
+  createSupportTicket(args: DesktopSupportCreateFeedbackInputV1): Promise<DesktopSupportTicketDetailV1>;
+  selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
+  listMySupportTickets(): Promise<DesktopSupportTicketListResultV1>;
+  getMySupportTicket(args: { ticketId: string }): Promise<DesktopSupportTicketDetailV1>;
+  addMySupportTicketMessage(args: {
+    ticketId: string;
+    message: DesktopSupportAddMessageRequestV1;
+  }): Promise<DesktopSupportTicketDetailV1>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
@@ -820,6 +834,9 @@ export interface DesktopBridgeApi {
   onQuickPhraseCapabilityChanged(
     listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void
   ): () => void;
+  onSupportFeedbackThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
   confirmContactProfileContextSwitch(args: {
     locale: 'zh-CN' | 'en-US';
     targetTitle: string;
@@ -832,6 +849,7 @@ export interface DesktopBridgeApi {
     platform: string;
     instanceId: string;
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
+  openSupportFeedbackWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -954,6 +972,14 @@ export interface RuntimeBridgeApi {
     phraseId: string;
     occurredAt?: string;
   }): Promise<QuickPhraseV1>;
+  createSupportTicket(args: DesktopSupportCreateFeedbackInputV1): Promise<DesktopSupportTicketDetailV1>;
+  selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
+  listMySupportTickets(): Promise<DesktopSupportTicketListResultV1>;
+  getMySupportTicket(args: { ticketId: string }): Promise<DesktopSupportTicketDetailV1>;
+  addMySupportTicketMessage(args: {
+    ticketId: string;
+    message: DesktopSupportAddMessageRequestV1;
+  }): Promise<DesktopSupportTicketDetailV1>;
   generateCustomerPortrait(args: Record<string, unknown>): Promise<Record<string, unknown>>;
   listCustomerPortraits(args?: Record<string, unknown>): Promise<Record<string, unknown>>;
   refreshCustomerPortrait(args: { portraitId: string }): Promise<Record<string, unknown>>;
@@ -1182,6 +1208,21 @@ const bridgeApi: DesktopBridgeApi = {
   async dismissAnnouncement(args) {
     return invokeDesktopChannel('announcement-dismiss', args);
   },
+  async createSupportTicket(args) {
+    return invokeDesktopChannel('support-create-ticket', args);
+  },
+  async selectSupportAttachments() {
+    return invokeDesktopChannel('support-select-attachments');
+  },
+  async listMySupportTickets() {
+    return invokeDesktopChannel('support-list-my-tickets');
+  },
+  async getMySupportTicket(args) {
+    return invokeDesktopChannel('support-get-my-ticket', args);
+  },
+  async addMySupportTicketMessage(args) {
+    return invokeDesktopChannel('support-add-my-message', args);
+  },
   async resizeAnnouncementsPanel(args) {
     await invokeDesktopChannel('resize-announcements-panel', args);
   },
@@ -1371,6 +1412,15 @@ const bridgeApi: DesktopBridgeApi = {
     };
     return onDesktopChannel('quick-phrase-capability-changed', handler);
   },
+  onSupportFeedbackThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('support-feedback-theme-changed', handler);
+  },
   async confirmContactProfileContextSwitch(args) {
     return invokeDesktopChannel('contact-profile-confirm-context-switch', args);
   },
@@ -1379,6 +1429,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async forceWorkspaceRuntimeReinject(args) {
     return invokeDesktopChannel('force-workspace-runtime-reinject', args);
+  },
+  async openSupportFeedbackWindow(args) {
+    return invokeDesktopChannel('open-support-feedback-window', args);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (
@@ -1647,6 +1700,21 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       phraseId: String(args?.phraseId ?? ''),
       occurredAt: args?.occurredAt ?? new Date().toISOString()
     });
+  },
+  async createSupportTicket(args) {
+    return invokeDesktopChannel('support-create-ticket', args);
+  },
+  async selectSupportAttachments() {
+    return invokeDesktopChannel('support-select-attachments');
+  },
+  async listMySupportTickets() {
+    return invokeDesktopChannel('support-list-my-tickets');
+  },
+  async getMySupportTicket(args) {
+    return invokeDesktopChannel('support-get-my-ticket', args);
+  },
+  async addMySupportTicketMessage(args) {
+    return invokeDesktopChannel('support-add-my-message', args);
   },
   async generateCustomerPortrait(args) {
     if (!runtimeTarget) {

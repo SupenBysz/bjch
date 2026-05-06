@@ -26,9 +26,11 @@ import {
   ScrollArea,
   SimpleGrid,
   Stack,
+  Select,
   Switch,
   Tabs,
   Text,
+  Textarea,
   TextInput,
   UnstyledButton,
   Title,
@@ -56,6 +58,7 @@ import {
   IconBrain,
   IconCloudNetwork,
   IconLanguage,
+  IconLifebuoy,
   IconLogout,
   IconHome2,
   IconMoon,
@@ -63,6 +66,7 @@ import {
   IconPinned,
   IconPinnedOff,
   IconPackage,
+  IconPaperclip,
   IconPlugConnected,
   IconRefresh,
   IconSettings,
@@ -116,6 +120,12 @@ import type {
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
   DesktopResourceStatusBarSnapshotV1,
+  DesktopSupportCreateFeedbackInputV1,
+  DesktopSupportLocalAttachmentInputV1,
+  DesktopSupportTicketDetailV1,
+  DesktopSupportTicketListResultV1,
+  DesktopSupportTicketStatusV1,
+  DesktopSupportTicketTypeV1,
   DesktopTeamCreateRequestV1,
   DesktopTeamDetailV1,
   DesktopTeamMemberAddRequestV1,
@@ -327,6 +337,11 @@ type DesktopBridgeApi = {
     locale: Locale;
     source: 'home_card' | 'panel' | 'modal' | 'list' | 'detail';
   }): Promise<ClientAnnouncementSnapshotV1>;
+  createSupportTicket(args: DesktopSupportCreateFeedbackInputV1): Promise<DesktopSupportTicketDetailV1>;
+  selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
+  listMySupportTickets(): Promise<DesktopSupportTicketListResultV1>;
+  getMySupportTicket(args: { ticketId: string }): Promise<DesktopSupportTicketDetailV1>;
+  addMySupportTicketMessage(args: { ticketId: string; message: { content: string } }): Promise<DesktopSupportTicketDetailV1>;
   onAnnouncementSnapshotChanged(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
@@ -480,6 +495,7 @@ type DesktopBridgeApi = {
     url?: string | null;
     error?: string;
   }>;
+  openSupportFeedbackWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -977,6 +993,8 @@ const LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const LEGACY_LOCALE_STORAGE_KEY = 'kt4-desktop-locale';
 const ENGINEERING_MODE_STORAGE_KEY = 'kt4-desktop-engineering-mode';
 const COLOR_MODE_STORAGE_KEY = 'kt4-desktop-color-mode';
+const SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY = 'kt4-desktop-support-feedback-draft';
+const SUPPORT_FEEDBACK_INCLUDE_DIAGNOSTIC = true;
 
 const LOGIN_TOOL_VISUALS = {
   dark: {
@@ -3210,6 +3228,109 @@ function writeLocalStorageWithLegacyMirror(primaryKey: string, value: string, le
   }
 }
 
+interface SupportFeedbackDraftStorage {
+  type: DesktopSupportTicketTypeV1;
+  title: string;
+  description: string;
+}
+
+function isSupportTicketType(value: unknown): value is DesktopSupportTicketTypeV1 {
+  return value === 'feedback' || value === 'bug' || value === 'question' || value === 'other';
+}
+
+function readSupportFeedbackDraft(): SupportFeedbackDraftStorage | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const raw = window.localStorage.getItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<SupportFeedbackDraftStorage>;
+    return {
+      type: isSupportTicketType(parsed.type) ? parsed.type : 'feedback',
+      title: typeof parsed.title === 'string' ? parsed.title : '',
+      description: typeof parsed.description === 'string' ? parsed.description : ''
+    };
+  } catch {
+    window.localStorage.removeItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY);
+    return null;
+  }
+}
+
+function writeSupportFeedbackDraft(draft: SupportFeedbackDraftStorage) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const hasContent = draft.title.trim() || draft.description.trim();
+  if (!hasContent && draft.type === 'feedback') {
+    window.localStorage.removeItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY);
+    return;
+  }
+  window.localStorage.setItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+}
+
+function resolveSupportFeedbackSubmissionNotice(locale: Locale) {
+  return locale === 'zh-CN'
+    ? '提交时会附带当前界面截图和运行诊断'
+    : 'Submitting includes the current screen snapshot and runtime diagnostics.';
+}
+
+function buildSupportFeedbackSubmitInput(input: {
+  type: DesktopSupportTicketTypeV1;
+  title: string;
+  description: string;
+  localAttachments: DesktopSupportLocalAttachmentInputV1[];
+}): DesktopSupportCreateFeedbackInputV1 {
+  return {
+    type: input.type,
+    title: input.title,
+    description: input.description,
+    includeDiagnostic: SUPPORT_FEEDBACK_INCLUDE_DIAGNOSTIC,
+    includeScreenshot: true,
+    localAttachments: input.localAttachments
+  };
+}
+
+function setSupportFeedbackCaptureMode(enabled: boolean) {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  if (enabled) {
+    document.documentElement.setAttribute('data-kt4-support-capture', 'true');
+    return;
+  }
+  document.documentElement.removeAttribute('data-kt4-support-capture');
+}
+
+function waitForSupportFeedbackCaptureFrame() {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => resolve());
+    });
+  });
+}
+
+function clearSupportFeedbackDraft() {
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY);
+  }
+}
+
+function formatSupportAttachmentSize(sizeBytes: number) {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return '-';
+  }
+  if (sizeBytes >= 1024 * 1024) {
+    return `${(sizeBytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+}
+
 function StatusBadge({ status }: { status?: DesktopAuthSnapshotV1['status'] }) {
   return <span className={`auth-status auth-status-${status ?? 'anonymous'}`}>{status ?? 'anonymous'}</span>;
 }
@@ -5155,6 +5276,24 @@ export function App() {
   const [announcementModalSource, setAnnouncementModalSource] = useState<AnnouncementOpenSourceV1>('home_card');
   const announcementFirstModalKeyRef = useRef<string | null>(null);
   const announcementModalReadKeyRef = useRef<string | null>(null);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [supportActiveTab, setSupportActiveTab] = useState<'create' | 'tickets'>('create');
+  const supportInitialDraftRef = useRef<SupportFeedbackDraftStorage | null>(readSupportFeedbackDraft());
+  const [supportDraftType, setSupportDraftType] = useState<DesktopSupportTicketTypeV1>(
+    () => supportInitialDraftRef.current?.type ?? 'feedback'
+  );
+  const [supportDraftTitle, setSupportDraftTitle] = useState(() => supportInitialDraftRef.current?.title ?? '');
+  const [supportDraftDescription, setSupportDraftDescription] = useState(
+    () => supportInitialDraftRef.current?.description ?? ''
+  );
+  const [supportDraftAttachments, setSupportDraftAttachments] = useState<DesktopSupportLocalAttachmentInputV1[]>([]);
+  const [supportSubmitting, setSupportSubmitting] = useState(false);
+  const [supportReplySubmitting, setSupportReplySubmitting] = useState(false);
+  const [supportReplyDraft, setSupportReplyDraft] = useState('');
+  const [supportLoadingTickets, setSupportLoadingTickets] = useState(false);
+  const [supportTickets, setSupportTickets] = useState<DesktopSupportTicketListResultV1 | null>(null);
+  const [supportSelectedTicket, setSupportSelectedTicket] = useState<DesktopSupportTicketDetailV1 | null>(null);
+  const [supportError, setSupportError] = useState<string | null>(null);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
 
@@ -5221,6 +5360,14 @@ export function App() {
   useEffect(() => {
     document.title = effectiveApplicationTitle;
   }, [effectiveApplicationTitle]);
+
+  useEffect(() => {
+    writeSupportFeedbackDraft({
+      type: supportDraftType,
+      title: supportDraftTitle,
+      description: supportDraftDescription
+    });
+  }, [supportDraftDescription, supportDraftTitle, supportDraftType]);
 
   useEffect(() => {
     if (!shouldAutofillDebugCredentials || !DEFAULT_DEBUG_LOGIN_ACCOUNT) {
@@ -5291,6 +5438,184 @@ export function App() {
     setError(null);
     clearAppMessageTimer();
     setAppMessage(null);
+  };
+
+  const supportTicketTypeOptions = useMemo(
+    () => [
+      { value: 'feedback', label: locale === 'zh-CN' ? '意见' : 'Feedback' },
+      { value: 'bug', label: locale === 'zh-CN' ? '故障' : 'Bug' },
+      { value: 'question', label: locale === 'zh-CN' ? '咨询' : 'Question' },
+      { value: 'other', label: locale === 'zh-CN' ? '其它' : 'Other' }
+    ],
+    [locale]
+  );
+
+  const resolveSupportTicketStatusLabel = (status: DesktopSupportTicketStatusV1) => {
+    const zh: Record<DesktopSupportTicketStatusV1, string> = {
+      open: '待处理',
+      processing: '处理中',
+      waiting_user: '待补充',
+      resolved: '已解决',
+      closed: '已关闭'
+    };
+    const en: Record<DesktopSupportTicketStatusV1, string> = {
+      open: 'Open',
+      processing: 'Processing',
+      waiting_user: 'Waiting',
+      resolved: 'Resolved',
+      closed: 'Closed'
+    };
+    return locale === 'zh-CN' ? zh[status] : en[status];
+  };
+
+  const loadSupportTickets = useCallback(async () => {
+    if (!bridge || !isAuthenticated) {
+      return;
+    }
+    setSupportLoadingTickets(true);
+    setSupportError(null);
+    try {
+      const result = await bridge.listMySupportTickets();
+      setSupportTickets(result);
+      if (supportSelectedTicket) {
+        const refreshed = result.items.find((item) => item.id === supportSelectedTicket.ticket.id);
+        if (!refreshed) {
+          setSupportSelectedTicket(null);
+        }
+      }
+    } catch (loadError) {
+      setSupportError(normalizeDesktopBridgeError(loadError));
+    } finally {
+      setSupportLoadingTickets(false);
+    }
+  }, [bridge, isAuthenticated, supportSelectedTicket]);
+
+  const openSupportModal = () => {
+    setSupportModalOpen(true);
+    setSupportError(null);
+    void loadSupportTickets();
+  };
+
+  const openSupportEntry = async () => {
+    if (!bridge) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    try {
+      await bridge.openSupportFeedbackWindow({ locale, theme: colorMode });
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
+  const handleSelectSupportAttachments = async () => {
+    if (!bridge) {
+      setSupportError('preload bridge unavailable');
+      return;
+    }
+    setSupportError(null);
+    try {
+      const selected = await bridge.selectSupportAttachments();
+      setSupportDraftAttachments((current) => {
+        const byPath = new Map(current.map((item) => [item.filePath, item] as const));
+        for (const item of selected) {
+          byPath.set(item.filePath, item);
+        }
+        return Array.from(byPath.values()).slice(0, 10);
+      });
+    } catch (selectError) {
+      setSupportError(normalizeDesktopBridgeError(selectError));
+    }
+  };
+
+  const handleRemoveSupportAttachment = (attachmentId: string) => {
+    setSupportDraftAttachments((current) => current.filter((item) => item.id !== attachmentId));
+  };
+
+  const handleSubmitSupportTicket = async () => {
+    if (!bridge) {
+      showAppError('preload bridge unavailable');
+      return;
+    }
+    const title = supportDraftTitle.trim();
+    const description = supportDraftDescription.trim();
+    if (!title || !description) {
+      setSupportError(locale === 'zh-CN' ? '请填写标题和内容' : 'Title and description are required.');
+      return;
+    }
+    setSupportSubmitting(true);
+    setSupportError(null);
+    setSupportFeedbackCaptureMode(true);
+    try {
+      await waitForSupportFeedbackCaptureFrame();
+      const detail = await bridge.createSupportTicket(buildSupportFeedbackSubmitInput({
+        type: supportDraftType,
+        title,
+        description,
+        localAttachments: supportDraftAttachments
+      }));
+      clearSupportFeedbackDraft();
+      setSupportDraftType('feedback');
+      setSupportDraftTitle('');
+      setSupportDraftDescription('');
+      setSupportDraftAttachments([]);
+      setSupportSelectedTicket(detail);
+      setSupportActiveTab('tickets');
+      showAppMessage(
+        locale === 'zh-CN'
+          ? `反馈已提交：${detail.ticket.ticketNo || detail.ticket.id}`
+          : `Feedback submitted: ${detail.ticket.ticketNo || detail.ticket.id}`,
+        'success'
+      );
+      await loadSupportTickets();
+    } catch (submitError) {
+      setSupportError(
+        `${normalizeDesktopBridgeError(submitError)}${locale === 'zh-CN' ? '，草稿已保留' : ', draft saved'}`
+      );
+    } finally {
+      setSupportFeedbackCaptureMode(false);
+      setSupportSubmitting(false);
+    }
+  };
+
+  const handleOpenSupportTicket = async (ticketId: string) => {
+    if (!bridge) {
+      return;
+    }
+    setSupportError(null);
+    try {
+      const detail = await bridge.getMySupportTicket({ ticketId });
+      setSupportSelectedTicket(detail);
+    } catch (detailError) {
+      setSupportError(normalizeDesktopBridgeError(detailError));
+    }
+  };
+
+  const handleSubmitSupportReply = async () => {
+    if (!bridge || !supportSelectedTicket) {
+      return;
+    }
+    const content = supportReplyDraft.trim();
+    if (!content) {
+      setSupportError(locale === 'zh-CN' ? '请填写补充内容' : 'Reply content is required.');
+      return;
+    }
+    setSupportReplySubmitting(true);
+    setSupportError(null);
+    try {
+      const detail = await bridge.addMySupportTicketMessage({
+        ticketId: supportSelectedTicket.ticket.id,
+        message: { content }
+      });
+      setSupportReplyDraft('');
+      setSupportSelectedTicket(detail);
+      await loadSupportTickets();
+      showAppMessage(locale === 'zh-CN' ? '已补充反馈' : 'Reply added', 'success');
+    } catch (replyError) {
+      setSupportError(normalizeDesktopBridgeError(replyError));
+    } finally {
+      setSupportReplySubmitting(false);
+    }
   };
 
   const clearQuotaStatusBarRefreshSchedule = () => {
@@ -12437,6 +12762,17 @@ export function App() {
               <ActionIcon
                 size={42}
                 variant="subtle"
+                color="gray"
+                aria-label={locale === 'zh-CN' ? '反馈' : 'Support'}
+                title={locale === 'zh-CN' ? '反馈' : 'Support'}
+                onClick={() => void openSupportEntry()}
+              >
+                <IconLifebuoy size={25} stroke={1.35} />
+              </ActionIcon>
+
+              <ActionIcon
+                size={42}
+                variant="subtle"
                 color={isMuted ? 'red' : 'gray'}
                 aria-label={isMuted ? '取消静音' : '静音'}
                 title={isMuted ? '取消静音' : '静音'}
@@ -17795,6 +18131,197 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <ThemedModal
+        theme={colorMode}
+        opened={supportModalOpen}
+        onClose={() => setSupportModalOpen(false)}
+        title={locale === 'zh-CN' ? '反馈' : 'Support'}
+        size="lg"
+        centered
+        classNames={{ root: 'support-feedback-modal' }}
+      >
+        <Tabs value={supportActiveTab} onChange={(value) => setSupportActiveTab(value === 'tickets' ? 'tickets' : 'create')}>
+          <Tabs.List>
+            <Tabs.Tab value="create">{locale === 'zh-CN' ? '提交' : 'Submit'}</Tabs.Tab>
+            <Tabs.Tab value="tickets">{locale === 'zh-CN' ? '记录' : 'Tickets'}</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="create" pt="md">
+            <Stack gap="md" className="support-feedback-form">
+              <Group gap="sm" grow>
+                <Select
+                  label={locale === 'zh-CN' ? '类型' : 'Type'}
+                  data={supportTicketTypeOptions}
+                  value={supportDraftType}
+                  onChange={(value) => setSupportDraftType((value as DesktopSupportTicketTypeV1 | null) ?? 'feedback')}
+                  classNames={themedFieldClassNames}
+                  allowDeselect={false}
+                />
+                <TextInput
+                  label={locale === 'zh-CN' ? '标题' : 'Title'}
+                  value={supportDraftTitle}
+                  onChange={(event) => setSupportDraftTitle(event.currentTarget.value)}
+                  placeholder={locale === 'zh-CN' ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
+                  classNames={themedFieldClassNames}
+                />
+              </Group>
+              <Textarea
+                label={locale === 'zh-CN' ? '内容' : 'Description'}
+                value={supportDraftDescription}
+                onChange={(event) => setSupportDraftDescription(event.currentTarget.value)}
+                placeholder={locale === 'zh-CN' ? '补充复现步骤、期望结果或影响范围' : 'Add steps, expected result, or impact'}
+                minRows={5}
+                autosize
+                classNames={themedFieldClassNames}
+              />
+              <Paper withBorder className="support-feedback-system-note">
+                <Text size="sm">{resolveSupportFeedbackSubmissionNotice(locale)}</Text>
+              </Paper>
+              <Paper withBorder className="support-feedback-attachments">
+                <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
+                  <Stack gap={2}>
+                    <Text size="sm" fw={700}>{locale === 'zh-CN' ? '附件' : 'Attachments'}</Text>
+                    <Text size="sm" c="dimmed">
+                      {locale === 'zh-CN'
+                        ? '支持图片、PDF、日志和压缩包，最多 10 个。'
+                        : 'Images, PDF, logs, and zip files. Up to 10.'}
+                    </Text>
+                  </Stack>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconPaperclip size={14} />}
+                    disabled={supportSubmitting || supportDraftAttachments.length >= 10}
+                    onClick={() => void handleSelectSupportAttachments()}
+                  >
+                    {locale === 'zh-CN' ? '添加' : 'Add'}
+                  </Button>
+                </Group>
+                {supportDraftAttachments.length > 0 ? (
+                  <Stack gap={6} mt="sm" className="support-feedback-attachment-list">
+                    {supportDraftAttachments.map((attachment) => (
+                      <Group
+                        key={attachment.id}
+                        justify="space-between"
+                        align="center"
+                        gap="sm"
+                        wrap="nowrap"
+                        className="support-feedback-attachment-row"
+                      >
+                        <Box className="support-feedback-attachment-row__main">
+                          <Text size="sm" fw={700} truncate>{attachment.fileName}</Text>
+                          <Text size="xs" c="dimmed">
+                            {attachment.contentType} · {formatSupportAttachmentSize(attachment.sizeBytes)}
+                          </Text>
+                        </Box>
+                        <ActionIcon
+                          size="sm"
+                          variant="subtle"
+                          color="gray"
+                          aria-label={locale === 'zh-CN' ? '移除附件' : 'Remove attachment'}
+                          onClick={() => handleRemoveSupportAttachment(attachment.id)}
+                        >
+                          <IconX size={14} />
+                        </ActionIcon>
+                      </Group>
+                    ))}
+                  </Stack>
+                ) : null}
+              </Paper>
+              {supportError ? <Text c="red" size="sm">{supportError}</Text> : null}
+              <Group justify="flex-end" gap="sm">
+                <Button variant="default" onClick={() => setSupportModalOpen(false)}>
+                  {locale === 'zh-CN' ? '取消' : 'Cancel'}
+                </Button>
+                <Button
+                  leftSection={<IconLifebuoy size={16} />}
+                  loading={supportSubmitting}
+                  disabled={!supportDraftTitle.trim() || !supportDraftDescription.trim()}
+                  onClick={() => void handleSubmitSupportTicket()}
+                >
+                  {locale === 'zh-CN' ? '提交反馈' : 'Submit'}
+                </Button>
+              </Group>
+            </Stack>
+          </Tabs.Panel>
+          <Tabs.Panel value="tickets" pt="md">
+            <Stack gap="sm">
+              <Group justify="space-between" align="center">
+                <Text fw={700}>{locale === 'zh-CN' ? '我的反馈' : 'My tickets'}</Text>
+                <Button size="xs" variant="default" loading={supportLoadingTickets} onClick={() => void loadSupportTickets()}>
+                  {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                </Button>
+              </Group>
+              {supportError ? <Text c="red" size="sm">{supportError}</Text> : null}
+              <Box className="support-ticket-list">
+                {(supportTickets?.items ?? []).length === 0 ? (
+                  <Text c="dimmed" size="sm">
+                    {supportLoadingTickets
+                      ? locale === 'zh-CN' ? '正在加载...' : 'Loading...'
+                      : locale === 'zh-CN' ? '暂无反馈记录' : 'No support tickets yet'}
+                  </Text>
+                ) : (
+                  (supportTickets?.items ?? []).map((ticket) => (
+                    <button
+                      key={ticket.id}
+                      type="button"
+                      className="support-ticket-row"
+                      data-active={supportSelectedTicket?.ticket.id === ticket.id ? 'true' : undefined}
+                      onClick={() => void handleOpenSupportTicket(ticket.id)}
+                    >
+                      <span className="support-ticket-row__main">
+                        <span className="support-ticket-row__title">{ticket.title}</span>
+                        <span className="support-ticket-row__meta">{ticket.ticketNo || ticket.id}</span>
+                      </span>
+                      <Badge variant="light">{resolveSupportTicketStatusLabel(ticket.status)}</Badge>
+                    </button>
+                  ))
+                )}
+              </Box>
+              {supportSelectedTicket ? (
+                <Paper withBorder className="support-ticket-detail">
+                  <Group justify="space-between" align="center">
+                    <Text fw={800}>{supportSelectedTicket.ticket.title}</Text>
+                    <Badge>{resolveSupportTicketStatusLabel(supportSelectedTicket.ticket.status)}</Badge>
+                  </Group>
+                  <Stack gap="xs" mt="sm">
+                    {supportSelectedTicket.messages.map((message) => (
+                      <Box
+                        key={message.id}
+                        className="support-ticket-message"
+                        data-sender={message.senderType === 'support' ? 'support' : 'user'}
+                      >
+                        <Text size="sm">{message.content}</Text>
+                        <Text size="xs" c="dimmed">{message.createdAt}</Text>
+                      </Box>
+                    ))}
+                  </Stack>
+                  <Stack gap="xs" mt="md" className="support-ticket-reply">
+                    <Textarea
+                      label={locale === 'zh-CN' ? '补充说明' : 'Add reply'}
+                      value={supportReplyDraft}
+                      onChange={(event) => setSupportReplyDraft(event.currentTarget.value)}
+                      placeholder={locale === 'zh-CN' ? '继续补充问题、截图说明或处理结果反馈' : 'Add details or follow-up feedback'}
+                      minRows={3}
+                      autosize
+                      classNames={themedFieldClassNames}
+                    />
+                    <Group justify="flex-end">
+                      <Button
+                        size="xs"
+                        loading={supportReplySubmitting}
+                        disabled={!supportReplyDraft.trim()}
+                        onClick={() => void handleSubmitSupportReply()}
+                      >
+                        {locale === 'zh-CN' ? '发送补充' : 'Send reply'}
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Paper>
+              ) : null}
+            </Stack>
+          </Tabs.Panel>
+        </Tabs>
+      </ThemedModal>
       <ThemedModal
         theme={colorMode}
         opened={isTagCenterGroupModalOpen}

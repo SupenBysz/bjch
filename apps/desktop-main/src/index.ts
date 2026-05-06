@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
-import { statfs } from 'node:fs/promises';
+import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -24,6 +24,7 @@ import {
   createEntitlementClient,
   createQuickPhraseClient,
   createAnnouncementClient,
+  createSupportClient,
   buildKt4PrivateEventMirrorPayload,
   createPluginControlClient,
   createPrivateServiceClient,
@@ -63,6 +64,7 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopSupportLocalAttachmentInputV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
@@ -158,6 +160,8 @@ import { registerQuickPhraseIpcHandlers } from './quick-phrase-ipc';
 import { createQuickPhraseRuntime } from './quick-phrase-runtime';
 import { registerAnnouncementIpcHandlers } from './announcement-ipc';
 import { createAnnouncementRuntime } from './announcement-runtime';
+import { registerSupportIpcHandlers } from './support-ipc';
+import { createSupportRuntime } from './support-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -590,6 +594,12 @@ interface NetworkLogWindowHandle {
   locale: 'zh-CN' | 'en-US';
 }
 
+interface SupportFeedbackWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+  theme: DesktopWindowTheme;
+}
+
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
   if (process.env.KT4_ENGINEERING_MODE === '1' || process.env.KT4_ENGINEERING_MODE === 'true') {
     return 'development';
@@ -726,6 +736,11 @@ const announcementConfiguredBaseUrl =
 const announcementServiceBaseUrl = announcementConfiguredBaseUrl ?? kt4BackendBaseUrl;
 const announcementServiceConfigured = Boolean(announcementConfiguredBaseUrl);
 const announcementPollIntervalMs = Number(process.env.KT4_ANNOUNCEMENT_POLL_INTERVAL_MS);
+const supportServiceBaseUrl =
+  normalizeConfiguredBaseUrl(process.env.KT4_SUPPORT_SERVICE_URL) ??
+  normalizeConfiguredBaseUrl(process.env.KT4_SUPPORT_BASE_URL) ??
+  kt4BackendBaseUrl;
+const supportServiceConfigured = Boolean(supportServiceBaseUrl);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
 const networkProbeDnsServer = '1.1.1.1';
 const networkProbeLookupHost = 'one.one.one.one';
@@ -788,6 +803,10 @@ const quickPhraseClient = createQuickPhraseClient({
 
 const announcementClient = createAnnouncementClient({
   baseUrl: announcementServiceBaseUrl
+});
+
+const supportClient = createSupportClient({
+  baseUrl: supportServiceBaseUrl
 });
 
 const privateServiceClients = new Map<string, PrivateServiceClient>();
@@ -1712,6 +1731,16 @@ const announcementRuntime = createAnnouncementRuntime({
   serviceConfigured: announcementServiceConfigured,
   pollIntervalMs: Number.isFinite(announcementPollIntervalMs) ? announcementPollIntervalMs : undefined
 });
+const supportRuntime = createSupportRuntime({
+  client: supportClient,
+  assetClient,
+  authRuntime,
+  clientVersion: APP_VERSION,
+  serviceConfigured: supportServiceConfigured,
+  diagnosticsProvider: buildDesktopSystemInfo,
+  screenshotProvider: captureSupportFeedbackScreenshot,
+  correlationIdFactory: buildCorrelationId
+});
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
 });
@@ -2081,6 +2110,10 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
             conversationId: material.conversationId,
             messageId: material.messageId ?? undefined,
             kind: material.kind,
+            purpose: 'conversation_asset',
+            preferredUploadMode: 'proxy',
+            businessRefType: 'conversation_asset',
+            businessRefId: material.assetLocalId,
             mimeType: material.mimeType ?? undefined,
             fileName: material.fileName ?? undefined,
             sizeBytes: material.localFileSizeBytes,
@@ -2137,7 +2170,33 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
           continue;
         }
 
-        const objectKey = `${item.objectKey ?? started.uploadState.objectKey ?? ''}`.trim();
+        const material = item.objectUploadMaterial;
+        const uploadSessionId = `${started.uploadState.uploadSessionId ?? ''}`.trim();
+        if (!material || !assetServiceAuth || !uploadSessionId) {
+          await transitionConversationAssetUploadRuntime({
+            assetLocalId: item.assetLocalId,
+            transition: {
+              type: 'mark-retryable-failure',
+              error: 'asset_object_upload_material_missing'
+            }
+          });
+          continue;
+        }
+
+        const content = await readFile(material.localStagingPath);
+        const uploadResult = await assetClient.uploadObject(
+          uploadSessionId,
+          {
+            uploadMode: 'proxy',
+            content: content as unknown as BodyInit,
+            contentType: material.mimeType ?? 'application/octet-stream',
+            contentLength: content.byteLength,
+            sha256: material.sha256 ?? undefined
+          },
+          assetServiceAuth,
+          buildCorrelationId('conversation-asset-object-upload')
+        );
+        const objectKey = `${uploadResult.objectKey ?? item.objectKey ?? started.uploadState.objectKey ?? ''}`.trim();
         if (!objectKey) {
           await transitionConversationAssetUploadRuntime({
             assetLocalId: item.assetLocalId,
@@ -2213,7 +2272,9 @@ async function reconcileConversationAssetLocalProcessingFromRuntime() {
         const completion = await assetClient.completeUploadSession(
           uploadSessionId,
           {
-            objectKey: material.objectKey
+            objectKey: material.objectKey,
+            sizeBytes: typeof material.sizeBytes === 'number' ? material.sizeBytes : undefined,
+            sha256: material.sha256 ?? undefined
           },
           assetServiceAuth,
           buildCorrelationId('conversation-asset-upload-complete')
@@ -2532,6 +2593,67 @@ async function buildDesktopSystemInfo(): Promise<DesktopSystemInfoV1> {
       arrayBuffersBytes: memoryUsage.arrayBuffers,
       appWorkingSetBytes
     }
+  };
+}
+
+const SUPPORT_SCREENSHOT_MAX_EDGE = 1920;
+const SUPPORT_SCREENSHOT_JPEG_QUALITY = 80;
+
+function resolveSupportScreenshotWindow() {
+  const supportWindow = supportFeedbackWindowHandle?.window;
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    return primaryWindow;
+  }
+  const focusedWindow = BrowserWindow.getFocusedWindow();
+  if (focusedWindow && !focusedWindow.isDestroyed() && focusedWindow !== supportWindow) {
+    return focusedWindow;
+  }
+  return BrowserWindow.getAllWindows().find((window) => !window.isDestroyed() && window !== supportWindow) ?? null;
+}
+
+async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAttachmentInputV1 | null> {
+  const targetWindow = resolveSupportScreenshotWindow();
+  if (!targetWindow) {
+    return null;
+  }
+
+  const image = await targetWindow.capturePage();
+  const size = image.getSize();
+  if (size.width <= 0 || size.height <= 0) {
+    return null;
+  }
+
+  const maxEdge = Math.max(size.width, size.height);
+  const normalizedImage = maxEdge > SUPPORT_SCREENSHOT_MAX_EDGE
+    ? image.resize({
+        width: size.width >= size.height
+          ? SUPPORT_SCREENSHOT_MAX_EDGE
+          : Math.max(1, Math.round(size.width * SUPPORT_SCREENSHOT_MAX_EDGE / size.height)),
+        height: size.height >= size.width
+          ? SUPPORT_SCREENSHOT_MAX_EDGE
+          : Math.max(1, Math.round(size.height * SUPPORT_SCREENSHOT_MAX_EDGE / size.width))
+      })
+    : image;
+  const content = normalizedImage.toJPEG(SUPPORT_SCREENSHOT_JPEG_QUALITY);
+  if (!content.length) {
+    return null;
+  }
+
+  const directory = path.join(app.getPath('temp'), 'bjch-support-feedback');
+  await mkdir(directory, { recursive: true });
+  const timestamp = Date.now();
+  const fileName = `support-screenshot-${timestamp}.jpg`;
+  const filePath = path.join(directory, fileName);
+  await writeFile(filePath, content);
+
+  return {
+    id: `support-system-screenshot-${timestamp}`,
+    filePath,
+    fileName,
+    contentType: 'image/jpeg',
+    sizeBytes: content.length,
+    attachmentRole: 'system_screenshot',
+    deleteAfterUpload: true
   };
 }
 
@@ -3678,6 +3800,7 @@ let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null
 let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
+let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -12358,6 +12481,32 @@ function closeNetworkLogWindow() {
   }
 }
 
+function closeSupportFeedbackWindow() {
+  const currentHandle = supportFeedbackWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (supportFeedbackWindowHandle === currentHandle) {
+    supportFeedbackWindowHandle = null;
+  }
+}
+
+function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = supportFeedbackWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:support-feedback-theme-changed', { theme });
+}
+
 function resizeAnnouncementsPanelWindow(height: number) {
   const currentHandle = announcementsPanelWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -12556,6 +12705,90 @@ async function openLoginProxySettingsWindow(
       loginProxySettingsWindowHandle = null;
     }
     console.error('[login-proxy-settings] failed to load proxy settings window', error);
+  });
+}
+
+async function openSupportFeedbackWindow(
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+
+  if (supportFeedbackWindowHandle) {
+    if (
+      supportFeedbackWindowHandle.locale === args.locale &&
+      !supportFeedbackWindowHandle.window.isDestroyed()
+    ) {
+      if (supportFeedbackWindowHandle.theme !== theme) {
+        syncSupportFeedbackWindowTheme(theme);
+      }
+      supportFeedbackWindowHandle.window.show();
+      supportFeedbackWindowHandle.window.focus();
+      return;
+    }
+    closeSupportFeedbackWindow();
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const supportWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 760,
+    height: 760,
+    minWidth: 640,
+    minHeight: 560,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: args.locale === 'zh-CN' ? '反馈' : 'Support'
+  });
+
+  const handle: SupportFeedbackWindowHandle = {
+    window: supportWindow,
+    locale: args.locale,
+    theme
+  };
+  supportFeedbackWindowHandle = handle;
+
+  supportWindow.on('closed', () => {
+    if (supportFeedbackWindowHandle === handle) {
+      supportFeedbackWindowHandle = null;
+    }
+  });
+
+  supportWindow.once('ready-to-show', () => {
+    if (!supportWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(supportWindow, resolvedParent, 0);
+      supportWindow.show();
+      supportWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(supportWindow, buildThemedRendererQuery({
+    modal: 'support-feedback',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!supportWindow.isDestroyed()) {
+      supportWindow.destroy();
+    }
+    if (supportFeedbackWindowHandle === handle) {
+      supportFeedbackWindowHandle = null;
+    }
+    console.error('[support-feedback] failed to load support feedback window', error);
   });
 }
 
@@ -14915,6 +15148,7 @@ ipcMain.handle(
 registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
 registerQuickPhraseIpcHandlers(ipcMain, quickPhraseRuntime);
 registerAnnouncementIpcHandlers(ipcMain, announcementRuntime);
+registerSupportIpcHandlers(ipcMain, supportRuntime);
 announcementRuntime.onSnapshotChanged((snapshot) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
@@ -15039,6 +15273,19 @@ ipcMain.handle(
     }
   ) => {
     await openLoginProxySettingsWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-support-feedback-window',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openSupportFeedbackWindow(args, BrowserWindow.fromWebContents(event.sender));
   }
 );
 
@@ -15499,6 +15746,7 @@ ipcMain.handle(
   'kt4-desktop:set-workspace-runtime-theme',
   async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
+    syncSupportFeedbackWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

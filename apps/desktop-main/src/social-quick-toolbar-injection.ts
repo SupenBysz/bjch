@@ -46,6 +46,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__button:disabled{opacity:.42;cursor:not-allowed;}',
         '.kt4-social-quick-toolbar__button svg{width:24px;height:24px;display:block;fill:currentColor;stroke:none;}',
         '.kt4-social-quick-toolbar__panel{position:absolute;right:48px;top:0;bottom:0;width:min(342px,calc(100vw - 48px));height:100%;display:flex;flex-direction:column;box-sizing:border-box;pointer-events:auto;overflow:hidden;border-radius:0;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);animation:kt4SocialQuickPanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
+        '.kt4-social-quick-toolbar__panel[data-capture-hidden="true"]{visibility:hidden!important;pointer-events:none!important;}',
         '.kt4-social-quick-toolbar__panel[hidden]{display:none;}',
         '@keyframes kt4SocialQuickPanelIn{from{opacity:.2;transform:translateX(22px);}to{opacity:1;transform:translateX(0);}}',
         '.kt4-social-quick-toolbar__panel-head{padding:20px 18px 13px;border-bottom:1px solid rgba(255,255,255,.09);}',
@@ -134,6 +135,33 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__reply-title{font-size:12px;font-weight:720;color:#ffe7b0;margin-bottom:3px;}',
         '.kt4-social-quick-toolbar__reply-text{font-size:12px;line-height:1.45;color:rgba(226,232,240,.72);}',
         '.kt4-social-quick-toolbar__boundary{border:1px dashed rgba(248,113,113,.34);border-radius:14px;background:rgba(248,113,113,.08);padding:14px;font-size:13px;line-height:1.55;color:#fecaca;}',
+        '.kt4-social-quick-toolbar__panel--support{width:min(430px,calc(100vw - 48px));}',
+        '.kt4-social-quick-toolbar__support-tabs{display:flex;gap:6px;padding:10px 12px 8px;border-bottom:1px solid rgba(255,255,255,.08);}',
+        '.kt4-social-quick-toolbar__support-tab{height:29px;border:1px solid rgba(255,255,255,.1);border-radius:999px;background:rgba(255,255,255,.04);color:rgba(226,232,240,.76);padding:0 11px;font:inherit;font-size:12px;cursor:pointer;}',
+        '.kt4-social-quick-toolbar__support-tab[data-active="true"]{background:rgba(213,168,79,.18);border-color:rgba(213,168,79,.34);color:#ffe7b0;}',
+        '.kt4-social-quick-toolbar__support-field{margin-bottom:10px;}',
+        '.kt4-social-quick-toolbar__support-label{display:block;margin-bottom:5px;font-size:12px;font-weight:720;color:rgba(255,255,255,.86);}',
+        '.kt4-social-quick-toolbar__support-input,.kt4-social-quick-toolbar__support-select,.kt4-social-quick-toolbar__support-textarea{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:#fff;outline:0;padding:9px 10px;font:inherit;font-size:13px;}',
+        '.kt4-social-quick-toolbar__support-select{height:36px;}',
+        '.kt4-social-quick-toolbar__support-textarea{min-height:108px;line-height:1.5;resize:vertical;}',
+        '.kt4-social-quick-toolbar__support-input:focus,.kt4-social-quick-toolbar__support-select:focus,.kt4-social-quick-toolbar__support-textarea:focus{border-color:rgba(213,168,79,.38);box-shadow:0 0 0 3px rgba(213,168,79,.11);}',
+        '.kt4-social-quick-toolbar__support-note{margin:8px 0 10px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.04);padding:9px 10px;font-size:12px;line-height:1.45;color:rgba(226,232,240,.68);}',
+        '.kt4-social-quick-toolbar__support-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;}',
+        '.kt4-social-quick-toolbar__support-secondary{height:32px;border:1px solid rgba(255,255,255,.1);border-radius:10px;background:rgba(255,255,255,.045);color:rgba(226,232,240,.78);font:inherit;font-size:12px;padding:0 10px;cursor:pointer;}',
+        '.kt4-social-quick-toolbar__support-secondary:hover:not(:disabled){background:rgba(255,255,255,.08);color:#fff;}',
+        '.kt4-social-quick-toolbar__support-attachments{display:grid;gap:6px;margin:7px 0 10px;}',
+        '.kt4-social-quick-toolbar__support-attachment{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:rgba(255,255,255,.035);padding:7px 8px;font-size:12px;color:rgba(226,232,240,.78);}',
+        '.kt4-social-quick-toolbar__support-attachment span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+        '.kt4-social-quick-toolbar__support-remove{width:24px;height:24px;border:0;border-radius:8px;background:transparent;color:rgba(226,232,240,.66);cursor:pointer;}',
+        '.kt4-social-quick-toolbar__support-remove:hover{background:rgba(255,255,255,.08);color:#fff;}',
+        '.kt4-social-quick-toolbar__support-ticket{width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid rgba(255,255,255,.08);border-radius:13px;background:rgba(255,255,255,.035);color:inherit;text-align:left;padding:10px;margin-bottom:8px;cursor:pointer;}',
+        '.kt4-social-quick-toolbar__support-ticket:hover,.kt4-social-quick-toolbar__support-ticket[data-active="true"]{background:rgba(213,168,79,.12);border-color:rgba(213,168,79,.26);}',
+        '.kt4-social-quick-toolbar__support-ticket-title{display:block;font-size:13px;font-weight:740;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+        '.kt4-social-quick-toolbar__support-ticket-meta{display:block;margin-top:3px;font-size:11px;color:rgba(226,232,240,.56);}',
+        '.kt4-social-quick-toolbar__support-badge{flex:0 0 auto;border:1px solid rgba(213,168,79,.24);border-radius:999px;background:rgba(213,168,79,.12);color:#f3c86b;font-size:11px;line-height:1;padding:5px 8px;white-space:nowrap;}',
+        '.kt4-social-quick-toolbar__support-detail{border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.035);padding:10px;margin-top:10px;}',
+        '.kt4-social-quick-toolbar__support-message{max-width:86%;border-radius:13px;padding:8px 10px;margin:7px 0;font-size:12px;line-height:1.5;background:rgba(255,255,255,.055);color:rgba(226,232,240,.8);}',
+        '.kt4-social-quick-toolbar__support-message[data-sender="support"]{margin-left:auto;background:rgba(213,168,79,.16);color:#ffe7b0;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__rail{background:rgba(255,252,247,.98);border-left-color:rgba(221,182,113,.24);box-shadow:-10px 0 28px rgba(151,115,62,.1);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button{color:rgba(82,61,34,.8);background:rgba(212,154,61,.16);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button:hover:not(:disabled),.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__button:focus-visible{background:rgba(212,154,61,.22);border-color:rgba(221,182,113,.24);}',
@@ -158,14 +186,17 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__feedback{color:#047857;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__intent{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);color:#111827;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__intent::placeholder{color:rgba(71,85,105,.48);}',
-        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__preset,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__segmented,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__tab,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__portrait-card,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__mini-action{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);color:rgba(15,23,42,.76);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__preset,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__segmented,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__tab,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__portrait-card,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__mini-action,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-tab,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-secondary,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-ticket,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-detail,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-note,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-attachment{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);color:rgba(15,23,42,.76);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__preset:hover,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__tab[data-active="true"],.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more-item:hover,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more-item[data-active="true"]{background:rgba(184,135,33,.12);border-color:rgba(184,135,33,.28);color:#8a610f;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__segment{color:rgba(51,65,85,.68);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__segment[data-active="true"],.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__primary{background:rgba(184,135,33,.14);border-color:rgba(184,135,33,.28);color:#8a610f;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more-menu{background:rgba(255,255,255,.98);border-color:rgba(15,23,42,.1);box-shadow:0 18px 36px rgba(31,41,55,.14);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__more-item{color:rgba(15,23,42,.76);}',
-        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__portrait-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__section-title{color:#0f172a;}',
-        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__evaluation,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-text,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group-desc{color:rgba(51,65,85,.7);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__portrait-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__section-title,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-label,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-ticket-title{color:#0f172a;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__evaluation,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-text,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__reply-group-desc,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-note,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-ticket-meta,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-message{color:rgba(51,65,85,.7);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-input,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-select,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-textarea{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);color:#111827;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-tab[data-active="true"],.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-ticket:hover,.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-ticket[data-active="true"]{background:rgba(184,135,33,.12);border-color:rgba(184,135,33,.28);color:#8a610f;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__support-message[data-sender="support"]{background:rgba(184,135,33,.12);color:#8a610f;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__axis{stroke:rgba(15,23,42,.14);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__chart-label{fill:rgba(15,23,42,.7);}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"] .kt4-social-quick-toolbar__bar-track{background:rgba(15,23,42,.08);}',
@@ -187,6 +218,10 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
 
     function createPortraitIconMarkup() {
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l8.4 4.8v9.6L12 21.6l-8.4-4.8V7.2L12 2.4zm0 2.5L6 8.3v6.9l6 3.4 6-3.4V8.3l-6-3.4zm0 1.9l4.4 7.7H7.6L12 6.8zm0 4.1l-1.4 2.4h2.8L12 10.9zM7.2 8.8l3.1 5.4H7.2V8.8zm9.6 0v5.4h-3.1l3.1-5.4z"></path></svg>';
+    }
+
+    function createSupportIconMarkup() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6a7.7 7.7 0 0 0-7.7 7.7v2.1c0 1.3.5 2.6 1.3 3.7l-1 3.5 3.7-1a7.6 7.6 0 0 0 3.7 1 7.7 7.7 0 0 0 7.7-7.7v-1.6A7.7 7.7 0 0 0 12 2.6zm0 2.1a5.6 5.6 0 0 1 5.6 5.6v1.6a5.6 5.6 0 0 1-8.3 4.9l-.4-.2-1.4.4.4-1.3-.3-.4a5.6 5.6 0 0 1-1.2-3.4v-1.6A5.6 5.6 0 0 1 12 4.7zm-2.7 5.5h5.4v1.8H9.3v-1.8zm0 3.1h3.8v1.8H9.3v-1.8z"></path></svg>';
     }
 
     function getCategoryName(categoryId) {
@@ -235,6 +270,50 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     function safeText(value, fallback) {
       const text = typeof value === 'string' ? value.trim() : '';
       return text || fallback || '';
+    }
+
+    function formatSupportStatusLabel(status) {
+      switch (status) {
+        case 'open':
+          return '待处理';
+        case 'processing':
+          return '处理中';
+        case 'waiting_user':
+          return '待补充';
+        case 'resolved':
+          return '已解决';
+        case 'closed':
+          return '已关闭';
+        default:
+          return '未知';
+      }
+    }
+
+    function formatSupportTypeLabel(type) {
+      switch (type) {
+        case 'bug':
+          return 'Bug';
+        case 'question':
+          return '问题';
+        case 'other':
+          return '其他';
+        default:
+          return '建议';
+      }
+    }
+
+    function formatFileSize(size) {
+      const bytes = Number(size || 0);
+      if (!Number.isFinite(bytes) || bytes <= 0) {
+        return '';
+      }
+      if (bytes >= 1024 * 1024) {
+        return (bytes / 1024 / 1024).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1) + ' MB';
+      }
+      if (bytes >= 1024) {
+        return Math.ceil(bytes / 1024) + ' KB';
+      }
+      return bytes + ' B';
     }
 
     function normalizeIntent(value) {
@@ -1416,6 +1495,41 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     portraitPanel.appendChild(portraitBody);
     portraitPanel.appendChild(portraitFeedback);
 
+    const supportPanel = document.createElement('section');
+    supportPanel.className = 'kt4-social-quick-toolbar__panel kt4-social-quick-toolbar__panel--support';
+    supportPanel.hidden = true;
+    supportPanel.setAttribute('aria-label', '反馈');
+    const supportHead = document.createElement('div');
+    supportHead.className = 'kt4-social-quick-toolbar__panel-head';
+    const supportTitle = document.createElement('h2');
+    supportTitle.className = 'kt4-social-quick-toolbar__panel-title';
+    supportTitle.textContent = '反馈';
+    const supportSubtitle = document.createElement('div');
+    supportSubtitle.className = 'kt4-social-quick-toolbar__panel-subtitle';
+    supportSubtitle.textContent = '提交问题、建议或查看处理记录';
+    supportHead.appendChild(supportTitle);
+    supportHead.appendChild(supportSubtitle);
+    const supportTabs = document.createElement('div');
+    supportTabs.className = 'kt4-social-quick-toolbar__support-tabs';
+    const supportCreateTab = document.createElement('button');
+    supportCreateTab.type = 'button';
+    supportCreateTab.className = 'kt4-social-quick-toolbar__support-tab';
+    supportCreateTab.textContent = '新反馈';
+    const supportTicketsTab = document.createElement('button');
+    supportTicketsTab.type = 'button';
+    supportTicketsTab.className = 'kt4-social-quick-toolbar__support-tab';
+    supportTicketsTab.textContent = '记录';
+    supportTabs.appendChild(supportCreateTab);
+    supportTabs.appendChild(supportTicketsTab);
+    const supportBody = document.createElement('div');
+    supportBody.className = 'kt4-social-quick-toolbar__body';
+    const supportFeedback = document.createElement('div');
+    supportFeedback.className = 'kt4-social-quick-toolbar__feedback';
+    supportPanel.appendChild(supportHead);
+    supportPanel.appendChild(supportTabs);
+    supportPanel.appendChild(supportBody);
+    supportPanel.appendChild(supportFeedback);
+
     shell.appendChild(rail);
     shell.appendChild(panel);
     shell.appendChild(portraitPanel);
@@ -1453,6 +1567,38 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         return tab && tab.status === 'pinned';
       });
       portraitState.activeId = (pinned || portraitState.tabs[0]).id;
+    }
+
+    const supportState = {
+      open: false,
+      tab: 'create',
+      type: 'feedback',
+      title: '',
+      description: '',
+      attachments: [],
+      tickets: [],
+      total: 0,
+      selectedTicket: null,
+      reply: '',
+      loading: false,
+      submitting: false,
+      replySubmitting: false,
+      error: '',
+      feedback: '',
+      loadSeq: 0,
+      captureHidden: false
+    };
+
+    function waitForSupportCaptureFrame() {
+      return new Promise(function(resolve) {
+        if (typeof window.requestAnimationFrame !== 'function') {
+          resolve();
+          return;
+        }
+        window.requestAnimationFrame(function() {
+          window.requestAnimationFrame(resolve);
+        });
+      });
     }
 
     function renderCategories() {
@@ -1862,6 +2008,231 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       portraitFeedback.textContent = portraitState.feedback || '';
     }
 
+    function appendSupportField(parent, labelText, node) {
+      const field = document.createElement('label');
+      field.className = 'kt4-social-quick-toolbar__support-field';
+      const label = document.createElement('span');
+      label.className = 'kt4-social-quick-toolbar__support-label';
+      label.textContent = labelText;
+      field.appendChild(label);
+      field.appendChild(node);
+      parent.appendChild(field);
+    }
+
+    function renderSupportCreateForm() {
+      let syncSupportSubmitButton = function() {};
+      const typeSelect = document.createElement('select');
+      typeSelect.className = 'kt4-social-quick-toolbar__support-select';
+      [
+        ['feedback', '建议'],
+        ['bug', 'Bug'],
+        ['question', '问题'],
+        ['other', '其他']
+      ].forEach(function(entry) {
+        const option = document.createElement('option');
+        option.value = entry[0];
+        option.textContent = entry[1];
+        typeSelect.appendChild(option);
+      });
+      typeSelect.value = supportState.type;
+      typeSelect.addEventListener('change', function() {
+        supportState.type = typeSelect.value || 'feedback';
+      });
+      appendSupportField(supportBody, '类型', typeSelect);
+
+      const titleInput = document.createElement('input');
+      titleInput.className = 'kt4-social-quick-toolbar__support-input';
+      titleInput.placeholder = '一句话说明问题';
+      titleInput.maxLength = 120;
+      titleInput.value = supportState.title;
+      titleInput.addEventListener('input', function() {
+        supportState.title = titleInput.value;
+        syncSupportSubmitButton();
+      });
+      appendSupportField(supportBody, '标题', titleInput);
+
+      const descriptionInput = document.createElement('textarea');
+      descriptionInput.className = 'kt4-social-quick-toolbar__support-textarea';
+      descriptionInput.placeholder = '请描述问题现象、期望结果或建议内容';
+      descriptionInput.value = supportState.description;
+      descriptionInput.addEventListener('input', function() {
+        supportState.description = descriptionInput.value;
+        syncSupportSubmitButton();
+      });
+      appendSupportField(supportBody, '内容', descriptionInput);
+
+      const note = document.createElement('div');
+      note.className = 'kt4-social-quick-toolbar__support-note';
+      note.textContent = '提交时会附带必要运行诊断，便于定位问题。';
+      supportBody.appendChild(note);
+
+      const attachmentList = document.createElement('div');
+      attachmentList.className = 'kt4-social-quick-toolbar__support-attachments';
+      supportState.attachments.forEach(function(attachment) {
+        const row = document.createElement('div');
+        row.className = 'kt4-social-quick-toolbar__support-attachment';
+        const name = document.createElement('span');
+        name.textContent = safeText(attachment.fileName, '附件') + (attachment.sizeBytes ? ' · ' + formatFileSize(attachment.sizeBytes) : '');
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'kt4-social-quick-toolbar__support-remove';
+        remove.textContent = '×';
+        remove.title = '移除附件';
+        remove.addEventListener('click', function() {
+          supportState.attachments = supportState.attachments.filter(function(item) {
+            return item.filePath !== attachment.filePath;
+          });
+          renderSupport();
+        });
+        row.appendChild(name);
+        row.appendChild(remove);
+        attachmentList.appendChild(row);
+      });
+      supportBody.appendChild(attachmentList);
+
+      const actions = document.createElement('div');
+      actions.className = 'kt4-social-quick-toolbar__support-actions';
+      const attachmentButton = document.createElement('button');
+      attachmentButton.type = 'button';
+      attachmentButton.className = 'kt4-social-quick-toolbar__support-secondary';
+      attachmentButton.textContent = supportState.attachments.length ? '继续添加附件' : '添加附件';
+      attachmentButton.disabled = supportState.submitting || supportState.attachments.length >= 10;
+      attachmentButton.addEventListener('click', function() {
+        void selectSupportAttachments();
+      });
+      const submitButton = document.createElement('button');
+      submitButton.type = 'button';
+      submitButton.className = 'kt4-social-quick-toolbar__primary';
+      submitButton.textContent = supportState.submitting ? '提交中' : '提交';
+      syncSupportSubmitButton = function() {
+        submitButton.disabled = supportState.submitting || !safeText(supportState.title, '') || !safeText(supportState.description, '');
+      };
+      syncSupportSubmitButton();
+      submitButton.addEventListener('click', function() {
+        void submitSupportTicket();
+      });
+      actions.appendChild(attachmentButton);
+      actions.appendChild(submitButton);
+      supportBody.appendChild(actions);
+
+      if (supportState.open) {
+        window.setTimeout(function() {
+          titleInput.focus();
+        }, 0);
+      }
+    }
+
+    function renderSupportTicketDetail(detail) {
+      if (!detail || !detail.ticket) {
+        return;
+      }
+      const wrapper = document.createElement('div');
+      wrapper.className = 'kt4-social-quick-toolbar__support-detail';
+      const title = document.createElement('div');
+      title.className = 'kt4-social-quick-toolbar__support-ticket-title';
+      title.textContent = detail.ticket.title || '反馈详情';
+      const meta = document.createElement('div');
+      meta.className = 'kt4-social-quick-toolbar__support-ticket-meta';
+      meta.textContent = (detail.ticket.ticketNo || detail.ticket.id || '') + ' · ' + formatSupportStatusLabel(detail.ticket.status);
+      wrapper.appendChild(title);
+      wrapper.appendChild(meta);
+      (Array.isArray(detail.messages) ? detail.messages : []).forEach(function(message) {
+        const bubble = document.createElement('div');
+        bubble.className = 'kt4-social-quick-toolbar__support-message';
+        bubble.dataset.sender = message && message.senderType === 'support' ? 'support' : 'user';
+        bubble.textContent = safeText(message && message.content, '');
+        wrapper.appendChild(bubble);
+      });
+      const reply = document.createElement('textarea');
+      reply.className = 'kt4-social-quick-toolbar__support-textarea';
+      reply.placeholder = '补充说明';
+      reply.value = supportState.reply;
+      reply.style.minHeight = '68px';
+      reply.addEventListener('input', function() {
+        supportState.reply = reply.value;
+      });
+      const actions = document.createElement('div');
+      actions.className = 'kt4-social-quick-toolbar__support-actions';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'kt4-social-quick-toolbar__primary';
+      button.textContent = supportState.replySubmitting ? '发送中' : '补充';
+      button.disabled = supportState.replySubmitting || !safeText(supportState.reply, '');
+      button.addEventListener('click', function() {
+        void submitSupportReply();
+      });
+      actions.appendChild(button);
+      wrapper.appendChild(reply);
+      wrapper.appendChild(actions);
+      supportBody.appendChild(wrapper);
+    }
+
+    function renderSupportTickets() {
+      const actions = document.createElement('div');
+      actions.className = 'kt4-social-quick-toolbar__support-actions';
+      const refresh = document.createElement('button');
+      refresh.type = 'button';
+      refresh.className = 'kt4-social-quick-toolbar__support-secondary';
+      refresh.textContent = supportState.loading ? '刷新中' : '刷新';
+      refresh.disabled = !!supportState.loading;
+      refresh.addEventListener('click', function() {
+        void loadSupportTickets();
+      });
+      actions.appendChild(refresh);
+      supportBody.appendChild(actions);
+
+      if (supportState.loading && !supportState.tickets.length) {
+        supportBody.appendChild(createStateNode('正在加载反馈记录'));
+        return;
+      }
+      if (!supportState.tickets.length) {
+        supportBody.appendChild(createStateNode('暂无反馈记录'));
+        return;
+      }
+      supportState.tickets.forEach(function(ticket) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'kt4-social-quick-toolbar__support-ticket';
+        row.dataset.active = supportState.selectedTicket && supportState.selectedTicket.ticket && supportState.selectedTicket.ticket.id === ticket.id ? 'true' : 'false';
+        const main = document.createElement('span');
+        const title = document.createElement('span');
+        title.className = 'kt4-social-quick-toolbar__support-ticket-title';
+        title.textContent = ticket.title || '未命名反馈';
+        const meta = document.createElement('span');
+        meta.className = 'kt4-social-quick-toolbar__support-ticket-meta';
+        meta.textContent = (ticket.ticketNo || ticket.id || '') + ' · ' + formatSupportTypeLabel(ticket.type);
+        const badge = document.createElement('span');
+        badge.className = 'kt4-social-quick-toolbar__support-badge';
+        badge.textContent = formatSupportStatusLabel(ticket.status);
+        main.appendChild(title);
+        main.appendChild(meta);
+        row.appendChild(main);
+        row.appendChild(badge);
+        row.addEventListener('click', function() {
+          void openSupportTicket(ticket.id);
+        });
+        supportBody.appendChild(row);
+      });
+      renderSupportTicketDetail(supportState.selectedTicket);
+    }
+
+    function renderSupport() {
+      supportPanel.hidden = !supportState.open;
+      supportPanel.dataset.captureHidden = supportState.captureHidden ? 'true' : 'false';
+      supportCreateTab.dataset.active = supportState.tab === 'create' ? 'true' : 'false';
+      supportTicketsTab.dataset.active = supportState.tab === 'tickets' ? 'true' : 'false';
+      clearNode(supportBody);
+      if (supportState.error) {
+        supportBody.appendChild(createStateNode(supportState.error, 'error'));
+      }
+      if (supportState.tab === 'tickets') {
+        renderSupportTickets();
+      } else {
+        renderSupportCreateForm();
+      }
+      supportFeedback.textContent = supportState.feedback || '';
+    }
+
     function render() {
       ensureRootMounted();
       applyTheme();
@@ -2139,6 +2510,162 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       }
     }
 
+    async function selectSupportAttachments() {
+      try {
+        if (typeof bridge.selectSupportAttachments !== 'function') {
+          throw new Error('support_attachment_selector_unavailable');
+        }
+        const selected = await bridge.selectSupportAttachments();
+        const byPath = new Map();
+        supportState.attachments.forEach(function(item) {
+          if (item && item.filePath) {
+            byPath.set(item.filePath, item);
+          }
+        });
+        (Array.isArray(selected) ? selected : []).forEach(function(item) {
+          if (item && item.filePath && !byPath.has(item.filePath) && byPath.size < 10) {
+            byPath.set(item.filePath, item);
+          }
+        });
+        supportState.attachments = Array.from(byPath.values()).slice(0, 10);
+        supportState.error = '';
+      } catch (error) {
+        supportState.error = normalizeError(error) || '附件选择失败';
+      } finally {
+        renderSupport();
+      }
+    }
+
+    async function submitSupportTicket() {
+      const title = safeText(supportState.title, '');
+      const description = safeText(supportState.description, '');
+      if (!title || !description) {
+        supportState.error = '请填写标题和内容';
+        renderSupport();
+        return;
+      }
+      supportState.submitting = true;
+      supportState.error = '';
+      supportState.feedback = '';
+      supportState.captureHidden = true;
+      renderSupport();
+      try {
+        await waitForSupportCaptureFrame();
+        if (typeof bridge.createSupportTicket !== 'function') {
+          throw new Error('support_runtime_bridge_unavailable');
+        }
+        const detail = await bridge.createSupportTicket({
+          type: supportState.type || 'feedback',
+          title: title,
+          description: description,
+          includeDiagnostic: true,
+          includeScreenshot: true,
+          localAttachments: supportState.attachments
+        });
+        supportState.type = 'feedback';
+        supportState.title = '';
+        supportState.description = '';
+        supportState.attachments = [];
+        supportState.selectedTicket = detail || null;
+        supportState.tab = 'tickets';
+        supportState.feedback = '反馈已提交';
+        await loadSupportTickets();
+      } catch (error) {
+        supportState.error = normalizeError(error) || '反馈提交失败';
+      } finally {
+        supportState.captureHidden = false;
+        supportState.submitting = false;
+        renderSupport();
+      }
+    }
+
+    async function loadSupportTickets() {
+      const seq = ++supportState.loadSeq;
+      supportState.loading = true;
+      supportState.error = '';
+      renderSupport();
+      try {
+        if (typeof bridge.listMySupportTickets !== 'function') {
+          throw new Error('support_runtime_bridge_unavailable');
+        }
+        const result = await bridge.listMySupportTickets();
+        if (seq !== supportState.loadSeq) {
+          return;
+        }
+        supportState.tickets = Array.isArray(result && result.items) ? result.items : [];
+        supportState.total = Number(result && result.total) || supportState.tickets.length;
+        if (supportState.selectedTicket && supportState.selectedTicket.ticket) {
+          const stillExists = supportState.tickets.some(function(item) {
+            return item && item.id === supportState.selectedTicket.ticket.id;
+          });
+          if (!stillExists) {
+            supportState.selectedTicket = null;
+          }
+        }
+      } catch (error) {
+        if (seq === supportState.loadSeq) {
+          supportState.error = normalizeError(error) || '反馈记录加载失败';
+        }
+      } finally {
+        if (seq === supportState.loadSeq) {
+          supportState.loading = false;
+          renderSupport();
+        }
+      }
+    }
+
+    async function openSupportTicket(ticketId) {
+      if (!ticketId) {
+        return;
+      }
+      supportState.loading = true;
+      supportState.error = '';
+      renderSupport();
+      try {
+        if (typeof bridge.getMySupportTicket !== 'function') {
+          throw new Error('support_runtime_bridge_unavailable');
+        }
+        supportState.selectedTicket = await bridge.getMySupportTicket({ ticketId: ticketId });
+        supportState.reply = '';
+      } catch (error) {
+        supportState.error = normalizeError(error) || '反馈详情加载失败';
+      } finally {
+        supportState.loading = false;
+        renderSupport();
+      }
+    }
+
+    async function submitSupportReply() {
+      const content = safeText(supportState.reply, '');
+      const ticketId =
+        supportState.selectedTicket &&
+        supportState.selectedTicket.ticket &&
+        supportState.selectedTicket.ticket.id;
+      if (!ticketId || !content) {
+        return;
+      }
+      supportState.replySubmitting = true;
+      supportState.error = '';
+      renderSupport();
+      try {
+        if (typeof bridge.addMySupportTicketMessage !== 'function') {
+          throw new Error('support_runtime_bridge_unavailable');
+        }
+        supportState.selectedTicket = await bridge.addMySupportTicketMessage({
+          ticketId: ticketId,
+          message: { content: content }
+        });
+        supportState.reply = '';
+        supportState.feedback = '已补充反馈';
+        await loadSupportTickets();
+      } catch (error) {
+        supportState.error = normalizeError(error) || '反馈补充失败';
+      } finally {
+        supportState.replySubmitting = false;
+        renderSupport();
+      }
+    }
+
     let searchTimer = 0;
     const onSearchInput = function() {
       state.query = search.value.trim();
@@ -2154,6 +2681,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       if (state.open) {
         portraitState.open = false;
         portraitState.moreOpen = false;
+        supportState.open = false;
       }
       render();
       if (state.open && !state.loading && !state.phrases.length && !state.error) {
@@ -2169,6 +2697,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       portraitState.open = !portraitState.open;
       if (portraitState.open) {
         state.open = false;
+        supportState.open = false;
         portraitState.boundaryMessage = '';
         void loadRemotePortraitTabs();
         window.setTimeout(function() {
@@ -2178,6 +2707,26 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         portraitState.moreOpen = false;
       }
       render();
+    };
+    const openSupportDrawer = function() {
+      supportState.open = true;
+      supportState.tab = supportState.tab || 'create';
+      state.open = false;
+      portraitState.open = false;
+      portraitState.moreOpen = false;
+      supportState.error = '';
+      render();
+      if (supportState.tab === 'tickets' && !supportState.loading && !supportState.tickets.length) {
+        void loadSupportTickets();
+      }
+    };
+    const onSupportButtonClick = function() {
+      if (supportState.open) {
+        supportState.open = false;
+        render();
+        return;
+      }
+      openSupportDrawer();
     };
     const isInsideToolbar = function(event) {
       if (!event) {
@@ -2192,12 +2741,13 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       return event.target instanceof Node && root.contains(event.target);
     };
     const onDocumentPointerDown = function(event) {
-      if ((!state.open && !portraitState.open) || isInsideToolbar(event)) {
+      if ((!state.open && !portraitState.open && !supportState.open) || isInsideToolbar(event)) {
         return;
       }
       state.open = false;
       portraitState.open = false;
       portraitState.moreOpen = false;
+      supportState.open = false;
       render();
     };
     const onClearBeforeSwitchClick = function() {
@@ -2218,6 +2768,19 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     };
     const onThemeChange = function(event) {
       applyTheme(event && event.detail && event.detail.theme);
+    };
+    const onSupportCreateTabClick = function() {
+      supportState.tab = 'create';
+      supportState.error = '';
+      renderSupport();
+    };
+    const onSupportTicketsTabClick = function() {
+      supportState.tab = 'tickets';
+      supportState.error = '';
+      renderSupport();
+      if (!supportState.loading && !supportState.tickets.length) {
+        void loadSupportTickets();
+      }
     };
 
     search.addEventListener('input', onSearchInput);
@@ -2252,6 +2815,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       }
       return applyTheme(theme);
     };
+    try {
+      delete window.__kt4OpenSupportFeedbackDrawer;
+    } catch (_error) {
+      window.__kt4OpenSupportFeedbackDrawer = null;
+    }
 
     window[stateKey] = {
       destroy: function() {
@@ -2277,6 +2845,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         restorePreviewOffsets();
         restoreOutgoingMessageOffsets();
         restoreHostPosition(toolbarHost);
+        try {
+          delete window.__kt4OpenSupportFeedbackDrawer;
+        } catch (_error) {
+          window.__kt4OpenSupportFeedbackDrawer = null;
+        }
       }
     };
 
