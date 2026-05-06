@@ -735,6 +735,10 @@ const deviceRuntimeServiceConfigured = Boolean(deviceServiceBaseUrl);
 const pluginServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_PLUGIN_SERVICE_URL);
 const gatewayBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_GATEWAY_BASE_URL);
 const contactProfileServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_CONTACT_PROFILE_SERVICE_URL);
+const duplicateFanServiceBaseUrl = resolveKt4ServiceBaseUrl(
+  process.env.KT4_DUPLICATE_FAN_SERVICE_URL,
+  process.env.KT4_DUPLICATE_FAN_BASE_URL
+);
 const quickPhraseServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_QUICK_PHRASE_SERVICE_URL);
 const customerInsightServiceBaseUrl = resolveKt4ServiceBaseUrl(
   process.env.KT4_CUSTOMER_INSIGHT_SERVICE_URL,
@@ -822,7 +826,7 @@ const supportClient = createSupportClient({
 });
 
 const duplicateFanClient = createDuplicateFanClient({
-  baseUrl: contactProfileServiceBaseUrl
+  baseUrl: duplicateFanServiceBaseUrl
 });
 
 const privateServiceClients = new Map<string, PrivateServiceClient>();
@@ -1760,7 +1764,7 @@ const supportRuntime = createSupportRuntime({
 const duplicateFanRuntime = createDuplicateFanRuntime({
   client: duplicateFanClient,
   authRuntime,
-  serviceConfigured: Boolean(contactProfileServiceBaseUrl),
+  serviceConfigured: Boolean(duplicateFanServiceBaseUrl),
   correlationIdFactory: buildCorrelationId
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
