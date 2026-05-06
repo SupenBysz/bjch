@@ -120,6 +120,7 @@ import type {
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
   DesktopResourceStatusBarSnapshotV1,
+  DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopSupportTicketDetailV1,
@@ -251,6 +252,19 @@ interface DesktopContactProfileObservedConversation {
   pinned?: boolean;
 }
 
+interface DuplicateFanWindowContextPayload {
+  platform?: 'whatsapp' | 'telegram' | null;
+  instanceId?: string | null;
+  accountDisplayName?: string | null;
+  accountUid?: string | null;
+  conversationId?: string | null;
+  peerId?: string | null;
+  conversationTitle?: string | null;
+  username?: string | null;
+  phone?: string | null;
+  externalUid?: string | null;
+}
+
 interface DesktopContactProfileFocusRequest {
   platform: 'telegram' | 'whatsapp';
   instanceId: string;
@@ -356,7 +370,7 @@ type DesktopBridgeApi = {
   getSupportAttachmentPreview(args: {
     ticketId: string;
     attachmentId: string;
-  }): Promise<{ url: string }>;
+  }): Promise<DesktopSupportAttachmentPreviewV1>;
   onAnnouncementSnapshotChanged(listener: (snapshot: ClientAnnouncementSnapshotV1) => void): () => void;
   submitLanguagePicker(args: { value: string }): Promise<void>;
   cancelLanguagePicker(): Promise<void>;
@@ -511,6 +525,11 @@ type DesktopBridgeApi = {
     error?: string;
   }>;
   openSupportFeedbackWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openDuplicateFanDetectionWindow(args: {
+    locale: Locale;
+    theme?: DesktopWindowTheme;
+    contextPayload?: DuplicateFanWindowContextPayload;
+  }): Promise<void>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -5548,6 +5567,42 @@ export function App() {
     }
     try {
       await bridge.openSupportFeedbackWindow({ locale, theme: colorMode });
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
+  const openDuplicateFanDetectionEntry = async () => {
+    if (!bridge) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    const duplicateFanContextPayload: DuplicateFanWindowContextPayload | undefined =
+      selectedSection === 'platform' && (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') && selectedInstance
+        ? {
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId,
+            accountDisplayName: selectedInstanceIdentityName,
+            accountUid: selectedInstanceIdentityUid,
+            conversationId: contactProfileObservedConversation?.conversationId ?? null,
+            peerId: contactProfileObservedConversation?.peerId ?? null,
+            conversationTitle: contactProfileObservedConversation?.title ?? null,
+            username:
+              typeof selectedObservedIdentity?.username === 'string' ? selectedObservedIdentity.username : null,
+            phone:
+              typeof selectedObservedIdentity?.phone === 'string' ? selectedObservedIdentity.phone : null,
+            externalUid:
+              typeof selectedObservedIdentity?.uid === 'string'
+                ? selectedObservedIdentity.uid
+                : contactProfileObservedConversation?.peerId ?? null
+          }
+        : undefined;
+    try {
+      await bridge.openDuplicateFanDetectionWindow({
+        locale,
+        theme: colorMode,
+        contextPayload: duplicateFanContextPayload
+      });
     } catch (error) {
       showAppMessage(normalizeDesktopBridgeError(error), 'error');
     }
@@ -12829,6 +12884,17 @@ export function App() {
                   </Indicator>
                 </>
               ) : null}
+
+              <ActionIcon
+                size={42}
+                variant="subtle"
+                color="gray"
+                aria-label={locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}
+                title={locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}
+                onClick={() => void openDuplicateFanDetectionEntry()}
+              >
+                <IconUsersGroup size={25} stroke={1.35} />
+              </ActionIcon>
 
               <Indicator inline processing={supportUnreadCount > 0} disabled={supportUnreadCount <= 0} size={8} offset={5} color="red">
                 <ActionIcon

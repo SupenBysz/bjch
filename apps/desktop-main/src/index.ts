@@ -600,6 +600,12 @@ interface SupportFeedbackWindowHandle {
   theme: DesktopWindowTheme;
 }
 
+interface DuplicateFanDetectionWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+  theme: DesktopWindowTheme;
+}
+
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
   if (process.env.KT4_ENGINEERING_MODE === '1' || process.env.KT4_ENGINEERING_MODE === 'true') {
     return 'development';
@@ -3801,6 +3807,7 @@ let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
+let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -12683,6 +12690,21 @@ function closeSupportFeedbackWindow() {
   }
 }
 
+function closeDuplicateFanDetectionWindow() {
+  const currentHandle = duplicateFanDetectionWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (duplicateFanDetectionWindowHandle === currentHandle) {
+    duplicateFanDetectionWindowHandle = null;
+  }
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -12692,6 +12714,17 @@ function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.theme = theme;
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:support-feedback-theme-changed', { theme });
+}
+
+function syncDuplicateFanDetectionWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = duplicateFanDetectionWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:duplicate-fan-detection-theme-changed', { theme });
 }
 
 function resizeAnnouncementsPanelWindow(height: number) {
@@ -12976,6 +13009,106 @@ async function openSupportFeedbackWindow(
       supportFeedbackWindowHandle = null;
     }
     console.error('[support-feedback] failed to load support feedback window', error);
+  });
+}
+
+async function openDuplicateFanDetectionWindow(
+  args: {
+    locale: 'zh-CN' | 'en-US';
+    theme?: DesktopWindowTheme;
+    contextPayload?: {
+      platform?: 'whatsapp' | 'telegram' | null;
+      instanceId?: string | null;
+      accountDisplayName?: string | null;
+      accountUid?: string | null;
+      conversationId?: string | null;
+      peerId?: string | null;
+      conversationTitle?: string | null;
+      username?: string | null;
+      phone?: string | null;
+      externalUid?: string | null;
+    };
+  },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+
+  if (duplicateFanDetectionWindowHandle) {
+    if (
+      duplicateFanDetectionWindowHandle.locale === args.locale &&
+      !duplicateFanDetectionWindowHandle.window.isDestroyed()
+    ) {
+      if (duplicateFanDetectionWindowHandle.theme !== theme) {
+        syncDuplicateFanDetectionWindowTheme(theme);
+      }
+      duplicateFanDetectionWindowHandle.window.show();
+      duplicateFanDetectionWindowHandle.window.focus();
+      return;
+    }
+    closeDuplicateFanDetectionWindow();
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const duplicateFanWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 760,
+    height: 680,
+    minWidth: 680,
+    minHeight: 560,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: args.locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'
+  });
+
+  const handle: DuplicateFanDetectionWindowHandle = {
+    window: duplicateFanWindow,
+    locale: args.locale,
+    theme
+  };
+  duplicateFanDetectionWindowHandle = handle;
+
+  duplicateFanWindow.on('closed', () => {
+    if (duplicateFanDetectionWindowHandle === handle) {
+      duplicateFanDetectionWindowHandle = null;
+    }
+  });
+
+  duplicateFanWindow.once('ready-to-show', () => {
+    if (!duplicateFanWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(duplicateFanWindow, resolvedParent, 0);
+      duplicateFanWindow.show();
+      duplicateFanWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(duplicateFanWindow, buildThemedRendererQuery({
+    modal: 'duplicate-fan-detection',
+    locale: args.locale,
+    context: args.contextPayload ? JSON.stringify(args.contextPayload) : ''
+  }, theme)).catch((error) => {
+    if (!duplicateFanWindow.isDestroyed()) {
+      duplicateFanWindow.destroy();
+    }
+    if (duplicateFanDetectionWindowHandle === handle) {
+      duplicateFanDetectionWindowHandle = null;
+    }
+    console.error('[duplicate-fan-detection] failed to load duplicate fan detection window', error);
   });
 }
 
@@ -15477,6 +15610,19 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-duplicate-fan-detection-window',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openDuplicateFanDetectionWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
   async (
     event,
@@ -15934,6 +16080,7 @@ ipcMain.handle(
   async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
     syncSupportFeedbackWindowTheme(workspaceRuntimeTheme);
+    syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

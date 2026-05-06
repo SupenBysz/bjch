@@ -11,6 +11,7 @@ import { NetworkLogWindowApp } from './NetworkLogWindowApp';
 import { PlatformPortDialogApp } from './PlatformPortDialogApp';
 import { ProxySettingsWindowApp } from './ProxySettingsWindowApp';
 import { RegisterAccountWindowApp } from './RegisterAccountWindowApp';
+import { DuplicateFanDetectionWindowApp } from './DuplicateFanDetectionWindowApp';
 import { SupportFeedbackWindowApp } from './SupportFeedbackWindowApp';
 import './styles.css';
 
@@ -24,6 +25,7 @@ const isNetworkLogWindow = params.get('modal') === 'network-log';
 const isPlatformPortDialogModal = params.get('modal') === 'platform-port-dialog';
 const isProxySettingsWindow = params.get('modal') === 'login-proxy-settings';
 const isRegisterAccountWindow = params.get('modal') === 'register-account';
+const isDuplicateFanDetectionWindow = params.get('modal') === 'duplicate-fan-detection';
 const isSupportFeedbackWindow = params.get('modal') === 'support-feedback';
 const queryTheme = params.get('theme');
 const forcedColorScheme = queryTheme === 'dark' || queryTheme === 'light' ? queryTheme : undefined;
@@ -47,6 +49,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <ProxySettingsWindowApp />
       ) : isRegisterAccountWindow ? (
         <RegisterAccountWindowApp />
+      ) : isDuplicateFanDetectionWindow ? (
+        <DuplicateFanDetectionWindowApp />
       ) : isSupportFeedbackWindow ? (
         <SupportFeedbackWindowApp />
       ) : (

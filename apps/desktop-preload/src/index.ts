@@ -842,6 +842,9 @@ export interface DesktopBridgeApi {
   onSupportFeedbackThemeChanged(
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
+  onDuplicateFanDetectionThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
   confirmContactProfileContextSwitch(args: {
     locale: 'zh-CN' | 'en-US';
     targetTitle: string;
@@ -855,6 +858,22 @@ export interface DesktopBridgeApi {
     instanceId: string;
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
   openSupportFeedbackWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
+  openDuplicateFanDetectionWindow(args: {
+    locale: 'zh-CN' | 'en-US';
+    theme?: 'light' | 'dark';
+    contextPayload?: {
+      platform?: 'whatsapp' | 'telegram' | null;
+      instanceId?: string | null;
+      accountDisplayName?: string | null;
+      accountUid?: string | null;
+      conversationId?: string | null;
+      peerId?: string | null;
+      conversationTitle?: string | null;
+      username?: string | null;
+      phone?: string | null;
+      externalUid?: string | null;
+    };
+  }): Promise<void>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -1433,6 +1452,15 @@ const bridgeApi: DesktopBridgeApi = {
     };
     return onDesktopChannel('support-feedback-theme-changed', handler);
   },
+  onDuplicateFanDetectionThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('duplicate-fan-detection-theme-changed', handler);
+  },
   async confirmContactProfileContextSwitch(args) {
     return invokeDesktopChannel('contact-profile-confirm-context-switch', args);
   },
@@ -1444,6 +1472,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openSupportFeedbackWindow(args) {
     return invokeDesktopChannel('open-support-feedback-window', args);
+  },
+  async openDuplicateFanDetectionWindow(args) {
+    return invokeDesktopChannel('open-duplicate-fan-detection-window', args);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (
