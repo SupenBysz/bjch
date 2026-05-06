@@ -32,6 +32,10 @@ import type {
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
   DesktopSupportAddMessageRequestV1,
+  DesktopDuplicateFanApplyDecisionRequestV1,
+  DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanCheckRequestV1,
+  DesktopDuplicateFanCheckResponseV1,
   DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
@@ -679,6 +683,10 @@ export interface DesktopBridgeApi {
     ticketId: string;
     attachmentId: string;
   }): Promise<DesktopSupportAttachmentPreviewV1>;
+  checkDuplicateFan(args: DesktopDuplicateFanCheckRequestV1): Promise<DesktopDuplicateFanCheckResponseV1>;
+  applyDuplicateFanDecision(
+    args: DesktopDuplicateFanApplyDecisionRequestV1
+  ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
@@ -1253,6 +1261,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getSupportAttachmentPreview(args) {
     return invokeDesktopChannel('support-get-attachment-preview', args);
+  },
+  async checkDuplicateFan(args) {
+    return invokeDesktopChannel('duplicate-fan-check', args);
+  },
+  async applyDuplicateFanDecision(args) {
+    return invokeDesktopChannel('duplicate-fan-apply-decision', args);
   },
   async resizeAnnouncementsPanel(args) {
     await invokeDesktopChannel('resize-announcements-panel', args);

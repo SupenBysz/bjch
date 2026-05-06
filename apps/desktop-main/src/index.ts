@@ -25,6 +25,7 @@ import {
   createQuickPhraseClient,
   createAnnouncementClient,
   createSupportClient,
+  createDuplicateFanClient,
   buildKt4PrivateEventMirrorPayload,
   createPluginControlClient,
   createPrivateServiceClient,
@@ -65,6 +66,10 @@ import type {
   ConversationEventV1,
   DesktopAuthSnapshotV1,
   DesktopSupportLocalAttachmentInputV1,
+  DesktopDuplicateFanApplyDecisionRequestV1,
+  DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanCheckRequestV1,
+  DesktopDuplicateFanCheckResponseV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
@@ -162,6 +167,7 @@ import { registerAnnouncementIpcHandlers } from './announcement-ipc';
 import { createAnnouncementRuntime } from './announcement-runtime';
 import { registerSupportIpcHandlers } from './support-ipc';
 import { createSupportRuntime } from './support-runtime';
+import { createDuplicateFanRuntime } from './duplicate-fan-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -813,6 +819,10 @@ const announcementClient = createAnnouncementClient({
 
 const supportClient = createSupportClient({
   baseUrl: supportServiceBaseUrl
+});
+
+const duplicateFanClient = createDuplicateFanClient({
+  baseUrl: contactProfileServiceBaseUrl
 });
 
 const privateServiceClients = new Map<string, PrivateServiceClient>();
@@ -1745,6 +1755,12 @@ const supportRuntime = createSupportRuntime({
   serviceConfigured: supportServiceConfigured,
   diagnosticsProvider: buildDesktopSystemInfo,
   screenshotProvider: captureSupportFeedbackScreenshot,
+  correlationIdFactory: buildCorrelationId
+});
+const duplicateFanRuntime = createDuplicateFanRuntime({
+  client: duplicateFanClient,
+  authRuntime,
+  serviceConfigured: Boolean(contactProfileServiceBaseUrl),
   correlationIdFactory: buildCorrelationId
 });
 const localPersistenceRuntime = createLocalPersistenceRuntime({
@@ -15469,6 +15485,22 @@ registerContactProfileIpcHandlers(ipcMain, contactProfileRuntime);
 registerQuickPhraseIpcHandlers(ipcMain, quickPhraseRuntime);
 registerAnnouncementIpcHandlers(ipcMain, announcementRuntime);
 registerSupportIpcHandlers(ipcMain, supportRuntime);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-check',
+  async (
+    _event,
+    args: DesktopDuplicateFanCheckRequestV1
+  ): Promise<DesktopDuplicateFanCheckResponseV1> => duplicateFanRuntime.check(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-apply-decision',
+  async (
+    _event,
+    args: DesktopDuplicateFanApplyDecisionRequestV1
+  ): Promise<DesktopDuplicateFanApplyDecisionResponseV1> => duplicateFanRuntime.applyDecision(args)
+);
 announcementRuntime.onSnapshotChanged((snapshot) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {

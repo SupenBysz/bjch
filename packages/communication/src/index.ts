@@ -13,4 +13,5 @@ export * from './contact-profile-client';
 export * from './quick-phrase-client';
 export * from './announcement-client';
 export * from './asset-client';
+export * from './support-client';
 export * from './duplicate-fan-client';

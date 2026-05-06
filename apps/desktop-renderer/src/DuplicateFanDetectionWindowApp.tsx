@@ -1,7 +1,32 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Badge, Box, Button, Group, Paper, Select, Stack, Tabs, Text, TextInput } from '@mantine/core';
-import { IconAlertCircle, IconArrowRight, IconClockHour4, IconSearch, IconUsersGroup, IconX } from '@tabler/icons-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Badge,
+  Box,
+  Button,
+  Divider,
+  Group,
+  Loader,
+  Paper,
+  Select,
+  Stack,
+  Tabs,
+  Text,
+  TextInput,
+  Textarea
+} from '@mantine/core';
+import {
+  IconAlertCircle,
+  IconChecks,
+  IconSearch,
+  IconUsersGroup,
+  IconX
+} from '@tabler/icons-react';
 import type {
+  DesktopDuplicateFanApplyDecisionRequestV1,
+  DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanCandidateV1,
+  DesktopDuplicateFanCheckRequestV1,
+  DesktopDuplicateFanCheckResponseV1,
   DesktopDuplicateFanPlatformV1,
   DesktopDuplicateFanSourceModeV1
 } from '@kt4/contracts';
@@ -14,9 +39,14 @@ import {
 } from './components/shared/window-appearance';
 
 type Locale = 'zh-CN' | 'en-US';
+type DetectionState = 'idle' | 'loading' | 'success' | 'error';
 
 interface DuplicateFanDetectionBridgeApi {
   onDuplicateFanDetectionThemeChanged?(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
+  checkDuplicateFan?(args: DesktopDuplicateFanCheckRequestV1): Promise<DesktopDuplicateFanCheckResponseV1>;
+  applyDuplicateFanDecision?(
+    args: DesktopDuplicateFanApplyDecisionRequestV1
+  ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
 }
 
 interface DuplicateFanContextPayload {
@@ -46,6 +76,19 @@ function resolveLocale(value: string | null): Locale {
   return value === 'en-US' ? 'en-US' : 'zh-CN';
 }
 
+function trimString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeDesktopBridgeError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  return raw
+    .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+    .replace(/^Error:\s*/i, '')
+    .replace(/^TypeError:\s*/i, '')
+    .trim() || 'request_failed';
+}
+
 function parseContextPayload(raw: string | null): DuplicateFanContextPayload | null {
   if (!raw) {
     return null;
@@ -54,15 +97,15 @@ function parseContextPayload(raw: string | null): DuplicateFanContextPayload | n
     const parsed = JSON.parse(raw) as DuplicateFanContextPayload;
     return {
       platform: parsed.platform === 'whatsapp' || parsed.platform === 'telegram' ? parsed.platform : null,
-      instanceId: typeof parsed.instanceId === 'string' ? parsed.instanceId : null,
-      accountDisplayName: typeof parsed.accountDisplayName === 'string' ? parsed.accountDisplayName : null,
-      accountUid: typeof parsed.accountUid === 'string' ? parsed.accountUid : null,
-      conversationId: typeof parsed.conversationId === 'string' ? parsed.conversationId : null,
-      peerId: typeof parsed.peerId === 'string' ? parsed.peerId : null,
-      conversationTitle: typeof parsed.conversationTitle === 'string' ? parsed.conversationTitle : null,
-      username: typeof parsed.username === 'string' ? parsed.username : null,
-      phone: typeof parsed.phone === 'string' ? parsed.phone : null,
-      externalUid: typeof parsed.externalUid === 'string' ? parsed.externalUid : null
+      instanceId: trimString(parsed.instanceId) || null,
+      accountDisplayName: trimString(parsed.accountDisplayName) || null,
+      accountUid: trimString(parsed.accountUid) || null,
+      conversationId: trimString(parsed.conversationId) || null,
+      peerId: trimString(parsed.peerId) || null,
+      conversationTitle: trimString(parsed.conversationTitle) || null,
+      username: trimString(parsed.username) || null,
+      phone: trimString(parsed.phone) || null,
+      externalUid: trimString(parsed.externalUid) || null
     };
   } catch {
     return null;
@@ -72,12 +115,12 @@ function parseContextPayload(raw: string | null): DuplicateFanContextPayload | n
 function trimDraft(draft: DuplicateFanIdentityDraft): DuplicateFanIdentityDraft {
   return {
     platform: draft.platform,
-    externalUid: draft.externalUid.trim(),
-    username: draft.username.trim(),
-    phone: draft.phone.trim(),
-    email: draft.email.trim(),
-    displayName: draft.displayName.trim(),
-    conversationTitle: draft.conversationTitle.trim()
+    externalUid: trimString(draft.externalUid),
+    username: trimString(draft.username),
+    phone: trimString(draft.phone),
+    email: trimString(draft.email),
+    displayName: trimString(draft.displayName),
+    conversationTitle: trimString(draft.conversationTitle)
   };
 }
 
@@ -105,7 +148,7 @@ function buildCurrentConversationDraft(context: DuplicateFanContextPayload | nul
     username: context?.username ?? '',
     phone: context?.phone ?? '',
     email: '',
-    displayName: context?.accountDisplayName ?? '',
+    displayName: context?.conversationTitle ?? '',
     conversationTitle: context?.conversationTitle ?? ''
   };
 }
@@ -133,7 +176,198 @@ function renderPlatformLabel(platform: DesktopDuplicateFanPlatformV1 | '' | null
 }
 
 function hasCurrentConversationContext(context: DuplicateFanContextPayload | null) {
-  return Boolean(context?.platform) && Boolean(context?.instanceId) && Boolean(context?.conversationId) && Boolean(context?.conversationTitle);
+  return Boolean(context?.platform) && Boolean(context?.instanceId) && Boolean(context?.conversationId);
+}
+
+function buildCheckRequest(
+  sourceMode: DesktopDuplicateFanSourceModeV1,
+  draft: DuplicateFanIdentityDraft,
+  context: DuplicateFanContextPayload | null
+): DesktopDuplicateFanCheckRequestV1 {
+  const normalized = trimDraft(draft);
+  return {
+    platform: normalized.platform || context?.platform || 'whatsapp',
+    scopeType: 'platform',
+    sourceMode,
+    currentAccountId: context?.accountUid ?? undefined,
+    currentInstanceId: context?.instanceId ?? undefined,
+    currentConversationId: context?.conversationId ?? undefined,
+    sourceIdentity: {
+      externalUid: normalized.externalUid || undefined,
+      username: normalized.username || undefined,
+      phone: normalized.phone || undefined,
+      email: normalized.email || undefined,
+      displayName: normalized.displayName || undefined,
+      conversationTitle: normalized.conversationTitle || undefined
+    }
+  };
+}
+
+function formatSupportDate(value: string | null | undefined, locale: Locale) {
+  if (!value) {
+    return locale === 'zh-CN' ? '暂无' : 'N/A';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
+}
+
+function resolveDecisionLabel(value: DesktopDuplicateFanCandidateV1['decisionStatus'], locale: Locale) {
+  if (value === 'confirmed_duplicate') {
+    return locale === 'zh-CN' ? '已确认重复' : 'Confirmed duplicate';
+  }
+  if (value === 'ignored') {
+    return locale === 'zh-CN' ? '已忽略' : 'Ignored';
+  }
+  return locale === 'zh-CN' ? '未处理' : 'Unprocessed';
+}
+
+function resolveDecisionColor(value: DesktopDuplicateFanCandidateV1['decisionStatus']) {
+  if (value === 'confirmed_duplicate') {
+    return 'orange';
+  }
+  if (value === 'ignored') {
+    return 'gray';
+  }
+  return 'blue';
+}
+
+function resolveProfileStatusLabel(value: DesktopDuplicateFanCandidateV1['profileStatus'], locale: Locale) {
+  return value === 'profiled'
+    ? (locale === 'zh-CN' ? '已建档' : 'Profiled')
+    : (locale === 'zh-CN' ? '未建档' : 'Unprofiled');
+}
+
+function resolveConfidenceLabel(value: DesktopDuplicateFanCandidateV1['confidence'], locale: Locale) {
+  if (value === 'high') {
+    return locale === 'zh-CN' ? '高可信' : 'High confidence';
+  }
+  if (value === 'medium') {
+    return locale === 'zh-CN' ? '中可信' : 'Medium confidence';
+  }
+  return locale === 'zh-CN' ? '低可信' : 'Low confidence';
+}
+
+function resolveConfidenceColor(value: DesktopDuplicateFanCandidateV1['confidence']) {
+  if (value === 'high') {
+    return 'red';
+  }
+  if (value === 'medium') {
+    return 'yellow';
+  }
+  return 'gray';
+}
+
+function resolveAccessModeLabel(value: DesktopDuplicateFanCandidateV1['accessMode'], locale: Locale) {
+  if (value === 'conversation') {
+    return locale === 'zh-CN' ? '可跳会话' : 'Conversation';
+  }
+  if (value === 'profile') {
+    return locale === 'zh-CN' ? '可看档案' : 'Profile';
+  }
+  if (value === 'restricted') {
+    return locale === 'zh-CN' ? '受限' : 'Restricted';
+  }
+  return locale === 'zh-CN' ? '摘要' : 'Summary';
+}
+
+function resolveMatchedFieldText(
+  field: DesktopDuplicateFanCandidateV1['matchedFields'][number],
+  locale: Locale
+) {
+  const candidateValue = trimString(field.candidateValue);
+  const normalizedValue = trimString(field.normalizedValue);
+  const suffix = candidateValue || normalizedValue;
+  if (!suffix) {
+    return field.label;
+  }
+  return locale === 'zh-CN' ? `${field.label}：${suffix}` : `${field.label}: ${suffix}`;
+}
+
+function buildSummaryFromCandidates(candidates: DesktopDuplicateFanCandidateV1[]) {
+  return {
+    total: candidates.length,
+    highConfidence: candidates.filter((item) => item.confidence === 'high').length,
+    mediumConfidence: candidates.filter((item) => item.confidence === 'medium').length,
+    lowConfidence: candidates.filter((item) => item.confidence === 'low').length,
+    unprocessed: candidates.filter((item) => item.decisionStatus === 'unprocessed').length,
+    confirmedDuplicate: candidates.filter((item) => item.decisionStatus === 'confirmed_duplicate').length,
+    ignored: candidates.filter((item) => item.decisionStatus === 'ignored').length
+  };
+}
+
+function patchCandidateDecision(
+  response: DesktopDuplicateFanCheckResponseV1,
+  candidateId: string,
+  nextStatus: DesktopDuplicateFanCandidateV1['decisionStatus']
+) {
+  const nextCandidates = response.candidates.map((item) => (
+    item.id === candidateId
+      ? { ...item, decisionStatus: nextStatus }
+      : item
+  ));
+  return {
+    ...response,
+    candidates: nextCandidates,
+    summary: buildSummaryFromCandidates(nextCandidates)
+  };
+}
+
+function resolveQueryErrorText(message: string, locale: Locale) {
+  switch (message) {
+    case 'duplicate_fan_auth_required':
+      return locale === 'zh-CN' ? '当前登录态不可用，请先重新登录客户端。' : 'The current session is unavailable. Sign in again first.';
+    case 'duplicate_fan_service_unavailable':
+      return locale === 'zh-CN' ? '重粉检测服务当前不可用。' : 'The duplicate-fan service is unavailable right now.';
+    case 'duplicate_fan_check_input_required':
+      return locale === 'zh-CN' ? '至少补齐手机号、邮箱、平台 + 外部 UID 或平台 + username。' : 'Fill in phone, email, platform + external UID, or platform + username first.';
+    case 'unauthorized':
+    case 'forbidden':
+      return locale === 'zh-CN' ? '当前账号没有重粉检测权限。' : 'The current account has no permission for duplicate-fan detection.';
+    default:
+      return locale === 'zh-CN' ? `检测失败：${message}` : `Detection failed: ${message}`;
+  }
+}
+
+function resolveDecisionFeedbackText(
+  action: DesktopDuplicateFanApplyDecisionRequestV1['action'],
+  locale: Locale
+) {
+  if (action === 'confirm_duplicate') {
+    return locale === 'zh-CN' ? '已确认重复。' : 'Marked as confirmed duplicate.';
+  }
+  if (action === 'ignore') {
+    return locale === 'zh-CN' ? '已忽略该候选。' : 'The candidate has been ignored.';
+  }
+  return locale === 'zh-CN' ? '备注已保存。' : 'The note has been saved.';
+}
+
+function resolveAccessActionFeedback(candidate: DesktopDuplicateFanCandidateV1, locale: Locale) {
+  if (candidate.accessMode === 'restricted') {
+    return locale === 'zh-CN'
+      ? '当前结果受权限限制，只能查看结果摘要。'
+      : 'This candidate is restricted. Only the summary stays available.';
+  }
+  if (candidate.accessMode === 'conversation') {
+    return locale === 'zh-CN'
+      ? '服务端已声明可跳会话，但桌面端当前还没有对应句柄，先降级为摘要查看。'
+      : 'The service marks this candidate as conversation-ready, but the desktop client has no matching handle yet. Falling back to summary view.';
+  }
+  if (candidate.accessMode === 'profile') {
+    return locale === 'zh-CN'
+      ? '服务端已声明可看档案，但桌面端当前还没有对应账号句柄，先降级为摘要查看。'
+      : 'The service marks this candidate as profile-ready, but the desktop client has no matching account handle yet. Falling back to summary view.';
+  }
+  return locale === 'zh-CN'
+    ? '当前候选只支持在本窗口查看摘要。'
+    : 'This candidate is available as an in-window summary only.';
 }
 
 export function DuplicateFanDetectionWindowApp() {
@@ -148,6 +382,14 @@ export function DuplicateFanDetectionWindowApp() {
   );
   const [currentDraft, setCurrentDraft] = useState<DuplicateFanIdentityDraft>(() => buildCurrentConversationDraft(initialContext));
   const [manualDraft, setManualDraft] = useState<DuplicateFanIdentityDraft>(() => buildManualDraft(initialContext));
+  const [detectionState, setDetectionState] = useState<DetectionState>('idle');
+  const [result, setResult] = useState<DesktopDuplicateFanCheckResponseV1 | null>(null);
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionCandidateId, setActionCandidateId] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
 
   const platformOptions = useMemo(
     () => [
@@ -157,10 +399,11 @@ export function DuplicateFanDetectionWindowApp() {
     []
   );
 
-  const serviceReady = false;
+  const serviceReady = Boolean(bridge?.checkDuplicateFan) && Boolean(bridge?.applyDuplicateFanDecision);
   const activeDraft = sourceMode === 'current_conversation' ? currentDraft : manualDraft;
   const canSubmit = canSubmitByFieldRule(activeDraft);
   const canRunDetection = canSubmit && serviceReady && (sourceMode !== 'current_conversation' || currentConversationAvailable);
+  const selectedCandidate = result?.candidates.find((item) => item.id === selectedCandidateId) ?? result?.candidates[0] ?? null;
 
   useEffect(() => {
     document.title = locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection';
@@ -213,7 +456,19 @@ export function DuplicateFanDetectionWindowApp() {
     }
   }, [currentConversationAvailable, sourceMode]);
 
+  useEffect(() => {
+    if (!result?.candidates.length) {
+      setSelectedCandidateId(null);
+      return;
+    }
+    if (!selectedCandidateId || !result.candidates.some((item) => item.id === selectedCandidateId)) {
+      setSelectedCandidateId(result.candidates[0]?.id ?? null);
+    }
+  }, [result, selectedCandidateId]);
+
   const updateActiveDraft = (patch: Partial<DuplicateFanIdentityDraft>) => {
+    setActionError(null);
+    setActionMessage(null);
     if (sourceMode === 'current_conversation') {
       setCurrentDraft((current) => ({ ...current, ...patch }));
       return;
@@ -221,30 +476,85 @@ export function DuplicateFanDetectionWindowApp() {
     setManualDraft((current) => ({ ...current, ...patch }));
   };
 
-  const helperText = !canSubmit
+  const handleRunDetection = async () => {
+    if (!bridge?.checkDuplicateFan || !canRunDetection) {
+      return;
+    }
+    setDetectionState('loading');
+    setQueryError(null);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const nextResult = await bridge.checkDuplicateFan(
+        buildCheckRequest(sourceMode, activeDraft, initialContext)
+      );
+      setResult(nextResult);
+      setSelectedCandidateId(nextResult.candidates[0]?.id ?? null);
+      setDetectionState('success');
+    } catch (error) {
+      setDetectionState('error');
+      setResult(null);
+      setSelectedCandidateId(null);
+      setQueryError(normalizeDesktopBridgeError(error));
+    }
+  };
+
+  const applyDecision = async (action: DesktopDuplicateFanApplyDecisionRequestV1['action']) => {
+    if (!bridge?.applyDuplicateFanDecision || !result || !selectedCandidate) {
+      return;
+    }
+    const note = trimString(noteDrafts[selectedCandidate.id]);
+    if (action === 'add_note' && !note) {
+      setActionError(locale === 'zh-CN' ? '请先填写备注。' : 'Fill in the note first.');
+      return;
+    }
+    setActionCandidateId(selectedCandidate.id);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const response = await bridge.applyDuplicateFanDecision({
+        sourceTarget: result.sourceTarget,
+        candidateTarget: selectedCandidate.candidateTarget,
+        action,
+        note: note || undefined
+      });
+      setResult((current) => {
+        if (!current || !selectedCandidate) {
+          return current;
+        }
+        return patchCandidateDecision(current, selectedCandidate.id, response.decisionStatus);
+      });
+      if (response.note !== undefined) {
+        setNoteDrafts((current) => ({
+          ...current,
+          [selectedCandidate.id]: response.note ?? ''
+        }));
+      }
+      setActionMessage(resolveDecisionFeedbackText(action, locale));
+    } catch (error) {
+      setActionError(resolveQueryErrorText(normalizeDesktopBridgeError(error), locale));
+    } finally {
+      setActionCandidateId(null);
+    }
+  };
+
+  const handleAccessAction = () => {
+    if (!selectedCandidate) {
+      return;
+    }
+    setActionError(null);
+    setActionMessage(resolveAccessActionFeedback(selectedCandidate, locale));
+  };
+
+  const helperText = !serviceReady
     ? locale === 'zh-CN'
-      ? '正式提交至少满足一项：手机号；邮箱；平台 + 外部 UID；平台 + username。'
-      : 'Formal submission requires at least one of: phone, email, platform + external UID, or platform + username.'
-    : !serviceReady
-      ? locale === 'zh-CN'
-        ? '正式检测服务尚未完成扩展，当前先承载真实上下文和表单规则，不伪造检测结果。'
-        : 'The formal detection service is not ready yet. The window carries the real context and field rules first without faking results.'
-      : null;
-  const actionHint = !currentConversationAvailable && sourceMode === 'current_conversation'
-    ? locale === 'zh-CN'
-      ? '当前没有可用的 WhatsApp / Telegram 会话上下文，已切换到手动检测。'
-      : 'No WhatsApp / Telegram conversation context is available. The window falls back to manual detection.'
+      ? '当前客户端还没有接到正式检测 bridge。'
+      : 'The desktop bridge for formal duplicate-fan detection is unavailable.'
     : !canSubmit
       ? locale === 'zh-CN'
-        ? '补齐手机号、邮箱、平台 + 外部 UID 或平台 + username 后，才能进入正式检测。'
-        : 'Fill in phone, email, platform + external UID, or platform + username before formal detection can run.'
-      : !serviceReady
-        ? locale === 'zh-CN'
-          ? '正式检测服务尚未完成扩展，当前仅承载真实输入和结果区骨架。'
-          : 'The formal detection service is not ready yet. The window carries the real inputs and result-shell only.'
-        : locale === 'zh-CN'
-          ? '可以发起正式检测。'
-          : 'Formal detection is ready to run.';
+        ? '至少补齐一项：手机号；邮箱；平台 + 外部 UID；平台 + username。'
+        : 'Fill in at least one of: phone, email, platform + external UID, or platform + username.'
+      : null;
 
   return (
     <ThemedWindowShell className="duplicate-fan-window-shell" kind="duplicate-fan-detection" theme={theme}>
@@ -263,8 +573,8 @@ export function DuplicateFanDetectionWindowApp() {
               <h1>{locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}</h1>
               <p>
                 {locale === 'zh-CN'
-                  ? '先收口来源切换、上下文带入和最小字段规则，正式检测结果继续等统一服务契约。'
-                  : 'Mode switching, context hydration, and field rules land first. Formal detection still waits for the unified service contract.'}
+                  ? '按当前会话或手动输入查询疑似重粉，并在同一窗口完成确认、忽略和备注。'
+                  : 'Run duplicate-fan detection from the current conversation or manual input, then confirm, ignore, or annotate in the same window.'}
               </p>
             </div>
           </div>
@@ -279,38 +589,35 @@ export function DuplicateFanDetectionWindowApp() {
         </header>
         <main className="duplicate-fan-window__body window-no-drag">
           <Stack gap="md">
-            <Group gap="xs">
-              <Badge variant="light" color="orange">
-                {locale === 'zh-CN' ? 'P3 进行中' : 'P3 in progress'}
-              </Badge>
-              <Badge variant="default">
-                {locale === 'zh-CN' ? '结果服务未就绪' : 'Result service pending'}
-              </Badge>
-            </Group>
-
             <Paper withBorder className="duplicate-fan-window__section">
               <Stack gap={10}>
-                <div>
-                  <h2>{locale === 'zh-CN' ? '当前工作区上下文' : 'Current workspace context'}</h2>
-                  <p>
-                    {currentConversationAvailable
-                      ? locale === 'zh-CN'
-                        ? '当前平台与会话上下文已自动带入，可在表单里继续补充或改写。'
-                        : 'The current platform and conversation context has been hydrated and can be supplemented or overwritten in the form.'
-                      : locale === 'zh-CN'
-                        ? '当前没有可用的社交会话上下文，可直接切到手动检测。'
-                        : 'No social conversation context is available right now. Switch to manual detection directly.'}
-                  </p>
-                </div>
-                <Group gap="xs">
-                  <Badge variant="light">
-                    {initialContext?.platform ? renderPlatformLabel(initialContext.platform, locale) : (locale === 'zh-CN' ? '无当前平台' : 'No platform')}
-                  </Badge>
-                  {initialContext?.accountDisplayName ? (
-                    <Badge variant="outline">
-                      {locale === 'zh-CN' ? `账号：${initialContext.accountDisplayName}` : `Account: ${initialContext.accountDisplayName}`}
+                <Group justify="space-between" align="flex-start" gap="sm">
+                  <div>
+                    <h2>{locale === 'zh-CN' ? '当前上下文' : 'Current context'}</h2>
+                    <p>
+                      {currentConversationAvailable
+                        ? locale === 'zh-CN'
+                          ? '当前会话上下文已自动带入，可直接检测，也可改写后再查。'
+                          : 'The conversation context is already hydrated. Query directly or edit the fields first.'
+                        : locale === 'zh-CN'
+                          ? '当前没有可用会话上下文，直接改为手动检测。'
+                          : 'No conversation context is available right now. Use manual detection instead.'}
+                    </p>
+                  </div>
+                  <Group gap="xs">
+                    <Badge variant="light">
+                      {initialContext?.platform
+                        ? renderPlatformLabel(initialContext.platform, locale)
+                        : (locale === 'zh-CN' ? '无平台' : 'No platform')}
                     </Badge>
-                  ) : null}
+                    {initialContext?.accountDisplayName ? (
+                      <Badge variant="outline">
+                        {locale === 'zh-CN'
+                          ? `账号：${initialContext.accountDisplayName}`
+                          : `Account: ${initialContext.accountDisplayName}`}
+                      </Badge>
+                    ) : null}
+                  </Group>
                 </Group>
                 {initialContext?.conversationTitle ? (
                   <Text size="sm" c="dimmed">
@@ -336,8 +643,8 @@ export function DuplicateFanDetectionWindowApp() {
                     <Paper withBorder className="duplicate-fan-window__section">
                       <Text size="sm" c="dimmed">
                         {locale === 'zh-CN'
-                          ? '当前没有可用的 WhatsApp / Telegram 会话上下文，不能做当前会话检测。请切到手动检测。'
-                          : 'No WhatsApp / Telegram conversation context is available for current-conversation detection. Switch to manual detection.'}
+                          ? '当前没有可用的 WhatsApp / Telegram 会话上下文，请切到手动检测。'
+                          : 'No WhatsApp / Telegram conversation context is available. Switch to manual detection.'}
                       </Text>
                     </Paper>
                   ) : (
@@ -367,103 +674,306 @@ export function DuplicateFanDetectionWindowApp() {
               </Paper>
             ) : null}
 
-            <Paper withBorder className="duplicate-fan-window__section duplicate-fan-window__result-shell">
-              <Stack gap="sm">
-                <Group justify="space-between" align="flex-start">
+            {detectionState === 'error' && queryError ? (
+              <Paper withBorder className="duplicate-fan-window__section duplicate-fan-window__status-card" data-tone="danger">
+                <Group gap="sm" align="flex-start" wrap="nowrap">
+                  <span className="duplicate-fan-window__status-icon" aria-hidden="true">
+                    <IconAlertCircle size={16} />
+                  </span>
                   <div>
-                    <h2>{locale === 'zh-CN' ? '正式结果区' : 'Formal result area'}</h2>
+                    <h3>{locale === 'zh-CN' ? '检测失败' : 'Detection failed'}</h3>
+                    <p>{resolveQueryErrorText(queryError, locale)}</p>
+                  </div>
+                </Group>
+              </Paper>
+            ) : null}
+
+            {detectionState === 'loading' ? (
+              <Paper withBorder className="duplicate-fan-window__section duplicate-fan-window__status-card">
+                <Group gap="sm" wrap="nowrap">
+                  <Loader size="sm" />
+                  <div>
+                    <h3>{locale === 'zh-CN' ? '正在检测' : 'Running detection'}</h3>
                     <p>
                       {locale === 'zh-CN'
-                        ? '结果区结构已经保留，等统一服务契约就绪后直接接正式候选结果，不走本地猜测。'
-                        : 'The result structure is reserved and will connect to the formal candidate response once the unified service contract is ready.'}
+                        ? '正在请求正式候选结果。'
+                        : 'The window is requesting the formal candidate results.'}
                     </p>
                   </div>
-                  <Badge variant="light" color={serviceReady ? 'green' : 'gray'}>
-                    {serviceReady
-                      ? (locale === 'zh-CN' ? '可接正式结果' : 'Ready for formal results')
-                      : (locale === 'zh-CN' ? '等待服务契约' : 'Waiting for service contract')}
-                  </Badge>
                 </Group>
+              </Paper>
+            ) : null}
 
-                <div className="duplicate-fan-window__result-placeholder-grid">
-                  <div className="duplicate-fan-window__result-placeholder-card">
-                    <span className="duplicate-fan-window__result-placeholder-icon" aria-hidden="true">
-                      <IconUsersGroup size={16} />
-                    </span>
+            {result ? (
+              <Paper withBorder className="duplicate-fan-window__section duplicate-fan-window__result-shell">
+                <Stack gap="md">
+                  <Group justify="space-between" align="flex-start" gap="sm">
                     <div>
-                      <h3>{locale === 'zh-CN' ? '候选对象' : 'Candidate targets'}</h3>
+                      <h2>{locale === 'zh-CN' ? '检测结果' : 'Detection results'}</h2>
                       <p>
                         {locale === 'zh-CN'
-                          ? '每条结果会展示客户名称、所属业务员 / 账号、最近联系时间。'
-                          : 'Each result will carry customer identity, owner account, and latest contact time.'}
+                          ? `共返回 ${result.summary.total} 个候选，优先按置信等级和最近联系时间排序。`
+                          : `${result.summary.total} candidates returned, ordered by confidence and latest contact time.`}
                       </p>
                     </div>
-                  </div>
+                    <Group gap="xs">
+                      <Badge variant="light" color="red">{locale === 'zh-CN' ? `高可信 ${result.summary.highConfidence}` : `High ${result.summary.highConfidence}`}</Badge>
+                      <Badge variant="light" color="yellow">{locale === 'zh-CN' ? `中可信 ${result.summary.mediumConfidence}` : `Medium ${result.summary.mediumConfidence}`}</Badge>
+                      <Badge variant="light" color="gray">{locale === 'zh-CN' ? `未处理 ${result.summary.unprocessed}` : `Unprocessed ${result.summary.unprocessed}`}</Badge>
+                    </Group>
+                  </Group>
 
-                  <div className="duplicate-fan-window__result-placeholder-card">
-                    <span className="duplicate-fan-window__result-placeholder-icon" aria-hidden="true">
-                      <IconSearch size={16} />
-                    </span>
-                    <div>
-                      <h3>{locale === 'zh-CN' ? '命中依据与置信等级' : 'Matched fields and confidence'}</h3>
-                      <p>
-                        {locale === 'zh-CN'
-                          ? '必须解释命中字段、置信等级和档案 / 判定 / 访问状态。'
-                          : 'Matched fields, confidence, archive status, decision status, and access mode will stay explicit.'}
-                      </p>
+                  {result.candidates.length === 0 ? (
+                    <Paper withBorder className="duplicate-fan-window__empty-card">
+                      <Group gap="sm" wrap="nowrap">
+                        <span className="duplicate-fan-window__status-icon" aria-hidden="true">
+                          <IconChecks size={16} />
+                        </span>
+                        <div>
+                          <h3>{locale === 'zh-CN' ? '未命中重粉候选' : 'No duplicate-fan candidates found'}</h3>
+                          <p>
+                            {locale === 'zh-CN'
+                              ? '当前输入没有命中正式候选结果。你可以改写手机号、邮箱、外部 UID 或 username 后重新检测。'
+                              : 'The current input does not hit any formal candidate. Rewrite phone, email, external UID, or username and run again if needed.'}
+                          </p>
+                        </div>
+                      </Group>
+                    </Paper>
+                  ) : (
+                    <div className="duplicate-fan-window__result-grid">
+                      <div className="duplicate-fan-window__result-list">
+                        {result.candidates.map((candidate) => {
+                          const selected = candidate.id === selectedCandidate?.id;
+                          return (
+                            <button
+                              key={candidate.id}
+                              type="button"
+                              className="duplicate-fan-window__result-card"
+                              data-selected={selected ? 'true' : undefined}
+                              onClick={() => {
+                                setSelectedCandidateId(candidate.id);
+                                setActionError(null);
+                                setActionMessage(null);
+                              }}
+                            >
+                              <Group justify="space-between" align="flex-start" gap="sm" wrap="nowrap">
+                                <div className="duplicate-fan-window__result-card-main">
+                                  <div className="duplicate-fan-window__result-card-title">
+                                    {candidate.customerName || (locale === 'zh-CN' ? '未命名客户' : 'Unnamed customer')}
+                                  </div>
+                                  <div className="duplicate-fan-window__result-card-meta">
+                                    {candidate.ownerDisplayName || (locale === 'zh-CN' ? '未分配业务员' : 'No owner')}
+                                    {candidate.businessAccountDisplayName ? ` · ${candidate.businessAccountDisplayName}` : ''}
+                                  </div>
+                                </div>
+                                <Badge variant="light" color={resolveConfidenceColor(candidate.confidence)}>
+                                  {resolveConfidenceLabel(candidate.confidence, locale)}
+                                </Badge>
+                              </Group>
+                              <Group gap="xs" mt={10}>
+                                <Badge variant="outline">{resolveProfileStatusLabel(candidate.profileStatus, locale)}</Badge>
+                                <Badge variant="outline" color={resolveDecisionColor(candidate.decisionStatus)}>
+                                  {resolveDecisionLabel(candidate.decisionStatus, locale)}
+                                </Badge>
+                                <Badge variant="outline">{resolveAccessModeLabel(candidate.accessMode, locale)}</Badge>
+                              </Group>
+                              <Text size="sm" c="dimmed" mt={10}>
+                                {candidate.summaryText || candidate.matchedFields.map((item) => item.label).join(' / ')}
+                              </Text>
+                              <Text size="xs" c="dimmed" mt={6}>
+                                {locale === 'zh-CN'
+                                  ? `最近联系：${formatSupportDate(candidate.lastContactedAt, locale)}`
+                                  : `Latest contact: ${formatSupportDate(candidate.lastContactedAt, locale)}`}
+                              </Text>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {selectedCandidate ? (
+                        <Paper withBorder className="duplicate-fan-window__detail-card">
+                          <Stack gap="md">
+                            <div>
+                              <h3 className="duplicate-fan-window__detail-title">
+                                {selectedCandidate.customerName || (locale === 'zh-CN' ? '候选详情' : 'Candidate detail')}
+                              </h3>
+                              <p className="duplicate-fan-window__detail-subtitle">
+                                {(selectedCandidate.ownerDisplayName || (locale === 'zh-CN' ? '未分配业务员' : 'No owner'))}
+                                {selectedCandidate.businessAccountDisplayName ? ` · ${selectedCandidate.businessAccountDisplayName}` : ''}
+                              </p>
+                            </div>
+
+                            <Group gap="xs">
+                              <Badge variant="light" color={resolveConfidenceColor(selectedCandidate.confidence)}>
+                                {resolveConfidenceLabel(selectedCandidate.confidence, locale)}
+                              </Badge>
+                              <Badge variant="outline">{resolveProfileStatusLabel(selectedCandidate.profileStatus, locale)}</Badge>
+                              <Badge variant="outline" color={resolveDecisionColor(selectedCandidate.decisionStatus)}>
+                                {resolveDecisionLabel(selectedCandidate.decisionStatus, locale)}
+                              </Badge>
+                              <Badge variant="outline">{resolveAccessModeLabel(selectedCandidate.accessMode, locale)}</Badge>
+                            </Group>
+
+                            <div className="duplicate-fan-window__detail-block">
+                              <div className="duplicate-fan-window__detail-label">
+                                {locale === 'zh-CN' ? '命中依据' : 'Matched fields'}
+                              </div>
+                              <Stack gap={6}>
+                                {selectedCandidate.matchedFields.map((field, index) => (
+                                  <Text key={`${field.kind}-${field.normalizedValue ?? field.candidateValue ?? index}`} size="sm">
+                                    {resolveMatchedFieldText(field, locale)}
+                                  </Text>
+                                ))}
+                              </Stack>
+                            </div>
+
+                            <div className="duplicate-fan-window__detail-grid">
+                              <DetailItem
+                                label={locale === 'zh-CN' ? '客户平台' : 'Platform'}
+                                value={renderPlatformLabel(selectedCandidate.platform, locale)}
+                              />
+                              <DetailItem
+                                label={locale === 'zh-CN' ? '最近联系' : 'Latest contact'}
+                                value={formatSupportDate(selectedCandidate.lastContactedAt, locale)}
+                              />
+                              <DetailItem
+                                label={locale === 'zh-CN' ? '外部 UID' : 'External UID'}
+                                value={selectedCandidate.candidateTarget.externalUid || (locale === 'zh-CN' ? '暂无' : 'N/A')}
+                              />
+                              <DetailItem
+                                label="Username"
+                                value={selectedCandidate.candidateTarget.username || (locale === 'zh-CN' ? '暂无' : 'N/A')}
+                              />
+                              <DetailItem
+                                label={locale === 'zh-CN' ? '手机号' : 'Phone'}
+                                value={selectedCandidate.candidateTarget.phone || (locale === 'zh-CN' ? '暂无' : 'N/A')}
+                              />
+                              <DetailItem
+                                label="Email"
+                                value={selectedCandidate.candidateTarget.email || (locale === 'zh-CN' ? '暂无' : 'N/A')}
+                              />
+                            </div>
+
+                            <Divider />
+
+                            <div className="duplicate-fan-window__detail-block">
+                              <div className="duplicate-fan-window__detail-label">
+                                {locale === 'zh-CN' ? '处理动作' : 'Actions'}
+                              </div>
+                              <Group gap="xs">
+                                <Button
+                                  variant="light"
+                                  onClick={handleAccessAction}
+                                  disabled={actionCandidateId === selectedCandidate.id}
+                                >
+                                  {selectedCandidate.accessMode === 'conversation'
+                                    ? (locale === 'zh-CN' ? '尝试跳会话' : 'Open conversation')
+                                    : selectedCandidate.accessMode === 'profile'
+                                      ? (locale === 'zh-CN' ? '查看档案' : 'Open profile')
+                                      : selectedCandidate.accessMode === 'restricted'
+                                        ? (locale === 'zh-CN' ? '受限' : 'Restricted')
+                                        : (locale === 'zh-CN' ? '查看摘要' : 'View summary')}
+                                </Button>
+                                <Button
+                                  color="orange"
+                                  onClick={() => void applyDecision('confirm_duplicate')}
+                                  loading={actionCandidateId === selectedCandidate.id}
+                                >
+                                  {locale === 'zh-CN' ? '确认重复' : 'Confirm duplicate'}
+                                </Button>
+                                <Button
+                                  variant="default"
+                                  onClick={() => void applyDecision('ignore')}
+                                  loading={actionCandidateId === selectedCandidate.id}
+                                >
+                                  {locale === 'zh-CN' ? '忽略' : 'Ignore'}
+                                </Button>
+                              </Group>
+                            </div>
+
+                            <Textarea
+                              label={locale === 'zh-CN' ? '备注' : 'Note'}
+                              minRows={3}
+                              maxRows={5}
+                              autosize
+                              value={noteDrafts[selectedCandidate.id] ?? ''}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setNoteDrafts((current) => ({
+                                  ...current,
+                                  [selectedCandidate.id]: value
+                                }));
+                              }}
+                              placeholder={locale === 'zh-CN' ? '记录判断依据或处理说明。' : 'Record the rationale or handling note.'}
+                              classNames={themedFieldClassNames}
+                            />
+                            <Group justify="space-between" align="center">
+                              <Text size="sm" c="dimmed">
+                                {locale === 'zh-CN'
+                                  ? '备注只作用于当前源对象与候选对象这条关系。'
+                                  : 'The note applies to the current source-candidate pair only.'}
+                              </Text>
+                              <Button
+                                variant="default"
+                                onClick={() => void applyDecision('add_note')}
+                                loading={actionCandidateId === selectedCandidate.id}
+                              >
+                                {locale === 'zh-CN' ? '保存备注' : 'Save note'}
+                              </Button>
+                            </Group>
+                          </Stack>
+                        </Paper>
+                      ) : null}
                     </div>
-                  </div>
-                </div>
-              </Stack>
-            </Paper>
-
-            <Paper withBorder className="duplicate-fan-window__section">
-              <Stack gap="xs">
-                <div>
-                  <h2>{locale === 'zh-CN' ? '异常与降级承载位' : 'Error and fallback area'}</h2>
-                  <p>
-                    {locale === 'zh-CN'
-                      ? '这里预留查询前空态、失败态、权限受限和不可跳转降级信息，不让正式异常落到主工作区。'
-                      : 'This area is reserved for pre-query empty state, failure state, restricted access, and jump fallback so errors do not leak into the main workspace.'}
-                  </p>
-                </div>
-                <Stack gap={8} className="duplicate-fan-window__placeholder-list">
-                  <PlaceholderRow
-                    icon={<IconClockHour4 size={15} />}
-                    title={locale === 'zh-CN' ? '查询前空态' : 'Pre-query empty state'}
-                    description={
-                      locale === 'zh-CN'
-                        ? '先明确当前是等待服务契约，还是等待补齐最小必要字段。'
-                        : 'The window will distinguish between missing minimum fields and service-contract pending.'
-                    }
-                  />
-                  <PlaceholderRow
-                    icon={<IconAlertCircle size={15} />}
-                    title={locale === 'zh-CN' ? '失败态与权限态' : 'Failure and restricted access'}
-                    description={
-                      locale === 'zh-CN'
-                        ? '后续会在这里承接超时、鉴权失败、结果受限和不可跳转降级说明。'
-                        : 'Timeouts, auth failure, restricted results, and jump fallback will land here later.'
-                    }
-                  />
+                  )}
                 </Stack>
-              </Stack>
-            </Paper>
+              </Paper>
+            ) : null}
+
+            {(actionError || actionMessage) ? (
+              <Paper
+                withBorder
+                className="duplicate-fan-window__section duplicate-fan-window__status-card"
+                data-tone={actionError ? 'danger' : 'info'}
+              >
+                <Group gap="sm" align="flex-start" wrap="nowrap">
+                  <span className="duplicate-fan-window__status-icon" aria-hidden="true">
+                    {actionError ? <IconAlertCircle size={16} /> : <IconChecks size={16} />}
+                  </span>
+                  <div>
+                    <h3>{actionError ? (locale === 'zh-CN' ? '处理失败' : 'Action failed') : (locale === 'zh-CN' ? '处理结果' : 'Action result')}</h3>
+                    <p>{actionError ?? actionMessage}</p>
+                  </div>
+                </Group>
+              </Paper>
+            ) : null}
 
             <Group justify="space-between" align="center" className="duplicate-fan-window__action-bar">
               <Text size="sm" c="dimmed" className="duplicate-fan-window__action-hint">
-                {actionHint}
+                {!currentConversationAvailable && sourceMode === 'current_conversation'
+                  ? (locale === 'zh-CN'
+                    ? '当前没有可用会话上下文，已自动切回手动检测。'
+                    : 'No conversation context is available. The window falls back to manual detection.')
+                  : detectionState === 'success'
+                    ? (locale === 'zh-CN'
+                      ? `已返回 ${result?.summary.total ?? 0} 个候选。`
+                      : `${result?.summary.total ?? 0} candidates returned.`)
+                    : (locale === 'zh-CN'
+                      ? '不会用本地猜测代替正式检测结果。'
+                      : 'The window never replaces the formal result with a local guess.')}
               </Text>
               <Group justify="flex-end">
-              <Button variant="default" onClick={() => window.close()}>
-                {locale === 'zh-CN' ? '关闭' : 'Close'}
-              </Button>
-              <Button
-                leftSection={<IconSearch size={16} />}
-                disabled={!canRunDetection}
-              >
-                {locale === 'zh-CN' ? '开始检测' : 'Run detection'}
-              </Button>
+                <Button variant="default" onClick={() => window.close()}>
+                  {locale === 'zh-CN' ? '关闭' : 'Close'}
+                </Button>
+                <Button
+                  leftSection={<IconSearch size={16} />}
+                  disabled={!canRunDetection}
+                  loading={detectionState === 'loading'}
+                  onClick={() => void handleRunDetection()}
+                >
+                  {locale === 'zh-CN' ? '开始检测' : 'Run detection'}
+                </Button>
               </Group>
             </Group>
           </Stack>
@@ -473,25 +983,11 @@ export function DuplicateFanDetectionWindowApp() {
   );
 }
 
-function PlaceholderRow(props: {
-  icon: ReactNode;
-  title: string;
-  description: string;
-}) {
+function DetailItem(props: { label: string; value: string }) {
   return (
-    <div className="duplicate-fan-window__placeholder-row">
-      <span className="duplicate-fan-window__placeholder-row-icon" aria-hidden="true">
-        {props.icon}
-      </span>
-      <div>
-        <div className="duplicate-fan-window__placeholder-row-title">
-          {props.title}
-        </div>
-        <p>{props.description}</p>
-      </div>
-      <span className="duplicate-fan-window__placeholder-row-arrow" aria-hidden="true">
-        <IconArrowRight size={14} />
-      </span>
+    <div className="duplicate-fan-window__detail-item">
+      <div className="duplicate-fan-window__detail-item-label">{props.label}</div>
+      <div className="duplicate-fan-window__detail-item-value">{props.value}</div>
     </div>
   );
 }
@@ -560,8 +1056,8 @@ function DuplicateFanForm(props: {
       <Box className="duplicate-fan-window__rule-note">
         <Text size="sm" c="dimmed">
           {locale === 'zh-CN'
-            ? '正式规则：手机号；邮箱；平台 + 外部 UID；平台 + username。昵称、显示名称、会话标题只能作补充信息，不能单独提交。'
-            : 'Formal rule: phone, email, platform + external UID, or platform + username. Nickname, display name, and conversation title are supplemental only and cannot be submitted on their own.'}
+            ? '正式规则：手机号；邮箱；平台 + 外部 UID；平台 + username。显示名称和会话标题只能作补充，不能单独提交。'
+            : 'Formal rule: phone, email, platform + external UID, or platform + username. Display name and conversation title are supplemental only and cannot be submitted on their own.'}
         </Text>
       </Box>
     </Stack>

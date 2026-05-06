@@ -60,7 +60,20 @@ export interface DuplicateFanClient extends ServiceClient {
 export interface DuplicateFanClientOptions extends ServiceClientFactoryOptions {}
 
 const CONTACT_PROFILE_SERVICE_NAME = 'kt4-contact-profile-service';
-const DUPLICATE_CONTACTS_API_PREFIX = '/api/v1/duplicate-contacts';
+const DUPLICATE_FAN_API_PREFIX = '/api/v1/duplicate-fan';
+
+function normalizeTenantScopeType(auth: DuplicateFanAuthContext) {
+  if (auth.teamId) {
+    return 'team';
+  }
+  if (auth.institutionId) {
+    return 'institution';
+  }
+  if (auth.scopeType === 'platform') {
+    return 'platform';
+  }
+  return undefined;
+}
 
 function buildAuthHeaders(auth: DuplicateFanAuthContext) {
   const headers: Record<string, string> = {
@@ -81,10 +94,20 @@ function buildAuthHeaders(auth: DuplicateFanAuthContext) {
     headers['X-KT4-Actor-Username'] = auth.username;
   }
   if (auth.institutionId) {
+    headers['X-Institution-Id'] = auth.institutionId;
     headers['X-KT4-Institution-Id'] = auth.institutionId;
+    headers['X-KT4-Actor-Org-Id'] = auth.institutionId;
+    headers['X-KT4-Tenant-Id'] = auth.institutionId;
   }
   if (auth.teamId) {
+    headers['X-Team-Id'] = auth.teamId;
     headers['X-KT4-Team-Id'] = auth.teamId;
+    headers['X-KT4-Actor-Team-Id'] = auth.teamId;
+    headers['X-KT4-Tenant-Id'] = auth.teamId;
+  }
+  const tenantScopeType = normalizeTenantScopeType(auth);
+  if (tenantScopeType) {
+    headers['X-KT4-Tenant-Scope-Type'] = tenantScopeType;
   }
   if (auth.scopeType) {
     headers['X-KT4-Scope-Type'] = auth.scopeType;
@@ -267,7 +290,7 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
     async check(payload, auth, correlationId) {
       const response = await send<DesktopDuplicateFanCheckRequestV1, DesktopDuplicateFanCheckResponseV1>({
         method: 'POST',
-        endpoint: `${DUPLICATE_CONTACTS_API_PREFIX}/check`,
+        endpoint: `${DUPLICATE_FAN_API_PREFIX}/check`,
         payload,
         auth,
         correlationId,
@@ -281,7 +304,7 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
         DesktopDuplicateFanApplyDecisionResponseV1
       >({
         method: 'POST',
-        endpoint: `${DUPLICATE_CONTACTS_API_PREFIX}/decisions`,
+        endpoint: `${DUPLICATE_FAN_API_PREFIX}/decisions`,
         payload,
         auth,
         correlationId,
