@@ -539,6 +539,10 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /fieldKey === 'language'/);
   assert.match(source, /normalizePanelFieldType/);
   assert.match(source, /normalizePanelFieldOptions/);
+  assert.match(source, /field.selectOptions/);
+  assert.match(source, /rule && rule.choices/);
+  assert.match(source, /function isPanelGenderFieldKey/);
+  assert.match(source, /labels.noOptions/);
   assert.match(source, /type === 'single_select'/);
   assert.match(source, /type === 'multi_select'/);
   assert.match(source, /type === 'boolean'/);

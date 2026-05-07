@@ -34,6 +34,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
             profile: '资料信息',
             tags: '标签信息',
             select: '请选择',
+            noOptions: '未配置选项',
             chooseLanguage: '选择语言',
             fieldColor: '字段颜色',
             valueColor: '值颜色'
@@ -52,6 +53,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
             profile: 'Profile',
             tags: 'Tags',
             select: 'Select',
+            noOptions: 'No options configured',
             chooseLanguage: 'Select language',
             fieldColor: 'Field color',
             valueColor: 'Value color'
@@ -331,17 +333,26 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const sources = [
           field.options,
           field.optionList,
+          field.selectOptions,
+          field.choices,
+          field.enum,
+          field.enums,
           field.enumValues,
           field.allowedValues,
           field.values,
+          field.oneOf,
+          field.anyOf,
           rule && rule.options,
           rule && rule.optionList,
+          rule && rule.selectOptions,
+          rule && rule.choices,
           rule && rule.enum,
           rule && rule.enums,
           rule && rule.enumValues,
           rule && rule.allowedValues,
           rule && rule.values,
-          rule && rule.oneOf
+          rule && rule.oneOf,
+          rule && rule.anyOf
         ];
         const seen = new Set();
         return sources
@@ -379,9 +390,35 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return normalizePanelText(value) ? [normalizePanelText(value)] : [];
       }
 
+      function isPanelGenderFieldKey(fieldKey) {
+        const normalized = normalizePanelText(fieldKey).replace(/[\s_-]+/g, '').toLowerCase();
+        return normalized === 'gender' || normalized === 'sex' || normalized === 'remarkgender' || normalized === 'remarksex';
+      }
+
+      function normalizePanelGenderValue(value) {
+        const text = normalizePanelText(value);
+        const normalized = text.toLowerCase();
+        if (!text) {
+          return '';
+        }
+        if (normalized === 'male' || normalized === 'm' || text === '男' || text === '男性') {
+          return 'male';
+        }
+        if (normalized === 'female' || normalized === 'f' || text === '女' || text === '女性') {
+          return 'female';
+        }
+        if (normalized === 'unknown' || text === '未知' || text === '保密') {
+          return 'unknown';
+        }
+        return text;
+      }
+
       function normalizePanelProfileFieldValue(fieldKey, value, meta) {
         if (fieldKey === 'language') {
           return normalizePanelLanguageCode(value);
+        }
+        if (isPanelGenderFieldKey(fieldKey)) {
+          return normalizePanelGenderValue(value);
         }
         if (fieldKey === 'maritalStatus' || fieldKey === 'remarkMaritalStatus') {
           return normalizePanelMaritalStatusValue(value);
@@ -445,6 +482,16 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const configuredOptions = normalizePanelFieldOptions(field);
         if (fieldKey === 'language' || type === 'language' || type === 'locale') {
           return { type: 'language' };
+        }
+        if (isPanelGenderFieldKey(fieldKey)) {
+          return {
+            type: 'select',
+            options: configuredOptions.length > 0 ? configuredOptions : [
+              { value: 'male', label: locale === 'zh-CN' ? '男' : 'Male' },
+              { value: 'female', label: locale === 'zh-CN' ? '女' : 'Female' },
+              { value: 'unknown', label: locale === 'zh-CN' ? '未知' : 'Unknown' }
+            ]
+          };
         }
         if (fieldKey === 'maritalStatus' || fieldKey === 'remarkMaritalStatus') {
           return {
@@ -620,6 +667,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__tag-options{display:flex;flex-wrap:wrap;gap:6px;}',
           '.kt4-contact-profile-panel__tag-option{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.12);font-size:12px;color:rgba(255,255,255,.78);}',
           '.kt4-contact-profile-panel__tag-option input{accent-color:#d5a84f;}',
+          '.kt4-contact-profile-panel__muted{font-size:12px;color:rgba(255,255,255,.52);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color:#1f2937;background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(246,248,251,.94));border-left-color:rgba(15,23,42,.1);box-shadow:-18px 0 42px rgba(31,41,55,.14);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color-scheme:light;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__rail{background:rgba(255,255,255,.9);border-color:rgba(15,23,42,.1);box-shadow:-10px 12px 28px rgba(31,41,55,.12);}',
@@ -642,7 +690,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__color::-webkit-color-swatch{border-color:rgba(15,23,42,.18);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:light;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.86;filter:brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(1375%) hue-rotate(359deg) brightness(91%) contrast(88%);}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__tag-option{color:rgba(15,23,42,.76);border-color:rgba(15,23,42,.12);}'
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__tag-option{color:rgba(15,23,42,.76);border-color:rgba(15,23,42,.12);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__muted{color:rgba(15,23,42,.48);}'
         ].join('');
         document.head.appendChild(style);
       }
@@ -803,9 +852,25 @@ const contactProfileInjectedPanelRuntime = String.raw`
       }
 
       function getEnabledTagOptions(item) {
-        return item && Array.isArray(item.options)
-          ? item.options.filter((option) => option && option.isEnabled !== false)
-          : [];
+        if (!item || !Array.isArray(item.options)) {
+          return [];
+        }
+        const seen = new Set();
+        return item.options
+          .map((option) => {
+            const normalized = normalizePanelFieldOption(option);
+            if (!normalized) {
+              return null;
+            }
+            return { ...normalized, color: option && option.color };
+          })
+          .filter((option) => {
+            if (!option || seen.has(option.value)) {
+              return false;
+            }
+            seen.add(option.value);
+            return true;
+          });
       }
 
       function resolveTagOptionColor(option, item) {
@@ -898,12 +963,12 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
         if (meta.type === 'select') {
           const options = Array.isArray(meta.options) ? meta.options : [];
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + colorControl + '</div>';
+          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + colorControl + '</div>';
         }
         if (meta.type === 'multi_select') {
           const selected = new Set(Array.isArray(value) ? value : normalizePanelMultiSelectValue(value));
           const options = Array.isArray(meta.options) ? meta.options : [];
-          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('') + '</div></div>' + colorControl + '</div>';
+          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div></div>' + colorControl + '</div>';
         }
         return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'datetime' ? 'datetime-local' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
       }
@@ -947,12 +1012,12 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const options = getEnabledTagOptions(item);
           const selectedValue = normalizePanelText(draft.value);
           const valueStyle = selectedValue ? ' style="color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + valueStyle + '><option value="">' + escapePanelHtml(labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + valueColorControl + '</div>';
+          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + valueStyle + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + valueColorControl + '</div>';
         }
         if (item.itemType === 'multi_select') {
           const selected = new Set(Array.isArray(draft.values) ? draft.values : []);
           const options = getEnabledTagOptions(item);
-          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('') + '</div></div>' + valueColorControl + '</div>';
+          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div></div>' + valueColorControl + '</div>';
         }
         const value = normalizePanelText(draft.value);
         const valueStyle = value ? ' style="color:' + escapePanelHtml(resolvedValueColor) + ';caret-color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
