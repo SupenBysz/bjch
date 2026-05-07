@@ -14669,6 +14669,16 @@ KT4Runtime.define({
     let translationPreviewOverlayAvoidanceRaf = 0;
     let translationPreviewOverlayAvoidanceObservedFooter = null;
     let translationPreviewOverlayAvoidanceObserver = null;
+    let translationPreviewContextHydrationInFlight = false;
+    let translationPreviewContextHydrationFingerprint = '';
+    let translationPreviewContextHydrationLastAt = 0;
+    const translationPreviewContextHydrationDebug =
+      window.__kt4WhatsAppTranslationPreviewHydrationDebug &&
+      typeof window.__kt4WhatsAppTranslationPreviewHydrationDebug === 'object'
+        ? window.__kt4WhatsAppTranslationPreviewHydrationDebug
+        : {};
+    window.__kt4WhatsAppTranslationPreviewHydrationDebug = translationPreviewContextHydrationDebug;
+    window.__kt4WhatsAppTranslationPreviewHydrationPatch = true;
     let translationPreviewProviderSelectionPending = false;
     let translationPreviewLanguageSelectionPending = false;
     let translationPreviewInFlightToken = 0;
@@ -17958,7 +17968,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!(node instanceof HTMLElement) || !isElementVisible(node) || !isUsableLayoutRect(rect)) {
           return false;
         }
-        if (isKt4InjectedNode(node)) {
+        if (isKt4OwnedNode(node)) {
           return false;
         }
         const style = getComputedStyle(node);
@@ -18690,6 +18700,9 @@ ${contactProfileInjectedPanelRuntime}
         scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
         return;
       }
+      if (!context || !context.targetLang) {
+        void hydrateWhatsAppTranslationPreviewContext(shell, 'language_pill_missing');
+      }
       if (!context || (!context.matchedContactId && context.disabledReason === 'contact_not_matched')) {
         if (pill.textContent !== '选择客户语言') {
           pill.textContent = '选择客户语言';
@@ -19379,6 +19392,14 @@ ${contactProfileInjectedPanelRuntime}
       }
       setTimeout(resyncComposerOverlayAvoidance, 120);
       scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
+      if (!translationPreviewContext || !translationPreviewContext.targetLang) {
+        void hydrateWhatsAppTranslationPreviewContext(shell, 'ensure_preview_shell');
+        window.setTimeout(() => {
+          if (!translationPreviewContext || !translationPreviewContext.targetLang) {
+            void hydrateWhatsAppTranslationPreviewContext(shell, 'ensure_preview_shell_retry');
+          }
+        }, 320);
+      }
       return shell;
     }
 
@@ -19413,6 +19434,106 @@ ${contactProfileInjectedPanelRuntime}
       } catch (_error) {
         translationPreviewContext = previousContext;
         return previousContext;
+      }
+    }
+
+    async function hydrateWhatsAppTranslationPreviewContext(shell, reason) {
+      if (
+        !(shell instanceof HTMLElement) ||
+        !bridge ||
+        typeof bridge.requestTranslationPreviewContext !== 'function' ||
+        translationPreviewLanguageSelectionPending
+      ) {
+        Object.assign(translationPreviewContextHydrationDebug, {
+          lastReason: reason || 'hydrate',
+          lastStatus: 'skipped_unavailable',
+          lastUpdatedAt: new Date().toISOString()
+        });
+        return null;
+      }
+      const request = buildWhatsAppTranslationPreviewConversationRequest();
+      if (!request) {
+        Object.assign(translationPreviewContextHydrationDebug, {
+          lastReason: reason || 'hydrate',
+          lastStatus: 'skipped_missing_request',
+          lastUpdatedAt: new Date().toISOString()
+        });
+        return null;
+      }
+      const fingerprint = JSON.stringify(request);
+      const nowMs = Date.now();
+      const hydrationKey = fingerprint + ':' + (reason || 'hydrate');
+      if (
+        translationPreviewContextHydrationInFlight ||
+        (
+          translationPreviewContextHydrationFingerprint === hydrationKey &&
+          nowMs - translationPreviewContextHydrationLastAt >= 0 &&
+          nowMs - translationPreviewContextHydrationLastAt < 800
+        )
+      ) {
+        Object.assign(translationPreviewContextHydrationDebug, {
+          lastReason: reason || 'hydrate',
+          lastStatus: translationPreviewContextHydrationInFlight ? 'skipped_in_flight' : 'skipped_throttled',
+          lastRequest: request,
+          lastUpdatedAt: new Date().toISOString()
+        });
+        return translationPreviewContext;
+      }
+      translationPreviewContextHydrationInFlight = true;
+      translationPreviewContextHydrationFingerprint = hydrationKey;
+      translationPreviewContextHydrationLastAt = nowMs;
+      const previousContext = translationPreviewContext;
+      Object.assign(translationPreviewContextHydrationDebug, {
+        lastReason: reason || 'hydrate',
+        lastStatus: 'requesting',
+        lastRequest: request,
+        lastUpdatedAt: new Date().toISOString()
+      });
+      try {
+        const context = await bridge.requestTranslationPreviewContext(request);
+        if (
+          previousContext &&
+          previousContext.enabled &&
+          previousContext.targetLang &&
+          (!context || !context.enabled || !context.targetLang)
+        ) {
+          translationPreviewContext = previousContext;
+          return previousContext;
+        }
+        translationPreviewContext = context;
+        translationPreviewContextFingerprint = fingerprint;
+        Object.assign(translationPreviewContextHydrationDebug, {
+          lastReason: reason || 'hydrate',
+          lastStatus: 'resolved',
+          lastResult: context
+            ? {
+                targetLang: context.targetLang || null,
+                targetLangSource: context.targetLangSource || null,
+                enabled: !!context.enabled,
+                disabledReason: context.disabledReason || null,
+                conversationId: context.conversationId || null,
+                title: context.title || null
+              }
+            : null,
+          lastUpdatedAt: new Date().toISOString()
+        });
+        syncWhatsAppTranslationPreviewProviderPill(shell, translationPreviewContext);
+        syncWhatsAppTranslationPreviewProviderMenu(shell, translationPreviewContext);
+        syncWhatsAppTranslationPreviewSourceModeToggle(shell, translationPreviewContext);
+        syncWhatsAppTranslationPreviewLanguagePill(shell, translationPreviewContext);
+        syncWhatsAppTranslationPreviewPanelActions(shell, translationPreviewContext);
+        return translationPreviewContext;
+      } catch (_error) {
+        translationPreviewContext = previousContext;
+        Object.assign(translationPreviewContextHydrationDebug, {
+          lastReason: reason || 'hydrate',
+          lastStatus: 'failed',
+          lastError: _error instanceof Error ? _error.message : String(_error),
+          lastUpdatedAt: new Date().toISOString()
+        });
+        return previousContext;
+      } finally {
+        translationPreviewContextHydrationInFlight = false;
       }
     }
 
@@ -24479,6 +24600,10 @@ ${contactProfileInjectedPanelRuntime}
 const whatsappAdapterStyles = String.raw`
 .kt4-whatsapp-page-runtime {
   display: contents;
+}
+
+#side [role="button"] {
+  display: none !important;
 }
 
 .kt4-whatsapp-message-display-translation {

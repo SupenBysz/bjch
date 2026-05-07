@@ -426,7 +426,6 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
   const runtimeSnippet = source.slice(runtimeStart);
-
   assert.match(runtimeSnippet, /function readWhatsAppAccountSnapshot/);
   assert.match(runtimeSnippet, /function ensureWhatsAppStoreIdentityAccess/);
   assert.match(runtimeSnippet, /function readWhatsAppProfilePanelIdentityCandidate/);
@@ -725,6 +724,7 @@ test('local whatsapp runtime places clickable AI badge at the translated message
   assert.notEqual(stylesStart, -1);
   const stylesSnippet = source.slice(stylesStart, stylesStart + 8000);
 
+  assert.match(source, /#side \[role="button"\] \{\n  display: none !important;\n\}/);
   assert.match(stylesSnippet, /position: relative !important;/);
   assert.match(stylesSnippet, /overflow: visible !important;/);
   assert.match(stylesSnippet, /padding: 6px 40px 6px 10px !important;/);
@@ -750,12 +750,23 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
 
   assert.match(runtimeSnippet, /function findWhatsAppTranslationPreviewFooterHost\(/);
   assert.match(runtimeSnippet, /function ensureWhatsAppTranslationPreviewShell\(footer\)/);
+  assert.match(runtimeSnippet, /function findWhatsAppComposerInputLayoutAnchor\(footer\)/);
+  const composerInputAnchorSnippet = runtimeSnippet.slice(
+    runtimeSnippet.indexOf('function findWhatsAppComposerInputLayoutAnchor'),
+    runtimeSnippet.indexOf('function syncWhatsAppComposerOverlayAvoidance')
+  );
+  assert.match(composerInputAnchorSnippet, /isKt4OwnedNode\(node\)/);
+  assert.doesNotMatch(composerInputAnchorSnippet, /isKt4InjectedNode/);
   assert.match(runtimeSnippet, /footer\.classList\.add\('kt4-whatsapp-translation-preview-footer'\)/);
   assert.match(runtimeSnippet, /shell\.className = 'kt4-actions kt4-whatsapp-translation-preview-shell'/);
   assert.match(runtimeSnippet, /shell\.dataset\.kt4Owned = 'true'/);
   assert.match(runtimeSnippet, /shell\.dataset\.kt4Owned = 'true'/);
   assert.match(runtimeSnippet, /footer\.insertBefore\(shell, footer\.firstChild\)/);
   assert.match(runtimeSnippet, /bridge\.requestTranslationPreviewContext\(request\)/);
+  assert.match(runtimeSnippet, /let translationPreviewContextHydrationInFlight = false/);
+  assert.match(runtimeSnippet, /function hydrateWhatsAppTranslationPreviewContext\(shell, reason\)/);
+  assert.match(runtimeSnippet, /hydrateWhatsAppTranslationPreviewContext\(shell, 'ensure_preview_shell'\)/);
+  assert.match(runtimeSnippet, /hydrateWhatsAppTranslationPreviewContext\(shell, 'language_pill_missing'\)/);
   assert.match(runtimeSnippet, /bridge\.requestLocalTranslationPreview\(\{/);
   assert.match(runtimeSnippet, /\(tab\.dataset\.kt4PreviewMode \|\| tab\.dataset\.kt4PreviewMode\)/);
   assert.match(runtimeSnippet, /\(option\.dataset\.kt4PreviewSourceMode \|\| option\.dataset\.kt4PreviewSourceMode\)/);
