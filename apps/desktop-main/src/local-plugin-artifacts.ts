@@ -18208,6 +18208,20 @@ ${contactProfileInjectedPanelRuntime}
       if (!(toolbar instanceof HTMLElement) || !(trigger instanceof HTMLButtonElement)) {
         return;
       }
+      if (shell.getAttribute('data-kt4-whatsapp-quote-preview-avoidance') === 'active') {
+        controls.forEach((control) => {
+          if (control instanceof HTMLElement) {
+            control.hidden = false;
+          }
+        });
+        trigger.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        if (menu instanceof HTMLElement) {
+          menu.hidden = true;
+        }
+        shell.dataset.kt4OverflowOpen = 'false';
+        return;
+      }
       const menuWasOpen = menu instanceof HTMLElement && !menu.hidden;
       const layoutFingerprint = JSON.stringify({
         shellWidth: Math.round(shell.getBoundingClientRect().width || shell.clientWidth || 0),
@@ -24801,7 +24815,7 @@ const whatsappAdapterStyles = String.raw`
   left: 0 !important;
   right: 0 !important;
   max-width: 100% !important;
-  justify-content: flex-start !important;
+  justify-content: flex-end !important;
 }
 
 .kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-composer-avoidance="quote-active"] .kt4-whatsapp-translation-preview-panel {

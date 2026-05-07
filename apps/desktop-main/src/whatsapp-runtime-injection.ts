@@ -526,6 +526,7 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
   window.__kt4WhatsAppQuotePanelAlignmentInstalled = true;
   const styleId = 'kt4-whatsapp-quote-panel-alignment-style';
   const markerAttribute = 'data-kt4-whatsapp-quote-wrapper-align';
+  const previewAvoidanceAttribute = 'data-kt4-whatsapp-quote-preview-avoidance';
   let alignRaf = 0;
 
   const ensureStyle = () => {
@@ -547,9 +548,66 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
       '  max-width: 100% !important;',
       '  min-width: 0 !important;',
       '  box-sizing: border-box !important;',
+      '}',
+      '#main footer[data-kt4-whatsapp-quote-preview-avoidance="active"],',
+      'footer[data-kt4-whatsapp-quote-preview-avoidance="active"] {',
+      '  margin-top: var(--kt4-whatsapp-quote-preview-reserved, 156px) !important;',
+      '  overflow: visible !important;',
+      '}',
+      '.kt4-actions.kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-quote-preview-avoidance="active"] {',
+      '  position: absolute !important;',
+      '  left: var(--kt4-whatsapp-quote-preview-left, 44px) !important;',
+      '  right: auto !important;',
+      '  top: var(--kt4-whatsapp-quote-preview-top, -120px) !important;',
+      '  width: var(--kt4-whatsapp-quote-preview-width, calc(100% - 88px)) !important;',
+      '  z-index: 4 !important;',
+      '  pointer-events: auto !important;',
+      '}',
+      '.kt4-actions.kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-quote-preview-avoidance="active"] .kt4-whatsapp-translation-preview-toolbar {',
+      '  left: 0 !important;',
+      '  right: 0 !important;',
+      '  top: -30px !important;',
+      '  max-width: 100% !important;',
+      '  justify-content: flex-end !important;',
+      '}',
+      '.kt4-actions.kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-quote-preview-avoidance="active"] .kt4-whatsapp-translation-preview-panel {',
+      '  border-radius: 14px 14px 0 0 !important;',
+      '}',
+      'body[data-kt4-whatsapp-quote-preview-avoidance="active"] .kt4-social-quick-toolbar-root {',
+      '  transform: translateX(48px) !important;',
+      '  opacity: 0 !important;',
+      '  pointer-events: none !important;',
       '}'
     ].join('\\n');
     (document.head || document.documentElement).appendChild(style);
+  };
+
+  const getRectSnapshot = (node) => {
+    if (!(node instanceof HTMLElement)) {
+      return null;
+    }
+    const rect = node.getBoundingClientRect();
+    return {
+      left: Math.round(rect.left),
+      top: Math.round(rect.top),
+      right: Math.round(rect.right),
+      bottom: Math.round(rect.bottom),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    };
+  };
+
+  const findFooter = () => {
+    const footer = document.querySelector('#main footer') || document.querySelector('footer');
+    return footer instanceof HTMLElement ? footer : null;
+  };
+
+  const findPopupPanel = (footer) => {
+    if (!(footer instanceof HTMLElement)) {
+      return null;
+    }
+    const popupPanel = footer.querySelector('[data-testid="popup_panel"]');
+    return popupPanel instanceof HTMLElement ? popupPanel : null;
   };
 
   const clearAlignedNodes = (activeNode) => {
@@ -562,12 +620,24 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     });
   };
 
-  const findQuoteAlignmentAnchor = () => {
-    const footer = document.querySelector('#main footer') || document.querySelector('footer');
-    if (!(footer instanceof HTMLElement)) {
-      return null;
+  const clearPreviewAvoidance = (footer, shell) => {
+    if (footer instanceof HTMLElement) {
+      footer.removeAttribute(previewAvoidanceAttribute);
+      footer.style.removeProperty('--kt4-whatsapp-quote-preview-reserved');
     }
-    const popupPanel = footer.querySelector('[data-testid="popup_panel"]');
+    if (shell instanceof HTMLElement) {
+      shell.removeAttribute(previewAvoidanceAttribute);
+      shell.style.removeProperty('--kt4-whatsapp-quote-preview-left');
+      shell.style.removeProperty('--kt4-whatsapp-quote-preview-top');
+      shell.style.removeProperty('--kt4-whatsapp-quote-preview-width');
+    }
+    if (document.body) {
+      delete document.body.dataset.kt4WhatsappQuotePreviewAvoidance;
+    }
+  };
+
+  const findQuoteAlignmentAnchor = (footer) => {
+    const popupPanel = findPopupPanel(footer);
     if (!(popupPanel instanceof HTMLElement)) {
       return null;
     }
@@ -575,15 +645,98 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     return layoutShell instanceof HTMLElement && footer.contains(layoutShell) ? layoutShell : null;
   };
 
+  const expandQuotePreviewToolbar = (shell) => {
+    if (!(shell instanceof HTMLElement)) {
+      return;
+    }
+    const controls = shell.querySelectorAll(
+      '.kt4-whatsapp-translation-preview-tab, .kt4-whatsapp-translation-preview-source-toggle, .kt4-whatsapp-translation-preview-pill[data-kt4-preview-role="language"]'
+    );
+    controls.forEach((control) => {
+      if (control instanceof HTMLElement) {
+        control.hidden = false;
+      }
+    });
+    const trigger = shell.querySelector('.kt4-whatsapp-translation-preview-overflow-trigger[data-kt4-preview-role="overflow-trigger"]');
+    if (trigger instanceof HTMLElement) {
+      trigger.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+    const menu = shell.querySelector('.kt4-whatsapp-translation-preview-overflow-menu[data-kt4-preview-role="overflow-menu"]');
+    if (menu instanceof HTMLElement) {
+      menu.hidden = true;
+    }
+    shell.dataset.kt4OverflowOpen = 'false';
+  };
+
+  const syncQuotePreviewAvoidance = (footer, anchor) => {
+    const shell = footer instanceof HTMLElement
+      ? footer.querySelector('.kt4-whatsapp-translation-preview-shell')
+      : null;
+    if (!(footer instanceof HTMLElement) || !(anchor instanceof HTMLElement) || !(shell instanceof HTMLElement)) {
+      clearPreviewAvoidance(footer, shell);
+      return;
+    }
+    const footerRect = footer.getBoundingClientRect();
+    const quoteRect = anchor.getBoundingClientRect();
+    const panel = shell.querySelector('.kt4-whatsapp-translation-preview-panel');
+    const toolbar = shell.querySelector('.kt4-whatsapp-translation-preview-toolbar');
+    const shellRect = shell.getBoundingClientRect();
+    const panelRect = panel instanceof HTMLElement ? panel.getBoundingClientRect() : null;
+    const toolbarRect = toolbar instanceof HTMLElement ? toolbar.getBoundingClientRect() : null;
+    const shellHeight = Math.max(48, Math.round((panelRect && panelRect.height) || shellRect.height || 48));
+    const toolbarHeight = Math.max(26, Math.round((toolbarRect && toolbarRect.height) || 26));
+    const gap = 0;
+    const inlineInset = quoteRect.width >= 244 ? 32 : 0;
+    const left = Math.max(0, Math.round(quoteRect.left - footerRect.left + inlineInset));
+    const maxWidth = Math.max(180, Math.round(footerRect.width - left));
+    const width = Math.max(180, Math.min(Math.round(quoteRect.width - inlineInset * 2), maxWidth));
+    const quoteTop = Math.round(quoteRect.top - footerRect.top);
+    const top = Math.round(quoteTop - shellHeight - gap);
+    const reserved = Math.max(80, Math.round(quoteRect.height + shellHeight + toolbarHeight + gap + 16));
+    if (top < -320 || width < 180) {
+      clearPreviewAvoidance(footer, shell);
+      return;
+    }
+    footer.setAttribute(previewAvoidanceAttribute, 'active');
+    footer.style.setProperty('--kt4-whatsapp-quote-preview-reserved', reserved + 'px');
+    shell.setAttribute(previewAvoidanceAttribute, 'active');
+    shell.style.setProperty('--kt4-whatsapp-quote-preview-left', left + 'px');
+    shell.style.setProperty('--kt4-whatsapp-quote-preview-top', top + 'px');
+    shell.style.setProperty('--kt4-whatsapp-quote-preview-width', width + 'px');
+    if (document.body) {
+      document.body.dataset.kt4WhatsappQuotePreviewAvoidance = 'active';
+    }
+    expandQuotePreviewToolbar(shell);
+    try {
+      window.__kt4WhatsAppQuotePreviewAvoidance = {
+        state: 'active',
+        quoteRect: getRectSnapshot(anchor),
+        footerRect: getRectSnapshot(footer),
+        shellRect: getRectSnapshot(shell),
+        left,
+        top,
+        width,
+        reserved,
+        updatedAt: new Date().toISOString()
+      };
+    } catch (_error) {
+      // Runtime diagnostics are best-effort.
+    }
+  };
+
   const syncQuotePanelAlignment = () => {
     ensureStyle();
-    const anchor = findQuoteAlignmentAnchor();
+    const footer = findFooter();
+    const anchor = findQuoteAlignmentAnchor(footer);
     clearAlignedNodes(anchor);
     if (!(anchor instanceof HTMLElement)) {
+      clearPreviewAvoidance(footer, footer instanceof HTMLElement ? footer.querySelector('.kt4-whatsapp-translation-preview-shell') : null);
       return;
     }
     anchor.setAttribute(markerAttribute, 'true');
     anchor.style.setProperty('margin-right', '52px', 'important');
+    syncQuotePreviewAvoidance(footer, anchor);
   };
 
   const scheduleQuotePanelAlignment = () => {
@@ -600,7 +753,7 @@ function buildWhatsAppQuotePanelAlignmentInjectionScript() {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['class', 'data-testid', 'aria-label']
+    attributeFilter: ['class', 'data-testid', 'aria-label', 'hidden', 'style']
   });
   window.addEventListener('resize', scheduleQuotePanelAlignment, true);
   scheduleQuotePanelAlignment();

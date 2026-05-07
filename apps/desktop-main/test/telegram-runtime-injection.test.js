@@ -1497,6 +1497,7 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   const quotePanelAlignStart = source.indexOf('function clearWhatsAppComposerQuotePanelAlignment(scope) {');
   const resolverStart = source.indexOf('function resolveWhatsAppComposerOverlayAvoidanceState(shell, footer) {');
   const syncStart = source.indexOf('function syncWhatsAppComposerOverlayAvoidance(shell, footer, reason) {');
+  const overflowStart = source.indexOf('function syncWhatsAppTranslationPreviewToolbarOverflow(shell) {');
   const ensureStart = source.indexOf('function ensureWhatsAppTranslationPreviewShell(footer) {');
   const messageStart = source.indexOf('function setWhatsAppTranslationPreviewMessage(shell, text, options) {');
   assert.notEqual(finderStart, -1);
@@ -1505,6 +1506,7 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.notEqual(quotePanelAlignStart, -1);
   assert.notEqual(resolverStart, -1);
   assert.notEqual(syncStart, -1);
+  assert.notEqual(overflowStart, -1);
   assert.notEqual(ensureStart, -1);
   assert.notEqual(messageStart, -1);
 
@@ -1514,6 +1516,7 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   const quotePanelAlignSnippet = source.slice(quotePanelAlignStart, quotePanelAlignStart + 2400);
   const resolverSnippet = source.slice(resolverStart, resolverStart + 6200);
   const syncSnippet = source.slice(syncStart, syncStart + 2400);
+  const overflowSnippet = source.slice(overflowStart, overflowStart + 3600);
   const ensureSnippet = source.slice(ensureStart, ensureStart + 16000);
   const messageSnippet = source.slice(messageStart, messageStart + 3600);
 
@@ -1576,6 +1579,11 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(syncSnippet, /document\.body\.dataset\.kt4WhatsappComposerAvoidance = mode/);
   assert.match(syncSnippet, /delete document\.body\.dataset\.kt4WhatsappComposerAvoidance/);
   assert.match(syncSnippet, /window\.__kt4WhatsAppComposerOverlayAvoidance/);
+  assert.match(overflowSnippet, /data-kt4-whatsapp-quote-preview-avoidance/);
+  assert.match(overflowSnippet, /control\.hidden = false/);
+  assert.match(overflowSnippet, /trigger\.hidden = true/);
+  assert.match(overflowSnippet, /menu\.hidden = true/);
+  assert.match(overflowSnippet, /shell\.dataset\.kt4OverflowOpen = 'false'/);
   assert.match(source, /function scheduleWhatsAppComposerOverlayAvoidanceSync\(shell, footer, reason\)/);
   assert.match(source, /function ensureWhatsAppComposerOverlayAvoidanceObserver\(shell, footer\)/);
   assert.match(source, /new MutationObserver\(\(\) => \{/);
@@ -1601,6 +1609,6 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /body\[data-kt4-whatsapp-composer-avoidance="quote-active"\] \.kt4-social-quick-toolbar-root/);
   assert.match(source, /body\[data-kt4-whatsapp-composer-avoidance="quote-active-compact"\] \.kt4-social-quick-toolbar-root/);
   assert.match(source, /transform: translateX\(48px\) !important;/);
-  assert.match(source, /justify-content: flex-start !important;/);
+  assert.match(source, /justify-content: flex-end !important;/);
   assert.match(source, /\[data-kt4-whatsapp-composer-avoidance="quote-active-compact"\] \.kt4-whatsapp-translation-preview-toolbar/);
 });

@@ -225,6 +225,16 @@ KT4Runtime.define({
   assert.match(script, /\[data-testid="popup_panel"\]/);
   assert.match(script, /popupPanel\.parentElement\?\.parentElement\?\.parentElement/);
   assert.match(script, /margin-right', '52px', 'important'/);
+  assert.match(script, /data-kt4-whatsapp-quote-preview-avoidance/);
+  assert.match(script, /--kt4-whatsapp-quote-preview-top/);
+  assert.match(script, /--kt4-whatsapp-quote-preview-reserved/);
+  assert.match(script, /syncQuotePreviewAvoidance/);
+  assert.match(script, /quoteRect\.height \+ shellHeight \+ toolbarHeight/);
+  assert.match(script, /const gap = 0/);
+  assert.match(script, /expandQuotePreviewToolbar/);
+  assert.match(script, /control\.hidden = false/);
+  assert.match(script, /trigger\.hidden = true/);
+  assert.match(script, /attributeFilter: \['class', 'data-testid', 'aria-label', 'hidden', 'style'\]/);
   assert.match(
     script,
     /requestAIComposerAssistAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIComposerAssistAvailability\(args\)/
