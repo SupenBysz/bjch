@@ -68,6 +68,8 @@ import type {
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanBatchCheckRequestV1,
+  DesktopDuplicateFanBatchCheckResponseV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
   DesktopConsumptionModePolicyV1,
@@ -15499,6 +15501,14 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:duplicate-fan-batch-check',
+  async (
+    _event,
+    args: DesktopDuplicateFanBatchCheckRequestV1
+  ): Promise<DesktopDuplicateFanBatchCheckResponseV1> => duplicateFanRuntime.checkBatch(args)
+);
+
+ipcMain.handle(
   'kt4-desktop:duplicate-fan-apply-decision',
   async (
     _event,
@@ -15652,6 +15662,18 @@ ipcMain.handle(
     args: {
       locale: 'zh-CN' | 'en-US';
       theme?: DesktopWindowTheme;
+      contextPayload?: {
+        platform?: 'whatsapp' | 'telegram' | null;
+        instanceId?: string | null;
+        accountDisplayName?: string | null;
+        accountUid?: string | null;
+        conversationId?: string | null;
+        peerId?: string | null;
+        conversationTitle?: string | null;
+        username?: string | null;
+        phone?: string | null;
+        externalUid?: string | null;
+      };
     }
   ) => {
     await openDuplicateFanDetectionWindow(args, BrowserWindow.fromWebContents(event.sender));

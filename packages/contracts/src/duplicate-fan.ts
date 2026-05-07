@@ -4,16 +4,33 @@ export type DesktopDuplicateFanScopeTypeV1 = 'team' | 'org' | 'platform';
 
 export type DesktopDuplicateFanSourceModeV1 = 'current_conversation' | 'manual';
 
-export type DesktopDuplicateFanConfidenceV1 = 'high' | 'medium' | 'low';
+export type DesktopDuplicateFanDetectionModeV1 =
+  | 'contact'
+  | 'external_uid'
+  | 'username';
+
+export type DesktopDuplicateFanInputKindV1 =
+  | 'phone'
+  | 'email'
+  | 'external_uid'
+  | 'username';
+
+export type DesktopDuplicateFanVisibilityV1 =
+  | 'plain'
+  | 'masked'
+  | 'hidden';
 
 export type DesktopDuplicateFanProfileStatusV1 = 'profiled' | 'unprofiled';
 
 export type DesktopDuplicateFanDecisionStatusV1 =
   | 'unprocessed'
-  | 'confirmed_duplicate'
-  | 'ignored';
+  | 'processed'
+  | 'ignored'
+  | 'confirmed_duplicate';
 
-export type DesktopDuplicateFanDecisionScopeV1 = 'source_candidate_pair';
+export type DesktopDuplicateFanDecisionScopeV1 =
+  | 'batch_input_match'
+  | 'source_candidate_pair';
 
 export type DesktopDuplicateFanAccessModeV1 =
   | 'conversation'
@@ -22,20 +39,21 @@ export type DesktopDuplicateFanAccessModeV1 =
   | 'restricted';
 
 export type DesktopDuplicateFanActionV1 =
-  | 'confirm_duplicate'
+  | 'mark_processed'
   | 'ignore'
-  | 'add_note';
+  | 'add_note'
+  | 'confirm_duplicate';
 
 export type DesktopDuplicateFanMatchedFieldKindV1 =
   | 'external_uid'
   | 'username'
   | 'phone'
-  | 'email'
-  | 'display_name'
-  | 'note_name'
-  | 'conversation_title'
-  | 'country'
-  | 'language';
+  | 'email';
+
+export type DesktopDuplicateFanBatchItemStatusV1 =
+  | 'hit'
+  | 'not_hit'
+  | 'invalid';
 
 export interface DesktopDuplicateFanIdentityInputV1 {
   externalUid?: string;
@@ -106,7 +124,7 @@ export interface DesktopDuplicateFanCandidateV1 {
   decisionStatus: DesktopDuplicateFanDecisionStatusV1;
   decisionScope: DesktopDuplicateFanDecisionScopeV1;
   accessMode: DesktopDuplicateFanAccessModeV1;
-  confidence: DesktopDuplicateFanConfidenceV1;
+  visibility?: DesktopDuplicateFanVisibilityV1;
   matchedFields: DesktopDuplicateFanMatchedFieldV1[];
   summaryText?: string;
   conversationJumpTarget?: DesktopDuplicateFanConversationJumpTargetV1;
@@ -131,16 +149,106 @@ export interface DesktopDuplicateFanCheckResponseV1 {
   generatedAt: string;
 }
 
-export interface DesktopDuplicateFanApplyDecisionRequestV1 {
-  sourceTarget: DesktopDuplicateFanTargetRefV1;
+export interface DesktopDuplicateFanBatchInputItemV1 {
+  inputItemId: string;
+  sourceIndex: number;
+  rawInput: string;
+  inputKind: DesktopDuplicateFanInputKindV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  normalizedValue: string;
+}
+
+export interface DesktopDuplicateFanBatchCheckRequestV1 {
+  batchId: string;
+  detectionMode: DesktopDuplicateFanDetectionModeV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  scopeType: DesktopDuplicateFanScopeTypeV1;
+  scopeRefId?: string;
+  sourceMode: DesktopDuplicateFanSourceModeV1;
+  currentAccountId?: string;
+  currentInstanceId?: string;
+  currentConversationId?: string;
+  items: DesktopDuplicateFanBatchInputItemV1[];
+}
+
+export interface DesktopDuplicateFanBatchMatchV1 {
+  matchId: string;
   candidateTarget: DesktopDuplicateFanTargetRefV1;
+  customerName?: string;
+  socialAccountName?: string;
+  platform: DesktopDuplicateFanPlatformV1;
+  matchedField: DesktopDuplicateFanInputKindV1;
+  matchedValue?: string;
+  normalizedValue: string;
+  businessAccountId?: string;
+  businessAccountDisplayName?: string;
+  ownerUserId?: string;
+  ownerDisplayName?: string;
+  institutionId?: string;
+  institutionName?: string;
+  teamId?: string;
+  teamName?: string;
+  lastContactedAt?: string;
+  profileStatus?: DesktopDuplicateFanProfileStatusV1;
+  decisionStatus: DesktopDuplicateFanDecisionStatusV1;
+  decisionScope: DesktopDuplicateFanDecisionScopeV1;
+  accessMode: DesktopDuplicateFanAccessModeV1;
+  visibility: DesktopDuplicateFanVisibilityV1;
+  summaryText?: string;
+  note?: string;
+  conversationJumpTarget?: DesktopDuplicateFanConversationJumpTargetV1;
+  profileJumpTarget?: DesktopDuplicateFanProfileJumpTargetV1;
+}
+
+export interface DesktopDuplicateFanBatchResultItemV1 {
+  inputItemId: string;
+  sourceIndex: number;
+  rawInput: string;
+  inputKind: DesktopDuplicateFanInputKindV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  normalizedValue: string;
+  status: DesktopDuplicateFanBatchItemStatusV1;
+  invalidReason?: string;
+  matches: DesktopDuplicateFanBatchMatchV1[];
+}
+
+export interface DesktopDuplicateFanBatchSummaryV1 {
+  total: number;
+  valid: number;
+  submitted: number;
+  duplicate: number;
+  invalid: number;
+  hit: number;
+  notHit: number;
+  processed: number;
+  ignored: number;
+}
+
+export interface DesktopDuplicateFanBatchCheckResponseV1 {
+  batchId: string;
+  results: DesktopDuplicateFanBatchResultItemV1[];
+  summary: DesktopDuplicateFanBatchSummaryV1;
+  generatedAt: string;
+}
+
+export interface DesktopDuplicateFanApplyDecisionRequestV1 {
+  sourceTarget?: DesktopDuplicateFanTargetRefV1;
+  candidateTarget?: DesktopDuplicateFanTargetRefV1;
+  batchId?: string;
+  sourceIndex?: number;
+  inputItemId?: string;
+  matchId?: string;
   action: DesktopDuplicateFanActionV1;
   note?: string;
 }
 
 export interface DesktopDuplicateFanApplyDecisionResponseV1 {
-  sourceTarget: DesktopDuplicateFanTargetRefV1;
-  candidateTarget: DesktopDuplicateFanTargetRefV1;
+  sourceTarget?: DesktopDuplicateFanTargetRefV1;
+  candidateTarget?: DesktopDuplicateFanTargetRefV1;
+  batchId?: string;
+  sourceIndex?: number;
+  inputItemId?: string;
+  matchId?: string;
   decisionStatus: DesktopDuplicateFanDecisionStatusV1;
   decisionScope: DesktopDuplicateFanDecisionScopeV1;
   note?: string;

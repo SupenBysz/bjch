@@ -1,8 +1,13 @@
 import type {
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanBatchCheckRequestV1,
+  DesktopDuplicateFanBatchCheckResponseV1,
+  DesktopDuplicateFanBatchInputItemV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
+  DesktopDuplicateFanDetectionModeV1,
+  DesktopDuplicateFanInputKindV1,
   DesktopDuplicateFanPlatformV1,
   DesktopDuplicateFanScopeTypeV1,
   DesktopDuplicateFanSourceModeV1,
@@ -13,6 +18,7 @@ import type { AuthRuntime } from './auth-runtime';
 
 export interface DuplicateFanRuntime {
   check(input: DesktopDuplicateFanCheckRequestV1): Promise<DesktopDuplicateFanCheckResponseV1>;
+  checkBatch(input: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   applyDecision(input: DesktopDuplicateFanApplyDecisionRequestV1): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
 }
 
@@ -35,6 +41,20 @@ function normalizeSourceMode(value: unknown): DesktopDuplicateFanSourceModeV1 {
   return value === 'manual' ? 'manual' : 'current_conversation';
 }
 
+function normalizeDetectionMode(value: unknown): DesktopDuplicateFanDetectionModeV1 {
+  if (value === 'external_uid' || value === 'username') {
+    return value;
+  }
+  return 'contact';
+}
+
+function normalizeInputKind(value: unknown): DesktopDuplicateFanInputKindV1 {
+  if (value === 'email' || value === 'external_uid' || value === 'username') {
+    return value;
+  }
+  return 'phone';
+}
+
 function normalizeScopeType(value: unknown): DesktopDuplicateFanScopeTypeV1 | undefined {
   if (value === 'team' || value === 'org' || value === 'platform') {
     return value;
@@ -42,7 +62,10 @@ function normalizeScopeType(value: unknown): DesktopDuplicateFanScopeTypeV1 | un
   return undefined;
 }
 
-function normalizeTargetRef(input: DesktopDuplicateFanTargetRefV1): DesktopDuplicateFanTargetRefV1 {
+function normalizeTargetRef(input: DesktopDuplicateFanTargetRefV1 | undefined): DesktopDuplicateFanTargetRefV1 | undefined {
+  if (!input) {
+    return undefined;
+  }
   return {
     platform: normalizePlatform(input.platform),
     accountId: trimString(input.accountId) || undefined,
@@ -124,18 +147,99 @@ function normalizeCheckInput(
   };
 }
 
+function normalizeBatchItem(input: DesktopDuplicateFanBatchInputItemV1): DesktopDuplicateFanBatchInputItemV1 {
+  const sourceIndex = Number(input.sourceIndex);
+  const rawInput = trimString(input.rawInput);
+  const normalizedValue = trimString(input.normalizedValue);
+  const inputKind = normalizeInputKind(input.inputKind);
+  const platform = input.platform ? normalizePlatform(input.platform) : undefined;
+  if (!input.inputItemId || !Number.isInteger(sourceIndex) || sourceIndex < 0 || !rawInput || !normalizedValue) {
+    throw new Error('duplicate_fan_batch_item_invalid');
+  }
+  if ((inputKind === 'external_uid' || inputKind === 'username') && !platform) {
+    throw new Error('duplicate_fan_batch_platform_required');
+  }
+  return {
+    inputItemId: trimString(input.inputItemId),
+    sourceIndex,
+    rawInput,
+    inputKind,
+    platform,
+    normalizedValue
+  };
+}
+
+function normalizeBatchInput(
+  options: DuplicateFanRuntimeOptions,
+  input: DesktopDuplicateFanBatchCheckRequestV1
+): DesktopDuplicateFanBatchCheckRequestV1 {
+  const detectionMode = normalizeDetectionMode(input.detectionMode);
+  const defaultScopeType = resolveDefaultScopeType(options);
+  const requestedScopeType = normalizeScopeType(input.scopeType);
+  const items = Array.isArray(input.items) ? input.items.map(normalizeBatchItem) : [];
+  if (!items.length) {
+    throw new Error('duplicate_fan_batch_items_required');
+  }
+  if (items.length > 100) {
+    throw new Error('duplicate_fan_batch_items_limit_exceeded');
+  }
+  const platform = input.platform ? normalizePlatform(input.platform) : undefined;
+  if ((detectionMode === 'external_uid' || detectionMode === 'username') && !platform) {
+    throw new Error('duplicate_fan_batch_platform_required');
+  }
+  return {
+    batchId: trimString(input.batchId) || `duplicate-fan-batch-${Date.now()}`,
+    detectionMode,
+    platform,
+    scopeType:
+      requestedScopeType && requestedScopeType !== 'platform'
+        ? requestedScopeType
+        : defaultScopeType,
+    scopeRefId: trimString(input.scopeRefId) || undefined,
+    sourceMode: normalizeSourceMode(input.sourceMode),
+    currentAccountId: trimString(input.currentAccountId) || undefined,
+    currentInstanceId: trimString(input.currentInstanceId) || undefined,
+    currentConversationId: trimString(input.currentConversationId) || undefined,
+    items
+  };
+}
+
 function normalizeDecisionInput(input: DesktopDuplicateFanApplyDecisionRequestV1): DesktopDuplicateFanApplyDecisionRequestV1 {
   const action = trimString(input.action) as DesktopDuplicateFanApplyDecisionRequestV1['action'];
-  if (action !== 'confirm_duplicate' && action !== 'ignore' && action !== 'add_note') {
+  if (action !== 'mark_processed' && action !== 'ignore' && action !== 'add_note' && action !== 'confirm_duplicate') {
     throw new Error('duplicate_fan_action_required');
   }
   const note = trimString(input.note) || undefined;
   if (action === 'add_note' && !note) {
     throw new Error('duplicate_fan_note_required');
   }
+  const batchId = trimString(input.batchId) || undefined;
+  const inputItemId = trimString(input.inputItemId) || undefined;
+  const matchId = trimString(input.matchId) || undefined;
+  const sourceIndex = Number(input.sourceIndex);
+  const sourceTarget = normalizeTargetRef(input.sourceTarget);
+  const candidateTarget = normalizeTargetRef(input.candidateTarget);
+  if (batchId || inputItemId || matchId) {
+    if (!batchId || !inputItemId || !matchId || !Number.isInteger(sourceIndex) || sourceIndex < 0) {
+      throw new Error('duplicate_fan_batch_decision_target_required');
+    }
+    return {
+      batchId,
+      sourceIndex,
+      inputItemId,
+      matchId,
+      sourceTarget,
+      candidateTarget,
+      action,
+      note
+    };
+  }
+  if (!sourceTarget || !candidateTarget) {
+    throw new Error('duplicate_fan_decision_target_required');
+  }
   return {
-    sourceTarget: normalizeTargetRef(input.sourceTarget),
-    candidateTarget: normalizeTargetRef(input.candidateTarget),
+    sourceTarget,
+    candidateTarget,
     action,
     note
   };
@@ -150,6 +254,15 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('duplicate-fan-check')
+      );
+    },
+    async checkBatch(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeBatchInput(options, input);
+      return options.client.checkBatch(
+        normalized,
+        auth,
+        options.correlationIdFactory('duplicate-fan-batch-check')
       );
     },
     async applyDecision(input) {

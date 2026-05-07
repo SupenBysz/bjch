@@ -34,6 +34,8 @@ import type {
   DesktopSupportAddMessageRequestV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
+  DesktopDuplicateFanBatchCheckRequestV1,
+  DesktopDuplicateFanBatchCheckResponseV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
   DesktopSupportAttachmentPreviewV1,
@@ -684,6 +686,7 @@ export interface DesktopBridgeApi {
     attachmentId: string;
   }): Promise<DesktopSupportAttachmentPreviewV1>;
   checkDuplicateFan(args: DesktopDuplicateFanCheckRequestV1): Promise<DesktopDuplicateFanCheckResponseV1>;
+  checkDuplicateFanBatch(args: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   applyDuplicateFanDecision(
     args: DesktopDuplicateFanApplyDecisionRequestV1
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
@@ -1264,6 +1267,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async checkDuplicateFan(args) {
     return invokeDesktopChannel('duplicate-fan-check', args);
+  },
+  async checkDuplicateFanBatch(args) {
+    return invokeDesktopChannel('duplicate-fan-batch-check', args);
   },
   async applyDuplicateFanDecision(args) {
     return invokeDesktopChannel('duplicate-fan-apply-decision', args);
