@@ -249,6 +249,108 @@ test('prepareOutgoingMessageWithTranslation reuses prepared preview translation 
   assert.equal(result.sendText, 'hello from preview');
 });
 
+test('prepareOutgoingMessageWithTranslation requires execution credential for AI prepared preview', async () => {
+  let translateCallCount = 0;
+  const harness = createHarness({
+    provider: 'ai-context',
+    async translate(request) {
+      translateCallCount += 1;
+      return {
+        requestId: request.requestId,
+        translatedText: 'hello from canonical dispatch',
+        detectedSourceLang: 'zh-CN',
+        contextUsed: true,
+        usage: {
+          sourceCharCount: request.text.length,
+          contextCharCount: 0,
+          resultCharCount: 29,
+          billableCharCount: request.text.length,
+          chargedCharCount: request.text.length,
+          provider: 'ai-context',
+          mode: request.mode,
+          latencyMs: 1,
+          success: true,
+          billingStatus: 'charged',
+          usageVersion: 'translation-usage-v1',
+          executionSide: 'server'
+        }
+      };
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      provider: 'ai-context',
+      preparedTranslation: {
+        sourceText: '你好',
+        translatedText: 'hello from ai preview',
+        detectedSourceLang: 'zh-CN',
+        targetLang: 'en',
+        provider: 'ai-context'
+      }
+    }),
+    ...harness.options
+  });
+
+  assert.equal(translateCallCount, 1);
+  assert.equal(harness.events[1].eventType, 'translation.requested');
+  assert.equal(harness.events[2].payload.translatedText, 'hello from canonical dispatch');
+  assert.equal(harness.events[2].payload.previewReused, undefined);
+  assert.equal(result.allowed, true);
+  assert.equal(result.translatedText, 'hello from canonical dispatch');
+});
+
+test('prepareOutgoingMessageWithTranslation reuses AI prepared preview with valid execution credential', async () => {
+  let translateCallCount = 0;
+  const harness = createHarness({
+    provider: 'ai-context',
+    async translate() {
+      translateCallCount += 1;
+      throw new Error('translate should not run when ai preview credential is valid');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      provider: 'ai-context',
+      preparedTranslation: {
+        sourceText: '你好',
+        translatedText: 'hello from ai preview',
+        detectedSourceLang: 'zh-CN',
+        targetLang: 'en',
+        provider: 'ai-context',
+        translationId: 'ai-preview-1:completed',
+        mode: 'refine_translate',
+        billingStatus: 'charged',
+        billingLedgerId: 'ledger-1',
+        usageVersion: 'translation-usage-v1',
+        executionSide: 'server',
+        billableCharCount: 2,
+        chargedCharCount: 2,
+        requestFingerprint: 'fingerprint-1'
+      }
+    }),
+    ...harness.options
+  });
+
+  assert.equal(translateCallCount, 0);
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'translation.completed', 'message.outgoing.preflight']
+  );
+  assert.equal(harness.events[1].payload.previewReused, true);
+  assert.equal(harness.events[1].payload.translationId, undefined);
+  assert.equal(harness.events[1].payload.billingStatus, 'charged');
+  assert.equal(harness.events[1].payload.billingLedgerId, 'ledger-1');
+  assert.equal(harness.events[1].payload.usageVersion, 'translation-usage-v1');
+  assert.equal(harness.events[1].payload.credentialTranslationId, 'ai-preview-1:completed');
+  assert.equal(result.allowed, true);
+  assert.equal(result.translationId, 'outgoing-prepare:telegram:account-1:conversation-1:client-1:translation:completed');
+  assert.equal(result.billingStatus, 'charged');
+  assert.equal(result.billingLedgerId, 'ledger-1');
+  assert.equal(result.translatedText, 'hello from ai preview');
+});
+
 test('prepareOutgoingMessageWithTranslation keeps generated event IDs HTTP-header safe for unicode conversations', async () => {
   const harness = createHarness();
 

@@ -1,6 +1,11 @@
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
-import type { TranslationLocalProviderIdV1, TranslationModeV1, TranslationProviderIdV1 } from './translation';
+import type {
+  TranslationLocalProviderIdV1,
+  TranslationModeV1,
+  TranslationProviderIdV1,
+  TranslationUsageV1
+} from './translation';
 import type {
   ContactConversationListDecorationsResponseV1,
   ContactConversationListLookupV1,
@@ -261,6 +266,16 @@ export interface RuntimeOutgoingPreparedTranslationHintV1 {
   detectedSourceLang?: string;
   targetLang?: string;
   provider?: TranslationProviderIdV1;
+  translationId?: string;
+  mode?: TranslationModeV1;
+  billingStatus?: TranslationUsageV1['billingStatus'];
+  billingLedgerId?: string;
+  reservationId?: string;
+  usageVersion?: TranslationUsageV1['usageVersion'];
+  executionSide?: TranslationUsageV1['executionSide'];
+  billableCharCount?: number;
+  chargedCharCount?: number;
+  requestFingerprint?: string;
 }
 
 export interface RuntimeOutgoingPrepareRequestV1 extends RuntimeBridgeTargetMetaV1 {
@@ -288,6 +303,9 @@ export interface RuntimeOutgoingPrepareResultV1 {
   targetLang?: string;
   provider?: TranslationProviderIdV1;
   translationId?: string;
+  billingStatus?: TranslationUsageV1['billingStatus'];
+  billingLedgerId?: string;
+  reservationId?: string;
   reasonCode?: string;
   message?: string;
 }
@@ -356,6 +374,79 @@ export interface RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 {
   baseUrl?: string;
   path?: string;
   statusCode?: number;
+}
+
+
+export type RuntimeAIComposerAssistModeV1 = 'refine_translate' | 'reply_suggest';
+
+export type RuntimeAIComposerAssistStatusV1 = 'ready' | 'failed';
+
+export type RuntimeAIComposerAssistReasonCodeV1 =
+  | 'available'
+  | 'ai_unavailable'
+  | 'gateway_not_configured'
+  | 'runtime_controller_not_found'
+  | 'service_not_deployed'
+  | 'context_insufficient'
+  | 'target_language_missing'
+  | 'source_text_missing'
+  | 'placeholder_response'
+  | 'request_timeout'
+  | 'request_failed'
+  | 'empty_result'
+  | 'unknown';
+
+export interface RuntimeAIComposerAssistAvailabilityRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  force?: boolean;
+}
+
+export interface RuntimeAIComposerAssistAvailabilityResultV1 {
+  available: boolean;
+  reasonCode: RuntimeAIComposerAssistReasonCodeV1;
+  checkedAt: string;
+  baseUrl?: string;
+  path?: string;
+  statusCode?: number;
+  modes: Record<RuntimeAIComposerAssistModeV1, boolean>;
+}
+
+export interface RuntimeAIComposerAssistRequestV1 extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  mode: RuntimeAIComposerAssistModeV1;
+  conversationId: string;
+  targetLang?: string;
+  workingLang?: string;
+  sourceText?: string;
+  contextMessageLimit?: number;
+  requestFingerprint?: string;
+}
+
+export interface RuntimeAIComposerAssistResultV1 {
+  platform: string;
+  viewId: string;
+  accountId: string;
+  conversationId: string;
+  mode: RuntimeAIComposerAssistModeV1;
+  status: RuntimeAIComposerAssistStatusV1;
+  resolvedAt: string;
+  targetLang?: string;
+  workingLang?: string;
+  sourceText?: string;
+  refinedSourceText?: string;
+  translatedText?: string;
+  draftText?: string;
+  provider?: TranslationProviderIdV1;
+  translationId?: string;
+  usage?: TranslationUsageV1;
+  requestFingerprint?: string;
+  reasonCode?: RuntimeAIComposerAssistReasonCodeV1;
+  message?: string;
+  summary: {
+    contextMessageCount: number;
+    billableCharCount?: number;
+    chargedCharCount?: number;
+  };
 }
 
 export interface RuntimeMessageDisplayTranslationResultItemV1 {

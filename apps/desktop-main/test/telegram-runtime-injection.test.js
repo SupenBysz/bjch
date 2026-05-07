@@ -671,8 +671,8 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.notEqual(panelSyncStart, -1);
   assert.notEqual(aiActionStart, -1);
   const shellSnippet = source.slice(shellStart, shellStart + 5200);
-  const panelSyncSnippet = source.slice(panelSyncStart, panelSyncStart + 3600);
-  const aiActionSnippet = source.slice(aiActionStart, aiActionStart + 5200);
+  const panelSyncSnippet = source.slice(panelSyncStart, panelSyncStart + 4600);
+  const aiActionSnippet = source.slice(aiActionStart, aiActionStart + 8200);
 
   assert.match(shellSnippet, /kt4-telegram-translation-preview-panel-provider/);
   assert.match(shellSnippet, /data-kt4-preview-role="panel-provider"/);
@@ -684,15 +684,38 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(panelSyncSnippet, /forwardTab\.replaceChildren\(providerIcon, labelNode\)/);
   assert.match(panelSyncSnippet, /kt4ProviderKind/);
   assert.match(panelSyncSnippet, /translationPreviewActiveProvider === 'ai-context'/);
-  assert.match(aiActionSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
-  assert.match(aiActionSnippet, /mode:\s*'translate_with_context'/);
-  assert.match(aiActionSnippet, /setTranslationPreviewMessage\(shell, 'AI 翻译中…'/);
+  assert.match(panelSyncSnippet, /typeof bridge\.requestAIComposerAssist === 'function'/);
+  assert.match(panelSyncSnippet, /resolveTelegramPreviewAIActionState\(shell, context, sourceText\)/);
+  assert.match(panelSyncSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
+  assert.match(panelSyncSnippet, /is-send-ready/);
+  assert.match(aiActionSnippet, /bridge\.requestAIComposerAssist\(\{/);
+  assert.match(aiActionSnippet, /const mode = sourceText \? 'refine_translate' : 'reply_suggest'/);
+  assert.match(aiActionSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
+  assert.match(aiActionSnippet, /setTranslationPreviewMessage\(shell, mode === 'refine_translate' \? 'AI 润色翻译中…' : 'AI 生成回复中…'/);
+  assert.ok(
+    aiActionSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <
+      aiActionSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
+  );
+  assert.match(aiActionSnippet, /applyTelegramManagedComposerText\(\{/);
+  assert.match(aiActionSnippet, /source: 'ai_composer_reply_suggest'/);
+  assert.match(source, /function handleTranslationPreviewPanelAIButtonClick\(shell\)/);
+  assert.match(source, /trigger: 'preview_ai_send'/);
+  assert.match(source, /aiSourceKind: 'refine_translate_result'/);
+  assert.match(source, /'reply_suggest_translated_draft'/);
+  assert.match(source, /function syncTelegramNativeComposerMirror\(input\)/);
+  assert.match(source, /--kt4-telegram-managed-send-top/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel \{/);
   assert.match(source, /grid-template-columns: 30px minmax\(0, 1fr\) 34px/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-ai \{\n  grid-column: 3;\n  justify-self: end;/);
   assert.match(source, /\.kt4-telegram-translation-preview-content \{\n  grid-column: 2;/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-provider,/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-ai/);
+  assert.match(source, /aiAction\.classList\.toggle\('is-pending', pending\)/);
+  assert.match(source, /aiAction\.classList\.toggle\('is-send-ready', sendReady\)/);
+  assert.match(source, /\.kt4-telegram-translation-preview-panel-ai\.is-pending/);
+  assert.match(source, /\.kt4-telegram-translation-preview-panel-ai\.is-send-ready/);
+  assert.match(source, /kt4-telegram-ai-composer-panel-sweep/);
+  assert.match(source, /kt4-telegram-ai-composer-spin/);
   assert.match(source, /kt4-telegram-ai-retranslate-pulse/);
 });
 
@@ -752,6 +775,11 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   assert.match(
     script,
     /requestAIMessageDisplayRetranslateAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIMessageDisplayRetranslateAvailability\(args\)/
+  );
+  assert.match(script, /requestAIComposerAssist: \(args\) => bridge\.requestAIComposerAssist\(args\)/);
+  assert.match(
+    script,
+    /requestAIComposerAssistAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIComposerAssistAvailability\(args\)/
   );
 });
 

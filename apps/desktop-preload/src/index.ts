@@ -87,6 +87,10 @@ import type {
   DesktopTeamOverviewV1,
   DesktopTeamRoleV1,
   DesktopTeamSummaryV1,
+  RuntimeAIComposerAssistAvailabilityRequestV1,
+  RuntimeAIComposerAssistAvailabilityResultV1,
+  RuntimeAIComposerAssistRequestV1,
+  RuntimeAIComposerAssistResultV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityResultV1,
   RuntimeAIMessageDisplayRetranslateRequestV1,
@@ -1000,6 +1004,22 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>;
+  requestAIComposerAssist(
+    args: Omit<
+      RuntimeAIComposerAssistRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeAIComposerAssistResultV1>;
+  requestAIComposerAssistAvailability(
+    args?: Omit<
+      RuntimeAIComposerAssistAvailabilityRequestV1,
+      'platform' | 'viewId' | 'accountId' | 'occurredAt'
+    > & {
+      occurredAt?: string;
+    }
+  ): Promise<RuntimeAIComposerAssistAvailabilityResultV1>;
   getQuickPhraseCapability(args?: { forceRefresh?: boolean }): Promise<QuickPhraseCapabilitySnapshotV1>;
   listQuickPhraseCategories(): Promise<QuickPhraseCategoryListResponseV1>;
   listQuickPhrases(args?: QuickPhraseListRequestV1): Promise<QuickPhraseListResponseV1>;
@@ -1711,6 +1731,28 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     }
 
     return invokeDesktopChannel('runtime-ai-message-display-retranslate-availability', {
+      ...runtimeTarget,
+      ...(args ?? {}),
+      occurredAt: args?.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async requestAIComposerAssist(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-ai-composer-assist', {
+      ...runtimeTarget,
+      ...args,
+      occurredAt: args.occurredAt ?? new Date().toISOString()
+    });
+  },
+  async requestAIComposerAssistAvailability(args) {
+    if (!runtimeTarget) {
+      throw new Error('runtime bridge target unavailable');
+    }
+
+    return invokeDesktopChannel('runtime-ai-composer-assist-availability', {
       ...runtimeTarget,
       ...(args ?? {}),
       occurredAt: args?.occurredAt ?? new Date().toISOString()

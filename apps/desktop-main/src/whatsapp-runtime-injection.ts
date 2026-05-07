@@ -627,6 +627,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       saveContactProfilePanel: (args) => bridge.saveContactProfilePanel(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
+      requestAIComposerAssist: (args) => bridge.requestAIComposerAssist(args),
+      requestAIComposerAssistAvailability: (args) => bridge.requestAIComposerAssistAvailability(args),
       requestAIMessageDisplayRetranslateAvailability: (args) =>
         bridge.requestAIMessageDisplayRetranslateAvailability(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),

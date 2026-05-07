@@ -6,7 +6,8 @@ import type {
   TranslationLocalProviderIdV1,
   TranslationProviderIdV1,
   TranslationRequestV1,
-  TranslationResultV1
+  TranslationResultV1,
+  TranslationUsageV1
 } from '@kt4/contracts';
 
 export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
@@ -104,13 +105,70 @@ function resolvePreparedTranslationHint(input: {
   if (normalizeText(hintProvider) !== normalizeText(input.provider)) {
     return null;
   }
+  if (!isPreparedTranslationCredentialUsable(hint, hintProvider)) {
+    return null;
+  }
 
   return {
     translatedText: hintTranslatedText,
     detectedSourceLang: normalizeText(hint.detectedSourceLang) || undefined,
     targetLang: hintTargetLang ?? undefined,
-    provider: hintProvider
+    provider: hintProvider,
+    translationId: normalizeText(hint.translationId) || undefined,
+    mode: normalizeText(hint.mode) as TranslationRequestV1['mode'] | undefined,
+    billingStatus: normalizeText(hint.billingStatus) as TranslationUsageV1['billingStatus'] | undefined,
+    billingLedgerId: normalizeText(hint.billingLedgerId) || undefined,
+    reservationId: normalizeText(hint.reservationId) || undefined,
+    usageVersion: hint.usageVersion,
+    executionSide: hint.executionSide,
+    billableCharCount: sanitizeCount(hint.billableCharCount),
+    chargedCharCount: sanitizeCount(hint.chargedCharCount),
+    requestFingerprint: normalizeText(hint.requestFingerprint) || undefined
   };
+}
+
+function sanitizeCount(input: unknown) {
+  const value = typeof input === 'number' ? input : Number.NaN;
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+}
+
+function isPreparedTranslationCredentialUsable(
+  hint: RuntimeOutgoingPrepareRequestV1['preparedTranslation'],
+  provider: TranslationProviderIdV1
+) {
+  if (!hint) {
+    return false;
+  }
+  if (provider !== 'ai-context') {
+    return true;
+  }
+
+  const status = normalizeText(hint.billingStatus);
+  const allowedStatuses = new Set([
+    'charged',
+    'consume_pending',
+    'consume_retrying',
+    'not_required',
+    'non_billable',
+    'test_non_billable'
+  ]);
+  if (!allowedStatuses.has(status)) {
+    return false;
+  }
+  if (hint.usageVersion !== 'translation-usage-v1') {
+    return false;
+  }
+
+  const executionSide = normalizeText(hint.executionSide);
+  if (executionSide !== 'server' && executionSide !== 'client' && executionSide !== 'cache') {
+    return false;
+  }
+
+  const hasCredential =
+    Boolean(normalizeText(hint.translationId)) ||
+    Boolean(normalizeText(hint.reservationId)) ||
+    Boolean(normalizeText(hint.billingLedgerId));
+  return hasCredential;
 }
 
 function buildEventBase(request: RuntimeOutgoingPrepareRequestV1) {
@@ -322,6 +380,13 @@ export async function prepareOutgoingMessageWithTranslation(
   let detectedSourceLang = sourceLang || undefined;
   let translationMode: TranslationRequestV1['mode'] = 'translate';
   let translationBillableCharCount = 0;
+  let translationChargedCharCount: number | undefined;
+  let translationBillingStatus: TranslationUsageV1['billingStatus'] | undefined;
+  let translationBillingLedgerId: string | undefined;
+  let translationReservationId: string | undefined;
+  let translationUsageVersion: TranslationUsageV1['usageVersion'] | undefined;
+  let translationExecutionSide: TranslationUsageV1['executionSide'] | undefined;
+  let translationRequestFingerprint: string | undefined;
   let translationContextDigest: string | null = null;
   let translationRequested = false;
 
@@ -329,6 +394,15 @@ export async function prepareOutgoingMessageWithTranslation(
     translatedText = preparedTranslation.translatedText;
     resolvedProvider = preparedTranslation.provider;
     detectedSourceLang = preparedTranslation.detectedSourceLang || sourceLang || undefined;
+    translationMode = preparedTranslation.mode ?? translationMode;
+    translationBillableCharCount = preparedTranslation.billableCharCount ?? 0;
+    translationChargedCharCount = preparedTranslation.chargedCharCount;
+    translationBillingStatus = preparedTranslation.billingStatus;
+    translationBillingLedgerId = preparedTranslation.billingLedgerId;
+    translationReservationId = preparedTranslation.reservationId;
+    translationUsageVersion = preparedTranslation.usageVersion;
+    translationExecutionSide = preparedTranslation.executionSide;
+    translationRequestFingerprint = preparedTranslation.requestFingerprint;
     translationContextDigest = 'preview-reuse';
   } else {
     const translationRequest: OutgoingPrepareTranslationRequestV1 = {
@@ -392,6 +466,12 @@ export async function prepareOutgoingMessageWithTranslation(
     detectedSourceLang = normalizeText(translationResult.detectedSourceLang) || sourceLang || undefined;
     translationMode = translationResult.usage.mode;
     translationBillableCharCount = translationResult.usage.billableCharCount;
+    translationChargedCharCount = translationResult.usage.chargedCharCount;
+    translationBillingStatus = translationResult.usage.billingStatus;
+    translationBillingLedgerId = translationResult.usage.billingLedgerId;
+    translationReservationId = translationResult.usage.reservationId;
+    translationUsageVersion = translationResult.usage.usageVersion;
+    translationExecutionSide = translationResult.usage.executionSide;
     translationContextDigest = translationRequest.contextMessages?.join('\n') ?? null;
   }
 
@@ -436,7 +516,15 @@ export async function prepareOutgoingMessageWithTranslation(
       mode: translationMode,
       translationPurpose: 'outgoing_prepare',
       billableCharCount: translationBillableCharCount,
+      chargedCharCount: translationChargedCharCount,
+      billingStatus: translationBillingStatus,
+      billingLedgerId: translationBillingLedgerId,
+      reservationId: translationReservationId,
+      usageVersion: translationUsageVersion,
+      executionSide: translationExecutionSide,
+      credentialTranslationId: preparedTranslation?.translationId,
       contextDigest: translationContextDigest,
+      requestFingerprint: translationRequestFingerprint,
       previewReused: preparedTranslation ? true : undefined,
       translationRequested: translationRequested ? true : undefined
     }
@@ -496,7 +584,7 @@ export async function prepareOutgoingMessageWithTranslation(
     }
   });
 
-  return {
+  const allowedResult: RuntimeOutgoingPrepareResultV1 = {
     allowed: true,
     mode: sendGateDecision.mode,
     clientMessageId: request.clientMessageId,
@@ -509,4 +597,16 @@ export async function prepareOutgoingMessageWithTranslation(
     provider: resolvedProvider,
     translationId
   };
+  if (preparedTranslation?.billingStatus) {
+    allowedResult.billingStatus = preparedTranslation.billingStatus;
+  } else if (translationBillingStatus) {
+    allowedResult.billingStatus = translationBillingStatus;
+  }
+  if (translationBillingLedgerId) {
+    allowedResult.billingLedgerId = translationBillingLedgerId;
+  }
+  if (translationReservationId) {
+    allowedResult.reservationId = translationReservationId;
+  }
+  return allowedResult;
 }

@@ -10,7 +10,7 @@ export type TranslationProviderIdV1 =
   | LegacyTranslationProviderIdV1
   | 'ai-context';
 
-export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'reply_suggest';
+export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'refine_translate' | 'reply_suggest';
 
 export interface TranslationExecutionPolicyV1 {
   selectedPrimaryProvider: TranslationLocalProviderIdV1;
@@ -84,6 +84,8 @@ export interface LocalTranslationPreviewResultV1 {
   provider: TranslationProviderIdV1 | 'mock-local-preview';
   mode: LocalTranslationPreviewModeV1;
   elapsedMs: number;
+  translationId?: string;
+  usage?: TranslationUsageV1;
 }
 
 export interface ConversationTranslationPreviewLanguageSelectionRequestV1
@@ -135,7 +137,10 @@ export interface TranslationUsageV1 {
   billingStatus?:
     | 'not_required'
     | 'prechecked'
+    | 'consume_pending'
+    | 'consume_retrying'
     | 'charged'
+    | 'consume_failed_final'
     | 'charge_failed'
     | 'non_billable'
     | 'test_non_billable'

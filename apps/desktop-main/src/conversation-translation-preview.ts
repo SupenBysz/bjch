@@ -283,7 +283,9 @@ export async function requestLocalTranslationPreview(
       translatedText: `${result.translatedText ?? ''}`.trim(),
       provider: result.usage.provider,
       mode: input.mode,
-      elapsedMs: Math.max(1, Date.now() - startedAt)
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      translationId: `${requestId}:completed`,
+      usage: result.usage
     };
   }
 

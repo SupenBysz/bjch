@@ -107,6 +107,12 @@ import type {
   RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
+  RuntimeAIComposerAssistAvailabilityRequestV1,
+  RuntimeAIComposerAssistAvailabilityResultV1,
+  RuntimeAIComposerAssistModeV1,
+  RuntimeAIComposerAssistReasonCodeV1,
+  RuntimeAIComposerAssistRequestV1,
+  RuntimeAIComposerAssistResultV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityRequestV1,
   RuntimeAIMessageDisplayRetranslateAvailabilityResultV1,
   RuntimeAIMessageDisplayRetranslateRequestV1,
@@ -2739,6 +2745,8 @@ let aiMessageDisplayRetranslateAvailabilityCache:
 let aiMessageDisplayRetranslateAvailabilityPromise:
   | Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1>
   | null = null;
+let aiComposerAssistAvailabilityCache: RuntimeAIComposerAssistAvailabilityResultV1 | null = null;
+let aiComposerAssistAvailabilityPromise: Promise<RuntimeAIComposerAssistAvailabilityResultV1> | null = null;
 const localTranslationPreviewResultCache = new Map<
   string,
   {
@@ -2941,12 +2949,14 @@ const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntim
   refreshAccessToken: () => authRuntime.refreshAccessToken()
 });
 
+const REMOTE_RUNTIME_CAPABILITIES_PATH = '/api/v1/translations/capabilities';
+
 const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
   providerHint: 'ai-context',
-  modes: ['translate_with_context', 'reply_suggest'],
+  modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
   supportsContext: true,
   supportsReplySuggestions: true
 });
@@ -2959,6 +2969,7 @@ const translationExecutionPolicy: TranslationPolicy = {
   fallbackChain: ['remote-runtime'],
   modeProviders: {
     translate_with_context: 'ai-context',
+    refine_translate: 'ai-context',
     reply_suggest: 'ai-context'
   }
 };
@@ -6366,21 +6377,19 @@ async function probeAIMessageDisplayRetranslateAvailability(
       reasonCode: 'gateway_not_configured',
       checkedAt: new Date().toISOString(),
       baseUrl: '',
-      path: REMOTE_RUNTIME_GATEWAY_PATH
+      path: REMOTE_RUNTIME_CAPABILITIES_PATH
     };
   }
 
-  const url = `${baseUrl}${REMOTE_RUNTIME_GATEWAY_PATH}`;
+  const url = `${baseUrl}${REMOTE_RUNTIME_CAPABILITIES_PATH}`;
   const run = (async (): Promise<RuntimeAIMessageDisplayRetranslateAvailabilityResultV1> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort('timeout'), 12_000);
     const checkedAt = new Date().toISOString();
-    const probeText = 'kt4 ai context availability probe';
     try {
       const buildHeaders = (accessToken?: string) => {
         const headers = sanitizeHttpHeaders({
           Accept: 'application/json',
-          'Content-Type': 'application/json',
           'X-Trace-ID': `desktop-ai-context-availability-${nowMs}`,
           'X-Correlation-Id': `desktop-ai-context-availability-${nowMs}`
         });
@@ -6389,32 +6398,23 @@ async function probeAIMessageDisplayRetranslateAvailability(
         }
         return headers;
       };
-      const requestBody = JSON.stringify({
-        requestId: `desktop-ai-context-availability-${nowMs}`,
-        conversationId: 'desktop-ai-context-availability',
-        providerHint: 'ai-context',
-        mode: 'translate_with_context',
-        sourceLang: 'en',
-        targetLang: 'zh-CN',
-        text: probeText,
-        contextMessages: ['availability probe']
-      });
       const sendProbe = async (accessToken?: string) => {
         const response = await net.fetch(url, {
-          method: 'POST',
+          method: 'GET',
           headers: buildHeaders(accessToken),
-          body: requestBody,
           signal: controller.signal
         });
         const envelope = (await response.json().catch(() => null)) as {
           code?: string;
           message?: string;
           data?: {
-            status?: string;
-            translatedText?: string;
-            errorCode?: string;
-            usage?: {
-              success?: boolean;
+            dispatchModes?: string[];
+            clientExecutionModes?: string[];
+            billing?: {
+              admissionRequired?: boolean;
+              resultFirst?: boolean;
+              overageForgiven?: boolean;
+              retryStatuses?: string[];
             };
           };
         } | null;
@@ -6438,7 +6438,7 @@ async function probeAIMessageDisplayRetranslateAvailability(
           reasonCode: 'service_not_deployed',
           checkedAt,
           baseUrl,
-          path: REMOTE_RUNTIME_GATEWAY_PATH,
+          path: REMOTE_RUNTIME_CAPABILITIES_PATH,
           statusCode
         };
         aiMessageDisplayRetranslateAvailabilityCache = result;
@@ -6446,22 +6446,15 @@ async function probeAIMessageDisplayRetranslateAvailability(
       }
 
       const data = envelope?.data;
-      const dispatchFailed =
-        !response.ok ||
-        data?.status === 'failed' ||
-        data?.usage?.success === false ||
-        envelope?.code === 'translation_dispatch_completed_with_failure';
-      const placeholderResponse = isAIContextPlaceholderText(probeText, data?.translatedText);
+      const dispatchModes = Array.isArray(data?.dispatchModes) ? data.dispatchModes : [];
+      const hasRequiredModes = dispatchModes.includes('refine_translate') && dispatchModes.includes('reply_suggest');
+      const dispatchFailed = !response.ok || !hasRequiredModes;
       const result: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1 = {
-        available: response.ok && !dispatchFailed && !placeholderResponse,
-        reasonCode: placeholderResponse
-          ? 'placeholder_response'
-          : dispatchFailed
-            ? 'unknown'
-            : 'available',
+        available: response.ok && !dispatchFailed,
+        reasonCode: dispatchFailed ? 'unknown' : 'available',
         checkedAt,
         baseUrl,
-        path: REMOTE_RUNTIME_GATEWAY_PATH,
+        path: REMOTE_RUNTIME_CAPABILITIES_PATH,
         statusCode
       };
       aiMessageDisplayRetranslateAvailabilityCache = result;
@@ -6474,7 +6467,7 @@ async function probeAIMessageDisplayRetranslateAvailability(
         reasonCode,
         checkedAt: new Date().toISOString(),
         baseUrl,
-        path: REMOTE_RUNTIME_GATEWAY_PATH
+        path: REMOTE_RUNTIME_CAPABILITIES_PATH
       };
       aiMessageDisplayRetranslateAvailabilityCache = result;
       return result;
@@ -6943,6 +6936,448 @@ async function requestAIMessageDisplayRetranslate(
       resolveAIMessageDisplayFailureReasonCode(error),
       sourceText
     );
+  }
+}
+
+
+function normalizeAIComposerAssistMode(input?: string | null): RuntimeAIComposerAssistModeV1 {
+  return input === 'reply_suggest' ? 'reply_suggest' : 'refine_translate';
+}
+
+function normalizeAIComposerAssistLanguage(input?: string | null, fallback = '') {
+  return normalizePreviewLanguageCode(input) ?? (normalizeRuntimeText(input) || fallback);
+}
+
+function buildAIComposerAssistAvailabilityResult(
+  base: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1
+): RuntimeAIComposerAssistAvailabilityResultV1 {
+  const reasonCode = mapAIComposerAssistAvailabilityReason(base.reasonCode);
+  return {
+    available: base.available,
+    reasonCode,
+    checkedAt: base.checkedAt,
+    baseUrl: base.baseUrl,
+    path: base.path,
+    statusCode: base.statusCode,
+    modes: {
+      refine_translate: base.available,
+      reply_suggest: base.available
+    }
+  };
+}
+
+function mapAIComposerAssistAvailabilityReason(
+  reasonCode: RuntimeAIMessageDisplayRetranslateAvailabilityResultV1['reasonCode']
+): RuntimeAIComposerAssistReasonCodeV1 {
+  switch (reasonCode) {
+    case 'available':
+      return 'available';
+    case 'gateway_not_configured':
+      return 'gateway_not_configured';
+    case 'runtime_controller_not_found':
+      return 'runtime_controller_not_found';
+    case 'service_not_deployed':
+      return 'service_not_deployed';
+    case 'placeholder_response':
+      return 'placeholder_response';
+    case 'timeout':
+      return 'request_timeout';
+    case 'network_error':
+      return 'ai_unavailable';
+    default:
+      return 'unknown';
+  }
+}
+
+async function probeAIComposerAssistAvailability(
+  force = false
+): Promise<RuntimeAIComposerAssistAvailabilityResultV1> {
+  const nowMs = Date.now();
+  const cachedCheckedAt = aiComposerAssistAvailabilityCache
+    ? Date.parse(aiComposerAssistAvailabilityCache.checkedAt)
+    : Number.NaN;
+  if (
+    !force &&
+    aiComposerAssistAvailabilityCache &&
+    Number.isFinite(cachedCheckedAt) &&
+    nowMs - cachedCheckedAt < aiMessageDisplayRetranslateAvailabilityTtlMs
+  ) {
+    return aiComposerAssistAvailabilityCache;
+  }
+  if (!force && aiComposerAssistAvailabilityPromise) {
+    return aiComposerAssistAvailabilityPromise;
+  }
+
+  const run = (async () => {
+    const base = await probeAIMessageDisplayRetranslateAvailability(force);
+    const result = buildAIComposerAssistAvailabilityResult(base);
+    aiComposerAssistAvailabilityCache = result;
+    return result;
+  })().finally(() => {
+    aiComposerAssistAvailabilityPromise = null;
+  });
+
+  aiComposerAssistAvailabilityPromise = run;
+  return run;
+}
+
+function buildAIComposerAssistFailureResult(input: {
+  request: RuntimeAIComposerAssistRequestV1;
+  mode: RuntimeAIComposerAssistModeV1;
+  reasonCode: RuntimeAIComposerAssistReasonCodeV1;
+  targetLang?: string;
+  workingLang?: string;
+  sourceText?: string;
+  contextMessageCount?: number;
+  message?: string;
+}): RuntimeAIComposerAssistResultV1 {
+  return {
+    platform: input.request.platform,
+    viewId: input.request.viewId,
+    accountId: input.request.accountId,
+    conversationId: input.request.conversationId,
+    mode: input.mode,
+    status: 'failed',
+    resolvedAt: new Date().toISOString(),
+    targetLang: input.targetLang,
+    workingLang: input.workingLang,
+    sourceText: normalizeRuntimeText(input.sourceText ?? input.request.sourceText) || undefined,
+    requestFingerprint: normalizeRuntimeText(input.request.requestFingerprint) || undefined,
+    reasonCode: input.reasonCode,
+    message: input.message,
+    summary: {
+      contextMessageCount: Math.max(0, Math.floor(input.contextMessageCount ?? 0))
+    }
+  };
+}
+
+function resolveAIComposerAssistFailureReasonCode(error: unknown): RuntimeAIComposerAssistReasonCodeV1 {
+  const message = normalizeRuntimeText(error instanceof Error ? error.message : String(error ?? ''));
+  const lower = message.toLowerCase();
+  if (!message) {
+    return 'request_failed';
+  }
+  if (message.includes('gateway_not_configured') || message.includes('missing_kt4_gateway_base_url')) {
+    return 'gateway_not_configured';
+  }
+  if (message.includes('runtime_controller_not_found')) {
+    return 'runtime_controller_not_found';
+  }
+  if (message.includes('translation_ai_context_placeholder_response')) {
+    return 'placeholder_response';
+  }
+  if (message.includes('service_not_deployed')) {
+    return 'service_not_deployed';
+  }
+  if (lower.includes('timeout')) {
+    return 'request_timeout';
+  }
+  if (message.includes('translation provider does not support mode')) {
+    return 'ai_unavailable';
+  }
+  if (message.includes('remote_runtime_unavailable')) {
+    return 'ai_unavailable';
+  }
+  return 'request_failed';
+}
+
+function buildAIComposerAssistRequestId(input: {
+  mode: RuntimeAIComposerAssistModeV1;
+  platform: string;
+  accountId: string;
+  conversationId: string;
+  targetLang: string;
+  workingLang: string;
+  sourceText?: string;
+  requestFingerprint?: string;
+}) {
+  const stableFingerprint = normalizeRuntimeText(input.requestFingerprint) || JSON.stringify({
+    mode: input.mode,
+    platform: input.platform,
+    accountId: input.accountId,
+    conversationId: input.conversationId,
+    targetLang: input.targetLang,
+    workingLang: input.workingLang,
+    sourceText: normalizeRuntimeText(input.sourceText)
+  });
+  const digest = createHash('sha256').update(stableFingerprint).digest('hex').slice(0, 20);
+  return ['desktop-ai-composer-assist', input.mode, input.platform, input.accountId, input.conversationId, digest]
+    .map((part) => normalizeRuntimeText(part).replace(/[^a-zA-Z0-9:_-]+/g, '_') || 'unknown')
+    .join(':');
+}
+
+function resolveAIComposerAssistContextText(message: ConversationArchiveQueryConversationMessageRowV1) {
+  return resolveAIMessageDisplayContextText(message);
+}
+
+async function buildAIComposerAssistContextMessages(input: {
+  request: RuntimeAIComposerAssistRequestV1;
+  mode: RuntimeAIComposerAssistModeV1;
+  sourceText: string;
+  targetLang: string;
+  workingLang: string;
+}) {
+  const limit = Math.max(4, Math.min(16, Number(input.request.contextMessageLimit) || 8));
+  const sourceText = normalizeRuntimeText(input.sourceText);
+  const contextResult = await conversationArchiveRuntime.queryConversationContext({
+    platform: input.request.platform,
+    accountId: input.request.accountId,
+    conversationId: input.request.conversationId,
+    messageLimit: limit,
+    targetLang: input.mode === 'reply_suggest' ? input.workingLang : input.targetLang,
+    mode: input.mode
+  }).catch((error) => {
+    console.warn('[runtime-bridge] ai composer assist context query failed', {
+      platform: input.request.platform,
+      accountId: input.request.accountId,
+      conversationId: input.request.conversationId,
+      mode: input.mode,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return null;
+  });
+
+  const contextMessages = contextResult
+    ? [...contextResult.messages]
+        .filter((message) => !!resolveAIComposerAssistContextText(message))
+        .sort((left, right) => {
+          const leftAt = normalizeRuntimeText(left.sentAt || left.updatedAt);
+          const rightAt = normalizeRuntimeText(right.sentAt || right.updatedAt);
+          if (leftAt !== rightAt) {
+            return leftAt.localeCompare(rightAt);
+          }
+          return normalizeRuntimeText(left.messageId).localeCompare(normalizeRuntimeText(right.messageId));
+        })
+        .slice(-Math.max(1, limit - (sourceText ? 1 : 0)))
+        .map((message) => {
+          const direction = message.direction === 'outgoing' ? 'outgoing' : 'incoming';
+          return direction + ': ' + resolveAIComposerAssistContextText(message);
+        })
+        .filter(Boolean)
+    : [];
+
+  if (input.mode === 'refine_translate' && sourceText) {
+    contextMessages.push('outgoing: ' + sourceText);
+  }
+
+  return contextMessages.slice(-limit);
+}
+
+function resolveAIComposerAssistReplyPromptText(contextMessages: string[]) {
+  const lastIncoming = [...contextMessages]
+    .reverse()
+    .find((message) => normalizeRuntimeText(message).toLowerCase().startsWith('incoming:'));
+  if (lastIncoming) {
+    return normalizeRuntimeText(lastIncoming.replace(/^incoming:\s*/i, ''));
+  }
+  const lastMessage = normalizeRuntimeText(contextMessages[contextMessages.length - 1]);
+  if (lastMessage) {
+    return lastMessage.replace(/^(incoming|outgoing):\s*/i, '').trim() || lastMessage;
+  }
+  return '';
+}
+
+async function requestAIComposerAssist(
+  request: RuntimeAIComposerAssistRequestV1
+): Promise<RuntimeAIComposerAssistResultV1> {
+  const mode = normalizeAIComposerAssistMode(request.mode);
+  const targetLang = normalizeAIComposerAssistLanguage(request.targetLang);
+  const workingLang = normalizeAIComposerAssistLanguage(request.workingLang, 'zh-Hans-CN');
+  const sourceText = normalizeRuntimeText(request.sourceText);
+  const controller = resolveRuntimeInjectionController(request);
+  if (!controller) {
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      targetLang,
+      workingLang,
+      sourceText,
+      reasonCode: 'runtime_controller_not_found'
+    });
+  }
+  if (!targetLang) {
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      workingLang,
+      sourceText,
+      reasonCode: 'target_language_missing'
+    });
+  }
+  if (mode === 'refine_translate' && !sourceText) {
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      targetLang,
+      workingLang,
+      reasonCode: 'source_text_missing'
+    });
+  }
+
+  const availability = await probeAIComposerAssistAvailability(false);
+  if (!availability.available) {
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      targetLang,
+      workingLang,
+      sourceText,
+      reasonCode: availability.reasonCode === 'available' ? 'ai_unavailable' : availability.reasonCode
+    });
+  }
+
+  const contextMessages = await buildAIComposerAssistContextMessages({
+    request,
+    mode,
+    sourceText,
+    targetLang,
+    workingLang
+  });
+  if (mode === 'reply_suggest' && contextMessages.length === 0) {
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      targetLang,
+      workingLang,
+      reasonCode: 'context_insufficient'
+    });
+  }
+
+  const requestId = buildAIComposerAssistRequestId({
+    mode,
+    platform: request.platform,
+    accountId: request.accountId,
+    conversationId: request.conversationId,
+    targetLang,
+    workingLang,
+    sourceText,
+    requestFingerprint: request.requestFingerprint
+  });
+
+  try {
+    const response = await requestTranslationWithPipeline(
+      {
+        requestId,
+        conversationId: request.conversationId,
+        clientMessageId: requestId,
+        provider: 'ai-context',
+        mode,
+        sourceLang: mode === 'reply_suggest' ? targetLang : workingLang,
+        targetLang: mode === 'reply_suggest' ? workingLang : targetLang,
+        text: mode === 'reply_suggest' ? resolveAIComposerAssistReplyPromptText(contextMessages) : sourceText,
+        contextMessages,
+        translationPurpose: 'message_display'
+      },
+      {
+        platform: request.platform as PilotHostBinding['platform'],
+        accountId: request.accountId,
+        viewId: request.viewId
+      }
+    );
+
+    if (mode === 'reply_suggest') {
+      const draftText = (Array.isArray(response.replySuggestions) ? response.replySuggestions : [])
+        .map((item) => normalizeRuntimeText(item))
+        .find(Boolean) || '';
+      if (!draftText) {
+        return buildAIComposerAssistFailureResult({
+          request,
+          mode,
+          targetLang,
+          workingLang,
+          sourceText,
+          contextMessageCount: contextMessages.length,
+          reasonCode: 'empty_result'
+        });
+      }
+      return {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId,
+        conversationId: request.conversationId,
+        mode,
+        status: 'ready',
+        resolvedAt: new Date().toISOString(),
+        targetLang,
+        workingLang,
+        draftText,
+        provider: response.usage.provider,
+        translationId: requestId + ':completed',
+        usage: response.usage,
+        requestFingerprint: normalizeRuntimeText(request.requestFingerprint) || undefined,
+        reasonCode: 'available',
+        summary: {
+          contextMessageCount: contextMessages.length,
+          billableCharCount: response.usage.billableCharCount,
+          chargedCharCount: response.usage.chargedCharCount
+        }
+      };
+    }
+
+    const translatedText = normalizeRuntimeText(response.translatedText);
+    if (!translatedText) {
+      return buildAIComposerAssistFailureResult({
+        request,
+        mode,
+        targetLang,
+        workingLang,
+        sourceText,
+        contextMessageCount: contextMessages.length,
+        reasonCode: 'empty_result'
+      });
+    }
+    if (isAIContextPlaceholderText(sourceText, translatedText)) {
+      return buildAIComposerAssistFailureResult({
+        request,
+        mode,
+        targetLang,
+        workingLang,
+        sourceText,
+        contextMessageCount: contextMessages.length,
+        reasonCode: 'placeholder_response'
+      });
+    }
+
+    return {
+      platform: request.platform,
+      viewId: request.viewId,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      mode,
+      status: 'ready',
+      resolvedAt: new Date().toISOString(),
+      targetLang,
+      workingLang,
+      sourceText,
+      translatedText,
+      provider: response.usage.provider,
+      translationId: requestId + ':completed',
+      usage: response.usage,
+      requestFingerprint: normalizeRuntimeText(request.requestFingerprint) || undefined,
+      reasonCode: 'available',
+      summary: {
+        contextMessageCount: contextMessages.length,
+        billableCharCount: response.usage.billableCharCount,
+        chargedCharCount: response.usage.chargedCharCount
+      }
+    };
+  } catch (error) {
+    console.warn('[runtime-bridge] ai composer assist failed', {
+      platform: request.platform,
+      accountId: request.accountId,
+      conversationId: request.conversationId,
+      mode,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return buildAIComposerAssistFailureResult({
+      request,
+      mode,
+      targetLang,
+      workingLang,
+      sourceText,
+      contextMessageCount: contextMessages.length,
+      reasonCode: resolveAIComposerAssistFailureReasonCode(error)
+    });
   }
 }
 
@@ -14921,6 +15356,37 @@ ipcMain.handle(
       mode,
       items
     }, { awaitQueued: true });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-ai-composer-assist-availability',
+  async (
+    _event,
+    request: RuntimeAIComposerAssistAvailabilityRequestV1
+  ): Promise<RuntimeAIComposerAssistAvailabilityResultV1> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      return {
+        available: false,
+        reasonCode: 'runtime_controller_not_found',
+        checkedAt: new Date().toISOString(),
+        baseUrl: String(gatewayBaseUrl ?? '').trim().replace(/\/$/, ''),
+        path: REMOTE_RUNTIME_GATEWAY_PATH,
+        modes: {
+          refine_translate: false,
+          reply_suggest: false
+        }
+      };
+    }
+    return probeAIComposerAssistAvailability(request.force === true);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-ai-composer-assist',
+  async (_event, request: RuntimeAIComposerAssistRequestV1): Promise<RuntimeAIComposerAssistResultV1> => {
+    return requestAIComposerAssist(request);
   }
 );
 

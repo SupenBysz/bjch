@@ -219,6 +219,11 @@ KT4Runtime.define({
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
   assert.match(script, /injectComposerText: \(args\) => bridge\.injectComposerText\(args\)/);
+  assert.match(script, /requestAIComposerAssist: \(args\) => bridge\.requestAIComposerAssist\(args\)/);
+  assert.match(
+    script,
+    /requestAIComposerAssistAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIComposerAssistAvailability\(args\)/
+  );
 });
 
 test('whatsapp fallback fixture send path prepares outgoing translation before appending sent echo', () => {
@@ -739,6 +744,25 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /data-kt4-provider-kind="google"/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-panel-ai/);
   assert.match(runtimeSnippet, /data-kt4-preview-role="panel-ai"/);
+  assert.match(runtimeSnippet, /function handleWhatsAppTranslationPreviewAIAction\(shell\)/);
+  assert.match(runtimeSnippet, /bridge\.requestAIComposerAssist\(\{/);
+  assert.match(runtimeSnippet, /const mode = sourceText \? 'refine_translate' : 'reply_suggest'/);
+  assert.match(runtimeSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
+  assert.match(runtimeSnippet, /function handleWhatsAppTranslationPreviewPanelAIButtonClick\(shell\)/);
+  assert.match(runtimeSnippet, /resolveWhatsAppPreviewAIActionState\(shell, context\)/);
+  assert.match(runtimeSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
+  assert.match(runtimeSnippet, /trigger: 'preview_ai_send'/);
+  assert.match(runtimeSnippet, /function syncWhatsAppNativeComposerMirror\(input\)/);
+  assert.match(runtimeSnippet, /applyWhatsAppManagedComposerText\(\{/);
+  assert.match(runtimeSnippet, /source: 'ai_composer_reply_suggest'/);
+  assert.match(runtimeSnippet, /rememberWhatsAppPreparedOutgoingTranslation\(\{/);
+  assert.match(runtimeSnippet, /aiSourceKind: 'refine_translate_result'/);
+  assert.match(runtimeSnippet, /'reply_suggest_translated_draft'/);
+  assert.match(runtimeSnippet, /await syncWhatsAppNativeComposerMirror\(\{/);
+  assert.ok(
+    runtimeSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <
+      runtimeSnippet.indexOf('const availability = await resolveWhatsAppAIAvailabilityForAction()')
+  );
   assert.match(runtimeSnippet, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(runtimeSnippet, /setWhatsAppTranslationPreviewActiveProvider\(shell, 'ai-context'\)/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-overflow-trigger/);
@@ -754,9 +778,15 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \[hidden\] \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-menu \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-provider,/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai\.is-send-ready/);
+  assert.match(source, /aiAction\.classList\.toggle\('is-send-ready', sendReady\)/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-provider\[data-kt4-provider-kind="google"\] \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-provider svg,/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai \{/);
+  assert.match(source, /aiAction\.classList\.toggle\('is-pending', pending\)/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-panel-ai\.is-pending/);
+  assert.match(source, /kt4-whatsapp-ai-composer-panel-sweep/);
+  assert.match(source, /kt4-whatsapp-ai-composer-spin/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-trigger \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
 });

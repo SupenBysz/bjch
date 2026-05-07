@@ -615,6 +615,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
+      requestAIComposerAssist: (args) => bridge.requestAIComposerAssist(args),
+      requestAIComposerAssistAvailability: (args) => bridge.requestAIComposerAssistAvailability(args),
       getQuickPhraseCapability: (args) => bridge.getQuickPhraseCapability(args),
       listQuickPhraseCategories: () => bridge.listQuickPhraseCategories(),
       listQuickPhrases: (args) => bridge.listQuickPhrases(args),
