@@ -518,6 +518,95 @@ function buildWhatsAppFallbackInjectionScript(target: {
   )}\n${buildSocialQuickToolbarInjectionScript()}\n})();`;
 }
 
+function buildWhatsAppQuotePanelAlignmentInjectionScript() {
+  return `(() => {
+  if (window.__kt4WhatsAppQuotePanelAlignmentInstalled) {
+    return;
+  }
+  window.__kt4WhatsAppQuotePanelAlignmentInstalled = true;
+  const styleId = 'kt4-whatsapp-quote-panel-alignment-style';
+  const markerAttribute = 'data-kt4-whatsapp-quote-wrapper-align';
+  let alignRaf = 0;
+
+  const ensureStyle = () => {
+    if (document.getElementById(styleId)) {
+      return;
+    }
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = [
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] {',
+      '  margin-right: 52px !important;',
+      '  box-sizing: border-box !important;',
+      '  overflow: hidden !important;',
+      '}',
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] > *,',
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] [data-testid="quoted-message"],',
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] [aria-label="引用的消息"],',
+      '[data-kt4-whatsapp-quote-wrapper-align="true"] [aria-label*="quoted" i] {',
+      '  max-width: 100% !important;',
+      '  min-width: 0 !important;',
+      '  box-sizing: border-box !important;',
+      '}'
+    ].join('\\n');
+    (document.head || document.documentElement).appendChild(style);
+  };
+
+  const clearAlignedNodes = (activeNode) => {
+    document.querySelectorAll('[' + markerAttribute + '="true"]').forEach((node) => {
+      if (!(node instanceof HTMLElement) || node === activeNode) {
+        return;
+      }
+      node.removeAttribute(markerAttribute);
+      node.style.removeProperty('margin-right');
+    });
+  };
+
+  const findQuoteAlignmentAnchor = () => {
+    const footer = document.querySelector('#main footer') || document.querySelector('footer');
+    if (!(footer instanceof HTMLElement)) {
+      return null;
+    }
+    const popupPanel = footer.querySelector('[data-testid="popup_panel"]');
+    if (!(popupPanel instanceof HTMLElement)) {
+      return null;
+    }
+    const layoutShell = popupPanel.parentElement?.parentElement?.parentElement;
+    return layoutShell instanceof HTMLElement && footer.contains(layoutShell) ? layoutShell : null;
+  };
+
+  const syncQuotePanelAlignment = () => {
+    ensureStyle();
+    const anchor = findQuoteAlignmentAnchor();
+    clearAlignedNodes(anchor);
+    if (!(anchor instanceof HTMLElement)) {
+      return;
+    }
+    anchor.setAttribute(markerAttribute, 'true');
+    anchor.style.setProperty('margin-right', '52px', 'important');
+  };
+
+  const scheduleQuotePanelAlignment = () => {
+    if (alignRaf) {
+      window.cancelAnimationFrame(alignRaf);
+    }
+    alignRaf = window.requestAnimationFrame(() => {
+      alignRaf = 0;
+      syncQuotePanelAlignment();
+    });
+  };
+
+  new MutationObserver(scheduleQuotePanelAlignment).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'data-testid', 'aria-label']
+  });
+  window.addEventListener('resize', scheduleQuotePanelAlignment, true);
+  scheduleQuotePanelAlignment();
+})();`;
+}
+
 function buildWhatsAppArtifactInjectionScript(
   selection: WhatsAppPageRuntimeSelection,
   target: {
@@ -548,6 +637,7 @@ function buildWhatsAppArtifactInjectionScript(
   }
 
 ${buildSocialQuickToolbarInjectionScript()}
+${buildWhatsAppQuotePanelAlignmentInjectionScript()}
 
   const plugin = ${pluginJson};
   const source = ${sourceJson};

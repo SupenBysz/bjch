@@ -220,6 +220,11 @@ KT4Runtime.define({
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
   assert.match(script, /injectComposerText: \(args\) => bridge\.injectComposerText\(args\)/);
   assert.match(script, /requestAIComposerAssist: \(args\) => bridge\.requestAIComposerAssist\(args\)/);
+  assert.match(script, /__kt4WhatsAppQuotePanelAlignmentInstalled/);
+  assert.match(script, /data-kt4-whatsapp-quote-wrapper-align/);
+  assert.match(script, /\[data-testid="popup_panel"\]/);
+  assert.match(script, /popupPanel\.parentElement\?\.parentElement\?\.parentElement/);
+  assert.match(script, /margin-right', '52px', 'important'/);
   assert.match(
     script,
     /requestAIComposerAssistAvailability:\s*\(args\)\s*=>\s*bridge\.requestAIComposerAssistAvailability\(args\)/
@@ -780,8 +785,8 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(source, /\.kt4-whatsapp-translation-preview-footer \{/);
   assert.match(source, /margin-top: 80px !important;/);
   assert.match(source, /\.kt4-actions\.kt4-whatsapp-translation-preview-shell \{/);
-  assert.match(source, /left: 64px;/);
-  assert.match(source, /right: 64px;/);
+  assert.match(source, /left: 44px;/);
+  assert.match(source, /right: 44px;/);
   assert.match(source, /top: -48px;/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-toolbar \[hidden\] \{/);
   assert.match(source, /\.kt4-whatsapp-translation-preview-overflow-menu \{/);
