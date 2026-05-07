@@ -311,7 +311,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /!prepareRequest\.preparedTranslation \|\| !prepareRequest\.preparedTranslation\.translatedText/);
   assert.match(source, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '译文未生成，暂不能发送', 'error'/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading'/);
+  assert.match(source, /function scheduleWhatsAppOutgoingSendStatus\(inputNode, message, state, details, delayMs\)/);
+  assert.match(liveSnippet, /const cancelPrepareStatus = scheduleWhatsAppOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading'/);
+  assert.match(liveSnippet, /\}, 180\);/);
+  assert.match(liveSnippet, /finally \{\n\s*cancelPrepareStatus\(\);\n\s*\}/);
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
   assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, blockedMessage, 'error'/);
@@ -436,6 +439,8 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function createWhatsAppAccountProfileProbeRestoreContext/);
   assert.match(runtimeSnippet, /function restoreWhatsAppAccountProfileProbePanel/);
   assert.match(runtimeSnippet, /function readWhatsAppLocalStorageDisplayNameCandidate/);
+  assert.match(runtimeSnippet, /function isWhatsAppJsonObjectStorageText/);
+  assert.match(runtimeSnippet, /function collectWhatsAppStoredDisplayNameValues/);
   assert.match(runtimeSnippet, /function readWhatsAppPrimaryUnreadCount/);
   assert.match(runtimeSnippet, /function readWhatsAppUnreadCountFromElement/);
   assert.match(runtimeSnippet, /function emitWhatsAppUnreadCountState/);
@@ -456,6 +461,10 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /window\.Store/);
   assert.match(runtimeSnippet, /Conn/);
   assert.match(runtimeSnippet, /pushname/);
+  assert.match(runtimeSnippet, /typeof value === 'string' \? normalizeText\(value\) : ''/);
+  assert.doesNotMatch(runtimeSnippet, /return \/push\|name\|profile\|me\|own\|user\|account\|identity\//);
+  assert.match(runtimeSnippet, /isWhatsAppJsonObjectStorageText\(text\)/);
+  assert.match(runtimeSnippet, /collectWhatsAppStoredDisplayNameValues\(parsed, values, 0\)/);
   assert.match(runtimeSnippet, /getMaybeMeUser/);
   assert.match(runtimeSnippet, /getMaybeMePnUser/);
   assert.match(runtimeSnippet, /last-wid-md/);
@@ -552,6 +561,12 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
+  assert.match(source, /border: 1px solid rgba\(245, 199, 126, 0\.58\)/);
+  assert.match(source, /background: rgba\(245, 199, 126, 0\.18\)/);
+  assert.match(source, /color: #F5C77E/);
+  assert.match(source, /font-weight: 600;/);
+  assert.match(source, /background: #F5C77E/);
+  assert.match(source, /color: #201403/);
 });
 
 test('local whatsapp runtime requests conversation decorations and paints chips into the third line slot', () => {
@@ -773,7 +788,11 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
   assert.match(runtimeSnippet, /function handleWhatsAppTranslationPreviewPanelAIButtonClick\(shell\)/);
   assert.match(runtimeSnippet, /resolveWhatsAppPreviewAIActionState\(shell, context\)/);
-  assert.match(runtimeSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
+  assert.match(runtimeSnippet, /const actionMarkup = resolveWhatsAppTranslationPreviewAIButtonMarkup\(sendReady\)/);
+  assert.match(runtimeSnippet, /aiAction\.innerHTML = actionMarkup/);
+  assert.match(source, /function buildWhatsAppTranslationPreviewAISendIconMarkup\(\)/);
+  assert.match(source, /kt4-whatsapp-translation-preview-panel-ai-send-icon/);
+  assert.doesNotMatch(runtimeSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
   assert.match(runtimeSnippet, /trigger: 'preview_ai_send'/);
   assert.match(runtimeSnippet, /function syncWhatsAppNativeComposerMirror\(input\)/);
   assert.match(runtimeSnippet, /applyWhatsAppManagedComposerText\(\{/);

@@ -1701,6 +1701,8 @@ KT4Runtime.define({
     window.__kt4TelegramMessageDisplayTranslationState = messageDisplayTranslationState;
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
+    let aiComposerAssistAvailability = null;
+    let aiComposerAssistAvailabilityPromise = null;
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
 
@@ -6686,13 +6688,19 @@ ${contactProfileInjectedPanelRuntime}
 
     function syncTelegramNativeSendButtonProxy(inputNode, shouldHide, reason) {
       const nativeSendButton = shouldHide ? findTelegramNativeSendButtonForManagedComposer(inputNode) : null;
-      if (
-        telegramManagedComposerNativeSendButton instanceof HTMLElement &&
-        telegramManagedComposerNativeSendButton !== nativeSendButton
-      ) {
-        clearTelegramNativeSendButtonProxy(telegramManagedComposerNativeSendButton);
+      const previousButton = telegramManagedComposerNativeSendButton instanceof HTMLElement &&
+        document.contains(telegramManagedComposerNativeSendButton)
+          ? telegramManagedComposerNativeSendButton
+          : null;
+      const nextButton = nativeSendButton instanceof HTMLElement
+        ? nativeSendButton
+        : shouldHide && previousButton instanceof HTMLElement
+        ? previousButton
+        : null;
+      if (previousButton instanceof HTMLElement && previousButton !== nextButton) {
+        clearTelegramNativeSendButtonProxy(previousButton);
       }
-      telegramManagedComposerNativeSendButton = nativeSendButton instanceof HTMLElement ? nativeSendButton : null;
+      telegramManagedComposerNativeSendButton = nextButton instanceof HTMLElement ? nextButton : null;
       if (telegramManagedComposerNativeSendButton instanceof HTMLElement) {
         if (telegramManagedComposerNativeSendButton.dataset.kt4PreviousTabindex === undefined) {
           telegramManagedComposerNativeSendButton.dataset.kt4PreviousTabindex =
@@ -7578,6 +7586,22 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function scheduleTelegramOutgoingSendStatus(inputNode, message, state, delayMs) {
+      const node = inputNode;
+      const delay = Math.max(0, typeof delayMs === 'number' ? delayMs : 180);
+      let active = true;
+      const timer = window.setTimeout(() => {
+        if (!active) {
+          return;
+        }
+        setOutgoingSendStatus(node, message, state);
+      }, delay);
+      return () => {
+        active = false;
+        window.clearTimeout(timer);
+      };
+    }
+
     function resetOutgoingReplayFlagSoon() {
       if (outgoingSendReplayResetTimer) {
         window.clearTimeout(outgoingSendReplayResetTimer);
@@ -7668,11 +7692,15 @@ ${contactProfileInjectedPanelRuntime}
       let lastResult = 'missing';
       while (attempts < 10) {
         attempts += 1;
-        const candidate = findOutgoingSendButton(inputNode);
+        const proxiedCandidate = telegramManagedComposerNativeSendButton instanceof HTMLElement &&
+          document.contains(telegramManagedComposerNativeSendButton)
+            ? telegramManagedComposerNativeSendButton
+            : null;
+        const candidate = proxiedCandidate || findOutgoingSendButton(inputNode);
         if (candidate instanceof HTMLElement && canReplayTelegramNativeText(inputNode, expectedText)) {
           updateOutgoingSendDiagnostics('native_send_button_ready', {
             lastNativeSendButtonWaitAttempts: attempts,
-            lastNativeSendButtonWaitResult: 'ready'
+            lastNativeSendButtonWaitResult: proxiedCandidate instanceof HTMLElement ? 'ready-proxied' : 'ready'
           });
           return candidate;
         }
@@ -7902,8 +7930,13 @@ ${contactProfileInjectedPanelRuntime}
           });
           return;
         }
-        setOutgoingSendStatus(input.inputNode, '发送校验中…', 'loading');
-        const prepareResult = await bridge.prepareOutgoing(prepareRequest);
+        const cancelPrepareStatus = scheduleTelegramOutgoingSendStatus(input.inputNode, '发送校验中…', 'loading', 180);
+        let prepareResult;
+        try {
+          prepareResult = await bridge.prepareOutgoing(prepareRequest);
+        } finally {
+          cancelPrepareStatus();
+        }
         const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
         if (!prepareResult || !prepareResult.allowed || !sendText) {
           updateOutgoingSendDiagnostics('blocked', {
@@ -8953,8 +8986,10 @@ ${contactProfileInjectedPanelRuntime}
         case 'gateway_not_configured':
           return 'AI 网关未配置';
         case 'service_not_deployed':
+          return 'AI 服务未部署';
         case 'ai_unavailable':
-          return 'AI 服务不可用';
+        case 'network_error':
+          return 'AI 服务暂不可用，请重试';
         case 'context_insufficient':
           return '上下文不足';
         case 'target_language_missing':
@@ -8964,10 +8999,47 @@ ${contactProfileInjectedPanelRuntime}
         case 'placeholder_response':
           return 'AI 服务未就绪';
         case 'request_timeout':
-          return 'AI 服务超时';
+        case 'timeout':
+          return 'AI 响应超时，请重试';
         default:
-          return 'AI 处理失败';
+          return 'AI 处理失败，请重试';
       }
+    }
+
+    function resolveTelegramAIComposerAssistAvailabilityTitle(availability) {
+      if (!availability) {
+        return '检测 AI 服务中…';
+      }
+      if (availability.available) {
+        return 'AI 助手可用';
+      }
+      return resolveTelegramAIComposerAssistFailureText(availability.reasonCode);
+    }
+
+    function resolveTelegramAIComposerAssistErrorText(error) {
+      const message = normalizeWhitespace(error instanceof Error ? error.message : String(error || ''));
+      if (!message) {
+        return 'AI 处理失败，请重试';
+      }
+      if (message.includes('runtime_controller_not_found')) {
+        return '运行时桥接不可用';
+      }
+      if (message.includes('gateway_not_configured')) {
+        return 'AI 网关未配置';
+      }
+      if (message.includes('service_not_deployed')) {
+        return 'AI 服务未部署';
+      }
+      if (message.includes('translation_ai_context_timeout') || message.includes('translation_gateway_upstream_timeout') || message.includes('request_timeout') || message.includes('timeout')) {
+        return 'AI 响应超时，请重试';
+      }
+      if (message.includes('translation_ai_context_unavailable') || message.includes('translation_gateway_upstream_unavailable') || message.includes('remote_runtime_unavailable') || message.includes('network_error')) {
+        return 'AI 服务暂不可用，请重试';
+      }
+      if (message.includes('translation_ai_context_placeholder_response') || message.includes('placeholder_response')) {
+        return 'AI 服务未就绪';
+      }
+      return 'AI 处理失败，请重试';
     }
 
     function resolveTelegramAIComposerAssistTitle(availability, hasText, bridgeAvailable, pending) {
@@ -8981,9 +9053,17 @@ ${contactProfileInjectedPanelRuntime}
         return hasText ? 'AI 润色并翻译' : 'AI 生成回复草稿';
       }
       if (!availability.available) {
-        return resolveTelegramAIAvailabilityTitle(availability);
+        return resolveTelegramAIComposerAssistAvailabilityTitle(availability);
       }
       return hasText ? 'AI 润色并翻译' : 'AI 生成回复草稿';
+    }
+
+    function buildTelegramTranslationPreviewAISendIconMarkup() {
+      return '<svg class="kt4-telegram-translation-preview-panel-ai-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg>';
+    }
+
+    function resolveTelegramTranslationPreviewAIButtonMarkup(sendReady) {
+      return sendReady ? buildTelegramTranslationPreviewAISendIconMarkup() : 'AI';
     }
 
     function resolveTelegramTranslationPreviewPanelProviderLabel(context) {
@@ -9058,14 +9138,17 @@ ${contactProfileInjectedPanelRuntime}
         providerAction.setAttribute('aria-pressed', translationPreviewActiveProvider === 'ai-context' ? 'false' : 'true');
       }
       if (aiAction instanceof HTMLElement) {
-        const availability = getTelegramAIMessageDisplayRetranslateAvailability();
+        const availability = getTelegramAIComposerAssistAvailability();
         const hasText = normalizeWhitespace(sourceText || '').length > 0;
         const actionState = resolveTelegramPreviewAIActionState(shell, context, sourceText);
         const pending = actionState.pending;
         const sendReady = actionState.sendReady;
         const bridgeAvailable = !!(bridge && typeof bridge.requestAIComposerAssist === 'function');
         const disabled = !sendReady && (pending || !bridgeAvailable || (availability ? availability.available === false : false));
-        aiAction.textContent = sendReady ? '发' : 'AI';
+        const actionMarkup = resolveTelegramTranslationPreviewAIButtonMarkup(sendReady);
+        if (aiAction.innerHTML !== actionMarkup) {
+          aiAction.innerHTML = actionMarkup;
+        }
         aiAction.dataset.kt4PreviewActionState = actionState.state;
         aiAction.classList.toggle('is-active', sendReady || translationPreviewActiveProvider === 'ai-context');
         aiAction.setAttribute('aria-pressed', sendReady || translationPreviewActiveProvider === 'ai-context' ? 'true' : 'false');
@@ -9172,9 +9255,9 @@ ${contactProfileInjectedPanelRuntime}
       });
 
       try {
-        const availability = await resolveTelegramAIAvailabilityForAction();
+        const availability = await resolveTelegramAIComposerAssistAvailabilityForAction();
         if (availability && availability.available === false) {
-          setTranslationPreviewMessage(shell, resolveTelegramAIAvailabilityTitle(availability), {
+          setTranslationPreviewMessage(shell, resolveTelegramAIComposerAssistAvailabilityTitle(availability), {
             state: 'error',
             meta: 'AI 助手',
             renderFingerprint: fingerprint
@@ -9310,7 +9393,7 @@ ${contactProfileInjectedPanelRuntime}
           renderFingerprint: fingerprint
         });
       } catch (error) {
-        const errorText = resolveTelegramAIRetranslateFailureText(error);
+        const errorText = resolveTelegramAIComposerAssistErrorText(error);
         if (mode === 'refine_translate') {
           translationPreviewAIOverride = {
             conversationId: request.conversationId,
@@ -11254,6 +11337,76 @@ ${contactProfileInjectedPanelRuntime}
       return 'AI 上下文重翻不可用';
     }
 
+    function resolveTelegramAIAvailabilityFailureReason(error) {
+      const message = normalizeWhitespace(error instanceof Error ? error.message : String(error || ''));
+      if (message.includes('gateway_not_configured')) {
+        return 'gateway_not_configured';
+      }
+      if (message.includes('service_not_deployed')) {
+        return 'service_not_deployed';
+      }
+      if (message.includes('placeholder_response')) {
+        return 'placeholder_response';
+      }
+      if (message.includes('translation_ai_context_timeout') || message.includes('translation_gateway_upstream_timeout') || message.includes('request_timeout') || message.includes('timeout')) {
+        return 'request_timeout';
+      }
+      return 'network_error';
+    }
+
+    function getTelegramAIComposerAssistAvailability(force) {
+      if (
+        force &&
+        !aiComposerAssistAvailabilityPromise &&
+        bridge &&
+        typeof bridge.requestAIComposerAssistAvailability === 'function'
+      ) {
+        aiComposerAssistAvailability = null;
+      }
+      if (
+        !aiComposerAssistAvailability &&
+        !aiComposerAssistAvailabilityPromise &&
+        bridge &&
+        typeof bridge.requestAIComposerAssistAvailability === 'function'
+      ) {
+        aiComposerAssistAvailabilityPromise = bridge.requestAIComposerAssistAvailability({
+          force: force === true
+        }).then((result) => {
+          aiComposerAssistAvailability = result || {
+            available: false,
+            reasonCode: 'unknown',
+            checkedAt: new Date().toISOString()
+          };
+          return aiComposerAssistAvailability;
+        }).catch((error) => {
+          aiComposerAssistAvailability = {
+            available: false,
+            reasonCode: resolveTelegramAIAvailabilityFailureReason(error),
+            checkedAt: new Date().toISOString()
+          };
+          return aiComposerAssistAvailability;
+        }).finally(() => {
+          aiComposerAssistAvailabilityPromise = null;
+          scheduleTranslationPreviewRender(0);
+        });
+      }
+      return aiComposerAssistAvailability;
+    }
+
+    async function resolveTelegramAIComposerAssistAvailabilityForAction() {
+      const availability = getTelegramAIComposerAssistAvailability(true);
+      if (availability) {
+        return availability;
+      }
+      if (aiComposerAssistAvailabilityPromise) {
+        return await aiComposerAssistAvailabilityPromise.catch(() => aiComposerAssistAvailability);
+      }
+      if (!bridge || typeof bridge.requestAIComposerAssistAvailability !== 'function') {
+        return { available: false, reasonCode: 'ai_unavailable', checkedAt: new Date().toISOString() };
+      }
+      return aiComposerAssistAvailability;
+    }
+
     function getTelegramAIMessageDisplayRetranslateAvailability(force) {
       if (
         force &&
@@ -12977,12 +13130,12 @@ const telegramAdapterStyles = String.raw`
   height: 24px;
   margin-left: 0;
   padding: 2px 8px;
-  border: none;
+  border: 1px solid rgba(245, 199, 126, 0.58);
   border-radius: 999px;
-  background: transparent;
-  color: var(--secondary-text-color, rgba(255, 255, 255, 0.74));
+  background: rgba(245, 199, 126, 0.18);
+  color: #F5C77E;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
@@ -12991,19 +13144,23 @@ const telegramAdapterStyles = String.raw`
   overflow: visible;
   pointer-events: inherit;
   flex: 0 0 44px;
-  box-shadow: none;
-  transition: background-color 120ms ease, color 120ms ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 .kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:hover {
-  background: rgba(148, 163, 184, 0.18);
-  color: var(--primary-text-color, rgba(255, 255, 255, 0.96));
+  border-color: #F5C77E;
+  background: #F5C77E;
+  color: #201403;
+  box-shadow: 0 4px 10px rgba(245, 199, 126, 0.24);
 }
 
 .kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:focus-visible {
   outline: none;
-  background: rgba(148, 163, 184, 0.22);
-  color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
+  border-color: #F5C77E;
+  background: #F5C77E;
+  color: #201403;
+  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 4px 10px rgba(245, 199, 126, 0.24);
 }
 
 .middle-column-footer {
@@ -13020,13 +13177,19 @@ const telegramAdapterStyles = String.raw`
 }
 
 .kt4-telegram-native-send-proxied {
-  opacity: 0.001 !important;
-  filter: opacity(0.001) !important;
+  opacity: 0 !important;
+  filter: opacity(0) !important;
+  visibility: hidden !important;
   pointer-events: none !important;
+  transition: none !important;
+  animation: none !important;
 }
 
 .kt4-telegram-native-send-proxied * {
+  visibility: hidden !important;
   pointer-events: none !important;
+  transition: none !important;
+  animation: none !important;
 }
 
 .kt4-telegram-managed-composer-shell {
@@ -13451,7 +13614,8 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   display: block;
 }
 
-.kt4-telegram-translation-preview-panel-provider path {
+.kt4-telegram-translation-preview-panel-provider path,
+.kt4-telegram-translation-preview-panel-ai path {
   fill: currentColor;
 }
 
@@ -13485,6 +13649,12 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   color: #fff;
   font-weight: 800;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 8px 18px rgba(122, 92, 255, 0.28);
+}
+
+.kt4-telegram-translation-preview-panel-ai-send-icon {
+  width: 17px !important;
+  height: 17px !important;
+  transform: translateX(1px);
 }
 
 .kt4-telegram-translation-preview-panel-ai.is-disabled {
@@ -15122,7 +15292,8 @@ ${contactProfileInjectedPanelRuntime}
       if (!record || typeof record !== 'object') {
         return '';
       }
-      return normalizeText(record[key]);
+      const value = record[key];
+      return typeof value === 'string' ? normalizeText(value) : '';
     }
 
     function readWhatsAppObjectAvatarUrl(record) {
@@ -15632,6 +15803,7 @@ ${contactProfileInjectedPanelRuntime}
         lower === 'false' ||
         lower === 'null' ||
         lower === 'undefined' ||
+        isWhatsAppJsonObjectStorageText(text) ||
         /^https?:\/\//i.test(text) ||
         /^[a-z]{2,3}(-[a-z0-9]{2,8})+$/i.test(text) ||
         /^[a-z0-9+/=]{12,}$/i.test(text) ||
@@ -15642,6 +15814,19 @@ ${contactProfileInjectedPanelRuntime}
       return /[\p{L}\p{N}]/u.test(text);
     }
 
+    function isWhatsAppJsonObjectStorageText(value) {
+      const text = normalizeText(value);
+      if (!/^[{\[]/.test(text)) {
+        return false;
+      }
+      try {
+        const parsed = JSON.parse(text);
+        return !!parsed && typeof parsed === 'object';
+      } catch (_) {
+        return false;
+      }
+    }
+
     function isWhatsAppLocalStorageDisplayNameKeyCandidate(key) {
       const lowerKey = normalizeText(key).toLowerCase();
       if (!lowerKey) {
@@ -15650,7 +15835,55 @@ ${contactProfileInjectedPanelRuntime}
       if (/theme|appearance|color|dark|light|locale|language|lang|emoji|setting|preference|sidebar|layout|panel/.test(lowerKey)) {
         return false;
       }
-      return /push|name|profile|me|own|user|account|identity/.test(lowerKey);
+      return (
+        /pushname|push_name|push-name|displayname|display_name|display-name|profile_name|profile-name|account_name|account-name|own_name|own-name|username|user_name|user-name|identity|profile|account/.test(lowerKey) ||
+        /(?:^|[:._-])name(?:[:._-]|$)/.test(lowerKey)
+      );
+    }
+
+    function collectWhatsAppStoredDisplayNameValues(value, targetValues, depth) {
+      if (!value || !Array.isArray(targetValues) || depth > 2) {
+        return;
+      }
+      if (typeof value === 'string') {
+        targetValues.push(value);
+        return;
+      }
+      if (Array.isArray(value)) {
+        value.slice(0, 12).forEach((item) => {
+          collectWhatsAppStoredDisplayNameValues(item, targetValues, depth + 1);
+        });
+        return;
+      }
+      if (typeof value !== 'object') {
+        return;
+      }
+      const directKeys = [
+        'displayName',
+        'display_name',
+        'pushname',
+        'pushName',
+        'businessName',
+        'business_name',
+        'profileName',
+        'profile_name',
+        'formattedName',
+        'formattedTitle',
+        'shortName',
+        'username',
+        'userName',
+        'name'
+      ];
+      directKeys.forEach((field) => {
+        if (typeof value[field] === 'string') {
+          targetValues.push(value[field]);
+        }
+      });
+      ['profile', 'account', 'identity', 'user', 'me', 'own'].forEach((field) => {
+        if (value[field] && typeof value[field] === 'object') {
+          collectWhatsAppStoredDisplayNameValues(value[field], targetValues, depth + 1);
+        }
+      });
     }
 
     function readWhatsAppLocalStorageDisplayNameCandidate() {
@@ -15672,15 +15905,21 @@ ${contactProfileInjectedPanelRuntime}
             continue;
           }
           const values = [];
+          let rawIsParsedObject = false;
           try {
             const parsed = JSON.parse(raw);
             if (typeof parsed === 'string') {
               values.push(parsed);
+            } else if (parsed && typeof parsed === 'object') {
+              rawIsParsedObject = true;
+              collectWhatsAppStoredDisplayNameValues(parsed, values, 0);
             }
           } catch (_) {
             values.push(raw);
           }
-          values.push(raw);
+          if (!rawIsParsedObject) {
+            values.push(raw);
+          }
           for (const value of values) {
             const displayName = normalizeText(value);
             if (!isWhatsAppPlausibleStoredDisplayName(displayName)) {
@@ -18598,6 +18837,14 @@ ${contactProfileInjectedPanelRuntime}
       return resolveWhatsAppAIAvailabilityTitle(availability);
     }
 
+    function buildWhatsAppTranslationPreviewAISendIconMarkup() {
+      return '<svg class="kt4-whatsapp-translation-preview-panel-ai-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg>';
+    }
+
+    function resolveWhatsAppTranslationPreviewAIButtonMarkup(sendReady) {
+      return sendReady ? buildWhatsAppTranslationPreviewAISendIconMarkup() : 'AI';
+    }
+
     function resolveWhatsAppTranslationPreviewPanelProviderLabel(context) {
       const providerLabel =
         context && typeof context.selectedProviderLabel === 'string' && context.selectedProviderLabel.trim()
@@ -18681,7 +18928,10 @@ ${contactProfileInjectedPanelRuntime}
         const sendReady = actionState.sendReady;
         const bridgeAvailable = !!(bridge && typeof bridge.requestAIComposerAssist === 'function');
         const disabled = !sendReady && (pending || !bridgeAvailable || (availability ? availability.available === false : false));
-        aiAction.textContent = sendReady ? '发' : 'AI';
+        const actionMarkup = resolveWhatsAppTranslationPreviewAIButtonMarkup(sendReady);
+        if (aiAction.innerHTML !== actionMarkup) {
+          aiAction.innerHTML = actionMarkup;
+        }
         aiAction.dataset.kt4PreviewActionState = actionState.state;
         aiAction.classList.toggle('is-active', sendReady || translationPreviewActiveProvider === 'ai-context');
         aiAction.setAttribute('aria-pressed', sendReady || translationPreviewActiveProvider === 'ai-context' ? 'true' : 'false');
@@ -18942,6 +19192,23 @@ ${contactProfileInjectedPanelRuntime}
           state: translationPreviewOutgoingStatus.state
         })
       });
+    }
+
+    function scheduleWhatsAppOutgoingSendStatus(inputNode, message, state, details, delayMs) {
+      const node = inputNode;
+      const statusDetails = details && typeof details === 'object' ? { ...details } : undefined;
+      const delay = Math.max(0, typeof delayMs === 'number' ? delayMs : 180);
+      let active = true;
+      const timer = window.setTimeout(() => {
+        if (!active) {
+          return;
+        }
+        setWhatsAppOutgoingSendStatus(node, message, state, statusDetails);
+      }, delay);
+      return () => {
+        active = false;
+        window.clearTimeout(timer);
+      };
     }
 
     function shouldSkipWhatsAppTranslationPreviewRender(shell, fingerprint) {
@@ -21990,11 +22257,16 @@ ${contactProfileInjectedPanelRuntime}
           });
           return;
         }
-        setWhatsAppOutgoingSendStatus(input.inputNode, '发送校验中…', 'loading', {
+        const cancelPrepareStatus = scheduleWhatsAppOutgoingSendStatus(input.inputNode, '发送校验中…', 'loading', {
           conversationId: prepareRequest.conversationId,
           sendText: prepareRequest.preparedTranslation.translatedText
-        });
-        const prepareResult = await bridge.prepareOutgoing(prepareRequest);
+        }, 180);
+        let prepareResult;
+        try {
+          prepareResult = await bridge.prepareOutgoing(prepareRequest);
+        } finally {
+          cancelPrepareStatus();
+        }
         const sendText = String(prepareResult && prepareResult.sendText ? prepareResult.sendText : '').trim();
         if (!prepareResult || !prepareResult.allowed || !sendText) {
           const blockedMessage = resolveWhatsAppOutgoingSendStatusMessage(
@@ -24546,21 +24818,21 @@ const whatsappAdapterStyles = String.raw`
   max-width: 0;
   height: auto;
   padding: 2px 0;
-  border: none;
+  border: 1px solid rgba(245, 199, 126, 0.58);
   border-radius: 999px;
-  background: transparent;
-  color: var(--secondary-text-color, rgba(255, 255, 255, 0.74));
+  background: rgba(245, 199, 126, 0.18);
+  color: #F5C77E;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.2;
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgba(17, 27, 33, 0.08);
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
   flex: 0 0 0;
-  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, max-width 120ms ease;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, max-width 120ms ease;
 }
 
 .kt4-whatsapp-conversation-edit-row:hover .kt4-whatsapp-conversation-edit-button,
@@ -24577,8 +24849,10 @@ const whatsappAdapterStyles = String.raw`
 }
 
 .kt4-whatsapp-conversation-edit-button:hover {
-  background: rgba(148, 163, 184, 0.18);
-  color: var(--primary-text-color, rgba(255, 255, 255, 0.96));
+  border-color: #F5C77E;
+  background: #F5C77E;
+  color: #201403;
+  box-shadow: 0 4px 10px rgba(245, 199, 126, 0.24);
 }
 
 .kt4-whatsapp-conversation-edit-button:focus-visible {
@@ -24592,8 +24866,10 @@ const whatsappAdapterStyles = String.raw`
   overflow: visible;
   pointer-events: auto;
   flex: 0 0 auto;
-  background: rgba(148, 163, 184, 0.22);
-  color: var(--primary-text-color, rgba(255, 255, 255, 0.98));
+  border-color: #F5C77E;
+  background: #F5C77E;
+  color: #201403;
+  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 4px 10px rgba(245, 199, 126, 0.24);
 }
 
 .kt4-whatsapp-conversation-tag-slot {
@@ -25180,7 +25456,8 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
   display: block;
 }
 
-.kt4-whatsapp-translation-preview-panel-provider path {
+.kt4-whatsapp-translation-preview-panel-provider path,
+.kt4-whatsapp-translation-preview-panel-ai path {
   fill: currentColor;
 }
 
@@ -25214,6 +25491,12 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
   color: #fff;
   font-weight: 800;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18), 0 8px 18px rgba(122, 92, 255, 0.28);
+}
+
+.kt4-whatsapp-translation-preview-panel-ai-send-icon {
+  width: 17px !important;
+  height: 17px !important;
+  transform: translateX(1px);
 }
 
 .kt4-whatsapp-translation-preview-panel-ai.is-pending {

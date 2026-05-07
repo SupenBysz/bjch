@@ -154,7 +154,27 @@ function mapWhatsAppAuthState(input: unknown): PluginAuthStateV1 | undefined {
 
 function readStringRecordField(record: Record<string, unknown> | undefined, key: string) {
   const value = record?.[key];
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  if (typeof value !== 'string' || !value.trim()) {
+    return undefined;
+  }
+  const text = value.trim();
+  if (isJsonObjectLikeWhatsAppIdentityText(text)) {
+    return undefined;
+  }
+  return text;
+}
+
+function isJsonObjectLikeWhatsAppIdentityText(value: string) {
+  const text = value.trim();
+  if (!/^[{\[]/.test(text)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    return !!parsed && typeof parsed === 'object';
+  } catch {
+    return false;
+  }
 }
 
 function readNumberRecordField(record: Record<string, unknown> | undefined, key: string) {

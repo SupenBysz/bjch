@@ -7702,6 +7702,7 @@ function isPlausibleWhatsAppPersistedDisplayName(value: string) {
     lower === 'false' ||
     lower === 'null' ||
     lower === 'undefined' ||
+    isJsonObjectLikeText(text) ||
     /^(name|your name|profile|about|status|phone|whatsapp|theme|light|dark|system|default|auto)$/.test(lower) ||
     /^(姓名|名字|个人资料|关于|状态|电话)$/.test(text) ||
     /^https?:\/\//i.test(text) ||
@@ -7713,6 +7714,19 @@ function isPlausibleWhatsAppPersistedDisplayName(value: string) {
     return false;
   }
   return /[\p{L}\p{N}]/u.test(text);
+}
+
+function isJsonObjectLikeText(value: string) {
+  const text = value.trim();
+  if (!/^[{\[]/.test(text)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    return !!parsed && typeof parsed === 'object';
+  } catch {
+    return false;
+  }
 }
 
 function normalizeObservedPlatformDisplayName(

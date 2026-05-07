@@ -687,16 +687,27 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(panelSyncSnippet, /kt4ProviderKind/);
   assert.match(panelSyncSnippet, /translationPreviewActiveProvider === 'ai-context'/);
   assert.match(panelSyncSnippet, /typeof bridge\.requestAIComposerAssist === 'function'/);
+  assert.match(panelSyncSnippet, /getTelegramAIComposerAssistAvailability\(\)/);
   assert.match(panelSyncSnippet, /resolveTelegramPreviewAIActionState\(shell, context, sourceText\)/);
-  assert.match(panelSyncSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
+  assert.match(panelSyncSnippet, /const actionMarkup = resolveTelegramTranslationPreviewAIButtonMarkup\(sendReady\)/);
+  assert.match(panelSyncSnippet, /aiAction\.innerHTML = actionMarkup/);
   assert.match(panelSyncSnippet, /is-send-ready/);
+  assert.match(source, /function buildTelegramTranslationPreviewAISendIconMarkup\(\)/);
+  assert.match(source, /kt4-telegram-translation-preview-panel-ai-send-icon/);
+  assert.doesNotMatch(panelSyncSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
   assert.match(aiActionSnippet, /bridge\.requestAIComposerAssist\(\{/);
+  assert.match(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityForAction\(\)/);
+  assert.match(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityTitle\(availability\)/);
+  assert.match(source, /function getTelegramAIComposerAssistAvailability\(force\)/);
+  assert.match(source, /bridge\.requestAIComposerAssistAvailability\(\{/);
+  assert.match(source, /function resolveTelegramAIComposerAssistErrorText\(error\)/);
+  assert.match(source, /AI 响应超时，请重试/);
   assert.match(aiActionSnippet, /const mode = sourceText \? 'refine_translate' : 'reply_suggest'/);
   assert.match(aiActionSnippet, /sourceText: mode === 'refine_translate' \? sourceText : undefined/);
   assert.match(aiActionSnippet, /setTranslationPreviewMessage\(shell, mode === 'refine_translate' \? 'AI 润色翻译中…' : 'AI 生成回复中…'/);
   assert.ok(
     aiActionSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <
-      aiActionSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
+      aiActionSnippet.indexOf('const availability = await resolveTelegramAIComposerAssistAvailabilityForAction()')
   );
   assert.match(aiActionSnippet, /applyTelegramManagedComposerText\(\{/);
   assert.match(aiActionSnippet, /source: 'ai_composer_reply_suggest'/);
@@ -878,7 +889,9 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(source, /rememberTelegramPreparedOutgoingTranslation\(\{/);
   assert.match(liveSnippet, /!prepareRequest\.preparedTranslation \|\| !prepareRequest\.preparedTranslation\.translatedText/);
   assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '译文未生成，暂不能发送', 'error'\)/);
-  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading'\)/);
+  assert.match(source, /function scheduleTelegramOutgoingSendStatus\(inputNode, message, state, delayMs\)/);
+  assert.match(liveSnippet, /const cancelPrepareStatus = scheduleTelegramOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading', 180\)/);
+  assert.match(liveSnippet, /finally \{\n\s*cancelPrepareStatus\(\);\n\s*\}/);
   assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(liveSnippet, /setTelegramComposerInputText\(input\.inputNode, sendText\)/);
   assert.match(liveSnippet, /getTelegramNativeComposerText\(input\.inputNode\)\.trim\(\)/);
@@ -938,6 +951,10 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /function getTelegramManagedComposerNativeInput\(preferredNode\) \{/);
   assert.match(source, /function findTelegramNativeSendButtonForManagedComposer\(inputNode\) \{/);
   assert.match(source, /function syncTelegramNativeSendButtonProxy\(inputNode, shouldHide, reason\) \{/);
+  assert.match(source, /const previousButton = telegramManagedComposerNativeSendButton instanceof HTMLElement/);
+  assert.match(source, /shouldHide && previousButton instanceof HTMLElement/);
+  assert.match(source, /lastNativeSendButtonWaitResult: proxiedCandidate instanceof HTMLElement \? 'ready-proxied' : 'ready'/);
+  assert.match(source, /\.kt4-telegram-native-send-proxied \{[\s\S]*visibility: hidden !important;[\s\S]*transition: none !important;[\s\S]*animation: none !important;/);
   assert.match(source, /function syncTelegramManagedComposerLayout\(inputNode, reason\) \{/);
   assert.match(source, /function updateTelegramManagedComposerSendButton\(inputNode, reason\) \{/);
   assert.match(source, /function ensureTelegramManagedComposerLayoutObservers\(host, inputNode\) \{/);
@@ -1455,15 +1472,18 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
   );
   const buttonStyleStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button {');
   const buttonHoverStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:hover {');
+  const buttonFocusStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:focus-visible {');
 
   assert.notEqual(overlayStyleStart, -1);
   assert.notEqual(revealStyleStart, -1);
   assert.notEqual(buttonStyleStart, -1);
   assert.notEqual(buttonHoverStart, -1);
+  assert.notEqual(buttonFocusStart, -1);
 
   const overlayStyle = source.slice(overlayStyleStart, revealStyleStart);
   const revealStyle = source.slice(revealStyleStart, buttonStyleStart);
   const buttonStyle = source.slice(buttonStyleStart, buttonHoverStart);
+  const buttonHoverStyle = source.slice(buttonHoverStart, buttonFocusStart);
 
   assert.match(source, /function ensureConversationEditButtonOverlay\(\) \{/);
   assert.match(source, /document\.body\.appendChild\(root\)/);
@@ -1480,6 +1500,10 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
   assert.match(buttonStyle, /flex:\s*0 0 44px;/);
   assert.match(buttonStyle, /visibility:\s*inherit;/);
   assert.match(buttonStyle, /pointer-events:\s*inherit;/);
+  assert.match(buttonStyle, /border:\s*1px solid rgba\(245, 199, 126, 0\.58\)/);
+  assert.match(buttonStyle, /background:\s*rgba\(245, 199, 126, 0\.18\)/);
+  assert.match(buttonStyle, /color:\s*#F5C77E/);
+  assert.match(buttonStyle, /font-weight:\s*600;/);
   assert.match(revealStyle, /opacity:\s*1;/);
   assert.match(revealStyle, /visibility:\s*visible;/);
   assert.doesNotMatch(
@@ -1487,6 +1511,8 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
     /\b(?:width|min-width|max-width|height|margin|margin-left|padding|flex|right|top|transform):/
   );
   assert.doesNotMatch(source, /\.kt4-telegram-conversation-edit-row:hover \.kt4-telegram-conversation-edit-button/);
+  assert.match(buttonHoverStyle, /background:\s*#F5C77E/);
+  assert.match(buttonHoverStyle, /color:\s*#201403/);
 });
 
 test('local whatsapp runtime avoids quoted composer preview overlap and aligns width', () => {
