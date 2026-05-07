@@ -599,15 +599,23 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /\[data-kt4-message-display-host="true"], \[data-kt4-message-display-host="true"]/);
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
-  assert.match(source, /if \(state === 'skipped'\) \{/);
-  assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4State', 'kt4State', 'skipped'\)/);
-  assert.match(source, /slot\.hidden = true;/);
-  assert.match(source, /slot\.style\.display = 'none';/);
-  assert.match(source, /if \(state === 'pending'\) \{/);
+  assert.match(source, /function normalizeWhatsAppMessageDisplayText\(value\) \{/);
+  assert.match(source, /function hasEffectiveWhatsAppMessageDisplayText\(value\) \{/);
+  assert.match(source, /function rememberWhatsAppMessageDisplayTranslationSuppressed\(fingerprint, reasonCode, nowMs\) \{/);
+  assert.match(source, /function isWhatsAppMessageDisplayTranslationSuppressed\(fingerprint, nowMs\) \{/);
+  assert.match(source, /function updateWhatsAppMessageDisplayTranslationDiagnostics\(\) \{/);
+  assert.match(source, /removeWhatsAppMessageDisplayTranslationSlot\(root, 'skipped'\)/);
+  assert.match(source, /removeWhatsAppMessageDisplayTranslationSlot\(root, 'empty_ready'\)/);
+  assert.match(source, /isWhatsAppMessageDisplayTranslationSuppressed\(fingerprint, nowMs\)/);
+  assert.match(source, /blankVisibleCount/);
+  assert.match(source, /skippedRemovedCount/);
+  assert.match(source, /if \(nextState === 'pending'\) \{/);
   assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4State', 'kt4State', 'pending'\)/);
   assert.match(source, /slot\.hidden = false;/);
   assert.match(source, /slot\.style\.removeProperty\('display'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation\[hidden\]/);
+  assert.match(source, /\.kt4-whatsapp-message-display-translation\[data-kt4-state="skipped"\]/);
   assert.match(source, /min-width: 200px !important;/);
 });
 
@@ -676,7 +684,7 @@ test('local whatsapp runtime wires AI message-display retranslate actions onto t
   assert.match(runtimeSnippet, /badge\.tabIndex = 0;/);
   assert.doesNotMatch(runtimeSnippet, /badge\.setAttribute\('aria-hidden', 'true'\)/);
   assert.doesNotMatch(runtimeSnippet, /badge\.style\.pointerEvents = 'none'/);
-  assert.match(runtimeSnippet, /ensureWhatsAppMessageDisplayAIBadge\(slot, state !== 'skipped'\)/);
+  assert.match(runtimeSnippet, /ensureWhatsAppMessageDisplayAIBadge\(slot, true\)/);
   assert.match(runtimeSnippet, /function ensureWhatsAppMessageDisplayProviderBadge/);
   assert.match(runtimeSnippet, /ensureWhatsAppMessageDisplayProviderBadge\(slot, providerForBadge\)/);
 });

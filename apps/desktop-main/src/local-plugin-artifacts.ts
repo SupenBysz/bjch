@@ -1670,6 +1670,7 @@ KT4Runtime.define({
       nextTriggerReason: undefined,
       lastError: undefined
     };
+    const messageDisplayTranslationSuppressedFingerprints = new Map();
     if (typeof messageDisplayTranslationState.conversationKey !== 'string') {
       messageDisplayTranslationState.conversationKey = '';
     }
@@ -1685,6 +1686,17 @@ KT4Runtime.define({
     if (typeof messageDisplayTranslationState.lastConversationOpenReuseCandidateCount !== 'number') {
       messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
     }
+    [
+      'visibleTranslationCount',
+      'hiddenTranslationCount',
+      'skippedRemovedCount',
+      'emptyReadySuppressedCount',
+      'blankVisibleCount'
+    ].forEach((key) => {
+      if (typeof messageDisplayTranslationState[key] !== 'number') {
+        messageDisplayTranslationState[key] = 0;
+      }
+    });
     window.__kt4TelegramMessageDisplayTranslationState = messageDisplayTranslationState;
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
@@ -10917,6 +10929,91 @@ ${contactProfileInjectedPanelRuntime}
       ensureTelegramMessageDisplayTail(slot, tail, false, bubbleContent);
     }
 
+    function normalizeMessageDisplayText(value) {
+      return normalizeWhitespace(
+        String(value == null ? '' : value)
+          .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+          .replace(/\u00a0/g, ' ')
+      );
+    }
+
+    function hasEffectiveMessageDisplayText(value) {
+      return Boolean(normalizeMessageDisplayText(value));
+    }
+
+    function pruneMessageDisplayTranslationSuppressedFingerprints(nowMs) {
+      const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+      for (const [fingerprint, entry] of messageDisplayTranslationSuppressedFingerprints.entries()) {
+        const recordedAt = entry && typeof entry.recordedAt === 'number' ? entry.recordedAt : 0;
+        if (!recordedAt || now - recordedAt > 5 * 60 * 1000) {
+          messageDisplayTranslationSuppressedFingerprints.delete(fingerprint);
+        }
+      }
+    }
+
+    function rememberMessageDisplayTranslationSuppressed(fingerprint, reasonCode, nowMs) {
+      if (!fingerprint) {
+        return;
+      }
+      const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+      pruneMessageDisplayTranslationSuppressedFingerprints(now);
+      messageDisplayTranslationSuppressedFingerprints.set(fingerprint, {
+        recordedAt: now,
+        reasonCode: normalizeMessageDisplayText(reasonCode || 'skipped')
+      });
+    }
+
+    function isMessageDisplayTranslationSuppressed(fingerprint, nowMs) {
+      if (!fingerprint) {
+        return false;
+      }
+      pruneMessageDisplayTranslationSuppressedFingerprints(nowMs);
+      return messageDisplayTranslationSuppressedFingerprints.has(fingerprint);
+    }
+
+    function removeMessageDisplayTranslationSlot(slot, reasonCode) {
+      if (!(slot instanceof HTMLElement)) {
+        return false;
+      }
+      setMessageDisplayBubbleActive(slot, false);
+      slot.remove();
+      if (reasonCode === 'empty_ready') {
+        messageDisplayTranslationState.emptyReadySuppressedCount =
+          (messageDisplayTranslationState.emptyReadySuppressedCount || 0) + 1;
+      } else if (reasonCode === 'skipped') {
+        messageDisplayTranslationState.skippedRemovedCount =
+          (messageDisplayTranslationState.skippedRemovedCount || 0) + 1;
+      }
+      return true;
+    }
+
+    function updateMessageDisplayTranslationDiagnostics() {
+      let visibleCount = 0;
+      let hiddenCount = 0;
+      let blankVisibleCount = 0;
+      document.querySelectorAll('.kt4-telegram-message-display-translation[data-kt4-message-display-translation="true"]').forEach((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return;
+        }
+        const rect = node.getBoundingClientRect();
+        const style = window.getComputedStyle(node);
+        const textNode = node.querySelector('[data-kt4-message-display-text="true"]');
+        const text = normalizeMessageDisplayText(textNode ? textNode.textContent : node.textContent);
+        const visible = !node.hidden && style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        if (visible) {
+          visibleCount += 1;
+          if (!text) {
+            blankVisibleCount += 1;
+          }
+        } else {
+          hiddenCount += 1;
+        }
+      });
+      messageDisplayTranslationState.visibleTranslationCount = visibleCount;
+      messageDisplayTranslationState.hiddenTranslationCount = hiddenCount;
+      messageDisplayTranslationState.blankVisibleCount = blankVisibleCount;
+    }
+
     function setElementDatasetValue(element, key, value) {
       if (!(element instanceof HTMLElement) || !key) {
         return false;
@@ -11586,15 +11683,38 @@ ${contactProfileInjectedPanelRuntime}
       if (!(slot instanceof HTMLElement)) {
         return;
       }
-      setElementDatasetValue(slot, 'kt4State', state || 'pending');
+      const nextState = state || 'pending';
+      const displayText = normalizeMessageDisplayText(text);
+      const reasonCode = metadata && typeof metadata.reasonCode === 'string' ? metadata.reasonCode : '';
+      const fingerprint = metadata && typeof metadata.fingerprint === 'string' ? metadata.fingerprint : '';
+      if (nextState === 'ready' && !hasEffectiveMessageDisplayText(displayText)) {
+        rememberMessageDisplayTranslationSuppressed(fingerprint, 'no_effective_translation', Date.now());
+        removeMessageDisplayTranslationSlot(slot, 'empty_ready');
+        updateMessageDisplayTranslationDiagnostics();
+        return;
+      }
+      if (nextState === 'skipped') {
+        if (reasonCode !== 'stale_fingerprint') {
+          rememberMessageDisplayTranslationSuppressed(fingerprint, reasonCode || 'skipped', Date.now());
+        }
+        removeMessageDisplayTranslationSlot(slot, 'skipped');
+        updateMessageDisplayTranslationDiagnostics();
+        return;
+      }
+      if (nextState === 'pending' && !hasEffectiveMessageDisplayText(displayText)) {
+        removeMessageDisplayTranslationSlot(slot, 'pending_empty');
+        updateMessageDisplayTranslationDiagnostics();
+        return;
+      }
+      setElementDatasetValue(slot, 'kt4State', nextState);
       if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
         setElementDatasetValue(slot, 'kt4Direction', metadata.direction);
       }
       const textNode = ensureMessageDisplayTextNode(slot);
       if (textNode instanceof HTMLElement) {
-        setElementTextContent(textNode, text);
+        setElementTextContent(textNode, displayText);
       }
-      setMessageDisplayBubbleActive(slot, state !== 'skipped');
+      setMessageDisplayBubbleActive(slot, true);
       syncMessageDisplaySlotWidthFromCurrentBubble(slot);
       window.requestAnimationFrame(() => syncMessageDisplaySlotWidthFromCurrentBubble(slot));
       if (metadata && typeof metadata.fingerprint === 'string') {
@@ -11610,30 +11730,31 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (metadata && typeof metadata.translationId === 'string' && metadata.translationId) {
         setElementDatasetValue(slot, 'kt4TranslationId', metadata.translationId);
-      } else if (state !== 'ready') {
+      } else if (nextState !== 'ready') {
         deleteElementDatasetValue(slot, 'kt4TranslationId');
       }
       if (metadata && typeof metadata.provider === 'string' && metadata.provider) {
         setElementDatasetValue(slot, 'kt4Provider', metadata.provider);
-      } else if (state !== 'ready') {
+      } else if (nextState !== 'ready') {
         deleteElementDatasetValue(slot, 'kt4Provider');
       }
       if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
         setElementDatasetValue(slot, 'kt4TargetLang', metadata.targetLang);
       }
-      const providerValue =
-        state !== 'skipped'
-          ? normalizeWhitespace(
-              (metadata && typeof metadata.provider === 'string' ? metadata.provider : '') ||
-              slot.dataset.kt4Provider ||
-              ''
-            )
-          : '';
+      const providerValue = normalizeWhitespace(
+        (metadata && typeof metadata.provider === 'string' ? metadata.provider : '') ||
+        slot.dataset.kt4Provider ||
+        ''
+      );
       ensureTelegramMessageDisplayProviderBadge(slot, providerValue);
-      ensureMessageDisplayAiButton(slot, state !== 'skipped');
+      ensureMessageDisplayAiButton(slot, true);
+      updateMessageDisplayTranslationDiagnostics();
     }
 
     function shouldRequestMessageDisplayTranslation(slot, fingerprint, nowMs) {
+      if (isMessageDisplayTranslationSuppressed(fingerprint, nowMs)) {
+        return false;
+      }
       if (!(slot instanceof HTMLElement)) {
         return true;
       }
@@ -11740,6 +11861,9 @@ ${contactProfileInjectedPanelRuntime}
         }
         seen.add(key);
         const fingerprint = buildMessageDisplayTranslationFingerprint(payload, targetLang);
+        if (isMessageDisplayTranslationSuppressed(fingerprint, nowMs)) {
+          continue;
+        }
         const existingSlot = findMessageDisplayTranslationSlot(node);
         if (shouldSkipMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
           if (
@@ -11792,7 +11916,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!record) {
         return null;
       }
-      if (record.slot instanceof HTMLElement) {
+      if (record.slot instanceof HTMLElement && record.slot.isConnected) {
         return record.slot;
       }
       const slot = ensureMessageDisplayTranslationSlot(record.node);
@@ -11824,12 +11948,35 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
-        if (item.status === 'ready' && typeof item.displayText === 'string' && item.displayText.trim()) {
+        if (item.status === 'ready') {
+          const displayText = normalizeMessageDisplayText(item.displayText);
+          if (!displayText) {
+            const slot = resolveMessageDisplayTranslationRecordSlot(record);
+            if (slot instanceof HTMLElement) {
+              renderMessageDisplayTranslationSlot(slot, 'skipped', '', {
+                fingerprint: record.fingerprint,
+                requestedAt: Date.now(),
+                reasonCode: item.reasonCode || 'no_effective_translation',
+                targetLang: item.targetLang,
+                direction: record.payload && record.payload.direction
+              });
+            } else {
+              rememberMessageDisplayTranslationSuppressed(
+                record.fingerprint,
+                item.reasonCode || 'no_effective_translation',
+                Date.now()
+              );
+              messageDisplayTranslationState.emptyReadySuppressedCount =
+                (messageDisplayTranslationState.emptyReadySuppressedCount || 0) + 1;
+            }
+            skippedCount += 1;
+            continue;
+          }
           const slot = resolveMessageDisplayTranslationRecordSlot(record);
           if (!(slot instanceof HTMLElement)) {
             continue;
           }
-          renderMessageDisplayTranslationSlot(slot, 'ready', item.displayText.trim(), {
+          renderMessageDisplayTranslationSlot(slot, 'ready', displayText, {
             fingerprint: record.fingerprint,
             reasonCode: item.reasonCode || 'ready',
             provider: item.provider,
@@ -11870,18 +12017,16 @@ ${contactProfileInjectedPanelRuntime}
           skippedCount += 1;
           continue;
         }
-        const slot = resolveMessageDisplayTranslationRecordSlot(record);
-        if (!(slot instanceof HTMLElement)) {
-          continue;
+        if (record.slot instanceof HTMLElement) {
+          renderMessageDisplayTranslationSlot(record.slot, 'pending', '', {
+            fingerprint: record.fingerprint,
+            requestedAt: Date.now(),
+            reasonCode: item.reasonCode || 'pending',
+            provider: item.provider,
+            targetLang: item.targetLang,
+            direction: record.payload && record.payload.direction
+          });
         }
-        renderMessageDisplayTranslationSlot(slot, 'pending', '翻译中...', {
-          fingerprint: record.fingerprint,
-          requestedAt: Date.now(),
-          reasonCode: item.reasonCode || 'pending',
-          provider: item.provider,
-          targetLang: item.targetLang,
-          direction: record.payload && record.payload.direction
-        });
         pendingCount += 1;
       }
 
@@ -11890,6 +12035,7 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.failedCount = failedCount;
       messageDisplayTranslationState.skippedCount = skippedCount;
       messageDisplayTranslationState.lastResolvedAt = new Date().toISOString();
+      updateMessageDisplayTranslationDiagnostics();
       if (pendingCount > 0) {
         scheduleMessageDisplayTranslationOverlay(1400, 'pending_retry');
       }
@@ -13853,8 +13999,16 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   color: rgba(255, 255, 255, 0.86) !important;
 }
 
+.kt4-telegram-message-display-translation[hidden],
 .kt4-telegram-message-display-translation[data-kt4-state="skipped"] {
   display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
 }
 
 .kt4-telegram-inline-tag-row {
@@ -14207,6 +14361,7 @@ KT4Runtime.define({
         ? window.__kt4WhatsAppMessageDisplayTranslationState
         : {};
     window.__kt4WhatsAppMessageDisplayTranslationState = messageDisplayTranslationState;
+    const whatsAppMessageDisplayTranslationSuppressedFingerprints = new Map();
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
     let translationPreviewMode = 'forward';
@@ -14273,6 +14428,17 @@ KT4Runtime.define({
     if (typeof messageDisplayTranslationState.lastConversationOpenReuseCandidateCount !== 'number') {
       messageDisplayTranslationState.lastConversationOpenReuseCandidateCount = 0;
     }
+    [
+      'visibleTranslationCount',
+      'hiddenTranslationCount',
+      'skippedRemovedCount',
+      'emptyReadySuppressedCount',
+      'blankVisibleCount'
+    ].forEach((key) => {
+      if (typeof messageDisplayTranslationState[key] !== 'number') {
+        messageDisplayTranslationState[key] = 0;
+      }
+    });
     const conversationEditRowNodeIds = new WeakMap();
     let conversationEditRowSeq = 1;
     window.__kt4ForceWhatsAppOutgoingSendProbe = () => {
@@ -14300,6 +14466,75 @@ KT4Runtime.define({
       typeof value === 'string'
         ? value.replace(/\u200e/g, '').replace(/\s+/g, ' ').trim()
         : '';
+
+    function normalizeWhatsAppMessageDisplayText(value) {
+      return normalizeText(
+        String(value == null ? '' : value)
+          .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+          .replace(/\u00a0/g, ' ')
+      );
+    }
+
+    function hasEffectiveWhatsAppMessageDisplayText(value) {
+      return Boolean(normalizeWhatsAppMessageDisplayText(value));
+    }
+
+    function pruneWhatsAppMessageDisplayTranslationSuppressedFingerprints(nowMs) {
+      const nowMsValue = Number.isFinite(nowMs) ? nowMs : Date.now();
+      for (const [fingerprint, entry] of whatsAppMessageDisplayTranslationSuppressedFingerprints.entries()) {
+        const recordedAt = entry && typeof entry.recordedAt === 'number' ? entry.recordedAt : 0;
+        if (!recordedAt || nowMsValue - recordedAt > 5 * 60 * 1000) {
+          whatsAppMessageDisplayTranslationSuppressedFingerprints.delete(fingerprint);
+        }
+      }
+    }
+
+    function rememberWhatsAppMessageDisplayTranslationSuppressed(fingerprint, reasonCode, nowMs) {
+      if (!fingerprint) {
+        return;
+      }
+      const nowMsValue = Number.isFinite(nowMs) ? nowMs : Date.now();
+      pruneWhatsAppMessageDisplayTranslationSuppressedFingerprints(nowMsValue);
+      whatsAppMessageDisplayTranslationSuppressedFingerprints.set(fingerprint, {
+        recordedAt: nowMsValue,
+        reasonCode: normalizeWhatsAppMessageDisplayText(reasonCode || 'skipped')
+      });
+    }
+
+    function isWhatsAppMessageDisplayTranslationSuppressed(fingerprint, nowMs) {
+      if (!fingerprint) {
+        return false;
+      }
+      pruneWhatsAppMessageDisplayTranslationSuppressedFingerprints(nowMs);
+      return whatsAppMessageDisplayTranslationSuppressedFingerprints.has(fingerprint);
+    }
+
+    function updateWhatsAppMessageDisplayTranslationDiagnostics() {
+      let visibleCount = 0;
+      let hiddenCount = 0;
+      let blankVisibleCount = 0;
+      document.querySelectorAll('.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"]').forEach((node) => {
+        if (!(node instanceof HTMLElement)) {
+          return;
+        }
+        const rect = node.getBoundingClientRect();
+        const style = window.getComputedStyle(node);
+        const textNode = node.querySelector('[data-kt4-message-display-text="true"]');
+        const text = normalizeWhatsAppMessageDisplayText(textNode ? textNode.textContent : node.textContent);
+        const visible = !node.hidden && style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        if (visible) {
+          visibleCount += 1;
+          if (!text) {
+            blankVisibleCount += 1;
+          }
+        } else {
+          hiddenCount += 1;
+        }
+      });
+      messageDisplayTranslationState.visibleTranslationCount = visibleCount;
+      messageDisplayTranslationState.hiddenTranslationCount = hiddenCount;
+      messageDisplayTranslationState.blankVisibleCount = blankVisibleCount;
+    }
 
     function isWhatsAppDeletedMessagePlaceholderText(value) {
       const text = normalizeText(value).toLowerCase();
@@ -22530,10 +22765,18 @@ ${contactProfileInjectedPanelRuntime}
       return slot;
     }
 
-    function removeWhatsAppMessageDisplayTranslationSlot(root) {
+    function removeWhatsAppMessageDisplayTranslationSlot(root, reasonCode) {
       const slot = findWhatsAppMessageDisplaySlot(root);
       if (slot instanceof HTMLElement) {
         slot.remove();
+        if (reasonCode === 'empty_ready') {
+          messageDisplayTranslationState.emptyReadySuppressedCount =
+            (messageDisplayTranslationState.emptyReadySuppressedCount || 0) + 1;
+        } else if (reasonCode === 'skipped') {
+          messageDisplayTranslationState.skippedRemovedCount =
+            (messageDisplayTranslationState.skippedRemovedCount || 0) + 1;
+        }
+        updateWhatsAppMessageDisplayTranslationDiagnostics();
       }
     }
 
@@ -22541,38 +22784,28 @@ ${contactProfileInjectedPanelRuntime}
       if (!(root instanceof HTMLElement)) {
         return;
       }
-      if (state === 'skipped') {
-        const slot = ensureWhatsAppMessageDisplayTranslationSlot(root);
-        if (!(slot instanceof HTMLElement)) {
-          return;
-        }
-        writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', 'skipped');
-        if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
-        }
-        if (metadata && typeof metadata.fingerprint === 'string') {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
-        }
-        if (metadata && typeof metadata.requestedAt === 'number') {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4RequestedAt', 'kt4RequestedAt', String(metadata.requestedAt));
-        }
-        if (metadata && typeof metadata.reasonCode === 'string') {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', metadata.reasonCode);
-        } else {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', 'skipped');
-        }
-        if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
-          writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
-        }
-        const textNode = ensureWhatsAppMessageDisplayTextNode(slot, findWhatsAppNativeMessageTextBlock(root));
-        if (textNode instanceof HTMLElement) {
-          textNode.textContent = '';
-        }
-        slot.hidden = true;
-        slot.style.display = 'none';
+      const nextState = state || 'ready';
+      const displayText = normalizeWhatsAppMessageDisplayText(text);
+      const reasonCode = metadata && typeof metadata.reasonCode === 'string' ? metadata.reasonCode : '';
+      const fingerprint = metadata && typeof metadata.fingerprint === 'string' ? metadata.fingerprint : '';
+      if (nextState === 'ready' && !hasEffectiveWhatsAppMessageDisplayText(displayText)) {
+        rememberWhatsAppMessageDisplayTranslationSuppressed(fingerprint, 'no_effective_translation', Date.now());
+        removeWhatsAppMessageDisplayTranslationSlot(root, 'empty_ready');
+        updateWhatsAppMessageDisplayTranslationDiagnostics();
         return;
       }
-      if (state === 'pending') {
+      if (nextState === 'skipped') {
+        if (reasonCode !== 'stale_fingerprint') {
+          rememberWhatsAppMessageDisplayTranslationSuppressed(fingerprint, reasonCode || 'skipped', Date.now());
+        }
+        removeWhatsAppMessageDisplayTranslationSlot(root, 'skipped');
+        return;
+      }
+      if (nextState === 'pending' && !hasEffectiveWhatsAppMessageDisplayText(displayText)) {
+        removeWhatsAppMessageDisplayTranslationSlot(root, 'pending_empty');
+        return;
+      }
+      if (nextState === 'pending') {
         let slot = findWhatsAppMessageDisplaySlot(root);
         if (slot instanceof HTMLElement && slot.dataset.kt4DisplayFingerprint !== (metadata && metadata.fingerprint)) {
           slot.remove();
@@ -22598,8 +22831,13 @@ ${contactProfileInjectedPanelRuntime}
           if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
             writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
           }
-          slot.hidden = true;
-          slot.style.display = 'none';
+          const textNode = ensureWhatsAppMessageDisplayTextNode(slot, findWhatsAppNativeMessageTextBlock(root));
+          if (textNode instanceof HTMLElement) {
+            textNode.textContent = displayText;
+          }
+          slot.hidden = false;
+          slot.style.removeProperty('display');
+          updateWhatsAppMessageDisplayTranslationDiagnostics();
         }
         return;
       }
@@ -22613,7 +22851,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!(textNode instanceof HTMLElement)) {
         return;
       }
-      writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', state || 'ready');
+      writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', nextState);
       if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
       }
@@ -22630,29 +22868,33 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (metadata && typeof metadata.clientMessageId === 'string' && metadata.clientMessageId) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4ClientMessageId', 'kt4ClientMessageId', metadata.clientMessageId);
-      } else if (state !== 'ready' && state !== 'pending') {
+      } else if (nextState !== 'ready' && nextState !== 'pending') {
         writeWhatsAppCompatDatasetValue(slot, 'kt4ClientMessageId', 'kt4ClientMessageId', '');
       }
       if (metadata && typeof metadata.provider === 'string' && metadata.provider) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4Provider', 'kt4Provider', metadata.provider);
-      } else if (state !== 'ready') {
+      } else if (nextState !== 'ready') {
         writeWhatsAppCompatDatasetValue(slot, 'kt4Provider', 'kt4Provider', '');
       }
       if (metadata && typeof metadata.translationId === 'string' && metadata.translationId) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4TranslationId', 'kt4TranslationId', metadata.translationId);
-      } else if (state !== 'ready') {
+      } else if (nextState !== 'ready') {
         writeWhatsAppCompatDatasetValue(slot, 'kt4TranslationId', 'kt4TranslationId', '');
       }
       if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
       }
-      textNode.textContent = typeof text === 'string' ? text : '';
+      textNode.textContent = displayText;
       const providerForBadge = readWhatsAppCompatDatasetValue(slot, 'kt4Provider', 'kt4Provider') || '';
       ensureWhatsAppMessageDisplayProviderBadge(slot, providerForBadge);
-      ensureWhatsAppMessageDisplayAIBadge(slot, state !== 'skipped');
+      ensureWhatsAppMessageDisplayAIBadge(slot, true);
+      updateWhatsAppMessageDisplayTranslationDiagnostics();
     }
 
     function shouldRequestWhatsAppMessageDisplayTranslation(root, fingerprint, nowMs) {
+      if (isWhatsAppMessageDisplayTranslationSuppressed(fingerprint, nowMs)) {
+        return false;
+      }
       const slot = findWhatsAppMessageDisplaySlot(root);
       if (!(slot instanceof HTMLElement)) {
         return true;
@@ -22760,6 +23002,9 @@ ${contactProfileInjectedPanelRuntime}
         }
         seen.add(key);
         const fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, targetLang);
+        if (isWhatsAppMessageDisplayTranslationSuppressed(fingerprint, nowMs)) {
+          continue;
+        }
         if (shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, payload.detectedSourceLang || payload.sourceLang)) {
           renderWhatsAppMessageDisplayTranslationSlot(root, 'skipped', '', {
             fingerprint,
@@ -22819,8 +23064,21 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
-        if (item.status === 'ready' && typeof item.displayText === 'string' && item.displayText.trim()) {
-          renderWhatsAppMessageDisplayTranslationSlot(record.root, 'ready', item.displayText.trim(), {
+        if (item.status === 'ready') {
+          const displayText = normalizeWhatsAppMessageDisplayText(item.displayText);
+          if (!displayText) {
+            renderWhatsAppMessageDisplayTranslationSlot(record.root, 'skipped', '', {
+              fingerprint: record.fingerprint,
+              requestedAt: Date.now(),
+              reasonCode: item.reasonCode || 'no_effective_translation',
+              clientMessageId: record.payload.clientMessageId,
+              targetLang: item.targetLang,
+              direction: record.payload.direction
+            });
+            skippedCount += 1;
+            continue;
+          }
+          renderWhatsAppMessageDisplayTranslationSlot(record.root, 'ready', displayText, {
             fingerprint: record.fingerprint,
             reasonCode: item.reasonCode || 'ready',
             clientMessageId: record.payload.clientMessageId,
@@ -22874,6 +23132,7 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.failedCount = failedCount;
       messageDisplayTranslationState.skippedCount = skippedCount;
       messageDisplayTranslationState.lastResolvedAt = new Date().toISOString();
+      updateWhatsAppMessageDisplayTranslationDiagnostics();
       if (pendingCount > 0) {
         scheduleWhatsAppMessageDisplayTranslationOverlay(1400, 'pending_retry');
       }
@@ -23364,6 +23623,24 @@ const whatsappAdapterStyles = String.raw`
   box-sizing: border-box !important;
   background: transparent !important;
   overflow: visible !important;
+}
+
+.kt4-whatsapp-message-display-translation[hidden],
+.kt4-whatsapp-message-display-translation[data-kt4-state="skipped"] {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.kt4-whatsapp-message-display-translation[hidden] > [data-kt4-message-display-host="true"],
+.kt4-whatsapp-message-display-translation[data-kt4-state="skipped"] > [data-kt4-message-display-host="true"] {
+  display: none !important;
+  background: transparent !important;
 }
 
 .kt4-whatsapp-message-display-translation[data-kt4-state="failed"] {
