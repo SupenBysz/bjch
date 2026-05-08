@@ -49,6 +49,12 @@ interface ConversationListMatchedContactContext {
   matchSource?: 'none' | 'cache' | 'live';
 }
 
+export type ContactProfileSummaryVisibilityOverrides = Record<string, boolean>;
+
+interface ConversationListDecorationPreferences {
+  summaryVisibilityOverrides?: ContactProfileSummaryVisibilityOverrides | null;
+}
+
 export interface ContactProfileObservedConversationResolveRequest {
   accountId: string;
   peerId?: string;
@@ -104,7 +110,8 @@ export interface ContactProfileRuntime {
   ): Promise<ContactTagsResponseV1>;
   resolveConversationListDecorations(
     accountId: string,
-    rows: ContactConversationListLookupV1[]
+    rows: ContactConversationListLookupV1[],
+    preferences?: ConversationListDecorationPreferences
   ): Promise<ContactConversationListDecorationsResponseV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
@@ -172,6 +179,40 @@ const LEGACY_CONVERSATION_MARITAL_STATUS_LABELS: Record<string, string> = {
   '2': '离异'
 };
 const LEGACY_CONVERSATION_POSITIVE_FLAGS = new Set(['1', 'true', 'yes', 'y', 'on']);
+const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
+  'name',
+  'displayName',
+  'avatarUrl',
+  'avatarAssetId',
+  'targetUid',
+  'peerId',
+  'conversationId',
+  'kind'
+]);
+const CONTACT_PROFILE_SUMMARY_DEFAULT_VISIBLE_FIELD_KEYS = new Set([
+  'language',
+  'name',
+  'age',
+  'income',
+  'profession',
+  'interests',
+  'sourceChannel',
+  'location',
+  'nationality',
+  'firstContactDate',
+  'beginTime',
+  'remarkFirstContactDate',
+  'maritalStatus',
+  'purchaseStatus',
+  'purchaseCount',
+  'certificationStatus',
+  'intentNote',
+  'transactionAccount',
+  'virtualPlatform',
+  'budgetRange',
+  'purchaseAmount',
+  'notes'
+]);
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}`;
@@ -602,6 +643,93 @@ function buildConversationFieldSchemaColorMap(fieldSchemas: ContactProfileFieldS
   return colorMap;
 }
 
+function normalizeContactProfileSummaryVisibilityOverrides(
+  value?: ContactProfileSummaryVisibilityOverrides | null
+) {
+  const normalized: ContactProfileSummaryVisibilityOverrides = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return normalized;
+  }
+  for (const [key, visible] of Object.entries(value)) {
+    const fieldKey = key.trim();
+    if (fieldKey) {
+      normalized[fieldKey] = visible !== false;
+    }
+  }
+  return normalized;
+}
+
+function buildConversationFieldSchemaMap(fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined) {
+  const fieldMap = new Map<string, ContactProfileFieldSchemaSetV1['fields'][number]>();
+  for (const field of fieldSchemas?.fields ?? []) {
+    const fieldKey = field.fieldKey?.trim();
+    if (fieldKey) {
+      fieldMap.set(fieldKey, field);
+    }
+  }
+  return fieldMap;
+}
+
+function serializeConversationListDecorationPreferences(preferences?: ConversationListDecorationPreferences) {
+  const overrides = normalizeContactProfileSummaryVisibilityOverrides(preferences?.summaryVisibilityOverrides);
+  return JSON.stringify(
+    Object.keys(overrides)
+      .sort()
+      .reduce<Record<string, boolean>>((memo, key) => {
+        memo[key] = overrides[key] !== false;
+        return memo;
+      }, {})
+  );
+}
+
+function resolveContactProfileSummaryFieldVisibility(
+  fieldSchemaMap: Map<string, ContactProfileFieldSchemaSetV1['fields'][number]>,
+  preferences: ConversationListDecorationPreferences | undefined,
+  fieldKeys: string[],
+  defaultVisible: boolean
+) {
+  const normalizedFieldKeys = fieldKeys.map((key) => key.trim()).filter(Boolean);
+  if (normalizedFieldKeys.length === 0) {
+    return false;
+  }
+
+  const overrides = normalizeContactProfileSummaryVisibilityOverrides(preferences?.summaryVisibilityOverrides);
+  if (normalizedFieldKeys.some((fieldKey) => CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS.has(fieldKey))) {
+    return defaultVisible;
+  }
+
+  for (const fieldKey of normalizedFieldKeys) {
+    if (Object.prototype.hasOwnProperty.call(overrides, fieldKey)) {
+      return overrides[fieldKey] !== false;
+    }
+  }
+
+  let configuredVisible: boolean | null = null;
+  for (const fieldKey of normalizedFieldKeys) {
+    const field = fieldSchemaMap.get(fieldKey);
+    if (!field) {
+      continue;
+    }
+    if (field.isEnabled === false) {
+      configuredVisible = configuredVisible ?? false;
+      continue;
+    }
+    const explicitVisible = typeof field.listVisible === 'boolean'
+      ? field.listVisible
+      : typeof field.showInConversationList === 'boolean'
+        ? field.showInConversationList
+        : null;
+    if (explicitVisible === true) {
+      return true;
+    }
+    if (explicitVisible === false) {
+      configuredVisible = false;
+    }
+  }
+
+  return configuredVisible ?? defaultVisible;
+}
+
 function resolveConversationFieldSchemaColor(
   colorMap: Map<string, string>,
   keys: string[],
@@ -706,140 +834,140 @@ function resolveConversationProjectedName(
   return name;
 }
 
+function appendAdditionalConversationProfileDataChips(
+  chips: ContactConversationListChipV1[],
+  profileData: Record<string, unknown>,
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  fieldSchemaColorMap: Map<string, string>,
+  fieldSchemaMap: Map<string, ContactProfileFieldSchemaSetV1['fields'][number]>,
+  handledProfileFieldKeys: Set<string>,
+  preferences?: ConversationListDecorationPreferences
+) {
+  const fields = [...(fieldSchemas?.fields ?? [])]
+    .filter((field) => field && field.isEnabled !== false && field.fieldKey?.trim())
+    .sort((left, right) => {
+      const leftOrder = normalizeConversationListOrder(
+        left.listOrder ?? left.conversationListOrder,
+        left.sortOrder
+      );
+      const rightOrder = normalizeConversationListOrder(
+        right.listOrder ?? right.conversationListOrder,
+        right.sortOrder
+      );
+      if (leftOrder === rightOrder) {
+        return left.fieldKey.localeCompare(right.fieldKey);
+      }
+      return leftOrder - rightOrder;
+    });
+
+  for (const field of fields) {
+    const fieldKey = field.fieldKey.trim();
+    if (
+      handledProfileFieldKeys.has(fieldKey) ||
+      CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS.has(fieldKey)
+    ) {
+      continue;
+    }
+    const defaultVisible = CONTACT_PROFILE_SUMMARY_DEFAULT_VISIBLE_FIELD_KEYS.has(fieldKey);
+    if (!resolveContactProfileSummaryFieldVisibility(fieldSchemaMap, preferences, [fieldKey], defaultVisible)) {
+      continue;
+    }
+    appendConversationListChip(
+      chips,
+      readConversationProfileDataValue(profileData, [fieldKey]),
+      resolveConversationFieldSchemaColor(fieldSchemaColorMap, [fieldKey], field.color),
+      field.label?.trim() || fieldKey
+    );
+  }
+}
+
 function appendConversationProfileDataChips(
   chips: ContactConversationListChipV1[],
   detail: ContactProfileDetailV1 | null | undefined,
   conversationTitle: string | undefined,
-  fieldSchemaColorMap: Map<string, string>
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  fieldSchemaColorMap: Map<string, string>,
+  preferences?: ConversationListDecorationPreferences
 ) {
   const profileData = detail?.profileData ?? {};
-  appendConversationListChip(
-    chips,
-    resolveConversationLanguageLabel(profileData.language),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb'),
-    '语种'
-  );
-  appendConversationListChip(
-    chips,
-    resolveConversationProjectedName(detail, conversationTitle),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name'], '#22c55e'),
-    '姓名'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['age']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age'], '#84cc16'),
-    '年龄'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['income']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income'], '#f97316'),
-    '收入'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['profession']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession'], '#64748b'),
-    '职业'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['interests']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests'], '#334155'),
-    '爱好'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['sourceChannel']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['sourceChannel'], '#0ea5e9'),
-    '来源渠道'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['location']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['location'], '#0284c7'),
-    '所在地'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['nationality']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality'], '#1d4ed8'),
-    '国籍'
-  );
-  appendConversationListChip(
-    chips,
+  const fieldSchemaMap = buildConversationFieldSchemaMap(fieldSchemas);
+  const handledProfileFieldKeys = new Set<string>();
+  const appendProfileChip = (
+    fieldKeys: string[],
+    text: string,
+    fallbackColor: string,
+    label: string,
+    defaultVisible = true
+  ) => {
+    fieldKeys.forEach((fieldKey) => handledProfileFieldKeys.add(fieldKey.trim()));
+    if (!resolveContactProfileSummaryFieldVisibility(fieldSchemaMap, preferences, fieldKeys, defaultVisible)) {
+      return;
+    }
+    appendConversationListChip(
+      chips,
+      text,
+      resolveConversationFieldSchemaColor(fieldSchemaColorMap, fieldKeys, fallbackColor),
+      label
+    );
+  };
+
+  appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名');
+  appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
+  appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
+  appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
+  appendProfileChip(['interests'], readConversationProfileDataValue(profileData, ['interests']), '#334155', '爱好');
+  appendProfileChip(['sourceChannel'], readConversationProfileDataValue(profileData, ['sourceChannel']), '#0ea5e9', '来源渠道');
+  appendProfileChip(['location'], readConversationProfileDataValue(profileData, ['location']), '#0284c7', '所在地');
+  appendProfileChip(['nationality'], readConversationProfileDataValue(profileData, ['nationality']), '#1d4ed8', '国籍');
+  appendProfileChip(
+    CONVERSATION_FIRST_CONTACT_FIELD_KEYS,
     buildConversationDaysLabel(readConversationFirstContactDateValue(profileData)),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, CONVERSATION_FIRST_CONTACT_FIELD_KEYS, '#7c3aed'),
+    '#7c3aed',
     '对接天数'
   );
-  appendConversationListChip(
-    chips,
-    buildConversationMappedLabel(
-      profileData.maritalStatus,
-      LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
-    ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus'], '#ec4899'),
+  appendProfileChip(
+    ['maritalStatus'],
+    buildConversationMappedLabel(profileData.maritalStatus, LEGACY_CONVERSATION_MARITAL_STATUS_LABELS),
+    '#ec4899',
     '婚姻状态'
   );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['purchaseStatus', 'purchaseCount'],
     buildConversationPurchaseLabel(profileData),
-    resolveConversationFieldSchemaColor(
-      fieldSchemaColorMap,
-      ['purchaseStatus', 'purchaseCount'],
-      '#d97706'
-    ),
+    '#d97706',
     '购买状态'
   );
-  appendConversationListChip(
-    chips,
-    buildConversationMappedLabel(
-      profileData.certificationStatus,
-      {
-        '1': '已认证',
-        true: '已认证'
-      },
-      { positiveOnly: true }
-    ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus'], '#0891b2'),
+  appendProfileChip(
+    ['certificationStatus'],
+    buildConversationMappedLabel(profileData.certificationStatus, { '1': '已认证', true: '已认证' }, { positiveOnly: true }),
+    '#0891b2',
     '是否认证'
   );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['intentNote']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['intentNote'], '#8b5cf6'),
-    '意向判断'
-  );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(['intentNote'], readConversationProfileDataValue(profileData, ['intentNote']), '#8b5cf6', '意向判断');
+  appendProfileChip(
+    ['transactionAccount'],
     readConversationProfileDataValue(profileData, ['transactionAccount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount'], '#475569'),
+    '#475569',
     '交易账号'
   );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['virtualPlatform'],
     readConversationProfileDataValue(profileData, ['virtualPlatform']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform'], '#0f172a'),
+    '#0f172a',
     '虚拟平台'
   );
-  appendConversationListChip(
+  appendProfileChip(['budgetRange'], readConversationProfileDataValue(profileData, ['budgetRange']), '#f97316', '预算区间');
+  appendProfileChip(['purchaseAmount'], readConversationProfileDataValue(profileData, ['purchaseAmount']), '#ea580c', '购买金额');
+  appendProfileChip(['notes'], readConversationProfileDataValue(profileData, ['notes']), '#64748b', '其他备注');
+  appendAdditionalConversationProfileDataChips(
     chips,
-    readConversationProfileDataValue(profileData, ['budgetRange']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['budgetRange'], '#f97316'),
-    '预算区间'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['purchaseAmount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['purchaseAmount'], '#ea580c'),
-    '购买金额'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['notes']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes'], '#64748b'),
-    '其他备注'
+    profileData,
+    fieldSchemas,
+    fieldSchemaColorMap,
+    fieldSchemaMap,
+    handledProfileFieldKeys,
+    preferences
   );
 }
 
@@ -1138,11 +1266,35 @@ function buildConversationListDecoration(
   detail: ContactProfileDetailV1 | null,
   displayItems: ContactTagSchemaV1['items'],
   values: ContactTagsResponseV1,
-  fieldSchemaColorMap: Map<string, string>
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  fieldSchemaColorMap: Map<string, string>,
+  preferences?: ConversationListDecorationPreferences
 ): ContactConversationListDecorationsResponseV1['decorations'][number] {
   const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
   const chips: ContactConversationListChipV1[] = [];
   const consumedItemIds = new Set<string>();
+  const handledProfileFieldKeys = new Set<string>();
+  const fieldSchemaMap = buildConversationFieldSchemaMap(fieldSchemas);
+  const profileData = detail?.profileData ?? {};
+
+  const appendProfileChip = (
+    profileKeys: string[],
+    text: string,
+    color?: string,
+    label?: string,
+    defaultVisible = true
+  ) => {
+    profileKeys.forEach((fieldKey) => handledProfileFieldKeys.add(fieldKey.trim()));
+    if (!resolveContactProfileSummaryFieldVisibility(fieldSchemaMap, preferences, profileKeys, defaultVisible)) {
+      return;
+    }
+    appendConversationListChip(
+      chips,
+      text,
+      resolveConversationFieldSchemaColor(fieldSchemaColorMap, profileKeys, color),
+      label
+    );
+  };
 
   const appendMappedTagOrProfileChips = (
     tagKey: string,
@@ -1150,6 +1302,7 @@ function buildConversationListDecoration(
     color?: string,
     label?: string
   ) => {
+    profileKeys.forEach((fieldKey) => handledProfileFieldKeys.add(fieldKey.trim()));
     const matchedItem = displayItems.find((item) => item.key.trim() === tagKey);
     const valueEntry = matchedItem ? valuesByItemId.get(matchedItem.id.trim()) : undefined;
     if (matchedItem && valueEntry) {
@@ -1160,86 +1313,41 @@ function buildConversationListDecoration(
         return;
       }
     }
-    appendConversationListChip(
-      chips,
-      readConversationProfileDataValue(detail?.profileData ?? {}, profileKeys),
-      resolveConversationFieldSchemaColor(fieldSchemaColorMap, profileKeys, color),
-      label
-    );
+    appendProfileChip(profileKeys, readConversationProfileDataValue(profileData, profileKeys), color, label);
   };
 
-  const profileData = detail?.profileData ?? {};
-  appendConversationListChip(
-    chips,
-    resolveConversationLanguageLabel(profileData.language),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['language'], '#2563eb'),
-    '语种'
-  );
-  appendConversationListChip(
-    chips,
-    resolveConversationProjectedName(detail, rowTitle),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['name'], '#22c55e'),
-    '姓名'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['age']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['age'], '#84cc16'),
-    '年龄'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['income']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['income'], '#f97316'),
-    '收入'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['profession']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['profession'], '#64748b'),
-    '职业'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['interests']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['interests'], '#334155'),
-    '爱好'
-  );
+  appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名');
+  appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
+  appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
+  appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
+  appendProfileChip(['interests'], readConversationProfileDataValue(profileData, ['interests']), '#334155', '爱好');
   appendMappedTagOrProfileChips('sourceChannel', ['sourceChannel'], '#0ea5e9', '来源渠道');
   appendMappedTagOrProfileChips('location', ['location'], '#0284c7', '所在地');
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['nationality']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['nationality'], '#1d4ed8'),
-    '国籍'
-  );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(['nationality'], readConversationProfileDataValue(profileData, ['nationality']), '#1d4ed8', '国籍');
+  appendProfileChip(
+    CONVERSATION_FIRST_CONTACT_FIELD_KEYS,
     buildConversationDaysLabel(readConversationFirstContactDateValue(profileData)),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, CONVERSATION_FIRST_CONTACT_FIELD_KEYS, '#7c3aed'),
+    '#7c3aed',
     '对接天数'
   );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['maritalStatus'],
     buildConversationMappedLabel(
       profileData.maritalStatus,
       LEGACY_CONVERSATION_MARITAL_STATUS_LABELS
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['maritalStatus'], '#ec4899'),
+    '#ec4899',
     '婚姻状态'
   );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['purchaseStatus', 'purchaseCount'],
     buildConversationPurchaseLabel(profileData),
-    resolveConversationFieldSchemaColor(
-      fieldSchemaColorMap,
-      ['purchaseStatus', 'purchaseCount'],
-      '#d97706'
-    ),
+    '#d97706',
     '购买状态'
   );
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['certificationStatus'],
     buildConversationMappedLabel(
       profileData.certificationStatus,
       {
@@ -1248,29 +1356,28 @@ function buildConversationListDecoration(
       },
       { positiveOnly: true }
     ),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['certificationStatus'], '#0891b2'),
+    '#0891b2',
     '是否认证'
   );
   appendMappedTagOrProfileChips('intentNote', ['intentNote'], '#8b5cf6', '意向判断');
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['transactionAccount']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['transactionAccount'], '#475569'),
-    '交易账号'
-  );
-  appendConversationListChip(
-    chips,
-    readConversationProfileDataValue(profileData, ['virtualPlatform']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['virtualPlatform'], '#0f172a'),
-    '虚拟平台'
-  );
+  appendProfileChip(['transactionAccount'], readConversationProfileDataValue(profileData, ['transactionAccount']), '#475569', '交易账号');
+  appendProfileChip(['virtualPlatform'], readConversationProfileDataValue(profileData, ['virtualPlatform']), '#0f172a', '虚拟平台');
   appendMappedTagOrProfileChips('budgetRange', ['budgetRange'], '#f97316', '预算区间');
   appendMappedTagOrProfileChips('purchaseAmount', ['purchaseAmount'], '#ea580c', '购买金额');
-  appendConversationListChip(
-    chips,
+  appendProfileChip(
+    ['notes'],
     readConversationProfileDataValue(profileData, ['notes']),
-    resolveConversationFieldSchemaColor(fieldSchemaColorMap, ['notes'], '#64748b'),
+    '#64748b',
     '其他备注'
+  );
+  appendAdditionalConversationProfileDataChips(
+    chips,
+    profileData,
+    fieldSchemas,
+    fieldSchemaColorMap,
+    fieldSchemaMap,
+    handledProfileFieldKeys,
+    preferences
   );
 
   for (const item of displayItems) {
@@ -1295,10 +1402,12 @@ function buildCachedConversationListDecoration(
   conversationId: string,
   rowTitle: string | undefined,
   match: ConversationListMatchedContactContext,
-  fieldSchemaColorMap: Map<string, string>
+  fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+  fieldSchemaColorMap: Map<string, string>,
+  preferences?: ConversationListDecorationPreferences
 ): ContactConversationListDecorationsResponseV1['decorations'][number] {
   const chips: ContactConversationListChipV1[] = [];
-  appendConversationProfileDataChips(chips, match.detail, rowTitle, fieldSchemaColorMap);
+  appendConversationProfileDataChips(chips, match.detail, rowTitle, fieldSchemas, fieldSchemaColorMap, preferences);
 
   return {
     conversationId,
@@ -1408,9 +1517,14 @@ async function resolveConversationListMatchedContactContext(
     row: ContactConversationListLookupV1,
     displayItems: ContactTagSchemaV1['items'],
     context: ConversationListDecorationResolveContext,
-    fieldSchemaColorMap: Map<string, string>
+    fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+    fieldSchemaColorMap: Map<string, string>,
+    preferences?: ConversationListDecorationPreferences
   ) {
-    const cacheKey = buildConversationListDecorationKey(accountId, row);
+    const cacheKey = [
+      buildConversationListDecorationKey(accountId, row),
+      serializeConversationListDecorationPreferences(preferences)
+    ].join('|summary:');
     const cached = conversationListDecorationCache.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt < CONTACT_CONVERSATION_LIST_CACHE_TTL_MS) {
       return cached.decoration;
@@ -1443,7 +1557,9 @@ async function resolveConversationListMatchedContactContext(
         matchedDetail,
         displayItems,
         { values: [] },
-        fieldSchemaColorMap
+        fieldSchemas,
+        fieldSchemaColorMap,
+        preferences
       );
       conversationListDecorationCache.set(cacheKey, {
         decoration,
@@ -1476,7 +1592,9 @@ async function resolveConversationListMatchedContactContext(
       matchedDetail,
       displayItems,
       values,
-      fieldSchemaColorMap
+      fieldSchemas,
+      fieldSchemaColorMap,
+      preferences
     );
     conversationListDecorationCache.set(cacheKey, {
       decoration,
@@ -1488,7 +1606,9 @@ async function resolveConversationListMatchedContactContext(
   async function resolveConversationListLegacyFallbackDecorations(
     accountId: string,
     rows: ContactConversationListLookupV1[],
-    fieldSchemaColorMap: Map<string, string>
+    fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
+    fieldSchemaColorMap: Map<string, string>,
+    preferences?: ConversationListDecorationPreferences
   ) {
     const decorations: ContactConversationListDecorationsResponseV1['decorations'] = [];
     for (const row of rows) {
@@ -1502,7 +1622,9 @@ async function resolveConversationListMatchedContactContext(
         row.conversationId,
         row.title,
         match,
-        fieldSchemaColorMap
+        fieldSchemas,
+        fieldSchemaColorMap,
+        preferences
       ));
     }
     return { decorations };
@@ -1822,7 +1944,7 @@ async function resolveConversationListMatchedContactContext(
       }
       return result;
     },
-    async resolveConversationListDecorations(accountId, rows) {
+    async resolveConversationListDecorations(accountId, rows, preferences) {
       const normalizedAccountId = accountId.trim();
       const normalizedRows = normalizeConversationListLookupRows(rows);
       if (!normalizedAccountId || normalizedRows.length === 0) {
@@ -1839,7 +1961,9 @@ async function resolveConversationListMatchedContactContext(
         return resolveConversationListLegacyFallbackDecorations(
           normalizedAccountId,
           normalizedRows,
-          fieldSchemaColorMap
+          fieldSchemas,
+          fieldSchemaColorMap,
+          preferences
         );
       }
       const displayItems = buildConversationListDisplayItems(schema);
@@ -1857,7 +1981,9 @@ async function resolveConversationListMatchedContactContext(
               row,
               displayItems,
               context,
-              fieldSchemaColorMap
+              fieldSchemas,
+              fieldSchemaColorMap,
+              preferences
             );
           } catch (error) {
             console.warn('[contact-profile-runtime] conversation decoration row skipped', {

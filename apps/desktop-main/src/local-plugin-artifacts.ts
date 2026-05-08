@@ -37,7 +37,13 @@ const contactProfileInjectedPanelRuntime = String.raw`
             noOptions: '未配置选项',
             chooseLanguage: '选择语言',
             fieldColor: '字段颜色',
-            valueColor: '值颜色'
+            valueColor: '值颜色',
+            summaryDisplay: '摘要显示',
+            summaryDisplayHint: '控制客户列表和对话顶部显示的资料字段，仅影响当前业务员。',
+            summaryDisplayDefault: '恢复默认',
+            summarySaved: '摘要显示已更新',
+            fieldColumn: '资料',
+            displayColumn: '显示'
           }
         : {
             title: 'Customer Extra Info',
@@ -56,9 +62,17 @@ const contactProfileInjectedPanelRuntime = String.raw`
             noOptions: 'No options configured',
             chooseLanguage: 'Select language',
             fieldColor: 'Field color',
-            valueColor: 'Value color'
+            valueColor: 'Value color',
+            summaryDisplay: 'Summary Display',
+            summaryDisplayHint: 'Control profile fields shown in the customer list and chat header for this operator only.',
+            summaryDisplayDefault: 'Restore defaults',
+            summarySaved: 'Summary display updated',
+            fieldColumn: 'Profile',
+            displayColumn: 'Show'
           };
       const panelDefaultColor = '#2563eb';
+      const panelSummaryProtectedFieldKeys = new Set(['name', 'displayName', 'avatarUrl', 'avatarAssetId', 'targetUid', 'peerId', 'conversationId', 'kind']);
+      const panelSummaryDefaultVisibleFieldKeys = new Set(['language', 'name', 'age', 'income', 'profession', 'interests', 'sourceChannel', 'location', 'nationality', 'firstContactDate', 'beginTime', 'remarkFirstContactDate', 'maritalStatus', 'purchaseStatus', 'purchaseCount', 'certificationStatus', 'intentNote', 'transactionAccount', 'virtualPlatform', 'budgetRange', 'purchaseAmount', 'notes']);
       const panelLanguageOptions = [
         { value: 'zh-CN', zh: '简体中文', en: 'Simplified Chinese' },
         { value: 'zh-TW', zh: '繁體中文', en: 'Traditional Chinese' },
@@ -459,6 +473,42 @@ const contactProfileInjectedPanelRuntime = String.raw`
           });
       }
 
+      function normalizePanelSummaryVisibilityOverrides(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          return {};
+        }
+        return Object.keys(value).reduce((memo, key) => {
+          const fieldKey = normalizePanelText(key);
+          if (fieldKey) {
+            memo[fieldKey] = value[key] !== false;
+          }
+          return memo;
+        }, {});
+      }
+
+      function resolvePanelSummaryFieldVisibility(field) {
+        const fieldKey = normalizePanelText(field && field.fieldKey);
+        if (!fieldKey) {
+          return false;
+        }
+        const overrides = state && state.summaryVisibilityOverrides ? state.summaryVisibilityOverrides : {};
+        if (Object.prototype.hasOwnProperty.call(overrides, fieldKey)) {
+          return overrides[fieldKey] !== false;
+        }
+        if (typeof field.listVisible === 'boolean') {
+          return field.listVisible;
+        }
+        if (typeof field.showInConversationList === 'boolean') {
+          return field.showInConversationList;
+        }
+        return panelSummaryDefaultVisibleFieldKeys.has(fieldKey);
+      }
+
+      function isPanelSummaryVisibilityField(field) {
+        const fieldKey = normalizePanelText(field && field.fieldKey);
+        return Boolean(fieldKey && !panelSummaryProtectedFieldKeys.has(fieldKey));
+      }
+
       function getProfileSectionOrder(position) {
         const normalized = normalizePanelText(position || 'profile').toLowerCase();
         if (normalized === 'core' || normalized === 'basic' || normalized === 'basics' || normalized === 'base') {
@@ -617,8 +667,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const style = document.createElement('style');
         style.id = styleId;
         style.textContent = [
-          '.kt4-contact-profile-panel-root{position:fixed;inset:0;z-index:2147483646;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}',
-          '.kt4-contact-profile-panel{position:absolute;top:0;right:0;bottom:0;width:min(342px,calc(100vw - 58px));box-sizing:border-box;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
+          '.kt4-contact-profile-panel-root{position:fixed;inset:0;z-index:2147483644;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--kt4-contact-profile-panel-toolbar-offset:0px;}',
+          '.kt4-contact-profile-panel{position:absolute;top:0;right:var(--kt4-contact-profile-panel-toolbar-offset,0px);bottom:0;width:min(342px,calc(100vw - var(--kt4-contact-profile-panel-toolbar-offset,0px) - 58px));box-sizing:border-box;padding:0!important;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
           '.kt4-contact-profile-panel[data-repaint="true"]{animation:none;}',
           '@keyframes kt4ContactProfilePanelIn{from{transform:translateX(104%);}to{transform:translateX(0);}}',
           '.kt4-contact-profile-panel__rail{position:absolute;left:-46px;top:92px;width:46px;padding:8px 5px;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;align-items:center;border-radius:18px 0 0 18px;background:rgba(20,24,31,.88);border:1px solid rgba(255,255,255,.12);border-right:none;box-shadow:-12px 12px 30px rgba(0,0,0,.24);backdrop-filter:blur(14px);}',
@@ -629,7 +679,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__rail-button[data-action="reset"]{color:#f3c86b;}',
           '.kt4-contact-profile-panel__rail-button[data-action="cancel"]{color:#f08f8f;}',
           '.kt4-contact-profile-panel__rail-button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
-          '.kt4-contact-profile-panel__shell{height:100%;display:flex;flex-direction:column;min-width:0;}',
+          '.kt4-contact-profile-panel__shell{width:100%;height:100%;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;}',
           '.kt4-contact-profile-panel__header{padding:20px 18px 13px;border-bottom:1px solid rgba(255,255,255,.09);}',
           '.kt4-contact-profile-panel__eyebrow{font-size:12px;color:rgba(226,232,240,.58);margin-bottom:5px;}',
           '.kt4-contact-profile-panel__title{font-size:18px;line-height:1.25;font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
@@ -645,28 +695,49 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-message[data-tone="error"]{border-color:rgba(248,113,113,.24);color:#ffc6c6;}',
           '.kt4-contact-profile-panel-message[data-tone="success"]{border-color:rgba(94,230,168,.22);color:#bdf7d8;}',
           '.kt4-contact-profile-panel__section{margin-top:14px;}',
-          '.kt4-contact-profile-panel__section-title{font-size:13px;font-weight:700;color:rgba(255,255,255,.88);margin:0 0 8px;}',
-          '.kt4-contact-profile-panel__field{position:relative;display:grid;grid-template-columns:84px minmax(0,1fr) 28px;gap:8px;align-items:center;margin-bottom:8px;padding:8px 9px;border:1px solid rgba(255,255,255,.08);border-radius:13px;background:rgba(255,255,255,.045);}',
-          '.kt4-contact-profile-panel__field[data-multiline="true"]{align-items:start;}',
+          '.kt4-contact-profile-panel__section-title{font-size:13px;font-weight:700;color:rgba(255,255,255,.88);margin:0;}',
+          '.kt4-contact-profile-panel__field-columns{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:8px;align-items:center;margin:0 0 5px;padding:0 1px;font-size:11px;line-height:1.35;font-weight:600;color:rgba(226,232,240,.46);}',
+          '.kt4-contact-profile-panel__field-columns span:last-child{text-align:center;}',
+          '.kt4-contact-profile-panel__field{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:8px;align-items:center;margin-bottom:4px;padding:4px 0;border:0;border-radius:0;background:transparent;}',
+          '.kt4-contact-profile-panel__field[data-field-layout="complex"]{display:block;margin-bottom:8px;padding:5px 0;}',
+          '.kt4-contact-profile-panel__field-heading{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:8px;align-items:center;margin:0 0 6px;}',
+          '.kt4-contact-profile-panel__field-heading-main{display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:6px;align-items:center;min-width:0;}',
+          '.kt4-contact-profile-panel__field-main{display:grid;grid-template-columns:78px minmax(0,1fr) 24px;gap:6px;align-items:center;min-width:0;}',
+          '.kt4-contact-profile-panel__field-content{width:100%;box-sizing:border-box;min-width:0;}',
+          '.kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{min-height:64px;padding:7px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);box-sizing:border-box;}',
           '.kt4-contact-profile-panel__label{font-size:12px;color:rgba(226,232,240,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
-          '.kt4-contact-profile-panel__field-control{min-width:0;}',
+          '.kt4-contact-profile-panel__field-control{min-width:0;width:100%;box-sizing:border-box;}',
           '.kt4-contact-profile-panel__input,.kt4-contact-profile-panel__select,.kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel__picker{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px;line-height:1.35;min-width:0;text-align:right;}',
           '.kt4-contact-profile-panel__select{text-align:right;padding-right:0;}',
           '.kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:dark;}',
           '.kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.88;filter:brightness(0) saturate(100%) invert(88%) sepia(35%) saturate(748%) hue-rotate(340deg) brightness(103%) contrast(101%);cursor:pointer;}',
           '.kt4-contact-profile-panel__textarea{text-align:left;}',
-          '.kt4-contact-profile-panel__textarea{resize:vertical;min-height:66px;}',
+          '.kt4-contact-profile-panel__textarea{resize:vertical;min-height:66px;display:block;}',
           '.kt4-contact-profile-panel__select option{color:#111827;background:#fff;}',
           '.kt4-contact-profile-panel__picker{padding:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
           '.kt4-contact-profile-panel__picker:hover{color:#f3c86b;}',
-          '.kt4-contact-profile-panel__color{width:28px;min-width:28px;height:18px;display:block;box-sizing:border-box;padding:0;border:0;border-radius:4px;background:transparent;overflow:hidden;cursor:pointer;appearance:none;-webkit-appearance:none;}',
+          '.kt4-contact-profile-panel__color{width:24px;min-width:24px;height:16px;display:block;box-sizing:border-box;padding:0;border:0;border-radius:4px;background:transparent;overflow:hidden;cursor:pointer;appearance:none;-webkit-appearance:none;}',
           '.kt4-contact-profile-panel__color::-webkit-color-swatch-wrapper{padding:0;border:0;border-radius:4px;}',
           '.kt4-contact-profile-panel__color::-webkit-color-swatch{border:1px solid rgba(255,255,255,.2);border-radius:4px;}',
           '.kt4-contact-profile-panel__color:disabled{opacity:.42;cursor:not-allowed;}',
-          '.kt4-contact-profile-panel__color-placeholder{display:block;width:28px;min-width:28px;}',
-          '.kt4-contact-profile-panel__tag-options{display:flex;flex-wrap:wrap;gap:6px;}',
-          '.kt4-contact-profile-panel__tag-option{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.12);font-size:12px;color:rgba(255,255,255,.78);}',
+          '.kt4-contact-profile-panel__color-placeholder{display:block;width:24px;min-width:24px;}',
+          '.kt4-contact-profile-panel__tag-options{display:flex;flex-wrap:wrap;gap:5px;max-width:100%;}',
+          '.kt4-contact-profile-panel__field[data-field-kind="multi-select"] .kt4-contact-profile-panel__tag-options{align-content:flex-start;}',
+          '.kt4-contact-profile-panel__tag-option{display:inline-flex;align-items:center;gap:5px;min-height:24px;max-width:100%;box-sizing:border-box;padding:3px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.12);font-size:12px;line-height:1.3;color:rgba(255,255,255,.78);}',
+          '.kt4-contact-profile-panel__tag-option input{flex:0 0 auto;}',
           '.kt4-contact-profile-panel__tag-option input{accent-color:#d5a84f;}',
+          '.kt4-contact-profile-panel__section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;}',
+          '.kt4-contact-profile-panel__section-head .kt4-contact-profile-panel__section-title{margin:0;}',
+          '.kt4-contact-profile-panel__text-button{border:0;background:transparent;color:#f3c86b;font:inherit;font-size:12px;line-height:1.4;padding:2px 0;cursor:pointer;}',
+          '.kt4-contact-profile-panel__text-button:disabled{opacity:.45;cursor:not-allowed;}',
+          '.kt4-contact-profile-panel__hint{font-size:12px;line-height:1.45;color:rgba(226,232,240,.58);margin:-2px 0 9px;}',
+          '.kt4-contact-profile-panel__field-visibility{display:flex;align-items:center;justify-content:center;min-height:24px;}',
+          '.kt4-contact-profile-panel__field-heading .kt4-contact-profile-panel__field-visibility{min-height:24px;}',
+          '.kt4-contact-profile-panel__summary-toggle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:8px;color:rgba(255,255,255,.78);cursor:pointer;}',
+          '.kt4-contact-profile-panel__summary-toggle:hover{background:rgba(255,255,255,.08);}',
+          '.kt4-contact-profile-panel__summary-toggle input{width:14px;height:14px;margin:0;accent-color:#d5a84f;cursor:pointer;}',
+          '.kt4-contact-profile-panel__summary-toggle input:disabled{cursor:not-allowed;}',
+          '.kt4-contact-profile-panel__summary-placeholder{display:block;width:24px;height:24px;}',
           '.kt4-contact-profile-panel__muted{font-size:12px;color:rgba(255,255,255,.52);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color:#1f2937;background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(246,248,251,.94));border-left-color:rgba(15,23,42,.1);box-shadow:-18px 0 42px rgba(31,41,55,.14);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel{color-scheme:light;}',
@@ -684,16 +755,44 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message[data-tone="error"]{border-color:rgba(199,80,80,.22);color:#c75050;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message[data-tone="success"]{border-color:rgba(53,169,111,.22);color:#35a96f;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__section-title{color:rgba(15,23,42,.86);}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field{background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field-columns{color:rgba(51,65,85,.46);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{border-color:rgba(15,23,42,.08);background:rgba(255,255,255,.58);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker{color:#111827;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker:hover{color:#b88721;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__color::-webkit-color-swatch{border-color:rgba(15,23,42,.18);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:light;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.86;filter:brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(1375%) hue-rotate(359deg) brightness(91%) contrast(88%);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__tag-option{color:rgba(15,23,42,.76);border-color:rgba(15,23,42,.12);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__text-button{color:#b88721;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__hint{color:rgba(51,65,85,.58);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__summary-toggle{color:rgba(15,23,42,.76);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__summary-toggle:hover{background:rgba(15,23,42,.06);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__muted{color:rgba(15,23,42,.48);}'
         ].join('');
         document.head.appendChild(style);
+      }
+
+      function getContactProfilePanelToolbarOffset() {
+        const toolbar = document && document.querySelector('.kt4-social-quick-toolbar-root');
+        if (!toolbar || !(toolbar instanceof HTMLElement)) {
+          return 0;
+        }
+        const style = window && window.getComputedStyle ? window.getComputedStyle(toolbar) : null;
+        if (style && (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) <= 0)) {
+          return 0;
+        }
+        const rect = toolbar.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) {
+          return 0;
+        }
+        return Math.max(0, Math.min(96, Math.round(rect.width)));
+      }
+
+      function applyContactProfilePanelToolbarOffset(root) {
+        const offset = getContactProfilePanelToolbarOffset();
+        root.style.setProperty('--kt4-contact-profile-panel-toolbar-offset', offset + 'px');
+        root.dataset.toolbarOffset = String(offset);
+        return offset;
       }
 
       function ensurePanelRoot() {
@@ -707,6 +806,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           document.body.appendChild(root);
         }
         root.dataset.kt4Theme = resolvePanelTheme();
+        applyContactProfilePanelToolbarOffset(root);
         return root;
       }
 
@@ -788,6 +888,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           fieldSchemas: result && result.fieldSchemas ? result.fieldSchemas : null,
           tagSchema: result && result.tagSchema ? result.tagSchema : null,
           tagValues: result && result.tagValues ? result.tagValues : null,
+          summaryVisibilityOverrides: normalizePanelSummaryVisibilityOverrides(result && result.summaryVisibilityOverrides),
+          summaryVisibilitySaving: false,
           profileDraft: buildDraftProfileData(
             result && result.detail ? result.detail : null,
             conversation,
@@ -946,6 +1048,38 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
       }
 
+      function renderProfileFieldVisibilityControl(field, label) {
+        if (!isPanelSummaryVisibilityField(field)) {
+          return '<span class="kt4-contact-profile-panel__summary-placeholder" aria-hidden="true"></span>';
+        }
+        const fieldKey = normalizePanelText(field && field.fieldKey);
+        const saving = Boolean(state && state.summaryVisibilitySaving);
+        const checked = resolvePanelSummaryFieldVisibility(field);
+        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(fieldKey) + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
+      }
+
+      function renderProfileFieldRow(field, label, controlHtml, colorControl, layout) {
+        const layoutKind = layout === 'textarea' ? 'textarea' : layout === 'multi-select' ? 'multi-select' : 'inline';
+        const visibilityControl = renderProfileFieldVisibilityControl(field, label);
+        if (layoutKind !== 'inline') {
+          return '<div class="kt4-contact-profile-panel__field" data-field-layout="complex" data-field-kind="' + layoutKind + '"><div class="kt4-contact-profile-panel__field-heading"><div class="kt4-contact-profile-panel__field-heading-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityControl + '</div></div><div class="kt4-contact-profile-panel__field-content"><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div></div></div>';
+        }
+        return '<div class="kt4-contact-profile-panel__field" data-field-layout="inline"><div class="kt4-contact-profile-panel__field-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityControl + '</div></div>';
+      }
+
+      function renderPanelFieldRow(label, controlHtml, colorControl, layout) {
+        const layoutKind = layout === 'textarea' ? 'textarea' : layout === 'multi-select' ? 'multi-select' : 'inline';
+        const visibilityPlaceholder = '<span class="kt4-contact-profile-panel__summary-placeholder" aria-hidden="true"></span>';
+        if (layoutKind !== 'inline') {
+          return '<div class="kt4-contact-profile-panel__field" data-field-layout="complex" data-field-kind="' + layoutKind + '"><div class="kt4-contact-profile-panel__field-heading"><div class="kt4-contact-profile-panel__field-heading-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityPlaceholder + '</div></div><div class="kt4-contact-profile-panel__field-content"><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div></div></div>';
+        }
+        return '<div class="kt4-contact-profile-panel__field" data-field-layout="inline"><div class="kt4-contact-profile-panel__field-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityPlaceholder + '</div></div>';
+      }
+
+      function renderProfileFieldColumnHeader() {
+        return '<div class="kt4-contact-profile-panel__field-columns" aria-hidden="true"><span>' + escapePanelHtml(labels.fieldColumn) + '</span><span>' + escapePanelHtml(labels.displayColumn) + '</span></div>';
+      }
+
       function renderProfileField(field) {
         const fieldKey = normalizePanelText(field && field.fieldKey);
         const meta = getFieldMeta(field);
@@ -956,21 +1090,21 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const fieldColor = resolvePanelColorInputValue(fieldColorDraft[fieldKey], field && field.color);
         const colorControl = '<input class="kt4-contact-profile-panel__color" type="color" data-profile-color-field="' + escapePanelHtml(fieldKey) + '" value="' + escapePanelHtml(fieldColor) + '" title="' + escapePanelHtml(labels.fieldColor) + '" aria-label="' + escapePanelHtml(label + ' ' + labels.fieldColor) + '" />';
         if (meta.type === 'textarea') {
-          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><textarea class="kt4-contact-profile-panel__textarea" rows="3" ' + common + '>' + escapePanelHtml(value) + '</textarea></div>' + colorControl + '</div>';
+          return renderProfileFieldRow(field, label, '<textarea class="kt4-contact-profile-panel__textarea" rows="3" ' + common + '>' + escapePanelHtml(value) + '</textarea>', colorControl, 'textarea');
         }
         if (meta.type === 'language') {
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><button type="button" class="kt4-contact-profile-panel__picker" data-profile-language-field="' + escapePanelHtml(fieldKey) + '" title="' + escapePanelHtml(labels.chooseLanguage) + '" aria-label="' + escapePanelHtml(label + ' ' + labels.chooseLanguage) + '">' + escapePanelHtml(resolvePanelLanguageLabel(value)) + '</button></div>' + colorControl + '</div>';
+          return renderProfileFieldRow(field, label, '<button type="button" class="kt4-contact-profile-panel__picker" data-profile-language-field="' + escapePanelHtml(fieldKey) + '" title="' + escapePanelHtml(labels.chooseLanguage) + '" aria-label="' + escapePanelHtml(label + ' ' + labels.chooseLanguage) + '">' + escapePanelHtml(resolvePanelLanguageLabel(value)) + '</button>', colorControl, 'inline');
         }
         if (meta.type === 'select') {
           const options = Array.isArray(meta.options) ? meta.options : [];
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + colorControl + '</div>';
+          return renderProfileFieldRow(field, label, '<select class="kt4-contact-profile-panel__select" ' + common + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === value ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select>', colorControl, 'inline');
         }
         if (meta.type === 'multi_select') {
           const selected = new Set(Array.isArray(value) ? value : normalizePanelMultiSelectValue(value));
           const options = Array.isArray(meta.options) ? meta.options : [];
-          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div></div>' + colorControl + '</div>';
+          return renderProfileFieldRow(field, label, '<div class="kt4-contact-profile-panel__tag-options" data-profile-multi-field="' + escapePanelHtml(fieldKey) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div>', colorControl, 'multi-select');
         }
-        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'datetime' ? 'datetime-local' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' /></div>' + colorControl + '</div>';
+        return renderProfileFieldRow(field, label, '<input class="kt4-contact-profile-panel__input" type="' + (meta.type === 'date' ? 'date' : meta.type === 'datetime' ? 'datetime-local' : meta.type === 'number' ? 'number' : 'text') + '"' + (meta.step ? ' step="' + escapePanelHtml(meta.step) + '"' : '') + ' value="' + escapePanelHtml(value) + '" ' + common + ' />', colorControl, 'inline');
       }
 
       function renderProfileSections() {
@@ -986,13 +1120,15 @@ const contactProfileInjectedPanelRuntime = String.raw`
           }
           grouped.get(position).push(field);
         });
-        return Array.from(grouped.entries()).map(([position, sectionFields]) => {
+        return Array.from(grouped.entries()).map(([position, sectionFields], index) => {
           const sectionLabel = position === 'core'
             ? labels.profile
             : position === 'extension'
               ? (locale === 'zh-CN' ? '扩展信息' : 'Extended Info')
               : labels.profile;
-          return '<section class="kt4-contact-profile-panel__section"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(sectionLabel) + '</h3>' + sectionFields.map(renderProfileField).join('') + '</section>';
+          const saving = Boolean(state && state.summaryVisibilitySaving);
+          const sectionHead = '<div class="kt4-contact-profile-panel__section-head"><h3 class="kt4-contact-profile-panel__section-title">' + escapePanelHtml(sectionLabel) + '</h3>' + (index === 0 ? '<button type="button" class="kt4-contact-profile-panel__text-button" data-summary-visibility-reset="true"' + (saving ? ' disabled' : '') + '>' + escapePanelHtml(labels.summaryDisplayDefault) + '</button>' : '') + '</div>';
+          return '<section class="kt4-contact-profile-panel__section">' + sectionHead + renderProfileFieldColumnHeader() + sectionFields.map(renderProfileField).join('') + '</section>';
         }).join('');
       }
 
@@ -1012,16 +1148,16 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const options = getEnabledTagOptions(item);
           const selectedValue = normalizePanelText(draft.value);
           const valueStyle = selectedValue ? ' style="color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
-          return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><select class="kt4-contact-profile-panel__select" ' + common + valueStyle + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select></div>' + valueColorControl + '</div>';
+          return renderPanelFieldRow(label, '<select class="kt4-contact-profile-panel__select" ' + common + valueStyle + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select>', valueColorControl, 'inline');
         }
         if (item.itemType === 'multi_select') {
           const selected = new Set(Array.isArray(draft.values) ? draft.values : []);
           const options = getEnabledTagOptions(item);
-          return '<div class="kt4-contact-profile-panel__field" data-multiline="true"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div></div>' + valueColorControl + '</div>';
+          return renderPanelFieldRow(label, '<div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div>', valueColorControl, 'multi-select');
         }
         const value = normalizePanelText(draft.value);
         const valueStyle = value ? ' style="color:' + escapePanelHtml(resolvedValueColor) + ';caret-color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
-        return '<div class="kt4-contact-profile-panel__field"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control"><input class="kt4-contact-profile-panel__input" type="' + (item.itemType === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + valueStyle + ' /></div>' + valueColorControl + '</div>';
+        return renderPanelFieldRow(label, '<input class="kt4-contact-profile-panel__input" type="' + (item.itemType === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + valueStyle + ' />', valueColorControl, 'inline');
       }
 
       function renderTagSections() {
@@ -1051,6 +1187,43 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return html;
       }
 
+      async function persistPanelSummaryVisibilityOverrides(nextOverrides, root) {
+        if (!state || state.summaryVisibilitySaving) {
+          return;
+        }
+        if (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function') {
+          showPanelMessage('error', 'bridge.setContactProfileSummaryVisibilityOverrides unavailable');
+          return;
+        }
+        const previousOverrides = state.summaryVisibilityOverrides || {};
+        state.summaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(nextOverrides);
+        state.summaryVisibilitySaving = true;
+        renderPanel();
+        try {
+          await bridge.setContactProfileSummaryVisibilityOverrides(state.summaryVisibilityOverrides);
+          if (window && typeof window.__kt4ResetConversationListDecorationCache === 'function') {
+            window.__kt4ResetConversationListDecorationCache();
+          }
+          if (window && typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
+            window.__kt4ForceConversationListDecorationRefresh();
+          }
+          if (!state) {
+            return;
+          }
+          state.summaryVisibilitySaving = false;
+          renderPanel();
+          showPanelMessage('success', labels.summarySaved);
+        } catch (error) {
+          if (!state) {
+            return;
+          }
+          state.summaryVisibilityOverrides = previousOverrides;
+          state.summaryVisibilitySaving = false;
+          renderPanel();
+          showPanelMessage('error', labels.failed + ': ' + (error && error.message ? error.message : String(error)));
+        }
+      }
+
       function bindPanelEvents(root) {
         const saveButton = root.querySelector('[data-action="save"]');
         const resetButton = root.querySelector('[data-action="reset"]');
@@ -1072,13 +1245,39 @@ const contactProfileInjectedPanelRuntime = String.raw`
               detail: current.detail,
               fieldSchemas: current.fieldSchemas,
               tagSchema: current.tagSchema,
-              tagValues: current.tagValues
+              tagValues: current.tagValues,
+              summaryVisibilityOverrides: current.summaryVisibilityOverrides || {}
             }, '');
             renderPanel();
           });
         }
         if (cancelButton) {
           cancelButton.addEventListener('click', closePanel);
+        }
+        root.querySelectorAll('[data-summary-visibility-field]').forEach((input) => {
+          input.addEventListener('change', () => {
+            if (!state || state.summaryVisibilitySaving) {
+              return;
+            }
+            const fieldKey = normalizePanelText(input.getAttribute('data-summary-visibility-field'));
+            if (!fieldKey) {
+              return;
+            }
+            const nextOverrides = {
+              ...(state.summaryVisibilityOverrides || {}),
+              [fieldKey]: input.checked
+            };
+            void persistPanelSummaryVisibilityOverrides(nextOverrides, root);
+          });
+        });
+        const summaryResetButton = root.querySelector('[data-summary-visibility-reset]');
+        if (summaryResetButton) {
+          summaryResetButton.addEventListener('click', () => {
+            if (!state || state.summaryVisibilitySaving) {
+              return;
+            }
+            void persistPanelSummaryVisibilityOverrides({}, root);
+          });
         }
         root.querySelectorAll('[data-profile-field]').forEach((input) => {
           input.addEventListener('input', () => {
@@ -1383,6 +1582,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           fieldSchemas: null,
           tagSchema: null,
           tagValues: null,
+          summaryVisibilityOverrides: {},
+          summaryVisibilitySaving: false,
           profileDraft: {},
           fieldColorDraft: {},
           tagDraft: {},
@@ -9203,13 +9404,12 @@ ${contactProfileInjectedPanelRuntime}
         providerAction.setAttribute('aria-pressed', translationPreviewActiveProvider === 'ai-context' ? 'false' : 'true');
       }
       if (aiAction instanceof HTMLElement) {
-        const availability = getTelegramAIComposerAssistAvailability();
         const hasText = normalizeWhitespace(sourceText || '').length > 0;
         const actionState = resolveTelegramPreviewAIActionState(shell, context, sourceText);
         const pending = actionState.pending;
         const sendReady = actionState.sendReady;
         const bridgeAvailable = !!(bridge && typeof bridge.requestAIComposerAssist === 'function');
-        const disabled = !sendReady && (pending || !bridgeAvailable || (availability ? availability.available === false : false));
+        const disabled = !sendReady && (pending || !bridgeAvailable);
         const actionMarkup = resolveTelegramTranslationPreviewAIButtonMarkup(sendReady);
         if (aiAction.innerHTML !== actionMarkup) {
           aiAction.innerHTML = actionMarkup;
@@ -9222,7 +9422,7 @@ ${contactProfileInjectedPanelRuntime}
         aiAction.classList.toggle('is-send-ready', sendReady);
         aiAction.title = sendReady
           ? '发送 AI 生成内容'
-          : resolveTelegramAIComposerAssistTitle(availability, hasText, bridgeAvailable, pending);
+          : resolveTelegramAIComposerAssistTitle(null, hasText, bridgeAvailable, pending);
         aiAction.setAttribute('aria-label', aiAction.title);
       }
       shell.dataset.kt4PreviewProvider = translationPreviewActiveProvider === 'ai-context' ? 'ai-context' : 'local';
@@ -9320,15 +9520,6 @@ ${contactProfileInjectedPanelRuntime}
       });
 
       try {
-        const availability = await resolveTelegramAIComposerAssistAvailabilityForAction();
-        if (availability && availability.available === false) {
-          setTranslationPreviewMessage(shell, resolveTelegramAIComposerAssistAvailabilityTitle(availability), {
-            state: 'error',
-            meta: 'AI 助手',
-            renderFingerprint: fingerprint
-          });
-          return;
-        }
         const result = await bridge.requestAIComposerAssist({
           mode,
           conversationId: request.conversationId,
@@ -11696,18 +11887,10 @@ ${contactProfileInjectedPanelRuntime}
         });
         slot.appendChild(button);
       }
-      const availability = getTelegramAIMessageDisplayRetranslateAvailability();
-      const serviceUnavailable = availability ? availability.available === false : false;
-      if (serviceUnavailable) {
-        button.dataset.kt4Disabled = 'true';
-        button.tabIndex = -1;
-        button.setAttribute('aria-disabled', 'true');
-      } else {
-        delete button.dataset.kt4Disabled;
-        button.tabIndex = 0;
-        button.setAttribute('aria-disabled', 'false');
-      }
-      const title = resolveTelegramAIAvailabilityTitle(availability);
+      delete button.dataset.kt4Disabled;
+      button.tabIndex = 0;
+      button.setAttribute('aria-disabled', 'false');
+      const title = 'AI 上下文重翻，点击使用上下文重新翻译';
       button.title = title;
       button.setAttribute('aria-label', title);
       const nextMarkup = buildTelegramMessageDisplayAIMarkup();
@@ -11823,11 +12006,6 @@ ${contactProfileInjectedPanelRuntime}
         });
         if (!payload || !normalizeWhitespace(payload.conversationId || '')) {
           showTelegramMessageDisplayActionNotice(slot, '当前会话暂不可重翻');
-          return;
-        }
-        const availability = await resolveTelegramAIAvailabilityForAction();
-        if (availability && availability.available === false) {
-          showTelegramMessageDisplayActionNotice(slot, resolveTelegramAIAvailabilityTitle(availability));
           return;
         }
         fingerprint = buildMessageDisplayTranslationFingerprint(payload, 'zh-CN');
@@ -19000,12 +19178,11 @@ ${contactProfileInjectedPanelRuntime}
         const inputNode = findComposerElement();
         const sourceText = inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(inputNode) : '';
         const hasText = normalizeText(sourceText).length > 0;
-        const availability = getWhatsAppAIMessageDisplayRetranslateAvailability();
         const actionState = resolveWhatsAppPreviewAIActionState(shell, context);
         const pending = actionState.pending;
         const sendReady = actionState.sendReady;
         const bridgeAvailable = !!(bridge && typeof bridge.requestAIComposerAssist === 'function');
-        const disabled = !sendReady && (pending || !bridgeAvailable || (availability ? availability.available === false : false));
+        const disabled = !sendReady && (pending || !bridgeAvailable);
         const actionMarkup = resolveWhatsAppTranslationPreviewAIButtonMarkup(sendReady);
         if (aiAction.innerHTML !== actionMarkup) {
           aiAction.innerHTML = actionMarkup;
@@ -19018,7 +19195,7 @@ ${contactProfileInjectedPanelRuntime}
         aiAction.classList.toggle('is-send-ready', sendReady);
         aiAction.title = sendReady
           ? '发送 AI 生成内容'
-          : resolveWhatsAppAIComposerAssistTitle(availability, hasText, bridgeAvailable, pending);
+          : resolveWhatsAppAIComposerAssistTitle(null, hasText, bridgeAvailable, pending);
         aiAction.setAttribute('aria-label', aiAction.title);
       }
       shell.dataset.kt4PreviewProvider = translationPreviewActiveProvider === 'ai-context' ? 'ai-context' : 'local';
@@ -19830,15 +20007,6 @@ ${contactProfileInjectedPanelRuntime}
       });
 
       try {
-        const availability = await resolveWhatsAppAIAvailabilityForAction();
-        if (availability && availability.available === false) {
-          setWhatsAppTranslationPreviewMessage(shell, resolveWhatsAppAIAvailabilityTitle(availability), {
-            state: 'error',
-            meta: 'AI 助手',
-            renderFingerprint: fingerprint
-          });
-          return;
-        }
         const result = await bridge.requestAIComposerAssist({
           mode,
           conversationId: request.conversationId,
@@ -23626,11 +23794,6 @@ ${contactProfileInjectedPanelRuntime}
           showWhatsAppMessageDisplayActionNotice(slot, '当前会话暂不可重翻');
           return;
         }
-        const availability = await resolveWhatsAppAIAvailabilityForAction();
-        if (availability && availability.available === false) {
-          showWhatsAppMessageDisplayActionNotice(slot, resolveWhatsAppAIAvailabilityTitle(availability));
-          return;
-        }
         fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, 'zh-CN');
         const result = await bridge.requestAIMessageDisplayRetranslate({
           conversationId: payload.conversationId,
@@ -23755,20 +23918,10 @@ ${contactProfileInjectedPanelRuntime}
         });
         host.appendChild(badge);
       }
-      const availability = getWhatsAppAIMessageDisplayRetranslateAvailability();
-      const serviceUnavailable = availability ? availability.available === false : false;
-      if (serviceUnavailable) {
-        badge.dataset.kt4Disabled = 'true';
-        badge.tabIndex = 0;
-        const title = resolveWhatsAppAIAvailabilityTitle(availability);
-        badge.title = title;
-        badge.setAttribute('aria-label', title);
-      } else {
-        delete badge.dataset.kt4Disabled;
-        badge.tabIndex = 0;
-        badge.title = 'AI 上下文重翻，点击使用上下文重新翻译';
-        badge.setAttribute('aria-label', 'AI 上下文重翻，点击使用上下文重新翻译');
-      }
+      delete badge.dataset.kt4Disabled;
+      badge.tabIndex = 0;
+      badge.title = 'AI 上下文重翻，点击使用上下文重新翻译';
+      badge.setAttribute('aria-label', 'AI 上下文重翻，点击使用上下文重新翻译');
       const nextMarkup = buildWhatsAppMessageDisplayAIBadgeMarkup();
       if (badge.innerHTML !== nextMarkup) {
         badge.innerHTML = nextMarkup;

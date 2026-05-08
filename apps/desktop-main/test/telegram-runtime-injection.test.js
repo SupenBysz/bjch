@@ -597,6 +597,20 @@ test('local telegram runtime reserves footer notch space for preview toolbar', (
   assert.doesNotMatch(source, /padding-top: 28px !important;/);
 });
 
+test('local telegram shared contact profile panel uses complex field layout and dynamic toolbar offset', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+
+  assert.match(source, /--kt4-contact-profile-panel-toolbar-offset:0px/);
+  assert.match(source, /function getContactProfilePanelToolbarOffset/);
+  assert.match(source, /applyContactProfilePanelToolbarOffset\(root\)/);
+  assert.match(source, /data-field-layout="complex"/);
+  assert.match(source, /data-field-kind="textarea"/);
+  assert.match(source, /data-field-kind="multi-select"/);
+  assert.match(source, /kt4-contact-profile-panel__field-heading/);
+  assert.match(source, /kt4-contact-profile-panel__field-content/);
+  assert.doesNotMatch(source, /data-multiline="true"/);
+});
+
 test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
@@ -687,7 +701,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(panelSyncSnippet, /kt4ProviderKind/);
   assert.match(panelSyncSnippet, /translationPreviewActiveProvider === 'ai-context'/);
   assert.match(panelSyncSnippet, /typeof bridge\.requestAIComposerAssist === 'function'/);
-  assert.match(panelSyncSnippet, /getTelegramAIComposerAssistAvailability\(\)/);
+  assert.doesNotMatch(panelSyncSnippet, /getTelegramAIComposerAssistAvailability\(\)/);
   assert.match(panelSyncSnippet, /resolveTelegramPreviewAIActionState\(shell, context, sourceText\)/);
   assert.match(panelSyncSnippet, /const actionMarkup = resolveTelegramTranslationPreviewAIButtonMarkup\(sendReady\)/);
   assert.match(panelSyncSnippet, /aiAction\.innerHTML = actionMarkup/);
@@ -696,8 +710,8 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /kt4-telegram-translation-preview-panel-ai-send-icon/);
   assert.doesNotMatch(panelSyncSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
   assert.match(aiActionSnippet, /bridge\.requestAIComposerAssist\(\{/);
-  assert.match(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityForAction\(\)/);
-  assert.match(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityTitle\(availability\)/);
+  assert.doesNotMatch(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityForAction\(\)/);
+  assert.doesNotMatch(aiActionSnippet, /resolveTelegramAIComposerAssistAvailabilityTitle\(availability\)/);
   assert.match(source, /function getTelegramAIComposerAssistAvailability\(force\)/);
   assert.match(source, /bridge\.requestAIComposerAssistAvailability\(\{/);
   assert.match(source, /function resolveTelegramAIComposerAssistErrorText\(error\)/);
@@ -707,7 +721,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(aiActionSnippet, /setTranslationPreviewMessage\(shell, mode === 'refine_translate' \? 'AI 润色翻译中…' : 'AI 生成回复中…'/);
   assert.ok(
     aiActionSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <
-      aiActionSnippet.indexOf('const availability = await resolveTelegramAIComposerAssistAvailabilityForAction()')
+      aiActionSnippet.indexOf('bridge.requestAIComposerAssist({')
   );
   assert.match(aiActionSnippet, /applyTelegramManagedComposerText\(\{/);
   assert.match(aiActionSnippet, /source: 'ai_composer_reply_suggest'/);
@@ -867,11 +881,11 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   assert.notEqual(requestStart, -1);
   const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 6500);
   assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, true\)/);
-  assert.match(requestSnippet, /const availability = await resolveTelegramAIAvailabilityForAction\(\)/);
-  assert.match(requestSnippet, /showTelegramMessageDisplayActionNotice\(slot, resolveTelegramAIAvailabilityTitle\(availability\)\)/);
+  assert.doesNotMatch(requestSnippet, /const availability = await resolveTelegramAIAvailabilityForAction\(\)/);
+  assert.doesNotMatch(requestSnippet, /showTelegramMessageDisplayActionNotice\(slot, resolveTelegramAIAvailabilityTitle\(availability\)\)/);
   assert.ok(
     requestSnippet.indexOf('setTelegramMessageDisplayRetranslatePending(slot, true)') <
-      requestSnippet.indexOf('const availability = await resolveTelegramAIAvailabilityForAction()')
+      requestSnippet.indexOf('bridge.requestAIMessageDisplayRetranslate({')
   );
   assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, false\)/);
 });

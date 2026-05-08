@@ -515,6 +515,7 @@ export interface RuntimeContactProfilePanelLoadResultV1 {
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null;
   tagSchema: ContactTagSchemaV1 | null;
   tagValues: ContactTagsResponseV1 | null;
+  summaryVisibilityOverrides?: Record<string, boolean>;
 }
 
 export interface RuntimeContactProfilePanelFieldColorChangeV1 {

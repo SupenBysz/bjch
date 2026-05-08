@@ -550,6 +550,20 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /meta.type === 'number'/);
   assert.match(source, /data-profile-color-field/);
   assert.match(source, /data-tag-color-field/);
+  assert.match(source, /data-summary-visibility-field/);
+  assert.match(source, /setContactProfileSummaryVisibilityOverrides/);
+  assert.match(source, /kt4-contact-profile-panel__field-visibility/);
+  assert.match(source, /kt4-contact-profile-panel__field-columns/);
+  assert.match(source, /kt4-contact-profile-panel-root\{position:fixed;inset:0;z-index:2147483644;/);
+  assert.match(source, /--kt4-contact-profile-panel-toolbar-offset:0px/);
+  assert.match(source, /right:var\(--kt4-contact-profile-panel-toolbar-offset,0px\);bottom:0;width:min\(342px,calc\(100vw - var\(--kt4-contact-profile-panel-toolbar-offset,0px\) - 58px\)\);/);
+  assert.match(source, /function getContactProfilePanelToolbarOffset/);
+  assert.match(source, /applyContactProfilePanelToolbarOffset\(root\)/);
+  assert.match(source, /data-field-layout="complex"/);
+  assert.match(source, /data-field-kind="multi-select"/);
+  assert.match(source, /kt4-contact-profile-panel__field-heading/);
+  assert.match(source, /kt4-contact-profile-panel__field-content/);
+  assert.match(source, /function renderPanelFieldRow/);
   assert.match(source, /fieldColorChanges: buildFieldColorChanges()/);
   assert.match(source, /chatId,/);
   assert.match(source, /source: 'conversation-list-edit-button'/);
@@ -698,7 +712,7 @@ test('local whatsapp runtime wires AI message-display retranslate actions onto t
   assert.match(runtimeSnippet, /badge\.setAttribute\('role', 'button'\)/);
   assert.match(runtimeSnippet, /badge\.addEventListener\('click'/);
   assert.match(runtimeSnippet, /void requestWhatsAppMessageDisplayRetranslate\(slot\)/);
-  assert.match(runtimeSnippet, /showWhatsAppMessageDisplayActionNotice\(slot, resolveWhatsAppAIAvailabilityTitle\(availability\)\)/);
+  assert.doesNotMatch(runtimeSnippet, /showWhatsAppMessageDisplayActionNotice\(slot, resolveWhatsAppAIAvailabilityTitle\(availability\)\)/);
   assert.match(runtimeSnippet, /showWhatsAppMessageDisplayActionNotice\(slot, 'AI 正在重新翻译…'\)/);
   assert.match(runtimeSnippet, /showWhatsAppMessageDisplayActionNotice\(slot, 'AI 重翻完成'\)/);
   assert.match(runtimeSnippet, /provider: 'ai-context'/);
@@ -708,10 +722,10 @@ test('local whatsapp runtime wires AI message-display retranslate actions onto t
   const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 5200);
   assert.match(requestSnippet, /setWhatsAppMessageDisplayRetranslatePending\(slot, true\)/);
   assert.match(requestSnippet, /showWhatsAppMessageDisplayActionNotice\(slot, 'AI 正在重新翻译…'\)/);
-  assert.match(requestSnippet, /const availability = await resolveWhatsAppAIAvailabilityForAction\(\)/);
+  assert.doesNotMatch(requestSnippet, /const availability = await resolveWhatsAppAIAvailabilityForAction\(\)/);
   assert.ok(
     requestSnippet.indexOf('setWhatsAppMessageDisplayRetranslatePending(slot, true)') <
-      requestSnippet.indexOf('const availability = await resolveWhatsAppAIAvailabilityForAction()')
+      requestSnippet.indexOf('bridge.requestAIMessageDisplayRetranslate({')
   );
   assert.match(requestSnippet, /setWhatsAppMessageDisplayRetranslatePending\(slot, false\)/);
   assert.match(runtimeSnippet, /badge\.tabIndex = 0;/);
@@ -816,9 +830,10 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /aiSourceKind: 'refine_translate_result'/);
   assert.match(runtimeSnippet, /'reply_suggest_translated_draft'/);
   assert.match(runtimeSnippet, /await syncWhatsAppNativeComposerMirror\(\{/);
+  assert.doesNotMatch(runtimeSnippet, /const availability = await resolveWhatsAppAIAvailabilityForAction\(\)/);
   assert.ok(
     runtimeSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <
-      runtimeSnippet.indexOf('const availability = await resolveWhatsAppAIAvailabilityForAction()')
+      runtimeSnippet.indexOf('bridge.requestAIComposerAssist({')
   );
   assert.match(runtimeSnippet, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(runtimeSnippet, /setWhatsAppTranslationPreviewActiveProvider\(shell, 'ai-context'\)/);

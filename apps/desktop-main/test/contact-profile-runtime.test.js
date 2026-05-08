@@ -338,6 +338,71 @@ test('resolveConversationListDecorations combines profileData and /tags values',
   );
 });
 
+test('resolveConversationListDecorations applies operator summary visibility overrides', async () => {
+  const extendedFieldSchema = {
+    ...FIELD_SCHEMA,
+    fields: [
+      ...FIELD_SCHEMA.fields,
+      {
+        fieldKey: 'customScore',
+        label: '评分',
+        type: 'text',
+        position: 'extension',
+        sortOrder: 30,
+        color: '#f59e0b',
+        isEnabled: true,
+        listVisible: false
+      }
+    ]
+  };
+  const detail = createDetail({
+    profileData: {
+      customScore: 'A级'
+    }
+  });
+  const { runtime } = createRuntimeHarness({
+    cacheRuntime: {
+      async findCachedMatch() {
+        return {
+          matched: CONTACT,
+          detail
+        };
+      }
+    },
+    client: {
+      async getFieldSchemas() {
+        return extendedFieldSchema;
+      },
+      async getContactProfile() {
+        return detail;
+      },
+      async getContactTags() {
+        return {
+          version: TAG_SCHEMA.version,
+          values: []
+        };
+      }
+    }
+  });
+
+  const result = await runtime.resolveConversationListDecorations(
+    ACCOUNT.id,
+    [{ conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }],
+    {
+      summaryVisibilityOverrides: {
+        language: false,
+        beginTime: false,
+        customScore: true
+      }
+    }
+  );
+
+  assert.deepEqual(
+    result.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
+    [{ text: 'A级', label: '评分' }]
+  );
+});
+
 test('resolveObservedConversation uses live list matching without old remark fields', async () => {
   const detail = createDetail();
   const { runtime } = createRuntimeHarness({

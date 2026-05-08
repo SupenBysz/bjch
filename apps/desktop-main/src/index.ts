@@ -4765,6 +4765,26 @@ async function refreshWorkspaceConversationDecorations(
   );
 }
 
+function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const normalized: Record<string, boolean> = {};
+  for (const [key, visible] of Object.entries(value as Record<string, unknown>)) {
+    const fieldKey = `${key}`.trim();
+    if (fieldKey) {
+      normalized[fieldKey] = visible !== false;
+    }
+  }
+  return normalized;
+}
+
+function resolveContactProfileSummaryVisibilityOverrides() {
+  return normalizeContactProfileSummaryVisibilityOverrides(
+    localPersistenceRuntime.snapshot().workspacePreference?.contactProfileSummaryVisibilityOverrides
+  );
+}
+
 async function patchRuntimeConversationLanguageDecoration(
   platform: RuntimePlatform,
   instanceId: string | null | undefined,
@@ -7211,18 +7231,6 @@ async function requestAIComposerAssist(
       targetLang,
       workingLang,
       reasonCode: 'source_text_missing'
-    });
-  }
-
-  const availability = await probeAIComposerAssistAvailability(false);
-  if (!availability.available) {
-    return buildAIComposerAssistFailureResult({
-      request,
-      mode,
-      targetLang,
-      workingLang,
-      sourceText,
-      reasonCode: availability.reasonCode === 'available' ? 'ai_unavailable' : availability.reasonCode
     });
   }
 
@@ -10315,7 +10323,8 @@ async function loadRuntimeContactProfilePanel(
     detail,
     fieldSchemas,
     tagSchema,
-    tagValues
+    tagValues,
+    summaryVisibilityOverrides: resolveContactProfileSummaryVisibilityOverrides()
   };
 }
 
@@ -14890,10 +14899,13 @@ ipcMain.handle(
 
     try {
       const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
-      const result = await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows);
+      const preferences = {
+        summaryVisibilityOverrides: resolveContactProfileSummaryVisibilityOverrides()
+      };
+      const result = await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences);
       const ensureResult = await ensureRuntimeConversationProfileRecords(request, result.decorations);
       const decorationResult = ensureResult.changed
-        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows)
+        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences)
         : result;
       if (ensureResult.feedback.length > 0) {
         const responseWithFeedback: RuntimeConversationListDecorationsResultV1 & {
@@ -16083,6 +16095,22 @@ ipcMain.handle('kt4-desktop:set-default-customer-language', async (_event, langu
     defaultCustomerLanguage: typeof language === 'string' ? language.trim() || null : null
   });
 });
+
+ipcMain.handle(
+  'kt4-desktop:set-contact-profile-summary-visibility-overrides',
+  async (_event, overrides: Record<string, boolean> | null) => {
+    const snapshot = await localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId,
+      contactProfileSummaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(overrides)
+    });
+    await refreshWorkspaceConversationDecorations().catch((error) => {
+      console.warn('[workspace-preference] contact profile summary refresh failed', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    return snapshot;
+  }
+);
 
 ipcMain.handle(
   'kt4-desktop:set-workspace-section',

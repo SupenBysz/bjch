@@ -11,7 +11,7 @@ import type {
   DesktopWorkspacePreferenceSnapshotV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 3;
+const STORAGE_VERSION = 4;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -46,6 +46,7 @@ interface SetWorkspacePreferenceArgs {
   platformAsideWidth?: number;
   zoomFactor?: number;
   defaultCustomerLanguage?: string | null;
+  contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -179,6 +180,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       platformAsideWidth: DEFAULT_PLATFORM_ASIDE_WIDTH,
       zoomFactor: clampWorkspaceZoomFactor(options.defaultWorkspaceZoomFactor ?? DEFAULT_WORKSPACE_ZOOM_FACTOR),
       defaultCustomerLanguage: null,
+      contactProfileSummaryVisibilityOverrides: {},
       lastSection: 'home'
     },
     instances: []
@@ -215,6 +217,32 @@ function clampWorkspaceZoomFactor(value?: number | null) {
 function normalizeWorkspacePreferenceLanguage(value?: string | null) {
   const normalized = `${value ?? ''}`.trim();
   return normalized || null;
+}
+
+function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const normalized: Record<string, boolean> = {};
+  for (const [key, visible] of Object.entries(value as Record<string, unknown>)) {
+    const fieldKey = `${key}`.trim();
+    if (!fieldKey) {
+      continue;
+    }
+    normalized[fieldKey] = visible !== false;
+  }
+  return normalized;
+}
+
+function parseContactProfileSummaryVisibilityOverrides(value?: string | null) {
+  if (!value) {
+    return {};
+  }
+  try {
+    return normalizeContactProfileSummaryVisibilityOverrides(JSON.parse(value));
+  } catch {
+    return {};
+  }
 }
 
 function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV1 {
@@ -290,6 +318,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platform_aside_width INTEGER NOT NULL DEFAULT 356,
         zoom_factor REAL NOT NULL DEFAULT 1,
         default_customer_language TEXT,
+        contact_profile_summary_visibility_overrides TEXT,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -352,6 +381,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     }
     if (!workspacePreferenceColumns.has('default_customer_language')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN default_customer_language TEXT`);
+    }
+    if (!workspacePreferenceColumns.has('contact_profile_summary_visibility_overrides')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN contact_profile_summary_visibility_overrides TEXT`);
     }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
@@ -416,7 +448,16 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
     const row = db
       .prepare(`
-        SELECT secondary_nav_mode, secondary_nav_width, platform_aside_width, zoom_factor, default_customer_language, last_section, last_platform, last_instance_id
+        SELECT
+          secondary_nav_mode,
+          secondary_nav_width,
+          platform_aside_width,
+          zoom_factor,
+          default_customer_language,
+          contact_profile_summary_visibility_overrides,
+          last_section,
+          last_platform,
+          last_instance_id
         FROM workspace_preference
         WHERE user_id = ?
       `)
@@ -427,6 +468,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform_aside_width?: number | null;
           zoom_factor?: number | null;
           default_customer_language?: string | null;
+          contact_profile_summary_visibility_overrides?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -439,6 +481,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       platformAsideWidth: clampPlatformAsideWidth(row?.platform_aside_width ?? DEFAULT_PLATFORM_ASIDE_WIDTH),
       zoomFactor: clampWorkspaceZoomFactor(row?.zoom_factor ?? defaultWorkspaceZoomFactor),
       defaultCustomerLanguage: normalizeWorkspacePreferenceLanguage(row?.default_customer_language),
+      contactProfileSummaryVisibilityOverrides: parseContactProfileSummaryVisibilityOverrides(
+        row?.contact_profile_summary_visibility_overrides
+      ),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -568,6 +613,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextDefaultCustomerLanguage = Object.prototype.hasOwnProperty.call(args, 'defaultCustomerLanguage')
             ? normalizeWorkspacePreferenceLanguage(args.defaultCustomerLanguage)
             : snapshot.workspacePreference?.defaultCustomerLanguage ?? null;
+          const nextContactProfileSummaryVisibilityOverrides = Object.prototype.hasOwnProperty.call(
+            args,
+            'contactProfileSummaryVisibilityOverrides'
+          )
+            ? normalizeContactProfileSummaryVisibilityOverrides(args.contactProfileSummaryVisibilityOverrides)
+            : snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {};
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -576,18 +627,20 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               platform_aside_width,
               zoom_factor,
               default_customer_language,
+              contact_profile_summary_visibility_overrides,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
               platform_aside_width = excluded.platform_aside_width,
               zoom_factor = excluded.zoom_factor,
               default_customer_language = excluded.default_customer_language,
+              contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -599,6 +652,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextPlatformAsideWidth,
             nextZoomFactor,
             nextDefaultCustomerLanguage,
+            JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -644,18 +698,20 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           platform_aside_width,
           zoom_factor,
           default_customer_language,
+          contact_profile_summary_visibility_overrides,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
           platform_aside_width = excluded.platform_aside_width,
           zoom_factor = excluded.zoom_factor,
           default_customer_language = excluded.default_customer_language,
+          contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -667,6 +723,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.platformAsideWidth ?? DEFAULT_PLATFORM_ASIDE_WIDTH,
         snapshot.workspacePreference?.zoomFactor ?? defaultWorkspaceZoomFactor,
         snapshot.workspacePreference?.defaultCustomerLanguage ?? null,
+        JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
         'platform',
         args.platform,
         args.instanceId ?? null,

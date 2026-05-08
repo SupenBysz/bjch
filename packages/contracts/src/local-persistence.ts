@@ -39,6 +39,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   platformAsideWidth: number;
   zoomFactor: number;
   defaultCustomerLanguage?: string | null;
+  contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

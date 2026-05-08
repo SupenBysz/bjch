@@ -615,6 +615,7 @@ export interface DesktopBridgeApi {
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setDefaultCustomerLanguage(language: string | null): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setContactProfileSummaryVisibilityOverrides(overrides: Record<string, boolean>): Promise<DesktopLocalPersistenceSnapshotV1>;
   onWorkspaceZoomFactorChanged(
     listener: (payload: {
       zoomFactor: number;
@@ -961,6 +962,7 @@ export interface RuntimeBridgeApi {
       occurredAt?: string;
     }
   ): Promise<RuntimeContactProfilePanelSaveResultV1>;
+  setContactProfileSummaryVisibilityOverrides(overrides: Record<string, boolean>): Promise<DesktopLocalPersistenceSnapshotV1>;
   requestSendGate(args: {
     conversationId: string;
     text: string;
@@ -1212,6 +1214,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async setDefaultCustomerLanguage(language) {
     return invokeDesktopChannel('set-default-customer-language', language);
+  },
+  async setContactProfileSummaryVisibilityOverrides(overrides) {
+    return invokeDesktopChannel('set-contact-profile-summary-visibility-overrides', overrides);
   },
   onWorkspaceZoomFactorChanged(listener) {
     const handler = (
@@ -1668,6 +1673,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       ...args,
       occurredAt: args.occurredAt ?? new Date().toISOString()
     });
+  },
+  async setContactProfileSummaryVisibilityOverrides(overrides) {
+    return invokeDesktopChannel('set-contact-profile-summary-visibility-overrides', overrides);
   },
   async requestSendGate(args) {
     if (!runtimeTarget) {

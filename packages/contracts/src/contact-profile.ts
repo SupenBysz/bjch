@@ -112,6 +112,10 @@ export interface ContactProfileFieldSchemaV1 {
   sortOrder: number;
   color?: string;
   isEnabled: boolean;
+  listVisible?: boolean;
+  listOrder?: number;
+  showInConversationList?: boolean;
+  conversationListOrder?: number;
   required?: boolean;
   searchable?: boolean;
   filterable?: boolean;
