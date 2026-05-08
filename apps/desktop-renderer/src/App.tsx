@@ -9035,32 +9035,35 @@ export function App() {
   });
   const homeQuickEntryItems = [
     {
-      id: 'teams',
-      label: workspaceCopy.tools.teams,
-      lead: currentTeamLabel,
-      iconSrc: homeToolIconContacts,
-      accentColor: '#228be6',
-      onClick: () => {
-        openWorkbenchTool('teams');
-      }
-    },
-    {
       id: 'tag-center',
       label: workspaceCopy.tools['tag-center'],
       lead: locale === 'zh-CN' ? '管理标签分组与提示' : 'Manage grouped tag fields',
       iconSrc: homeToolIconTagCenter,
       accentColor: '#7c3aed',
+      disabled: false,
       onClick: () => {
         openWorkbenchTool('tag-center');
+      }
+    }
+  ];
+  const primaryBottomNavItems = [
+    {
+      id: 'duplicate-fan',
+      label: locale === 'zh-CN' ? '重粉检测' : 'Duplicate',
+      title: locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection',
+      Icon: IconUsersGroup,
+      active: false,
+      onClick: () => {
+        void openDuplicateFanDetectionEntry();
       }
     },
     ...(quickPhraseEntryVisible
       ? [{
           id: 'quick-phrase',
-          label: workspaceCopy.tools['quick-phrase'],
-          lead: quickPhraseCapabilityLabel,
-          iconSrc: homeToolIconQuickPhrase,
-          accentColor: '#d49a3d',
+          label: locale === 'zh-CN' ? '话术设置' : 'Phrases',
+          title: quickPhraseEntryLead,
+          Icon: IconSparkles,
+          active: selectedSection === 'home' && selectedWorkbenchTool === 'quick-phrase',
           disabled: quickPhraseEntryDisabled,
           onClick: () => {
             openWorkbenchTool('quick-phrase');
@@ -9068,16 +9071,34 @@ export function App() {
         }]
       : []),
     {
-      id: 'settings',
+      id: 'teams',
+      label: locale === 'zh-CN' ? '团队管理' : 'Teams',
+      title: currentTeamLabel,
+      Icon: IconUserCircle,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
+      onClick: () => {
+        openWorkbenchTool('teams');
+      }
+    },
+    {
+      id: 'preferences',
       label: locale === 'zh-CN' ? '偏好设置' : 'Preferences',
-      lead: currentSettingsLabel,
-      iconSrc: homeToolIconSettings,
-      accentColor: '#475569',
+      title: currentSettingsLabel,
+      Icon: IconSettings,
+      active: (selectedSection === 'home' && selectedWorkbenchTool === 'settings') || selectedSection === 'settings',
       onClick: () => {
         openWorkbenchTool('settings');
       }
     }
-  ];
+  ] satisfies Array<{
+    id: string;
+    label: string;
+    title: string;
+    Icon: ComponentType<{ size?: number; stroke?: number }>;
+    active: boolean;
+    disabled?: boolean;
+    onClick: () => void;
+  }>;
   const homeSocialPlatformCardMap = new Map(homeSocialPlatformCards.map((platform) => [platform.id, platform] as const));
   const homePlatformColumns = HOME_SCENE_PLATFORM_COLUMNS.map((column) =>
     column.flatMap((platformId) => {
@@ -12885,17 +12906,6 @@ export function App() {
                 </>
               ) : null}
 
-              <ActionIcon
-                size={42}
-                variant="subtle"
-                color="gray"
-                aria-label={locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}
-                title={locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}
-                onClick={() => void openDuplicateFanDetectionEntry()}
-              >
-                <IconUsersGroup size={25} stroke={1.35} />
-              </ActionIcon>
-
               <Indicator inline processing={supportUnreadCount > 0} disabled={supportUnreadCount <= 0} size={8} offset={5} color="red">
                 <ActionIcon
                   size={42}
@@ -13364,6 +13374,36 @@ export function App() {
               })}
             </Stack>
 
+            <Box className="workspace-primary-nav__bottom">
+              <Stack gap={6} className="workspace-primary-nav__bottom-actions">
+                {primaryBottomNavItems.map((item) => {
+                  const Icon = item.Icon;
+                  return (
+                    <UnstyledButton
+                      key={item.id}
+                      type="button"
+                      className="workspace-primary-bottom-action"
+                      data-active={item.active ? 'true' : 'false'}
+                      data-disabled={item.disabled ? 'true' : 'false'}
+                      disabled={item.disabled}
+                      title={item.title}
+                      aria-label={item.title}
+                      onClick={() => {
+                        if (item.disabled) {
+                          return;
+                        }
+                        item.onClick();
+                      }}
+                    >
+                      <span className="workspace-primary-bottom-action__icon" aria-hidden="true">
+                        <Icon size={16} stroke={1.75} />
+                      </span>
+                      <span className="workspace-primary-bottom-action__label">{item.label}</span>
+                    </UnstyledButton>
+                  );
+                })}
+              </Stack>
+            </Box>
             </Box>
             <Box className="workspace-center-shell">
               {secondaryNavMode === 'floating' && floatingNav && floatingNav.section !== 'platform' ? (

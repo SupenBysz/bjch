@@ -1192,6 +1192,88 @@ select {
   box-sizing: border-box;
 }
 
+.workspace-primary-nav__bottom-actions {
+  width: 100%;
+}
+
+.workspace-primary-bottom-action {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--home-text-muted, #64748b);
+  background: transparent;
+  text-align: left;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.workspace-primary-bottom-action:hover:not(:disabled),
+.workspace-primary-bottom-action:focus-visible {
+  color: var(--home-text, #0f172a);
+  background: var(--home-nav-hover-bg, rgba(15, 23, 42, 0.06));
+  border-color: color-mix(in srgb, var(--home-border, #e2e8f0) 70%, transparent);
+  outline: none;
+}
+
+.workspace-primary-bottom-action[data-active='true'] {
+  color: #ffd47d;
+  background: color-mix(in srgb, #f5c77e 16%, transparent);
+  border-color: color-mix(in srgb, #f5c77e 38%, transparent);
+}
+
+.workspace-shell-frame[data-workspace-theme='light'] .workspace-primary-bottom-action[data-active='true'] {
+  color: #5f390c;
+}
+
+.workspace-primary-bottom-action:disabled,
+.workspace-primary-bottom-action[data-disabled='true'] {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.workspace-primary-bottom-action__icon {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-primary-bottom-action__label {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.22;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-shell-frame:not([data-home-scene='true']):not([data-inner-scene='true']) .workspace-primary-bottom-action {
+  min-height: 42px;
+  padding: 5px 3px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  text-align: center;
+}
+
+.workspace-shell-frame:not([data-home-scene='true']):not([data-inner-scene='true']) .workspace-primary-bottom-action__label {
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.18;
+  white-space: normal;
+}
+
 .workspace-nav-text-action[data-active='false']:not(.home-secondary-nav-action):hover {
   background: var(--workspace-nav-text-hover) !important;
   color: var(--workspace-nav-text-hover-color) !important;
