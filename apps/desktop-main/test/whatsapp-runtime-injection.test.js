@@ -314,6 +314,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /class="kt4-whatsapp-managed-composer-input"/);
   assert.match(source, /class="kt4-whatsapp-managed-composer-send"/);
   assert.match(source, /function syncWhatsAppManagedComposerLayout\(inputNode, reason\)/);
+  assert.match(source, /function findWhatsAppManagedComposerInputFrame\(inputNode, rightActionRect\)/);
+  assert.match(source, /findWhatsAppManagedComposerInputFrame\(nativeInput, rightActionRect\)/);
+  assert.match(source, /const plausibleHeight = rect\.height >= 36 && rect\.height <= 72/);
+  assert.match(source, /Math\.max\(0, 120 - actionCenterDelta \* 8\)/);
   assert.match(source, /function measureWhatsAppManagedComposerTextareaHeight\(inputNode, minHeightFallback, maxVisibleLines\) \{/);
   assert.match(source, /function resizeWhatsAppManagedComposerInput\(inputNode, reason\) \{/);
   assert.match(source, /const measured = measureWhatsAppManagedComposerTextareaHeight\(inputNode, 44, 5\)/);
@@ -335,6 +339,16 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(source, /\.kt4-whatsapp-managed-composer-shell\s*\{[^}]*left:\s*64px/s);
   assert.doesNotMatch(source, /\.kt4-whatsapp-managed-composer-shell\s*\{[^}]*right:\s*64px/s);
   assert.match(source, /kt4-whatsapp-native-composer-proxied/);
+  assert.match(source, /let managedComposerNativeSendButton = null/);
+  assert.match(source, /function markWhatsAppNativeSendButtonProxied\(sendButton\)/);
+  assert.match(source, /kt4-whatsapp-native-send-proxied/);
+  assert.match(source, /markWhatsAppNativeSendButtonProxied\(rightAction\)/);
+  assert.match(source, /rightActionRect\.top - footerRect\.top - top/);
+  assert.match(source, /height = Math\.max\(managedHeight, Math\.max\(44, Math\.min\(124, nativeRect\.height\)\)\)/);
+  assert.match(source, /top = nativeRect\.top - footerRect\.top \+ nativeRect\.height - height/);
+  assert.match(source, /rightActionRect\.top - footerRect\.top \+ rightActionRect\.height \/ 2 - height \/ 2/);
+  assert.match(source, /layoutMode = 'native-action-row'/);
+  assert.doesNotMatch(source, /nativeRect\.height \+ 18/);
   assert.match(liveSnippet, /!prepareRequest\.preparedTranslation \|\| !prepareRequest\.preparedTranslation\.translatedText/);
   assert.match(source, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
   assert.match(source, /function resolveWhatsAppOutgoingPendingStatus\(inputNode\)/);

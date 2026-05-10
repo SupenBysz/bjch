@@ -15507,6 +15507,7 @@ KT4Runtime.define({
     let managedComposerShell = null;
     let managedComposerInput = null;
     let managedComposerNativeInput = null;
+    let managedComposerNativeSendButton = null;
     let managedComposerSendButton = null;
     let managedComposerLayout = null;
     let managedComposerLayoutRaf = 0;
@@ -17919,6 +17920,31 @@ ${contactProfileInjectedPanelRuntime}
       inputNode.setAttribute('tabindex', '-1');
     }
 
+    function clearWhatsAppNativeSendButtonProxy(sendButton) {
+      if (!(sendButton instanceof HTMLElement)) {
+        return;
+      }
+      sendButton.classList.remove('kt4-whatsapp-native-send-proxied');
+      sendButton.removeAttribute('data-kt4-managed-composer-native-send');
+      sendButton.removeAttribute('aria-hidden');
+      sendButton.removeAttribute('tabindex');
+    }
+
+    function markWhatsAppNativeSendButtonProxied(sendButton) {
+      if (managedComposerNativeSendButton instanceof HTMLElement && managedComposerNativeSendButton !== sendButton) {
+        clearWhatsAppNativeSendButtonProxy(managedComposerNativeSendButton);
+      }
+      if (!(sendButton instanceof HTMLElement)) {
+        managedComposerNativeSendButton = null;
+        return;
+      }
+      managedComposerNativeSendButton = sendButton;
+      sendButton.classList.add('kt4-whatsapp-native-send-proxied');
+      sendButton.setAttribute('data-kt4-managed-composer-native-send', 'true');
+      sendButton.setAttribute('aria-hidden', 'true');
+      sendButton.setAttribute('tabindex', '-1');
+    }
+
     async function clearWhatsAppNativeComposerIfUnauthorized(inputNode, reason) {
       if (!(inputNode instanceof HTMLElement)) {
         return false;
@@ -18072,6 +18098,58 @@ ${contactProfileInjectedPanelRuntime}
       return candidates.length ? candidates[0].node : null;
     }
 
+    function findWhatsAppManagedComposerInputFrame(inputNode, rightActionRect) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return null;
+      }
+      const footer = findWhatsAppManagedComposerFooter(inputNode);
+      if (!(footer instanceof HTMLElement)) {
+        return null;
+      }
+      const inputRect = inputNode.getBoundingClientRect();
+      const actionCenterY = rightActionRect && Number.isFinite(rightActionRect.top) && Number.isFinite(rightActionRect.height)
+        ? rightActionRect.top + rightActionRect.height / 2
+        : null;
+      let bestFrame = inputNode;
+      let bestScore = -Infinity;
+      let cursor = inputNode;
+      while (cursor instanceof HTMLElement && cursor !== footer) {
+        const rect = cursor.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          cursor = cursor.parentElement;
+          continue;
+        }
+        const containsInput =
+          rect.left <= inputRect.left + 1 &&
+          rect.right >= inputRect.right - 1 &&
+          rect.top <= inputRect.top + 24 &&
+          rect.bottom >= inputRect.bottom - 1;
+        const plausibleHeight = rect.height >= 36 && rect.height <= 72;
+        const plausibleWidth = rect.width >= inputRect.width - 4 && rect.width <= inputRect.width + 120;
+        if (containsInput && plausibleHeight && plausibleWidth) {
+          const actionCenterDelta = typeof actionCenterY === 'number'
+            ? Math.abs(rect.top + rect.height / 2 - actionCenterY)
+            : 0;
+          const actionBottomDelta = rightActionRect && Number.isFinite(rightActionRect.bottom)
+            ? Math.abs(rect.bottom - rightActionRect.bottom)
+            : 0;
+          const score =
+            (rect.height >= 40 ? 100 : 0) +
+            (rect.height > inputRect.height ? 80 : 0) +
+            (typeof actionCenterY === 'number' ? Math.max(0, 120 - actionCenterDelta * 8) : 0) +
+            (rightActionRect ? Math.max(0, 80 - actionBottomDelta * 6) : 0) -
+            Math.abs(rect.width - inputRect.width) * 0.1 -
+            Math.abs(rect.height - 44);
+          if (score > bestScore) {
+            bestScore = score;
+            bestFrame = cursor;
+          }
+        }
+        cursor = cursor.parentElement;
+      }
+      return bestFrame;
+    }
+
     function updateWhatsAppManagedComposerLayoutDiagnostics(reason, patch) {
       managedComposerLayout = {
         ...(managedComposerLayout && typeof managedComposerLayout === 'object' ? managedComposerLayout : {}),
@@ -18103,9 +18181,14 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const footerRect = footer.getBoundingClientRect();
-      const nativeRect = nativeInput instanceof HTMLElement ? nativeInput.getBoundingClientRect() : null;
       const rightAction = findWhatsAppManagedComposerRightAction(nativeInput || inputNode);
       const rightActionRect = rightAction instanceof HTMLElement ? rightAction.getBoundingClientRect() : null;
+      const nativeFrame = nativeInput instanceof HTMLElement
+        ? findWhatsAppManagedComposerInputFrame(nativeInput, rightActionRect)
+        : null;
+      const nativeRect = nativeFrame instanceof HTMLElement
+        ? nativeFrame.getBoundingClientRect()
+        : (nativeInput instanceof HTMLElement ? nativeInput.getBoundingClientRect() : null);
       const managedInput = getWhatsAppManagedComposerInput();
       const managedHeight = managedInput instanceof HTMLTextAreaElement
         ? resizeWhatsAppManagedComposerInput(managedInput, reason || 'managed_composer_layout_auto_height')
@@ -18127,8 +18210,12 @@ ${contactProfileInjectedPanelRuntime}
         layoutMode = 'native-input';
         left = Math.max(0, nativeRect.left - footerRect.left);
         width = Math.max(160, nativeRect.width);
-        height = Math.max(managedHeight, Math.max(44, Math.min(124, nativeRect.height + 18)));
-        top = nativeRect.top - footerRect.top + nativeRect.height - height + 8;
+        height = Math.max(managedHeight, Math.max(44, Math.min(124, nativeRect.height)));
+        top = nativeRect.top - footerRect.top + nativeRect.height - height;
+        if (!managedComposerAutoGrow && rightActionRect && nativeRect.height < 36) {
+          top = rightActionRect.top - footerRect.top + rightActionRect.height / 2 - height / 2;
+          layoutMode = 'native-action-row';
+        }
       }
       const footerWidth = Math.max(0, footerRect.width || 0);
       const footerHeight = Math.max(0, footerRect.height || 0);
@@ -18152,6 +18239,19 @@ ${contactProfileInjectedPanelRuntime}
         ? Math.max(6, Math.min(16, rightActionRect.left - inputRight))
         : 8;
       const hasText = !!readWhatsAppManagedComposerText();
+      if (
+        hasText &&
+        rightAction instanceof HTMLElement &&
+        isLikelyWhatsAppSendButton(rightAction, nativeInput || inputNode)
+      ) {
+        markWhatsAppNativeSendButtonProxied(rightAction);
+      } else if (managedComposerNativeSendButton instanceof HTMLElement) {
+        clearWhatsAppNativeSendButtonProxy(managedComposerNativeSendButton);
+        managedComposerNativeSendButton = null;
+      }
+      const managedSendTop = rightActionRect
+        ? Math.max(0, Math.min(Math.max(0, height - 40), rightActionRect.top - footerRect.top - top))
+        : (managedComposerAutoGrow ? Math.max(2, height - 42) : 2);
       shell.style.setProperty('left', left.toFixed(1) + 'px', 'important');
       shell.style.setProperty('top', top.toFixed(1) + 'px', 'important');
       shell.style.setProperty('width', width.toFixed(1) + 'px', 'important');
@@ -18159,7 +18259,7 @@ ${contactProfileInjectedPanelRuntime}
       shell.style.setProperty('right', 'auto', 'important');
       shell.style.setProperty('bottom', 'auto', 'important');
       shell.style.setProperty('--kt4-managed-send-left', (width + nativeRightGap).toFixed(1) + 'px');
-      shell.style.setProperty('--kt4-managed-send-top', (managedComposerAutoGrow ? Math.max(2, height - 42) : 2).toFixed(1) + 'px');
+      shell.style.setProperty('--kt4-managed-send-top', managedSendTop.toFixed(1) + 'px');
       shell.dataset.kt4LayoutMode = layoutMode;
       shell.dataset.kt4HasText = hasText ? 'true' : 'false';
       if (sendButton instanceof HTMLButtonElement) {
@@ -18888,9 +18988,13 @@ ${contactProfileInjectedPanelRuntime}
         managedComposerNativeInput.removeAttribute('aria-hidden');
         managedComposerNativeInput.removeAttribute('tabindex');
       }
+      if (managedComposerNativeSendButton instanceof HTMLElement) {
+        clearWhatsAppNativeSendButtonProxy(managedComposerNativeSendButton);
+      }
       managedComposerShell = null;
       managedComposerInput = null;
       managedComposerNativeInput = null;
+      managedComposerNativeSendButton = null;
       managedComposerConversationId = '';
       managedComposerComposing = false;
       managedComposerState = 'idle';
@@ -26464,6 +26568,20 @@ const whatsappAdapterStyles = String.raw`
   opacity: 0.01 !important;
   color: transparent !important;
   caret-color: transparent !important;
+}
+
+.kt4-whatsapp-native-send-proxied {
+  opacity: 0.01 !important;
+  color: transparent !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.kt4-whatsapp-native-send-proxied * {
+  color: transparent !important;
+  fill: transparent !important;
+  stroke: transparent !important;
 }
 
 .kt4-actions.kt4-whatsapp-translation-preview-shell {
