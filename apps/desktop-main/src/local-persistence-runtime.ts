@@ -8,7 +8,8 @@ import type {
   DesktopWorkspaceSectionV1,
   DesktopPlatformInstanceStatusV1,
   DesktopPlatformInstanceV1,
-  DesktopWorkspacePreferenceSnapshotV1
+  DesktopWorkspacePreferenceSnapshotV1,
+  ComposerTranslationChannelV1
 } from '@kt4/contracts';
 
 const STORAGE_VERSION = 4;
@@ -47,6 +48,7 @@ interface SetWorkspacePreferenceArgs {
   zoomFactor?: number;
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
+  composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -181,6 +183,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       zoomFactor: clampWorkspaceZoomFactor(options.defaultWorkspaceZoomFactor ?? DEFAULT_WORKSPACE_ZOOM_FACTOR),
       defaultCustomerLanguage: null,
       contactProfileSummaryVisibilityOverrides: {},
+      composerTranslationChannel: 'local-provider',
       lastSection: 'home'
     },
     instances: []
@@ -217,6 +220,10 @@ function clampWorkspaceZoomFactor(value?: number | null) {
 function normalizeWorkspacePreferenceLanguage(value?: string | null) {
   const normalized = `${value ?? ''}`.trim();
   return normalized || null;
+}
+
+function normalizeComposerTranslationChannel(value?: string | null): ComposerTranslationChannelV1 {
+  return value === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : 'local-provider';
 }
 
 function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {
@@ -319,6 +326,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         zoom_factor REAL NOT NULL DEFAULT 1,
         default_customer_language TEXT,
         contact_profile_summary_visibility_overrides TEXT,
+        composer_translation_channel TEXT,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -385,6 +393,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('contact_profile_summary_visibility_overrides')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN contact_profile_summary_visibility_overrides TEXT`);
     }
+    if (!workspacePreferenceColumns.has('composer_translation_channel')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN composer_translation_channel TEXT`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -440,6 +451,8 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         platformAsideWidth: DEFAULT_PLATFORM_ASIDE_WIDTH,
         zoomFactor: defaultWorkspaceZoomFactor,
         defaultCustomerLanguage: null,
+        contactProfileSummaryVisibilityOverrides: {},
+        composerTranslationChannel: 'local-provider',
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -455,6 +468,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor,
           default_customer_language,
           contact_profile_summary_visibility_overrides,
+          composer_translation_channel,
           last_section,
           last_platform,
           last_instance_id
@@ -469,6 +483,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor?: number | null;
           default_customer_language?: string | null;
           contact_profile_summary_visibility_overrides?: string | null;
+          composer_translation_channel?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -484,6 +499,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       contactProfileSummaryVisibilityOverrides: parseContactProfileSummaryVisibilityOverrides(
         row?.contact_profile_summary_visibility_overrides
       ),
+      composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -619,6 +635,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           )
             ? normalizeContactProfileSummaryVisibilityOverrides(args.contactProfileSummaryVisibilityOverrides)
             : snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {};
+          const nextComposerTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'composerTranslationChannel')
+            ? normalizeComposerTranslationChannel(args.composerTranslationChannel)
+            : snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider';
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -628,12 +647,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               zoom_factor,
               default_customer_language,
               contact_profile_summary_visibility_overrides,
+              composer_translation_channel,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -641,6 +661,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               zoom_factor = excluded.zoom_factor,
               default_customer_language = excluded.default_customer_language,
               contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
+              composer_translation_channel = excluded.composer_translation_channel,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -653,6 +674,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextZoomFactor,
             nextDefaultCustomerLanguage,
             JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
+            nextComposerTranslationChannel,
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -699,12 +721,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor,
           default_customer_language,
           contact_profile_summary_visibility_overrides,
+          composer_translation_channel,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -712,6 +735,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           zoom_factor = excluded.zoom_factor,
           default_customer_language = excluded.default_customer_language,
           contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
+          composer_translation_channel = excluded.composer_translation_channel,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -724,6 +748,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.zoomFactor ?? defaultWorkspaceZoomFactor,
         snapshot.workspacePreference?.defaultCustomerLanguage ?? null,
         JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
+        snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
         'platform',
         args.platform,
         args.instanceId ?? null,

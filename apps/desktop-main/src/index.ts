@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
@@ -47,6 +47,7 @@ import type {
   ConversationArchiveOpenConversationQueryInputV1,
   ConversationArchiveOpenConversationResultV1,
   ConversationTranslationArchiveRecordV1,
+  ComposerTranslationChannelV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
   ConversationTranslationPreviewLanguageSelectionRequestV1,
@@ -185,7 +186,9 @@ import {
   type ConversationRiskMirrorOutboxItem
 } from './conversation-archive-runtime';
 import {
+  buildConversationTranslationPreviewChannelOptions,
   formatPreviewLanguageLabelForCompactDisplay,
+  normalizeComposerTranslationChannel,
   normalizePreviewLanguageCode,
   requestLocalTranslationPreview,
   resolvePreviewLanguageLabel,
@@ -2762,7 +2765,19 @@ function isAIContextPlaceholderText(sourceText: string, translatedText?: string 
 }
 
 function shouldBypassConversationArchiveReusableTranslation(request: TranslationArchiveAwareRequest) {
-  return request.provider === 'ai-context';
+  return request.provider === 'ai-context' && request.translationPurpose !== 'message_display';
+}
+
+function buildTranslationContextDigest(contextMode?: string | null, contextMessages?: string[] | null) {
+  const normalizedMode = normalizeRuntimeText(contextMode) || 'none';
+  const normalizedMessages = Array.isArray(contextMessages)
+    ? contextMessages.map((message) => normalizeRuntimeText(message)).filter(Boolean)
+    : [];
+  if (!normalizedMessages.length) {
+    return `${normalizedMode}:none`;
+  }
+  const digest = createHash('sha256').update(JSON.stringify({ contextMode: normalizedMode, contextMessages: normalizedMessages })).digest('hex').slice(0, 20);
+  return `${normalizedMode}:${digest}`;
 }
 
 function buildLocalTranslationPreviewResultCacheKey(
@@ -2777,7 +2792,11 @@ function buildLocalTranslationPreviewResultCacheKey(
     accountId: request.accountId,
     conversationId: request.conversationId ?? '',
     provider: request.provider ?? selectedProvider,
+    aiMode: request.aiMode ?? '',
     mode: request.mode,
+    purpose: request.purpose ?? '',
+    contextMode: request.contextMode ?? '',
+    contextDigest: request.contextDigest ?? '',
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     sourceText: `${request.sourceText ?? ''}`.trim(),
@@ -2812,6 +2831,10 @@ function readLocalTranslationPreviewResultCache(
       provider: entry.result.usage.provider,
       mode: request.mode,
       latencyMs: 0,
+      queueWaitMs: 0,
+      providerLatencyMs: 0,
+      billingMs: 0,
+      totalMs: 0,
       success: true,
       billingStatus: 'non_billable',
       executionSide: 'cache',
@@ -2888,22 +2911,30 @@ const googleLocalTranslationProvider: TranslationProvider = {
   },
   async translate(request) {
     const startedAt = Date.now();
+    let prepareMs = 0;
+    let providerMs = 0;
+    let completeMs = 0;
     let serverExecution: TranslationClientExecutionPrepareResultV1 | null = null;
     try {
+      const prepareStartedAt = Date.now();
       serverExecution = await prepareLocalTranslationExecution(request);
+      prepareMs = Math.max(1, Date.now() - prepareStartedAt);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`translation_client_execution_prepare_failed:${message}`);
     }
 
     try {
+      const providerStartedAt = Date.now();
       const execution = await googleLocalTranslationDriver.translate({
         requestId: request.requestId,
         text: request.text,
         sourceLanguage: request.sourceLang ?? 'auto',
         targetLanguage: request.targetLang
       });
+      providerMs = Math.max(1, Date.now() - providerStartedAt);
 
+      const completeStartedAt = Date.now();
       const committed = await completeLocalTranslationExecution(serverExecution, {
         ticket: serverExecution.ticket,
         requestFingerprint: serverExecution.requestFingerprint,
@@ -2912,8 +2943,17 @@ const googleLocalTranslationProvider: TranslationProvider = {
         detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
         latencyMs: Math.max(1, Date.now() - startedAt)
       });
+      completeMs = Math.max(1, Date.now() - completeStartedAt);
       if (committed.translationResult) {
-        return committed.translationResult;
+        return {
+          ...committed.translationResult,
+          usage: {
+            ...committed.translationResult.usage,
+            providerLatencyMs: providerMs,
+            billingMs: completeMs,
+            totalMs: Math.max(1, Date.now() - startedAt)
+          }
+        };
       }
       return {
         requestId: request.requestId,
@@ -2921,7 +2961,13 @@ const googleLocalTranslationProvider: TranslationProvider = {
         detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
         confidence: 0.9,
         contextUsed: false,
-        usage: committed.usage
+        usage: {
+          ...committed.usage,
+          queueWaitMs: prepareMs,
+          providerLatencyMs: providerMs,
+          billingMs: completeMs,
+          totalMs: Math.max(1, Date.now() - startedAt)
+        }
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -6637,7 +6683,12 @@ function buildAIMessageDisplayContextMessages(input: {
   currentMessage: ConversationArchiveQueryConversationMessageRowV1 | null;
   request: RuntimeAIMessageDisplayRetranslateRequestV1;
 }) {
-  const limit = Math.max(2, Math.min(16, Number(input.request.contextMessageLimit) || 8));
+  const requestedLimit = Number(input.request.contextMessageLimit);
+  const contextMode = input.request.contextMode === 'expanded_context' || requestedLimit > 3
+    ? 'expanded_context'
+    : 'short_context';
+  const defaultLimit = contextMode === 'expanded_context' ? 8 : 3;
+  const limit = Math.max(2, Math.min(16, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : defaultLimit));
   const targetMessageId = normalizeRuntimeText(input.currentMessage?.messageId || input.request.item.messageId);
   const targetClientMessageId = normalizeRuntimeText(
     input.currentMessage?.clientMessageId || input.request.item.clientMessageId
@@ -6819,11 +6870,19 @@ async function requestAIMessageDisplayRetranslate(
     return buildAIMessageDisplayFailureResult(request, targetLang, mode, 'missing_source_text');
   }
 
+  const requestedLimit = Number(request.contextMessageLimit);
+  const contextMode = request.contextMode === 'expanded_context' || requestedLimit > 3
+    ? 'expanded_context'
+    : 'short_context';
+  const contextMessageLimit = contextMode === 'expanded_context'
+    ? Math.max(4, Math.min(16, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 8))
+    : Math.max(2, Math.min(3, Number.isFinite(requestedLimit) && requestedLimit > 0 ? requestedLimit : 3));
+
   const contextResult = await conversationArchiveRuntime.queryConversationContext({
     platform: request.platform,
     accountId: request.accountId,
     conversationId: request.conversationId,
-    messageLimit: Math.max(4, Number(request.contextMessageLimit) || 8),
+    messageLimit: contextMessageLimit,
     targetLang,
     mode
   }).catch((error) => {
@@ -6856,6 +6915,7 @@ async function requestAIMessageDisplayRetranslate(
       })
     );
   }
+  const contextDigest = buildTranslationContextDigest(contextMode, contextMessages);
 
   const messageId =
     normalizeRuntimeText(currentMessage?.messageId || item.messageId || currentMessage?.clientMessageId || item.clientMessageId) ||
@@ -6883,11 +6943,15 @@ async function requestAIMessageDisplayRetranslate(
         messageId: normalizeRuntimeText(currentMessage?.messageId || item.messageId) || undefined,
         clientMessageId: normalizeRuntimeText(currentMessage?.clientMessageId || item.clientMessageId) || undefined,
         provider: 'ai-context',
+        priority: 'high',
+        purpose: 'history_manual_ai',
         mode,
         sourceLang: normalizeRuntimeText(currentMessage?.sourceLangDetected || item.sourceLang) || undefined,
         targetLang,
         text: sourceText,
         contextMessages,
+        contextMode,
+        contextDigest,
         translationPurpose: 'message_display'
       },
       {
@@ -7474,6 +7538,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       sourceText,
       targetLang: request.targetLang,
       mode: request.mode,
+      contextDigest: request.contextDigest,
       translationPurpose: request.translationPurpose
     });
     const cachedReusableTranslation = conversationArchiveReusableTranslationCache.get(reusableTranslationCacheKey);
@@ -7487,6 +7552,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
         sourceText,
         targetLang: request.targetLang,
         mode: request.mode,
+        contextDigest: request.contextDigest,
         translationPurpose: request.translationPurpose
       }).catch((error) => {
         console.warn('[kt4-desktop-client] conversation-archive-translation-reuse-query-failed', {
@@ -7517,6 +7583,10 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
             provider: coerceTranslationProviderId(reusableTranslation.provider),
             mode: request.mode,
             latencyMs: 0,
+            queueWaitMs: 0,
+            providerLatencyMs: 0,
+            billingMs: 0,
+            totalMs: 0,
             success: true
           }
         };
@@ -7542,6 +7612,8 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       targetLang: request.targetLang,
       text: request.text,
       translationPurpose: request.translationPurpose ?? 'gap_fill',
+      contextMode: request.contextMode ?? null,
+      contextDigest: request.contextDigest ?? null,
       contextMessages: request.contextMessages ?? []
     }
   });
@@ -7565,6 +7637,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       sourceText,
       targetLang: request.targetLang,
       mode: request.mode,
+      contextDigest: request.contextDigest,
       translationPurpose: request.translationPurpose
     });
     conversationArchiveReusableTranslationCache.set(reusableTranslationCacheKey, {
@@ -7581,7 +7654,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
       provider: result.usage.provider,
       mode: request.mode,
       translationPurpose: request.translationPurpose ?? 'gap_fill',
-      contextDigest: request.contextMessages?.join('\n') ?? null,
+      contextDigest: request.contextDigest ?? request.contextMessages?.join('\n') ?? null,
       createdAt: new Date().toISOString(),
       reuseKey: buildConversationTranslationReuseKey({
         platform: binding.platform,
@@ -9409,6 +9482,41 @@ function resolveRendererEntry(): string {
 
 function resolvePreloadEntry(): string {
   return path.resolve(__dirname, '../../desktop-preload/dist/index.js');
+}
+
+function resolveDesktopRuntimeIconPath(): string | null {
+  const packagedResourcePaths = process.resourcesPath
+    ? [
+        path.join(process.resourcesPath, 'bjch-macos-default.icns'),
+        path.join(process.resourcesPath, 'bjch.icns'),
+        path.join(process.resourcesPath, 'icon.icns')
+      ]
+    : [];
+  const candidates = [
+    path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark.png'),
+    path.resolve(__dirname, '../../../resources/icons/bjch-macos-default.icns'),
+    ...packagedResourcePaths
+  ];
+
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+function applyMacOSDockIcon() {
+  if (process.platform !== 'darwin' || !app.dock || typeof app.dock.setIcon !== 'function') {
+    return;
+  }
+
+  const iconPath = resolveDesktopRuntimeIconPath();
+  if (!iconPath) {
+    return;
+  }
+
+  const icon = nativeImage.createFromPath(iconPath);
+  if (icon.isEmpty()) {
+    return;
+  }
+
+  app.dock.setIcon(icon);
 }
 
 async function loadRendererWindow(targetWindow: BrowserWindow, query?: Record<string, string>) {
@@ -12706,6 +12814,7 @@ function resolvePrimaryWindowSizing(authenticated: boolean) {
 
 function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
   const sizing = resolvePrimaryWindowSizing(authRuntime.snapshot().status === 'authenticated');
+  const iconPath = resolveDesktopRuntimeIconPath();
   const baseOptions: BrowserWindowConstructorOptions = {
     width: sizing.width,
     height: sizing.height,
@@ -12717,6 +12826,7 @@ function resolveMainWindowOptions(): BrowserWindowConstructorOptions {
     title: resolveDesktopAppTitle(),
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
+    ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: resolvePreloadEntry(),
       contextIsolation: true,
@@ -14091,12 +14201,19 @@ async function resolveConversationTranslationPreviewContextForRuntime(
     request,
     contactProfileRuntime,
     selectedProvider,
-    availableProviders: getAvailableLocalTranslationProviderIds()
+    availableProviders: getAvailableLocalTranslationProviderIds(),
+    composerTranslationChannel: resolveWorkspaceComposerTranslationChannel()
   });
   const ensuredContext = await ensureRuntimeTranslationPreviewContactProfile(request, context);
   return applyConversationTranslationPreviewLanguageOverride(
     request,
     applyConversationTranslationPreviewEffectiveCustomerLanguage(request, ensuredContext)
+  );
+}
+
+function resolveWorkspaceComposerTranslationChannel(): ComposerTranslationChannelV1 {
+  return normalizeComposerTranslationChannel(
+    localPersistenceRuntime.snapshot().workspacePreference?.composerTranslationChannel
   );
 }
 
@@ -14763,6 +14880,7 @@ ipcMain.handle(
     const controller = resolveRuntimeInjectionController(request);
     if (!controller || (request.platform !== 'telegram' && request.platform !== 'whatsapp')) {
       const selectedProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
+      const composerTranslationChannel = resolveWorkspaceComposerTranslationChannel();
       const availableLocalProviders = getAvailableLocalTranslationProviderIds().map((provider) => ({
         id: provider,
         label: provider === 'gogopad-local' ? 'GoGoPad' : 'Google',
@@ -14783,6 +14901,11 @@ ipcMain.handle(
         selectedProvider,
         selectedProviderLabel: selectedProvider === 'gogopad-local' ? 'GoGoPad' : 'Google',
         availableLocalProviders,
+        composerTranslationChannel,
+        availableTranslationChannels: buildConversationTranslationPreviewChannelOptions({
+          selectedProvider,
+          composerTranslationChannel
+        }),
         enabled: false,
         disabledReason: 'runtime_controller_not_found'
       };
@@ -14822,15 +14945,24 @@ ipcMain.handle(
     }
 
     const currentProvider = coerceSelectedLocalTranslationProviderId(translationOrchestrator.snapshot().selectedPrimaryProvider);
+    const currentChannel = resolveWorkspaceComposerTranslationChannel();
     const nextProvider = request.provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+    const nextChannel = normalizeComposerTranslationChannel(request.composerTranslationChannel);
     const availableProviders = getAvailableLocalTranslationProviderIds();
-    const changed = availableProviders.includes(nextProvider) && currentProvider !== nextProvider;
-    if (changed) {
+    const providerChanged = availableProviders.includes(nextProvider) && currentProvider !== nextProvider;
+    const channelChanged = currentChannel !== nextChannel;
+    if (providerChanged) {
       setSelectedLocalTranslationProvider(nextProvider);
+    }
+    if (channelChanged) {
+      await localPersistenceRuntime.setWorkspacePreference({
+        userId: authRuntime.snapshot().userId,
+        composerTranslationChannel: nextChannel
+      });
     }
 
     return {
-      changed,
+      changed: providerChanged || channelChanged,
       context: await resolveConversationTranslationPreviewContextForRuntime(request)
     };
   }
@@ -14849,7 +14981,7 @@ ipcMain.handle(
 
     const runtimeSnapshot = translationOrchestrator.snapshot();
     const requestWithContext =
-      request.provider === 'ai-context'
+      request.provider === 'ai-context' && request.aiMode !== 'input_refine_translate'
         ? {
             ...request,
             contextMessages: await buildAITranslationPreviewContextMessages(request)
@@ -16873,6 +17005,7 @@ if (!hasSingleInstanceLock) {
   configureDevRemoteDebugging();
 
   app.whenReady().then(async () => {
+    applyMacOSDockIcon();
     configureGeolocationPermissions();
     networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
     await avatarCacheRuntime.registerProtocol(session.defaultSession);

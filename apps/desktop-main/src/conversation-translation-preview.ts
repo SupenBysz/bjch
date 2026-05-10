@@ -1,5 +1,7 @@
 import type {
   CreateContactProfileRequestV1,
+  ComposerTranslationChannelV1,
+  ConversationTranslationPreviewChannelOptionV1,
   ConversationTranslationPreviewProviderOptionV1,
   ConversationTranslationPreviewContextRequestV1,
   ConversationTranslationPreviewContextV1,
@@ -74,6 +76,34 @@ const PROVIDER_LABELS: Record<'google-local' | 'gogopad-local', string> = {
   'google-local': 'Google',
   'gogopad-local': 'GoGoPad'
 };
+
+export function normalizeComposerTranslationChannel(value?: string | null): ComposerTranslationChannelV1 {
+  return value === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : 'local-provider';
+}
+
+export function buildConversationTranslationPreviewChannelOptions(input?: {
+  selectedProvider?: 'google-local' | 'gogopad-local';
+  composerTranslationChannel?: ComposerTranslationChannelV1 | null;
+}): ConversationTranslationPreviewChannelOptionV1[] {
+  const selectedProvider = input?.selectedProvider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+  const providerLabel = PROVIDER_LABELS[selectedProvider];
+  return [
+    {
+      id: 'local-provider',
+      label: providerLabel,
+      description: '普通翻译通道',
+      provider: selectedProvider,
+      enabled: true
+    },
+    {
+      id: 'gpt-input-refine-translate',
+      label: 'GPT',
+      description: 'AI 润色翻译，不读取上下文',
+      provider: 'ai-context',
+      enabled: true
+    }
+  ];
+}
 
 export function buildConversationTranslationPreviewCreateContactPayload(input: {
   request: ConversationTranslationPreviewContextRequestV1;
@@ -177,6 +207,7 @@ export async function resolveConversationTranslationPreviewContext(input: {
   contactProfileRuntime: ContactProfileRuntime;
   selectedProvider?: 'google-local' | 'gogopad-local';
   availableProviders?: string[];
+  composerTranslationChannel?: ComposerTranslationChannelV1 | null;
 }): Promise<ConversationTranslationPreviewContextV1> {
   const sourceLang = PREVIEW_SOURCE_LANG;
   const sourceLangLabel = resolvePreviewLanguageLabel(sourceLang);
@@ -197,9 +228,14 @@ export async function resolveConversationTranslationPreviewContext(input: {
     ? null
     : buildConversationTranslationPreviewCreateContactPayload({ request: input.request });
   const selectedProvider = input.selectedProvider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+  const composerTranslationChannel = normalizeComposerTranslationChannel(input.composerTranslationChannel);
   const availableLocalProviders = buildConversationTranslationPreviewProviderOptions({
     selectedProvider,
     availableProviders: input.availableProviders
+  });
+  const availableTranslationChannels = buildConversationTranslationPreviewChannelOptions({
+    selectedProvider,
+    composerTranslationChannel
   });
 
   return {
@@ -217,6 +253,8 @@ export async function resolveConversationTranslationPreviewContext(input: {
     selectedProvider,
     selectedProviderLabel: PROVIDER_LABELS[selectedProvider],
     availableLocalProviders,
+    composerTranslationChannel,
+    availableTranslationChannels,
     enabled: Boolean(targetLang),
     disabledReason: targetLang
       ? null
@@ -261,15 +299,24 @@ export async function requestLocalTranslationPreview(
     const contextMessages = Array.isArray(input.contextMessages)
       ? input.contextMessages.map((message) => `${message ?? ''}`.trim()).filter(Boolean)
       : [];
+    const aiInputRefineTranslate = provider === 'ai-context' && input.aiMode === 'input_refine_translate';
     const result = await options.executeTranslation({
       requestId,
       conversationId: input.conversationId ?? '__preview__',
       provider,
-      mode: provider === 'ai-context' ? 'translate_with_context' : 'translate',
+      priority: 'high',
+      purpose: provider === 'ai-context' ? 'input_gpt' : 'input_google',
+      mode: provider === 'ai-context'
+        ? aiInputRefineTranslate
+          ? 'refine_translate'
+          : 'translate_with_context'
+        : 'translate',
       sourceLang: actualSourceLang,
       targetLang: actualTargetLang,
       text: sourceText,
-      contextMessages: provider === 'ai-context'
+      contextMode: aiInputRefineTranslate ? 'none' : input.contextMode,
+      contextDigest: input.contextDigest,
+      contextMessages: provider === 'ai-context' && !aiInputRefineTranslate
         ? contextMessages.length
           ? contextMessages
           : [`outgoing: ${sourceText}`]

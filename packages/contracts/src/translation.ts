@@ -12,6 +12,18 @@ export type TranslationProviderIdV1 =
 
 export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'refine_translate' | 'reply_suggest';
 
+export type ComposerTranslationChannelV1 = 'local-provider' | 'gpt-input-refine-translate';
+
+export type TranslationRequestPurposeV1 =
+  | 'input_google'
+  | 'input_gpt'
+  | 'history_manual_ai'
+  | 'message_auto_ai'
+  | 'send_gate'
+  | 'composer_ai_assist';
+
+export type TranslationContextModeV1 = 'none' | 'short_context' | 'expanded_context';
+
 export interface TranslationExecutionPolicyV1 {
   selectedPrimaryProvider: TranslationLocalProviderIdV1;
   remoteFallbackProvider: TranslationRemoteProviderIdV1 | LegacyTranslationProviderIdV1;
@@ -54,6 +66,8 @@ export interface ConversationTranslationPreviewContextV1 {
   selectedProvider: TranslationLocalProviderIdV1;
   selectedProviderLabel: string;
   availableLocalProviders: ConversationTranslationPreviewProviderOptionV1[];
+  composerTranslationChannel: ComposerTranslationChannelV1;
+  availableTranslationChannels: ConversationTranslationPreviewChannelOptionV1[];
   enabled: boolean;
   disabledReason?: string | null;
 }
@@ -61,6 +75,14 @@ export interface ConversationTranslationPreviewContextV1 {
 export interface ConversationTranslationPreviewProviderOptionV1 {
   id: TranslationLocalProviderIdV1;
   label: string;
+  enabled: boolean;
+}
+
+export interface ConversationTranslationPreviewChannelOptionV1 {
+  id: ComposerTranslationChannelV1;
+  label: string;
+  description?: string | null;
+  provider?: TranslationProviderIdV1;
   enabled: boolean;
 }
 
@@ -73,7 +95,11 @@ export interface LocalTranslationPreviewRequestV1 {
   targetLang: string;
   mode: LocalTranslationPreviewModeV1;
   provider?: TranslationProviderIdV1;
+  aiMode?: 'input_refine_translate' | 'translate_with_context';
   contextMessages?: string[];
+  contextMode?: TranslationContextModeV1;
+  contextDigest?: string;
+  purpose?: TranslationRequestPurposeV1;
 }
 
 export interface LocalTranslationPreviewResultV1 {
@@ -101,6 +127,7 @@ export interface ConversationTranslationPreviewLanguageSelectionResultV1 {
 export interface ConversationTranslationPreviewProviderSelectionRequestV1
   extends ConversationTranslationPreviewContextRequestV1 {
   provider: TranslationLocalProviderIdV1;
+  composerTranslationChannel?: ComposerTranslationChannelV1;
 }
 
 export interface ConversationTranslationPreviewProviderSelectionResultV1 {
@@ -119,6 +146,10 @@ export interface TranslationRequestV1 {
   targetLang: string;
   text: string;
   contextMessages?: string[];
+  purpose?: TranslationRequestPurposeV1;
+  contextMode?: TranslationContextModeV1;
+  contextDigest?: string;
+  priority?: 'high' | 'low';
   expectedQuotaOwnershipVersion?: number;
 }
 
@@ -131,6 +162,10 @@ export interface TranslationUsageV1 {
   provider: TranslationProviderIdV1;
   mode: TranslationModeV1;
   latencyMs: number;
+  queueWaitMs?: number;
+  providerLatencyMs?: number;
+  billingMs?: number;
+  totalMs?: number;
   success: boolean;
   billable?: boolean;
   billingReason?: string;

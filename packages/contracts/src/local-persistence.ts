@@ -1,3 +1,5 @@
+import type { ComposerTranslationChannelV1 } from './translation';
+
 export type DesktopPlatformInstanceStatusV1 =
   | 'placeholder'
   | 'initialized'
@@ -40,6 +42,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   zoomFactor: number;
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
+  composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

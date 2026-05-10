@@ -348,6 +348,51 @@ test('requestLocalTranslationPreview can route input preview through AI context 
   assert.equal(result.translatedText, '多少积分');
 });
 
+test('requestLocalTranslationPreview routes GPT input preview as refine_translate without context', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '这个报价可以吗',
+      sourceLang: 'zh-Hans-CN',
+      targetLang: 'en-US',
+      mode: 'forward',
+      provider: 'ai-context',
+      aiMode: 'input_refine_translate',
+      contextMessages: ['incoming: previous message should not be sent']
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        return {
+          requestId: request.requestId,
+          translatedText: 'Would this quote work for you?',
+          detectedSourceLang: 'zh-CN',
+          contextUsed: false,
+          usage: {
+            sourceCharCount: request.text.length,
+            resultCharCount: 31,
+            billableCharCount: 0,
+            provider: 'ai-context',
+            mode: request.mode,
+            latencyMs: 10,
+            success: true
+          }
+        };
+      }
+    }
+  );
+
+  assert.equal(calls[0].provider, 'ai-context');
+  assert.equal(calls[0].mode, 'refine_translate');
+  assert.equal(calls[0].contextMessages, undefined);
+  assert.equal(result.provider, 'ai-context');
+  assert.equal(result.translatedText, 'Would this quote work for you?');
+});
+
 test('requestLocalTranslationPreview does not use auto as the backward target language', async () => {
   const calls = [];
   await requestLocalTranslationPreview(

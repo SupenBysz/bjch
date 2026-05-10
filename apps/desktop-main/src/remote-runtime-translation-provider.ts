@@ -10,6 +10,10 @@ interface RemoteRuntimeDispatchRequest {
   messageId?: string;
   clientMessageId?: string;
   providerHint: 'remote-runtime' | 'ai-context';
+  priority?: 'high' | 'low';
+  purpose?: string;
+  contextMode?: string;
+  contextDigest?: string;
   mode: TranslationModeV1;
   sourceLang?: string;
   targetLang: string;
@@ -27,6 +31,10 @@ interface RemoteRuntimeDispatchUsage {
   provider: TranslationResultV1['usage']['provider'];
   mode: TranslationResultV1['usage']['mode'];
   latencyMs: number;
+  queueWaitMs?: number;
+  providerLatencyMs?: number;
+  billingMs?: number;
+  totalMs?: number;
   success: boolean;
   billable?: boolean;
   billingReason?: string;
@@ -102,6 +110,10 @@ function buildGatewayRequest(
     messageId: request.messageId,
     clientMessageId: request.clientMessageId,
     providerHint,
+    priority: request.priority,
+    purpose: request.purpose,
+    contextMode: request.contextMode,
+    contextDigest: request.contextDigest,
     mode: request.mode,
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
@@ -263,6 +275,10 @@ function assertSuccessfulDispatch(
       provider: result.usage.provider,
       mode: result.usage.mode,
       latencyMs: result.usage.latencyMs,
+      queueWaitMs: result.usage.queueWaitMs,
+      providerLatencyMs: result.usage.providerLatencyMs,
+      billingMs: result.usage.billingMs,
+      totalMs: result.usage.totalMs,
       success: result.usage.success,
       billable: result.usage.billable,
       billingReason: result.usage.billingReason,

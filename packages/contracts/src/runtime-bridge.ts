@@ -351,6 +351,7 @@ export interface RuntimeAIMessageDisplayRetranslateRequestV1 extends RuntimeBrid
   targetLang?: string;
   mode?: TranslationModeV1;
   contextMessageLimit?: number;
+  contextMode?: 'short_context' | 'expanded_context';
   item: RuntimeMessageDisplayTranslationRequestItemV1;
 }
 

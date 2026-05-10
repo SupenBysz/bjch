@@ -333,6 +333,7 @@ export interface ConversationArchiveRuntime {
     sourceText: string;
     targetLang: string;
     mode: string;
+    contextDigest?: string | null;
     translationPurpose?: ConversationTranslationPurposeV1;
   }): Promise<ConversationTranslationArchiveRecordV1 | null>;
   enqueuePrivateSyncEvent(input: ConversationPrivateSyncEnqueueInput): Promise<ConversationPrivateSyncOutboxItem | null>;
@@ -3282,11 +3283,14 @@ function readReusableTranslation(
     sourceText: string;
     targetLang: string;
     mode: string;
+    contextDigest?: string | null;
     translationPurpose?: ConversationTranslationPurposeV1;
   }
 ): ConversationTranslationArchiveRecordV1 | null {
   const requestedPurpose = input.translationPurpose?.trim() || '';
+  const requestedContextDigest = input.contextDigest?.trim() || '';
   const purposeFilterSql = requestedPurpose ? 'AND purpose = ?' : "AND purpose != 'message_display'";
+  const contextDigestFilterSql = requestedContextDigest ? 'AND context_digest = ?' : '';
   const sourceTextHash = buildConversationTranslationSourceTextHash(input.sourceText);
   const mapTranslationRowToRecord = (row: {
     translation_id?: string | null;
@@ -3336,7 +3340,8 @@ function readReusableTranslation(
     sourceTextHash,
     input.targetLang,
     input.mode,
-    ...(requestedPurpose ? [requestedPurpose] : [])
+    ...(requestedPurpose ? [requestedPurpose] : []),
+    ...(requestedContextDigest ? [requestedContextDigest] : [])
   ];
   const row = db.prepare(`
     SELECT
@@ -3362,6 +3367,7 @@ function readReusableTranslation(
       AND target_lang = ?
       AND mode = ?
       ${purposeFilterSql}
+      ${contextDigestFilterSql}
     ORDER BY created_at DESC, translation_id DESC
     LIMIT 1
   `).get(...params) as
@@ -3405,6 +3411,7 @@ function readReusableTranslation(
           AND target_lang = ?
           AND mode = ?
           ${purposeFilterSql}
+          ${contextDigestFilterSql}
         ORDER BY created_at DESC, translation_id DESC
         LIMIT 1
       `).get(
@@ -3416,7 +3423,8 @@ function readReusableTranslation(
         sourceTextHash,
         input.targetLang,
         input.mode,
-        ...(requestedPurpose ? [requestedPurpose] : [])
+        ...(requestedPurpose ? [requestedPurpose] : []),
+        ...(requestedContextDigest ? [requestedContextDigest] : [])
       ) as
         | {
             translation_id?: string | null;

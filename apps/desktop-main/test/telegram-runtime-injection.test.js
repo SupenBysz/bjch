@@ -644,7 +644,10 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /\.kt4-telegram-translation-preview-tab\.is-active/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\.is-disabled/);
   assert.match(source, /setTranslationPreviewMessage\(shell, '未识别当前会话，无法选择客户语言'/);
-  assert.match(source, /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = 'local';/);
+  assert.match(
+    source,
+    /translationPreviewLanguageSelectionPending = true;\n      translationPreviewActiveProvider = resolveTranslationPreviewEffectiveProvider\(translationPreviewContext\);/
+  );
   assert.match(source, /\.kt4-telegram-translation-preview-shell \{[\s\S]*pointer-events: auto !important;/);
   assert.match(source, /\.kt4-telegram-translation-preview-toolbar \{[\s\S]*z-index: 2147483600;/);
   assert.match(source, /\.composer-wrapper:has\(\.ComposerEmbeddedMessage\.open\.shown\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*top: -82px;/);
@@ -705,6 +708,22 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(panelSyncSnippet, /resolveTelegramPreviewAIActionState\(shell, context, sourceText\)/);
   assert.match(panelSyncSnippet, /const actionMarkup = resolveTelegramTranslationPreviewAIButtonMarkup\(sendReady\)/);
   assert.match(panelSyncSnippet, /aiAction\.innerHTML = actionMarkup/);
+  assert.match(source, /function buildTranslationPreviewProviderMenuOptions\(context\)/);
+  assert.match(source, /channel: 'gpt-input-refine-translate'/);
+  assert.match(source, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(source, /composerTranslationChannel/);
+  assert.match(source, /function resolveTelegramManagedComposerSendVisualState\(\)/);
+  assert.match(source, /composerChannel === 'gpt-input-refine-translate'/);
+  assert.match(source, /kind: 'gpt-channel'/);
+  assert.match(source, /title: 'AI 翻译发送'/);
+  assert.match(source, /kind: 'ai-context-draft'/);
+  assert.match(source, /title: '发送 AI 生成内容'/);
+  assert.match(source, /telegramManagedComposerShell\.dataset\.kt4ComposerTranslationChannel = composerTranslationChannel/);
+  assert.match(source, /syncTelegramManagedComposerSendButtonVisual\(sendButton, visualState\)/);
+  assert.match(source, /sendButton\.classList\.toggle\('is-ai-send', stateKind !== 'normal'\)/);
+  assert.match(source, /sendButton\.classList\.toggle\('is-gpt-send', stateKind === 'gpt-channel'\)/);
+  assert.match(source, /kt4-telegram-managed-composer-send-icon-ai/);
+  assert.match(source, /aiMode: activePreviewProvider === 'ai-context' \? 'input_refine_translate' : undefined/);
   assert.match(panelSyncSnippet, /is-send-ready/);
   assert.match(source, /function buildTelegramTranslationPreviewAISendIconMarkup\(\)/);
   assert.match(source, /kt4-telegram-translation-preview-panel-ai-send-icon/);
@@ -729,7 +748,13 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /trigger: 'preview_ai_send'/);
   assert.match(source, /aiSourceKind: 'refine_translate_result'/);
   assert.match(source, /'reply_suggest_translated_draft'/);
+  assert.match(source, /function setTelegramComposerInputText\(inputNode, text, options\)/);
+  assert.match(source, /const preserveFocus = !!\(options && options\.preserveFocus\)/);
   assert.match(source, /function syncTelegramNativeComposerMirror\(input\)/);
+  assert.match(source, /setTelegramComposerInputText\(nativeInput, expectedText, \{\n\s*preserveFocus: true,\n\s*source: 'translation_preview_native_mirror'\n\s*\}\)/);
+  assert.match(source, /setTelegramComposerInputText\(nativeInput, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
+  assert.match(source, /setTelegramComposerInputText\(nativeInput, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
+  assert.match(source, /shouldRefocusManaged && document\.activeElement !== managedInput/);
   assert.match(source, /--kt4-telegram-managed-send-top/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel \{/);
   assert.match(source, /grid-template-columns: 30px minmax\(0, 1fr\) 34px/);
@@ -865,7 +890,7 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
-  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 420000);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeStart + 470000);
 
   assert.match(runtimeSnippet, /function getTelegramAIMessageDisplayRetranslateAvailability/);
   assert.match(runtimeSnippet, /function resolveTelegramAIAvailabilityForAction/);
@@ -873,11 +898,14 @@ test('local telegram runtime wires AI message-display retranslate actions onto t
   assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslateAvailability\(\{/);
   assert.match(runtimeSnippet, /bridge\.requestAIMessageDisplayRetranslate\(\{/);
   assert.match(runtimeSnippet, /function showTelegramMessageDisplayActionNotice/);
-  assert.match(runtimeSnippet, /showTelegramMessageDisplayActionNotice\(slot, 'AI 正在重新翻译…'\)/);
+  assert.match(runtimeSnippet, /AI 正在重新翻译…/);
+  assert.match(runtimeSnippet, /AI 正在结合更多上下文重翻…/);
   assert.match(runtimeSnippet, /showTelegramMessageDisplayActionNotice\(slot, 'AI 重翻完成'\)/);
   assert.match(runtimeSnippet, /mode:\s*'translate_with_context'/);
+  assert.match(runtimeSnippet, /contextMode:\s*normalizedContextMode/);
+  assert.match(runtimeSnippet, /contextMessageLimit:\s*normalizedContextMode === 'expanded_context' \? 8 : 3/);
   assert.match(source, /ensureMessageDisplayAiButton\(slot, true\)/);
-  const requestStart = runtimeSnippet.indexOf('async function requestTelegramMessageDisplayRetranslate(slot)');
+  const requestStart = runtimeSnippet.indexOf('async function requestTelegramMessageDisplayRetranslate(slot, contextMode)');
   assert.notEqual(requestStart, -1);
   const requestSnippet = runtimeSnippet.slice(requestStart, requestStart + 6500);
   assert.match(requestSnippet, /setTelegramMessageDisplayRetranslatePending\(slot, true\)/);
@@ -902,9 +930,13 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(source, /preparedTranslation/);
   assert.match(source, /rememberTelegramPreparedOutgoingTranslation\(\{/);
   assert.match(liveSnippet, /!prepareRequest\.preparedTranslation \|\| !prepareRequest\.preparedTranslation\.translatedText/);
-  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, '译文未生成，暂不能发送', 'error'\)/);
+  assert.match(source, /function resolveTelegramOutgoingPendingStatus\(inputNode\)/);
+  assert.match(liveSnippet, /const pendingStatus = resolveTelegramOutgoingPendingStatus\(input\.inputNode\)/);
+  assert.match(liveSnippet, /pendingStatus\.pending \? pendingStatus\.message : '译文还未准备好，请稍后重试'/);
+  assert.match(liveSnippet, /pendingStatus\.pending \? 'loading' : 'error'/);
+  assert.match(liveSnippet, /setOutgoingSendStatus\(input && input\.inputNode, '正在准备发送，请稍候', 'loading'\)/);
   assert.match(source, /function scheduleTelegramOutgoingSendStatus\(inputNode, message, state, delayMs\)/);
-  assert.match(liveSnippet, /const cancelPrepareStatus = scheduleTelegramOutgoingSendStatus\(input\.inputNode, '发送校验中…', 'loading', 180\)/);
+  assert.match(liveSnippet, /const cancelPrepareStatus = scheduleTelegramOutgoingSendStatus\(input\.inputNode, '正在准备发送，请稍候', 'loading', 300\)/);
   assert.match(liveSnippet, /finally \{\n\s*cancelPrepareStatus\(\);\n\s*\}/);
   assert.match(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(liveSnippet, /setTelegramComposerInputText\(input\.inputNode, sendText\)/);
@@ -960,6 +992,17 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /function buildTelegramManagedComposerInjectedText\(currentText, insertedText, replaceExisting\) \{/);
   assert.match(source, /function getTelegramManagedComposerInputNode\(\) \{/);
   assert.match(source, /function applyTelegramManagedComposerText\(args\) \{/);
+  assert.match(source, /function measureManagedComposerTextareaHeight\(inputNode, minHeightFallback, maxVisibleLines\) \{/);
+  assert.match(source, /function resizeTelegramManagedComposerInput\(inputNode, reason\) \{/);
+  assert.match(source, /const measured = measureManagedComposerTextareaHeight\(inputNode, 42, 5\)/);
+  assert.match(source, /resizeTelegramManagedComposerInput\(textarea, 'managed_composer_ready_auto_height'\)/);
+  assert.match(source, /resizeTelegramManagedComposerInput\(telegramManagedComposerInput, 'managed_composer_input_auto_height'\)/);
+  assert.match(source, /managedHeight: Math\.round\(managedHeight\)/);
+  assert.match(source, /const managedComposerAutoGrow = managedHeight > 48/);
+  assert.match(source, /host\.style\.setProperty\('min-height', hostMinHeight\.toFixed\(1\) \+ 'px', 'important'\)/);
+  assert.match(source, /top = 0;/);
+  assert.match(source, /managedComposerAutoGrow\s*\?\s*Math\.max\(21, height - 22\)/);
+  assert.match(source, /\.kt4-telegram-managed-composer-input \{[\s\S]*min-height: 42px;[\s\S]*max-height: 122px;/);
   assert.match(source, /window\.__kt4ApplyTelegramManagedComposerText = applyTelegramManagedComposerText;/);
   assert.match(source, /function readTelegramManagedComposerText\(\) \{/);
   assert.match(source, /function getTelegramManagedComposerNativeInput\(preferredNode\) \{/);
@@ -992,7 +1035,11 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /const inputNode = getTelegramManagedComposerInputNode\(\);/);
   assert.match(source, /window\.__kt4TelegramManagedComposerDebug = snapshot/);
   assert.match(source, /kt4-telegram-native-composer-proxied/);
+  assert.match(source, /\.kt4-telegram-native-composer-proxied \{[\s\S]*height: 20px !important;[\s\S]*white-space: nowrap !important;[\s\S]*-webkit-text-fill-color: transparent !important;/);
+  assert.match(source, /\.kt4-telegram-native-composer-proxied \* \{[\s\S]*-webkit-text-fill-color: transparent !important;/);
+  assert.match(source, /\.kt4-telegram-managed-composer-host \.Button\.ai-composer-button \{[\s\S]*visibility: hidden !important;[\s\S]*pointer-events: none !important;/);
   assert.match(source, /kt4-telegram-native-send-proxied/);
+  assert.match(source, /scheduleTelegramManagedComposerLayoutSync\(nativeInput, 'native_mirror_layout_sync'\)/);
   assert.match(source, /const isNativeMainActionButton = \/\\bmain-button\\b\/\.test\(source\);/);
   assert.match(source, /syncTelegramNativeSendButtonProxy\(inputNode, hasText, reason \|\| 'managed_composer_button_state'\)/);
   assert.match(source, /syncTelegramNativeSendButtonProxy\(nativeInput \|\| inputNode, hasText, reason \|\| 'managed_composer_layout_sync'\)/);
