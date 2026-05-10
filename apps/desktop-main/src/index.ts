@@ -5019,9 +5019,6 @@ async function refreshWorkspaceConversationDecorations(
       try {
         await handle.view.webContents.executeJavaScript(
           String.raw`(() => {
-            if (typeof window.__kt4ResetConversationListDecorationCache === 'function') {
-              window.__kt4ResetConversationListDecorationCache();
-            }
             if (typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
               window.__kt4ForceConversationListDecorationRefresh();
             }
@@ -10696,6 +10693,24 @@ type RuntimeConversationProfileRecordEnsureResult = {
   feedback: RuntimeConversationListFeedback[];
 };
 
+const runtimeConversationProfileRecordsEnsureInFlight = new Set<string>();
+
+function buildRuntimeConversationProfileRecordsEnsureKey(request: RuntimeConversationListDecorationsRequestV1) {
+  return [
+    request.platform,
+    request.accountId,
+    request.rows
+      .map((row) => [
+        normalizeRuntimeContactProfilePanelText(row.conversationId),
+        normalizeRuntimeContactProfilePanelText(row.peerId),
+        normalizeRuntimeContactProfilePanelText(row.title),
+        row.active === true ? '1' : '0'
+      ].join(':'))
+      .filter(Boolean)
+      .join('|')
+  ].join('::');
+}
+
 function pruneRuntimeContactProfileAutoCreateCache(now = Date.now()) {
   for (const [key, createdAt] of runtimeContactProfileAutoCreatedAt.entries()) {
     if (now - createdAt > RUNTIME_CONTACT_PROFILE_AUTO_CREATE_TTL_MS) {
@@ -11007,6 +11022,46 @@ async function ensureRuntimeConversationProfileRecords(
   };
 }
 
+function scheduleRuntimeConversationProfileRecordsEnsure(
+  request: RuntimeConversationListDecorationsRequestV1,
+  decorations: RuntimeConversationListDecorationsResultV1['decorations']
+) {
+  if (!Array.isArray(request.rows) || request.rows.length === 0) {
+    return;
+  }
+  const ensureKey = buildRuntimeConversationProfileRecordsEnsureKey(request);
+  if (!ensureKey || runtimeConversationProfileRecordsEnsureInFlight.has(ensureKey)) {
+    return;
+  }
+
+  runtimeConversationProfileRecordsEnsureInFlight.add(ensureKey);
+  void Promise.resolve()
+    .then(() => ensureRuntimeConversationProfileRecords(request, decorations))
+    .then((ensureResult) => {
+      if (!ensureResult.changed) {
+        return;
+      }
+      void refreshWorkspaceConversationDecorations(request.platform, request.accountId).catch((error) => {
+        console.warn('[runtime-bridge] background conversation decoration refresh failed', {
+          platform: request.platform,
+          instanceId: request.accountId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    })
+    .catch((error) => {
+      console.warn('[runtime-bridge] background conversation profile ensure failed', {
+        platform: request.platform,
+        instanceId: request.accountId,
+        rowCount: request.rows.length,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    })
+    .finally(() => {
+      runtimeConversationProfileRecordsEnsureInFlight.delete(ensureKey);
+    });
+}
+
 async function saveRuntimeContactProfilePanel(
   request: RuntimeContactProfilePanelSaveRequestV1
 ): Promise<RuntimeContactProfilePanelSaveResultV1> {
@@ -11084,6 +11139,16 @@ async function saveRuntimeContactProfilePanel(
   }
 
   await persistRuntimeContactProfilePanelFieldColors(request.fieldColorChanges);
+  contactProfileRuntime.rememberConversationListMatch(
+    accountId,
+    {
+      conversationId: normalizeContactProfileRefreshText(conversation.conversationId) || savedDetail.contact.id,
+      peerId: normalizeContactProfileRefreshText(conversation.peerId) || undefined,
+      title: normalizeContactProfileRefreshText(conversation.title) || undefined
+    },
+    savedDetail.contact.id,
+    savedDetail
+  );
 
   if (isRuntimePlatform(request.platform)) {
     emitContactProfileRefreshRequest({
@@ -15278,22 +15343,8 @@ ipcMain.handle(
         preferences,
         refreshOptions
       );
-      const ensureResult = await ensureRuntimeConversationProfileRecords(request, result.decorations);
-      const decorationResult = ensureResult.changed
-        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences, {
-            bypassCache: true
-          })
-        : result;
-      if (ensureResult.feedback.length > 0) {
-        const responseWithFeedback: RuntimeConversationListDecorationsResultV1 & {
-          feedback: RuntimeConversationListFeedback[];
-        } = {
-          ...decorationResult,
-          feedback: ensureResult.feedback
-        };
-        return responseWithFeedback;
-      }
-      return decorationResult;
+      scheduleRuntimeConversationProfileRecordsEnsure(request, result.decorations);
+      return result;
     } catch (error) {
       console.warn('[runtime-bridge] conversation decoration request failed', {
         platform: request.platform,

@@ -41,12 +41,18 @@ interface ConversationListDecorationResolveContext {
   listResponseCache: Map<string, Promise<ContactProfileListResponseV1 | null>>;
   tagValuesCache: Map<string, Promise<ContactTagsResponseV1>>;
   detailCache: Map<string, Promise<ContactProfileDetailV1 | null>>;
+  keywordLookupBudgetRemaining?: number;
 }
 
 interface ConversationListMatchedContactContext {
   matched: ContactProfileListItemV1 | null;
   detail: ContactProfileDetailV1 | null;
-  matchSource?: 'none' | 'cache' | 'live';
+  matchSource?: 'none' | 'cache' | 'live' | 'recent';
+}
+
+interface ConversationListDecorationResolveResult {
+  decoration: ContactConversationListDecorationsResponseV1['decorations'][number];
+  stale?: boolean;
 }
 
 export type ContactProfileSummaryVisibilityOverrides = Record<string, boolean>;
@@ -107,6 +113,7 @@ export interface ContactProfileRuntime {
   getTagSchema(version?: string | null): Promise<ContactTagSchemaV1>;
   upsertTagSchema(payload: ContactTagSchemaV1): Promise<ContactTagSchemaV1>;
   getContactTags(accountId: string, contactId: string): Promise<ContactTagsResponseV1>;
+  readCachedContactTags(accountId: string, contactId: string): ContactTagsResponseV1 | null;
   patchContactTags(
     accountId: string,
     contactId: string,
@@ -118,6 +125,16 @@ export interface ContactProfileRuntime {
     preferences?: ConversationListDecorationPreferences,
     options?: ConversationListDecorationResolveOptions
   ): Promise<ContactConversationListDecorationsResponseV1>;
+  rememberConversationListMatch(
+    accountId: string,
+    row: ContactConversationListLookupV1,
+    contactId: string,
+    detail: ContactProfileDetailV1
+  ): void;
+  readRecentConversationListMatch(
+    accountId: string,
+    row: ContactConversationListLookupV1
+  ): ConversationListMatchedContactContext | null;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
   resolveObservedConversation(
@@ -132,7 +149,8 @@ export interface ContactProfileRuntime {
 
 const CONTACT_TAG_REQUIRED_CAPABILITIES = ['schema-driven-rendering', 'contact-tags-v1'];
 const CONTACT_PROFILE_SERVICE_COMPATIBILITY_TTL_MS = 15_000;
-const CONTACT_CONVERSATION_LIST_CACHE_TTL_MS = 15_000;
+const CONTACT_CONVERSATION_LIST_CACHE_TTL_MS = 120_000;
+const CONTACT_PROFILE_RECENT_LOCAL_DETAIL_TTL_MS = 15_000;
 const LEGACY_CONVERSATION_LANGUAGE_LABELS: Record<string, string> = {
   zh: '中文',
   'zh-cn': '简中',
@@ -287,6 +305,29 @@ function buildConversationListDecorationKey(accountId: string, row: ContactConve
     row.peerId?.trim() ?? '',
     row.title?.trim() ?? ''
   ].join('|');
+}
+
+function buildRecentConversationListMatchKeys(accountId: string, row: ContactConversationListLookupV1) {
+  const normalizedAccountId = accountId.trim();
+  const keys = new Set<string>();
+  const addKey = (scope: string, value?: string) => {
+    const normalized = value?.trim();
+    if (normalized) {
+      keys.add(`${normalizedAccountId}|${scope}:${normalized}`);
+    }
+  };
+
+  if (!normalizedAccountId) {
+    return [];
+  }
+
+  keys.add(`${normalizedAccountId}|full:${buildConversationListDecorationKey(normalizedAccountId, row)}`);
+  addKey('conversation', row.conversationId);
+  addKey('conversation', normalizeConversationListIdentity(row.conversationId));
+  addKey('peer', row.peerId);
+  addKey('peer', normalizeConversationListIdentity(row.peerId));
+  addKey('title', row.title);
+  return [...keys];
 }
 
 function normalizeConversationListLookupRows(rows: ContactConversationListLookupV1[]) {
@@ -1054,6 +1095,15 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
   const accountCache = new Map<string, ContactProfileAccountV1>();
   const contactListCache = new Map<string, ContactProfileListResponseV1>();
   const contactDetailCache = new Map<string, ContactProfileDetailV1>();
+  const recentlyUpdatedContactDetailCache = new Map<string, number>();
+  const recentConversationListMatchCache = new Map<
+    string,
+    {
+      contactId: string;
+      detail: ContactProfileDetailV1;
+      cachedAt: number;
+    }
+  >();
   const fieldSchemaCache = new Map<string, ContactProfileFieldSchemaSetV1>();
   const tagSchemaCache = new Map<string, ContactTagSchemaV1>();
   const contactTagValuesCache = new Map<string, ContactTagsResponseV1>();
@@ -1100,6 +1150,16 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
         contactDetailCache.delete(key);
       }
     }
+    for (const key of recentlyUpdatedContactDetailCache.keys()) {
+      if (key.startsWith(`${accountId}|`)) {
+        recentlyUpdatedContactDetailCache.delete(key);
+      }
+    }
+    for (const key of recentConversationListMatchCache.keys()) {
+      if (key.startsWith(`${accountId}|`)) {
+        recentConversationListMatchCache.delete(key);
+      }
+    }
     for (const key of contactListCache.keys()) {
       if (key.startsWith(`${accountId}|`)) {
         contactListCache.delete(key);
@@ -1119,6 +1179,12 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
 
   function evictContactFromAccountScopedCache(accountId: string, contactId: string) {
     contactDetailCache.delete(`${accountId}|${contactId}`);
+    recentlyUpdatedContactDetailCache.delete(`${accountId}|${contactId}`);
+    for (const [key, value] of recentConversationListMatchCache.entries()) {
+      if (key.startsWith(`${accountId}|`) && value.contactId === contactId) {
+        recentConversationListMatchCache.delete(key);
+      }
+    }
     contactTagValuesCache.delete(`${accountId}|${contactId}`);
     for (const key of conversationListDecorationCache.keys()) {
       if (key.startsWith(`${accountId}|`)) {
@@ -1146,6 +1212,78 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
             : value.total
       });
     }
+  }
+
+  function cacheRecentlyUpdatedContactDetail(accountId: string, detail: ContactProfileDetailV1) {
+    const contactId = detail.contact.id.trim();
+    if (!accountId.trim() || !contactId) {
+      return;
+    }
+    const cacheKey = `${accountId.trim()}|${contactId}`;
+    contactDetailCache.set(cacheKey, detail);
+    if (Array.isArray(detail.tagValues)) {
+      contactTagValuesCache.set(cacheKey, {
+        version: detail.tagSchemaVersion,
+        values: detail.tagValues
+      });
+    }
+    recentlyUpdatedContactDetailCache.set(cacheKey, Date.now());
+  }
+
+  function readRecentlyUpdatedContactDetail(accountId: string, contactId: string) {
+    const cacheKey = `${accountId.trim()}|${contactId.trim()}`;
+    const updatedAt = recentlyUpdatedContactDetailCache.get(cacheKey);
+    if (!updatedAt || Date.now() - updatedAt > CONTACT_PROFILE_RECENT_LOCAL_DETAIL_TTL_MS) {
+      recentlyUpdatedContactDetailCache.delete(cacheKey);
+      return null;
+    }
+    return contactDetailCache.get(cacheKey) ?? null;
+  }
+
+  function cacheRecentConversationListMatch(
+    accountId: string,
+    row: ContactConversationListLookupV1,
+    contactId: string,
+    detail: ContactProfileDetailV1
+  ) {
+    const normalizedAccountId = accountId.trim();
+    const normalizedContactId = contactId.trim();
+    if (!normalizedAccountId || !normalizedContactId) {
+      return;
+    }
+    cacheRecentlyUpdatedContactDetail(normalizedAccountId, detail);
+    const cachedAt = Date.now();
+    for (const key of buildRecentConversationListMatchKeys(normalizedAccountId, row)) {
+      recentConversationListMatchCache.set(key, {
+        contactId: normalizedContactId,
+        detail,
+        cachedAt
+      });
+    }
+  }
+
+  function readRecentConversationListMatch(accountId: string, row: ContactConversationListLookupV1) {
+    const now = Date.now();
+    for (const [key, value] of recentConversationListMatchCache.entries()) {
+      if (now - value.cachedAt > CONTACT_PROFILE_RECENT_LOCAL_DETAIL_TTL_MS) {
+        recentConversationListMatchCache.delete(key);
+      }
+    }
+
+    for (const key of buildRecentConversationListMatchKeys(accountId, row)) {
+      const cached = recentConversationListMatchCache.get(key);
+      if (!cached || now - cached.cachedAt > CONTACT_PROFILE_RECENT_LOCAL_DETAIL_TTL_MS) {
+        continue;
+      }
+      const detail = readRecentlyUpdatedContactDetail(accountId, cached.contactId) ?? cached.detail;
+      return {
+        matched: detail.contact,
+        detail,
+        matchSource: 'recent' as const
+      };
+    }
+
+    return null;
   }
 
   function markContactTagServiceCapabilitiesReady(snapshot?: ContactTagSchemaV1 | ContactProfileEffectiveSchemasV1) {
@@ -1405,6 +1543,27 @@ function buildConversationListDecoration(
   };
 }
 
+function buildCachedConversationContactTags(
+  detail: ContactProfileDetailV1 | null,
+  matchedContact: ContactProfileListItemV1 | null
+): ContactTagsResponseV1 | null {
+  if (!detail && !matchedContact) {
+    return null;
+  }
+
+  const values =
+    Array.isArray(detail?.tagValues)
+      ? detail.tagValues
+      : Array.isArray(matchedContact?.tagSummary)
+        ? matchedContact.tagSummary
+        : [];
+
+  return {
+    version: detail?.tagSchemaVersion,
+    values
+  };
+}
+
 function buildCachedConversationListDecoration(
   conversationId: string,
   rowTitle: string | undefined,
@@ -1427,13 +1586,20 @@ async function resolveConversationListMatchedContactContext(
   runtime: ContactProfileRuntime,
   accountId: string,
   row: ContactConversationListLookupV1,
-  context: ConversationListDecorationResolveContext
+  context: ConversationListDecorationResolveContext,
+  preferCachedDetail = true
 ): Promise<ConversationListMatchedContactContext> {
+  const recentMatch = runtime.readRecentConversationListMatch?.(accountId, row);
+  if (recentMatch) {
+    return recentMatch;
+  }
+
   const match = await runtime.findCachedMatch({
     accountId,
     peerId: normalizeConversationListIdentity(row.peerId) || row.peerId,
     conversationId: normalizeConversationListIdentity(row.conversationId) || row.conversationId,
-    title: row.title
+    title: row.title,
+    preferCachedDetail
   });
   let matchedContact = match.matched;
   let matchedDetail = match.detail;
@@ -1445,7 +1611,16 @@ async function resolveConversationListMatchedContactContext(
     const requestArgs: ContactProfileListRequestV1[] = [];
     const normalizedTitle = row.title?.trim();
 
-    if (normalizedTitle) {
+    requestArgs.push({
+      accountId,
+      page: 1,
+      pageSize: 100,
+      prefetchAvatarCount: 0
+    });
+    if (normalizedTitle && (context.keywordLookupBudgetRemaining ?? 1) > 0) {
+      if (typeof context.keywordLookupBudgetRemaining === 'number') {
+        context.keywordLookupBudgetRemaining -= 1;
+      }
       requestArgs.push({
         accountId,
         keyword: normalizedTitle,
@@ -1454,12 +1629,6 @@ async function resolveConversationListMatchedContactContext(
         prefetchAvatarCount: 0
       });
     }
-    requestArgs.push({
-      accountId,
-      page: 1,
-      pageSize: 100,
-      prefetchAvatarCount: 0
-    });
 
     for (const request of requestArgs) {
       const requestKey = buildListCacheKey(request);
@@ -1528,7 +1697,7 @@ async function resolveConversationListMatchedContactContext(
     fieldSchemaColorMap: Map<string, string>,
     preferences?: ConversationListDecorationPreferences,
     options?: ConversationListDecorationResolveOptions
-  ) {
+  ): Promise<ConversationListDecorationResolveResult> {
     const cacheKey = [
       buildConversationListDecorationKey(accountId, row),
       serializeConversationListDecorationPreferences(preferences)
@@ -1536,7 +1705,7 @@ async function resolveConversationListMatchedContactContext(
     if (!options?.bypassCache) {
       const cached = conversationListDecorationCache.get(cacheKey);
       if (cached && Date.now() - cached.cachedAt < CONTACT_CONVERSATION_LIST_CACHE_TTL_MS) {
-        return cached.decoration;
+        return { decoration: cached.decoration };
       }
     }
 
@@ -1544,7 +1713,8 @@ async function resolveConversationListMatchedContactContext(
       runtime,
       accountId,
       row,
-      context
+      context,
+      options?.bypassCache !== true
     );
 
     if (!matchedContact) {
@@ -1556,7 +1726,7 @@ async function resolveConversationListMatchedContactContext(
         decoration: emptyDecoration,
         cachedAt: Date.now()
       });
-      return emptyDecoration;
+      return { decoration: emptyDecoration };
     }
 
     if (displayItems.length === 0) {
@@ -1575,10 +1745,50 @@ async function resolveConversationListMatchedContactContext(
         decoration,
         cachedAt: Date.now()
       });
-      return decoration;
+      return { decoration };
     }
 
     let pendingValues = context.tagValuesCache.get(matchedContact.id);
+    const cachedMemoryValues = runtime.readCachedContactTags(accountId, matchedContact.id);
+    const cachedValues = cachedMemoryValues
+      ?? (!options?.bypassCache ? buildCachedConversationContactTags(matchedDetail, matchedContact) : null);
+    if (cachedValues) {
+      if (!pendingValues) {
+        pendingValues = runtime.getContactTags(accountId, matchedContact.id);
+        context.tagValuesCache.set(matchedContact.id, pendingValues);
+      }
+      void pendingValues.catch((error) => {
+        console.warn('[contact-profile-runtime] conversation decoration tag values background refresh failed', {
+          accountId,
+          contactId: matchedContact.id,
+          conversationId: row.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+      const decoration = buildConversationListDecoration(
+        row.conversationId,
+        row.title,
+        matchedContact.id,
+        matchedDetail,
+        displayItems,
+        cachedValues,
+        fieldSchemas,
+        fieldSchemaColorMap,
+        preferences
+      );
+      if (cachedMemoryValues) {
+        conversationListDecorationCache.set(cacheKey, {
+          decoration,
+          cachedAt: Date.now()
+        });
+        return { decoration };
+      }
+      return {
+        decoration,
+        stale: true
+      };
+    }
+
     if (!pendingValues) {
       pendingValues = runtime.getContactTags(accountId, matchedContact.id);
       context.tagValuesCache.set(matchedContact.id, pendingValues);
@@ -1610,7 +1820,7 @@ async function resolveConversationListMatchedContactContext(
       decoration,
       cachedAt: Date.now()
     });
-    return decoration;
+    return { decoration };
   }
 
   async function resolveConversationListLegacyFallbackDecorations(
@@ -1790,7 +2000,7 @@ async function resolveConversationListMatchedContactContext(
       };
 
       invalidateAccountScopedCache(normalizedAccountId);
-      contactDetailCache.set(normalizedAccountId + '|' + hydrated.profile.contact.id, hydrated.profile);
+      cacheRecentlyUpdatedContactDetail(normalizedAccountId, hydrated.profile);
       void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile).catch((error) => {
         console.warn('[contact-profile-cache] cache created detail failed', {
           accountId: normalizedAccountId,
@@ -1816,7 +2026,7 @@ async function resolveConversationListMatchedContactContext(
       };
 
       invalidateAccountScopedCache(normalizedAccountId);
-      contactDetailCache.set(`${normalizedAccountId}|${normalizedContactId}`, hydrated.profile);
+      cacheRecentlyUpdatedContactDetail(normalizedAccountId, hydrated.profile);
       void options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile).catch((error) => {
         console.warn('[contact-profile-cache] cache updated detail failed', {
           accountId: normalizedAccountId,
@@ -1921,6 +2131,9 @@ async function resolveConversationListMatchedContactContext(
       contactTagValuesCache.set(cacheKey, result);
       return result;
     },
+    readCachedContactTags(accountId, contactId) {
+      return contactTagValuesCache.get(`${accountId.trim()}|${contactId.trim()}`) ?? null;
+    },
     async patchContactTags(accountId, contactId, payload) {
       const normalizedAccountId = accountId.trim();
       const normalizedContactId = contactId.trim();
@@ -1981,9 +2194,10 @@ async function resolveConversationListMatchedContactContext(
       const context: ConversationListDecorationResolveContext = {
         listResponseCache: new Map(),
         tagValuesCache: new Map(),
-        detailCache: new Map()
+        detailCache: new Map(),
+        keywordLookupBudgetRemaining: options?.bypassCache ? 24 : 12
       };
-      const decorations = await Promise.all(
+      const results = await Promise.all(
         normalizedRows.map(async (row) => {
           try {
             return await resolveConversationListDecorationForRow(
@@ -2004,13 +2218,31 @@ async function resolveConversationListMatchedContactContext(
               error: error instanceof Error ? error.message : String(error)
             });
             return {
-              conversationId: row.conversationId,
-              chips: []
+              decoration: {
+                conversationId: row.conversationId,
+                chips: []
+              }
             };
           }
         })
       );
-      return { decorations };
+      const decorations = results.map((result) => result.decoration);
+      return {
+        decorations,
+        stale: results.some((result) => result.stale)
+      };
+    },
+    rememberConversationListMatch(accountId, row, contactId, detail) {
+      const normalizedRows = normalizeConversationListLookupRows([row]);
+      const normalizedRow = normalizedRows[0] ?? {
+        conversationId: row.conversationId?.trim() || contactId,
+        peerId: row.peerId?.trim() || undefined,
+        title: row.title?.trim() || undefined
+      };
+      cacheRecentConversationListMatch(accountId, normalizedRow, contactId, detail);
+    },
+    readRecentConversationListMatch(accountId, row) {
+      return readRecentConversationListMatch(accountId, row);
     },
     async getSyncStatus(accountId) {
       const normalizedAccountId = accountId.trim();
@@ -2037,6 +2269,28 @@ async function resolveConversationListMatchedContactContext(
       }
 
       const cachedContactId = cached.detail?.contact.id ?? cached.matched.id;
+      const recentLocalDetail = readRecentlyUpdatedContactDetail(normalizedAccountId, cachedContactId);
+      if (recentLocalDetail || args.preferCachedDetail) {
+        const memoryDetail = contactDetailCache.get(`${normalizedAccountId}|${cachedContactId}`);
+        const detail = recentLocalDetail ?? memoryDetail ?? cached.detail;
+        const matched =
+          (
+            await options.avatarCacheRuntime.resolveContactProfileListItems([detail?.contact ?? cached.matched], {
+              start: 0,
+              limit: 1
+            })
+          )[0] ?? detail?.contact ?? cached.matched;
+
+        if (detail) {
+          contactDetailCache.set(`${normalizedAccountId}|${detail.contact.id}`, detail);
+        }
+
+        return {
+          ...cached,
+          matched,
+          detail
+        };
+      }
       try {
         const result = await options.client.getContactProfile(
           normalizedAccountId,
@@ -2148,7 +2402,10 @@ async function resolveConversationListMatchedContactContext(
       return {
         matched: resolved.matched,
         detail: resolved.detail,
-        matchSource: resolved.matchSource ?? (resolved.matched ? 'cache' : 'none')
+        matchSource:
+          resolved.matchSource === 'recent'
+            ? 'cache'
+            : resolved.matchSource ?? (resolved.matched ? 'cache' : 'none')
       };
     },
     async hydrateListItems(items, request) {

@@ -48,6 +48,7 @@ export interface ContactProfileCachedMatchRequest {
   peerId?: string;
   conversationId?: string;
   title?: string;
+  preferCachedDetail?: boolean;
 }
 
 export interface ContactProfileCachedMatchResponse {

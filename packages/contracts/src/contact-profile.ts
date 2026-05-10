@@ -235,6 +235,7 @@ export interface ContactConversationListFeedbackV1 {
 export interface ContactConversationListDecorationsResponseV1 {
   decorations: ContactConversationListDecorationV1[];
   feedback?: ContactConversationListFeedbackV1[];
+  stale?: boolean;
 }
 
 export interface ContactProfileListResponseV1 {

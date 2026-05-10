@@ -1262,9 +1262,6 @@ const contactProfileInjectedPanelRuntime = String.raw`
       }
 
       function requestConversationDecorationRefresh() {
-        if (window && typeof window.__kt4ResetConversationListDecorationCache === 'function') {
-          window.__kt4ResetConversationListDecorationCache();
-        }
         if (window && typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
           window.__kt4ForceConversationListDecorationRefresh();
         }
@@ -4963,6 +4960,7 @@ ${contactProfileInjectedPanelRuntime}
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
           force: forceRefresh
         });
+        const responseStale = Boolean(response && response.stale);
         cacheConversationDecorations(response && response.decorations);
         showConversationDecorationFeedback(response && response.feedback);
         const decorationMap = new Map(
@@ -4985,8 +4983,11 @@ ${contactProfileInjectedPanelRuntime}
         renderConversationHeaderTagStrip(
           resolveConversationHeaderDecoration(activeConversation, rows, decorationMap, rowDecorationMap)
         );
-        conversationListDecorationLastFingerprint = requestFingerprint;
+        conversationListDecorationLastFingerprint = responseStale ? '' : requestFingerprint;
         conversationListDecorationForceRefresh = false;
+        if (responseStale) {
+          window.setTimeout(() => scheduleConversationListDecorationUpdate(true), 900);
+        }
       } catch (error) {
         clearConversationRowLayoutAdjustments();
         try {
@@ -23072,11 +23073,15 @@ ${contactProfileInjectedPanelRuntime}
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
           force: forceRefresh
         });
+        const responseStale = Boolean(response && response.stale);
         cacheWhatsAppConversationDecorations(response && response.decorations);
         showWhatsAppConversationDecorationFeedback(response && response.feedback);
         applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
-        conversationListDecorationLastFingerprint = requestFingerprint;
+        conversationListDecorationLastFingerprint = responseStale ? '' : requestFingerprint;
         conversationListDecorationForceRefresh = false;
+        if (responseStale) {
+          window.setTimeout(() => scheduleWhatsAppConversationDecorationUpdate(true), 900);
+        }
       } catch (error) {
         await bridge.log('debug', 'whatsapp conversation list decoration refresh failed', {
           error: error instanceof Error ? error.message : String(error)
@@ -25843,9 +25848,14 @@ ${contactProfileInjectedPanelRuntime}
       }
       lastAuthFingerprint = fingerprint;
 
-      await emit('auth_state', {
+      void emit('auth_state', {
         authState,
         account
+      }).catch((error) => {
+        void bridge.log('warn', 'whatsapp auth state emit failed', {
+          reason,
+          error: error instanceof Error ? error.message : String(error)
+        }).catch((_error) => {});
       });
       return authState;
     }
@@ -25904,7 +25914,12 @@ ${contactProfileInjectedPanelRuntime}
         return snapshot;
       }
       lastSessionFingerprint = fingerprint;
-      await emit('session_snapshot', snapshot);
+      void emit('session_snapshot', snapshot).catch((error) => {
+        void bridge.log('warn', 'whatsapp session snapshot emit failed', {
+          conversationId: snapshot.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        }).catch((_error) => {});
+      });
       markWhatsAppMessageDisplayConversationOpenReuse(snapshot);
       return snapshot;
     }
@@ -25915,9 +25930,13 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       lastInputFingerprint = fingerprint;
-      await emit('input_ready', {
+      void emit('input_ready', {
         selector: '#main footer div[contenteditable="true"]',
         inputKind: 'contenteditable'
+      }).catch((error) => {
+        void bridge.log('warn', 'whatsapp input ready emit failed', {
+          error: error instanceof Error ? error.message : String(error)
+        }).catch((_error) => {});
       });
     }
 

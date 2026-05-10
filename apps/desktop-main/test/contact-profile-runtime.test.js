@@ -300,7 +300,8 @@ test('patchContactTags calls /tags payload shape and evicts stale cached detail'
   assert.deepEqual(deletedContact, { accountId: ACCOUNT.id, contactId: CONTACT.id });
 });
 
-test('resolveConversationListDecorations combines profileData and /tags values', async () => {
+test('resolveConversationListDecorations renders cached profileData first and refreshes /tags values', async () => {
+  let tagRequestCount = 0;
   const { runtime } = createRuntimeHarness({
     cacheRuntime: {
       async findCachedMatch() {
@@ -315,6 +316,7 @@ test('resolveConversationListDecorations combines profileData and /tags values',
         return createDetail();
       },
       async getContactTags() {
+        tagRequestCount += 1;
         return {
           version: TAG_SCHEMA.version,
           values: [{ itemId: 'intent-note', value: '已询价', conversationListText: '已询价' }]
@@ -328,8 +330,24 @@ test('resolveConversationListDecorations combines profileData and /tags values',
   ]);
 
   assert.equal(result.decorations[0].matchedContactId, CONTACT.id);
+  assert.equal(result.stale, true);
   assert.deepEqual(
     result.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
+    [
+      { text: '英语 🇺🇸', label: '语种' },
+      { text: '第2天', label: '对接天数' }
+    ]
+  );
+  assert.equal(tagRequestCount, 1);
+
+  await new Promise((resolve) => setImmediate(resolve));
+  const refreshedResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+    { conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }
+  ], undefined, { bypassCache: true });
+
+  assert.equal(refreshedResult.stale, false);
+  assert.deepEqual(
+    refreshedResult.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
     [
       { text: '英语 🇺🇸', label: '语种' },
       { text: '第2天', label: '对接天数' },
@@ -372,10 +390,43 @@ test('resolveConversationListDecorations can bypass cached chips during forced r
     bypassCache: true
   });
 
-  assert.equal(findCachedMatchCount, 2);
+  assert.equal(findCachedMatchCount, 3);
+  assert.equal(firstResult.stale, true);
   assert.ok(firstResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '30'));
   assert.ok(cachedResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '30'));
   assert.ok(forcedResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '31'));
+});
+
+test('resolveConversationListDecorations shares first-page lookup and caps title lookup fan-out', async () => {
+  const listRequests = [];
+  const { runtime } = createRuntimeHarness({
+    client: {
+      async listContacts(request) {
+        listRequests.push(request);
+        return {
+          account: ACCOUNT,
+          items: [],
+          page: request.page ?? 1,
+          pageSize: request.pageSize ?? 100,
+          total: 0
+        };
+      }
+    }
+  });
+  const rows = Array.from({ length: 20 }, (_value, index) => ({
+    conversationId: `peer-miss-${index}`,
+    peerId: `peer-miss-${index}`,
+    title: `Missing ${index}`
+  }));
+
+  const result = await runtime.resolveConversationListDecorations(ACCOUNT.id, rows);
+  const firstPageRequests = listRequests.filter((request) => !request.keyword);
+  const titleRequests = listRequests.filter((request) => request.keyword);
+
+  assert.equal(result.decorations.length, 20);
+  assert.equal(firstPageRequests.length, 1);
+  assert.equal(titleRequests.length, 12);
+  assert.equal(listRequests[0].keyword, undefined);
 });
 
 test('resolveConversationListDecorations hides profile name by default and allows operator override', async () => {
