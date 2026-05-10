@@ -15034,10 +15034,18 @@ ipcMain.handle(
       const preferences = {
         summaryVisibilityOverrides: resolveContactProfileSummaryVisibilityOverrides()
       };
-      const result = await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences);
+      const refreshOptions = request.force === true ? { bypassCache: true } : undefined;
+      const result = await contactProfileRuntime.resolveConversationListDecorations(
+        accountId,
+        request.rows,
+        preferences,
+        refreshOptions
+      );
       const ensureResult = await ensureRuntimeConversationProfileRecords(request, result.decorations);
       const decorationResult = ensureResult.changed
-        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences)
+        ? await contactProfileRuntime.resolveConversationListDecorations(accountId, request.rows, preferences, {
+            bypassCache: true
+          })
         : result;
       if (ensureResult.feedback.length > 0) {
         const responseWithFeedback: RuntimeConversationListDecorationsResultV1 & {
@@ -16849,6 +16857,8 @@ ipcMain.handle(
     const snapshot = await authRuntime.login(args);
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
+      entitlementRuntime.clear();
+      broadcastEntitlementStatusBarChanged('desktop-entitlement-login-reset', entitlementRuntime.snapshot());
       await hydrateAuthenticatedDesktopState(snapshot, 'login');
     } else {
       resetConversationArchiveTranslationReuseState(

@@ -9033,19 +9033,6 @@ export function App() {
       accentColor: card?.accentColor ?? '#2563eb'
     };
   });
-  const homeQuickEntryItems = [
-    {
-      id: 'tag-center',
-      label: workspaceCopy.tools['tag-center'],
-      lead: locale === 'zh-CN' ? '管理标签分组与提示' : 'Manage grouped tag fields',
-      iconSrc: homeToolIconTagCenter,
-      accentColor: '#7c3aed',
-      disabled: false,
-      onClick: () => {
-        openWorkbenchTool('tag-center');
-      }
-    }
-  ];
   const primaryBottomNavItems = [
     {
       id: 'duplicate-fan',
@@ -17961,32 +17948,6 @@ export function App() {
                               </Group>
                             ))}
                           </Stack>
-                        </Box>
-                      </Box>
-                      <Box className="home-aside-section home-aside-section--quick">
-                        <Text className="home-aside-section__title">{locale === 'zh-CN' ? '快捷入口' : 'Quick Entry'}</Text>
-                        <Box className="home-quick-entry-grid">
-                          {homeQuickEntryItems.map((item) => (
-                            <UnstyledButton
-                              key={item.id}
-                              type="button"
-                              className="home-quick-entry-item"
-                              data-disabled={item.disabled ? 'true' : 'false'}
-                              disabled={item.disabled}
-                              style={{ ['--home-quick-entry-accent' as string]: item.accentColor } as CSSProperties}
-                              onClick={() => {
-                                if (item.disabled) {
-                                  return;
-                                }
-                                item.onClick();
-                              }}
-                            >
-                              <Box className="home-quick-entry-item__icon" aria-hidden="true">
-                                <img src={item.iconSrc} alt="" />
-                              </Box>
-                              <Text className="home-quick-entry-item__label">{item.label}</Text>
-                            </UnstyledButton>
-                          ))}
                         </Box>
                       </Box>
                     </>

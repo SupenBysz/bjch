@@ -28,6 +28,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
             save: '保存',
             reset: '重置',
             cancel: '取消',
+            saving: '保存中',
+            savingHint: '正在保存并更新显示',
             saved: '已保存',
             failed: '保存失败',
             loadFailed: '加载失败',
@@ -53,6 +55,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
             save: 'Save',
             reset: 'Reset',
             cancel: 'Cancel',
+            saving: 'Saving',
+            savingHint: 'Saving and updating views',
             saved: 'Saved',
             failed: 'Save failed',
             loadFailed: 'Load failed',
@@ -71,8 +75,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
             displayColumn: 'Show'
           };
       const panelDefaultColor = '#2563eb';
-      const panelSummaryProtectedFieldKeys = new Set(['name', 'displayName', 'avatarUrl', 'avatarAssetId', 'targetUid', 'peerId', 'conversationId', 'kind']);
-      const panelSummaryDefaultVisibleFieldKeys = new Set(['language', 'name', 'age', 'income', 'profession', 'interests', 'sourceChannel', 'location', 'nationality', 'firstContactDate', 'beginTime', 'remarkFirstContactDate', 'maritalStatus', 'purchaseStatus', 'purchaseCount', 'certificationStatus', 'intentNote', 'transactionAccount', 'virtualPlatform', 'budgetRange', 'purchaseAmount', 'notes']);
+      const panelSummaryProtectedFieldKeys = new Set(['avatarUrl', 'avatarAssetId', 'targetUid', 'peerId', 'conversationId', 'kind']);
+      const panelSummaryDefaultHiddenFieldKeys = new Set(['name', 'displayName']);
+      const panelSummaryDefaultVisibleFieldKeys = new Set(['language', 'age', 'income', 'profession', 'interests', 'sourceChannel', 'location', 'nationality', 'firstContactDate', 'beginTime', 'remarkFirstContactDate', 'maritalStatus', 'purchaseStatus', 'purchaseCount', 'certificationStatus', 'intentNote', 'transactionAccount', 'virtualPlatform', 'budgetRange', 'purchaseAmount', 'notes']);
       const panelLanguageOptions = [
         { value: 'zh-CN', zh: '简体中文', en: 'Simplified Chinese' },
         { value: 'zh-TW', zh: '繁體中文', en: 'Traditional Chinese' },
@@ -495,6 +500,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (Object.prototype.hasOwnProperty.call(overrides, fieldKey)) {
           return overrides[fieldKey] !== false;
         }
+        if (panelSummaryDefaultHiddenFieldKeys.has(fieldKey)) {
+          return false;
+        }
         if (typeof field.listVisible === 'boolean') {
           return field.listVisible;
         }
@@ -671,14 +679,18 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel{position:absolute;top:0;right:var(--kt4-contact-profile-panel-toolbar-offset,0px);bottom:0;width:min(342px,calc(100vw - var(--kt4-contact-profile-panel-toolbar-offset,0px) - 58px));box-sizing:border-box;padding:0!important;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
           '.kt4-contact-profile-panel[data-repaint="true"]{animation:none;}',
           '@keyframes kt4ContactProfilePanelIn{from{transform:translateX(104%);}to{transform:translateX(0);}}',
+          '@keyframes kt4ContactProfileSavingSpin{to{transform:rotate(360deg);}}',
+          '@keyframes kt4ContactProfileSavingBar{0%{transform:translateX(-70%);}55%{transform:translateX(18%);}100%{transform:translateX(105%);}}',
           '.kt4-contact-profile-panel__rail{position:absolute;left:-46px;top:92px;width:46px;padding:8px 5px;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;align-items:center;border-radius:18px 0 0 18px;background:rgba(20,24,31,.88);border:1px solid rgba(255,255,255,.12);border-right:none;box-shadow:-12px 12px 30px rgba(0,0,0,.24);backdrop-filter:blur(14px);}',
           '.kt4-contact-profile-panel__rail-button{width:32px;height:32px;border:0;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:#f7f9fc;background:transparent;cursor:pointer;transition:background-color 140ms ease,color 140ms ease,opacity 140ms ease,transform 140ms ease;}',
           '.kt4-contact-profile-panel__rail-button:hover:not(:disabled){background:rgba(255,255,255,.13);transform:translateX(-1px);}',
           '.kt4-contact-profile-panel__rail-button:disabled{opacity:.32;cursor:not-allowed;}',
           '.kt4-contact-profile-panel__rail-button[data-action="save"]{color:#5ee6a8;}',
+          '.kt4-contact-profile-panel__rail-button[data-saving="true"]:disabled{opacity:1;cursor:progress;background:rgba(94,230,168,.12);}',
           '.kt4-contact-profile-panel__rail-button[data-action="reset"]{color:#f3c86b;}',
           '.kt4-contact-profile-panel__rail-button[data-action="cancel"]{color:#f08f8f;}',
           '.kt4-contact-profile-panel__rail-button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}',
+          '.kt4-contact-profile-panel__saving-spinner{width:16px;height:16px;border-radius:999px;border:2px solid currentColor;border-right-color:transparent;box-sizing:border-box;animation:kt4ContactProfileSavingSpin 720ms linear infinite;}',
           '.kt4-contact-profile-panel__shell{width:100%;height:100%;box-sizing:border-box;display:flex;flex-direction:column;min-width:0;}',
           '.kt4-contact-profile-panel__header{padding:20px 18px 13px;border-bottom:1px solid rgba(255,255,255,.09);}',
           '.kt4-contact-profile-panel__eyebrow{font-size:12px;color:rgba(226,232,240,.58);margin-bottom:5px;}',
@@ -690,6 +702,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__note{font-size:12px;line-height:1.55;color:rgba(226,232,240,.64);padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.04);margin-bottom:12px;}',
           '.kt4-contact-profile-panel__note[data-tone="error"]{color:#ffc6c6;border-color:rgba(248,113,113,.24);background:rgba(127,29,29,.22);}',
           '.kt4-contact-profile-panel__note[data-tone="success"]{color:#bdf7d8;border-color:rgba(94,230,168,.22);background:rgba(20,83,45,.18);}',
+          '.kt4-contact-profile-panel__saving{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;min-height:34px;box-sizing:border-box;padding:8px 10px;margin:0 0 12px;border-radius:10px;overflow:hidden;border:1px solid rgba(94,230,168,.24);background:rgba(20,83,45,.22);color:#bdf7d8;font-size:12px;line-height:1.35;font-weight:600;box-shadow:0 8px 18px rgba(0,0,0,.14);backdrop-filter:blur(10px);}',
+          '.kt4-contact-profile-panel__saving::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,rgba(94,230,168,.95),transparent);animation:kt4ContactProfileSavingBar 1200ms ease-in-out infinite;}',
           '.kt4-contact-profile-panel-message-layer{display:block;width:100%;box-sizing:border-box;margin:0 0 12px;pointer-events:none;}',
           '.kt4-contact-profile-panel-message{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:32px;padding:6px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(25,29,36,.96);box-shadow:none;color:rgba(226,232,240,.9);font-size:13px;font-weight:500;line-height:1.45;text-align:center;}',
           '.kt4-contact-profile-panel-message[data-tone="error"]{border-color:rgba(248,113,113,.24);color:#ffc6c6;}',
@@ -751,6 +765,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__title{color:#111827;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__eyebrow,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__subtitle,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__label{color:rgba(51,65,85,.62);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__note{color:rgba(51,65,85,.72);background:rgba(255,255,255,.58);border-color:rgba(15,23,42,.08);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__saving{color:#137547;border-color:rgba(19,117,71,.18);background:rgba(220,252,231,.86);box-shadow:0 8px 18px rgba(15,23,42,.08);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message{background:rgba(255,255,255,.96);border-color:rgba(15,23,42,.1);box-shadow:0 6px 16px rgba(31,41,55,.12);color:rgba(15,23,42,.86);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message[data-tone="error"]{border-color:rgba(199,80,80,.22);color:#c75050;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message[data-tone="success"]{border-color:rgba(53,169,111,.22);color:#35a96f;}',
@@ -1041,6 +1056,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
       function renderIcon(name) {
         if (name === 'save') {
           return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>';
+        }
+        if (name === 'saving') {
+          return '<span class="kt4-contact-profile-panel__saving-spinner" aria-hidden="true"></span>';
         }
         if (name === 'reset') {
           return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v5h5"/><path d="M5.6 12A7 7 0 1 0 8 6.7L4 12"/></svg>';
@@ -1507,15 +1525,19 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const createNote = state.loading || state.error || state.detail
           ? ''
           : '<div class="kt4-contact-profile-panel__note">' + escapePanelHtml(labels.createHint) + '</div>';
+        const savingNote = state.saving
+          ? '<div class="kt4-contact-profile-panel__saving" role="status" aria-live="polite"><span class="kt4-contact-profile-panel__saving-spinner" aria-hidden="true"></span><span>' + escapePanelHtml(labels.savingHint) + '</span></div>'
+          : '';
         const body = state.loading
           ? '<div class="kt4-contact-profile-panel__note">' + escapePanelHtml(labels.loading) + '</div>'
           : state.error
             ? statusNote
-            : statusNote + createNote + renderProfileSections() + renderTagSections();
+            : savingNote + statusNote + createNote + renderProfileSections() + renderTagSections();
+        const saveActionLabel = state.saving ? labels.saving : labels.save;
         root.innerHTML =
           '<aside class="kt4-contact-profile-panel" data-repaint="' + (isRepaint ? 'true' : 'false') + '" role="dialog" aria-label="' + escapePanelHtml(labels.title) + '">' +
             '<div class="kt4-contact-profile-panel__rail">' +
-              '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="save" title="' + escapePanelHtml(labels.save) + '" aria-label="' + escapePanelHtml(labels.save) + '"' + (!dirty || state.loading || state.saving ? ' disabled' : '') + '>' + renderIcon('save') + '</button>' +
+              '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="save"' + (state.saving ? ' data-saving="true"' : '') + ' title="' + escapePanelHtml(saveActionLabel) + '" aria-label="' + escapePanelHtml(saveActionLabel) + '"' + (!dirty || state.loading || state.saving ? ' disabled' : '') + '>' + renderIcon(state.saving ? 'saving' : 'save') + '</button>' +
               '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="reset" title="' + escapePanelHtml(labels.reset) + '" aria-label="' + escapePanelHtml(labels.reset) + '"' + (!dirty || state.loading || state.saving ? ' disabled' : '') + '>' + renderIcon('reset') + '</button>' +
               '<button type="button" class="kt4-contact-profile-panel__rail-button" data-action="cancel" title="' + escapePanelHtml(labels.cancel) + '" aria-label="' + escapePanelHtml(labels.cancel) + '">' + renderIcon('cancel') + '</button>' +
             '</div>' +
@@ -4835,8 +4857,10 @@ ${contactProfileInjectedPanelRuntime}
 
       conversationListDecorationInFlight = true;
       try {
+        const forceRefresh = conversationListDecorationForceRefresh;
         const response = await bridge.requestConversationListDecorations({
-          rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
+          rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
+          force: forceRefresh
         });
         cacheConversationDecorations(response && response.decorations);
         showConversationDecorationFeedback(response && response.feedback);
@@ -22520,8 +22544,10 @@ ${contactProfileInjectedPanelRuntime}
 
       conversationListDecorationInFlight = true;
       try {
+        const forceRefresh = conversationListDecorationForceRefresh;
         const response = await bridge.requestConversationListDecorations({
-          rows: conversationListDecorationForceRefresh ? requestRows : rowsNeedingPrefetch
+          rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
+          force: forceRefresh
         });
         cacheWhatsAppConversationDecorations(response && response.decorations);
         showWhatsAppConversationDecorationFeedback(response && response.feedback);

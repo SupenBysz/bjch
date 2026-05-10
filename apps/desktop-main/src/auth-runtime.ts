@@ -130,13 +130,25 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   let inflightRestore: Promise<DesktopAuthSnapshotV1> | null = null;
   let inflightAccessTokenRefresh: Promise<string | undefined> | null = null;
   let inflightDeviceTokenRefresh: Promise<string | undefined> | null = null;
+  let authStateVersion = 0;
 
   async function persist() {
     await mkdir(path.dirname(persistFile), { recursive: true });
     await writeFile(persistFile, JSON.stringify(state, null, 2), 'utf8');
   }
 
+  function invalidateAuthStateAsyncWork() {
+    authStateVersion += 1;
+    inflightAccessTokenRefresh = null;
+    inflightDeviceTokenRefresh = null;
+  }
+
+  function isAuthStateVersionCurrent(version: number) {
+    return version === authStateVersion;
+  }
+
   async function clearState(reason?: string) {
+    invalidateAuthStateAsyncWork();
     state = {
       deviceId: state.deviceId
     };
@@ -152,8 +164,12 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
   }
 
   function applyLoginResult(result: Kt4LoginResultV1, username?: string) {
+    invalidateAuthStateAsyncWork();
+    const deviceId = state.deviceId;
+    const previousBrand = state.brand;
+    const previousLastLoginAt = state.lastLoginAt;
     state = {
-      ...state,
+      deviceId,
       username: username ?? result.session.username,
       accessToken: result.accessToken,
       deviceToken: undefined,
@@ -161,7 +177,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       refreshToken: result.refreshToken,
       session: result.session,
       privateRuntime: result.privateRuntime,
-      brand: result.brand ?? state.brand,
+      brand: result.brand ?? previousBrand,
+      lastLoginAt: previousLastLoginAt,
       lastRefreshAt: new Date().toISOString()
     };
   }
@@ -176,11 +193,15 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       await persist();
       return undefined;
     }
+    const version = authStateVersion;
     const result = await authClient.exchangeDeviceToken(
       state.accessToken,
       state.deviceId,
       'desktop-auth-device-token'
     );
+    if (!isAuthStateVersionCurrent(version)) {
+      return state.deviceToken;
+    }
     state = {
       ...state,
       deviceToken: result.deviceToken,
@@ -252,18 +273,30 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     if (!state.accessToken || !state.deviceId) {
       return false;
     }
+    const version = authStateVersion;
     const result = await authClient.introspect(state.accessToken, state.deviceId, 'desktop-auth-introspect');
+    if (!isAuthStateVersionCurrent(version)) {
+      return false;
+    }
     applyIntrospectionResult(result);
     try {
+      const brand = await authClient.getBrandProfile(state.accessToken, 'desktop-auth-brand-profile');
+      if (!isAuthStateVersionCurrent(version)) {
+        return false;
+      }
       state = {
         ...state,
-        brand: await authClient.getBrandProfile(state.accessToken, 'desktop-auth-brand-profile')
+        brand
       };
     } catch (error) {
       try {
+        const brand = await fetchPublicBrandProfile();
+        if (!isAuthStateVersionCurrent(version)) {
+          return false;
+        }
         state = {
           ...state,
-          brand: await fetchPublicBrandProfile()
+          brand
         };
       } catch (publicError) {
         if (state.brand) {
@@ -281,7 +314,11 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     if (!state.refreshToken || !state.deviceId) {
       return false;
     }
+    const version = authStateVersion;
     const result = await authClient.refresh(state.refreshToken, state.deviceId, 'desktop-auth-refresh');
+    if (!isAuthStateVersionCurrent(version)) {
+      return false;
+    }
     applyLoginResult(result);
     return true;
   }
@@ -306,7 +343,11 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     },
     async refreshPublicBrandProfile(overrides) {
       try {
+        const version = authStateVersion;
         const brand = await fetchPublicBrandProfile();
+        if (!isAuthStateVersionCurrent(version)) {
+          return buildSnapshot(state, options, overrides);
+        }
         state = {
           ...state,
           brand
@@ -346,6 +387,7 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
 
           if (!restored) {
             if (lastError && shouldClearPersistedAuthStateOnRestoreFailure(lastError)) {
+              invalidateAuthStateAsyncWork();
               state = {
                 deviceId: state.deviceId
               };

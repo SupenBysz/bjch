@@ -608,6 +608,9 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /data-field-kind="multi-select"/);
   assert.match(source, /kt4-contact-profile-panel__field-heading/);
   assert.match(source, /kt4-contact-profile-panel__field-content/);
+  assert.match(source, /savingHint: '正在保存并更新显示'/);
+  assert.match(source, /kt4-contact-profile-panel__saving/);
+  assert.match(source, /data-saving="true"/);
   assert.doesNotMatch(source, /data-multiline="true"/);
 });
 

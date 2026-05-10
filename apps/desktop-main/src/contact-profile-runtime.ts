@@ -55,6 +55,10 @@ interface ConversationListDecorationPreferences {
   summaryVisibilityOverrides?: ContactProfileSummaryVisibilityOverrides | null;
 }
 
+interface ConversationListDecorationResolveOptions {
+  bypassCache?: boolean;
+}
+
 export interface ContactProfileObservedConversationResolveRequest {
   accountId: string;
   peerId?: string;
@@ -111,7 +115,8 @@ export interface ContactProfileRuntime {
   resolveConversationListDecorations(
     accountId: string,
     rows: ContactConversationListLookupV1[],
-    preferences?: ConversationListDecorationPreferences
+    preferences?: ConversationListDecorationPreferences,
+    options?: ConversationListDecorationResolveOptions
   ): Promise<ContactConversationListDecorationsResponseV1>;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
@@ -180,8 +185,6 @@ const LEGACY_CONVERSATION_MARITAL_STATUS_LABELS: Record<string, string> = {
 };
 const LEGACY_CONVERSATION_POSITIVE_FLAGS = new Set(['1', 'true', 'yes', 'y', 'on']);
 const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
-  'name',
-  'displayName',
   'avatarUrl',
   'avatarAssetId',
   'targetUid',
@@ -189,9 +192,9 @@ const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
   'conversationId',
   'kind'
 ]);
+const CONTACT_PROFILE_SUMMARY_DEFAULT_HIDDEN_FIELD_KEYS = new Set(['name', 'displayName']);
 const CONTACT_PROFILE_SUMMARY_DEFAULT_VISIBLE_FIELD_KEYS = new Set([
   'language',
-  'name',
   'age',
   'income',
   'profession',
@@ -704,6 +707,10 @@ function resolveContactProfileSummaryFieldVisibility(
     }
   }
 
+  if (normalizedFieldKeys.some((fieldKey) => CONTACT_PROFILE_SUMMARY_DEFAULT_HIDDEN_FIELD_KEYS.has(fieldKey))) {
+    return false;
+  }
+
   let configuredVisible: boolean | null = null;
   for (const fieldKey of normalizedFieldKeys) {
     const field = fieldSchemaMap.get(fieldKey);
@@ -912,7 +919,7 @@ function appendConversationProfileDataChips(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名', false);
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
@@ -1317,7 +1324,7 @@ function buildConversationListDecoration(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名', false);
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
@@ -1519,15 +1526,18 @@ async function resolveConversationListMatchedContactContext(
     context: ConversationListDecorationResolveContext,
     fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
     fieldSchemaColorMap: Map<string, string>,
-    preferences?: ConversationListDecorationPreferences
+    preferences?: ConversationListDecorationPreferences,
+    options?: ConversationListDecorationResolveOptions
   ) {
     const cacheKey = [
       buildConversationListDecorationKey(accountId, row),
       serializeConversationListDecorationPreferences(preferences)
     ].join('|summary:');
-    const cached = conversationListDecorationCache.get(cacheKey);
-    if (cached && Date.now() - cached.cachedAt < CONTACT_CONVERSATION_LIST_CACHE_TTL_MS) {
-      return cached.decoration;
+    if (!options?.bypassCache) {
+      const cached = conversationListDecorationCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < CONTACT_CONVERSATION_LIST_CACHE_TTL_MS) {
+        return cached.decoration;
+      }
     }
 
     const { matched: matchedContact, detail: matchedDetail } = await resolveConversationListMatchedContactContext(
@@ -1944,7 +1954,7 @@ async function resolveConversationListMatchedContactContext(
       }
       return result;
     },
-    async resolveConversationListDecorations(accountId, rows, preferences) {
+    async resolveConversationListDecorations(accountId, rows, preferences, options) {
       const normalizedAccountId = accountId.trim();
       const normalizedRows = normalizeConversationListLookupRows(rows);
       if (!normalizedAccountId || normalizedRows.length === 0) {
@@ -1983,7 +1993,8 @@ async function resolveConversationListMatchedContactContext(
               context,
               fieldSchemas,
               fieldSchemaColorMap,
-              preferences
+              preferences,
+              options
             );
           } catch (error) {
             console.warn('[contact-profile-runtime] conversation decoration row skipped', {

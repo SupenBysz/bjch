@@ -951,6 +951,7 @@ export interface RuntimeBridgeApi {
   ): Promise<LocalTranslationPreviewResultV1>;
   requestConversationListDecorations(args: {
     rows: ContactConversationListLookupV1[];
+    force?: boolean;
   }): Promise<RuntimeConversationListDecorationsResultV1>;
   loadContactProfilePanel(
     args: Omit<RuntimeContactProfilePanelLoadRequestV1, 'platform' | 'viewId' | 'accountId' | 'occurredAt'> & {
@@ -1649,7 +1650,8 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     return invokeDesktopChannel('runtime-request-conversation-list-decorations', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
-      rows: Array.isArray(args?.rows) ? args.rows : []
+      rows: Array.isArray(args?.rows) ? args.rows : [],
+      force: args?.force === true
     });
   },
   async loadContactProfilePanel(args) {

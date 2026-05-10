@@ -338,6 +338,92 @@ test('resolveConversationListDecorations combines profileData and /tags values',
   );
 });
 
+test('resolveConversationListDecorations can bypass cached chips during forced refresh', async () => {
+  let ageText = '30';
+  let findCachedMatchCount = 0;
+  const { runtime } = createRuntimeHarness({
+    cacheRuntime: {
+      async findCachedMatch() {
+        findCachedMatchCount += 1;
+        return {
+          matched: CONTACT,
+          detail: createDetail({ profileData: { age: ageText } })
+        };
+      }
+    },
+    client: {
+      async getContactProfile() {
+        return createDetail({ profileData: { age: ageText } });
+      },
+      async getContactTags() {
+        return {
+          version: TAG_SCHEMA.version,
+          values: []
+        };
+      }
+    }
+  });
+  const rows = [{ conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }];
+
+  const firstResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, rows);
+  ageText = '31';
+  const cachedResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, rows);
+  const forcedResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, rows, undefined, {
+    bypassCache: true
+  });
+
+  assert.equal(findCachedMatchCount, 2);
+  assert.ok(firstResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '30'));
+  assert.ok(cachedResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '30'));
+  assert.ok(forcedResult.decorations[0].chips.some((chip) => chip.label === '年龄' && chip.text === '31'));
+});
+
+test('resolveConversationListDecorations hides profile name by default and allows operator override', async () => {
+  const detail = createDetail({
+    profileData: {
+      name: 'Alice Zhang'
+    }
+  });
+  const { runtime } = createRuntimeHarness({
+    cacheRuntime: {
+      async findCachedMatch() {
+        return {
+          matched: CONTACT,
+          detail
+        };
+      }
+    },
+    client: {
+      async getContactProfile() {
+        return detail;
+      },
+      async getContactTags() {
+        return {
+          version: TAG_SCHEMA.version,
+          values: []
+        };
+      }
+    }
+  });
+
+  const defaultResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
+    { conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }
+  ]);
+  assert.equal(
+    defaultResult.decorations[0].chips.some((chip) => chip.label === '姓名'),
+    false
+  );
+
+  const visibleResult = await runtime.resolveConversationListDecorations(
+    ACCOUNT.id,
+    [{ conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }],
+    { summaryVisibilityOverrides: { name: true } }
+  );
+  assert.ok(
+    visibleResult.decorations[0].chips.some((chip) => chip.label === '姓名' && chip.text === 'Alice Zhang')
+  );
+});
+
 test('resolveConversationListDecorations applies operator summary visibility overrides', async () => {
   const extendedFieldSchema = {
     ...FIELD_SCHEMA,

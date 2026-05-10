@@ -22,7 +22,8 @@ const require = createRequire(import.meta.url);
 const packagerName = 'bjch';
 const executableName = 'bjch';
 const appDisplayName = '宝金出海';
-const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default.icns');
+const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default');
+const finalIconFileName = 'bjch-macos-default.icns';
 const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
 const stagingDir = path.join(rootDir, 'tmp', `package-macos-app-source-${arch}`);
 
@@ -174,6 +175,17 @@ execFileSync(process.execPath, [
   appDisplayName,
   packagerName
 ], {
+  stdio: 'inherit'
+});
+
+const finalIconSourcePath = `${iconPath}.icns`;
+if (!fs.existsSync(finalIconSourcePath)) {
+  throw new Error(`Required macOS app icon is missing: ${finalIconSourcePath}`);
+}
+const finalIconTargetPath = path.join(finalAppPath, 'Contents', 'Resources', finalIconFileName);
+fs.mkdirSync(path.dirname(finalIconTargetPath), { recursive: true });
+fs.copyFileSync(finalIconSourcePath, finalIconTargetPath);
+execFileSync('/usr/bin/plutil', ['-replace', 'CFBundleIconFile', '-string', finalIconFileName, infoPlistPath], {
   stdio: 'inherit'
 });
 

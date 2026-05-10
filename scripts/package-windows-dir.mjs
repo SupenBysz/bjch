@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import packager from '@electron/packager';
@@ -19,6 +20,7 @@ const rootDir = process.cwd();
 const require = createRequire(import.meta.url);
 const stagingDir = path.join(rootDir, 'tmp', `package-windows-app-source-${arch}`);
 const rootPackage = require(path.join(rootDir, 'package.json'));
+const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
 
 function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) {
@@ -82,6 +84,38 @@ function prepareStagingDir() {
   copyKt4PackageBuilds();
 }
 
+function findElectronZipDir(version, platform, targetArch) {
+  const envDir = process.env.KT4_ELECTRON_ZIP_DIR || process.env.ELECTRON_ZIP_DIR;
+  const cacheRoots = [
+    envDir,
+    path.join(os.homedir(), 'Library', 'Caches', 'electron'),
+    path.join(os.homedir(), '.cache', 'electron')
+  ].filter(Boolean);
+  const zipName = `electron-v${version}-${platform}-${targetArch}.zip`;
+
+  for (const cacheRoot of cacheRoots) {
+    if (!fs.existsSync(cacheRoot)) {
+      continue;
+    }
+    const directZipPath = path.join(cacheRoot, zipName);
+    if (fs.existsSync(directZipPath)) {
+      return cacheRoot;
+    }
+    for (const entry of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const nestedDir = path.join(cacheRoot, entry.name);
+      if (fs.existsSync(path.join(nestedDir, zipName))) {
+        return nestedDir;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+const electronZipDir = findElectronZipDir(electronVersion, 'win32', arch);
 prepareStagingDir();
 
 fs.rmSync(path.join(rootDir, 'release', `bjch-win32-${arch}`), {
@@ -94,6 +128,8 @@ await packager({
   name: 'bjch',
   platform: 'win32',
   arch,
+  electronVersion,
+  ...(electronZipDir ? { electronZipDir } : {}),
   out: path.join(rootDir, 'release'),
   overwrite: true,
   executableName: 'bjch',
