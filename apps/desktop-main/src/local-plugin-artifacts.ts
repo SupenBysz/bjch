@@ -718,14 +718,15 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel__field-heading-main{display:grid;grid-template-columns:minmax(0,1fr) 24px;gap:6px;align-items:center;min-width:0;}',
           '.kt4-contact-profile-panel__field-main{display:grid;grid-template-columns:78px minmax(0,1fr) 24px;gap:6px;align-items:center;min-width:0;}',
           '.kt4-contact-profile-panel__field-content{width:100%;box-sizing:border-box;min-width:0;}',
-          '.kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{min-height:64px;padding:7px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);box-sizing:border-box;}',
+          '.kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{min-height:64px;padding:0;border:0;background:transparent;box-sizing:border-box;}',
           '.kt4-contact-profile-panel__label{font-size:12px;color:rgba(226,232,240,.62);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
           '.kt4-contact-profile-panel__field-control{min-width:0;width:100%;box-sizing:border-box;}',
-          '.kt4-contact-profile-panel__input,.kt4-contact-profile-panel__select,.kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel__picker{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:#fff;font:inherit;font-size:13px;line-height:1.35;min-width:0;text-align:right;}',
-          '.kt4-contact-profile-panel__select{text-align:right;padding-right:0;}',
+          '.kt4-contact-profile-panel__input,.kt4-contact-profile-panel__select,.kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel__picker{width:100%;box-sizing:border-box;border:1px solid rgba(255,255,255,.13);border-radius:8px;outline:0;background:rgba(255,255,255,.055);color:#fff;font:inherit;font-size:13px;line-height:1.35;min-width:0;min-height:30px;padding:6px 8px;text-align:left;transition:border-color 140ms ease,background-color 140ms ease,box-shadow 140ms ease;}',
+          '.kt4-contact-profile-panel__input:hover,.kt4-contact-profile-panel__select:hover,.kt4-contact-profile-panel__textarea:hover,.kt4-contact-profile-panel__picker:hover{border-color:rgba(243,200,107,.42);background:rgba(255,255,255,.075);}',
+          '.kt4-contact-profile-panel__input:focus,.kt4-contact-profile-panel__select:focus,.kt4-contact-profile-panel__textarea:focus,.kt4-contact-profile-panel__picker:focus{border-color:#f3c86b;background:rgba(255,255,255,.09);box-shadow:0 0 0 2px rgba(243,200,107,.18);}',
+          '.kt4-contact-profile-panel__select{text-align:left;padding-right:26px;}',
           '.kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:dark;}',
           '.kt4-contact-profile-panel__input[type="date"]::-webkit-calendar-picker-indicator,.kt4-contact-profile-panel__input[type="datetime-local"]::-webkit-calendar-picker-indicator{opacity:.88;filter:brightness(0) saturate(100%) invert(88%) sepia(35%) saturate(748%) hue-rotate(340deg) brightness(103%) contrast(101%);cursor:pointer;}',
-          '.kt4-contact-profile-panel__textarea{text-align:left;}',
           '.kt4-contact-profile-panel__textarea{resize:vertical;min-height:66px;display:block;}',
           '.kt4-contact-profile-panel__select option{color:#111827;background:#fff;}',
           '.kt4-contact-profile-panel__picker{padding:0;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
@@ -771,8 +772,10 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel-message[data-tone="success"]{border-color:rgba(53,169,111,.22);color:#35a96f;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__section-title{color:rgba(15,23,42,.86);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field-columns{color:rgba(51,65,85,.46);}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{border-color:rgba(15,23,42,.08);background:rgba(255,255,255,.58);}',
-          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker{color:#111827;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__field[data-field-kind="textarea"] .kt4-contact-profile-panel__field-control{border-color:transparent;background:transparent;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker{color:#111827;border-color:rgba(15,23,42,.14);background:rgba(255,255,255,.72);}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input:hover,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select:hover,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea:hover,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker:hover{border-color:rgba(184,135,33,.46);background:#fff;}',
+          '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input:focus,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__select:focus,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__textarea:focus,.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker:focus{border-color:#b88721;background:#fff;box-shadow:0 0 0 2px rgba(184,135,33,.16);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__picker:hover{color:#b88721;}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__color::-webkit-color-swatch{border-color:rgba(15,23,42,.18);}',
           '.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="date"],.kt4-contact-profile-panel-root[data-kt4-theme="light"] .kt4-contact-profile-panel__input[type="datetime-local"]{color-scheme:light;}',
@@ -1457,7 +1460,6 @@ const contactProfileInjectedPanelRuntime = String.raw`
               value: input.value
             };
             syncPanelActionState(root);
-            renderPanel();
           });
         });
         root.querySelectorAll('[data-tag-color-field]').forEach((input) => {
@@ -1582,11 +1584,71 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }, 2600);
       }
 
+      function capturePanelFocusSnapshot(root) {
+        const active = document && document.activeElement;
+        if (!root || !active || !root.contains(active)) {
+          return null;
+        }
+        const attributeNames = [
+          'data-profile-field',
+          'data-tag-field',
+          'data-profile-color-field',
+          'data-tag-color-field',
+          'data-profile-language-field',
+          'data-summary-visibility-field'
+        ];
+        for (const attributeName of attributeNames) {
+          const attributeValue = active.getAttribute && active.getAttribute(attributeName);
+          if (!attributeValue) {
+            continue;
+          }
+          return {
+            attributeName,
+            attributeValue,
+            selectionStart: typeof active.selectionStart === 'number' ? active.selectionStart : null,
+            selectionEnd: typeof active.selectionEnd === 'number' ? active.selectionEnd : null
+          };
+        }
+        return null;
+      }
+
+      function restorePanelFocusSnapshot(root, snapshot) {
+        if (!root || !snapshot || !snapshot.attributeName || !snapshot.attributeValue) {
+          return;
+        }
+        const candidates = root.querySelectorAll('input,textarea,select,button');
+        let target = null;
+        candidates.forEach((candidate) => {
+          if (!target && candidate.getAttribute(snapshot.attributeName) === snapshot.attributeValue) {
+            target = candidate;
+          }
+        });
+        if (!target || target.disabled) {
+          return;
+        }
+        try {
+          target.focus({ preventScroll: true });
+          if (
+            typeof target.setSelectionRange === 'function' &&
+            typeof snapshot.selectionStart === 'number' &&
+            typeof snapshot.selectionEnd === 'number'
+          ) {
+            target.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
+          }
+        } catch (_error) {}
+      }
+
+      function isPanelFocusInside(root) {
+        const active = document && document.activeElement;
+        return Boolean(root && active && root.contains(active));
+      }
+
       function renderPanel() {
         if (!state) {
           return;
         }
         const root = ensurePanelRoot();
+        const focusSnapshot = capturePanelFocusSnapshot(root);
         const isRepaint = root.dataset.kt4Rendered === 'true';
         const dirty = isDirty();
         const title = state.conversation && state.conversation.title ? state.conversation.title : labels.title;
@@ -1622,6 +1684,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           '</aside>';
         root.dataset.kt4Rendered = 'true';
         bindPanelEvents(root);
+        restorePanelFocusSnapshot(root, focusSnapshot);
       }
 
       async function savePanel() {
@@ -1735,6 +1798,10 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (!state || state.loading || state.saving || isDirty()) {
           return false;
         }
+        const root = ensurePanelRoot();
+        if (isPanelFocusInside(root)) {
+          return false;
+        }
         if (!bridge || typeof bridge.loadContactProfilePanel !== 'function') {
           return false;
         }
@@ -1753,7 +1820,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
             conversation,
             matchedContactId
           });
-          if (!state || state.loading || state.saving || isDirty()) {
+          if (!state || state.loading || state.saving || isDirty() || isPanelFocusInside(root)) {
             return false;
           }
           applyLoadResult(result, statusMessage);

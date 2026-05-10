@@ -616,6 +616,15 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /function updatePanelSummaryVisibilityDraft/);
   assert.match(source, /function setPanelSummaryVisibilitySaving/);
   assert.match(source, /function requestConversationDecorationRefresh/);
+  assert.match(source, /function capturePanelFocusSnapshot/);
+  assert.match(source, /function restorePanelFocusSnapshot/);
+  assert.match(source, /function isPanelFocusInside/);
+  assert.match(source, /restorePanelFocusSnapshot\(root, focusSnapshot\)/);
+  assert.match(source, /if \(isPanelFocusInside\(root\)\) \{\s*return false;\s*\}/);
+  assert.match(source, /isDirty\(\) \|\| isPanelFocusInside\(root\)/);
+  assert.match(source, /kt4-contact-profile-panel__input:focus/);
+  assert.match(source, /kt4-contact-profile-panel__select:focus/);
+  assert.match(source, /kt4-contact-profile-panel__textarea:focus/);
   assert.match(source, /data-summary-visibility-checked/);
   assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
   assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
@@ -623,9 +632,15 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
   assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
   assert.match(source, /summaryVisibilityOverrides: current\.initialSummaryVisibilityOverrides \|\| \{\}/);
+  const tagFieldStart = source.indexOf("root.querySelectorAll('[data-tag-field]').forEach((input) => {");
+  const tagFieldEnd = source.indexOf("root.querySelectorAll('[data-tag-color-field]')", tagFieldStart);
+  assert.notEqual(tagFieldStart, -1);
+  assert.notEqual(tagFieldEnd, -1);
+  const tagFieldSnippet = source.slice(tagFieldStart, tagFieldEnd);
   assert.doesNotMatch(source, /void persistPanelSummaryVisibilityOverrides\(nextOverrides, root\)/);
   assert.doesNotMatch(source, /state\.summaryVisibilitySaving = true;\s*renderPanel\(\);/);
   assert.doesNotMatch(source, /state\.summaryVisibilitySaving = false;\s*renderPanel\(\);\s*showPanelMessage\('success', labels\.summarySaved\)/);
+  assert.doesNotMatch(tagFieldSnippet, /renderPanel\(\)/);
   assert.doesNotMatch(source, /data-multiline="true"/);
 });
 
