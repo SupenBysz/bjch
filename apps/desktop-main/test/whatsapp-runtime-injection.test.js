@@ -494,8 +494,10 @@ test('local whatsapp runtime extracts account identity from Store and localStora
   assert.match(runtimeSnippet, /function readWhatsAppAvatarCandidateFromElement/);
   assert.match(runtimeSnippet, /function scheduleWhatsAppAvatarBlobResolution/);
   assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS/);
+  assert.match(runtimeSnippet, /WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true/);
   assert.match(runtimeSnippet, /isWhatsAppPlausibleStoredDisplayName/);
   assert.match(runtimeSnippet, /scheduleWhatsAppAccountProfileProbe\(account\)/);
+  assert.match(runtimeSnippet, /if \(WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY\) \{\s*return;\s*\}/);
   assert.match(runtimeSnippet, /account_profile_probe_opened/);
   assert.match(runtimeSnippet, /account_profile_home_opened/);
   assert.match(runtimeSnippet, /account_profile_probe_late_content/);
@@ -887,6 +889,15 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /channel: 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /description: 'AI 润色翻译，不读取上下文'/);
   assert.match(runtimeSnippet, /composerTranslationChannel/);
+  assert.match(runtimeSnippet, /const useGptInputChannel = composerTranslationChannel === 'gpt-input-refine-translate'/);
+  assert.match(runtimeSnippet, /if \(useGptInputChannel && translationPreviewMode !== 'forward'\)/);
+  assert.match(runtimeSnippet, /translationPreviewMode = 'forward'/);
+  assert.match(source, /function isSameAsSourceForDifferentTranslationLanguage\(input\)/);
+  assert.match(source, /function resolveInvalidTranslationPreviewMessage\(\)/);
+  assert.match(runtimeSnippet, /function isWhatsAppSameAsSourceForDifferentTranslationLanguage\(input\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppInvalidTranslationPreviewMessage\(\)/);
+  assert.match(runtimeSnippet, /managed_composer_preview_invalid_same_as_source/);
+  assert.match(runtimeSnippet, /resolveWhatsAppInvalidTranslationPreviewMessage\(\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppManagedComposerSendVisualState\(\)/);
   assert.match(runtimeSnippet, /composerChannel === 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /kind: 'gpt-channel'/);
@@ -900,17 +911,24 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(source, /kt4-whatsapp-managed-composer-send-icon-ai/);
   assert.match(source, /kt4-managed-send-ai-corner-badge/);
   assert.match(runtimeSnippet, /aiMode: gptInputPreview \? 'input_refine_translate' : undefined/);
+  assert.match(runtimeSnippet, /GPT 润色翻译，译成：/);
   assert.match(source, /function buildWhatsAppTranslationPreviewAISendIconMarkup\(\)/);
   assert.match(source, /kt4-whatsapp-translation-preview-panel-ai-send-icon/);
   assert.doesNotMatch(runtimeSnippet, /aiAction\.textContent = sendReady \? '发' : 'AI'/);
   assert.match(runtimeSnippet, /trigger: 'preview_ai_send'/);
   assert.match(runtimeSnippet, /function syncWhatsAppNativeComposerMirror\(input\)/);
+  assert.match(runtimeSnippet, /function safelySyncWhatsAppNativeComposerMirror\(input, reason\)/);
+  assert.match(runtimeSnippet, /function safelySyncWhatsAppTranslationPreviewPanelActions\(shell, context, reason\)/);
+  assert.match(runtimeSnippet, /function safelyUpdateWhatsAppManagedComposerSendButton\(inputNode, reason\)/);
   const nativeMirrorStart = runtimeSnippet.indexOf('async function syncWhatsAppNativeComposerMirror(input)');
   const nativeMirrorEnd = runtimeSnippet.indexOf('function resolveWhatsAppPreviewAIActionState', nativeMirrorStart);
   assert.notEqual(nativeMirrorStart, -1);
   assert.notEqual(nativeMirrorEnd, -1);
   const nativeMirrorSnippet = runtimeSnippet.slice(nativeMirrorStart, nativeMirrorEnd);
   assert.match(nativeMirrorSnippet, /native_mirror_deferred/);
+  assert.match(nativeMirrorSnippet, /native_mirror_sync_failed/);
+  assert.match(nativeMirrorSnippet, /translation_preview_panel_sync_failed/);
+  assert.match(nativeMirrorSnippet, /managed_composer_send_button_sync_failed/);
   assert.doesNotMatch(nativeMirrorSnippet, /setWhatsAppComposerInputText\(nativeInput, expectedText/);
   assert.match(runtimeSnippet, /await setWhatsAppComposerInputText\(input\.inputNode, sendText\)/);
   assert.match(runtimeSnippet, /applyWhatsAppManagedComposerText\(\{/);
@@ -918,7 +936,8 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /rememberWhatsAppPreparedOutgoingTranslation\(\{/);
   assert.match(runtimeSnippet, /aiSourceKind: 'refine_translate_result'/);
   assert.match(runtimeSnippet, /'reply_suggest_translated_draft'/);
-  assert.match(runtimeSnippet, /await syncWhatsAppNativeComposerMirror\(\{/);
+  assert.match(runtimeSnippet, /void safelySyncWhatsAppNativeComposerMirror\(\{/);
+  assert.match(runtimeSnippet, /managed_composer_preview_empty_result/);
   assert.doesNotMatch(runtimeSnippet, /const availability = await resolveWhatsAppAIAvailabilityForAction\(\)/);
   assert.ok(
     runtimeSnippet.indexOf('shell.dataset.kt4AIPending = fingerprint') <

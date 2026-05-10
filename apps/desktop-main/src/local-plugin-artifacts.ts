@@ -5148,6 +5148,50 @@ ${contactProfileInjectedPanelRuntime}
       return normalizeWhitespace(typeof value === 'string' ? value : String(value || ''));
     }
 
+    function normalizeTranslationLanguageRoot(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
+        return '';
+      }
+      if (normalized.startsWith('zh')) {
+        return 'zh';
+      }
+      const index = normalized.indexOf('-');
+      return index > 0 ? normalized.slice(0, index) : normalized;
+    }
+
+    function inferTranslationLanguageRootFromText(value) {
+      const text = String(value || '');
+      let hasLatin = false;
+      for (const item of text) {
+        const code = item.charCodeAt(0);
+        if (code >= 0x4e00 && code <= 0x9fff) {
+          return 'zh';
+        }
+        if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+          hasLatin = true;
+        }
+      }
+      return hasLatin ? 'en' : '';
+    }
+
+    function isSameAsSourceForDifferentTranslationLanguage(input) {
+      const sourceText = normalizeText(input && input.sourceText);
+      const translatedText = normalizeText(input && input.translatedText);
+      if (!sourceText || !translatedText || sourceText !== translatedText) {
+        return false;
+      }
+      const targetRoot = normalizeTranslationLanguageRoot(input && input.targetLang);
+      const detectedRoot = normalizeTranslationLanguageRoot(input && input.detectedSourceLang);
+      const requestedRoot = normalizeTranslationLanguageRoot(input && input.requestedSourceLang);
+      const sourceRoot = detectedRoot || requestedRoot || inferTranslationLanguageRootFromText(sourceText);
+      return !!sourceRoot && !!targetRoot && sourceRoot !== targetRoot;
+    }
+
+    function resolveInvalidTranslationPreviewMessage() {
+      return '未生成有效译文，请调整原文后重试';
+    }
+
     function isDeletedMessagePlaceholderText(value) {
       const text = normalizeWhitespace(value).toLowerCase();
       if (!text) {
@@ -10526,6 +10570,22 @@ ${contactProfileInjectedPanelRuntime}
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
+        if (isSameAsSourceForDifferentTranslationLanguage({
+          sourceText,
+          translatedText: forward && forward.translatedText,
+          requestedSourceLang: requestSourceLang,
+          detectedSourceLang: forward && forward.sourceLangDetected,
+          targetLang: context.targetLang
+        })) {
+          clearTelegramPreparedOutgoingTranslation();
+          setTranslationPreviewMessage(shell, resolveInvalidTranslationPreviewMessage(), {
+            state: 'error',
+            meta: resolveTranslationPreviewForwardMeta(context),
+            renderFingerprint: previewFingerprint
+          });
+          syncTranslationPreviewPanelActions(shell, context, sourceText);
+          return;
+        }
         rememberTelegramPreparedOutgoingTranslation({
           conversationId: context.conversationId || '',
           sourceText,
@@ -15616,6 +15676,7 @@ KT4Runtime.define({
     const WHATSAPP_ACCOUNT_PROFILE_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
     const WHATSAPP_ACCOUNT_PROFILE_MISSING_RETRY_LIMIT = 2;
     const WHATSAPP_ACCOUNT_PROFILE_PROBE_MIN_INTERVAL_MS = 8000;
+    const WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY = true;
     const WHATSAPP_ACCOUNT_SNAPSHOT_TTL_MS = 5000;
     const WHATSAPP_MUTATION_PROBE_MIN_INTERVAL_MS = 750;
     const WHATSAPP_ACCOUNT_AVATAR_BLOB_MAX_BYTES = 2 * 1024 * 1024;
@@ -15907,6 +15968,63 @@ KT4Runtime.define({
         lastNativeMirrorSourceTextCharCount: normalizeText(input && input.sourceText).length
       });
       return false;
+    }
+
+    async function safelySyncWhatsAppNativeComposerMirror(input, reason) {
+      try {
+        return await syncWhatsAppNativeComposerMirror(input);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error || '');
+        updateOutgoingSendDiagnostics('native_mirror_sync_failed', {
+          nativeMirrorReady: false,
+          nativeMirrorDeferredUntilSend: true,
+          lastNativeMirrorReason: normalizeText(reason) || 'preview_ready',
+          lastErrorMessage: message || 'native mirror sync failed'
+        });
+        if (bridge && typeof bridge.log === 'function') {
+          void bridge.log('warn', 'whatsapp native composer mirror sync failed after preview ready', {
+            reason: normalizeText(reason) || 'preview_ready',
+            message: message || 'native mirror sync failed'
+          });
+        }
+        return false;
+      }
+    }
+
+    function safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, reason) {
+      try {
+        syncWhatsAppTranslationPreviewPanelActions(shell, context);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error || '');
+        updateOutgoingSendDiagnostics('translation_preview_panel_sync_failed', {
+          lastPreviewPanelSyncReason: normalizeText(reason) || 'preview_ready',
+          lastErrorMessage: message || 'translation preview panel sync failed'
+        });
+        if (bridge && typeof bridge.log === 'function') {
+          void bridge.log('warn', 'whatsapp translation preview panel sync failed', {
+            reason: normalizeText(reason) || 'preview_ready',
+            message: message || 'translation preview panel sync failed'
+          });
+        }
+      }
+    }
+
+    function safelyUpdateWhatsAppManagedComposerSendButton(inputNode, reason) {
+      try {
+        updateWhatsAppManagedComposerSendButton(inputNode, reason);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error || '');
+        updateOutgoingSendDiagnostics('managed_composer_send_button_sync_failed', {
+          lastManagedComposerSendButtonReason: normalizeText(reason) || 'preview_ready',
+          lastErrorMessage: message || 'managed composer send button sync failed'
+        });
+        if (bridge && typeof bridge.log === 'function') {
+          void bridge.log('warn', 'whatsapp managed composer send button sync failed', {
+            reason: normalizeText(reason) || 'preview_ready',
+            message: message || 'managed composer send button sync failed'
+          });
+        }
+      }
     }
 
     function resolveWhatsAppPreviewAIActionState(shell, context) {
@@ -17410,6 +17528,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function scheduleWhatsAppAccountProfileProbe(account) {
+      if (WHATSAPP_ACCOUNT_PROFILE_PROBE_MANUAL_ONLY) {
+        return;
+      }
       if (accountProfileProbeInFlight) {
         return;
       }
@@ -19890,6 +20011,50 @@ ${contactProfileInjectedPanelRuntime}
       return formatWhatsAppTranslationPreviewLanguageDisplay(resolveWhatsAppTranslationPreviewTargetLanguageLabel(context));
     }
 
+    function normalizeWhatsAppTranslationLanguageRoot(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
+        return '';
+      }
+      if (normalized.startsWith('zh')) {
+        return 'zh';
+      }
+      const index = normalized.indexOf('-');
+      return index > 0 ? normalized.slice(0, index) : normalized;
+    }
+
+    function inferWhatsAppTranslationLanguageRootFromText(value) {
+      const text = String(value || '');
+      let hasLatin = false;
+      for (const item of text) {
+        const code = item.charCodeAt(0);
+        if (code >= 0x4e00 && code <= 0x9fff) {
+          return 'zh';
+        }
+        if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+          hasLatin = true;
+        }
+      }
+      return hasLatin ? 'en' : '';
+    }
+
+    function isWhatsAppSameAsSourceForDifferentTranslationLanguage(input) {
+      const sourceText = normalizeText(input && input.sourceText);
+      const translatedText = normalizeText(input && input.translatedText);
+      if (!sourceText || !translatedText || sourceText !== translatedText) {
+        return false;
+      }
+      const targetRoot = normalizeWhatsAppTranslationLanguageRoot(input && input.targetLang);
+      const detectedRoot = normalizeWhatsAppTranslationLanguageRoot(input && input.detectedSourceLang);
+      const requestedRoot = normalizeWhatsAppTranslationLanguageRoot(input && input.requestedSourceLang);
+      const sourceRoot = detectedRoot || requestedRoot || inferWhatsAppTranslationLanguageRootFromText(sourceText);
+      return !!sourceRoot && !!targetRoot && sourceRoot !== targetRoot;
+    }
+
+    function resolveWhatsAppInvalidTranslationPreviewMessage() {
+      return '未生成有效译文，请调整原文后重试';
+    }
+
     function resolveWhatsAppTranslationPreviewComposerChannel(context) {
       return context && context.composerTranslationChannel === 'gpt-input-refine-translate'
         ? 'gpt-input-refine-translate'
@@ -20365,6 +20530,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveWhatsAppTranslationPreviewMeta(context, forwardResult) {
+      if (resolveWhatsAppTranslationPreviewComposerChannel(context) === 'gpt-input-refine-translate') {
+        return 'GPT 润色翻译，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
+      }
       if (translationPreviewActiveProvider === 'ai-context') {
         return 'AI 上下文，译成：' + resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
       }
@@ -20933,9 +21101,14 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       translationPreviewProviderSelectionPending = true;
+      const useGptInputChannel = composerTranslationChannel === 'gpt-input-refine-translate';
+      if (useGptInputChannel && translationPreviewMode !== 'forward') {
+        translationPreviewMode = 'forward';
+        syncWhatsAppTranslationPreviewTabState(shell);
+      }
       setWhatsAppTranslationPreviewActiveProvider(
         shell,
-        composerTranslationChannel === 'gpt-input-refine-translate' ? 'ai-context' : 'local'
+        useGptInputChannel ? 'ai-context' : 'local'
       );
       translationPreviewInFlightToken += 1;
       shell.dataset.kt4ProviderSelectionPending = 'true';
@@ -21130,11 +21303,6 @@ ${contactProfileInjectedPanelRuntime}
               aiSourceKind: 'refine_translate_result',
               aiRequestFingerprint: fingerprint
             });
-            await syncWhatsAppNativeComposerMirror({
-              inputNode,
-              sourceText,
-              translatedText
-            });
             setWhatsAppTranslationPreviewMessage(shell, translatedText, {
               state: 'ready',
               meta: 'AI 润色翻译',
@@ -21144,6 +21312,11 @@ ${contactProfileInjectedPanelRuntime}
               lastSourceTextCharCount: sourceText.length,
               lastSendTextCharCount: translatedText.length
             });
+            void safelySyncWhatsAppNativeComposerMirror({
+              inputNode,
+              sourceText,
+              translatedText
+            }, 'ai_refine_ready');
             return;
           }
         } else {
@@ -21335,13 +21508,13 @@ ${contactProfileInjectedPanelRuntime}
           normalizeText(cached.targetLang) === normalizeText(context.targetLang) &&
           normalizeText(cached.translatedText)
         ) {
-          await syncWhatsAppNativeComposerMirror({
+          void safelySyncWhatsAppNativeComposerMirror({
             inputNode,
             sourceText: currentInputText,
             translatedText: cached.translatedText
-          });
-          updateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_cached_ready');
-          syncWhatsAppTranslationPreviewPanelActions(shell, context);
+          }, 'cached_preview_ready');
+          safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_cached_ready');
+          safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'cached_preview_ready');
         }
         return;
       }
@@ -21378,6 +21551,40 @@ ${contactProfileInjectedPanelRuntime}
         if (normalizeText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeText(currentInputText)) {
           return;
         }
+        const forwardTranslatedText = normalizeText(forward && forward.translatedText || '');
+        if (!forwardTranslatedText) {
+          clearWhatsAppPreparedOutgoingTranslation();
+          setWhatsAppManagedComposerState('failed', 'managed_composer_preview_empty_result', {
+            lastSourceTextCharCount: currentInputText.length,
+            lastErrorMessage: activePreviewProvider === 'ai-context' ? 'AI 未生成可发送译文' : '翻译结果为空'
+          });
+          setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 未生成可发送译文' : '翻译结果为空', {
+            state: 'error',
+            meta: resolveWhatsAppTranslationPreviewForwardMeta(context),
+            renderFingerprint: previewFingerprint
+          });
+          safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'empty_result');
+          return;
+        }
+        if (isWhatsAppSameAsSourceForDifferentTranslationLanguage({
+          sourceText: currentInputText,
+          translatedText: forwardTranslatedText,
+          requestedSourceLang: requestSourceLang,
+          detectedSourceLang: forward && forward.sourceLangDetected,
+          targetLang: context.targetLang
+        })) {
+          clearWhatsAppPreparedOutgoingTranslation();
+          setWhatsAppManagedComposerState('idle', 'managed_composer_preview_invalid_same_as_source', {
+            lastSourceTextCharCount: currentInputText.length
+          });
+          setWhatsAppTranslationPreviewMessage(shell, resolveWhatsAppInvalidTranslationPreviewMessage(), {
+            state: 'error',
+            meta: resolveWhatsAppTranslationPreviewForwardMeta(context),
+            renderFingerprint: previewFingerprint
+          });
+          safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'invalid_same_as_source');
+          return;
+        }
         rememberWhatsAppPreparedOutgoingTranslation({
           conversationId: context.conversationId || '',
           sourceText: currentInputText,
@@ -21385,7 +21592,7 @@ ${contactProfileInjectedPanelRuntime}
           requestedSourceLang: requestSourceLang,
           targetLang: context.targetLang,
           provider: activePreviewProvider === 'ai-context' ? 'ai-context' : context.selectedProvider,
-          translatedText: forward.translatedText,
+          translatedText: forwardTranslatedText,
           detectedSourceLang: forward.sourceLangDetected,
           translationId: forward.translationId || '',
           mode: forward.usage && forward.usage.mode || 'translate',
@@ -21415,33 +21622,32 @@ ${contactProfileInjectedPanelRuntime}
                 targetLang: context.targetLang
               }) || {}).requestFingerprint
         });
-        await syncWhatsAppNativeComposerMirror({
-          inputNode,
-          sourceText: currentInputText,
-          translatedText: forward.translatedText
-        });
-        updateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_ready');
-
         if (translationPreviewMode === 'forward') {
           updateOutgoingSendDiagnostics('managed_composer_preview_ready', {
             inputMode: 'proxy',
             lastManagedComposerMode: managedComposerState || 'idle',
             lastSourceTextCharCount: currentInputText.length,
-            lastSendTextCharCount: normalizeText(forward.translatedText).length
+            lastSendTextCharCount: forwardTranslatedText.length
           });
-          setWhatsAppTranslationPreviewMessage(shell, forward.translatedText, {
+          setWhatsAppTranslationPreviewMessage(shell, forwardTranslatedText, {
             state: 'ready',
             meta: resolveWhatsAppTranslationPreviewMeta(context, forward),
             renderFingerprint: previewFingerprint
           });
-          syncWhatsAppTranslationPreviewPanelActions(shell, context);
+          safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_ready');
+          safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'translation_preview_ready');
+          void safelySyncWhatsAppNativeComposerMirror({
+            inputNode,
+            sourceText: currentInputText,
+            translatedText: forwardTranslatedText
+          }, 'translation_preview_ready');
           return;
         }
 
         const backwardTargetSourceLang = resolveWhatsAppTranslationPreviewBackwardTargetSourceLang(context, forward);
         const backward = await bridge.requestLocalTranslationPreview({
           conversationId: context.conversationId || undefined,
-          sourceText: forward.translatedText,
+          sourceText: forwardTranslatedText,
           sourceLang: backwardTargetSourceLang,
           targetLang: context.targetLang,
           mode: 'backward',
@@ -21466,19 +21672,26 @@ ${contactProfileInjectedPanelRuntime}
           inputMode: 'proxy',
           lastManagedComposerMode: managedComposerState || 'idle',
           lastSourceTextCharCount: currentInputText.length,
-          lastSendTextCharCount: normalizeText(forward.translatedText).length
+          lastSendTextCharCount: forwardTranslatedText.length
         });
-        syncWhatsAppTranslationPreviewPanelActions(shell, context);
+        safelyUpdateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_backward_ready');
+        safelySyncWhatsAppTranslationPreviewPanelActions(shell, context, 'translation_preview_backward_ready');
+        void safelySyncWhatsAppNativeComposerMirror({
+          inputNode,
+          sourceText: currentInputText,
+          translatedText: forwardTranslatedText
+        }, 'translation_preview_backward_ready');
       } catch (_error) {
         clearWhatsAppPreparedOutgoingTranslation();
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
+        const previewErrorMessage = _error instanceof Error ? _error.message : String(_error || '');
         updateOutgoingSendDiagnostics('managed_composer_preview_failed', {
           inputMode: 'proxy',
           lastManagedComposerMode: managedComposerState || 'idle',
           lastSourceTextCharCount: currentInputText.length,
-          lastErrorMessage: activePreviewProvider === 'ai-context' ? 'AI 润色翻译失败' : '翻译预览失败'
+          lastErrorMessage: previewErrorMessage || (activePreviewProvider === 'ai-context' ? 'AI 润色翻译失败' : '翻译预览失败')
         });
         setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 润色翻译失败' : '翻译预览失败', {
           state: 'error',
