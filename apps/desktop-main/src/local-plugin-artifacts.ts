@@ -15604,6 +15604,7 @@ KT4Runtime.define({
     let translationPreviewOutgoingStatus = null;
     let translationPreviewAIReplyDraft = null;
     let translationPreviewForwardCache = null;
+    let nativeComposerIdleCleanupTimer = 0;
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
     let accountProfileProbeInFlight = false;
@@ -17944,6 +17945,39 @@ ${contactProfileInjectedPanelRuntime}
       return true;
     }
 
+    function scheduleWhatsAppNativeComposerIdleCleanup(inputNode, reason, delayMs) {
+      if (!(inputNode instanceof HTMLElement)) {
+        return;
+      }
+      if (nativeComposerIdleCleanupTimer) {
+        window.clearTimeout(nativeComposerIdleCleanupTimer);
+      }
+      const targetNode = inputNode;
+      const cleanupReason = reason || 'native_composer_idle_cleanup';
+      nativeComposerIdleCleanupTimer = window.setTimeout(() => {
+        nativeComposerIdleCleanupTimer = 0;
+        const managedInput = getWhatsAppManagedComposerInput();
+        const nativeText = readWhatsAppComposerText(targetNode).trim();
+        if (!nativeText || isAllowedNativeOutgoingReplayText(nativeText)) {
+          return;
+        }
+        if (
+          managedInput instanceof HTMLTextAreaElement &&
+          document.contains(managedInput) &&
+          document.activeElement === managedInput &&
+          readWhatsAppManagedComposerText()
+        ) {
+          updateOutgoingSendDiagnostics('native_composer_cleanup_deferred', {
+            lastProtectiveBlockReason: cleanupReason,
+            lastNativeComposerTextCharCount: nativeText.length,
+            lastManagedComposerMode: managedComposerState || 'idle'
+          });
+          return;
+        }
+        void clearWhatsAppNativeComposerIfUnauthorized(targetNode, cleanupReason);
+      }, Math.max(240, typeof delayMs === 'number' ? delayMs : 900));
+    }
+
     function scheduleWhatsAppNativeComposerCleanup(inputNode, expectedText) {
       if (!(inputNode instanceof HTMLElement)) {
         return;
@@ -18306,7 +18340,7 @@ ${contactProfileInjectedPanelRuntime}
       clearWhatsAppPreparedOutgoingTranslation();
       maybeResetWhatsAppOutgoingSendStatus(nativeInput || inputNode);
       resizeWhatsAppManagedComposerInput(managedComposerInput, 'managed_composer_input_auto_height');
-      void clearWhatsAppNativeComposerIfUnauthorized(nativeInput, 'managed_composer_input');
+      scheduleWhatsAppNativeComposerIdleCleanup(nativeInput, 'managed_composer_input_idle_cleanup', 900);
       setWhatsAppManagedComposerState(sourceText ? 'typing' : 'idle', 'managed_composer_input', {
         lastSourceTextCharCount: sourceText.length
       });
@@ -18431,7 +18465,7 @@ ${contactProfileInjectedPanelRuntime}
         managedComposerConversationId = nextConversationId;
         restoreWhatsAppManagedComposerDraft(nextConversationId);
       }
-      void clearWhatsAppNativeComposerIfUnauthorized(inputNode, 'managed_composer_ensure');
+      scheduleWhatsAppNativeComposerIdleCleanup(inputNode, 'managed_composer_ensure_idle_cleanup', 1100);
       ensureWhatsAppManagedComposerLayoutObservers(footer, inputNode);
       updateWhatsAppManagedComposerSendButton(inputNode, 'managed_composer_ready');
       updateOutgoingSendDiagnostics('managed_composer_ready', {
@@ -21209,7 +21243,9 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       const requestToken = ++translationPreviewInFlightToken;
-      setWhatsAppManagedComposerState('translating', 'managed_composer_preview_loading', {
+      updateOutgoingSendDiagnostics('managed_composer_preview_loading', {
+        inputMode: 'proxy',
+        lastManagedComposerMode: managedComposerState || 'idle',
         lastSourceTextCharCount: currentInputText.length
       });
       setWhatsAppTranslationPreviewMessage(shell, activePreviewProvider === 'ai-context' ? 'AI 润色翻译中…' : '翻译中…', {
@@ -21233,6 +21269,9 @@ ${contactProfileInjectedPanelRuntime}
             : undefined
         });
         if (requestToken !== translationPreviewInFlightToken) {
+          return;
+        }
+        if (normalizeText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeText(currentInputText)) {
           return;
         }
         rememberWhatsAppPreparedOutgoingTranslation({
@@ -21280,7 +21319,9 @@ ${contactProfileInjectedPanelRuntime}
         updateWhatsAppManagedComposerSendButton(inputNode, 'translation_preview_ready');
 
         if (translationPreviewMode === 'forward') {
-          setWhatsAppManagedComposerState('ready', 'managed_composer_preview_ready', {
+          updateOutgoingSendDiagnostics('managed_composer_preview_ready', {
+            inputMode: 'proxy',
+            lastManagedComposerMode: managedComposerState || 'idle',
             lastSourceTextCharCount: currentInputText.length,
             lastSendTextCharCount: normalizeText(forward.translatedText).length
           });
@@ -21309,12 +21350,17 @@ ${contactProfileInjectedPanelRuntime}
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
+        if (normalizeText(readWhatsAppOutgoingSourceText(inputNode)) !== normalizeText(currentInputText)) {
+          return;
+        }
         setWhatsAppTranslationPreviewMessage(shell, backward.translatedText, {
           state: 'ready',
           meta: resolveWhatsAppTranslationPreviewMeta(context, forward),
           renderFingerprint: previewFingerprint
         });
-        setWhatsAppManagedComposerState('ready', 'managed_composer_preview_ready', {
+        updateOutgoingSendDiagnostics('managed_composer_preview_ready', {
+          inputMode: 'proxy',
+          lastManagedComposerMode: managedComposerState || 'idle',
           lastSourceTextCharCount: currentInputText.length,
           lastSendTextCharCount: normalizeText(forward.translatedText).length
         });
@@ -21324,7 +21370,9 @@ ${contactProfileInjectedPanelRuntime}
         if (requestToken !== translationPreviewInFlightToken) {
           return;
         }
-        setWhatsAppManagedComposerState('failed', 'managed_composer_preview_failed', {
+        updateOutgoingSendDiagnostics('managed_composer_preview_failed', {
+          inputMode: 'proxy',
+          lastManagedComposerMode: managedComposerState || 'idle',
           lastSourceTextCharCount: currentInputText.length,
           lastErrorMessage: activePreviewProvider === 'ai-context' ? 'AI 润色翻译失败' : '翻译预览失败'
         });

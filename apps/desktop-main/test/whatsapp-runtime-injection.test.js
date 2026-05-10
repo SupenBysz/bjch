@@ -297,6 +297,13 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function canReplayWhatsAppNativeText\(inputNode, expectedText\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
+  assert.match(source, /function scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, reason, delayMs\)/);
+  assert.match(source, /native_composer_cleanup_deferred/);
+  assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(nativeInput, 'managed_composer_input_idle_cleanup', 900\)/);
+  assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, 'managed_composer_ensure_idle_cleanup', 1100\)/);
+  assert.doesNotMatch(source, /setWhatsAppManagedComposerState\('translating', 'managed_composer_preview_loading'/);
+  assert.match(source, /updateOutgoingSendDiagnostics\('managed_composer_preview_loading'/);
+  assert.match(source, /normalizeText\(readWhatsAppOutgoingSourceText\(inputNode\)\) !== normalizeText\(currentInputText\)/);
   assert.match(source, /focusWhatsAppManagedComposerCaretAtEnd\(managedInput\)/);
   assert.match(source, /lastNativeSendButtonWaitAttempts/);
   assert.match(source, /lastNativeSendButtonWaitResult/);
