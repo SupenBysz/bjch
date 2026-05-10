@@ -689,6 +689,8 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /data-kt4-desktop-theme="dark"\] \.kt4-telegram-translation-preview-panel-ai/);
   assert.match(source, /\.kt4-telegram-translation-preview-panel-ai\.is-active/);
   assert.match(source, /\.kt4-telegram-translation-preview-tab\.is-active/);
+  assert.match(source, /tab\.setAttribute\('aria-pressed', isActive \? 'true' : 'false'\)/);
+  assert.match(source, /box-shadow: 0 0 0 2px var\(--kt4-tg-accent-soft\)/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\.is-disabled/);
   assert.match(source, /setTranslationPreviewMessage\(shell, '未识别当前会话，无法选择客户语言'/);
   assert.match(
@@ -1760,6 +1762,10 @@ test('local whatsapp runtime avoids quoted composer preview overlap and aligns w
   assert.match(source, /margin-left: var\(--kt4-whatsapp-quote-align-offset-left/);
   assert.match(source, /margin-right: 52px !important;/);
   assert.match(source, /\[data-kt4-whatsapp-native-quote-align="true"\] \[data-testid="quoted-message"\]/);
+  assert.match(source, /\.kt4-whatsapp-translation-preview-tab\.is-active \{/);
+  assert.match(source, /kt4-whatsapp-translation-preview-tab\.is-active[\s\S]*box-shadow: 0 0 0 2px var\(--kt4-wa-preview-accent-soft/);
+  assert.match(source, /data-kt4-desktop-theme="light"\] \.kt4-whatsapp-translation-preview-tab\.is-active/);
+  assert.match(source, /data-kt4-desktop-theme="dark"\] \.kt4-whatsapp-translation-preview-tab\.is-active/);
   assert.match(source, /body\[data-kt4-whatsapp-composer-avoidance="quote-active"\] \.kt4-social-quick-toolbar-root/);
   assert.match(source, /body\[data-kt4-whatsapp-composer-avoidance="quote-active-compact"\] \.kt4-social-quick-toolbar-root/);
   assert.match(source, /transform: translateX\(48px\) !important;/);

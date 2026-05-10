@@ -9320,6 +9320,7 @@ ${contactProfileInjectedPanelRuntime}
         }
         const isActive = ((tab.dataset.kt4PreviewMode || tab.dataset.kt4PreviewMode) || 'forward') === translationPreviewMode;
         tab.classList.toggle('is-active', isActive);
+        tab.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       });
     }
 
@@ -14463,6 +14464,8 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   border-color: rgba(122, 92, 255, 0.94);
   background: rgba(122, 92, 255, 0.94);
   color: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 0 0 2px rgba(122, 92, 255, 0.22), 0 4px 12px rgba(122, 92, 255, 0.22), inset 0 -2px 0 rgba(255, 255, 255, 0.46);
+  font-weight: 800;
 }
 
 .kt4-telegram-translation-preview-tab-provider,
@@ -14963,6 +14966,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-panel-ai.i
   background: var(--kt4-tg-accent) !important;
   border-color: var(--kt4-tg-accent) !important;
   color: var(--kt4-tg-preview-active-text) !important;
+  box-shadow: 0 0 0 2px var(--kt4-tg-accent-soft), 0 4px 12px var(--kt4-tg-accent-soft), inset 0 -2px 0 rgba(255, 255, 255, 0.52) !important;
 }
 
 :root[data-kt4-desktop-theme="light"] .kt4-telegram-translation-preview-panel-ai.is-pending,
@@ -19963,6 +19967,7 @@ ${contactProfileInjectedPanelRuntime}
         if (tab.classList.contains('is-active') !== isActive) {
           tab.classList.toggle('is-active', isActive);
         }
+        tab.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       });
       scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
     }
@@ -27608,6 +27613,8 @@ body[data-kt4-desktop-theme="dark"] {
   border-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
   background: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
   color: #ffffff !important;
+  box-shadow: 0 0 0 2px var(--kt4-wa-preview-accent-soft, rgba(122, 92, 255, 0.18)), 0 4px 12px var(--kt4-wa-preview-accent-soft, rgba(122, 92, 255, 0.18)), inset 0 -2px 0 rgba(255, 255, 255, 0.48) !important;
+  font-weight: 800;
 }
 
 .kt4-whatsapp-translation-preview-pill.is-disabled {
@@ -27785,6 +27792,24 @@ body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-managed-composer-input {
   caret-color: rgba(255, 255, 255, 0.96) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18) !important;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-tab.is-active,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-translation-preview-tab.is-active {
+  border-color: var(--kt4-wa-preview-accent-strong, #008f72) !important;
+  background: var(--kt4-wa-preview-accent-strong, #008f72) !important;
+  background-color: var(--kt4-wa-preview-accent-strong, #008f72) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 2px var(--kt4-wa-preview-accent-soft, rgba(0, 168, 132, 0.12)), 0 4px 12px rgba(0, 168, 132, 0.18), inset 0 -2px 0 rgba(255, 255, 255, 0.52) !important;
+}
+
+:root[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-tab.is-active,
+body[data-kt4-desktop-theme="dark"] .kt4-whatsapp-translation-preview-tab.is-active {
+  border-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  background: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  background-color: var(--kt4-wa-preview-accent-strong, rgba(122, 92, 255, 0.94)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 2px var(--kt4-wa-preview-accent-soft, rgba(122, 92, 255, 0.18)), 0 4px 12px rgba(122, 92, 255, 0.2), inset 0 -2px 0 rgba(255, 255, 255, 0.5) !important;
 }
 `;
 
