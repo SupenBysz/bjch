@@ -2885,10 +2885,37 @@ const localTranslationPreviewResultCache = new Map<
   }
 >();
 
+const AI_CONTEXT_NO_MEANINGFUL_CONTENT_MARKER = '__KT4_AI_NO_MEANINGFUL_CONTENT__';
+
 function isAIContextPlaceholderText(sourceText: string, translatedText?: string | null) {
   const normalizedSourceText = normalizeRuntimeText(sourceText);
   const normalizedTranslatedText = normalizeRuntimeText(translatedText);
-  return Boolean(normalizedSourceText && normalizedTranslatedText === `[ai-context] ${normalizedSourceText}`);
+  if (!normalizedSourceText || !normalizedTranslatedText) {
+    return false;
+  }
+  if (normalizedTranslatedText === `[ai-context] ${normalizedSourceText}`) {
+    return true;
+  }
+  return isAIContextClarificationText(normalizedTranslatedText);
+}
+
+const aiContextClarificationResponsePatterns = [
+  /does not (?:appear to )?contain meaningful content/i,
+  /could you please provide (?:a )?(?:different|clearer|meaningful) (?:message|text|input)/i,
+  /clarify what you would like to convey/i,
+  /please provide[^.?!]*(?:message|text|input)[^.?!]*(?:translate|convey|clarify)/i,
+  /(?:cannot|cant) translate[^.?!]*(?:provided|given) (?:text|message|input)/i
+];
+
+function isAIContextClarificationText(translatedText?: string | null) {
+  const normalizedTranslatedText = normalizeRuntimeText(translatedText);
+  if (!normalizedTranslatedText) {
+    return false;
+  }
+  if (normalizedTranslatedText === AI_CONTEXT_NO_MEANINGFUL_CONTENT_MARKER) {
+    return true;
+  }
+  return aiContextClarificationResponsePatterns.some((pattern) => pattern.test(normalizedTranslatedText));
 }
 
 function shouldBypassConversationArchiveReusableTranslation(request: TranslationArchiveAwareRequest) {

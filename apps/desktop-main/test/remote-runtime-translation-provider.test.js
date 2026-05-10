@@ -341,6 +341,100 @@ test('ai-context provider rejects placeholder echo translations from the dispatc
   );
 });
 
+test('ai-context provider preserves source text when model returns a clarification response', async () => {
+  const provider = createRemoteRuntimeTranslationProvider({
+    gatewayBaseUrl: 'http://127.0.0.1:18080',
+    providerHint: 'ai-context',
+    modes: ['refine_translate'],
+    supportsContext: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          code: 'OK',
+          message: 'success',
+          data: {
+            requestId: 'req-ai-context-clarification',
+            translatedText: 'It seems that the text you provided does not contain meaningful content. Could you please provide a different message or clarify what you would like to convey?',
+            detectedSourceLang: 'zh',
+            contextUsed: false,
+            usage: {
+              sourceCharCount: 1,
+              resultCharCount: 149,
+              billableCharCount: 1,
+              provider: 'ai-context',
+              mode: 'refine_translate',
+              latencyMs: 5,
+              success: true
+            }
+          },
+          trace_id: 'trace-ai-context-clarification'
+        };
+      }
+    })
+  });
+
+  const result = await provider.translate(
+    createRequest({
+      requestId: 'req-ai-context-clarification',
+      mode: 'refine_translate',
+      text: '了'
+    })
+  );
+
+  assert.equal(result.translatedText, '了');
+  assert.equal(result.usage.provider, 'ai-context');
+  assert.equal(result.usage.mode, 'refine_translate');
+});
+
+test('ai-context provider preserves source text when dispatch returns the no-meaningful-content marker', async () => {
+  const provider = createRemoteRuntimeTranslationProvider({
+    gatewayBaseUrl: 'http://127.0.0.1:18080',
+    providerHint: 'ai-context',
+    modes: ['refine_translate'],
+    supportsContext: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          code: 'OK',
+          message: 'success',
+          data: {
+            requestId: 'req-ai-context-marker',
+            translatedText: '__KT4_AI_NO_MEANINGFUL_CONTENT__',
+            detectedSourceLang: 'zh',
+            contextUsed: false,
+            usage: {
+              sourceCharCount: 1,
+              resultCharCount: 34,
+              billableCharCount: 1,
+              provider: 'ai-context',
+              mode: 'refine_translate',
+              latencyMs: 5,
+              success: true
+            }
+          },
+          trace_id: 'trace-ai-context-marker'
+        };
+      }
+    })
+  });
+
+  const result = await provider.translate(
+    createRequest({
+      requestId: 'req-ai-context-marker',
+      mode: 'refine_translate',
+      text: '了'
+    })
+  );
+
+  assert.equal(result.translatedText, '了');
+  assert.equal(result.usage.provider, 'ai-context');
+  assert.equal(result.usage.mode, 'refine_translate');
+});
+
 test('ai-context provider surfaces canonical dispatch failure codes explicitly', async () => {
   const provider = createRemoteRuntimeTranslationProvider({
     gatewayBaseUrl: 'http://127.0.0.1:18080',

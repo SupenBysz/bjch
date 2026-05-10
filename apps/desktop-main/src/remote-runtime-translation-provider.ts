@@ -186,6 +186,31 @@ function isAiContextPlaceholderText(request: TranslationRequestV1, translatedTex
   return Boolean(sourceText && resultText === `[ai-context] ${sourceText}`);
 }
 
+const AI_CONTEXT_NO_MEANINGFUL_CONTENT_MARKER = '__KT4_AI_NO_MEANINGFUL_CONTENT__';
+
+const aiContextClarificationResponsePatterns = [
+  /does not (?:appear to )?contain meaningful content/i,
+  /could you please provide (?:a )?(?:different|clearer|meaningful) (?:message|text|input)/i,
+  /clarify what you would like to convey/i,
+  /please provide[^.?!]*(?:message|text|input)[^.?!]*(?:translate|convey|clarify)/i,
+  /(?:cannot|cant) translate[^.?!]*(?:provided|given) (?:text|message|input)/i
+];
+
+function isAiContextClarificationText(request: TranslationRequestV1, translatedText?: string) {
+  if (request.mode === 'reply_suggest') {
+    return false;
+  }
+  const sourceText = `${request.text ?? ''}`.trim();
+  const resultText = `${translatedText ?? ''}`.trim();
+  if (!sourceText || !resultText || resultText === sourceText) {
+    return false;
+  }
+  if (resultText === AI_CONTEXT_NO_MEANINGFUL_CONTENT_MARKER) {
+    return true;
+  }
+  return aiContextClarificationResponsePatterns.some((pattern) => pattern.test(resultText));
+}
+
 function assertSuccessfulDispatch(
   request: TranslationRequestV1,
   gatewayBaseURL: string,
@@ -236,18 +261,6 @@ function assertSuccessfulDispatch(
     );
   }
 
-  if (request.mode !== 'reply_suggest' && `${result.translatedText ?? ''}`.trim().length === 0) {
-    throw new Error(
-      buildRemoteRuntimeUnavailableReason({
-        request,
-        code: 'invalid_gateway_response',
-        message: 'translation response is missing translated text',
-        baseURL: gatewayBaseURL,
-        traceID: envelope.trace_id
-      })
-    );
-  }
-
   if (providerHint === 'ai-context' && isAiContextPlaceholderText(request, result.translatedText)) {
     throw new Error(
       buildRemoteRuntimeUnavailableReason({
@@ -260,9 +273,25 @@ function assertSuccessfulDispatch(
     );
   }
 
+  const translatedText = providerHint === 'ai-context' && isAiContextClarificationText(request, result.translatedText)
+    ? `${request.text ?? ''}`.trim()
+    : result.translatedText;
+
+  if (request.mode !== 'reply_suggest' && `${translatedText ?? ''}`.trim().length === 0) {
+    throw new Error(
+      buildRemoteRuntimeUnavailableReason({
+        request,
+        code: 'invalid_gateway_response',
+        message: 'translation response is missing translated text',
+        baseURL: gatewayBaseURL,
+        traceID: envelope.trace_id
+      })
+    );
+  }
+
   return {
     requestId: result.requestId || request.requestId,
-    translatedText: result.translatedText,
+    translatedText,
     replySuggestions: result.replySuggestions,
     detectedSourceLang: result.detectedSourceLang ?? request.sourceLang,
     contextUsed: Boolean(result.contextUsed),
