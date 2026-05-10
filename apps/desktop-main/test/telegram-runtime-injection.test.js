@@ -755,6 +755,7 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /sendButton\.classList\.toggle\('is-ai-send', stateKind !== 'normal'\)/);
   assert.match(source, /sendButton\.classList\.toggle\('is-gpt-send', stateKind === 'gpt-channel'\)/);
   assert.match(source, /kt4-telegram-managed-composer-send-icon-ai/);
+  assert.match(source, /kt4-managed-send-ai-corner-badge/);
   assert.match(source, /aiMode: activePreviewProvider === 'ai-context' \? 'input_refine_translate' : undefined/);
   assert.match(panelSyncSnippet, /is-send-ready/);
   assert.match(source, /function buildTelegramTranslationPreviewAISendIconMarkup\(\)/);
@@ -783,7 +784,14 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /function setTelegramComposerInputText\(inputNode, text, options\)/);
   assert.match(source, /const preserveFocus = !!\(options && options\.preserveFocus\)/);
   assert.match(source, /function syncTelegramNativeComposerMirror\(input\)/);
-  assert.match(source, /setTelegramComposerInputText\(nativeInput, expectedText, \{\n\s*preserveFocus: true,\n\s*source: 'translation_preview_native_mirror'\n\s*\}\)/);
+  const nativeMirrorStart = source.indexOf('function syncTelegramNativeComposerMirror(input)');
+  const nativeMirrorEnd = source.indexOf('function resolveTelegramPreviewAIActionState', nativeMirrorStart);
+  assert.notEqual(nativeMirrorStart, -1);
+  assert.notEqual(nativeMirrorEnd, -1);
+  const nativeMirrorSnippet = source.slice(nativeMirrorStart, nativeMirrorEnd);
+  assert.match(nativeMirrorSnippet, /native_mirror_deferred/);
+  assert.doesNotMatch(nativeMirrorSnippet, /setTelegramComposerInputText\(nativeInput, expectedText/);
+  assert.match(source, /setTelegramComposerInputText\(input\.inputNode, sendText\)/);
   assert.match(source, /setTelegramComposerInputText\(nativeInput, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
   assert.match(source, /setTelegramComposerInputText\(nativeInput, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
   assert.match(source, /shouldRefocusManaged && document\.activeElement !== managedInput/);
@@ -1081,7 +1089,8 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /\.kt4-telegram-native-composer-proxied \* \{[\s\S]*-webkit-text-fill-color: transparent !important;/);
   assert.match(source, /\.kt4-telegram-managed-composer-host \.Button\.ai-composer-button \{[\s\S]*visibility: hidden !important;[\s\S]*pointer-events: none !important;/);
   assert.match(source, /kt4-telegram-native-send-proxied/);
-  assert.match(source, /scheduleTelegramManagedComposerLayoutSync\(nativeInput, 'native_mirror_layout_sync'\)/);
+  assert.match(source, /native_mirror_deferred/);
+  assert.doesNotMatch(source, /scheduleTelegramManagedComposerLayoutSync\(nativeInput, 'native_mirror_layout_sync'\)/);
   assert.match(source, /className !== 'kt4-telegram-managed-composer-host'/);
   assert.match(source, /const isNativeMainActionButton = \/\\bmain-button\\b\/\.test\(source\);/);
   assert.match(source, /syncTelegramNativeSendButtonProxy\(inputNode, hasText, reason \|\| 'managed_composer_button_state'\)/);

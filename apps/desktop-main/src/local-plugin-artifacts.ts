@@ -7446,7 +7446,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function buildTelegramManagedComposerSendIconMarkup(visualState) {
       if (visualState && visualState.kind !== 'normal') {
-        return '<svg class="kt4-telegram-managed-composer-send-icon kt4-telegram-managed-composer-send-icon-ai" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="kt4-managed-send-plane" d="M3 20L21 12L3 4V10L14.2 12L3 14V20Z"></path><circle class="kt4-managed-send-ai-badge" cx="17.2" cy="6.8" r="4.6"></circle><text class="kt4-managed-send-ai-text" x="17.2" y="8.5" text-anchor="middle">AI</text></svg>';
+        return '<span class="kt4-telegram-managed-composer-send-icon-wrap kt4-telegram-managed-composer-send-icon-ai" aria-hidden="true"><svg class="kt4-telegram-managed-composer-send-icon" viewBox="0 0 24 24" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg><span class="kt4-managed-send-ai-corner-badge">AI</span></span>';
       }
       return '<svg class="kt4-telegram-managed-composer-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg>';
     }
@@ -7823,29 +7823,13 @@ ${contactProfileInjectedPanelRuntime}
         });
         return true;
       }
-      const activeElement = document.activeElement;
-      const managedInput = getTelegramManagedComposerInputNode();
-      const shouldRefocusManaged =
-        managedInput instanceof HTMLTextAreaElement &&
-        activeElement === managedInput &&
-        document.contains(managedInput);
-      const written = setTelegramComposerInputText(nativeInput, expectedText, {
-        preserveFocus: true,
-        source: 'translation_preview_native_mirror'
-      });
-      const mirrored = written && isTelegramNativeComposerMirrored(nativeInput, expectedText);
-      if (shouldRefocusManaged && document.activeElement !== managedInput) {
-        focusTelegramManagedComposerCaretAtEnd(managedInput);
-      }
-      if (written) {
-        scheduleTelegramManagedComposerLayoutSync(nativeInput, 'native_mirror_layout_sync');
-      }
-      updateTelegramManagedComposerDiagnostics(mirrored ? 'native_mirror_ready' : 'native_mirror_failed', {
-        nativeMirrorReady: mirrored,
+      updateTelegramManagedComposerDiagnostics('native_mirror_deferred', {
+        nativeMirrorReady: false,
+        nativeMirrorDeferredUntilSend: true,
         lastNativeMirrorTextCharCount: expectedText.length,
         lastNativeMirrorSourceTextCharCount: normalizeText(input && input.sourceText).length
       });
-      return mirrored;
+      return false;
     }
 
     function resolveTelegramPreviewAIActionState(shell, context, sourceText) {
@@ -7868,7 +7852,7 @@ ${contactProfileInjectedPanelRuntime}
         targetLang &&
         cached.targetLang === targetLang &&
         (aiSourceKind === 'refine_translate_result' || aiSourceKind === 'reply_suggest_translated_draft') &&
-        isTelegramNativeComposerMirrored(null, cached.translatedText);
+        !!normalizeText(cached.translatedText);
       return {
         state: canSendAI ? 'ai_send_ready' : 'ai_ready',
         sendReady: !!canSendAI,
@@ -14096,22 +14080,42 @@ const telegramAdapterStyles = String.raw`
   fill: currentColor;
 }
 
-.kt4-telegram-managed-composer-send-icon-ai {
-  width: 24px;
-  height: 24px;
-  transform: translateX(0);
+.kt4-telegram-managed-composer-send-icon-wrap {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateX(1px);
+  pointer-events: none;
 }
 
-.kt4-telegram-managed-composer-send-icon-ai .kt4-managed-send-ai-badge {
-  fill: rgba(255, 255, 255, 0.96);
+.kt4-telegram-managed-composer-send-icon-wrap .kt4-telegram-managed-composer-send-icon {
+  transform: none;
 }
 
-.kt4-telegram-managed-composer-send-icon-ai .kt4-managed-send-ai-text {
-  fill: #13227a;
+.kt4-telegram-managed-composer-send-icon-ai .kt4-managed-send-ai-corner-badge {
+  position: absolute;
+  top: -8px;
+  right: -9px;
+  min-width: 16px;
+  height: 13px;
+  padding: 0 3px;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 999px;
+  background: #F5C77E;
+  color: #13227a;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: Arial, sans-serif;
-  font-size: 5px;
+  font-size: 7px;
   font-weight: 900;
-  line-height: 1;
+  line-height: 12px;
+  letter-spacing: 0;
+  box-shadow: 0 1px 4px rgba(19, 34, 122, 0.28);
 }
 
 .kt4-telegram-translation-preview-shell {
@@ -15894,26 +15898,13 @@ KT4Runtime.define({
         });
         return true;
       }
-      const activeElement = document.activeElement;
-      const managedInput = getWhatsAppManagedComposerInput();
-      const shouldRefocusManaged =
-        managedInput instanceof HTMLTextAreaElement &&
-        activeElement === managedInput &&
-        document.contains(managedInput);
-      const written = await setWhatsAppComposerInputText(nativeInput, expectedText, {
-        preserveFocus: true,
-        source: 'translation_preview_native_mirror'
-      });
-      const mirrored = written && isWhatsAppNativeComposerMirrored(nativeInput, expectedText);
-      if (shouldRefocusManaged && document.activeElement !== managedInput) {
-        focusWhatsAppManagedComposerCaretAtEnd(managedInput);
-      }
-      updateOutgoingSendDiagnostics(mirrored ? 'native_mirror_ready' : 'native_mirror_failed', {
-        nativeMirrorReady: mirrored,
+      updateOutgoingSendDiagnostics('native_mirror_deferred', {
+        nativeMirrorReady: false,
+        nativeMirrorDeferredUntilSend: true,
         lastNativeMirrorTextCharCount: expectedText.length,
         lastNativeMirrorSourceTextCharCount: normalizeText(input && input.sourceText).length
       });
-      return mirrored;
+      return false;
     }
 
     function resolveWhatsAppPreviewAIActionState(shell, context) {
@@ -15937,7 +15928,7 @@ KT4Runtime.define({
         targetLang &&
         cached.targetLang === targetLang &&
         (aiSourceKind === 'refine_translate_result' || aiSourceKind === 'reply_suggest_translated_draft') &&
-        isWhatsAppNativeComposerMirrored(inputNode, cached.translatedText);
+        !!normalizeText(cached.translatedText);
       return {
         state: canSendAI ? 'ai_send_ready' : 'ai_ready',
         sendReady: !!canSendAI,
@@ -18217,7 +18208,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function buildWhatsAppManagedComposerSendIconMarkup(visualState) {
       if (visualState && visualState.kind !== 'normal') {
-        return '<svg class="kt4-whatsapp-managed-composer-send-icon kt4-whatsapp-managed-composer-send-icon-ai" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="kt4-managed-send-plane" d="M3 20L21 12L3 4V10L14.2 12L3 14V20Z"></path><circle class="kt4-managed-send-ai-badge" cx="17.2" cy="6.8" r="4.6"></circle><text class="kt4-managed-send-ai-text" x="17.2" y="8.5" text-anchor="middle">AI</text></svg>';
+        return '<span class="kt4-whatsapp-managed-composer-send-icon-wrap kt4-whatsapp-managed-composer-send-icon-ai" aria-hidden="true"><svg class="kt4-whatsapp-managed-composer-send-icon" viewBox="0 0 24 24" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg><span class="kt4-managed-send-ai-corner-badge">AI</span></span>';
       }
       return '<svg class="kt4-whatsapp-managed-composer-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20L21 12L3 4V10L15 12L3 14V20Z"></path></svg>';
     }
@@ -26388,25 +26379,37 @@ const whatsappAdapterStyles = String.raw`
   pointer-events: none !important;
 }
 
-.kt4-whatsapp-managed-composer-send-icon-ai {
-  width: 24px !important;
-  height: 24px !important;
+.kt4-whatsapp-managed-composer-send-icon-wrap {
+  position: relative !important;
+  width: 22px !important;
+  height: 22px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  pointer-events: none !important;
 }
 
-.kt4-whatsapp-managed-composer-send-icon-ai .kt4-managed-send-plane {
-  fill: currentColor !important;
-}
-
-.kt4-whatsapp-managed-composer-send-icon-ai .kt4-managed-send-ai-badge {
-  fill: rgba(255, 255, 255, 0.96) !important;
-}
-
-.kt4-whatsapp-managed-composer-send-icon-ai .kt4-managed-send-ai-text {
-  fill: #13227a !important;
+.kt4-whatsapp-managed-composer-send-icon-ai .kt4-managed-send-ai-corner-badge {
+  position: absolute !important;
+  top: -8px !important;
+  right: -9px !important;
+  min-width: 16px !important;
+  height: 13px !important;
+  padding: 0 3px !important;
+  border: 1px solid rgba(255, 255, 255, 0.92) !important;
+  border-radius: 999px !important;
+  background: #F5C77E !important;
+  color: #13227a !important;
+  box-sizing: border-box !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   font-family: Arial, sans-serif !important;
-  font-size: 5px !important;
+  font-size: 7px !important;
   font-weight: 900 !important;
-  line-height: 1 !important;
+  line-height: 12px !important;
+  letter-spacing: 0 !important;
+  box-shadow: 0 1px 4px rgba(19, 34, 122, 0.28) !important;
 }
 
 .kt4-whatsapp-native-composer-proxied {

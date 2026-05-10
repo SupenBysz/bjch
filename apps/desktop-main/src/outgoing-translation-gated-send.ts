@@ -3,7 +3,6 @@ import type {
   RuntimeOutgoingPrepareRequestV1,
   RuntimeOutgoingPrepareResultV1,
   SendGateDecisionV1,
-  TranslationLocalProviderIdV1,
   TranslationProviderIdV1,
   TranslationRequestV1,
   TranslationResultV1,
@@ -17,9 +16,9 @@ export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
 
 export interface PrepareOutgoingMessageWithTranslationOptions {
   request: RuntimeOutgoingPrepareRequestV1;
-  provider: TranslationLocalProviderIdV1;
+  provider: TranslationProviderIdV1;
   appendEvent(event: ConversationEventV1): Promise<void>;
-  translate(request: OutgoingPrepareTranslationRequestV1): Promise<TranslationResultV1>;
+  translate?: (request: OutgoingPrepareTranslationRequestV1) => Promise<TranslationResultV1>;
   decideSendGate(event: ConversationEventV1): Promise<SendGateDecisionV1>;
   now?: () => string;
   nextSeq?: () => number;
@@ -388,7 +387,6 @@ export async function prepareOutgoingMessageWithTranslation(
   let translationExecutionSide: TranslationUsageV1['executionSide'] | undefined;
   let translationRequestFingerprint: string | undefined;
   let translationContextDigest: string | null = null;
-  let translationRequested = false;
 
   if (preparedTranslation) {
     translatedText = preparedTranslation.translatedText;
@@ -405,77 +403,23 @@ export async function prepareOutgoingMessageWithTranslation(
     translationRequestFingerprint = preparedTranslation.requestFingerprint;
     translationContextDigest = 'preview-reuse';
   } else {
-    const translationRequest: OutgoingPrepareTranslationRequestV1 = {
-      requestId: translationRequestId,
-      conversationId: request.conversationId,
-      messageId: request.clientMessageId,
-      clientMessageId: request.clientMessageId,
-      provider,
-      mode: 'translate',
+    return appendFailedEvent({
+      request,
+      eventBase,
+      appendEvent: options.appendEvent,
+      now,
+      nextSeq,
+      sourceText,
       sourceLang: sourceLang ?? undefined,
       targetLang,
-      text: sourceText,
-      contextMessages: [`platform:${request.platform}`]
-    };
-
-    await options.appendEvent({
-      eventId: `${translationRequest.requestId}:requested`,
-      conversationId: request.conversationId,
-      platform: request.platform,
-      accountId: request.accountId,
-      eventType: 'translation.requested',
-      messageId: request.clientMessageId,
-      clientMessageId: request.clientMessageId,
-      seq: nextSeq(),
-      occurredAt: now(),
-      payload: {
-        requestId: translationRequest.requestId,
-        provider,
-        mode: translationRequest.mode,
-        sourceLang: translationRequest.sourceLang,
-        targetLang,
-        text: sourceText,
-        sourceMode: request.sourceMode,
-        contextMessages: translationRequest.contextMessages
-      }
+      provider,
+      failureStage: 'translation',
+      reasonCode: 'translation_preview_not_ready',
+      message: '译文还未准备好，请稍后再发送'
     });
-    translationRequested = true;
-
-    let translationResult: TranslationResultV1;
-    try {
-      translationResult = await options.translate(translationRequest);
-    } catch (error) {
-      return appendFailedEvent({
-        request,
-        eventBase,
-        appendEvent: options.appendEvent,
-        now,
-        nextSeq,
-        sourceText,
-        sourceLang: sourceLang ?? undefined,
-        targetLang,
-        provider,
-        failureStage: 'translation',
-        reasonCode: 'translation_failed',
-        message: error instanceof Error ? error.message : 'translation failed'
-      });
-    }
-
-    translatedText = normalizeText(translationResult.translatedText);
-    resolvedProvider = translationResult.usage.provider;
-    detectedSourceLang = normalizeText(translationResult.detectedSourceLang) || sourceLang || undefined;
-    translationMode = translationResult.usage.mode;
-    translationBillableCharCount = translationResult.usage.billableCharCount;
-    translationChargedCharCount = translationResult.usage.chargedCharCount;
-    translationBillingStatus = translationResult.usage.billingStatus;
-    translationBillingLedgerId = translationResult.usage.billingLedgerId;
-    translationReservationId = translationResult.usage.reservationId;
-    translationUsageVersion = translationResult.usage.usageVersion;
-    translationExecutionSide = translationResult.usage.executionSide;
-    translationContextDigest = translationRequest.contextMessages?.join('\n') ?? null;
   }
 
-  const translationId = `${translationRequestId}:completed`;
+  const translationId = preparedTranslation?.translationId ?? `${translationRequestId}:completed`;
 
   if (!translatedText) {
     return appendFailedEvent({
@@ -525,8 +469,7 @@ export async function prepareOutgoingMessageWithTranslation(
       credentialTranslationId: preparedTranslation?.translationId,
       contextDigest: translationContextDigest,
       requestFingerprint: translationRequestFingerprint,
-      previewReused: preparedTranslation ? true : undefined,
-      translationRequested: translationRequested ? true : undefined
+      previewReused: true
     }
   });
 

@@ -1,7 +1,6 @@
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
 import type {
-  TranslationLocalProviderIdV1,
   TranslationModeV1,
   TranslationProviderIdV1,
   TranslationUsageV1
@@ -286,7 +285,7 @@ export interface RuntimeOutgoingPrepareRequestV1 extends RuntimeBridgeTargetMeta
   sourceMode: RuntimeOutgoingPrepareSourceModeV1;
   requestedSourceLang?: string;
   targetLang?: string;
-  provider?: TranslationLocalProviderIdV1;
+  provider?: TranslationProviderIdV1;
   preparedTranslation?: RuntimeOutgoingPreparedTranslationHintV1;
   replyToMessageId?: string;
 }

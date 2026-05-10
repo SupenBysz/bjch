@@ -134,8 +134,10 @@ import type {
   TranslationClientExecutionPrepareRequestV1,
   TranslationClientExecutionPrepareResultV1,
   TranslationClientExecutionResultV1,
+  TranslationClientExecutionSettleRequestV1,
   TranslationRequestV1,
   TranslationResultV1,
+  TranslationUsageV1,
   PluginExecutionContextV1,
   PluginAuthStateV1,
   PluginRuntimeStateSnapshotV1,
@@ -1268,6 +1270,131 @@ async function failLocalTranslationExecution(
     endpoint: `/api/v1/translations/client-executions/${encodeURIComponent(execution.executionId)}/fail`,
     payload,
     tracePrefix: 'desktop-translation-fail'
+  });
+}
+
+function countTranslationChars(input: unknown) {
+  return Array.from(`${input ?? ''}`.trim()).length;
+}
+
+function normalizeTranslationLanguageForComparison(input?: string | null) {
+  const normalized = `${input ?? ''}`.trim().replace(/_/g, '-').toLowerCase();
+  if (!normalized) {
+    return '';
+  }
+  if (normalized === 'zh-hans' || normalized === 'zh-cn') {
+    return 'zh-hans-cn';
+  }
+  return normalized;
+}
+
+function translationLanguageFamily(input?: string | null) {
+  const normalized = normalizeTranslationLanguageForComparison(input);
+  if (!normalized || normalized === 'auto') {
+    return '';
+  }
+  if (normalized.startsWith('zh-') || normalized === 'zh') {
+    return 'zh';
+  }
+  return normalized.split('-')[0] ?? normalized;
+}
+
+function isLikelyChineseText(input: string) {
+  const text = `${input ?? ''}`.trim();
+  return /[\u3400-\u9fff]/u.test(text) && !/[A-Za-z]{3,}/u.test(text);
+}
+
+function shouldBypassLocalTranslationProvider(request: TranslationRequestV1) {
+  const sourceFamily = translationLanguageFamily(request.sourceLang);
+  const targetFamily = translationLanguageFamily(request.targetLang);
+  if (sourceFamily && targetFamily && sourceFamily === targetFamily) {
+    return true;
+  }
+  return targetFamily === 'zh' && isLikelyChineseText(request.text);
+}
+
+function buildLocalPreviewUsage(input: {
+  request: TranslationRequestV1;
+  translatedText: string;
+  provider: TranslationUsageV1['provider'];
+  providerLatencyMs?: number;
+  totalMs: number;
+  detectedSourceLang?: string;
+  notRequired?: boolean;
+}): TranslationUsageV1 {
+  const sourceCharCount = countTranslationChars(input.request.text);
+  const resultCharCount = countTranslationChars(input.translatedText);
+  const notRequired =
+    input.notRequired === true ||
+    `${input.request.text ?? ''}`.trim() === `${input.translatedText ?? ''}`.trim();
+  return {
+    sourceCharCount,
+    contextCharCount: 0,
+    resultCharCount,
+    billableCharCount: notRequired ? 0 : sourceCharCount,
+    chargedCharCount: notRequired ? 0 : sourceCharCount,
+    provider: input.provider,
+    mode: input.request.mode,
+    latencyMs: Math.max(1, input.totalMs),
+    queueWaitMs: 0,
+    providerLatencyMs: Math.max(0, input.providerLatencyMs ?? input.totalMs),
+    billingMs: 0,
+    totalMs: Math.max(1, input.totalMs),
+    success: true,
+    billable: !notRequired && sourceCharCount > 0,
+    billingReason: notRequired ? 'not_required' : 'settle',
+    billingStatus: notRequired ? 'not_required' : 'consume_pending',
+    usageVersion: 'translation-usage-v1',
+    executionSide: notRequired ? 'cache' : 'client',
+    cachePolicy: notRequired ? 'hit' : 'miss'
+  };
+}
+
+function buildLocalTranslationSettlePayload(
+  request: TranslationRequestV1,
+  previewRequest: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1,
+  result: TranslationResultV1
+): TranslationClientExecutionSettleRequestV1 {
+  const authSnapshot = authRuntime.snapshot();
+  const identity = runtimeIdentityRuntime.snapshot().identity;
+  const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
+  return {
+    requestId: request.requestId,
+    conversationId: request.conversationId,
+    messageId: request.messageId,
+    clientMessageId: request.clientMessageId,
+    institutionId: identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId ?? undefined,
+    employeeId: identity?.memberId ?? authSnapshot.privateRuntime?.memberId ?? undefined,
+    userId: authSnapshot.userId,
+    username: authSnapshot.username,
+    deviceId: authSnapshot.deviceId,
+    platform: previewRequest.platform,
+    platformAccountId: previewRequest.accountId,
+    provider: result.usage.provider,
+    purpose: request.purpose,
+    contextMode: request.contextMode,
+    contextDigest: request.contextDigest,
+    mode: request.mode,
+    sourceLang: request.sourceLang,
+    targetLang: request.targetLang,
+    text: request.text,
+    contextMessages: request.contextMessages,
+    translatedText: result.translatedText ?? '',
+    detectedSourceLang: result.detectedSourceLang,
+    latencyMs: result.usage.totalMs ?? result.usage.latencyMs,
+    ...(typeof expectedQuotaOwnershipVersion === 'number' ? { expectedQuotaOwnershipVersion } : {})
+  };
+}
+
+async function settleLocalTranslationExecution(
+  request: TranslationRequestV1,
+  previewRequest: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1,
+  result: TranslationResultV1
+) {
+  return sendTranslationGatewayRequest<TranslationClientExecutionResultV1>({
+    endpoint: '/api/v1/translations/client-executions/settle',
+    payload: buildLocalTranslationSettlePayload(request, previewRequest, result),
+    tracePrefix: 'desktop-translation-settle'
   });
 }
 
@@ -2901,6 +3028,85 @@ const googleLocalTranslationDriver = createGoogleLocalTranslationDriver({
   surfaceManager: googleLocalTranslationSurfaceManager,
   browserSurfaceFallbackEnabled: process.env.KT4_GOOGLE_LOCAL_BROWSER_FALLBACK === '1'
 });
+
+async function executeFastLocalComposerTranslationPreview(
+  request: TranslationRequestV1,
+  previewRequest: LocalTranslationPreviewRequestV1 & RuntimeBridgeTargetMetaV1
+): Promise<TranslationResultV1> {
+  const startedAt = Date.now();
+  const provider = request.provider === 'gogopad-local' ? 'gogopad-local' : 'google-local';
+  if (shouldBypassLocalTranslationProvider(request)) {
+    const usage = buildLocalPreviewUsage({
+      request,
+      translatedText: request.text,
+      provider,
+      totalMs: Math.max(1, Date.now() - startedAt),
+      detectedSourceLang: request.sourceLang,
+      notRequired: true
+    });
+    return {
+      requestId: request.requestId,
+      translatedText: request.text,
+      detectedSourceLang: request.sourceLang ?? 'auto',
+      confidence: 1,
+      contextUsed: false,
+      usage
+    };
+  }
+
+  const providerStartedAt = Date.now();
+  const execution = await googleLocalTranslationDriver.translate({
+    requestId: request.requestId,
+    text: request.text,
+    sourceLanguage: request.sourceLang ?? 'auto',
+    targetLanguage: request.targetLang
+  });
+  const providerMs = Math.max(1, Date.now() - providerStartedAt);
+  const translatedText = `${execution.translatedText ?? ''}`.trim();
+  const notRequired = translatedText === `${request.text ?? ''}`.trim();
+  const result: TranslationResultV1 = {
+    requestId: request.requestId,
+    translatedText,
+    detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
+    confidence: 0.9,
+    contextUsed: false,
+    usage: buildLocalPreviewUsage({
+      request,
+      translatedText,
+      provider,
+      providerLatencyMs: providerMs,
+      totalMs: Math.max(1, Date.now() - startedAt),
+      detectedSourceLang: execution.detectedSourceLang ?? request.sourceLang ?? 'auto',
+      notRequired
+    })
+  };
+  if (!notRequired) {
+    void settleLocalTranslationExecution(request, previewRequest, result)
+      .then((settled) => {
+        refreshEntitlementAfterChargedTranslation(
+          settled.translationResult ?? {
+            requestId: request.requestId,
+            translatedText,
+            detectedSourceLang: result.detectedSourceLang,
+            contextUsed: false,
+            usage: settled.usage
+          },
+          'desktop-entitlement-after-translation-preview-settle'
+        );
+      })
+      .catch((error) => {
+        console.warn('[translation] local preview async settlement failed', {
+          requestId: request.requestId,
+          provider,
+          platform: previewRequest.platform,
+          accountId: previewRequest.accountId,
+          conversationId: previewRequest.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+  }
+  return result;
+}
 
 const googleLocalTranslationProvider: TranslationProvider = {
   id: 'google-local',
@@ -15000,7 +15206,11 @@ ipcMain.handle(
         if (cached) {
           return cached;
         }
-        const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(translationRequest));
+        const meteredRequest = withCurrentQuotaOwnershipVersion(translationRequest);
+        const result =
+          selectedProvider === 'ai-context'
+            ? await translationOrchestrator.translate(meteredRequest)
+            : await executeFastLocalComposerTranslationPreview(meteredRequest, requestWithContext);
         writeLocalTranslationPreviewResultCache(previewCacheKey, result);
         refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation-preview');
         return result;

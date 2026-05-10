@@ -259,6 +259,36 @@ export interface TranslationClientExecutionCancelRequestV1 {
   reason?: string;
 }
 
+export interface TranslationClientExecutionSettleRequestV1 {
+  requestId: string;
+  conversationId: string;
+  messageId?: string;
+  clientMessageId?: string;
+  institutionId?: string;
+  institutionName?: string;
+  teamId?: string;
+  employeeId?: string;
+  userId?: string;
+  username?: string;
+  deviceId?: string;
+  platform?: string;
+  platformAccountId?: string;
+  provider?: TranslationProviderIdV1;
+  purpose?: TranslationRequestPurposeV1;
+  contextMode?: TranslationContextModeV1;
+  contextDigest?: string;
+  mode: TranslationModeV1;
+  sourceLang?: string;
+  targetLang: string;
+  text: string;
+  contextMessages?: string[];
+  translatedText: string;
+  detectedSourceLang?: string;
+  latencyMs?: number;
+  requestFingerprint?: string;
+  expectedQuotaOwnershipVersion?: number;
+}
+
 export interface TranslationClientExecutionResultV1 {
   executionId: string;
   status: string;

@@ -23,6 +23,17 @@ function createRequest(overrides = {}) {
   };
 }
 
+function createPreparedTranslation(overrides = {}) {
+  return {
+    sourceText: '你好',
+    translatedText: 'hello',
+    detectedSourceLang: 'zh-CN',
+    targetLang: 'en',
+    provider: 'google-local',
+    ...overrides
+  };
+}
+
 function createHarness(overrides = {}) {
   const events = [];
   const gateEvents = [];
@@ -85,7 +96,9 @@ test('prepareOutgoingMessageWithTranslation archives draft, translation, preflig
   const harness = createHarness();
 
   const result = await prepareOutgoingMessageWithTranslation({
-    request: createRequest(),
+    request: createRequest({
+      preparedTranslation: createPreparedTranslation()
+    }),
     ...harness.options
   });
 
@@ -93,7 +106,6 @@ test('prepareOutgoingMessageWithTranslation archives draft, translation, preflig
     harness.events.map((event) => event.eventType),
     [
       'message.outgoing.draft',
-      'translation.requested',
       'translation.completed',
       'message.outgoing.preflight'
     ]
@@ -101,11 +113,12 @@ test('prepareOutgoingMessageWithTranslation archives draft, translation, preflig
   assert.equal(harness.events[0].payload.text, '你好');
   assert.equal(harness.events[1].messageId, 'client-1');
   assert.equal(harness.events[1].payload.sourceLang, 'auto');
-  assert.equal(harness.events[2].payload.translatedText, 'hello');
-  assert.equal(harness.events[2].payload.translationPurpose, 'outgoing_prepare');
-  assert.equal(harness.events[3].payload.sendText, 'hello');
-  assert.equal(harness.events[3].payload.deliveryStatus, 'preflight');
-  assert.deepEqual(harness.events[3].payload.sendGateDecision, {
+  assert.equal(harness.events[1].payload.translatedText, 'hello');
+  assert.equal(harness.events[1].payload.translationPurpose, 'outgoing_prepare');
+  assert.equal(harness.events[1].payload.previewReused, true);
+  assert.equal(harness.events[2].payload.sendText, 'hello');
+  assert.equal(harness.events[2].payload.deliveryStatus, 'preflight');
+  assert.deepEqual(harness.events[2].payload.sendGateDecision, {
     allowed: true,
     mode: 'assist'
   });
@@ -152,9 +165,11 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
   assert.equal(harness.gateEvents.length, 0);
 });
 
-test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when translation fails', async () => {
+test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when preview translation is missing', async () => {
+  let translateCallCount = 0;
   const harness = createHarness({
     async translate() {
+      translateCallCount += 1;
       throw new Error('provider unavailable');
     }
   });
@@ -166,13 +181,14 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
 
   assert.deepEqual(
     harness.events.map((event) => event.eventType),
-    ['message.outgoing.draft', 'translation.requested', 'message.outgoing.failed']
+    ['message.outgoing.draft', 'message.outgoing.failed']
   );
-  assert.equal(harness.events[2].payload.failureStage, 'translation');
-  assert.equal(harness.events[2].payload.reasonCode, 'translation_failed');
+  assert.equal(translateCallCount, 0);
+  assert.equal(harness.events[1].payload.failureStage, 'translation');
+  assert.equal(harness.events[1].payload.reasonCode, 'translation_preview_not_ready');
   assert.equal(result.allowed, false);
-  assert.equal(result.reasonCode, 'translation_failed');
-  assert.equal(result.message, 'provider unavailable');
+  assert.equal(result.reasonCode, 'translation_preview_not_ready');
+  assert.equal(result.message, '译文还未准备好，请稍后再发送');
   assert.equal(harness.gateEvents.length, 0);
 });
 
@@ -190,7 +206,9 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
   });
 
   const result = await prepareOutgoingMessageWithTranslation({
-    request: createRequest(),
+    request: createRequest({
+      preparedTranslation: createPreparedTranslation()
+    }),
     ...harness.options
   });
 
@@ -198,14 +216,13 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
     harness.events.map((event) => event.eventType),
     [
       'message.outgoing.draft',
-      'translation.requested',
       'translation.completed',
       'message.outgoing.failed'
     ]
   );
-  assert.equal(harness.events[3].payload.failureStage, 'send_gate');
-  assert.equal(harness.events[3].payload.reasonCode, 'high_risk_blocked');
-  assert.equal(harness.events[3].payload.translatedText, 'hello');
+  assert.equal(harness.events[2].payload.failureStage, 'send_gate');
+  assert.equal(harness.events[2].payload.reasonCode, 'high_risk_blocked');
+  assert.equal(harness.events[2].payload.translatedText, 'hello');
   assert.equal(result.allowed, false);
   assert.equal(result.mode, 'strict');
   assert.equal(result.reasonCode, 'high_risk_blocked');
@@ -249,32 +266,13 @@ test('prepareOutgoingMessageWithTranslation reuses prepared preview translation 
   assert.equal(result.sendText, 'hello from preview');
 });
 
-test('prepareOutgoingMessageWithTranslation requires execution credential for AI prepared preview', async () => {
+test('prepareOutgoingMessageWithTranslation blocks AI prepared preview without execution credential', async () => {
   let translateCallCount = 0;
   const harness = createHarness({
     provider: 'ai-context',
-    async translate(request) {
+    async translate() {
       translateCallCount += 1;
-      return {
-        requestId: request.requestId,
-        translatedText: 'hello from canonical dispatch',
-        detectedSourceLang: 'zh-CN',
-        contextUsed: true,
-        usage: {
-          sourceCharCount: request.text.length,
-          contextCharCount: 0,
-          resultCharCount: 29,
-          billableCharCount: request.text.length,
-          chargedCharCount: request.text.length,
-          provider: 'ai-context',
-          mode: request.mode,
-          latencyMs: 1,
-          success: true,
-          billingStatus: 'charged',
-          usageVersion: 'translation-usage-v1',
-          executionSide: 'server'
-        }
-      };
+      throw new Error('translate should not run when preview credential is missing');
     }
   });
 
@@ -292,12 +290,15 @@ test('prepareOutgoingMessageWithTranslation requires execution credential for AI
     ...harness.options
   });
 
-  assert.equal(translateCallCount, 1);
-  assert.equal(harness.events[1].eventType, 'translation.requested');
-  assert.equal(harness.events[2].payload.translatedText, 'hello from canonical dispatch');
-  assert.equal(harness.events[2].payload.previewReused, undefined);
-  assert.equal(result.allowed, true);
-  assert.equal(result.translatedText, 'hello from canonical dispatch');
+  assert.equal(translateCallCount, 0);
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'message.outgoing.failed']
+  );
+  assert.equal(harness.events[1].payload.failureStage, 'translation');
+  assert.equal(harness.events[1].payload.reasonCode, 'translation_preview_not_ready');
+  assert.equal(result.allowed, false);
+  assert.equal(result.reasonCode, 'translation_preview_not_ready');
 });
 
 test('prepareOutgoingMessageWithTranslation reuses AI prepared preview with valid execution credential', async () => {
@@ -345,7 +346,7 @@ test('prepareOutgoingMessageWithTranslation reuses AI prepared preview with vali
   assert.equal(harness.events[1].payload.usageVersion, 'translation-usage-v1');
   assert.equal(harness.events[1].payload.credentialTranslationId, 'ai-preview-1:completed');
   assert.equal(result.allowed, true);
-  assert.equal(result.translationId, 'outgoing-prepare:telegram:account-1:conversation-1:client-1:translation:completed');
+  assert.equal(result.translationId, 'ai-preview-1:completed');
   assert.equal(result.billingStatus, 'charged');
   assert.equal(result.billingLedgerId, 'ledger-1');
   assert.equal(result.translatedText, 'hello from ai preview');
@@ -358,7 +359,8 @@ test('prepareOutgoingMessageWithTranslation keeps generated event IDs HTTP-heade
     request: createRequest({
       accountId: '+852 5345 5977',
       conversationId: 'whatsapp:技术小组协同',
-      clientMessageId: '客户消息-1'
+      clientMessageId: '客户消息-1',
+      preparedTranslation: createPreparedTranslation()
     }),
     ...harness.options
   });
@@ -367,7 +369,7 @@ test('prepareOutgoingMessageWithTranslation keeps generated event IDs HTTP-heade
     result.translationId,
     ...harness.events.map((event) => event.eventId),
     ...harness.events.map((event) => event.payload.requestId).filter(Boolean)
-  ];
+  ].filter(Boolean);
 
   for (const id of ids) {
     assert.match(id, /^[\x20-\x7e]+$/);
