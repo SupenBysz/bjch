@@ -888,6 +888,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       loadContactProfilePanel: (args) => bridge.loadContactProfilePanel(args),
       saveContactProfilePanel: (args) => bridge.saveContactProfilePanel(args),
+      setContactProfileSummaryVisibilityOverrides: (args) =>
+        bridge.setContactProfileSummaryVisibilityOverrides(args),
       resolveMessageDisplayTranslations: (args) => bridge.resolveMessageDisplayTranslations(args),
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
       requestAIComposerAssist: (args) => bridge.requestAIComposerAssist(args),

@@ -892,6 +892,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
 
       function applyLoadResult(result, statusMessage) {
         const conversation = normalizeConversation((result && result.conversation) || (state && state.conversation) || {});
+        const summaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(result && result.summaryVisibilityOverrides);
         state = {
           loading: false,
           saving: false,
@@ -903,7 +904,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
           fieldSchemas: result && result.fieldSchemas ? result.fieldSchemas : null,
           tagSchema: result && result.tagSchema ? result.tagSchema : null,
           tagValues: result && result.tagValues ? result.tagValues : null,
-          summaryVisibilityOverrides: normalizePanelSummaryVisibilityOverrides(result && result.summaryVisibilityOverrides),
+          summaryVisibilityOverrides,
+          initialSummaryVisibilityOverrides: { ...summaryVisibilityOverrides },
           summaryVisibilitySaving: false,
           profileDraft: buildDraftProfileData(
             result && result.detail ? result.detail : null,
@@ -920,8 +922,36 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return stablePanelSerialize({
           profileDraft: state && state.profileDraft ? state.profileDraft : {},
           fieldColorDraft: state && state.fieldColorDraft ? state.fieldColorDraft : {},
+          tagDraft: state && state.tagDraft ? state.tagDraft : {},
+          summaryVisibilityOverrides: state && state.summaryVisibilityOverrides ? state.summaryVisibilityOverrides : {}
+        });
+      }
+
+      function buildContentSignature() {
+        return stablePanelSerialize({
+          profileDraft: state && state.profileDraft ? state.profileDraft : {},
+          fieldColorDraft: state && state.fieldColorDraft ? state.fieldColorDraft : {},
           tagDraft: state && state.tagDraft ? state.tagDraft : {}
         });
+      }
+
+      function isContentDirty() {
+        if (!state || state.loading) {
+          return false;
+        }
+        const initial = stablePanelSerialize({
+          profileDraft: buildDraftProfileData(state.detail, state.conversation, state.fieldSchemas),
+          fieldColorDraft: buildFieldColorDraft(state.fieldSchemas),
+          tagDraft: buildDraftTagValues(state.tagValues)
+        });
+        return initial !== buildContentSignature();
+      }
+
+      function isSummaryVisibilityDirty() {
+        if (!state || state.loading) {
+          return false;
+        }
+        return stablePanelSerialize(state.summaryVisibilityOverrides || {}) !== stablePanelSerialize(state.initialSummaryVisibilityOverrides || {});
       }
 
       function isDirty() {
@@ -1073,7 +1103,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const fieldKey = normalizePanelText(field && field.fieldKey);
         const saving = Boolean(state && state.summaryVisibilitySaving);
         const checked = resolvePanelSummaryFieldVisibility(field);
-        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(fieldKey) + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
+        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(fieldKey) + '" data-summary-visibility-checked="' + (checked ? 'true' : 'false') + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
       }
 
       function renderProfileFieldRow(field, label, controlHtml, colorControl, layout) {
@@ -1205,6 +1235,41 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return html;
       }
 
+      function setPanelSummaryVisibilitySaving(root, saving) {
+        const panelRoot = root || ensurePanelRoot();
+        panelRoot.dataset.kt4SummaryVisibilitySaving = saving ? 'true' : 'false';
+        panelRoot.querySelectorAll('[data-summary-visibility-field]').forEach((input) => {
+          input.disabled = saving;
+        });
+        const summaryResetButton = panelRoot.querySelector('[data-summary-visibility-reset]');
+        if (summaryResetButton) {
+          summaryResetButton.disabled = saving;
+        }
+      }
+
+      function commitPanelSummaryVisibilityInputs(root) {
+        const panelRoot = root || ensurePanelRoot();
+        panelRoot.querySelectorAll('[data-summary-visibility-field]').forEach((input) => {
+          input.setAttribute('data-summary-visibility-checked', input.checked ? 'true' : 'false');
+        });
+      }
+
+      function restorePanelSummaryVisibilityInputs(root) {
+        const panelRoot = root || ensurePanelRoot();
+        panelRoot.querySelectorAll('[data-summary-visibility-field]').forEach((input) => {
+          input.checked = input.getAttribute('data-summary-visibility-checked') === 'true';
+        });
+      }
+
+      function requestConversationDecorationRefresh() {
+        if (window && typeof window.__kt4ResetConversationListDecorationCache === 'function') {
+          window.__kt4ResetConversationListDecorationCache();
+        }
+        if (window && typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
+          window.__kt4ForceConversationListDecorationRefresh();
+        }
+      }
+
       async function persistPanelSummaryVisibilityOverrides(nextOverrides, root) {
         if (!state || state.summaryVisibilitySaving) {
           return;
@@ -1216,30 +1281,42 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const previousOverrides = state.summaryVisibilityOverrides || {};
         state.summaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(nextOverrides);
         state.summaryVisibilitySaving = true;
-        renderPanel();
+        setPanelSummaryVisibilitySaving(root, true);
         try {
           await bridge.setContactProfileSummaryVisibilityOverrides(state.summaryVisibilityOverrides);
-          if (window && typeof window.__kt4ResetConversationListDecorationCache === 'function') {
-            window.__kt4ResetConversationListDecorationCache();
-          }
-          if (window && typeof window.__kt4ForceConversationListDecorationRefresh === 'function') {
-            window.__kt4ForceConversationListDecorationRefresh();
-          }
+          requestConversationDecorationRefresh();
           if (!state) {
             return;
           }
           state.summaryVisibilitySaving = false;
-          renderPanel();
-          showPanelMessage('success', labels.summarySaved);
+          setPanelSummaryVisibilitySaving(root, false);
+          commitPanelSummaryVisibilityInputs(root);
         } catch (error) {
           if (!state) {
             return;
           }
           state.summaryVisibilityOverrides = previousOverrides;
           state.summaryVisibilitySaving = false;
-          renderPanel();
+          restorePanelSummaryVisibilityInputs(root);
+          setPanelSummaryVisibilitySaving(root, false);
           showPanelMessage('error', labels.failed + ': ' + (error && error.message ? error.message : String(error)));
         }
+      }
+
+      function updatePanelSummaryVisibilityDraft(nextOverrides, root) {
+        if (!state || state.summaryVisibilitySaving || state.saving) {
+          return;
+        }
+        state.summaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(nextOverrides);
+        syncPanelActionState(root || ensurePanelRoot());
+      }
+
+      function resetPanelSummaryVisibilityDraft(root) {
+        if (!state || state.summaryVisibilitySaving || state.saving) {
+          return;
+        }
+        state.summaryVisibilityOverrides = {};
+        renderPanel();
       }
 
       function bindPanelEvents(root) {
@@ -1264,7 +1341,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
               fieldSchemas: current.fieldSchemas,
               tagSchema: current.tagSchema,
               tagValues: current.tagValues,
-              summaryVisibilityOverrides: current.summaryVisibilityOverrides || {}
+              summaryVisibilityOverrides: current.initialSummaryVisibilityOverrides || {}
             }, '');
             renderPanel();
           });
@@ -1285,16 +1362,16 @@ const contactProfileInjectedPanelRuntime = String.raw`
               ...(state.summaryVisibilityOverrides || {}),
               [fieldKey]: input.checked
             };
-            void persistPanelSummaryVisibilityOverrides(nextOverrides, root);
+            updatePanelSummaryVisibilityDraft(nextOverrides, root);
           });
         });
         const summaryResetButton = root.querySelector('[data-summary-visibility-reset]');
         if (summaryResetButton) {
           summaryResetButton.addEventListener('click', () => {
-            if (!state || state.summaryVisibilitySaving) {
+            if (!state || state.summaryVisibilitySaving || state.saving) {
               return;
             }
-            void persistPanelSummaryVisibilityOverrides({}, root);
+            resetPanelSummaryVisibilityDraft(root);
           });
         }
         root.querySelectorAll('[data-profile-field]').forEach((input) => {
@@ -1554,23 +1631,46 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (!state || state.loading || state.saving || !isDirty()) {
           return;
         }
-        if (!bridge || typeof bridge.saveContactProfilePanel !== 'function') {
+        const contentDirty = isContentDirty();
+        const summaryDirty = isSummaryVisibilityDirty();
+        if (contentDirty && (!bridge || typeof bridge.saveContactProfilePanel !== 'function')) {
           showPanelMessage('error', 'bridge.saveContactProfilePanel unavailable');
           return;
         }
+        if (summaryDirty && (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function')) {
+          showPanelMessage('error', 'bridge.setContactProfileSummaryVisibilityOverrides unavailable');
+          return;
+        }
+        const nextSummaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(state.summaryVisibilityOverrides || {});
         state.saving = true;
         state.error = '';
         state.statusMessage = '';
         renderPanel();
         try {
-          const result = await bridge.saveContactProfilePanel({
-            conversation: state.conversation,
-            contactId: state.detail && state.detail.contact ? state.detail.contact.id : undefined,
-            profileData: state.profileDraft,
-            tagChanges: buildTagValueChanges(),
-            fieldColorChanges: buildFieldColorChanges()
-          });
-          applyLoadResult(result, '');
+          if (contentDirty) {
+            const result = await bridge.saveContactProfilePanel({
+              conversation: state.conversation,
+              contactId: state.detail && state.detail.contact ? state.detail.contact.id : undefined,
+              profileData: state.profileDraft,
+              tagChanges: buildTagValueChanges(),
+              fieldColorChanges: buildFieldColorChanges()
+            });
+            applyLoadResult(result, '');
+          }
+          if (summaryDirty) {
+            await bridge.setContactProfileSummaryVisibilityOverrides(nextSummaryVisibilityOverrides);
+            if (state) {
+              state.summaryVisibilityOverrides = nextSummaryVisibilityOverrides;
+              state.initialSummaryVisibilityOverrides = { ...nextSummaryVisibilityOverrides };
+            }
+          }
+          if (state) {
+            state.saving = false;
+            state.initialSignature = buildCurrentSignature();
+          }
+          if (contentDirty || summaryDirty) {
+            requestConversationDecorationRefresh();
+          }
           renderPanel();
           showPanelMessage('success', labels.saved);
           return;
@@ -1852,6 +1952,7 @@ KT4Runtime.define({
     let telegramManagedComposerLayoutObservedHost = null;
     let telegramManagedComposerLayoutObserver = null;
     let telegramManagedComposerResizeHandler = null;
+    let telegramManagedComposerMeasureNode = null;
     let telegramManagedComposerConversationId = '';
     let telegramManagedComposerDraftVersion = 0;
     let telegramManagedComposerComposing = false;
@@ -4916,7 +5017,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     window.__kt4ForceConversationListDecorationRefresh = () => {
-      scheduleConversationListDecorationUpdate(true);
+      conversationListDecorationForceRefresh = true;
+      conversationListDecorationScheduled = false;
+      void Promise.resolve().then(refreshConversationListDecorations).catch((_error) => {});
     };
 
     window.__kt4ResetConversationListDecorationCache = () => {
@@ -6598,11 +6701,39 @@ ${contactProfileInjectedPanelRuntime}
       const borderHeight = borderTop + borderBottom;
       const minHeight = Math.max(minHeightFallback, parsePx(style.minHeight, minHeightFallback));
       const maxHeight = Math.max(minHeight, (lineHeight * Math.max(1, maxVisibleLines || 5)) + paddingTop + paddingBottom + borderHeight);
-      const previousHeight = inputNode.style.height;
-      inputNode.style.height = 'auto';
-      const scrollHeight = Math.ceil((inputNode.scrollHeight || minHeight) + borderHeight);
+      let measureNode = telegramManagedComposerMeasureNode;
+      if (!(measureNode instanceof HTMLTextAreaElement) || !document.contains(measureNode)) {
+        measureNode = document.createElement('textarea');
+        measureNode.setAttribute('aria-hidden', 'true');
+        measureNode.tabIndex = -1;
+        measureNode.rows = 1;
+        measureNode.className = 'kt4-telegram-managed-composer-measure';
+        document.body.appendChild(measureNode);
+        telegramManagedComposerMeasureNode = measureNode;
+      }
+      const rect = inputNode.getBoundingClientRect();
+      measureNode.value = inputNode.value || '';
+      measureNode.style.setProperty('position', 'fixed', 'important');
+      measureNode.style.setProperty('left', '-10000px', 'important');
+      measureNode.style.setProperty('top', '0', 'important');
+      measureNode.style.setProperty('width', Math.max(1, rect.width || inputNode.clientWidth || 1) + 'px', 'important');
+      measureNode.style.setProperty('height', 'auto', 'important');
+      measureNode.style.setProperty('min-height', '0', 'important');
+      measureNode.style.setProperty('max-height', 'none', 'important');
+      measureNode.style.setProperty('box-sizing', style.boxSizing || 'border-box', 'important');
+      measureNode.style.setProperty('padding', style.padding, 'important');
+      measureNode.style.setProperty('border', style.border, 'important');
+      measureNode.style.setProperty('font', style.font, 'important');
+      measureNode.style.setProperty('line-height', style.lineHeight, 'important');
+      measureNode.style.setProperty('letter-spacing', style.letterSpacing, 'important');
+      measureNode.style.setProperty('white-space', style.whiteSpace || 'pre-wrap', 'important');
+      measureNode.style.setProperty('overflow-wrap', style.overflowWrap || 'break-word', 'important');
+      measureNode.style.setProperty('word-break', style.wordBreak || 'break-word', 'important');
+      measureNode.style.setProperty('visibility', 'hidden', 'important');
+      measureNode.style.setProperty('pointer-events', 'none', 'important');
+      measureNode.style.setProperty('overflow', 'hidden', 'important');
+      const scrollHeight = Math.ceil((measureNode.scrollHeight || minHeight) + borderHeight);
       const height = Math.max(minHeight, Math.min(maxHeight, scrollHeight));
-      inputNode.style.height = previousHeight;
       return {
         height,
         overflow: scrollHeight > height + 1,
@@ -6615,13 +6746,29 @@ ${contactProfileInjectedPanelRuntime}
         return 42;
       }
       const measured = measureManagedComposerTextareaHeight(inputNode, 42, 5);
-      inputNode.style.setProperty('height', measured.height.toFixed(1) + 'px', 'important');
-      inputNode.style.setProperty('overflow-y', measured.overflow ? 'auto' : 'hidden', 'important');
+      const nextHeight = measured.height.toFixed(1) + 'px';
+      const nextOverflowY = measured.overflow ? 'auto' : 'hidden';
+      const previousHeight = inputNode.style.getPropertyValue('height');
+      const previousOverflowY = inputNode.style.getPropertyValue('overflow-y');
+      if (previousHeight !== nextHeight) {
+        inputNode.style.setProperty('height', nextHeight, 'important');
+      }
+      if (previousOverflowY !== nextOverflowY) {
+        inputNode.style.setProperty('overflow-y', nextOverflowY, 'important');
+      }
       const shell = inputNode.closest('.kt4-telegram-managed-composer-shell[data-kt4-owned="true"]');
       if (shell instanceof HTMLElement) {
-        shell.style.setProperty('--kt4-managed-composer-input-height', measured.height.toFixed(1) + 'px');
-        shell.dataset.kt4AutoHeight = Math.round(measured.height).toString();
-        shell.dataset.kt4AutoHeightOverflow = measured.overflow ? 'true' : 'false';
+        const roundedHeight = Math.round(measured.height).toString();
+        const overflowState = measured.overflow ? 'true' : 'false';
+        if (shell.style.getPropertyValue('--kt4-managed-composer-input-height') !== nextHeight) {
+          shell.style.setProperty('--kt4-managed-composer-input-height', nextHeight);
+        }
+        if (shell.dataset.kt4AutoHeight !== roundedHeight) {
+          shell.dataset.kt4AutoHeight = roundedHeight;
+        }
+        if (shell.dataset.kt4AutoHeightOverflow !== overflowState) {
+          shell.dataset.kt4AutoHeightOverflow = overflowState;
+        }
       }
       updateTelegramManagedComposerDiagnostics(reason || 'managed_composer_auto_height', {
         managedComposerAutoHeight: Math.round(measured.height),
@@ -7188,10 +7335,19 @@ ${contactProfileInjectedPanelRuntime}
         hostRect.width > 0
       ) {
         layoutMode = 'native-input';
+        const nativeComposerIsProxied =
+          nativeInput instanceof HTMLElement &&
+          (nativeInput.classList.contains('kt4-telegram-native-composer-proxied') ||
+            nativeInput.dataset.kt4TelegramNativeComposerProxied === 'true');
+        const stableNativeHeight = nativeComposerIsProxied
+          ? Math.min(nativeRect.height, 28)
+          : nativeRect.height;
         left = Math.max(0, nativeRect.left - hostRect.left);
         width = Math.max(160, nativeRect.width);
-        height = Math.max(managedHeight, Math.max(40, Math.min(122, nativeRect.height + 12)));
-        top = nativeRect.top - hostRect.top + nativeRect.height - height + 8;
+        height = nativeComposerIsProxied
+          ? Math.max(42, managedHeight)
+          : Math.max(managedHeight, Math.max(40, Math.min(122, nativeRect.height + 12)));
+        top = nativeRect.top - hostRect.top + stableNativeHeight - height + 8;
       }
       const maxWidth = Math.max(120, hostRect.width - left - 54);
       width = Math.max(120, Math.min(width, maxWidth));
@@ -8916,7 +9072,11 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (!(shell instanceof HTMLElement)) {
         shell = document.createElement('div');
-        shell.className = (mount.className || 'message-input-wrapper') + ' kt4-telegram-translation-preview-shell';
+        const mountClassName = String(mount.className || 'message-input-wrapper')
+          .split(/\s+/)
+          .filter((className) => className && className !== 'kt4-telegram-managed-composer-host')
+          .join(' ');
+        shell.className = (mountClassName || 'message-input-wrapper') + ' kt4-telegram-translation-preview-shell';
         shell.dataset.kt4Owned = 'true';
         shell.dataset.kt4Owned = 'true';
         const inlineStyle = mount.getAttribute('style');
@@ -13863,6 +14023,13 @@ const telegramAdapterStyles = String.raw`
 .kt4-telegram-managed-composer-input:focus {
   border-color: var(--kt4-tg-accent, rgba(122, 92, 255, 0.78));
   box-shadow: 0 0 0 2px var(--kt4-tg-accent-soft, rgba(122, 92, 255, 0.22)), 0 8px 22px var(--kt4-tg-composer-shadow, rgba(0, 0, 0, 0.22));
+}
+
+.kt4-telegram-managed-composer-measure {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: -1 !important;
 }
 
 .kt4-telegram-managed-composer-send {
@@ -22580,7 +22747,9 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     window.__kt4ForceConversationListDecorationRefresh = () => {
-      scheduleWhatsAppConversationDecorationUpdate(true);
+      conversationListDecorationForceRefresh = true;
+      conversationListDecorationScheduled = false;
+      void Promise.resolve().then(refreshWhatsAppConversationDecorations).catch((_error) => {});
     };
 
     window.__kt4ResetConversationListDecorationCache = () => {

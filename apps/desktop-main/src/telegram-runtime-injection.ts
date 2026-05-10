@@ -610,6 +610,8 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestConversationListDecorations: (args) => bridge.requestConversationListDecorations(args),
       loadContactProfilePanel: (args) => bridge.loadContactProfilePanel(args),
       saveContactProfilePanel: (args) => bridge.saveContactProfilePanel(args),
+      setContactProfileSummaryVisibilityOverrides: (args) =>
+        bridge.setContactProfileSummaryVisibilityOverrides(args),
       requestSendGate: (args) => bridge.requestSendGate(args),
       injectComposerText: (args) => bridge.injectComposerText(args),
       prepareOutgoing: (args) => bridge.prepareOutgoing(args),

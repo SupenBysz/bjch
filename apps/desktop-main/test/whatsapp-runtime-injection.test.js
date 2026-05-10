@@ -216,6 +216,7 @@ KT4Runtime.define({
   assert.match(script, /requestConversationListDecorations: \(args\) => bridge\.requestConversationListDecorations\(args\)/);
   assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
   assert.match(script, /saveContactProfilePanel: \(args\) => bridge\.saveContactProfilePanel\(args\)/);
+  assert.match(script, /setContactProfileSummaryVisibilityOverrides: \(args\) =>\s*bridge\.setContactProfileSummaryVisibilityOverrides\(args\)/);
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /prepareOutgoing: \(args\) => bridge\.prepareOutgoing\(args\)/);
   assert.match(script, /injectComposerText: \(args\) => bridge\.injectComposerText\(args\)/);
@@ -575,6 +576,21 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /data-tag-color-field/);
   assert.match(source, /data-summary-visibility-field/);
   assert.match(source, /setContactProfileSummaryVisibilityOverrides/);
+  assert.match(source, /function isContentDirty/);
+  assert.match(source, /function isSummaryVisibilityDirty/);
+  assert.match(source, /function updatePanelSummaryVisibilityDraft/);
+  assert.match(source, /function setPanelSummaryVisibilitySaving/);
+  assert.match(source, /function requestConversationDecorationRefresh/);
+  assert.match(source, /data-summary-visibility-checked/);
+  assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
+  assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
+  assert.match(source, /requestConversationDecorationRefresh\(\);/);
+  assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
+  assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
+  assert.match(source, /summaryVisibilityOverrides: current\.initialSummaryVisibilityOverrides \|\| \{\}/);
+  assert.doesNotMatch(source, /void persistPanelSummaryVisibilityOverrides\(nextOverrides, root\)/);
+  assert.doesNotMatch(source, /state\.summaryVisibilitySaving = true;\s*renderPanel\(\);/);
+  assert.doesNotMatch(source, /state\.summaryVisibilitySaving = false;\s*renderPanel\(\);\s*showPanelMessage\('success', labels\.summarySaved\)/);
   assert.match(source, /kt4-contact-profile-panel__field-visibility/);
   assert.match(source, /kt4-contact-profile-panel__field-columns/);
   assert.match(source, /kt4-contact-profile-panel-root\{position:fixed;inset:0;z-index:2147483644;/);
@@ -627,6 +643,7 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4RowId', rowId\)/);
   assert.match(runtimeSnippet, /kt4-whatsapp-conversation-tag-strip/);
   assert.match(source, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
+  assert.match(source, /conversationListDecorationForceRefresh = true;\s*conversationListDecorationScheduled = false;\s*void Promise\.resolve\(\)\.then\(refreshWhatsAppConversationDecorations\)/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-chip \{/);
 });

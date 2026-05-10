@@ -611,7 +611,36 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /savingHint: '正在保存并更新显示'/);
   assert.match(source, /kt4-contact-profile-panel__saving/);
   assert.match(source, /data-saving="true"/);
+  assert.match(source, /function isContentDirty/);
+  assert.match(source, /function isSummaryVisibilityDirty/);
+  assert.match(source, /function updatePanelSummaryVisibilityDraft/);
+  assert.match(source, /function setPanelSummaryVisibilitySaving/);
+  assert.match(source, /function requestConversationDecorationRefresh/);
+  assert.match(source, /data-summary-visibility-checked/);
+  assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
+  assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
+  assert.match(source, /requestConversationDecorationRefresh\(\);/);
+  assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
+  assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
+  assert.match(source, /summaryVisibilityOverrides: current\.initialSummaryVisibilityOverrides \|\| \{\}/);
+  assert.doesNotMatch(source, /void persistPanelSummaryVisibilityOverrides\(nextOverrides, root\)/);
+  assert.doesNotMatch(source, /state\.summaryVisibilitySaving = true;\s*renderPanel\(\);/);
+  assert.doesNotMatch(source, /state\.summaryVisibilitySaving = false;\s*renderPanel\(\);\s*showPanelMessage\('success', labels\.summarySaved\)/);
   assert.doesNotMatch(source, /data-multiline="true"/);
+});
+
+test('local telegram runtime forces conversation tags refresh immediately after cache reset', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
+  assert.match(runtimeSnippet, /conversationListDecorationForceRefresh = true;\s*conversationListDecorationScheduled = false;\s*void Promise\.resolve\(\)\.then\(refreshConversationListDecorations\)/);
+  assert.match(runtimeSnippet, /window\.__kt4ResetConversationListDecorationCache = \(\) => \{/);
+  assert.match(runtimeSnippet, /conversationListDecorationRenderCache\.clear\(\);/);
 });
 
 test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
@@ -825,6 +854,7 @@ test('telegram artifact wrapper exposes message display translation resolver to 
   assert.match(script, /resolveMessageDisplayTranslations: \(args\) => bridge\.resolveMessageDisplayTranslations\(args\)/);
   assert.match(script, /loadContactProfilePanel: \(args\) => bridge\.loadContactProfilePanel\(args\)/);
   assert.match(script, /saveContactProfilePanel: \(args\) => bridge\.saveContactProfilePanel\(args\)/);
+  assert.match(script, /setContactProfileSummaryVisibilityOverrides: \(args\) =>\s*bridge\.setContactProfileSummaryVisibilityOverrides\(args\)/);
   assert.match(script, /openLanguagePicker: \(args\) => bridge\.openLanguagePicker\(args\)/);
   assert.match(script, /requestAIMessageDisplayRetranslate: \(args\) => bridge\.requestAIMessageDisplayRetranslate\(args\)/);
   assert.match(
@@ -965,12 +995,14 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
   const proxyStart = source.indexOf('function ensureTelegramManagedComposer(inputNode) {', runtimeStart);
+  const measureStart = source.indexOf('function measureManagedComposerTextareaHeight(inputNode, minHeightFallback, maxVisibleLines) {', runtimeStart);
   const sendStart = source.indexOf('function handleTelegramManagedComposerSend(event, inputNode, trigger) {', runtimeStart);
   const interceptStart = source.indexOf('function interceptNativeOutgoingSendEvent(event, inputNode, sendButton, trigger) {', runtimeStart);
   const prepareStart = source.indexOf('async function prepareAndReplayOutgoingSend(input) {', runtimeStart);
   const diagnosticsStart = source.indexOf('function snapshotTelegramManagedComposerDiagnostics() {', runtimeStart);
   const outgoingDiagnosticsStart = source.indexOf('function snapshotOutgoingSendDiagnostics() {', runtimeStart);
   assert.notEqual(proxyStart, -1);
+  assert.notEqual(measureStart, -1);
   assert.notEqual(sendStart, -1);
   assert.notEqual(interceptStart, -1);
   assert.notEqual(prepareStart, -1);
@@ -978,6 +1010,7 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.notEqual(outgoingDiagnosticsStart, -1);
 
   const proxySnippet = source.slice(proxyStart, proxyStart + 9000);
+  const measureSnippet = source.slice(measureStart, measureStart + 2600);
   const sendSnippet = source.slice(sendStart, sendStart + 2200);
   const interceptSnippet = source.slice(interceptStart, interceptStart + 2400);
   const prepareSnippet = source.slice(prepareStart, prepareStart + 3200);
@@ -996,12 +1029,18 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /function getTelegramManagedComposerInputNode\(\) \{/);
   assert.match(source, /function applyTelegramManagedComposerText\(args\) \{/);
   assert.match(source, /function measureManagedComposerTextareaHeight\(inputNode, minHeightFallback, maxVisibleLines\) \{/);
+  assert.match(source, /let telegramManagedComposerMeasureNode = null;/);
+  assert.match(measureSnippet, /measureNode\.rows = 1;/);
+  assert.match(measureSnippet, /measureNode\.className = 'kt4-telegram-managed-composer-measure'/);
+  assert.doesNotMatch(measureSnippet, /inputNode\.style\.height = 'auto'/);
   assert.match(source, /function resizeTelegramManagedComposerInput\(inputNode, reason\) \{/);
   assert.match(source, /const measured = measureManagedComposerTextareaHeight\(inputNode, 42, 5\)/);
   assert.match(source, /resizeTelegramManagedComposerInput\(textarea, 'managed_composer_ready_auto_height'\)/);
   assert.match(source, /resizeTelegramManagedComposerInput\(telegramManagedComposerInput, 'managed_composer_input_auto_height'\)/);
   assert.match(source, /managedHeight: Math\.round\(managedHeight\)/);
   assert.match(source, /const managedComposerAutoGrow = managedHeight > 48/);
+  assert.match(source, /const nativeComposerIsProxied =/);
+  assert.match(source, /height = nativeComposerIsProxied\s*\?\s*Math\.max\(42, managedHeight\)/);
   assert.match(source, /host\.style\.setProperty\('min-height', hostMinHeight\.toFixed\(1\) \+ 'px', 'important'\)/);
   assert.match(source, /top = 0;/);
   assert.match(source, /managedComposerAutoGrow\s*\?\s*Math\.max\(21, height - 22\)/);
@@ -1043,6 +1082,7 @@ test('local telegram managed composer makes proxy input the source of outgoing t
   assert.match(source, /\.kt4-telegram-managed-composer-host \.Button\.ai-composer-button \{[\s\S]*visibility: hidden !important;[\s\S]*pointer-events: none !important;/);
   assert.match(source, /kt4-telegram-native-send-proxied/);
   assert.match(source, /scheduleTelegramManagedComposerLayoutSync\(nativeInput, 'native_mirror_layout_sync'\)/);
+  assert.match(source, /className !== 'kt4-telegram-managed-composer-host'/);
   assert.match(source, /const isNativeMainActionButton = \/\\bmain-button\\b\/\.test\(source\);/);
   assert.match(source, /syncTelegramNativeSendButtonProxy\(inputNode, hasText, reason \|\| 'managed_composer_button_state'\)/);
   assert.match(source, /syncTelegramNativeSendButtonProxy\(nativeInput \|\| inputNode, hasText, reason \|\| 'managed_composer_layout_sync'\)/);
