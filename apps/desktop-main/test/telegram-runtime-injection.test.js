@@ -1158,6 +1158,9 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(mainSource, /const resolveManagedComposerApply = \(\) => \{/);
   assert.match(mainSource, /typeof window\.__kt4ApplyTelegramManagedComposerText === 'function'/);
   assert.match(mainSource, /requestedTargetKind !== 'native'/);
+  assert.match(mainSource, /#editable-message-text\[contenteditable="true"\]\[role="textbox"\]/);
+  assert.match(mainSource, /#message-input-text \[contenteditable="true"\]\[role="textbox"\]/);
+  assert.match(mainSource, /\.Composer \[contenteditable="true"\]\[role="textbox"\]/);
   assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
   assert.match(mainSource, /typeof window\.__kt4ForceTranslationPreviewProbe === 'function'/);
   assert.match(mainSource, /typeof window\.__kt4ForceOutgoingSendProbe === 'function'/);
@@ -1658,6 +1661,28 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
     source,
     /\.kt4-telegram-header-tags\[data-kt4-owned="true"\], \.kt4-telegram-header-tags\[data-kt4-owned="true"\]/
   );
+  const renderTagStart = source.indexOf('function renderOwnedTagStrip(host, stripClassName, decoration) {');
+  const renderTagEnd = source.indexOf('function safeDecodeConversationIdentityValue(value) {');
+  assert.notEqual(renderTagStart, -1);
+  assert.notEqual(renderTagEnd, -1);
+  const renderTagSnippet = source.slice(renderTagStart, renderTagEnd);
+  assert.match(renderTagSnippet, /inlineMode:\s*'floating-list'/);
+  assert.match(renderTagSnippet, /scope\.classList\.add\('kt4-telegram-conversation-tag-row'\)/);
+  assert.match(renderTagSnippet, /resolveConversationTagSafeLeft\(scope, host\)/);
+  assert.match(renderTagSnippet, /strip\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.match(renderTagSnippet, /const conversationScroller = null;/);
+  assert.match(source, /function resolveConversationTagSafeLeft\(row, host\)/);
+  assert.match(source, /function resolveVisibleElementRightOffset\(row, selectors\)/);
+  const tagStyleStart = source.indexOf('.kt4-telegram-conversation-tags {');
+  const tagStyleEnd = source.indexOf('.kt4-telegram-native-chat-tag-row > .kt4-telegram-conversation-tags,');
+  assert.notEqual(tagStyleStart, -1);
+  assert.notEqual(tagStyleEnd, -1);
+  const tagStyle = source.slice(tagStyleStart, tagStyleEnd);
+  assert.match(tagStyle, /position:\s*absolute !important;/);
+  assert.match(tagStyle, /left:\s*var\(--kt4-contact-list-tags-left, 72px\);/);
+  assert.match(tagStyle, /flex-wrap:\s*wrap;/);
+  assert.match(tagStyle, /pointer-events:\s*none;/);
+  assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-tag-row\s*\{\s*position:\s*relative !important;/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);

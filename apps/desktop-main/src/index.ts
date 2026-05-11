@@ -13032,6 +13032,14 @@ async function injectRuntimeComposerText(
           candidates.push(document.activeElement);
         }
         const fallbackSelectors = [
+          '#editable-message-text[contenteditable="true"][role="textbox"]',
+          '#editable-message-text[contenteditable="plaintext-only"][role="textbox"]',
+          '#message-input-text [contenteditable="true"][role="textbox"]',
+          '#message-input-text [contenteditable="plaintext-only"][role="textbox"]',
+          '.Composer [contenteditable="true"][role="textbox"]',
+          '.Composer [contenteditable="plaintext-only"][role="textbox"]',
+          '.input-message-input [contenteditable="true"][role="textbox"]',
+          '.input-message-input [contenteditable="plaintext-only"][role="textbox"]',
           '#main footer [contenteditable="true"][role="textbox"]',
           '#main footer textarea',
           '#main footer input[type="text"]',

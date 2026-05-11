@@ -3118,6 +3118,78 @@ ${contactProfileInjectedPanelRuntime}
       return row instanceof HTMLElement ? row : null;
     }
 
+    function resolveVisibleElementRightOffset(row, selectors) {
+      if (!(row instanceof HTMLElement) || !Array.isArray(selectors) || !selectors.length) {
+        return 0;
+      }
+      const rowRect = row.getBoundingClientRect();
+      if (!rowRect || rowRect.width <= 0) {
+        return 0;
+      }
+      for (const selector of selectors) {
+        const candidates = Array.from(row.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement) || isKt4OwnedInjectedNode(candidate)) {
+            continue;
+          }
+          const rect = candidate.getBoundingClientRect();
+          if (
+            !rect
+            || rect.width < 20
+            || rect.height < 20
+            || rect.right <= rowRect.left
+            || rect.left >= rowRect.right
+          ) {
+            continue;
+          }
+          const style = window.getComputedStyle(candidate);
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+            continue;
+          }
+          return Math.ceil(rect.right - rowRect.left);
+        }
+      }
+      return 0;
+    }
+
+    function resolveConversationTagSafeLeft(row, host) {
+      if (!(row instanceof HTMLElement)) {
+        return 0;
+      }
+      const rowRect = row.getBoundingClientRect();
+      if (!rowRect || rowRect.width <= 0) {
+        return 0;
+      }
+      const avatarRight = resolveVisibleElementRightOffset(row, [
+        'img',
+        'canvas',
+        '.Avatar',
+        '[class*="avatar"]',
+        '[class*="Avatar"]'
+      ]);
+      if (avatarRight > 0) {
+        return Math.max(avatarRight + 6, 72);
+      }
+      let safeLeft = 0;
+      const titleNode = findConversationTitleNode(row);
+      if (titleNode instanceof HTMLElement && !isKt4OwnedInjectedNode(titleNode)) {
+        const titleRect = titleNode.getBoundingClientRect();
+        if (titleRect && titleRect.width > 0 && titleRect.left > rowRect.left && titleRect.left < rowRect.right) {
+          safeLeft = Math.max(safeLeft, Math.round(titleRect.left - rowRect.left));
+        }
+      }
+      if (host instanceof HTMLElement && !isKt4OwnedInjectedNode(host)) {
+        const hostRect = host.getBoundingClientRect();
+        if (hostRect && hostRect.width > 0 && hostRect.left > rowRect.left && hostRect.left < rowRect.right) {
+          safeLeft = Math.max(safeLeft, Math.round(hostRect.left - rowRect.left));
+        }
+      }
+      const fallbackLeft = 72;
+      const minLeft = 72;
+      const maxLeft = Math.max(minLeft, Math.round(rowRect.width - 72));
+      return Math.min(Math.max(safeLeft || fallbackLeft, minLeft), maxLeft);
+    }
+
     function findConversationHeaderWrapperNode(host) {
       if (!(host instanceof HTMLElement)) {
         return null;
@@ -3162,16 +3234,18 @@ ${contactProfileInjectedPanelRuntime}
 
     function clearConversationRowLayoutAdjustments() {
       document.querySelectorAll(
-        '.ListItem.Chat.kt4-telegram-row-with-tags, .ListItem.Chat[data-kt4-row-managed], .ListItem.Chat[data-kt4-row-offset], .ListItem.Chat[data-kt4-row-base-top], .ListItem.Chat[data-kt4-row-has-tags], .ListItem.Chat [data-kt4-row-managed], .ListItem.Chat [data-kt4-row-offset], .ListItem.Chat [data-kt4-row-base-top], .ListItem.Chat [data-kt4-row-has-tags]'
+        '.ListItem.Chat.kt4-telegram-row-with-tags, .ListItem.Chat.kt4-telegram-conversation-tag-row, .ListItem.Chat[data-kt4-row-managed], .ListItem.Chat[data-kt4-row-offset], .ListItem.Chat[data-kt4-row-base-top], .ListItem.Chat[data-kt4-row-has-tags], .ListItem.Chat [data-kt4-row-managed], .ListItem.Chat [data-kt4-row-offset], .ListItem.Chat [data-kt4-row-base-top], .ListItem.Chat [data-kt4-row-has-tags]'
       ).forEach((node) => {
         if (!(node instanceof HTMLElement)) {
           return;
         }
         node.classList.remove('kt4-telegram-row-with-tags');
+        node.classList.remove('kt4-telegram-conversation-tag-row');
         if (typeof node.dataset.kt4RowBaseTop === 'string') {
           node.style.top = node.dataset.kt4RowBaseTop;
         }
         node.style.removeProperty('--kt4-row-height');
+        node.style.removeProperty('--kt4-contact-list-row-height');
         node.style.transform = '';
         delete node.dataset.kt4RowManaged;
         delete node.dataset.kt4RowOffset;
@@ -3533,6 +3607,10 @@ ${contactProfileInjectedPanelRuntime}
         if (node instanceof HTMLElement) {
           const host = node.parentElement;
           node.remove();
+          if (selector.includes('kt4-telegram-conversation-tags') && host instanceof HTMLElement) {
+            host.classList.remove('kt4-telegram-conversation-tag-row');
+            host.style.removeProperty('--kt4-contact-list-row-height');
+          }
           if (host instanceof HTMLElement && !host.querySelector('[data-kt4-owned="true"], [data-kt4-owned="true"]')) {
             host.classList.remove('kt4-telegram-inline-tag-row');
             host.classList.remove('kt4-telegram-native-chat-tag-row-active');
@@ -3561,6 +3639,10 @@ ${contactProfileInjectedPanelRuntime}
           }
           const parent = node.parentElement;
           node.remove();
+          if (parent instanceof HTMLElement) {
+            parent.classList.remove('kt4-telegram-conversation-tag-row');
+            parent.style.removeProperty('--kt4-contact-list-row-height');
+          }
           if (
             parent instanceof HTMLElement
             && (parent.dataset.kt4InlineRowOwned === 'true' || parent.dataset.kt4InlineRowOwned === 'true')
@@ -3587,6 +3669,10 @@ ${contactProfileInjectedPanelRuntime}
       if (existing instanceof HTMLElement) {
         const parent = existing.parentElement;
         existing.remove();
+        if (selector.includes('kt4-telegram-conversation-tags') && parent instanceof HTMLElement) {
+          parent.classList.remove('kt4-telegram-conversation-tag-row');
+          parent.style.removeProperty('--kt4-contact-list-row-height');
+        }
         if (
           parent instanceof HTMLElement
           && (parent.dataset.kt4InlineRowOwned === 'true' || parent.dataset.kt4InlineRowOwned === 'true')
@@ -4798,7 +4884,20 @@ ${contactProfileInjectedPanelRuntime}
 
       const isConversationStrip = stripClassName === 'kt4-telegram-conversation-tags';
       const selector = '.' + stripClassName + '[data-kt4-owned="true"], .' + stripClassName + '[data-kt4-owned="true"]';
-      const mount = resolveOwnedTagStripMount(host, stripClassName, { allowCreate: true });
+      const conversationRow = isConversationStrip ? findConversationTagStripRow(host) : null;
+      const mount = isConversationStrip
+        ? (
+            conversationRow instanceof HTMLElement
+              ? {
+                  parent: conversationRow,
+                  anchor: null,
+                  inline: false,
+                  inlineMode: 'floating-list',
+                  nativeTagTemplateClassName: resolveNativeConversationTagTemplate(host).tagClassName
+                }
+              : null
+          )
+        : resolveOwnedTagStripMount(host, stripClassName, { allowCreate: true });
       if (isConversationStrip && (!mount || !(mount.parent instanceof HTMLElement))) {
         removeOwnedTagStrip(host, selector);
         return;
@@ -4863,14 +4962,25 @@ ${contactProfileInjectedPanelRuntime}
       setElementDatasetValue(strip, 'kt4Owned', 'true');
       updateConversationTagStripLayout(host, true, stripClassName);
       if (isConversationStrip && scope instanceof HTMLElement) {
-        scope.classList.add('kt4-telegram-native-chat-tag-row-active');
-        scope.classList.toggle(
-          'kt4-telegram-inline-tag-row',
-          Boolean(mount && mount.inline && mount.inlineMode !== 'reuse-native')
-        );
+        scope.classList.add('kt4-telegram-conversation-tag-row');
+        scope.classList.remove('kt4-telegram-native-chat-tag-row-active');
+        scope.classList.remove('kt4-telegram-inline-tag-row');
+        const rowHeight = Math.max(0, Math.round(scope.getBoundingClientRect().height || 0));
+        if (rowHeight > 0) {
+          scope.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
+          strip.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
+        } else {
+          strip.style.removeProperty('--kt4-contact-list-row-height');
+        }
+        const safeLeft = resolveConversationTagSafeLeft(scope, host);
+        if (safeLeft > 0) {
+          strip.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+        } else {
+          strip.style.removeProperty('--kt4-contact-list-tags-left');
+        }
       }
 
-      const conversationScroller = isConversationStrip ? ensureConversationTagScroller(strip) : null;
+      const conversationScroller = null;
       const signature = buildConversationDecorationSignature(decoration);
       if (strip.dataset.kt4DecorationSignature === signature) {
         if (conversationScroller) {
@@ -4887,9 +4997,7 @@ ${contactProfileInjectedPanelRuntime}
       } else {
         delete strip.dataset.kt4MatchedContactId;
       }
-      const contentRoot = conversationScroller && conversationScroller.track instanceof HTMLElement
-        ? conversationScroller.track
-        : strip;
+      const contentRoot = strip;
       contentRoot.replaceChildren();
 
       const chipsToRender = decoration.chips;
@@ -16973,20 +17081,28 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 }
 
 .kt4-telegram-conversation-tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: nowrap;
+  position: absolute !important;
+  left: var(--kt4-contact-list-tags-left, 72px);
+  right: var(--kt4-contact-list-tags-right, 52px);
+  bottom: 4px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  align-content: flex-end;
+  flex-wrap: wrap;
   gap: 4px;
   width: auto;
   min-width: 0;
-  max-width: 100%;
+  max-width: none;
+  max-height: var(--kt4-contact-list-row-height, 100%);
   overflow: hidden;
-  white-space: nowrap;
-  pointer-events: auto;
-  flex: 0 1 auto;
-  align-self: center;
+  white-space: normal;
+  pointer-events: none;
+  flex: none;
+  align-self: auto;
   min-height: 16px;
   vertical-align: middle;
+  box-sizing: border-box;
 }
 
 .kt4-telegram-native-chat-tag-row > .kt4-telegram-conversation-tags,
@@ -17017,10 +17133,12 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 }
 
 .kt4-telegram-conversation-tags-track {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-end;
+  align-content: flex-end;
+  flex-wrap: wrap;
   gap: 4px;
-  min-width: max-content;
+  min-width: 0;
   padding-right: 2px;
 }
 
@@ -17032,6 +17150,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   text-overflow: ellipsis;
   white-space: nowrap;
   align-self: center;
+  pointer-events: none !important;
   color: var(--kt4-chat-tag-fg, inherit) !important;
   background: var(--kt4-chat-tag-bg, transparent) !important;
   box-shadow: none !important;
@@ -17086,6 +17205,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   overflow: hidden;
   text-overflow: ellipsis;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
 }
 
 .kt4-telegram-conversation-tag-chip--overflow {
@@ -17240,6 +17360,12 @@ KT4Runtime.define({
     let managedComposerDraftVersion = 0;
     let managedComposerComposing = false;
     let managedComposerState = 'idle';
+    let sidePanelResizeState = null;
+    const WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY = 'kt4_whatsapp_side_panel_width_px';
+    const WHATSAPP_SIDE_PANEL_DEFAULT_WIDTH_RATIO = 0.4;
+    const WHATSAPP_SIDE_PANEL_MIN_WIDTH = 320;
+    const WHATSAPP_SIDE_PANEL_MIN_MAIN_WIDTH = 420;
+    const WHATSAPP_SIDE_PANEL_MAX_WIDTH_RATIO = 0.58;
     const whatsAppManagedComposerInputEnabled = false;
     const whatsAppNativeComposerModeReason = 'whatsapp_native_composer_mode';
     const managedComposerDrafts = window.__kt4WhatsAppManagedComposerDrafts instanceof Map
@@ -17996,6 +18122,209 @@ ${contactProfileInjectedPanelRuntime}
       }
       const rect = node.getBoundingClientRect();
       return rect.width > 0 && rect.height > 0;
+    }
+
+    function getWhatsAppSidePanelElement() {
+      const side = document.querySelector('#side');
+      return side instanceof HTMLElement && isElementVisible(side) ? side : null;
+    }
+
+    function getWhatsAppSidePanelShell() {
+      const side = getWhatsAppSidePanelElement();
+      if (!(side instanceof HTMLElement)) {
+        return null;
+      }
+      const shell = side.parentElement;
+      return shell instanceof HTMLElement ? shell : side;
+    }
+
+    function getWhatsAppSidePanelViewportWidth() {
+      const shell = getWhatsAppSidePanelShell();
+      const parent = shell && shell.parentElement instanceof HTMLElement ? shell.parentElement : null;
+      const rect = parent ? parent.getBoundingClientRect() : null;
+      return Math.max(0, rect && rect.width ? rect.width : window.innerWidth || 0);
+    }
+
+    function getWhatsAppSidePanelMaxWidth() {
+      const viewportWidth = getWhatsAppSidePanelViewportWidth();
+      if (!viewportWidth) {
+        return 760;
+      }
+      return Math.max(
+        WHATSAPP_SIDE_PANEL_MIN_WIDTH,
+        Math.min(
+          Math.round(viewportWidth * WHATSAPP_SIDE_PANEL_MAX_WIDTH_RATIO),
+          viewportWidth - WHATSAPP_SIDE_PANEL_MIN_MAIN_WIDTH
+        )
+      );
+    }
+
+    function clampWhatsAppSidePanelWidth(width) {
+      const numericWidth = Number(width);
+      const viewportWidth = getWhatsAppSidePanelViewportWidth();
+      const fallback = viewportWidth > 0
+        ? Math.round(viewportWidth * WHATSAPP_SIDE_PANEL_DEFAULT_WIDTH_RATIO)
+        : 466;
+      const resolved = Number.isFinite(numericWidth) && numericWidth > 0 ? numericWidth : fallback;
+      return Math.round(Math.max(WHATSAPP_SIDE_PANEL_MIN_WIDTH, Math.min(getWhatsAppSidePanelMaxWidth(), resolved)));
+    }
+
+    function readPersistedWhatsAppSidePanelWidth() {
+      try {
+        const raw = window.localStorage ? window.localStorage.getItem(WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY) : '';
+        const parsed = Number.parseInt(raw || '', 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      } catch (_error) {
+        return 0;
+      }
+    }
+
+    function persistWhatsAppSidePanelWidth(width) {
+      try {
+        if (window.localStorage) {
+          window.localStorage.setItem(WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY, String(clampWhatsAppSidePanelWidth(width)));
+        }
+      } catch (_error) {
+        // Width persistence is a convenience only; layout should still work without storage.
+      }
+    }
+
+    function applyWhatsAppSidePanelWidth(width, reason) {
+      const shell = getWhatsAppSidePanelShell();
+      const side = getWhatsAppSidePanelElement();
+      if (!(shell instanceof HTMLElement) || !(side instanceof HTMLElement)) {
+        return false;
+      }
+      const nextWidth = clampWhatsAppSidePanelWidth(width);
+      shell.classList.add('kt4-whatsapp-side-panel-resizable');
+      shell.dataset.kt4SidePanelWidth = String(nextWidth);
+      shell.style.setProperty('flex', '0 0 ' + nextWidth + 'px', 'important');
+      shell.style.setProperty('flex-basis', nextWidth + 'px', 'important');
+      shell.style.setProperty('width', nextWidth + 'px', 'important');
+      shell.style.setProperty('min-width', nextWidth + 'px', 'important');
+      shell.style.setProperty('max-width', nextWidth + 'px', 'important');
+      side.style.setProperty('width', '100%', 'important');
+      window.__kt4WhatsAppSidePanelResizeDebug = {
+        width: nextWidth,
+        reason: reason || 'applied',
+        updatedAt: new Date().toISOString()
+      };
+      if (reason !== 'dragging') {
+        updateOutgoingSendDiagnostics('side_panel_width_' + (reason || 'applied'), {
+          sidePanelWidth: nextWidth
+        });
+      }
+      scheduleWhatsAppTranslationPreviewRender(0);
+      return true;
+    }
+
+    function ensureWhatsAppSidePanelResizer() {
+      const shell = getWhatsAppSidePanelShell();
+      if (!(shell instanceof HTMLElement)) {
+        return false;
+      }
+      shell.classList.add('kt4-whatsapp-side-panel-resizable');
+      let handle = shell.querySelector(':scope > .kt4-whatsapp-side-panel-resizer');
+      if (!(handle instanceof HTMLElement)) {
+        handle = document.createElement('div');
+        handle.className = 'kt4-whatsapp-side-panel-resizer';
+        handle.setAttribute('data-kt4-owned', 'true');
+        handle.setAttribute('role', 'separator');
+        handle.setAttribute('aria-orientation', 'vertical');
+        handle.setAttribute('aria-label', '调整客户列表宽度');
+        handle.title = '拖拽调整客户列表宽度';
+        shell.appendChild(handle);
+      }
+      const storedWidth = readPersistedWhatsAppSidePanelWidth();
+      const currentWidth = Math.round(shell.getBoundingClientRect().width || 0);
+      if (storedWidth) {
+        const restoredWidth = clampWhatsAppSidePanelWidth(storedWidth);
+        const restoredWidthText = String(restoredWidth);
+        const alreadyApplied = shell.dataset.kt4SidePanelWidth === restoredWidthText
+          && shell.style.flexBasis === restoredWidth + 'px'
+          && shell.style.maxWidth === restoredWidth + 'px';
+        if (!alreadyApplied) {
+          applyWhatsAppSidePanelWidth(restoredWidth, 'restored');
+        }
+      } else {
+        shell.dataset.kt4SidePanelWidth = currentWidth ? String(currentWidth) : '';
+        window.__kt4WhatsAppSidePanelResizeDebug = {
+          width: currentWidth,
+          reason: 'initial_default',
+          updatedAt: new Date().toISOString()
+        };
+      }
+      if (handle.dataset.kt4ResizeBound === 'true') {
+        return true;
+      }
+      handle.dataset.kt4ResizeBound = 'true';
+      handle.addEventListener('pointerdown', (event) => {
+        if (!(event instanceof PointerEvent)) {
+          return;
+        }
+        const currentShell = getWhatsAppSidePanelShell();
+        if (!(currentShell instanceof HTMLElement)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        const startX = event.clientX;
+        const startWidth = currentShell.getBoundingClientRect().width;
+        sidePanelResizeState = {
+          pointerId: event.pointerId,
+          startX,
+          startWidth
+        };
+        handle.classList.add('kt4-whatsapp-side-panel-resizer--dragging');
+        document.documentElement.classList.add('kt4-whatsapp-side-panel-resizing');
+        try {
+          handle.setPointerCapture(event.pointerId);
+        } catch (_error) {
+          // Pointer capture is best-effort; window listeners below still handle the drag.
+        }
+      });
+      return true;
+    }
+
+    function handleWhatsAppSidePanelPointerMove(event) {
+      if (!sidePanelResizeState || !(event instanceof PointerEvent)) {
+        return;
+      }
+      event.preventDefault();
+      const delta = event.clientX - sidePanelResizeState.startX;
+      applyWhatsAppSidePanelWidth(sidePanelResizeState.startWidth + delta, 'dragging');
+    }
+
+    function finishWhatsAppSidePanelResize(event) {
+      if (!sidePanelResizeState) {
+        return;
+      }
+      const shell = getWhatsAppSidePanelShell();
+      const handle = shell instanceof HTMLElement
+        ? shell.querySelector(':scope > .kt4-whatsapp-side-panel-resizer')
+        : null;
+      if (handle instanceof HTMLElement) {
+        handle.classList.remove('kt4-whatsapp-side-panel-resizer--dragging');
+        if (event instanceof PointerEvent) {
+          try {
+            handle.releasePointerCapture(event.pointerId);
+          } catch (_error) {
+            // The pointer may already be released by the browser.
+          }
+        }
+      }
+      document.documentElement.classList.remove('kt4-whatsapp-side-panel-resizing');
+      if (shell instanceof HTMLElement) {
+        persistWhatsAppSidePanelWidth(shell.getBoundingClientRect().width);
+      }
+      sidePanelResizeState = null;
+    }
+
+    function handleWhatsAppSidePanelViewportResize() {
+      const storedWidth = readPersistedWhatsAppSidePanelWidth();
+      if (storedWidth) {
+        applyWhatsAppSidePanelWidth(storedWidth, 'viewport');
+      }
     }
 
     function resolveAuthState() {
@@ -24328,6 +24657,12 @@ ${contactProfileInjectedPanelRuntime}
           node.classList.remove('kt4-whatsapp-conversation-edit-row');
         }
       });
+      document.querySelectorAll('.kt4-whatsapp-conversation-tag-row').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt4-whatsapp-conversation-tag-row');
+          node.style.removeProperty('--kt4-contact-list-row-height');
+        }
+      });
     }
 
     function removeWhatsAppConversationEditButton(node) {
@@ -24350,6 +24685,8 @@ ${contactProfileInjectedPanelRuntime}
         mountHost.classList.remove('kt4-whatsapp-conversation-edit-button-host');
       }
       rowHost.classList.remove('kt4-whatsapp-conversation-edit-row');
+      rowHost.classList.remove('kt4-whatsapp-conversation-tag-row');
+      rowHost.style.removeProperty('--kt4-contact-list-row-height');
     }
 
     function clearStaleWhatsAppConversationEditButtons(rows) {
@@ -24392,7 +24729,10 @@ ${contactProfileInjectedPanelRuntime}
         }
         const rowHost = normalizeWhatsAppConversationRowNode(slot);
         slot.remove();
-        void rowHost;
+        if (rowHost instanceof HTMLElement) {
+          rowHost.classList.remove('kt4-whatsapp-conversation-tag-row');
+          rowHost.style.removeProperty('--kt4-contact-list-row-height');
+        }
       });
     }
 
@@ -24509,6 +24849,80 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function isWhatsAppOwnedConversationListNode(node) {
+      return node instanceof HTMLElement && (
+        node.dataset.kt4Owned === 'true'
+        || node.classList.contains('kt4-whatsapp-conversation-tag-slot')
+        || node.classList.contains('kt4-whatsapp-conversation-tag-strip')
+        || node.classList.contains('kt4-whatsapp-conversation-tag-chip')
+      );
+    }
+
+    function resolveWhatsAppVisibleElementRightOffset(rowHost, selectors) {
+      if (!(rowHost instanceof HTMLElement) || !Array.isArray(selectors) || !selectors.length) {
+        return 0;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      if (!rowRect || rowRect.width <= 0) {
+        return 0;
+      }
+      for (const selector of selectors) {
+        const candidates = Array.from(rowHost.querySelectorAll(selector));
+        for (const candidate of candidates) {
+          if (!(candidate instanceof HTMLElement) || isWhatsAppOwnedConversationListNode(candidate)) {
+            continue;
+          }
+          const rect = candidate.getBoundingClientRect();
+          if (
+            !rect
+            || rect.width < 20
+            || rect.height < 20
+            || rect.right <= rowRect.left
+            || rect.left >= rowRect.right
+          ) {
+            continue;
+          }
+          const style = window.getComputedStyle(candidate);
+          if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+            continue;
+          }
+          return Math.ceil(rect.right - rowRect.left);
+        }
+      }
+      return 0;
+    }
+
+    function resolveWhatsAppConversationTagSafeLeft(rowHost, contentHost) {
+      if (!(rowHost instanceof HTMLElement)) {
+        return 0;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      if (!rowRect || rowRect.width <= 0) {
+        return 0;
+      }
+      const avatarRight = resolveWhatsAppVisibleElementRightOffset(rowHost, [
+        'img',
+        'canvas',
+        '[data-testid*="avatar"]',
+        '[class*="avatar"]',
+        '[class*="Avatar"]'
+      ]);
+      if (avatarRight > 0) {
+        return Math.max(avatarRight + 6, 64);
+      }
+      let safeLeft = 0;
+      if (contentHost instanceof HTMLElement && !isWhatsAppOwnedConversationListNode(contentHost)) {
+        const contentRect = contentHost.getBoundingClientRect();
+        if (contentRect && contentRect.width > 0 && contentRect.left > rowRect.left && contentRect.left < rowRect.right) {
+          safeLeft = Math.max(safeLeft, Math.round(contentRect.left - rowRect.left));
+        }
+      }
+      const fallbackLeft = 76;
+      const minLeft = 64;
+      const maxLeft = Math.max(minLeft, Math.round(rowRect.width - 72));
+      return Math.min(Math.max(safeLeft || fallbackLeft, minLeft), maxLeft);
+    }
+
     function renderWhatsAppConversationTagSlot(node, row) {
       if (!(node instanceof HTMLElement) || !row) {
         return null;
@@ -24521,7 +24935,6 @@ ${contactProfileInjectedPanelRuntime}
       if (!(contentHost instanceof HTMLElement)) {
         return null;
       }
-      const previewHost = resolveWhatsAppConversationPreviewRowHost(contentHost);
       const rowId = getWhatsAppConversationRowNodeId(rowHost);
       let slot = getOwnedWhatsAppConversationTagSlots(rowHost, rowId)
         .find((candidate) => candidate instanceof HTMLElement);
@@ -24534,12 +24947,22 @@ ${contactProfileInjectedPanelRuntime}
         slot.setAttribute('aria-hidden', 'true');
       }
       markWhatsAppOwnedElement(slot, rowId);
-      if (previewHost instanceof HTMLElement && previewHost.parentElement === contentHost) {
-        if (slot.parentElement !== contentHost || slot.previousElementSibling !== previewHost) {
-          previewHost.insertAdjacentElement('afterend', slot);
-        }
-      } else if (slot.parentElement !== contentHost) {
-        contentHost.appendChild(slot);
+      rowHost.classList.add('kt4-whatsapp-conversation-tag-row');
+      const rowHeight = Math.max(0, Math.round(rowHost.getBoundingClientRect().height || 0));
+      if (rowHeight > 0) {
+        rowHost.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
+        slot.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
+      } else {
+        slot.style.removeProperty('--kt4-contact-list-row-height');
+      }
+      const safeLeft = resolveWhatsAppConversationTagSafeLeft(rowHost, contentHost);
+      if (safeLeft > 0) {
+        slot.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+      } else {
+        slot.style.removeProperty('--kt4-contact-list-tags-left');
+      }
+      if (slot.parentElement !== rowHost) {
+        rowHost.appendChild(slot);
       }
       cleanupWhatsAppConversationRowTagSlots(rowHost, slot);
       const signature = JSON.stringify([
@@ -24553,9 +24976,7 @@ ${contactProfileInjectedPanelRuntime}
         slot.dataset.kt4ChatId = row.chatId || row.conversationId.replace(/^whatsapp:/, '');
         slot.dataset.kt4Title = row.title;
       }
-      if (!slot.textContent) {
-        slot.textContent = '\u00A0';
-      }
+      slot.hidden = !slot.childElementCount;
       return slot;
     }
 
@@ -24590,7 +25011,7 @@ ${contactProfileInjectedPanelRuntime}
         delete slot.dataset.kt4DecorationSignature;
         delete slot.dataset.kt4MatchedContactId;
         slot.replaceChildren();
-        slot.textContent = '\u00A0';
+        slot.hidden = true;
         return;
       }
 
@@ -24609,8 +25030,7 @@ ${contactProfileInjectedPanelRuntime}
       const strip = document.createElement('div');
       strip.className = 'kt4-whatsapp-conversation-tag-strip';
       const chipsToRender = decoration.chips
-        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
-        .slice(0, 4);
+        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim());
 
       for (const chip of chipsToRender) {
         const chipEl = document.createElement('span');
@@ -24627,23 +25047,8 @@ ${contactProfileInjectedPanelRuntime}
         strip.appendChild(chipEl);
       }
 
-      const overflowCount =
-        typeof decoration.overflowCount === 'number' && Number.isFinite(decoration.overflowCount)
-          ? decoration.overflowCount
-          : Math.max(0, decoration.chips.length - chipsToRender.length);
-      if (overflowCount > 0) {
-        const overflowEl = document.createElement('span');
-        overflowEl.className =
-          'kt4-whatsapp-conversation-tag-chip kt4-whatsapp-conversation-tag-chip--overflow '
-          + 'kt4-telegram-conversation-tag-chip kt4-telegram-conversation-tag-chip--overflow';
-        overflowEl.textContent = '+' + overflowCount;
-        strip.appendChild(overflowEl);
-      }
-
       slot.replaceChildren(strip);
-      if (!strip.childElementCount) {
-        slot.textContent = '\u00A0';
-      }
+      slot.hidden = !strip.childElementCount;
     }
 
     function findWhatsAppConversationHeaderTagStripHost() {
@@ -28476,6 +28881,7 @@ ${contactProfileInjectedPanelRuntime}
         const snapshot = authState === 'logged_in' ? await emitSessionSnapshot() : null;
         const composer = authState === 'logged_in' ? findComposerElement() : null;
         if (authState === 'logged_in') {
+          ensureWhatsAppSidePanelResizer();
           renderWhatsAppConversationEditButtons();
           scheduleWhatsAppConversationDecorationUpdate();
           markWhatsAppMessageDisplayConversationOpenReuse(snapshot);
@@ -28621,8 +29027,16 @@ ${contactProfileInjectedPanelRuntime}
     if (!window.__kt4WhatsAppTranslationPreviewResizeHandlerInstalled) {
       window.__kt4WhatsAppTranslationPreviewResizeHandlerInstalled = true;
       window.addEventListener('resize', () => {
+        handleWhatsAppSidePanelViewportResize();
         scheduleWhatsAppTranslationPreviewRender(0);
       });
+    }
+
+    if (!window.__kt4WhatsAppSidePanelResizeHandlersInstalled) {
+      window.__kt4WhatsAppSidePanelResizeHandlersInstalled = true;
+      window.addEventListener('pointermove', handleWhatsAppSidePanelPointerMove, true);
+      window.addEventListener('pointerup', finishWhatsAppSidePanelResize, true);
+      window.addEventListener('pointercancel', finishWhatsAppSidePanelResize, true);
     }
 
     if (!window.__kt4WhatsAppAccountIdentityRefreshHandlersInstalled) {
@@ -28663,6 +29077,49 @@ const whatsappAdapterStyles = String.raw`
 
 #side [role="button"] {
   display: none !important;
+}
+
+.kt4-whatsapp-side-panel-resizable {
+  position: relative !important;
+  transition: none !important;
+}
+
+.kt4-whatsapp-side-panel-resizer {
+  position: absolute !important;
+  top: 0 !important;
+  right: -4px !important;
+  bottom: 0 !important;
+  width: 8px !important;
+  z-index: 2147483646 !important;
+  cursor: col-resize !important;
+  background: transparent !important;
+  touch-action: none !important;
+  pointer-events: auto !important;
+}
+
+.kt4-whatsapp-side-panel-resizer::after {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  right: 3px !important;
+  bottom: 0 !important;
+  width: 1px !important;
+  background: rgba(134, 150, 160, 0.38) !important;
+  opacity: 0 !important;
+  transition: opacity 120ms ease, background 120ms ease !important;
+}
+
+.kt4-whatsapp-side-panel-resizer:hover::after,
+.kt4-whatsapp-side-panel-resizer--dragging::after,
+.kt4-whatsapp-side-panel-resizing .kt4-whatsapp-side-panel-resizer::after {
+  opacity: 1 !important;
+  background: #F5C77E !important;
+}
+
+.kt4-whatsapp-side-panel-resizing,
+.kt4-whatsapp-side-panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .kt4-whatsapp-message-display-translation {
@@ -29057,26 +29514,39 @@ const whatsappAdapterStyles = String.raw`
 }
 
 .kt4-whatsapp-conversation-tag-slot {
-  display: flex;
-  align-items: center;
-  min-height: 22px;
+  position: absolute !important;
+  left: var(--kt4-contact-list-tags-left, 76px);
+  right: var(--kt4-contact-list-tags-right, 54px);
+  bottom: 4px;
+  z-index: 4;
+  display: block;
+  max-height: var(--kt4-contact-list-row-height, 100%);
   min-width: 0;
-  padding-inline-end: 0;
   overflow: hidden;
+  pointer-events: none;
   box-sizing: border-box;
 }
 
+.kt4-whatsapp-conversation-tag-slot[hidden] {
+  display: none !important;
+}
+
 .kt4-whatsapp-conversation-tag-strip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: flex;
+  align-items: flex-end;
+  align-content: flex-end;
+  flex-wrap: wrap;
+  gap: 3px 4px;
   min-width: 0;
   max-width: 100%;
+  max-height: var(--kt4-contact-list-row-height, 100%);
   overflow: hidden;
-  white-space: nowrap;
+  white-space: normal;
+  pointer-events: none;
 }
 
 .kt4-whatsapp-conversation-tag-chip {
+  flex: 0 1 auto;
   max-width: 84px;
   min-width: 0;
   height: 18px;
@@ -29088,6 +29558,10 @@ const whatsappAdapterStyles = String.raw`
   font-weight: 600;
   line-height: 18px;
   box-shadow: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 .kt4-whatsapp-conversation-tag-chip--overflow {
