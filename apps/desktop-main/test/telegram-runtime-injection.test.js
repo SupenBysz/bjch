@@ -654,6 +654,17 @@ test('local telegram runtime forces conversation tags refresh immediately after 
 
   assert.match(runtimeSnippet, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
   assert.match(runtimeSnippet, /conversationListDecorationForceRefresh = true;\s*conversationListDecorationScheduled = false;\s*void Promise\.resolve\(\)\.then\(refreshConversationListDecorations\)/);
+  assert.match(source, /function refreshCurrentConversationDecorationNow\(\)/);
+  assert.match(source, /function buildImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /function applyImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /const optimisticDecoration = buildImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /immediateApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
+  assert.match(source, /const optimisticApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
+  assert.match(source, /bridge\.requestConversationListDecorations\(\{\s*rows: \[row\],\s*force: true\s*\}\)/);
+  assert.match(runtimeSnippet, /window\.__kt4ApplyContactProfileConversationListDecoration = \(payload\) => \{/);
+  assert.match(runtimeSnippet, /collectVisibleConversationRows\(\)\.forEach\(\(row\) => \{/);
+  assert.match(runtimeSnippet, /rowKeys\.forEach\(addCacheKeys\)/);
+  assert.match(runtimeSnippet, /conversationListDecorationLocallyPatchedKeys\.set\(cacheKey, expiresAt\)/);
   assert.match(runtimeSnippet, /window\.__kt4ResetConversationListDecorationCache = \(\) => \{/);
   assert.match(runtimeSnippet, /conversationListDecorationRenderCache\.clear\(\);/);
 });

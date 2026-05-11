@@ -667,6 +667,16 @@ test('local whatsapp runtime requests conversation decorations and paints chips 
   assert.match(runtimeSnippet, /kt4-whatsapp-conversation-tag-strip/);
   assert.match(source, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
   assert.match(source, /conversationListDecorationForceRefresh = true;\s*conversationListDecorationScheduled = false;\s*void Promise\.resolve\(\)\.then\(refreshWhatsAppConversationDecorations\)/);
+  assert.match(source, /function refreshCurrentConversationDecorationNow\(\)/);
+  assert.match(source, /function buildImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /function applyImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /const optimisticDecoration = buildImmediateConversationDecorationFromPanelState\(\)/);
+  assert.match(source, /immediateApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
+  assert.match(source, /const optimisticApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
+  assert.match(source, /bridge\.requestConversationListDecorations\(\{\s*rows: \[row\],\s*force: true\s*\}\)/);
+  assert.match(source, /window\.__kt4ApplyContactProfileConversationListDecoration = \(payload\) => \{/);
+  assert.match(source, /collectVisibleWhatsAppConversationRows\(80\)\.forEach\(\(row\) => \{/);
+  assert.match(source, /conversationListDecorationLocallyPatchedKeys\.set\(key, expiresAt\)/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-chip \{/);
 });

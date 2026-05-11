@@ -1270,6 +1270,204 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
       }
 
+      function applyCurrentConversationDecorationPatch(decoration) {
+        if (
+          !decoration ||
+          typeof window.__kt4ApplyContactProfileConversationListDecoration !== 'function'
+        ) {
+          return false;
+        }
+        try {
+          return window.__kt4ApplyContactProfileConversationListDecoration({
+            conversation: state && state.conversation ? state.conversation : null,
+            decoration
+          }) === true;
+        } catch (_error) {
+          return false;
+        }
+      }
+
+      function buildCurrentConversationDecorationLookupRow() {
+        if (!state || !state.conversation) {
+          return null;
+        }
+        const conversation = state.conversation;
+        const conversationId = normalizePanelText(conversation.conversationId);
+        const peerId = normalizePanelText(conversation.peerId) || conversationId;
+        const title = normalizePanelText(conversation.title) || peerId || conversationId;
+        if (!conversationId || !title) {
+          return null;
+        }
+        return {
+          conversationId,
+          peerId,
+          title,
+          kind: normalizePanelText(conversation.kind) || 'user',
+          active: true,
+          avatarUrl: normalizePanelText(conversation.avatarUrl) || undefined,
+          avatarInitials: normalizePanelText(conversation.avatarInitials) || undefined,
+          avatarColor: normalizePanelText(conversation.avatarColor) || undefined,
+          firstVisibleMessageDate: normalizePanelText(conversation.firstVisibleMessageDate) || undefined
+        };
+      }
+
+      async function refreshCurrentConversationDecorationNow() {
+        if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
+          return false;
+        }
+        const row = buildCurrentConversationDecorationLookupRow();
+        if (!row) {
+          return false;
+        }
+        const response = await bridge.requestConversationListDecorations({
+          rows: [row],
+          force: true
+        });
+        const decoration = response && Array.isArray(response.decorations)
+          ? response.decorations[0]
+          : null;
+        return applyCurrentConversationDecorationPatch(decoration);
+      }
+
+      function appendImmediateConversationChip(chips, text, color, label) {
+        const normalizedText = normalizePanelText(text);
+        if (!normalizedText || chips.some((chip) => chip.text === normalizedText)) {
+          return;
+        }
+        const normalizedLabel = normalizePanelText(label);
+        const normalizedColor = normalizePanelColor(color);
+        chips.push({
+          text: normalizedText,
+          color: normalizedColor || undefined,
+          label: normalizedLabel || undefined
+        });
+      }
+
+      function resolveImmediateOptionLabel(options, value) {
+        const normalizedValue = normalizePanelText(value);
+        if (!normalizedValue) {
+          return '';
+        }
+        const option = Array.isArray(options)
+          ? options.find((entry) => normalizePanelText(entry && entry.value) === normalizedValue)
+          : null;
+        return normalizePanelText(option && option.label) || normalizedValue;
+      }
+
+      function resolveImmediateOptionColor(options, value, fallback) {
+        const normalizedValue = normalizePanelText(value);
+        const option = Array.isArray(options)
+          ? options.find((entry) => normalizePanelText(entry && entry.value) === normalizedValue)
+          : null;
+        return normalizePanelColor(option && option.color) || normalizePanelColor(fallback);
+      }
+
+      function resolveImmediateProfileFieldValue(field, value, meta) {
+        if (meta && meta.type === 'language') {
+          return resolvePanelLanguageLabel(value);
+        }
+        if (meta && meta.type === 'select') {
+          return resolveImmediateOptionLabel(meta.options, value);
+        }
+        if (meta && meta.type === 'multi_select') {
+          const values = normalizePanelMultiSelectValue(value);
+          return values.map((entry) => resolveImmediateOptionLabel(meta.options, entry)).filter(Boolean);
+        }
+        if (Array.isArray(value)) {
+          return value.map(normalizePanelText).filter(Boolean);
+        }
+        return normalizePanelText(value);
+      }
+
+      function appendImmediateProfileFieldChips(chips) {
+        getEnabledProfileFields().forEach((field) => {
+          const fieldKey = normalizePanelText(field && field.fieldKey);
+          if (!fieldKey || !resolvePanelSummaryFieldVisibility(field)) {
+            return;
+          }
+          const meta = getFieldMeta(field);
+          const label = normalizePanelText(field && field.label) || fieldKey;
+          const color = normalizePanelColor(state && state.fieldColorDraft && state.fieldColorDraft[fieldKey])
+            || normalizePanelColor(field && field.color)
+            || panelDefaultColor;
+          const value = state && state.profileDraft ? state.profileDraft[fieldKey] : '';
+          const renderedValue = resolveImmediateProfileFieldValue(field, value, meta);
+          if (Array.isArray(renderedValue)) {
+            renderedValue.forEach((entry) => appendImmediateConversationChip(chips, entry, color, label));
+            return;
+          }
+          appendImmediateConversationChip(chips, renderedValue, color, label);
+        });
+      }
+
+      function appendImmediateTagChips(chips) {
+        getEnabledTagItems()
+          .slice()
+          .sort((left, right) => {
+            const leftOrder = Number.isFinite(left && left.sortOrder) ? left.sortOrder : 0;
+            const rightOrder = Number.isFinite(right && right.sortOrder) ? right.sortOrder : 0;
+            return leftOrder === rightOrder
+              ? normalizePanelText(left && left.id).localeCompare(normalizePanelText(right && right.id))
+              : leftOrder - rightOrder;
+          })
+          .forEach((item) => {
+            const itemId = normalizePanelText(item && item.id);
+            if (!itemId) {
+              return;
+            }
+            const draft = state && state.tagDraft ? state.tagDraft[itemId] || { itemId } : { itemId };
+            const label = normalizePanelText(item && item.label) || normalizePanelText(item && item.key) || itemId;
+            const options = getEnabledTagOptions(item);
+            if (item.itemType === 'multi_select') {
+              normalizePanelTagMultiValues(draft.values).forEach((value) => {
+                appendImmediateConversationChip(
+                  chips,
+                  resolveImmediateOptionLabel(options, value),
+                  resolveImmediateOptionColor(options, value, item && item.color) || panelDefaultColor,
+                  label
+                );
+              });
+              return;
+            }
+            const value = normalizePanelText(draft.value);
+            if (!value) {
+              return;
+            }
+            appendImmediateConversationChip(
+              chips,
+              item.itemType === 'single_select' ? resolveImmediateOptionLabel(options, value) : value,
+              normalizePanelColor(draft.color)
+                || resolveImmediateOptionColor(options, value, item && item.color)
+                || panelDefaultColor,
+              label
+            );
+          });
+      }
+
+      function buildImmediateConversationDecorationFromPanelState() {
+        if (!state || !state.conversation) {
+          return null;
+        }
+        const conversationId = normalizePanelText(state.conversation.conversationId);
+        if (!conversationId) {
+          return null;
+        }
+        const chips = [];
+        appendImmediateProfileFieldChips(chips);
+        appendImmediateTagChips(chips);
+        return {
+          conversationId,
+          matchedContactId: normalizePanelText(
+            (state.detail && state.detail.contact && state.detail.contact.id) || state.matchedContactId
+          ) || undefined,
+          chips
+        };
+      }
+
+      function applyImmediateConversationDecorationFromPanelState() {
+        return applyCurrentConversationDecorationPatch(buildImmediateConversationDecorationFromPanelState());
+      }
+
       async function persistPanelSummaryVisibilityOverrides(nextOverrides, root) {
         if (!state || state.summaryVisibilitySaving) {
           return;
@@ -1280,11 +1478,24 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
         const previousOverrides = state.summaryVisibilityOverrides || {};
         state.summaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(nextOverrides);
+        const optimisticDecoration = buildImmediateConversationDecorationFromPanelState();
+        const optimisticApplied = applyCurrentConversationDecorationPatch(optimisticDecoration);
         state.summaryVisibilitySaving = true;
         setPanelSummaryVisibilitySaving(root, true);
         try {
           await bridge.setContactProfileSummaryVisibilityOverrides(state.summaryVisibilityOverrides);
-          requestConversationDecorationRefresh();
+          const immediateApplied = applyImmediateConversationDecorationFromPanelState() || optimisticApplied;
+          void refreshCurrentConversationDecorationNow()
+            .then((applied) => {
+              if (!applied && !immediateApplied) {
+                requestConversationDecorationRefresh();
+              }
+            })
+            .catch((_error) => {
+              if (!immediateApplied) {
+                requestConversationDecorationRefresh();
+              }
+            });
           if (!state) {
             return;
           }
@@ -1299,6 +1510,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           state.summaryVisibilitySaving = false;
           restorePanelSummaryVisibilityInputs(root);
           setPanelSummaryVisibilitySaving(root, false);
+          if (optimisticApplied) {
+            requestConversationDecorationRefresh();
+          }
           showPanelMessage('error', labels.failed + ': ' + (error && error.message ? error.message : String(error)));
         }
       }
@@ -1702,6 +1916,11 @@ const contactProfileInjectedPanelRuntime = String.raw`
           return;
         }
         const nextSummaryVisibilityOverrides = normalizePanelSummaryVisibilityOverrides(state.summaryVisibilityOverrides || {});
+        const optimisticDecoration = buildImmediateConversationDecorationFromPanelState();
+        let immediateApplied = false;
+        if (contentDirty || summaryDirty) {
+          immediateApplied = applyCurrentConversationDecorationPatch(optimisticDecoration);
+        }
         state.saving = true;
         state.error = '';
         state.statusMessage = '';
@@ -1716,6 +1935,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
               fieldColorChanges: buildFieldColorChanges()
             });
             applyLoadResult(result, '');
+            immediateApplied = applyCurrentConversationDecorationPatch(optimisticDecoration);
           }
           if (summaryDirty) {
             await bridge.setContactProfileSummaryVisibilityOverrides(nextSummaryVisibilityOverrides);
@@ -1723,13 +1943,24 @@ const contactProfileInjectedPanelRuntime = String.raw`
               state.summaryVisibilityOverrides = nextSummaryVisibilityOverrides;
               state.initialSummaryVisibilityOverrides = { ...nextSummaryVisibilityOverrides };
             }
+            immediateApplied = applyCurrentConversationDecorationPatch(optimisticDecoration) || immediateApplied;
           }
           if (state) {
             state.saving = false;
             state.initialSignature = buildCurrentSignature();
           }
           if (contentDirty || summaryDirty) {
-            requestConversationDecorationRefresh();
+            void refreshCurrentConversationDecorationNow()
+              .then((applied) => {
+                if (!applied && !immediateApplied) {
+                  requestConversationDecorationRefresh();
+                }
+              })
+              .catch((_error) => {
+                if (!immediateApplied) {
+                  requestConversationDecorationRefresh();
+                }
+              });
           }
           renderPanel();
           showPanelMessage('success', labels.saved);
@@ -1739,6 +1970,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           state.error = '';
           state.statusMessage = '';
           renderPanel();
+          if (immediateApplied) {
+            requestConversationDecorationRefresh();
+          }
           showPanelMessage('error', labels.failed + ': ' + (error && error.message ? error.message : String(error)));
           return;
         }
@@ -2619,13 +2853,30 @@ ${contactProfileInjectedPanelRuntime}
         const candidate = node.querySelector(selector);
         if (
           candidate instanceof HTMLElement &&
-          !isKt4InjectedNode(candidate) &&
+          !isKt4OwnedInjectedNode(candidate) &&
           normalizeWhitespace(candidate.textContent)
         ) {
           return candidate;
         }
       }
       return null;
+    }
+
+    function isKt4OwnedInjectedNode(node) {
+      if (!(node instanceof HTMLElement)) {
+        return false;
+      }
+      if (node.dataset.kt4Owned === 'true' || node.dataset.kt4InlineRowOwned === 'true') {
+        return true;
+      }
+      return Boolean(
+        node.closest(
+          '[data-kt4-owned="true"], [data-kt4-inline-row-owned="true"], ' +
+          '.kt4-telegram-conversation-tags, .kt4-telegram-header-tags, ' +
+          '.kt4-telegram-conversation-tags-scroll, .kt4-telegram-header-tag-tooltip, ' +
+          '.kt4-contact-profile-auto-message'
+        )
+      );
     }
 
     function extractConversationTitleFallback(node) {
@@ -3409,12 +3660,73 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function getCachedConversationDecoration(conversation) {
+      const forcedDecoration = getForcedLocalConversationDecoration(conversation);
+      if (forcedDecoration) {
+        return forcedDecoration;
+      }
       const cacheKey = buildConversationRenderCacheKey(conversation);
       if (!cacheKey) {
         return null;
       }
       const decoration = conversationListDecorationRenderCache.get(cacheKey);
       return decoration && Array.isArray(decoration.chips) ? decoration : null;
+    }
+
+    const conversationListDecorationLocallyPatchedKeys = new Map();
+    const conversationListDecorationForcedTitlePatches = new Map();
+    let conversationListDecorationPatchRenderSeq = 0;
+
+    function getForcedLocalConversationDecoration(conversation) {
+      const titleKey = normalizeWhitespace(conversation && conversation.title).toLowerCase();
+      const visibleTextKey = normalizeWhitespace(
+        conversation && conversation.node instanceof HTMLElement
+          ? conversation.node.innerText || conversation.node.textContent || ''
+          : ''
+      ).toLowerCase();
+      const resolveEntry = (entryKey, entry) => {
+        if (!entry) {
+          return null;
+        }
+        if (Date.now() > entry.expiresAt) {
+          conversationListDecorationForcedTitlePatches.delete(entryKey);
+          return null;
+        }
+        return entry.decoration && Array.isArray(entry.decoration.chips) ? entry.decoration : null;
+      };
+      if (titleKey) {
+        const exactEntry = resolveEntry(titleKey, conversationListDecorationForcedTitlePatches.get(titleKey));
+        if (exactEntry) {
+          return exactEntry;
+        }
+      }
+      if (!visibleTextKey) {
+        return null;
+      }
+      for (const [entryKey, entry] of conversationListDecorationForcedTitlePatches.entries()) {
+        if (
+          visibleTextKey === entryKey ||
+          visibleTextKey.startsWith(entryKey + ' ') ||
+          visibleTextKey.includes(entryKey)
+        ) {
+          const matchedEntry = resolveEntry(entryKey, entry);
+          if (matchedEntry) {
+            return matchedEntry;
+          }
+        }
+      }
+      return null;
+    }
+
+    function shouldProtectLocalConversationDecoration(cacheKey) {
+      const expiresAt = conversationListDecorationLocallyPatchedKeys.get(cacheKey);
+      if (!expiresAt) {
+        return false;
+      }
+      if (Date.now() > expiresAt) {
+        conversationListDecorationLocallyPatchedKeys.delete(cacheKey);
+        return false;
+      }
+      return true;
     }
 
     function cacheConversationDecorations(decorations) {
@@ -3429,8 +3741,298 @@ ${contactProfileInjectedPanelRuntime}
         if (!cacheKey) {
           continue;
         }
+        if (shouldProtectLocalConversationDecoration(cacheKey)) {
+          continue;
+        }
         conversationListDecorationRenderCache.set(cacheKey, decoration);
       }
+    }
+
+    function applyContactProfileConversationListDecorationPatch(payload) {
+      const decoration = payload && payload.decoration;
+      const conversation = payload && payload.conversation;
+      if (!decoration || typeof decoration !== 'object') {
+        return false;
+      }
+      const conversationId = normalizeWhitespace(
+        decoration.conversationId ||
+        (conversation && (conversation.conversationId || conversation.peerId)) ||
+        ''
+      );
+      if (!conversationId || !Array.isArray(decoration.chips)) {
+        return false;
+      }
+      const nextDecoration = {
+        ...decoration,
+        conversationId
+      };
+      const cacheKeys = new Set();
+      const addCacheKeys = (value) => {
+        collectConversationIdentityCandidates(typeof value === 'string' ? value : '')
+          .forEach((candidate) => {
+            const cacheKey = buildConversationRenderCacheKey({ conversationId: candidate });
+            if (cacheKey) {
+              cacheKeys.add(cacheKey);
+            }
+          });
+      };
+      addCacheKeys(conversationId);
+      addCacheKeys(conversation && conversation.conversationId);
+      addCacheKeys(conversation && conversation.peerId);
+
+      const targetTitle = String((conversation && conversation.title) || '').trim().toLowerCase();
+      const targetKeys = new Set(cacheKeys);
+      const collectTitleMatchedVisibleRows = () => {
+        if (!targetTitle) {
+          return [];
+        }
+        const selectors = [
+          '.ListItem.Chat',
+          '.ListItem.chat-item-clickable',
+          '[class*="chat-item"]'
+        ].join(', ');
+        const seen = new Set();
+        return Array.from(document.querySelectorAll(selectors))
+          .map((candidate) => normalizeConversationRowNode(candidate))
+          .filter((row) => {
+            if (!(row instanceof HTMLElement) || seen.has(row) || !isElementVisible(row)) {
+              return false;
+            }
+            seen.add(row);
+            const rect = row.getBoundingClientRect();
+            if (rect.bottom < 0 || rect.top > window.innerHeight) {
+              return false;
+            }
+            const extractedTitle = normalizeWhitespace(extractTitleFromNode(row)).toLowerCase();
+            if (extractedTitle === targetTitle) {
+              return true;
+            }
+            const rowText = normalizeWhitespace(row.innerText || row.textContent || '').toLowerCase();
+            return (
+              rowText === targetTitle ||
+              rowText.startsWith(targetTitle + ' ') ||
+              rowText.includes(targetTitle)
+            );
+          });
+      };
+      collectTitleMatchedVisibleRows().forEach((row) => {
+        const title = extractTitleFromNode(row);
+        addCacheKeys(extractConversationIdentity(row, title));
+        addCacheKeys(extractConversationPeerId(row));
+      });
+      collectVisibleConversationRows().forEach((row) => {
+        const rowKeys = [
+          row && row.conversationId,
+          row && row.peerId
+        ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+        const titleMatched = !!(
+          targetTitle &&
+          normalizeWhitespace(row && row.title).toLowerCase() === targetTitle
+        );
+        if (!titleMatched && !rowKeys.some((key) => targetKeys.has(key))) {
+          return;
+        }
+        rowKeys.forEach(addCacheKeys);
+      });
+
+      const activeConversation =
+        buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+      if (activeConversation) {
+        const activeKeys = [
+          activeConversation.conversationId,
+          activeConversation.peerId
+        ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+        const titleMatched = !!(
+          targetTitle &&
+          normalizeWhitespace(activeConversation.title).toLowerCase() === targetTitle
+        );
+        if (titleMatched || activeKeys.some((key) => targetKeys.has(key))) {
+          activeKeys.forEach(addCacheKeys);
+        }
+      }
+
+      if (cacheKeys.size === 0) {
+        return false;
+      }
+      const expiresAt = Date.now() + 30000;
+      const protectedCacheKeys = Array.from(cacheKeys);
+      const patchRenderSeq = ++conversationListDecorationPatchRenderSeq;
+      const expectedChipTexts = nextDecoration.chips
+        .map((chip) => normalizeWhitespace(chip && chip.text))
+        .filter(Boolean);
+      const resolveConversationPatchContentRoot = (strip) => {
+        if (!(strip instanceof HTMLElement)) {
+          return null;
+        }
+        Array.from(strip.children).forEach((child) => {
+          if (!(child instanceof HTMLElement)) {
+            return;
+          }
+          if (
+            child.classList.contains('kt4-telegram-conversation-tags-viewport') ||
+            child.classList.contains('kt4-telegram-conversation-tags-scroll')
+          ) {
+            return;
+          }
+          child.remove();
+        });
+        const scrollerTrack = strip.querySelector(
+          '.kt4-telegram-conversation-tags-viewport .kt4-telegram-conversation-tags-track'
+        );
+        return scrollerTrack instanceof HTMLElement ? scrollerTrack : strip;
+      };
+      const forceRenderExistingConversationRowTagStrip = (row) => {
+        if (!(row instanceof HTMLElement)) {
+          return false;
+        }
+        const strip = row.querySelector('.kt4-telegram-conversation-tags[data-kt4-owned="true"]');
+        if (!(strip instanceof HTMLElement)) {
+          renderConversationTagStrip(row, nextDecoration);
+          return true;
+        }
+        const signature = buildConversationDecorationSignature(nextDecoration);
+        if (strip.dataset.kt4DecorationSignature === signature) {
+          const stripText = normalizeWhitespace(strip.innerText || strip.textContent || '');
+          const hasExpectedContent = expectedChipTexts.every((text) => stripText.includes(text));
+          if (hasExpectedContent) {
+            return true;
+          }
+        }
+        const contentRoot = resolveConversationPatchContentRoot(strip);
+        if (!(contentRoot instanceof HTMLElement)) {
+          return false;
+        }
+        const templateNode = contentRoot.querySelector('.kt4-telegram-native-chat-tag, .chat-tag');
+        const templateClassName = templateNode instanceof HTMLElement
+          ? templateNode.className
+          : 'chat-tag kt4-telegram-native-chat-tag';
+        strip.dataset.kt4DecorationSignature = signature;
+        strip.dataset.kt4ConversationId =
+          typeof nextDecoration.conversationId === 'string' ? nextDecoration.conversationId : '';
+        if (typeof nextDecoration.matchedContactId === 'string' && nextDecoration.matchedContactId.trim()) {
+          strip.dataset.kt4MatchedContactId = nextDecoration.matchedContactId.trim();
+        } else {
+          delete strip.dataset.kt4MatchedContactId;
+        }
+        contentRoot.replaceChildren();
+        nextDecoration.chips.forEach((chip) => {
+          if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+            return;
+          }
+          const chipEl = document.createElement('div');
+          chipEl.className = buildNativeConversationTagClassName(templateClassName, chip);
+          chipEl.textContent = chip.text.trim();
+          if (typeof chip.color === 'string' && chip.color.trim()) {
+            chipEl.style.setProperty('--kt4-chat-tag-fg', buildConversationChipTextColor(chip.color));
+            chipEl.style.setProperty('--kt4-chat-tag-bg', buildConversationChipBackgroundColor(chip.color, 0.14));
+          }
+          contentRoot.appendChild(chipEl);
+        });
+        if (!contentRoot.childElementCount) {
+          strip.remove();
+          return false;
+        }
+        const parent = strip.parentElement;
+        if (parent instanceof HTMLElement) {
+          parent.classList.add('kt4-telegram-native-chat-tag-row-active');
+        }
+        return true;
+      };
+      const renderProtectedDecorationPatch = () => {
+        if (patchRenderSeq !== conversationListDecorationPatchRenderSeq) {
+          return;
+        }
+        if (!protectedCacheKeys.some((cacheKey) => shouldProtectLocalConversationDecoration(cacheKey))) {
+          return;
+        }
+        collectVisibleConversationRows().forEach((row) => {
+          const rowKeys = [
+            row && row.conversationId,
+            row && row.peerId
+          ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+          const titleMatched = !!(
+            targetTitle &&
+            normalizeWhitespace(row && row.title).toLowerCase() === targetTitle
+          );
+          if (!titleMatched && !rowKeys.some((key) => cacheKeys.has(key))) {
+            return;
+          }
+          forceRenderExistingConversationRowTagStrip(row.node);
+        });
+        collectTitleMatchedVisibleRows().forEach((row) => {
+          forceRenderExistingConversationRowTagStrip(row);
+        });
+
+        const currentActiveConversation =
+          buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
+        if (!currentActiveConversation) {
+          return;
+        }
+        const activeKeys = [
+          currentActiveConversation.conversationId,
+          currentActiveConversation.peerId
+        ].flatMap((value) => collectConversationIdentityCandidates(typeof value === 'string' ? value : ''));
+        const activeTitleMatched = !!(
+          targetTitle &&
+          normalizeWhitespace(currentActiveConversation.title).toLowerCase() === targetTitle
+        );
+        if (activeTitleMatched || activeKeys.some((key) => cacheKeys.has(key))) {
+          renderConversationHeaderTagStrip(nextDecoration);
+        }
+      };
+      if (targetTitle) {
+        conversationListDecorationForcedTitlePatches.set(targetTitle, {
+          decoration: nextDecoration,
+          expiresAt
+        });
+      }
+      collectTitleMatchedVisibleRows().forEach((row) => {
+        const titleKey = normalizeWhitespace(extractTitleFromNode(row)).toLowerCase();
+        if (titleKey) {
+          conversationListDecorationForcedTitlePatches.set(titleKey, {
+            decoration: nextDecoration,
+            expiresAt
+          });
+        }
+      });
+      cacheKeys.forEach((cacheKey) => {
+        conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+        conversationListDecorationLocallyPatchedKeys.set(cacheKey, expiresAt);
+      });
+      conversationListDecorationLastFingerprint = '';
+      renderVisibleConversationDecorationsFromCache();
+      renderProtectedDecorationPatch();
+      [50, 120, 250, 600, 1200, 2500].forEach((delayMs) => {
+        window.setTimeout(renderProtectedDecorationPatch, delayMs);
+      });
+      const protectedPatchStartedAt = Date.now();
+      const protectedPatchIntervalId = window.setInterval(() => {
+        if (Date.now() - protectedPatchStartedAt > 3000) {
+          window.clearInterval(protectedPatchIntervalId);
+          return;
+        }
+        renderProtectedDecorationPatch();
+      }, 32);
+      if (document.body instanceof HTMLElement && protectedCacheKeys.length) {
+        let observerScheduled = false;
+        const observer = new MutationObserver(() => {
+          if (observerScheduled) {
+            return;
+          }
+          observerScheduled = true;
+          window.requestAnimationFrame(() => {
+            observerScheduled = false;
+            renderProtectedDecorationPatch();
+          });
+        });
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+        window.setTimeout(() => observer.disconnect(), 4000);
+      }
+      return true;
     }
 
     let conversationDecorationFeedbackMessageTimer = 0;
@@ -5088,6 +5690,250 @@ ${contactProfileInjectedPanelRuntime}
       conversationListDecorationForceRefresh = true;
       conversationListDecorationScheduled = false;
       void Promise.resolve().then(refreshConversationListDecorations).catch((_error) => {});
+    };
+
+    function applyContactProfileConversationListDecorationDomFallback(payload) {
+      const decoration = payload && payload.decoration;
+      const conversation = payload && payload.conversation;
+      const targetTitle = String((conversation && conversation.title) || '').trim().toLowerCase();
+      if (!targetTitle || !decoration || !Array.isArray(decoration.chips)) {
+        return false;
+      }
+      const rows = [];
+      const seen = new Set();
+      Array.from(
+        document.querySelectorAll('.ListItem.Chat,.ListItem.chat-item-clickable,[class*=chat-item]')
+      ).forEach((candidate) => {
+        if (!(candidate instanceof HTMLElement)) {
+          return;
+        }
+        const row = candidate.closest('.ListItem.Chat') || candidate;
+        if (!(row instanceof HTMLElement) || seen.has(row)) {
+          return;
+        }
+        seen.add(row);
+        const rowText = String(row.innerText || row.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (
+          rowText === targetTitle ||
+          rowText.startsWith(targetTitle + ' ') ||
+          rowText.includes(targetTitle)
+        ) {
+          rows.push(row);
+        }
+      });
+      if (!rows.length) {
+        return false;
+      }
+      const conversationId = normalizeWhitespace(
+        decoration.conversationId ||
+        (conversation && (conversation.conversationId || conversation.peerId)) ||
+        ''
+      );
+      const nextDecoration = {
+        ...decoration,
+        conversationId
+      };
+      const cacheKeys = new Set();
+      const addCacheKeys = (value) => {
+        collectConversationIdentityCandidates(typeof value === 'string' ? value : '')
+          .forEach((candidate) => {
+            const cacheKey = buildConversationRenderCacheKey({ conversationId: candidate });
+            if (cacheKey) {
+              cacheKeys.add(cacheKey);
+            }
+          });
+      };
+      addCacheKeys(conversationId);
+      addCacheKeys(conversation && conversation.conversationId);
+      addCacheKeys(conversation && conversation.peerId);
+      rows.forEach((row) => {
+        const title = extractTitleFromNode(row) || targetTitle;
+        addCacheKeys(extractConversationIdentity(row, title));
+        addCacheKeys(extractConversationPeerId(row));
+      });
+      collectVisibleConversationRows().forEach((row) => {
+        if (!row || !(row.node instanceof HTMLElement)) {
+          return;
+        }
+        const rowText = String(row.node.innerText || row.node.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toLowerCase();
+        const titleMatched = String(row.title || '').trim().toLowerCase() === targetTitle;
+        const textMatched = (
+          rowText === targetTitle ||
+          rowText.startsWith(targetTitle + ' ') ||
+          rowText.includes(targetTitle)
+        );
+        if (!titleMatched && !textMatched) {
+          return;
+        }
+        addCacheKeys(row.conversationId);
+        addCacheKeys(row.peerId);
+      });
+      const expiresAt = Date.now() + 30000;
+      if (targetTitle) {
+        conversationListDecorationForcedTitlePatches.set(targetTitle, {
+          decoration: nextDecoration,
+          expiresAt
+        });
+      }
+      rows.forEach((row) => {
+        const titleKey = normalizeWhitespace(extractTitleFromNode(row)).toLowerCase();
+        if (titleKey) {
+          conversationListDecorationForcedTitlePatches.set(titleKey, {
+            decoration: nextDecoration,
+            expiresAt
+          });
+        }
+      });
+      cacheKeys.forEach((cacheKey) => {
+        conversationListDecorationRenderCache.set(cacheKey, nextDecoration);
+        conversationListDecorationLocallyPatchedKeys.set(cacheKey, expiresAt);
+      });
+      conversationListDecorationLastFingerprint = '';
+      let applied = false;
+      rows.forEach((row) => {
+        let strip = row.querySelector('.kt4-telegram-conversation-tags[data-kt4-owned="true"]');
+        if (!(strip instanceof HTMLElement)) {
+          renderConversationTagStrip(row, nextDecoration);
+          strip = row.querySelector('.kt4-telegram-conversation-tags[data-kt4-owned="true"]');
+        }
+        if (!(strip instanceof HTMLElement)) {
+          return;
+        }
+        Array.from(strip.children).forEach((child) => {
+          if (!(child instanceof HTMLElement)) {
+            return;
+          }
+          if (
+            child.classList.contains('kt4-telegram-conversation-tags-viewport') ||
+            child.classList.contains('kt4-telegram-conversation-tags-scroll')
+          ) {
+            return;
+          }
+          child.remove();
+        });
+        const contentRoot =
+          strip.querySelector('.kt4-telegram-conversation-tags-viewport .kt4-telegram-conversation-tags-track') ||
+          strip;
+        if (!(contentRoot instanceof HTMLElement)) {
+          return;
+        }
+        const templateNode = contentRoot.querySelector('.kt4-telegram-native-chat-tag, .chat-tag');
+        const templateClassName = templateNode instanceof HTMLElement
+          ? templateNode.className
+          : 'chat-tag kt4-telegram-native-chat-tag';
+        strip.dataset.kt4DecorationSignature = buildConversationDecorationSignature(nextDecoration);
+        strip.dataset.kt4ConversationId =
+          typeof nextDecoration.conversationId === 'string' ? nextDecoration.conversationId : '';
+        if (typeof nextDecoration.matchedContactId === 'string' && nextDecoration.matchedContactId.trim()) {
+          strip.dataset.kt4MatchedContactId = nextDecoration.matchedContactId.trim();
+        } else {
+          delete strip.dataset.kt4MatchedContactId;
+        }
+        contentRoot.replaceChildren();
+        nextDecoration.chips.forEach((chip) => {
+          if (!chip || typeof chip.text !== 'string' || !chip.text.trim()) {
+            return;
+          }
+          const chipEl = document.createElement('div');
+          chipEl.className = buildNativeConversationTagClassName(templateClassName, chip);
+          chipEl.textContent = chip.text.trim();
+          if (typeof chip.color === 'string' && chip.color.trim()) {
+            chipEl.style.setProperty('--kt4-chat-tag-fg', buildConversationChipTextColor(chip.color));
+            chipEl.style.setProperty('--kt4-chat-tag-bg', buildConversationChipBackgroundColor(chip.color, 0.14));
+          }
+          contentRoot.appendChild(chipEl);
+        });
+        if (!contentRoot.childElementCount) {
+          strip.remove();
+          return;
+        }
+        const parent = strip.parentElement;
+        if (parent instanceof HTMLElement) {
+          parent.classList.add('kt4-telegram-native-chat-tag-row-active');
+        }
+        applied = true;
+      });
+      if (applied && !(payload && payload.__kt4DeferredPatch)) {
+        [0, 80, 200, 500, 1200].forEach((delayMs) => {
+          window.setTimeout(() => {
+            try {
+              applyContactProfileConversationListDecorationDomFallback({
+                ...payload,
+                __kt4DeferredPatch: true
+              });
+            } catch (_error) {
+            }
+          }, delayMs);
+        });
+        const startedAt = Date.now();
+        const intervalId = window.setInterval(() => {
+          if (Date.now() - startedAt > 3000) {
+            window.clearInterval(intervalId);
+            return;
+          }
+          try {
+            applyContactProfileConversationListDecorationDomFallback({
+              ...payload,
+              __kt4DeferredPatch: true
+            });
+          } catch (_error) {
+          }
+        }, 32);
+        const rerenderStartedAt = Date.now();
+        const rerenderFrame = () => {
+          if (Date.now() - rerenderStartedAt > 3000) {
+            return;
+          }
+          try {
+            applyContactProfileConversationListDecorationDomFallback({
+              ...payload,
+              __kt4DeferredPatch: true
+            });
+          } catch (_error) {
+          }
+          window.requestAnimationFrame(rerenderFrame);
+        };
+        window.requestAnimationFrame(rerenderFrame);
+        if (document.body instanceof HTMLElement) {
+          let observerScheduled = false;
+          const observer = new MutationObserver(() => {
+            if (observerScheduled) {
+              return;
+            }
+            observerScheduled = true;
+            window.requestAnimationFrame(() => {
+              observerScheduled = false;
+              try {
+                applyContactProfileConversationListDecorationDomFallback({
+                  ...payload,
+                  __kt4DeferredPatch: true
+                });
+              } catch (_error) {
+              }
+            });
+          });
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true
+          });
+          window.setTimeout(() => observer.disconnect(), 4000);
+        }
+      }
+      return applied;
+    }
+
+    window.__kt4ApplyContactProfileConversationListDecoration = (payload) => {
+      try {
+        const patched = applyContactProfileConversationListDecorationPatch(payload);
+        const fallbackApplied = applyContactProfileConversationListDecorationDomFallback(payload);
+        return patched || fallbackApplied;
+      } catch (_error) {
+        return applyContactProfileConversationListDecorationDomFallback(payload);
+      }
     };
 
     window.__kt4ResetConversationListDecorationCache = () => {
@@ -13589,7 +14435,7 @@ ${contactProfileInjectedPanelRuntime}
               return true;
             }
 
-            return record.type !== 'attributes';
+            return false;
           });
           if (!hasExternalMutation) {
             return;
@@ -22032,6 +22878,20 @@ ${contactProfileInjectedPanelRuntime}
       return cached && Array.isArray(cached.chips) ? cached : null;
     }
 
+    const conversationListDecorationLocallyPatchedKeys = new Map();
+
+    function shouldProtectLocalWhatsAppConversationDecoration(cacheKey) {
+      const expiresAt = conversationListDecorationLocallyPatchedKeys.get(cacheKey);
+      if (!expiresAt) {
+        return false;
+      }
+      if (Date.now() > expiresAt) {
+        conversationListDecorationLocallyPatchedKeys.delete(cacheKey);
+        return false;
+      }
+      return true;
+    }
+
     function cacheWhatsAppConversationDecorations(decorations) {
       if (!Array.isArray(decorations)) {
         return;
@@ -22044,9 +22904,104 @@ ${contactProfileInjectedPanelRuntime}
           conversationId: decoration.conversationId
         });
         if (primaryKey) {
+          if (shouldProtectLocalWhatsAppConversationDecoration(primaryKey)) {
+            continue;
+          }
           conversationListDecorationRenderCache.set(primaryKey, decoration);
         }
       }
+    }
+
+    function applyContactProfileWhatsAppConversationDecorationPatch(payload) {
+      const decoration = payload && payload.decoration;
+      const conversation = payload && payload.conversation;
+      if (!decoration || typeof decoration !== 'object' || !Array.isArray(decoration.chips)) {
+        return false;
+      }
+      const conversationId = normalizeText(
+        decoration.conversationId ||
+        (conversation && (conversation.conversationId || conversation.peerId || conversation.chatId)) ||
+        ''
+      );
+      if (!conversationId) {
+        return false;
+      }
+      const nextDecoration = {
+        ...decoration,
+        conversationId
+      };
+      const keys = new Set();
+      const addCacheKey = (value) => {
+        const cacheKey = buildWhatsAppConversationDecorationCacheKey({
+          conversationId: value,
+          peerId: value,
+          chatId: value
+        });
+        if (cacheKey) {
+          keys.add(cacheKey);
+        }
+      };
+      addCacheKey(conversationId);
+      addCacheKey(conversation && conversation.conversationId);
+      addCacheKey(conversation && conversation.peerId);
+      addCacheKey(conversation && conversation.chatId);
+
+      const targetTitle = normalizeText(conversation && conversation.title).toLowerCase();
+      const targetKeys = new Set(keys);
+      collectVisibleWhatsAppConversationRows(80).forEach((row) => {
+        const rowKeys = [
+          row && row.conversationId,
+          row && row.chatId
+        ]
+          .map((value) => buildWhatsAppConversationDecorationCacheKey({
+            conversationId: value,
+            peerId: value,
+            chatId: value
+          }))
+          .filter(Boolean);
+        const titleMatched = !!(
+          targetTitle &&
+          normalizeText(row && row.title).toLowerCase() === targetTitle
+        );
+        if (!titleMatched && !rowKeys.some((key) => targetKeys.has(key))) {
+          return;
+        }
+        rowKeys.forEach((key) => keys.add(key));
+      });
+
+      const activeConversation = readConversationSnapshot();
+      if (activeConversation) {
+        const activeKeys = [
+          activeConversation.conversationId,
+          activeConversation.peerId,
+          activeConversation.chatId
+        ]
+          .map((value) => buildWhatsAppConversationDecorationCacheKey({
+            conversationId: value,
+            peerId: value,
+            chatId: value
+          }))
+          .filter(Boolean);
+        const titleMatched = !!(
+          targetTitle &&
+          normalizeText(activeConversation.title).toLowerCase() === targetTitle
+        );
+        if (titleMatched || activeKeys.some((key) => targetKeys.has(key))) {
+          activeKeys.forEach((key) => keys.add(key));
+        }
+      }
+
+      if (keys.size === 0) {
+        return false;
+      }
+      const expiresAt = Date.now() + 5000;
+      keys.forEach((key) => {
+        conversationListDecorationRenderCache.set(key, nextDecoration);
+        conversationListDecorationLocallyPatchedKeys.set(key, expiresAt);
+      });
+      conversationListDecorationLastFingerprint = '';
+      renderVisibleWhatsAppConversationDecorationsFromCache();
+      return true;
     }
 
     let whatsAppConversationDecorationFeedbackMessageTimer = 0;
@@ -23183,6 +24138,14 @@ ${contactProfileInjectedPanelRuntime}
       conversationListDecorationForceRefresh = true;
       conversationListDecorationScheduled = false;
       void Promise.resolve().then(refreshWhatsAppConversationDecorations).catch((_error) => {});
+    };
+
+    window.__kt4ApplyContactProfileConversationListDecoration = (payload) => {
+      try {
+        return applyContactProfileWhatsAppConversationDecorationPatch(payload);
+      } catch (_error) {
+        return false;
+      }
     };
 
     window.__kt4ResetConversationListDecorationCache = () => {

@@ -10506,15 +10506,21 @@ function buildRuntimeContactProfilePanelUpdatePayload(
 ): PatchContactProfileRequestV1 {
   const nextProfileData = sanitizeRuntimeContactProfilePanelProfileData(detail.profileData ?? {}, fieldSchemas);
   const sanitizedProfileData = sanitizeRuntimeContactProfilePanelProfileData(profileData, fieldSchemas);
+  const allowedFieldKeys = buildRuntimeContactProfilePanelAllowedFieldKeys(fieldSchemas);
   for (const [fieldKey] of Object.entries(profileData)) {
     const normalizedFieldKey = normalizeRuntimeContactProfilePanelText(fieldKey);
-    if (!normalizedFieldKey) {
+    if (
+      !normalizedFieldKey ||
+      normalizedFieldKey === 'kind' ||
+      (allowedFieldKeys && !allowedFieldKeys.has(normalizedFieldKey))
+    ) {
       continue;
     }
     if (Object.prototype.hasOwnProperty.call(sanitizedProfileData, normalizedFieldKey)) {
       nextProfileData[normalizedFieldKey] = sanitizedProfileData[normalizedFieldKey];
     } else {
-      delete nextProfileData[normalizedFieldKey];
+      // The contact-profile service PATCH endpoint is merge-based; null is the explicit delete marker.
+      nextProfileData[normalizedFieldKey] = null;
     }
   }
   applyRuntimeContactProfilePanelFirstContactDate(nextProfileData, fieldSchemas, firstContactDate);
