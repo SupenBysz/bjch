@@ -560,6 +560,48 @@ test('message display resolver prefers outgoing archived source text without tra
   }
 });
 
+
+test('message display resolver uses runtime outgoing source metadata before archive catches up', async () => {
+  const resolver = createMessageDisplayTranslationResolver({
+    archiveRuntime: {
+      findCurrentMessage: async () => null,
+      findReusableTranslation: async () => null
+    },
+    appendEvent: async () => {},
+    translate: async () => {
+      throw new Error('runtime outgoing source should not request translation');
+    },
+    provider: 'google-local',
+    now: () => '2026-01-01T00:00:00.000Z'
+  });
+
+  const result = await resolver.resolve({
+    platform: 'telegram',
+    viewId: 'view-1',
+    accountId: 'acct-1',
+    conversationId: 'conv-1',
+    occurredAt: '2026-01-01T00:00:00.000Z',
+    targetLang: 'zh-CN',
+    items: [{
+      messageId: 'msg-1',
+      clientMessageId: 'client-1',
+      direction: 'outgoing',
+      observedText: 'Hello, I can help you now.',
+      sourceText: '你好，我现在可以帮你。',
+      deliveredText: 'Hello, I can help you now.',
+      detectedSourceLang: 'zh-hans-cn',
+      targetLang: 'en-us',
+      translationId: 'preview:runtime-source'
+    }]
+  }, { awaitQueued: true });
+
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].status, 'ready');
+  assert.equal(result.items[0].displayText, '你好，我现在可以帮你。');
+  assert.equal(result.items[0].provider, 'runtime-source');
+  assert.equal(result.items[0].reasonCode, 'runtime_outgoing_source');
+});
+
 test('message display resolver translates outgoing archived source when visible text still equals original source', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

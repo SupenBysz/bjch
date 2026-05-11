@@ -331,7 +331,16 @@ export interface RuntimeMessageDisplayTranslationRequestItemV1 {
   clientMessageId?: string;
   direction?: RuntimeMessageDisplayTranslationDirectionV1;
   observedText?: string;
+  sourceText?: string;
+  translatedText?: string;
+  deliveredText?: string;
   sourceLang?: string;
+  detectedSourceLang?: string;
+  targetLang?: string;
+  deliveredLang?: string;
+  translationId?: string;
+  translationStatus?: string;
+  deliveryStatus?: string;
   sentAt?: string;
   forceRefresh?: boolean;
 }

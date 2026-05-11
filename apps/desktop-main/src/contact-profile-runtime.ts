@@ -210,31 +210,6 @@ const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
   'conversationId',
   'kind'
 ]);
-const CONTACT_PROFILE_SUMMARY_DEFAULT_HIDDEN_FIELD_KEYS = new Set(['name', 'displayName']);
-const CONTACT_PROFILE_SUMMARY_DEFAULT_VISIBLE_FIELD_KEYS = new Set([
-  'language',
-  'age',
-  'income',
-  'profession',
-  'interests',
-  'sourceChannel',
-  'location',
-  'nationality',
-  'firstContactDate',
-  'beginTime',
-  'remarkFirstContactDate',
-  'maritalStatus',
-  'purchaseStatus',
-  'purchaseCount',
-  'certificationStatus',
-  'intentNote',
-  'transactionAccount',
-  'virtualPlatform',
-  'budgetRange',
-  'purchaseAmount',
-  'notes'
-]);
-
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}`;
 }
@@ -748,10 +723,6 @@ function resolveContactProfileSummaryFieldVisibility(
     }
   }
 
-  if (normalizedFieldKeys.some((fieldKey) => CONTACT_PROFILE_SUMMARY_DEFAULT_HIDDEN_FIELD_KEYS.has(fieldKey))) {
-    return false;
-  }
-
   let configuredVisible: boolean | null = null;
   for (const fieldKey of normalizedFieldKeys) {
     const field = fieldSchemaMap.get(fieldKey);
@@ -762,17 +733,7 @@ function resolveContactProfileSummaryFieldVisibility(
       configuredVisible = configuredVisible ?? false;
       continue;
     }
-    const explicitVisible = typeof field.listVisible === 'boolean'
-      ? field.listVisible
-      : typeof field.showInConversationList === 'boolean'
-        ? field.showInConversationList
-        : null;
-    if (explicitVisible === true) {
-      return true;
-    }
-    if (explicitVisible === false) {
-      configuredVisible = false;
-    }
+    configuredVisible = true;
   }
 
   return configuredVisible ?? defaultVisible;
@@ -916,8 +877,7 @@ function appendAdditionalConversationProfileDataChips(
     ) {
       continue;
     }
-    const defaultVisible = CONTACT_PROFILE_SUMMARY_DEFAULT_VISIBLE_FIELD_KEYS.has(fieldKey);
-    if (!resolveContactProfileSummaryFieldVisibility(fieldSchemaMap, preferences, [fieldKey], defaultVisible)) {
+    if (!resolveContactProfileSummaryFieldVisibility(fieldSchemaMap, preferences, [fieldKey], true)) {
       continue;
     }
     appendConversationListChip(
@@ -960,7 +920,7 @@ function appendConversationProfileDataChips(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名', false);
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名');
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
@@ -1462,7 +1422,7 @@ function buildConversationListDecoration(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名', false);
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名');
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');

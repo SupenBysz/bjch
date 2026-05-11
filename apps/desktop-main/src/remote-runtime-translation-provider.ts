@@ -84,6 +84,7 @@ type RemoteRuntimeFetch = (
     method?: string;
     headers?: Record<string, string>;
     body?: string;
+    signal?: AbortSignal;
   }
 ) => Promise<RemoteRuntimeResponseLike>;
 
@@ -96,6 +97,7 @@ export interface RemoteRuntimeTranslationProviderOptions {
   modes?: TranslationModeV1[];
   supportsContext?: boolean;
   supportsReplySuggestions?: boolean;
+  timeoutMs?: number;
 }
 
 function buildGatewayRequest(
@@ -341,6 +343,9 @@ export function createRemoteRuntimeTranslationProvider(
   const modes = options.modes ?? ['translate'];
   const supportsContext = options.supportsContext ?? false;
   const supportsReplySuggestions = options.supportsReplySuggestions ?? false;
+  const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
+    ? Math.max(3_000, Math.min(60_000, Math.floor(options.timeoutMs)))
+    : 30_000;
 
   return {
     id: providerHint,
@@ -389,22 +394,34 @@ export function createRemoteRuntimeTranslationProvider(
       };
       const dispatch = async (accessToken?: string) => {
         let response: RemoteRuntimeResponseLike;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+          controller.abort();
+        }, timeoutMs);
         try {
           response = await fetchImpl(gatewayURL, {
             method: 'POST',
             headers: buildHeaders(accessToken),
-            body: gatewayRequestBody
+            body: gatewayRequestBody,
+            signal: controller.signal
           });
         } catch (error) {
+          const timeoutError =
+            error instanceof Error &&
+            (error.name === 'AbortError' || /abort|timeout/i.test(error.message));
           throw new Error(
             buildRemoteRuntimeUnavailableReason({
               request,
-              code: 'gateway_request_failed',
-              message: asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
+              code: timeoutError ? 'gateway_request_timeout' : 'gateway_request_failed',
+              message: timeoutError
+                ? `gateway request timed out after ${timeoutMs}ms`
+                : asErrorMessage(error instanceof Error ? error.message : error, 'gateway request failed'),
               baseURL: `${options.gatewayBaseUrl ?? ''}`.trim(),
               traceID
             })
           );
+        } finally {
+          clearTimeout(timeout);
         }
 
         let envelope: RemoteRuntimeGatewayEnvelope;

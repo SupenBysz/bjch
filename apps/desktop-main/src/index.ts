@@ -3018,6 +3018,25 @@ function buildTranslationContextDigest(contextMode?: string | null, contextMessa
   return `${normalizedMode}:${digest}`;
 }
 
+function shouldUseContextFreeLocalTranslationPreviewCache(
+  request: LocalTranslationPreviewRequestV1,
+  selectedProvider: string,
+  contextMessages: string[]
+) {
+  const provider = `${request.provider ?? selectedProvider}`.trim();
+  if (provider !== 'google-local' && provider !== 'gogopad-local') {
+    return false;
+  }
+  if (request.aiMode || contextMessages.length > 0) {
+    return false;
+  }
+  if (`${request.contextDigest ?? ''}`.trim()) {
+    return false;
+  }
+  const contextMode = `${request.contextMode ?? ''}`.trim();
+  return !contextMode || contextMode === 'none';
+}
+
 function buildLocalTranslationPreviewResultCacheKey(
   request: LocalTranslationPreviewRequestV1,
   selectedProvider: string
@@ -3025,11 +3044,25 @@ function buildLocalTranslationPreviewResultCacheKey(
   const contextMessages = Array.isArray(request.contextMessages)
     ? request.contextMessages.map((message) => `${message ?? ''}`.trim()).filter(Boolean)
     : [];
+  const provider = `${request.provider ?? selectedProvider}`.trim();
+  const sourceText = `${request.sourceText ?? ''}`.trim();
+
+  if (shouldUseContextFreeLocalTranslationPreviewCache(request, selectedProvider, contextMessages)) {
+    return JSON.stringify({
+      scope: 'context-free-local-preview-v1',
+      provider,
+      mode: request.mode,
+      sourceLang: request.sourceLang,
+      targetLang: request.targetLang,
+      sourceText
+    });
+  }
+
   return JSON.stringify({
     platform: request.platform,
     accountId: request.accountId,
     conversationId: request.conversationId ?? '',
-    provider: request.provider ?? selectedProvider,
+    provider,
     aiMode: request.aiMode ?? '',
     mode: request.mode,
     purpose: request.purpose ?? '',
@@ -3037,7 +3070,7 @@ function buildLocalTranslationPreviewResultCacheKey(
     contextDigest: request.contextDigest ?? '',
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
-    sourceText: `${request.sourceText ?? ''}`.trim(),
+    sourceText,
     contextMessages
   });
 }
@@ -3321,7 +3354,8 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
   supportsContext: true,
-  supportsReplySuggestions: true
+  supportsReplySuggestions: true,
+  timeoutMs: 18_000
 });
 
 const translationExecutionPolicy: TranslationPolicy = {
@@ -6322,7 +6356,10 @@ async function flushConversationPrivateSyncOutbox(reason = 'manual') {
   }
 }
 
-async function enqueuePrivateConversationSyncEvent(event: ConversationEventV1) {
+async function enqueuePrivateConversationSyncEvent(
+  event: ConversationEventV1,
+  options: { flush?: boolean } = {}
+) {
   if (!PRIVATE_CHAT_SYNC_EVENT_TYPES.has(event.eventType)) {
     return;
   }
@@ -6350,7 +6387,9 @@ async function enqueuePrivateConversationSyncEvent(event: ConversationEventV1) {
     payloadJson,
     payloadHash: hashPrivateConversationSyncPayload(payloadJson)
   });
-  await flushConversationPrivateSyncOutbox('live');
+  if (options.flush !== false) {
+    await flushConversationPrivateSyncOutbox('live');
+  }
 }
 
 async function syncPrivateServiceContext(force = false) {
@@ -7788,7 +7827,7 @@ async function processConversationEvent(event: ConversationEventV1) {
     if (Array.isArray(event.payload.attachments) && event.payload.attachments.length > 0) {
       await syncConversationAssetRuntimeFromArchiveQueue();
     }
-    await enqueueRiskMirrorConversationEvent(event).catch((error) => {
+    await enqueueRiskMirrorConversationEvent(event, { flush: false }).catch((error) => {
       riskMirrorSnapshot = {
         status: 'failed',
         lastBatchSize: 0,
@@ -7800,13 +7839,37 @@ async function processConversationEvent(event: ConversationEventV1) {
         error: error instanceof Error ? error.message : String(error)
       });
     });
-    await enqueuePrivateConversationSyncEvent(event).catch((error) => {
+    await enqueuePrivateConversationSyncEvent(event, { flush: false }).catch((error) => {
       privateSyncSnapshot = {
         status: 'failed',
         lastBatchSize: 0,
         lastError: error instanceof Error ? error.message : 'private_chat_sync_enqueue_failed'
       };
       console.warn('[kt4-desktop-client] conversation-private-sync-enqueue-failed', {
+        eventType: event.eventType,
+        conversationId: event.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    void flushRiskMirrorOutbox('live').catch((error) => {
+      riskMirrorSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'risk_mirror_flush_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-risk-mirror-background-flush-failed', {
+        eventType: event.eventType,
+        conversationId: event.conversationId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+    void flushConversationPrivateSyncOutbox('live').catch((error) => {
+      privateSyncSnapshot = {
+        status: 'failed',
+        lastBatchSize: 0,
+        lastError: error instanceof Error ? error.message : 'private_chat_sync_flush_failed'
+      };
+      console.warn('[kt4-desktop-client] conversation-private-sync-background-flush-failed', {
         eventType: event.eventType,
         conversationId: event.conversationId,
         error: error instanceof Error ? error.message : String(error)

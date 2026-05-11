@@ -429,7 +429,7 @@ test('resolveConversationListDecorations shares first-page lookup and caps title
   assert.equal(listRequests[0].keyword, undefined);
 });
 
-test('resolveConversationListDecorations hides profile name by default and allows operator override', async () => {
+test('resolveConversationListDecorations shows profile fields by default and allows operator override hiding', async () => {
   const detail = createDetail({
     profileData: {
       name: 'Alice Zhang'
@@ -460,18 +460,18 @@ test('resolveConversationListDecorations hides profile name by default and allow
   const defaultResult = await runtime.resolveConversationListDecorations(ACCOUNT.id, [
     { conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }
   ]);
-  assert.equal(
-    defaultResult.decorations[0].chips.some((chip) => chip.label === '姓名'),
-    false
+  assert.ok(
+    defaultResult.decorations[0].chips.some((chip) => chip.label === '姓名' && chip.text === 'Alice Zhang')
   );
 
-  const visibleResult = await runtime.resolveConversationListDecorations(
+  const hiddenResult = await runtime.resolveConversationListDecorations(
     ACCOUNT.id,
     [{ conversationId: 'peer-1', peerId: 'peer-1', title: 'Alice' }],
-    { summaryVisibilityOverrides: { name: true } }
+    { summaryVisibilityOverrides: { name: false } }
   );
-  assert.ok(
-    visibleResult.decorations[0].chips.some((chip) => chip.label === '姓名' && chip.text === 'Alice Zhang')
+  assert.equal(
+    hiddenResult.decorations[0].chips.some((chip) => chip.label === '姓名'),
+    false
   );
 });
 

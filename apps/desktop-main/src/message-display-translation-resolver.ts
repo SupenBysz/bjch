@@ -229,8 +229,10 @@ function resolveDisplaySource(input: {
   const observedText = normalizeText(item.observedText);
   const archivedSourceText = normalizeText(archivedMessage?.sourceText);
   const archivedDeliveredText = normalizeText(archivedMessage?.deliveredText);
+  const itemSourceText = normalizeText(item.sourceText);
+  const itemDeliveredText = normalizeText(item.deliveredText || item.translatedText);
   const direction = normalizeDirection(item, archivedMessage);
-  const sourceLang = normalizeText(archivedMessage?.sourceLangDetected || item.sourceLang) || undefined;
+  const sourceLang = normalizeText(archivedMessage?.sourceLangDetected || item.detectedSourceLang || item.sourceLang) || undefined;
 
   if (!messageId) {
     return null;
@@ -253,6 +255,22 @@ function resolveDisplaySource(input: {
           : 'archived_outgoing_source_needs_translation'
       };
     }
+    if (itemSourceText) {
+      const canReuseRuntimeSourceAsDisplay =
+        !observedText || !isDisplayTextEquivalent(itemSourceText, observedText);
+      return {
+        messageId,
+        clientMessageId,
+        sourceText: itemSourceText,
+        visibleText: observedText,
+        sourceLang,
+        directDisplayText: canReuseRuntimeSourceAsDisplay ? itemSourceText : undefined,
+        directProvider: canReuseRuntimeSourceAsDisplay ? 'runtime-source' : undefined,
+        reasonCode: canReuseRuntimeSourceAsDisplay
+          ? 'runtime_outgoing_source'
+          : 'runtime_outgoing_source_needs_translation'
+      };
+    }
     if (archivedDeliveredText) {
       return {
         messageId,
@@ -261,6 +279,16 @@ function resolveDisplaySource(input: {
         visibleText: observedText,
         sourceLang,
         reasonCode: 'archived_outgoing_delivered'
+      };
+    }
+    if (itemDeliveredText) {
+      return {
+        messageId,
+        clientMessageId,
+        sourceText: itemDeliveredText,
+        visibleText: observedText,
+        sourceLang,
+        reasonCode: 'runtime_outgoing_delivered'
       };
     }
     if (observedText) {
