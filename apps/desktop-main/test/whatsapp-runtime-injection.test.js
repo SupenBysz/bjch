@@ -270,8 +270,8 @@ test('local whatsapp live runtime gates native sends and replays translated text
 
   assert.match(liveSnippet, /const prepareRequest = buildOutgoingPrepareRequest/);
   assert.match(source, /preparedTranslation: resolveWhatsAppPreparedOutgoingTranslation\(/);
-  assert.match(liveSnippet, /const context = await resolveWhatsAppOutgoingPrepareContext\(\)/);
-  assert.match(liveSnippet, /const preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(liveSnippet, /const context = input\.context \|\|/);
+  assert.match(liveSnippet, /let preparedTranslation = prepareRequest\.preparedTranslation/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /function setWhatsAppOutgoingSendStatus\(inputNode, message, state, details\)/);
@@ -281,6 +281,7 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /const requestedSourceLang = context/);
   assert.doesNotMatch(liveSnippet, /sourceMode: 'auto'/);
   assert.match(source, /function prepareWhatsAppComposerTextSelection\(inputNode, replaceExisting, options\)/);
+  assert.match(source, /function setWhatsAppComposerInputTextImmediately\(inputNode, text, options\)/);
   assert.match(source, /async function setWhatsAppComposerInputText\(inputNode, text, options\)/);
   assert.match(source, /async function setWhatsAppComposerInputTextViaHost\(inputNode, text, options\)/);
   assert.match(source, /const preserveFocus = !!\(options && options\.preserveFocus\)/);
@@ -298,8 +299,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function waitForWhatsAppNativeSendButton\(inputNode, expectedText\)/);
   assert.match(source, /function canReplayWhatsAppNativeText\(inputNode, expectedText\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'native_composer_cleanup'\n\s*\}\)/);
+  assert.match(source, /setWhatsAppComposerInputTextImmediately\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'queued_send_clear_native_source_immediate'\n\s*\}\)/);
   assert.match(source, /setWhatsAppComposerInputText\(inputNode, '', \{\n\s*preserveFocus: true,\n\s*source: 'post_send_native_residue_cleanup'\n\s*\}\)/);
   assert.match(source, /function scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, reason, delayMs\)/);
+  assert.match(source, /function readWhatsAppNativeOutgoingSourceText\(inputNode\)/);
   assert.match(source, /native_composer_cleanup_deferred/);
   assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(nativeInput, 'managed_composer_input_idle_cleanup', 900\)/);
   assert.match(source, /scheduleWhatsAppNativeComposerIdleCleanup\(inputNode, 'managed_composer_ensure_idle_cleanup', 1100\)/);
@@ -337,7 +340,8 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /function ensureWhatsAppManagedComposerLayoutObservers\(footer, inputNode\)/);
   assert.match(source, /new MutationObserver/);
   assert.match(source, /window\.addEventListener\('resize', managedComposerResizeHandler, true\)/);
-  assert.match(source, /isKt4OwnedNode\(candidate\) \|\| isEventInsideWhatsAppComposer\(candidate, inputNode\)/);
+  assert.match(source, /if \(isKt4OwnedNode\(candidate\)\)/);
+  assert.match(source, /isEventInsideWhatsAppComposer\(candidate, inputNode\) && !explicitSend/);
   assert.doesNotMatch(source, /\.kt4-whatsapp-managed-composer-shell\s*\{[^}]*left:\s*64px/s);
   assert.doesNotMatch(source, /\.kt4-whatsapp-managed-composer-shell\s*\{[^}]*right:\s*64px/s);
   assert.match(source, /kt4-whatsapp-native-composer-proxied/);
@@ -351,15 +355,19 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /rightActionRect\.top - footerRect\.top \+ rightActionRect\.height \/ 2 - height \/ 2/);
   assert.match(source, /layoutMode = 'native-action-row'/);
   assert.doesNotMatch(source, /nativeRect\.height \+ 18/);
-  assert.match(liveSnippet, /!prepareRequest\.preparedTranslation \|\| !prepareRequest\.preparedTranslation\.translatedText/);
+  assert.match(liveSnippet, /!preparedTranslation \|\| !preparedTranslation\.translatedText/);
   assert.match(source, /provider: activePreviewProvider === 'ai-context' \? 'ai-context' : context\.selectedProvider/);
-  assert.match(source, /function resolveWhatsAppOutgoingPendingStatus\(inputNode\)/);
-  assert.match(liveSnippet, /const pendingStatus = resolveWhatsAppOutgoingPendingStatus\(input\.inputNode\)/);
-  assert.match(liveSnippet, /pendingStatus\.pending \? pendingStatus\.message : '译文还未准备好，请稍后重试'/);
-  assert.match(liveSnippet, /pendingStatus\.pending \? 'loading' : 'error'/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input && input\.inputNode, '正在发送，请稍候', 'loading'\)/);
-  assert.match(source, /function scheduleWhatsAppOutgoingSendStatus\(inputNode, message, state, details, delayMs\)/);
-  assert.match(liveSnippet, /const preparedTranslation = prepareRequest\.preparedTranslation/);
+  assert.match(source, /const outgoingSendQueue = Array\.isArray\(window\.__kt4WhatsAppOutgoingSendQueue\)/);
+  assert.match(source, /async function processWhatsAppOutgoingSendQueue\(\)/);
+  assert.match(source, /function enqueueWhatsAppOutgoingSend\(input\)/);
+  assert.match(source, /const nativeSourceText = input && input\.inputNode instanceof HTMLElement/);
+  assert.match(source, /clearWhatsAppComposerAfterQueuedSend\(input && input\.inputNode, queuedInput\.sourceText, nativeSourceText\)/);
+  assert.match(source, /function requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
+  assert.doesNotMatch(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在翻译，完成后自动发送', 'loading'/);
+  assert.match(liveSnippet, /clearWhatsAppOutgoingSendStatus\(\)/);
+  assert.match(liveSnippet, /preparedTranslation = await requestWhatsAppOutgoingTranslationForQueuedSend\(prepareRequest, context\)/);
+  assert.match(source, /queued_send_restore_native_draft/);
+  assert.doesNotMatch(liveSnippet, /译文还未准备好，请稍后重试/);
   assert.match(liveSnippet, /mode: 'send_first_async_report'/);
   assert.doesNotMatch(liveSnippet, /bridge\.prepareOutgoing\(prepareRequest\)/);
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
@@ -477,14 +485,15 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   assert.match(refreshSnippet, /cleanupWhatsAppManagedComposer\(inputNode, whatsAppNativeComposerModeReason\)/);
   assert.match(refreshSnippet, /bindWhatsAppTranslationPreviewInput\(previewInputNode\)/);
   assert.match(readSourceSnippet, /const managedText = readWhatsAppManagedComposerText\(\)/);
-  assert.match(readSourceSnippet, /readWhatsAppComposerText\(inputNode\)\.trim\(\)/);
+  assert.match(readSourceSnippet, /const nativeText = readWhatsAppNativeOutgoingSourceText\(inputNode\)/);
+  assert.match(readSourceSnippet, /return nativeText \|\| managedText/);
   assert.match(applySnippet, /const nativeInput = getWhatsAppManagedComposerNativeInput\(null\)/);
   assert.match(applySnippet, /readWhatsAppComposerText\(nativeInput\)/);
   assert.match(applySnippet, /targetKind: 'native'/);
   assert.match(interceptSnippet, /const nativeText = readWhatsAppComposerText\(inputNode\)\.trim\(\)/);
-  assert.match(interceptSnippet, /const sourceText = readWhatsAppOutgoingSourceText\(inputNode\)/);
+  assert.match(interceptSnippet, /const sourceText = nativeText \|\| readWhatsAppOutgoingSourceText\(inputNode\)/);
   assert.match(interceptSnippet, /nativeText && whatsAppManagedComposerInputEnabled/);
-  assert.match(interceptSnippet, /trigger,\s*sourceText/);
+  assert.match(interceptSnippet, /sendButton,\s*trigger,\s*sourceText/);
   assert.match(prepareSnippet, /normalizeText\(input && input\.sourceText\) \|\| readWhatsAppOutgoingSourceText\(input\.inputNode\)/);
   assert.match(source, /function buildWhatsAppManagedComposerInjectedText\(currentText, insertedText, replaceExisting\) \{/);
   assert.match(source, /window\.__kt4ApplyWhatsAppManagedComposerText = applyWhatsAppManagedComposerText;/);
@@ -502,7 +511,7 @@ test('local whatsapp native composer mode disables proxy input by default', () =
   assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
 });
 
-test('local whatsapp runtime ignores composer clicks before resolving send buttons', () => {
+test('local whatsapp runtime resolves send buttons before ignoring composer clicks', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
@@ -518,13 +527,15 @@ test('local whatsapp runtime ignores composer clicks before resolving send butto
 
   assert.match(source, /function resolveEventTargetElement\(target\)/);
   assert.match(source, /function isEventInsideWhatsAppComposer\(target, inputNode\)/);
-  assert.match(likelySnippet, /if \(isKt4OwnedNode\(candidate\) \|\| isEventInsideWhatsAppComposer\(candidate, inputNode\)\)/);
+  assert.match(likelySnippet, /if \(isKt4OwnedNode\(candidate\)\)/);
   assert.match(likelySnippet, /const explicitSend =/);
+  assert.match(likelySnippet, /isEventInsideWhatsAppComposer\(candidate, inputNode\) && !explicitSend/);
   assert.doesNotMatch(likelySnippet, /typeof candidate\.className/);
+  assert.match(handlerSnippet, /sendButton instanceof HTMLElement && isLikelyWhatsAppSendButton\(candidate, inputNode\)/);
   assert.match(handlerSnippet, /if \(isEventInsideWhatsAppComposer\(event && event\.target, inputNode\)\)/);
   assert.ok(
-    handlerSnippet.indexOf('isEventInsideWhatsAppComposer(event && event.target, inputNode)') <
-      handlerSnippet.indexOf('resolveEventTargetElement(event && event.target)')
+    handlerSnippet.indexOf('resolveEventTargetElement(event && event.target)') <
+      handlerSnippet.indexOf('isEventInsideWhatsAppComposer(event && event.target, inputNode)')
   );
   assert.doesNotMatch(finderSnippet, /\[class\*="send" i\]/);
   assert.doesNotMatch(handlerSnippet, /\[class\*="send" i\]/);
