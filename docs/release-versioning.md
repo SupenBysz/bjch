@@ -1,0 +1,44 @@
+# Release Versioning
+
+This project follows the locked KT4 release versioning standard from the global `kt4-release-versioning` skill.
+
+## Project Type
+
+Desktop client.
+
+## Authoritative Version Source
+
+```text
+package.json.version
+```
+
+The desktop source of truth is this local-dev repository. Do not use stale snapshots or temporary worktrees as the version source.
+
+## When To Bump
+
+- Do not bump for local debug runs, tests, restarts, CDP checks, or temporary validation builds.
+- Bump `PATCH` for fixes and packaging corrections.
+- Bump `MINOR` for new client features.
+- Bump `MAJOR` only for breaking runtime or compatibility changes.
+- Formal pkg/msi delivery must use a bumped version when the package contains user-facing changes.
+
+## Release Checklist
+
+1. Confirm the release type and target version.
+2. Update `package.json.version`.
+3. Run the required typecheck/build commands.
+4. Build macOS pkg and Windows msi installers when requested.
+5. Verify installer filenames include the same version.
+6. Verify application diagnostics or UI display the same version.
+7. Update `docs/release-version-log.md`.
+
+## Installer Rules
+
+- macOS pkg and Windows msi metadata must use numeric `MAJOR.MINOR.PATCH`.
+- Prerelease labels may be recorded in release notes or tags, but not in installer product metadata.
+- Installer artifact names must not contain real domains, customer names, account names, secrets, or local absolute paths.
+
+## Guardrails
+
+- Do not edit storage schema versions, plugin API versions, or protocol versions as part of release versioning.
+- Do not commit `.env.local`, local logs, real domains, customer names, account names, tokens, secrets, passwords, access keys, or local absolute paths.
