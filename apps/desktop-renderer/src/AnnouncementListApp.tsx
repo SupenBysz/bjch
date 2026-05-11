@@ -45,8 +45,6 @@ export function AnnouncementListApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
   const theme = resolveWindowThemeFromLocation();
-  const brandLogoUrl = params.get('brandLogoUrl')?.trim() || undefined;
-  const brandLogoText = params.get('brandLogoText')?.trim() || undefined;
   const title = locale === 'zh-CN' ? '公告中心' : 'Announcement Center';
   const subtitle = locale === 'zh-CN' ? '查看平台公告、未读提醒与工作台通知' : 'Review platform announcements, unread notices and workspace updates';
   const [snapshot, setSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
@@ -286,8 +284,6 @@ export function AnnouncementListApp() {
               locale={locale}
               loading={loading}
               variant="center"
-              brandLogoUrl={brandLogoUrl}
-              brandLogoText={brandLogoText}
               emptyTitle={locale === 'zh-CN' ? '选择一条公告' : 'Select an announcement'}
               emptyDescription={locale === 'zh-CN' ? '左侧列表中的公告会在这里展示完整内容。' : 'Full announcement content appears here.'}
               onDismiss={handleDismiss}

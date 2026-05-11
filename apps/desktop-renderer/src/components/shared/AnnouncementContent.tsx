@@ -1,5 +1,7 @@
-import { IconExternalLink, IconLoader2 } from '@tabler/icons-react';
+import { IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
 import type { AnnouncementLocaleV1, ClientAnnouncementV1 } from '@kt4/contracts';
+import announcementIcon from '../../assets/home/home-announcement-icon.png';
+import announcementIconFlipped from '../../assets/home/home-announcement-icon-flipped.png';
 
 export type AnnouncementContentVariant = 'center' | 'modal' | 'detail';
 
@@ -11,25 +13,8 @@ interface AnnouncementContentProps {
   emptyTitle?: string;
   emptyDescription?: string;
   dismissLabel?: string;
-  brandLogoUrl?: string;
-  brandLogoText?: string;
   onDismiss?: (item: ClientAnnouncementV1) => void;
   onAction?: (item: ClientAnnouncementV1) => void;
-}
-
-interface AnnouncementBrandIconProps {
-  className: string;
-  brandLogoUrl?: string;
-  brandLogoText?: string;
-}
-
-export function AnnouncementBrandIcon({ className, brandLogoUrl, brandLogoText }: AnnouncementBrandIconProps) {
-  const displayText = (brandLogoText ?? '').trim().slice(0, 2) || 'KT';
-  return (
-    <span className={className} aria-hidden="true">
-      {brandLogoUrl ? <img src={brandLogoUrl} alt="" /> : <span>{displayText}</span>}
-    </span>
-  );
 }
 
 export function formatAnnouncementDate(value: string | undefined, locale: AnnouncementLocaleV1) {
@@ -104,8 +89,6 @@ export function AnnouncementContent({
   emptyTitle,
   emptyDescription,
   dismissLabel,
-  brandLogoUrl,
-  brandLogoText,
   onDismiss,
   onAction
 }: AnnouncementContentProps) {
@@ -121,7 +104,7 @@ export function AnnouncementContent({
   if (!item) {
     return (
       <section className="announcement-content announcement-content--empty" data-variant={variant}>
-        <AnnouncementBrandIcon className="announcement-content__empty-brand-icon" brandLogoUrl={brandLogoUrl} brandLogoText={brandLogoText} />
+        <IconBell size={22} stroke={1.7} />
         <h2>{emptyTitle || (locale === 'zh-CN' ? '暂无公告' : 'No announcement')}</h2>
         {emptyDescription ? <p>{emptyDescription}</p> : null}
       </section>
@@ -144,10 +127,14 @@ export function AnnouncementContent({
       data-severity={item.severity}
       data-unread={item.readAt ? 'false' : 'true'}
     >
-      <AnnouncementBrandIcon className="announcement-content__watermark announcement-content__watermark--brand" brandLogoUrl={brandLogoUrl} brandLogoText={brandLogoText} />
+      <span className="announcement-content__watermark" aria-hidden="true">
+        <img src={announcementIconFlipped} alt="" />
+      </span>
       <div className="announcement-content__heading">
         <div className="announcement-content__eyebrow">
-          <AnnouncementBrandIcon className="announcement-content__title-icon" brandLogoUrl={brandLogoUrl} brandLogoText={brandLogoText} />
+          <span className="announcement-content__title-icon" aria-hidden="true">
+            <img src={announcementIcon} alt="" />
+          </span>
           <span>{announcementSeverityTitle(item, locale)}</span>
           {item.pinned ? <span className="announcement-content__pill">{locale === 'zh-CN' ? '置顶' : 'Pinned'}</span> : null}
           {!item.readAt ? <span className="announcement-content__pill announcement-content__pill--unread">{locale === 'zh-CN' ? '未读' : 'Unread'}</span> : null}
