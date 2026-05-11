@@ -252,11 +252,12 @@ import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjection
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 import { loadDesktopEnv } from './dotenv';
 import { createNetworkLogRuntime } from './network-log-runtime';
+import { GENERATED_APP_VERSION } from './generated-app-version';
 
 loadDesktopEnv();
 
 const DEFAULT_APP_DISPLAY_NAME = '宝金出海';
-const APP_VERSION = '4.0.0';
+const APP_VERSION = GENERATED_APP_VERSION;
 const execFileAsync = promisify(execFile);
 type DesktopBrandLocale = 'zh-CN' | 'en-US';
 let desktopBrandLocaleOverride: DesktopBrandLocale | null = null;
@@ -9869,9 +9870,10 @@ function resolveDesktopRuntimeIconPath(): string | null {
       ]
     : [];
   const candidates = [
+    ...packagedResourcePaths,
+    path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark-rounded.png'),
     path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark.png'),
-    path.resolve(__dirname, '../../../resources/icons/bjch-macos-default.icns'),
-    ...packagedResourcePaths
+    path.resolve(__dirname, '../../../resources/icons/bjch-macos-default.icns')
   ];
 
   return candidates.find((candidate) => existsSync(candidate)) ?? null;

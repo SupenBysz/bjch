@@ -22,7 +22,7 @@ const require = createRequire(import.meta.url);
 const packagerName = 'bjch';
 const executableName = 'bjch';
 const appDisplayName = '宝金出海';
-const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default');
+const iconPath = path.join(rootDir, 'resources', 'icons', 'bjch-macos-default.icns');
 const finalIconFileName = 'bjch-macos-default.icns';
 const electronVersion = require(path.join(rootDir, 'node_modules', 'electron', 'package.json')).version;
 const stagingDir = path.join(rootDir, 'tmp', `package-macos-app-source-${arch}`);
@@ -146,7 +146,6 @@ const appPaths = await packager({
   overwrite: true,
   appBundleId: 'cc.ktyun.kt4desktopclient',
   executableName,
-  icon: iconPath,
   prune: false,
   ignore: []
 });
@@ -178,7 +177,7 @@ execFileSync(process.execPath, [
   stdio: 'inherit'
 });
 
-const finalIconSourcePath = `${iconPath}.icns`;
+const finalIconSourcePath = iconPath;
 if (!fs.existsSync(finalIconSourcePath)) {
   throw new Error(`Required macOS app icon is missing: ${finalIconSourcePath}`);
 }

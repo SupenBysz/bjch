@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { GENERATED_APP_VERSION } from './generated-app-version';
 import type {
   ConversationArchiveQueryAssetUploadQueueInputV1,
   ConversationArchiveQueryAssetUploadQueueResultV1,
@@ -1128,7 +1129,7 @@ function onWindowChannel(name: string, handler: (event: Electron.IpcRendererEven
 }
 
 const bridgeApi: DesktopBridgeApi = {
-  version: '4.0.0',
+  version: GENERATED_APP_VERSION,
   ping() {
     return 'kt4-desktop-preload-ok';
   },
