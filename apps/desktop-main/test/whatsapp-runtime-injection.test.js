@@ -373,7 +373,10 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.match(source, /currentInputText === String\(outgoingStatus\.sendText \|\| ''\)\.trim\(\)/);
   assert.match(source, /sendText:\s*details && typeof details\.sendText === 'string'/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '写入译文失败，已阻止发送', 'error'/);
-  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '正在发送译文', 'ready'/);
+  assert.match(source, /function resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
+  assert.match(source, /sourceRoot && targetRoot && sourceRoot === targetRoot/);
+  assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, resolveWhatsAppOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'/);
+  assert.match(liveSnippet, /clearWhatsAppManagedComposerDraft\(prepareRequest\.conversationId\)/);
   assert.match(liveSnippet, /setWhatsAppOutgoingSendStatus\(input\.inputNode, '发送校验失败，已阻止发送', 'error'\)/);
   assert.doesNotMatch(liveSnippet, /发送前翻译中/);
   assert.match(liveSnippet, /await setWhatsAppComposerInputText\(input\.inputNode, sendText\)/);

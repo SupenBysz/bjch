@@ -1025,12 +1025,16 @@ test('local telegram live runtime gates native sends and replays translated text
   assert.match(liveSnippet, /getTelegramNativeComposerText\(nativeReplayInput\)\.trim\(\)/);
   assert.match(liveSnippet, /write_verify_failed/);
   assert.match(liveSnippet, /rememberPendingOutgoingSentEcho\(\{/);
+  assert.match(source, /function resolveTelegramOutgoingReplayStatusMessage\(prepareRequest, prepareResult\)/);
+  assert.match(source, /function clearOutgoingSendStatus\(inputNode, reason\)/);
+  assert.match(liveSnippet, /setOutgoingSendStatus\(input\.inputNode, resolveTelegramOutgoingReplayStatusMessage\(prepareRequest, prepareResult\), 'ready'\)/);
   assert.match(liveSnippet, /await triggerNativeOutgoingSend\(input\.inputNode, input\.sendButton, input\.trigger, sendText\)/);
   assert.match(liveSnippet, /native_replay_unavailable_cleanup/);
   assert.match(liveSnippet, /refocusTelegramManagedComposerAfterNativeReplay\('native_replay_unavailable_refocus_managed'\)/);
   assert.match(liveSnippet, /refocusTelegramManagedComposerAfterNativeReplay\('native_replay_success_refocus_managed'\)/);
   assert.doesNotMatch(liveSnippet, /dispatchTelegramNativeEnterActivation\(inputNode\)/);
   assert.match(liveSnippet, /clearTelegramManagedComposerDraft\(prepareRequest\.conversationId\)/);
+  assert.match(liveSnippet, /clearOutgoingSendStatus\(input\.inputNode, 'native_replay_success'\)/);
   assert.match(liveSnippet, /scheduleTelegramNativeComposerCleanup\(input\.inputNode, sendText\)/);
   assert.match(liveSnippet, /stopNativeOutgoingSendEvent\(event\)/);
   assert.match(source, /event\.__kt4OutgoingSendIntercepted/);

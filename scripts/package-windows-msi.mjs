@@ -31,8 +31,8 @@ const MSI_PRODUCT_NAME = 'BJCH';
 const MSI_INSTALL_FOLDER_NAME = 'BJCH';
 const MSI_MANUFACTURER = 'KT4';
 const MSI_UPGRADE_CODES = {
-  x64: 'B5AC9A32-A479-46F2-B26F-D9B088E89753',
-  arm64: '7C98229F-01F0-4E98-B17E-A7F77C1D2E65'
+  x64: '1B21ACA5-1CCB-4B39-AA27-D7267E2262FB',
+  arm64: '620372E9-9F1B-4D28-8841-429852B0ED70'
 };
 
 if (!fs.existsSync(sourceDir)) {
@@ -49,15 +49,17 @@ const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="1033" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="${MSI_INSTALL_FOLDER_NAME}">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="LocalProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="${MSI_INSTALL_FOLDER_NAME}">
 ${indent(installTree, 10)}
+          </Directory>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
@@ -65,7 +67,7 @@ ${indent(installTree, 10)}
           <Component Id="ApplicationShortcut" Guid="${stableGuid(`shortcut:${arch}`)}" Win64="yes">
             <Shortcut Id="ApplicationStartMenuShortcut" Name="${MSI_PRODUCT_NAME}" Description="${MSI_PRODUCT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
             <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
-            <RegistryValue Root="HKLM" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>

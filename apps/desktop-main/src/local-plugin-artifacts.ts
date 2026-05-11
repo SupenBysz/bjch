@@ -9696,6 +9696,48 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function clearOutgoingSendStatus(inputNode, reason) {
+      const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
+      const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
+      if (shell instanceof HTMLElement) {
+        setTranslationPreviewMessage(shell, '', {
+          state: 'idle',
+          meta: '',
+          renderFingerprint: JSON.stringify({
+            kind: 'send-status-cleared',
+            reason: normalizeText(reason) || 'sent'
+          })
+        });
+      }
+    }
+
+    function resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult) {
+      const sourceText = normalizeText(
+        (prepareResult && prepareResult.sourceText) ||
+        (prepareRequest && prepareRequest.sourceText)
+      );
+      const sendText = normalizeText(
+        (prepareResult && (prepareResult.sendText || prepareResult.translatedText)) ||
+        ''
+      );
+      if (sourceText && sendText && sourceText === sendText) {
+        return '正在发送';
+      }
+      const targetRoot = normalizeTranslationLanguageRoot(
+        (prepareResult && prepareResult.targetLang) ||
+        (prepareRequest && prepareRequest.targetLang)
+      );
+      const detectedRoot = normalizeTranslationLanguageRoot(prepareResult && prepareResult.detectedSourceLang);
+      const requestedRoot = normalizeTranslationLanguageRoot(
+        (prepareResult && prepareResult.requestedSourceLang) ||
+        (prepareRequest && prepareRequest.requestedSourceLang)
+      );
+      const sourceRoot = detectedRoot || requestedRoot || inferTranslationLanguageRootFromText(sourceText);
+      return sourceRoot && targetRoot && sourceRoot === targetRoot
+        ? '正在发送'
+        : '正在发送译文';
+    }
+
     function resolveTelegramOutgoingPendingStatus(inputNode) {
       const mount = findTranslationPreviewMount(inputNode) || findVisibleTranslationPreviewHost();
       const shell = mount instanceof HTMLElement ? ensureTranslationPreviewShell(mount) : null;
@@ -10365,7 +10407,7 @@ ${contactProfileInjectedPanelRuntime}
           prepareResult,
           sendText
         });
-        setOutgoingSendStatus(input.inputNode, '正在发送译文', 'ready');
+        setOutgoingSendStatus(input.inputNode, resolveTelegramOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready');
         setTelegramManagedComposerState('sending', 'native_replay_requested', {
           lastSendTextCharCount: sendText.length
         });
@@ -10395,6 +10437,7 @@ ${contactProfileInjectedPanelRuntime}
           });
         } else {
           clearTelegramManagedComposerDraft(prepareRequest.conversationId);
+          clearOutgoingSendStatus(input.inputNode, 'native_replay_success');
           scheduleTelegramNativeComposerCleanup(input.inputNode, sendText);
           refocusTelegramManagedComposerAfterNativeReplay('native_replay_success_refocus_managed');
         }
@@ -22790,8 +22833,21 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
-    function clearWhatsAppOutgoingSendStatus() {
+    function clearWhatsAppOutgoingSendStatus(inputNode, reason) {
       translationPreviewOutgoingStatus = null;
+      const footer = findWhatsAppTranslationPreviewFooterHost();
+      const shell = footer instanceof HTMLElement ? ensureWhatsAppTranslationPreviewShell(footer) : null;
+      if (shell instanceof HTMLElement) {
+        setWhatsAppTranslationPreviewMessage(shell, '', {
+          state: 'idle',
+          meta: '',
+          renderFingerprint: JSON.stringify({
+            kind: 'send-status-cleared',
+            reason: normalizeText(reason) || 'cleared',
+            sourceText: inputNode instanceof HTMLElement ? readWhatsAppOutgoingSourceText(inputNode) : ''
+          })
+        });
+      }
     }
 
     function maybeResetWhatsAppOutgoingSendStatus(inputNode) {
@@ -22852,6 +22908,33 @@ ${contactProfileInjectedPanelRuntime}
           state: translationPreviewOutgoingStatus.state
         })
       });
+    }
+
+    function resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult) {
+      const sourceText = normalizeText(
+        (prepareResult && prepareResult.sourceText) ||
+        (prepareRequest && prepareRequest.sourceText)
+      );
+      const sendText = normalizeText(
+        (prepareResult && (prepareResult.sendText || prepareResult.translatedText)) ||
+        ''
+      );
+      if (sourceText && sendText && sourceText === sendText) {
+        return '正在发送';
+      }
+      const targetRoot = normalizeWhatsAppTranslationLanguageRoot(
+        (prepareResult && prepareResult.targetLang) ||
+        (prepareRequest && prepareRequest.targetLang)
+      );
+      const detectedRoot = normalizeWhatsAppTranslationLanguageRoot(prepareResult && prepareResult.detectedSourceLang);
+      const requestedRoot = normalizeWhatsAppTranslationLanguageRoot(
+        (prepareResult && prepareResult.requestedSourceLang) ||
+        (prepareRequest && prepareRequest.requestedSourceLang)
+      );
+      const sourceRoot = detectedRoot || requestedRoot || inferWhatsAppTranslationLanguageRootFromText(sourceText);
+      return sourceRoot && targetRoot && sourceRoot === targetRoot
+        ? '正在发送'
+        : '正在发送译文';
     }
 
     function resolveWhatsAppOutgoingPendingStatus(inputNode) {
@@ -26826,7 +26909,7 @@ ${contactProfileInjectedPanelRuntime}
           prepareResult,
           sendText
         });
-        setWhatsAppOutgoingSendStatus(input.inputNode, '正在发送译文', 'ready', {
+        setWhatsAppOutgoingSendStatus(input.inputNode, resolveWhatsAppOutgoingReplayStatusMessage(prepareRequest, prepareResult), 'ready', {
           conversationId: prepareRequest.conversationId,
           sendText
         });
