@@ -289,6 +289,14 @@ interface PendingContactProfileContextSwitch {
 
 const CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES = ['schema-driven-rendering', 'contact-tags-v1'];
 
+type DesktopConsumptionModeSwitchResult = {
+  status: 'ok' | 'policy-saved-entitlement-refresh-failed';
+  policy: DesktopConsumptionModePolicyV1;
+  entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  runtimeSummary: HostRuntimeSnapshot;
+  error?: string;
+};
+
 type DesktopBridgeApi = {
   version: string;
   ping(): string;
@@ -309,7 +317,7 @@ type DesktopBridgeApi = {
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
-  }): Promise<DesktopConsumptionModePolicyV1 | null>;
+  }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
@@ -558,6 +566,10 @@ type DesktopBridgeApi = {
   onEntitlementStatusBarChanged?(listener: (payload: {
     reason: string;
     entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  }) => void): () => void;
+  onConsumptionModePolicyChanged?(listener: (payload: {
+    reason: string;
+    policy: DesktopConsumptionModePolicyV1 | null;
   }) => void): () => void;
 };
 
@@ -4930,12 +4942,109 @@ function resolveQuotaPrimaryLabel(
     case 'port':
       return locale === 'zh-CN' ? '剩余端口' : 'Remaining Ports';
     case 'day':
-      return locale === 'zh-CN' ? '剩余天数' : 'Remaining Days';
+      return locale === 'zh-CN' ? '可用天数' : 'Available Days';
     case 'character':
       return locale === 'zh-CN' ? '可用字符' : 'Available Characters';
     default:
       return locale === 'zh-CN' ? '可用额度' : 'Available Quota';
   }
+}
+
+type EntitlementSnapshotForQuotaDisplay = NonNullable<RuntimeSummary['entitlement']>['snapshot'];
+
+function parseQuotaDisplayNumber(value: string | number | null | undefined) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.trim();
+  if (!normalized) {
+    return null;
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function resolveQuotaDisplayAmountForMode(
+  statusBarSnapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
+  effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined
+) {
+  const mode = effectiveMode ?? statusBarSnapshot?.displayResourceType ?? null;
+  if (!mode) {
+    return null;
+  }
+
+  if (mode === 'day') {
+    const dayAmount = parseQuotaDisplayNumber(entitlementSnapshot?.quotaDay);
+    if (dayAmount !== null) {
+      return { amount: dayAmount, resourceType: mode };
+    }
+  }
+
+  if (mode === 'port') {
+    const portAmount = parseQuotaDisplayNumber(entitlementSnapshot?.portCount);
+    if (portAmount !== null) {
+      return { amount: portAmount, resourceType: mode };
+    }
+  }
+
+  if (mode === 'character') {
+    const characterAmount = statusBarSnapshot?.displayResourceType === 'character'
+      ? parseQuotaDisplayNumber(statusBarSnapshot.displayAmount)
+      : null;
+    if (characterAmount !== null) {
+      return { amount: characterAmount, resourceType: mode };
+    }
+    const fallbackCharacterAmount = parseQuotaDisplayNumber(entitlementSnapshot?.quotaChar);
+    if (fallbackCharacterAmount !== null) {
+      return { amount: fallbackCharacterAmount, resourceType: mode };
+    }
+  }
+
+  if (statusBarSnapshot?.displayResourceType === mode) {
+    const statusBarAmount = parseQuotaDisplayNumber(statusBarSnapshot.displayAmount);
+    if (statusBarAmount !== null) {
+      return { amount: statusBarAmount, resourceType: mode };
+    }
+  }
+
+  return null;
+}
+
+function isQuotaStatusBarUnavailable(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined) {
+  return (
+    !snapshot ||
+    snapshot.status === 'degraded' ||
+    snapshot.status === 'unavailable' ||
+    snapshot.status === 'insufficient' ||
+    snapshot.status === 'expired' ||
+    snapshot.status === 'blocked'
+  );
+}
+
+function resolveQuotaStatusBarTextForConsumptionMode(
+  statusBarSnapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
+  effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined,
+  locale: Locale
+) {
+  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode);
+  const statusBlocksCurrentDisplay =
+    isQuotaStatusBarUnavailable(statusBarSnapshot) &&
+    (!effectiveMode || statusBarSnapshot?.displayResourceType === resolved?.resourceType);
+  if (!resolved || statusBlocksCurrentDisplay) {
+    return resolveQuotaStatusBarText(statusBarSnapshot, locale);
+  }
+
+  const amount = formatQuotaStatusBarAmount(resolved.amount);
+  const unit = resolveQuotaStatusBarUnit(resolved.resourceType, locale);
+  if (resolved.resourceType === 'port') {
+    return locale === 'zh-CN' ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+  }
+  return locale === 'zh-CN' ? `${amount} ${unit}` : `${amount} ${unit}`;
 }
 
 function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
@@ -5007,6 +5116,41 @@ function renderQuotaAmountValue(
   );
 }
 
+function renderQuotaAmountValueForConsumptionMode(
+  statusBarSnapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  entitlementSnapshot: EntitlementSnapshotForQuotaDisplay | null | undefined,
+  effectiveMode: Kt4ConsumptionModeCodeV1 | null | undefined,
+  locale: Locale,
+  fallbackText: string
+) {
+  const resolved = resolveQuotaDisplayAmountForMode(statusBarSnapshot, entitlementSnapshot, effectiveMode);
+  if (!resolved) {
+    if (isQuotaStatusBarUnavailable(statusBarSnapshot)) {
+      return fallbackText;
+    }
+    return renderQuotaAmountValue(statusBarSnapshot, locale, fallbackText);
+  }
+
+  const statusBlocksCurrentDisplay =
+    isQuotaStatusBarUnavailable(statusBarSnapshot) &&
+    (!effectiveMode || statusBarSnapshot?.displayResourceType === resolved.resourceType);
+  if (statusBlocksCurrentDisplay) {
+    return fallbackText;
+  }
+
+  const amount = formatQuotaStatusBarAmount(resolved.amount);
+  const unit = resolveQuotaStatusBarUnit(resolved.resourceType, locale);
+  const suffix = locale === 'en-US' && resolved.resourceType === 'port' ? 'available' : '';
+
+  return (
+    <span className="quota-amount-text">
+      <span className="quota-amount-text__number">{amount}</span>
+      <span className="quota-amount-text__unit">{unit}</span>
+      {suffix ? <span className="quota-amount-text__suffix">{suffix}</span> : null}
+    </span>
+  );
+}
+
 function resolveQuotaStatusBarTone(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined) {
   if (!snapshot || snapshot.stale || snapshot.status === 'degraded' || snapshot.status === 'unavailable') {
     return 'degraded';
@@ -5024,12 +5168,16 @@ function resolveQuotaStatusBarSourceLabel(snapshot: DesktopResourceStatusBarSnap
   return resolveQuotaOwnershipDisplayLabel(snapshot, locale);
 }
 
-function resolveQuotaStatusBarTooltip(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
+function resolveQuotaStatusBarTooltip(
+  snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined,
+  locale: Locale,
+  displayValue?: string
+) {
   if (!snapshot) {
     return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota status is unavailable';
   }
   const source = resolveQuotaStatusBarSourceLabel(snapshot, locale);
-  const value = resolveQuotaStatusBarText(snapshot, locale);
+  const value = displayValue ?? resolveQuotaStatusBarText(snapshot, locale);
   const updatedAt = snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString(locale) : '-';
   const ownershipVersion = snapshot.quotaOwnershipVersion ? `v${snapshot.quotaOwnershipVersion}` : '';
   const parts =
@@ -5093,6 +5241,24 @@ export function App() {
     }
     summaryRenderSignatureRef.current = nextSignature;
     setSummary(nextSummary);
+  };
+
+  const commitEntitlementSummary = (nextEntitlement: NonNullable<RuntimeSummary['entitlement']>) => {
+    setSummary((current) => {
+      if (!current) {
+        return current;
+      }
+      const nextSummary = {
+        ...current,
+        entitlement: nextEntitlement
+      };
+      const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
+      if (summaryRenderSignatureRef.current === nextSignature) {
+        return current;
+      }
+      summaryRenderSignatureRef.current = nextSignature;
+      return nextSummary;
+    });
   };
 
   const commitPluginResolutionSnapshot = (nextSnapshot: HostPluginResolutionSnapshot | null) => {
@@ -5984,23 +6150,18 @@ export function App() {
       setQuotaStatusBarRefreshState('idle');
       setQuotaStatusBarLastRefreshError(null);
       scheduleQuotaStatusBarRefresh();
-      setSummary((current) => {
-        if (!current) {
-          return current;
-        }
-        const nextSummary = {
-          ...current,
-          entitlement: payload.entitlement
-        };
-        const nextSignature = buildRuntimeSummaryRenderSignature(nextSummary);
-        if (summaryRenderSignatureRef.current === nextSignature) {
-          return current;
-        }
-        summaryRenderSignatureRef.current = nextSignature;
-        return nextSummary;
-      });
+      commitEntitlementSummary(payload.entitlement);
     });
   }, [bridge, isAuthenticated, windowState?.isFocused]);
+
+  useEffect(() => {
+    if (!bridge?.onConsumptionModePolicyChanged) {
+      return undefined;
+    }
+    return bridge.onConsumptionModePolicyChanged((payload) => {
+      setConsumptionModePolicy(payload?.policy ?? null);
+    });
+  }, [bridge]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -6686,12 +6847,27 @@ export function App() {
     setPendingConsumptionMode(selectedMode);
     clearAppError();
     try {
-      const [policy, runtimeSummary] = await Promise.all([
-        bridge.switchMyConsumptionMode({ selectedMode }),
-        bridge.getRuntimeSummary()
-      ]);
-      setConsumptionModePolicy(policy);
-      commitSummary(runtimeSummary);
+      const result = await bridge.switchMyConsumptionMode({ selectedMode });
+      setConsumptionModePolicy(result.policy);
+      commitSummary(result.runtimeSummary);
+      quotaStatusBarRefreshInFlightRef.current = false;
+      setQuotaStatusBarRefreshState('idle');
+      if (result.status === 'policy-saved-entitlement-refresh-failed') {
+        const refreshError =
+          result.error ??
+          (locale === 'zh-CN' ? '额度状态刷新失败' : 'Quota status refresh failed');
+        setQuotaStatusBarLastRefreshError(refreshError);
+        scheduleQuotaStatusBarRefresh(QUOTA_STATUS_BAR_RETRY_MS);
+        showAppMessage(
+          locale === 'zh-CN'
+            ? '消费模式已保存，额度状态刷新失败，稍后自动重试。'
+            : 'Consumption mode saved; quota status refresh failed and will retry.',
+          'error'
+        );
+        return;
+      }
+      setQuotaStatusBarLastRefreshError(null);
+      scheduleQuotaStatusBarRefresh();
       showAppMessage(
         locale === 'zh-CN'
           ? `消费模式已切换为${formatConsumptionModeLabel(selectedMode, locale)}`
@@ -8420,8 +8596,15 @@ export function App() {
   const entitlementState = summary?.entitlement;
   const entitlementSnapshot = entitlementState?.snapshot;
   const quotaStatusBarSnapshot = entitlementState?.statusBar ?? null;
+  const effectiveConsumptionMode =
+    consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
   const quotaStatusBarText = isAuthenticated
-    ? resolveQuotaStatusBarText(quotaStatusBarSnapshot, locale)
+    ? resolveQuotaStatusBarTextForConsumptionMode(
+        quotaStatusBarSnapshot,
+        entitlementSnapshot,
+        effectiveConsumptionMode,
+        locale
+      )
     : locale === 'zh-CN'
       ? '未登录'
       : 'Not signed in';
@@ -8430,7 +8613,13 @@ export function App() {
     : locale === 'zh-CN'
       ? '配额'
       : 'Quota';
-  const quotaStatusBarDisplayValue = renderQuotaAmountValue(quotaStatusBarSnapshot, locale, quotaStatusBarText);
+  const quotaStatusBarDisplayValue = renderQuotaAmountValueForConsumptionMode(
+    quotaStatusBarSnapshot,
+    entitlementSnapshot,
+    effectiveConsumptionMode,
+    locale,
+    quotaStatusBarText
+  );
   const quotaStatusBarTone = isAuthenticated ? resolveQuotaStatusBarTone(quotaStatusBarSnapshot) : 'degraded';
   const quotaStatusBarScopeIcon =
     quotaStatusBarTone === 'personal' ? (
@@ -8441,7 +8630,7 @@ export function App() {
       <IconActivity size={15} stroke={1.85} />
     );
   const quotaStatusBarTooltip = isAuthenticated
-    ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale)
+    ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
     : locale === 'zh-CN'
       ? '登录后显示当前配额'
       : 'Current quota is shown after sign-in';
@@ -8540,13 +8729,9 @@ export function App() {
       return left.pluginId.localeCompare(right.pluginId);
     });
   })();
-  const effectiveConsumptionMode =
-    consumptionModePolicy?.effectiveMode ?? resolveConsumptionModeCodeFromSnapshot(entitlementSnapshot?.consumeMode);
-  const entitlementModeLabel = quotaStatusBarSnapshot?.quotaOwnershipMode || quotaStatusBarSnapshot?.displayScope
-    ? resolveQuotaOwnershipDisplayLabel(quotaStatusBarSnapshot, locale)
-    : formatConsumptionModeLabel(effectiveConsumptionMode, locale);
+  const entitlementModeLabel = formatConsumptionModeLabel(effectiveConsumptionMode, locale);
   const entitlementPrimaryLabel = resolveQuotaPrimaryLabel(
-    quotaStatusBarSnapshot?.displayResourceType ?? effectiveConsumptionMode,
+    effectiveConsumptionMode ?? quotaStatusBarSnapshot?.displayResourceType,
     locale
   );
   const networkProbe =

@@ -1,4 +1,4 @@
-import type { TranslationModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
+import type { TranslationModeV1, TranslationObservedConsumptionModeV1, TranslationRequestV1, TranslationResultV1 } from '@kt4/contracts';
 import { sanitizeHttpHeaders } from '@kt4/communication';
 import type { TranslationProvider } from '@kt4/translation';
 
@@ -20,6 +20,7 @@ interface RemoteRuntimeDispatchRequest {
   text: string;
   contextMessages?: string[];
   expectedQuotaOwnershipVersion?: number;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
 }
 
 interface RemoteRuntimeDispatchUsage {
@@ -118,6 +119,7 @@ function buildGatewayRequest(
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     text: request.text,
+    ...(request.observedConsumptionMode ? { observedConsumptionMode: request.observedConsumptionMode } : {}),
     ...(typeof request.expectedQuotaOwnershipVersion === 'number' && Number.isFinite(request.expectedQuotaOwnershipVersion)
       ? { expectedQuotaOwnershipVersion: Math.max(0, Math.floor(request.expectedQuotaOwnershipVersion)) }
       : {}),

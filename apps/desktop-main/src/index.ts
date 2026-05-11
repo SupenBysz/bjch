@@ -1225,6 +1225,7 @@ function buildLocalTranslationPreparePayload(request: TranslationRequestV1): Tra
   const authSnapshot = authRuntime.snapshot();
   const identity = runtimeIdentityRuntime.snapshot().identity;
   const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
+  const observedConsumptionMode = normalizeConsumptionModeCode(request.observedConsumptionMode ?? resolveCurrentConsumptionMode());
   return {
     requestId: request.requestId,
     conversationId: request.conversationId,
@@ -1239,7 +1240,10 @@ function buildLocalTranslationPreparePayload(request: TranslationRequestV1): Tra
     sourceLang: request.sourceLang,
     targetLang: request.targetLang,
     text: request.text,
-    ...(typeof expectedQuotaOwnershipVersion === 'number' ? { expectedQuotaOwnershipVersion } : {})
+    observedConsumptionMode,
+    ...(observedConsumptionMode === 'character' && typeof expectedQuotaOwnershipVersion === 'number'
+      ? { expectedQuotaOwnershipVersion }
+      : {})
   };
 }
 
@@ -1358,6 +1362,7 @@ function buildLocalTranslationSettlePayload(
   const authSnapshot = authRuntime.snapshot();
   const identity = runtimeIdentityRuntime.snapshot().identity;
   const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
+  const observedConsumptionMode = normalizeConsumptionModeCode(request.observedConsumptionMode ?? resolveCurrentConsumptionMode());
   return {
     requestId: request.requestId,
     conversationId: request.conversationId,
@@ -1382,7 +1387,10 @@ function buildLocalTranslationSettlePayload(
     translatedText: result.translatedText ?? '',
     detectedSourceLang: result.detectedSourceLang,
     latencyMs: result.usage.totalMs ?? result.usage.latencyMs,
-    ...(typeof expectedQuotaOwnershipVersion === 'number' ? { expectedQuotaOwnershipVersion } : {})
+    observedConsumptionMode,
+    ...(observedConsumptionMode === 'character' && typeof expectedQuotaOwnershipVersion === 'number'
+      ? { expectedQuotaOwnershipVersion }
+      : {})
   };
 }
 
@@ -1805,15 +1813,56 @@ function resolveCurrentQuotaOwnershipVersion(preferredVersion?: number) {
     : undefined;
 }
 
-function withCurrentQuotaOwnershipVersion<T extends TranslationRequestV1>(request: T): T {
+function normalizeConsumptionModeCode(value?: string): Kt4ConsumptionModeCodeV1 {
+  return value === 'port' || value === 'day' || value === 'character' ? value : 'character';
+}
+
+function resolveCurrentConsumptionMode(): Kt4ConsumptionModeCodeV1 {
+  return normalizeConsumptionModeCode(consumptionModeRuntime.snapshot().policy?.effectiveMode);
+}
+
+function withCurrentTranslationConsumptionMode<T extends TranslationRequestV1>(request: T): T {
+  const observedConsumptionMode = normalizeConsumptionModeCode(request.observedConsumptionMode ?? resolveCurrentConsumptionMode());
   const expectedQuotaOwnershipVersion = resolveCurrentQuotaOwnershipVersion(request.expectedQuotaOwnershipVersion);
-  if (typeof expectedQuotaOwnershipVersion !== 'number') {
-    return request;
-  }
-  return {
+  const next: T = {
     ...request,
-    expectedQuotaOwnershipVersion
+    observedConsumptionMode
   };
+  if (observedConsumptionMode !== 'character') {
+    delete next.expectedQuotaOwnershipVersion;
+    return next;
+  }
+  if (typeof expectedQuotaOwnershipVersion === 'number') {
+    next.expectedQuotaOwnershipVersion = expectedQuotaOwnershipVersion;
+  }
+  return next;
+}
+
+function isConsumptionModeChangedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return message.includes('translation consumption mode changed') || message.includes('translation_consumption_mode_changed');
+}
+
+async function translateWithCurrentConsumptionMode(
+  request: TranslationRequestV1,
+  reason: string
+): Promise<TranslationResultV1> {
+  try {
+    return await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(request));
+  } catch (error) {
+    if (!isConsumptionModeChangedError(error)) {
+      throw error;
+    }
+    await consumptionModeRuntime.sync(buildCorrelationId(`desktop-consumption-mode-refresh-${reason}`)).catch((syncError) => {
+      console.warn('[consumption-mode] refresh after mode change failed', {
+        reason,
+        error: syncError instanceof Error ? syncError.message : String(syncError)
+      });
+    });
+    const retryRequest = { ...request };
+    delete retryRequest.observedConsumptionMode;
+    return await translationOrchestrator.translate(withCurrentTranslationConsumptionMode(retryRequest));
+  }
 }
 
 function refreshEntitlementAfterChargedTranslation(result: TranslationResultV1, reason: string) {
@@ -1835,12 +1884,31 @@ function refreshEntitlementAfterChargedTranslation(result: TranslationResultV1, 
   }, ENTITLEMENT_CHARGED_TRANSLATION_REFRESH_COALESCE_MS);
 }
 
+interface DesktopConsumptionModeSwitchResult {
+  status: 'ok' | 'policy-saved-entitlement-refresh-failed';
+  policy: DesktopConsumptionModePolicyV1;
+  entitlement: ReturnType<typeof entitlementRuntime.snapshot>;
+  runtimeSummary: HostRuntimeSnapshot;
+  error?: string;
+}
+
 function broadcastEntitlementStatusBarChanged(reason: string, entitlement: ReturnType<typeof entitlementRuntime.snapshot>) {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
       sendDesktopChannel(window.webContents, 'kt4-desktop:entitlement-statusbar-changed', {
         reason,
         entitlement
+      });
+    }
+  }
+}
+
+function broadcastConsumptionModePolicyChanged(reason: string, policy: DesktopConsumptionModePolicyV1 | null) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:consumption-mode-policy-changed', {
+        reason,
+        policy
       });
     }
   }
@@ -3685,7 +3753,7 @@ const messageDisplayTranslationResolver = createMessageDisplayTranslationResolve
   maxConcurrency: 0,
   async translate(request) {
     try {
-      const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(request));
+      const result = await translateWithCurrentConsumptionMode(request, 'message-display-translation');
       refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-message-display-translation');
       return result;
     } finally {
@@ -7848,8 +7916,7 @@ async function requestTranslationWithPipeline(request: TranslationArchiveAwareRe
     }
   });
 
-  const meteredRequest = withCurrentQuotaOwnershipVersion(request);
-  const result = await translationOrchestrator.translate(meteredRequest);
+  const result = await translateWithCurrentConsumptionMode(request, 'translation');
   translationSnapshot = translationOrchestrator.snapshot();
   refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation');
 
@@ -8400,7 +8467,7 @@ function createPilotHostApi(binding: PilotHostBinding): PluginHostApiV1 {
       appendEvent: processConversationEvent,
       async translate(translationRequest) {
         try {
-          const result = await translationOrchestrator.translate(withCurrentQuotaOwnershipVersion(translationRequest));
+          const result = await translateWithCurrentConsumptionMode(translationRequest, 'outgoing-translation');
           refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-outgoing-translation');
           return result;
         } finally {
@@ -15304,10 +15371,10 @@ ipcMain.handle(
         if (cached) {
           return cached;
         }
-        const meteredRequest = withCurrentQuotaOwnershipVersion(translationRequest);
+        const meteredRequest = withCurrentTranslationConsumptionMode(translationRequest);
         const result =
           selectedProvider === 'ai-context'
-            ? await translationOrchestrator.translate(meteredRequest)
+            ? await translateWithCurrentConsumptionMode(translationRequest, 'translation-preview')
             : await executeFastLocalComposerTranslationPreview(meteredRequest, requestWithContext);
         writeLocalTranslationPreviewResultCache(previewCacheKey, result);
         refreshEntitlementAfterChargedTranslation(result, 'desktop-entitlement-after-translation-preview');
@@ -15967,6 +16034,54 @@ ipcMain.handle(
   }
 );
 
+async function buildDesktopRuntimeSummary(args?: {
+  forceEntitlementRefresh?: boolean;
+  skipEntitlementRefresh?: boolean;
+}): Promise<HostRuntimeSnapshot> {
+  await syncPrivateServiceContext();
+  if (!args?.skipEntitlementRefresh) {
+    if (args?.forceEntitlementRefresh) {
+      await refreshEntitlementRuntime('desktop-entitlement-statusbar-manual-refresh');
+    } else {
+      await entitlementRuntime.syncIfStale('desktop-entitlement-statusbar-summary', 30_000);
+    }
+  }
+  const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
+    proxySelector.select({
+      platform: 'telegram',
+      sessionId: 'telegram-pilot-session'
+    }),
+    runtime.snapshot(),
+    contactProfileRuntime.getServiceCompatibilitySnapshot()
+  ]);
+  return {
+    ...snapshot,
+    services: snapshot.services.map((service) =>
+      service.serviceName === contactProfileServiceSnapshot.serviceName
+        ? {
+            ...service,
+            status: contactProfileServiceSnapshot.status,
+            capabilities: contactProfileServiceSnapshot.capabilities,
+            requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
+            missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
+            lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
+            lastError: contactProfileServiceSnapshot.lastError
+          }
+        : service
+    ),
+    translation: {
+      ...snapshot.translation,
+      ...translationSnapshot
+    },
+    proxy: snapshot.proxy
+      ? {
+          ...snapshot.proxy,
+          selectedNodeId: selectedNode?.id ?? snapshot.proxy.selectedNodeId ?? null
+        }
+      : undefined
+  };
+}
+
 ipcMain.handle(
   'kt4-desktop:get-runtime-summary',
   async (
@@ -15975,46 +16090,7 @@ ipcMain.handle(
       forceEntitlementRefresh?: boolean;
     }
   ): Promise<HostRuntimeSnapshot> => {
-    await syncPrivateServiceContext();
-    if (args?.forceEntitlementRefresh) {
-      await refreshEntitlementRuntime('desktop-entitlement-statusbar-manual-refresh');
-    } else {
-      await entitlementRuntime.syncIfStale('desktop-entitlement-statusbar-summary', 30_000);
-    }
-    const [selectedNode, snapshot, contactProfileServiceSnapshot] = await Promise.all([
-      proxySelector.select({
-        platform: 'telegram',
-        sessionId: 'telegram-pilot-session'
-      }),
-      runtime.snapshot(),
-      contactProfileRuntime.getServiceCompatibilitySnapshot()
-    ]);
-    return {
-      ...snapshot,
-      services: snapshot.services.map((service) =>
-        service.serviceName === contactProfileServiceSnapshot.serviceName
-          ? {
-              ...service,
-              status: contactProfileServiceSnapshot.status,
-              capabilities: contactProfileServiceSnapshot.capabilities,
-              requiredCapabilities: contactProfileServiceSnapshot.requiredCapabilities,
-              missingCapabilities: contactProfileServiceSnapshot.missingCapabilities,
-              lastCheckedAt: contactProfileServiceSnapshot.lastCheckedAt,
-              lastError: contactProfileServiceSnapshot.lastError
-            }
-          : service
-      ),
-      translation: {
-        ...snapshot.translation,
-        ...translationSnapshot
-      },
-      proxy: snapshot.proxy
-        ? {
-            ...snapshot.proxy,
-            selectedNodeId: selectedNode?.id ?? snapshot.proxy.selectedNodeId ?? null
-          }
-        : undefined
-    };
+    return buildDesktopRuntimeSummary(args);
   }
 );
 
@@ -16101,13 +16177,25 @@ ipcMain.handle(
     args: {
       selectedMode: Kt4ConsumptionModeCodeV1;
     }
-  ): Promise<DesktopConsumptionModePolicyV1 | null> => {
-    const refreshed = await consumptionModeRuntime.switchMode(
-      args.selectedMode,
-      buildCorrelationId('desktop-consumption-mode-switch')
-    );
-    await entitlementRuntime.sync('desktop-entitlement-after-mode-switch');
-    return refreshed.policy ?? null;
+  ): Promise<DesktopConsumptionModeSwitchResult> => {
+    const correlationId = buildCorrelationId('desktop-consumption-mode-switch');
+    const refreshed = await consumptionModeRuntime.switchMode(args.selectedMode, correlationId);
+    if (refreshed.status !== 'ready' || !refreshed.policy) {
+      throw new Error(refreshed.lastError ?? 'desktop_consumption_mode_switch_failed');
+    }
+
+    const policy = refreshed.policy;
+    broadcastConsumptionModePolicyChanged(correlationId, policy);
+    const entitlement = await refreshEntitlementRuntime('desktop-entitlement-after-mode-switch');
+    const runtimeSummary = await buildDesktopRuntimeSummary({ skipEntitlementRefresh: true });
+    const entitlementRefreshFailed = entitlement.status === 'failed';
+    return {
+      status: entitlementRefreshFailed ? 'policy-saved-entitlement-refresh-failed' : 'ok',
+      policy,
+      entitlement,
+      runtimeSummary,
+      ...(entitlementRefreshFailed && entitlement.lastError ? { error: entitlement.lastError } : {})
+    };
   }
 );
 

@@ -14,6 +14,8 @@ export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'refine
 
 export type ComposerTranslationChannelV1 = 'local-provider' | 'gpt-input-refine-translate';
 
+export type TranslationObservedConsumptionModeV1 = 'character' | 'port' | 'day';
+
 export type TranslationRequestPurposeV1 =
   | 'input_google'
   | 'input_gpt'
@@ -151,6 +153,7 @@ export interface TranslationRequestV1 {
   contextDigest?: string;
   priority?: 'high' | 'low';
   expectedQuotaOwnershipVersion?: number;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
 }
 
 export interface TranslationUsageV1 {
@@ -192,6 +195,9 @@ export interface TranslationUsageV1 {
   quotaOwnershipMode?: 'shared' | 'allocated';
   quotaOwnershipVersion?: number;
   displayScope?: string;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
+  effectiveConsumptionMode?: TranslationObservedConsumptionModeV1;
+  billingResourceType?: 'character' | 'port' | 'day';
 }
 
 export interface TranslationResultV1 {
@@ -224,6 +230,7 @@ export interface TranslationClientExecutionPrepareRequestV1 {
   text: string;
   quotaSourceMode?: 'inherited' | 'personal';
   expectedQuotaOwnershipVersion?: number;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
   forceRefresh?: boolean;
 }
 
@@ -287,6 +294,7 @@ export interface TranslationClientExecutionSettleRequestV1 {
   latencyMs?: number;
   requestFingerprint?: string;
   expectedQuotaOwnershipVersion?: number;
+  observedConsumptionMode?: TranslationObservedConsumptionModeV1;
 }
 
 export interface TranslationClientExecutionResultV1 {

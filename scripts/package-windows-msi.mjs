@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const SUPPORTED_ARCHES = new Set(['x64', 'arm64']);
+const arch = process.argv[2] ?? 'x64';
+
+if (!SUPPORTED_ARCHES.has(arch)) {
+  console.error(`Unsupported Windows MSI arch: ${arch}`);
+  console.error(`Expected one of: ${Array.from(SUPPORTED_ARCHES).join(', ')}`);
+  process.exit(1);
+}
+
+const rootDir = process.cwd();
+const require = createRequire(import.meta.url);
+const rootPackage = require(path.join(rootDir, 'package.json'));
+const version = normalizeMsiVersion(rootPackage.version ?? '0.0.0');
+const sourceDir = path.join(rootDir, 'release', `bjch-win32-${arch}`);
+const outputDir = path.join(rootDir, 'release', 'msi');
+const wxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wxs`);
+const msiPath = path.join(outputDir, `bjch-${version}-win-${arch}.msi`);
+const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${version}-win-${arch}.msi`);
+const wixlArch = arch === 'arm64' ? 'x64' : arch;
+
+const MSI_PRODUCT_NAME = 'BJCH';
+const MSI_INSTALL_FOLDER_NAME = 'BJCH';
+const MSI_MANUFACTURER = 'KT4';
+const MSI_UPGRADE_CODES = {
+  x64: 'B5AC9A32-A479-46F2-B26F-D9B088E89753',
+  arm64: '7C98229F-01F0-4E98-B17E-A7F77C1D2E65'
+};
+
+if (!fs.existsSync(sourceDir)) {
+  throw new Error(`Windows app directory is missing: ${sourceDir}. Run package:win:${arch}:dir first.`);
+}
+if (!fs.existsSync(path.join(sourceDir, 'bjch.exe'))) {
+  throw new Error(`Windows app executable is missing: ${path.join(sourceDir, 'bjch.exe')}`);
+}
+
+fs.mkdirSync(outputDir, { recursive: true });
+
+const componentRefs = ['ApplicationShortcut'];
+const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
+const wxs = `<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="1033" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="${MSI_INSTALL_FOLDER_NAME}">
+${indent(installTree, 10)}
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="${MSI_PRODUCT_NAME}">
+          <Component Id="ApplicationShortcut" Guid="${stableGuid(`shortcut:${arch}`)}" Win64="yes">
+            <Shortcut Id="ApplicationStartMenuShortcut" Name="${MSI_PRODUCT_NAME}" Description="${MSI_PRODUCT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="DefaultFeature" Title="${MSI_PRODUCT_NAME}" Level="1">
+${componentRefs.map((id) => `      <ComponentRef Id="${id}" />`).join('\n')}
+    </Feature>
+  </Product>
+</Wix>
+`;
+
+fs.writeFileSync(wxsPath, wxs);
+fs.rmSync(msiPath, { force: true });
+fs.rmSync(localizedMsiPath, { force: true });
+
+if (arch === 'arm64') {
+  console.warn('wixl does not support native arm64 MSI templates; building an x64 MSI database with arm64 application files.');
+}
+
+const wixl = spawnSync('wixl', ['-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
+  cwd: rootDir,
+  stdio: 'inherit'
+});
+if (wixl.status !== 0) {
+  process.exit(wixl.status ?? 1);
+}
+fs.copyFileSync(msiPath, localizedMsiPath);
+
+console.log(`Wrote Windows MSI to: ${path.relative(rootDir, msiPath)}`);
+console.log(`Wrote localized Windows MSI copy to: ${path.relative(rootDir, localizedMsiPath)}`);
+
+function normalizeMsiVersion(value) {
+  const parts = `${value}`.trim().split('.').map((part) => part.replace(/\D+/g, '') || '0');
+  while (parts.length < 3) {
+    parts.push('0');
+  }
+  return parts.slice(0, 3).join('.');
+}
+
+function renderDirectory(absDir, _parentId, relativeDir) {
+  const entries = fs.readdirSync(absDir, { withFileTypes: true })
+    .filter((entry) => entry.name !== '.DS_Store')
+    .sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) {
+        return a.isDirectory() ? -1 : 1;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+  const lines = [];
+  for (const entry of entries) {
+    const absPath = path.join(absDir, entry.name);
+    const relPath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      const directoryId = stableId('D', relPath);
+      const children = renderDirectory(absPath, directoryId, relPath);
+      lines.push(`<Directory Id="${directoryId}" Name="${xmlAttr(entry.name)}">`);
+      if (children.trim()) {
+        lines.push(indent(children, 2));
+      }
+      lines.push('</Directory>');
+      continue;
+    }
+    if (!entry.isFile()) {
+      continue;
+    }
+    const componentId = stableId('C', relPath);
+    const fileId = stableId('F', relPath);
+    componentRefs.push(componentId);
+    lines.push(`<Component Id="${componentId}" Guid="${stableGuid(`file:${arch}:${relPath}`)}" Win64="yes">`);
+    lines.push(`  <File Id="${fileId}" Name="${xmlAttr(entry.name)}" Source="$(var.SourceDir)/${xmlAttr(relPath)}" KeyPath="yes" />`);
+    lines.push('</Component>');
+  }
+  return lines.join('\n');
+}
+
+function stableId(prefix, value) {
+  return `${prefix}_${crypto.createHash('sha1').update(value).digest('hex').slice(0, 24)}`;
+}
+
+function stableGuid(value) {
+  const hash = crypto.createHash('sha1').update(value).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.toString('hex').slice(0, 32).toUpperCase();
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function xmlAttr(value) {
+  return `${value}`
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function indent(value, spaces) {
+  const prefix = ' '.repeat(spaces);
+  return value
+    .split('\n')
+    .map((line) => (line ? `${prefix}${line}` : line))
+    .join('\n');
+}

@@ -111,6 +111,14 @@ import type {
   RuntimeSendGateResultV1
 } from '@kt4/contracts';
 
+type DesktopConsumptionModeSwitchResult = {
+  status: 'ok' | 'policy-saved-entitlement-refresh-failed';
+  policy: DesktopConsumptionModePolicyV1;
+  entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  runtimeSummary: HostRuntimeSnapshot;
+  error?: string;
+};
+
 type DesktopWindowTheme = 'light' | 'dark';
 
 interface ContactProfileCachedMatchRequest {
@@ -577,7 +585,7 @@ export interface DesktopBridgeApi {
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
   switchMyConsumptionMode(args: {
     selectedMode: Kt4ConsumptionModeCodeV1;
-  }): Promise<DesktopConsumptionModePolicyV1 | null>;
+  }): Promise<DesktopConsumptionModeSwitchResult>;
   listMyTeams(): Promise<DesktopTeamSummaryV1[]>;
   getMyTeamOverview(): Promise<DesktopTeamOverviewV1>;
   createMyTeam(args: DesktopTeamCreateRequestV1): Promise<DesktopTeamDetailV1>;
@@ -905,6 +913,10 @@ export interface DesktopBridgeApi {
   onEntitlementStatusBarChanged(listener: (payload: {
     reason: string;
     entitlement: NonNullable<HostRuntimeSnapshot['entitlement']>;
+  }) => void): () => void;
+  onConsumptionModePolicyChanged(listener: (payload: {
+    reason: string;
+    policy: DesktopConsumptionModePolicyV1 | null;
   }) => void): () => void;
 }
 
@@ -1572,6 +1584,18 @@ const bridgeApi: DesktopBridgeApi = {
       listener(payload);
     };
     return onDesktopChannel('entitlement-statusbar-changed', handler);
+  },
+  onConsumptionModePolicyChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: {
+        reason: string;
+        policy: DesktopConsumptionModePolicyV1 | null;
+      }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('consumption-mode-policy-changed', handler);
   }
 };
 

@@ -66,15 +66,16 @@ export function createConsumptionModeRuntime(options: ConsumptionModeRuntimeOpti
             correlationId,
             identitySnapshot.identity
           );
-
       state = {
         status: 'ready',
         policy,
         lastSyncAt: new Date().toISOString()
       };
     } catch (error) {
+      const previousPolicy = state.policy;
       state = {
         status: 'failed',
+        policy: previousPolicy,
         lastError: error instanceof Error ? error.message : 'desktop_consumption_mode_sync_failed',
         lastSyncAt: new Date().toISOString()
       };
