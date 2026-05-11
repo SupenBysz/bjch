@@ -44,7 +44,6 @@ import type {
 } from '@kt4/host-core';
 import {
   IconActivity,
-  IconBell,
   IconBug,
   IconChevronDown,
   IconBrandChrome,
@@ -184,7 +183,6 @@ import loginLightSettingsIcon from './assets/login/login-light-settings-icon.svg
 import loginLightToolBg from './assets/login/login-light-tool-bg.svg';
 import loginPasswordIcon from './assets/login/login-password-icon.svg';
 import homeHeroIcon from './assets/home/home-hero-icon.png';
-import homeAnnouncementIcon from './assets/home/home-announcement-icon.png';
 import homeNavActiveHomeIcon from './assets/home/home-nav-home-active.svg';
 import homeOverviewAvatar from './assets/home/home-overview-avatar.png';
 import homeOverviewIconAccount from './assets/home/home-overview-icon-account.svg';
@@ -5517,6 +5515,12 @@ export function App() {
   const effectiveTextLogo = resolveBrandTextLogo(effectiveBrand, locale);
   const effectiveHorizontalLogoUrl = resolveBrandHorizontalLogoUrl(effectiveBrand);
   const effectiveSquareLogoUrl = resolveBrandSquareLogoUrl(effectiveBrand);
+  const effectiveNotificationLogoUrl = effectiveSquareLogoUrl || effectiveHorizontalLogoUrl;
+  const effectiveNotificationLogoText =
+    effectiveTextLogo.trim().slice(0, 2) ||
+    effectiveClientTitle.trim().slice(0, 2) ||
+    effectiveApplicationTitle.trim().slice(0, 2) ||
+    'KT';
   const effectiveClientTheme = resolveBrandClientTheme(effectiveBrand, colorMode);
   const brandThemeStyle = buildBrandThemeStyle(effectiveClientTheme);
   const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
@@ -13122,7 +13126,13 @@ export function App() {
                   title={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
                   onClick={() => void bridge?.openAnnouncementsList({ locale, theme: colorMode })}
                 >
-                  <IconBell size={26} stroke={1.35} />
+                  <span className="workspace-notification-brand-icon" aria-hidden="true">
+                    {effectiveNotificationLogoUrl ? (
+                      <img src={effectiveNotificationLogoUrl} alt="" />
+                    ) : (
+                      <span>{effectiveNotificationLogoText}</span>
+                    )}
+                  </span>
                 </ActionIcon>
               </Indicator>
 
@@ -15448,7 +15458,13 @@ export function App() {
                               {homeAnnouncementDisplayText}
                             </Text>
                             <Box className="home-announcement-card__icon" aria-hidden="true">
-                              <img src={homeAnnouncementIcon} alt="" />
+                              <span className="workspace-notification-brand-icon workspace-notification-brand-icon--home">
+                                {effectiveNotificationLogoUrl ? (
+                                  <img src={effectiveNotificationLogoUrl} alt="" />
+                                ) : (
+                                  <span>{effectiveNotificationLogoText}</span>
+                                )}
+                              </span>
                             </Box>
                           </Box>
 
@@ -18700,6 +18716,8 @@ export function App() {
           item={announcementModalItem}
           locale={locale}
           variant="modal"
+          brandLogoUrl={effectiveNotificationLogoUrl}
+          brandLogoText={effectiveNotificationLogoText}
           emptyTitle={locale === 'zh-CN' ? '公告不存在或已过期' : 'Announcement unavailable'}
           emptyDescription={locale === 'zh-CN' ? '可以从顶部公告中心查看其它公告。' : 'Open the announcement center for other announcements.'}
           onDismiss={handleAnnouncementModalDismiss}

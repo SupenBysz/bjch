@@ -1045,6 +1045,22 @@ function resolveDesktopAppTitle(snapshot: DesktopAuthSnapshotV1 | null | undefin
   );
 }
 
+function resolveDesktopBrandLogoRendererQuery(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
+  const brand = resolveDesktopBrandProfile(snapshot);
+  const locale = resolveDesktopBrandLocale();
+  const logoUrl = normalizeConfiguredText(brand.squareLogoUrl) || normalizeConfiguredText(brand.horizontalLogoUrl);
+  const logoText =
+    resolveLocalizedBrandText(brand.textLogo, locale) ||
+    resolveLocalizedBrandText(brand.clientTitle, locale) ||
+    resolveLocalizedBrandText(brand.applicationTitle, locale) ||
+    DEFAULT_APP_DISPLAY_NAME;
+
+  return {
+    ...(logoUrl ? { brandLogoUrl: logoUrl } : {}),
+    brandLogoText: logoText
+  };
+}
+
 function syncDesktopBrandPresentation(snapshot: DesktopAuthSnapshotV1 | null | undefined = authRuntime.snapshot()) {
   const appTitle = resolveDesktopAppTitle(snapshot);
   app.setName(appTitle);
@@ -14137,7 +14153,8 @@ async function openAnnouncementsPanelWindow(
 
   void loadRendererWindow(panelWindow, buildThemedRendererQuery({
     modal: 'announcements-list',
-    locale: args.locale
+    locale: args.locale,
+    ...resolveDesktopBrandLogoRendererQuery()
   }, theme)).catch((error) => {
     if (!panelWindow.isDestroyed()) {
       panelWindow.destroy();
@@ -14231,7 +14248,8 @@ async function openAnnouncementDetailWindow(
   void loadRendererWindow(detailWindow, buildThemedRendererQuery({
     modal: 'announcement-detail',
     locale: args.locale,
-    announcementId: args.announcementId
+    announcementId: args.announcementId,
+    ...resolveDesktopBrandLogoRendererQuery()
   }, theme)).catch((error) => {
     if (!detailWindow.isDestroyed()) {
       detailWindow.destroy();

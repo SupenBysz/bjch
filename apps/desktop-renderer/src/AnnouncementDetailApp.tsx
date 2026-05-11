@@ -5,8 +5,7 @@ import type {
   ClientAnnouncementV1
 } from '@kt4/contracts';
 import { ThemedWindowShell, resolveWindowThemeFromLocation, type DesktopWindowTheme } from './components/shared/window-appearance';
-import announcementIcon from './assets/home/home-announcement-icon.png';
-import announcementIconFlipped from './assets/home/home-announcement-icon-flipped.png';
+import { AnnouncementBrandIcon } from './components/shared/AnnouncementContent';
 
 interface AnnouncementDetailBridgeApi {
   getAnnouncement(args: { announcementId: string; locale: AnnouncementLocaleV1 }): Promise<ClientAnnouncementV1 | null>;
@@ -80,6 +79,8 @@ export function AnnouncementDetailApp() {
   const locale = resolveLocale(params.get('locale'));
   const theme = resolveWindowThemeFromLocation();
   const announcementId = params.get('announcementId')?.trim() ?? '';
+  const brandLogoUrl = params.get('brandLogoUrl')?.trim() || undefined;
+  const brandLogoText = params.get('brandLogoText')?.trim() || undefined;
   const [item, setItem] = useState<ClientAnnouncementV1 | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -180,9 +181,7 @@ export function AnnouncementDetailApp() {
         <header className="announcement-detail-window__header">
           <div className="announcement-detail-window__heading">
             <div className="announcement-detail-window__eyebrow">
-              <span className="announcement-detail-window__title-icon" aria-hidden="true">
-                <img src={announcementIcon} alt="" />
-              </span>
+              <AnnouncementBrandIcon className="announcement-detail-window__title-icon" brandLogoUrl={brandLogoUrl} brandLogoText={brandLogoText} />
               <span>{item ? severityTitle(item, locale) : locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}</span>
             </div>
             <h1>{item?.title ?? (locale === 'zh-CN' ? '公告详情' : 'Announcement detail')}</h1>
@@ -195,9 +194,7 @@ export function AnnouncementDetailApp() {
 
         <main className="announcement-detail-window__body kt4-themed-scrollbar">
           {item ? (
-            <span className="announcement-detail-window__watermark" aria-hidden="true">
-              <img src={announcementIconFlipped} alt="" />
-            </span>
+            <AnnouncementBrandIcon className="announcement-detail-window__watermark announcement-detail-window__watermark--brand" brandLogoUrl={brandLogoUrl} brandLogoText={brandLogoText} />
           ) : null}
           {loading ? (
             <div className="announcement-detail-window__state">

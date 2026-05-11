@@ -1481,6 +1481,44 @@ select {
   overflow: hidden;
 }
 
+.workspace-notification-brand-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--kt4-brand-border, #d8c29b) 78%, transparent);
+  background: color-mix(in srgb, var(--kt4-brand-surface-soft, #fff5df) 86%, transparent);
+  color: var(--kt4-brand-accent, #cf8d2b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 1;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  overflow: hidden;
+}
+
+.workspace-notification-brand-icon--home {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.workspace-notification-brand-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.workspace-notification-brand-icon > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
 .platform-identity-avatar__text {
   display: inline-flex;
   align-items: center;
@@ -9471,7 +9509,6 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform: scaleX(-1);
 }
 
 .workspace-shell-frame[data-workspace-theme='dark'][data-home-scene='true'] .home-announcement-card {
@@ -10808,6 +10845,39 @@ textarea.kt4-themed-field__input {
   object-fit: contain;
 }
 
+.announcement-detail-window__title-icon,
+.announcement-content__title-icon,
+.announcement-content__empty-brand-icon {
+  border: 1px solid color-mix(in srgb, var(--kt4-window-accent) 26%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 72%, transparent);
+  color: var(--kt4-window-accent);
+  overflow: hidden;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+.announcement-content__empty-brand-icon {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 38px;
+  border-radius: 11px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.announcement-detail-window__title-icon > span,
+.announcement-content__title-icon > span,
+.announcement-content__empty-brand-icon > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .announcement-detail-window__heading h1 {
   margin: 0;
   font-size: 18px;
@@ -10876,6 +10946,36 @@ textarea.kt4-themed-field__input {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.announcement-detail-window__watermark--brand,
+.announcement-content__watermark--brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 56px;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 76%, transparent);
+  color: var(--kt4-window-accent);
+  font-size: 76px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0;
+  overflow: hidden;
+}
+
+.announcement-detail-window__watermark--brand img,
+.announcement-content__watermark--brand img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+.announcement-detail-window__watermark--brand > span,
+.announcement-content__watermark--brand > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .announcement-detail-window__summary,
