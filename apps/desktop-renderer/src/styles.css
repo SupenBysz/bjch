@@ -4670,6 +4670,224 @@ select.workspace-contact-profile-inline-input {
     var(--home-surface);
 }
 
+
+html.startup-splash-page,
+body.startup-splash-page,
+body.startup-splash-page #root {
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--startup-splash-bg);
+}
+
+html.startup-splash-page,
+body.startup-splash-page,
+.startup-splash-window {
+  color-scheme: dark;
+  --startup-splash-bg: linear-gradient(145deg, #0f172a 0%, #020617 100%);
+  --startup-splash-panel: linear-gradient(145deg, rgba(15, 23, 42, 0.98), rgba(2, 6, 23, 0.98));
+  --startup-splash-panel-border: rgba(255, 255, 255, 0.1);
+  --startup-splash-shadow: 0 22px 60px rgba(15, 23, 42, 0.36);
+  --startup-splash-text: #ffffff;
+  --startup-splash-muted: rgba(226, 232, 240, 0.72);
+  --startup-splash-subtle: rgba(226, 232, 240, 0.68);
+  --startup-splash-status-bg: rgba(255, 255, 255, 0.06);
+  --startup-splash-failed-bg: rgba(248, 113, 113, 0.12);
+  --startup-splash-accent: #f5c77e;
+  --startup-splash-accent-soft: rgba(245, 199, 126, 0.16);
+  --startup-splash-secondary-button-bg: rgba(255, 255, 255, 0.1);
+  --startup-splash-secondary-button-text: #f8fafc;
+}
+
+html.startup-splash-page[data-startup-theme='light'],
+body.startup-splash-page[data-startup-theme='light'],
+.startup-splash-window[data-startup-theme='light'] {
+  color-scheme: light;
+  --startup-splash-bg:
+    radial-gradient(circle at top left, rgba(245, 199, 126, 0.26), transparent 36%),
+    linear-gradient(145deg, #fff8ea 0%, #f6ebd0 100%);
+  --startup-splash-panel: linear-gradient(145deg, rgba(255, 252, 245, 0.98), rgba(249, 242, 227, 0.98));
+  --startup-splash-panel-border: rgba(201, 153, 47, 0.2);
+  --startup-splash-shadow: 0 22px 54px rgba(151, 115, 62, 0.16), 0 2px 10px rgba(151, 115, 62, 0.1);
+  --startup-splash-text: #24170b;
+  --startup-splash-muted: rgba(75, 57, 34, 0.74);
+  --startup-splash-subtle: rgba(111, 87, 58, 0.64);
+  --startup-splash-status-bg: rgba(245, 199, 126, 0.14);
+  --startup-splash-failed-bg: rgba(220, 38, 38, 0.1);
+  --startup-splash-accent: #8f6200;
+  --startup-splash-accent-soft: rgba(245, 199, 126, 0.22);
+  --startup-splash-secondary-button-bg: rgba(143, 98, 0, 0.1);
+  --startup-splash-secondary-button-text: #4b3922;
+}
+
+.startup-splash-window {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: var(--startup-splash-bg);
+  color: var(--startup-splash-text);
+  user-select: none;
+}
+
+.startup-splash-window__panel {
+  width: min(100%, 380px);
+  min-height: 250px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 26px;
+  border-radius: 24px;
+  border: 1px solid var(--startup-splash-panel-border);
+  background: var(--startup-splash-panel);
+  box-shadow: var(--startup-splash-shadow);
+}
+
+.startup-splash-window__brand-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.startup-splash-window__logo {
+  width: 58px;
+  height: 58px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--startup-splash-accent-soft);
+  color: var(--startup-splash-accent);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+.startup-splash-window__logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.startup-splash-window__title-group {
+  min-width: 0;
+}
+
+.startup-splash-window__title-group h1 {
+  margin: 0;
+  color: var(--startup-splash-text);
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.startup-splash-window__title-group p {
+  margin: 6px 0 0;
+  color: var(--startup-splash-muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.startup-splash-window__status {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--startup-splash-status-bg);
+}
+
+.startup-splash-window[data-phase='failed'] .startup-splash-window__status {
+  background: var(--startup-splash-failed-bg);
+}
+
+.startup-splash-window__spinner {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--startup-splash-accent) 24%, transparent);
+  border-top-color: var(--startup-splash-accent);
+  animation: startup-splash-spin 760ms linear infinite;
+}
+
+.startup-splash-window[data-phase='failed'] .startup-splash-window__spinner {
+  animation: none;
+  border-color: rgba(248, 113, 113, 0.36);
+  border-top-color: #f87171;
+}
+
+.startup-splash-window__status strong,
+.startup-splash-window__status span {
+  display: block;
+  letter-spacing: 0;
+}
+
+.startup-splash-window__status strong {
+  color: var(--startup-splash-text);
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 700;
+}
+
+.startup-splash-window__status span {
+  margin-top: 4px;
+  color: var(--startup-splash-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.startup-splash-window__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.startup-splash-window__actions button {
+  min-width: 76px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--startup-splash-accent);
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.startup-splash-window__actions button[data-secondary='true'] {
+  background: var(--startup-splash-secondary-button-bg);
+  color: var(--startup-splash-secondary-button-text);
+}
+
+@keyframes startup-splash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.workspace-topbar-pin-action[data-active='true'] {
+  color: #f5c77e;
+  background: rgba(245, 199, 126, 0.14);
+}
+
+.workspace-topbar-pin-action[data-active='true']:hover,
+.workspace-topbar-pin-action[data-active='true']:focus-visible {
+  color: #f5c77e;
+  background: rgba(245, 199, 126, 0.2);
+}
+
 .workspace-topbar {
   display: flex;
   align-items: flex-start;

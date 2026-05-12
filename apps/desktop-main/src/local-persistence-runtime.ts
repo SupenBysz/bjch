@@ -49,6 +49,7 @@ interface SetWorkspacePreferenceArgs {
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
+  mainWindowAlwaysOnTop?: boolean;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -184,6 +185,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       defaultCustomerLanguage: null,
       contactProfileSummaryVisibilityOverrides: {},
       composerTranslationChannel: 'local-provider',
+      mainWindowAlwaysOnTop: false,
       lastSection: 'home'
     },
     instances: []
@@ -327,6 +329,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         default_customer_language TEXT,
         contact_profile_summary_visibility_overrides TEXT,
         composer_translation_channel TEXT,
+        main_window_always_on_top INTEGER NOT NULL DEFAULT 0,
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -396,6 +399,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('composer_translation_channel')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN composer_translation_channel TEXT`);
     }
+    if (!workspacePreferenceColumns.has('main_window_always_on_top')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN main_window_always_on_top INTEGER NOT NULL DEFAULT 0`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -453,6 +459,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         defaultCustomerLanguage: null,
         contactProfileSummaryVisibilityOverrides: {},
         composerTranslationChannel: 'local-provider',
+        mainWindowAlwaysOnTop: false,
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -469,6 +476,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           default_customer_language,
           contact_profile_summary_visibility_overrides,
           composer_translation_channel,
+          main_window_always_on_top,
           last_section,
           last_platform,
           last_instance_id
@@ -484,6 +492,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           default_customer_language?: string | null;
           contact_profile_summary_visibility_overrides?: string | null;
           composer_translation_channel?: string | null;
+          main_window_always_on_top?: number | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -500,6 +509,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         row?.contact_profile_summary_visibility_overrides
       ),
       composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
+      mainWindowAlwaysOnTop: Boolean(row?.main_window_always_on_top),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -638,6 +648,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextComposerTranslationChannel = Object.prototype.hasOwnProperty.call(args, 'composerTranslationChannel')
             ? normalizeComposerTranslationChannel(args.composerTranslationChannel)
             : snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider';
+          const nextMainWindowAlwaysOnTop = Object.prototype.hasOwnProperty.call(args, 'mainWindowAlwaysOnTop')
+            ? args.mainWindowAlwaysOnTop === true
+            : snapshot.workspacePreference?.mainWindowAlwaysOnTop === true;
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -648,12 +661,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               default_customer_language,
               contact_profile_summary_visibility_overrides,
               composer_translation_channel,
+              main_window_always_on_top,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -662,6 +676,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               default_customer_language = excluded.default_customer_language,
               contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
               composer_translation_channel = excluded.composer_translation_channel,
+              main_window_always_on_top = excluded.main_window_always_on_top,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -675,6 +690,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             nextDefaultCustomerLanguage,
             JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
             nextComposerTranslationChannel,
+            nextMainWindowAlwaysOnTop ? 1 : 0,
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -722,12 +738,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           default_customer_language,
           contact_profile_summary_visibility_overrides,
           composer_translation_channel,
+          main_window_always_on_top,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -736,6 +753,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           default_customer_language = excluded.default_customer_language,
           contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
           composer_translation_channel = excluded.composer_translation_channel,
+          main_window_always_on_top = excluded.main_window_always_on_top,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -749,6 +767,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         snapshot.workspacePreference?.defaultCustomerLanguage ?? null,
         JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
         snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
+        snapshot.workspacePreference?.mainWindowAlwaysOnTop === true ? 1 : 0,
         'platform',
         args.platform,
         args.instanceId ?? null,

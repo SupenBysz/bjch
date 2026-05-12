@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type {
   HostPluginExecutionIssueSnapshot,
@@ -334,6 +335,23 @@ interface DesktopWindowState {
   isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
+  isAlwaysOnTop: boolean;
+}
+
+type DesktopStartupPhase =
+  | 'starting'
+  | 'restoring-auth'
+  | 'loading-local-data'
+  | 'opening-login'
+  | 'opening-workspace'
+  | 'failed';
+
+interface DesktopStartupStatusPayload {
+  phase: DesktopStartupPhase;
+  message?: string | null;
+  target?: 'unknown' | 'login' | 'workspace' | 'failed';
+  updatedAt: string;
+  error?: string | null;
 }
 
 type TranslationArchiveAwareRequest = TranslationRequestV1 & {
@@ -4230,6 +4248,15 @@ function handleWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowse
 }
 
 let primaryWindow: BrowserWindow | null = null;
+let startupWindow: BrowserWindow | null = null;
+let mainWindowCreateInFlight: Promise<BrowserWindow> | null = null;
+let appStartupInFlight: Promise<void> | null = null;
+let appActivateHandlerRegistered = false;
+let currentStartupStatus: DesktopStartupStatusPayload = {
+  phase: 'starting',
+  target: 'unknown',
+  updatedAt: new Date().toISOString()
+};
 let languagePickerWindowHandle: LanguagePickerWindowHandle | null = null;
 let platformPortDialogWindowHandle: PlatformPortDialogWindowHandle | null = null;
 let loginProxySettingsWindowHandle: LoginProxySettingsWindowHandle | null = null;
@@ -4245,6 +4272,9 @@ let isHandlingPrimaryWindowClose = false;
 let shutdownCleanupPromise: Promise<void> | null = null;
 let isShutdownCleanupComplete = false;
 let forceExitTimer: NodeJS.Timeout | null = null;
+let defaultSessionHookInstalled = false;
+let avatarCacheProtocolRegistered = false;
+let conversationArchiveInitialized = false;
 
 const FORCE_EXIT_AFTER_MS = 8000;
 
@@ -9930,6 +9960,130 @@ function buildThemedRendererQuery(query: Record<string, string>, theme?: Desktop
     : query;
 }
 
+function resolveDesktopStartupLogoUrl(): string | null {
+  const candidates = [
+    path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark-rounded.png'),
+    path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark.png')
+  ];
+  const resolved = candidates.find((candidate) => existsSync(candidate));
+  return resolved ? pathToFileURL(resolved).toString() : null;
+}
+
+function buildStartupRendererQuery(status: DesktopStartupStatusPayload): Record<string, string> {
+  const brandQuery = resolveDesktopBrandLogoRendererQuery();
+  const theme: DesktopWindowTheme = workspaceRuntimeTheme || (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+  return {
+    modal: 'startup-splash',
+    title: resolveDesktopAppTitle(),
+    version: APP_VERSION,
+    locale: resolveDesktopBrandLocale(),
+    theme,
+    phase: status.phase,
+    target: status.target ?? 'unknown',
+    ...(status.message ? { message: status.message } : {}),
+    ...(status.error ? { error: status.error } : {}),
+    ...(brandQuery.brandLogoText ? { logoText: brandQuery.brandLogoText } : {}),
+    ...(resolveDesktopStartupLogoUrl() ? { logoUrl: resolveDesktopStartupLogoUrl() as string } : {})
+  };
+}
+
+function updateStartupStatus(next: Omit<DesktopStartupStatusPayload, 'updatedAt'>) {
+  currentStartupStatus = {
+    ...next,
+    updatedAt: new Date().toISOString()
+  };
+  if (startupWindow && !startupWindow.isDestroyed() && !startupWindow.webContents.isDestroyed()) {
+    sendDesktopChannel(startupWindow.webContents, 'kt4-desktop:startup-status-changed', currentStartupStatus);
+  }
+}
+
+async function createStartupWindow(): Promise<BrowserWindow | null> {
+  if (startupWindow && !startupWindow.isDestroyed()) {
+    focusStartupWindow();
+    return startupWindow;
+  }
+
+  const iconPath = resolveDesktopRuntimeIconPath();
+  const window = new BrowserWindow({
+    width: 420,
+    height: 310,
+    minWidth: 420,
+    minHeight: 310,
+    maxWidth: 420,
+    maxHeight: 310,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: true,
+    roundedCorners: true,
+    title: resolveDesktopAppTitle(),
+    ...(iconPath ? { icon: iconPath } : {}),
+    webPreferences: {
+      preload: resolvePreloadEntry(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: false
+    }
+  });
+  startupWindow = window;
+
+  window.on('closed', () => {
+    if (startupWindow === window) {
+      startupWindow = null;
+    }
+  });
+
+  window.once('ready-to-show', () => {
+    if (!window.isDestroyed()) {
+      window.center();
+      window.show();
+      window.focus();
+    }
+  });
+
+  try {
+    await loadRendererWindow(window, buildStartupRendererQuery(currentStartupStatus));
+  } catch (error) {
+    console.warn('[startup-window] load failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+    if (!window.isDestroyed()) {
+      window.destroy();
+    }
+    return null;
+  }
+
+  return window;
+}
+
+function focusStartupWindow() {
+  if (!startupWindow || startupWindow.isDestroyed()) {
+    return;
+  }
+  if (startupWindow.isMinimized()) {
+    startupWindow.restore();
+  }
+  startupWindow.show();
+  startupWindow.focus();
+}
+
+function closeStartupWindow() {
+  if (!startupWindow || startupWindow.isDestroyed()) {
+    startupWindow = null;
+    return;
+  }
+  const window = startupWindow;
+  startupWindow = null;
+  window.destroy();
+}
+
 interface ThemedChildWindowOptions {
   parent?: BrowserWindow | null;
   modal?: boolean;
@@ -13242,7 +13396,8 @@ function buildPrimaryWindowState(window: BrowserWindow): DesktopWindowState {
     isMaximized: window.isMaximized(),
     isMaximizable: window.isMaximizable(),
     isFullScreen: window.isFullScreen(),
-    isFocused: window.isFocused()
+    isFocused: window.isFocused(),
+    isAlwaysOnTop: window.isAlwaysOnTop()
   };
 }
 
@@ -13345,6 +13500,54 @@ function applyPrimaryWindowSizingForAuthState(window: BrowserWindow | null | und
   emitPrimaryWindowState(window);
 }
 
+
+function resolveMainWindowAlwaysOnTopPreference() {
+  return localPersistenceRuntime.snapshot().workspacePreference?.mainWindowAlwaysOnTop === true;
+}
+
+function applyPrimaryWindowAlwaysOnTopForAuthState(window: BrowserWindow | null | undefined, authenticated: boolean) {
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+
+  const shouldBeAlwaysOnTop = authenticated && resolveMainWindowAlwaysOnTopPreference();
+  if (window.isAlwaysOnTop() !== shouldBeAlwaysOnTop) {
+    window.setAlwaysOnTop(shouldBeAlwaysOnTop);
+  }
+  emitPrimaryWindowState(window);
+}
+
+async function setPrimaryWindowAlwaysOnTop(enabled: boolean, persist: boolean) {
+  const authSnapshot = authRuntime.snapshot();
+  const authenticated = authSnapshot.status === 'authenticated' && Boolean(authSnapshot.userId);
+  const nextEnabled = authenticated && enabled === true;
+
+  if (primaryWindow && !primaryWindow.isDestroyed() && primaryWindow.isAlwaysOnTop() !== nextEnabled) {
+    primaryWindow.setAlwaysOnTop(nextEnabled);
+  }
+
+  if (persist && authenticated) {
+    await localPersistenceRuntime.setWorkspacePreference({
+      userId: authSnapshot.userId,
+      mainWindowAlwaysOnTop: nextEnabled
+    });
+  }
+
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    emitPrimaryWindowState(primaryWindow);
+    return buildPrimaryWindowState(primaryWindow);
+  }
+
+  return {
+    platform: process.platform,
+    isMaximized: false,
+    isMaximizable: false,
+    isFullScreen: false,
+    isFocused: false,
+    isAlwaysOnTop: false
+  };
+}
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const mainWindow = new BrowserWindow(resolveMainWindowOptions());
   registerWorkspaceZoomShortcutHandler(mainWindow.webContents);
@@ -13433,6 +13636,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
   }
 
   if (!mainWindow.isDestroyed()) {
+    applyPrimaryWindowAlwaysOnTopForAuthState(mainWindow, authRuntime.snapshot().status === 'authenticated');
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
     }
@@ -13486,6 +13690,29 @@ async function createMainWindow(): Promise<BrowserWindow> {
   });
 
   return mainWindow;
+}
+
+
+async function createMainWindowOnce(): Promise<BrowserWindow> {
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    return primaryWindow;
+  }
+  if (mainWindowCreateInFlight) {
+    return mainWindowCreateInFlight;
+  }
+
+  mainWindowCreateInFlight = createMainWindow().finally(() => {
+    mainWindowCreateInFlight = null;
+  });
+  return mainWindowCreateInFlight;
+}
+
+function focusApplicationEntryWindow() {
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    focusPrimaryWindow();
+    return;
+  }
+  focusStartupWindow();
 }
 
 function focusPrimaryWindow() {
@@ -17314,6 +17541,26 @@ ipcMain.handle(
   }
 );
 
+
+ipcMain.handle('kt4-desktop:get-startup-status', async (): Promise<DesktopStartupStatusPayload> => {
+  return currentStartupStatus;
+});
+
+ipcMain.handle('kt4-desktop:retry-startup', async () => {
+  if (primaryWindow && !primaryWindow.isDestroyed()) {
+    closeStartupWindow();
+    focusPrimaryWindow();
+    return;
+  }
+  if (!appStartupInFlight) {
+    void runDesktopStartupSequence('startup_retry');
+  }
+});
+
+ipcMain.handle('kt4-desktop:exit-startup', async () => {
+  await exitApplication('startup_exit');
+});
+
 ipcMain.handle('kt4-desktop:get-login-diagnostics', async () => {
   return measureLoginDiagnostics();
 });
@@ -17348,6 +17595,7 @@ ipcMain.handle(
       runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
     }
     applyPrimaryWindowSizingForAuthState(primaryWindow, snapshot.status === 'authenticated');
+    applyPrimaryWindowAlwaysOnTopForAuthState(primaryWindow, snapshot.status === 'authenticated');
     return snapshot;
   }
 );
@@ -17375,6 +17623,7 @@ ipcMain.handle('kt4-desktop:auth-logout', async (): Promise<DesktopAuthSnapshotV
   syncDesktopBrandPresentation(publicBrandSnapshot);
   await clearSignedInDesktopState();
   applyPrimaryWindowSizingForAuthState(primaryWindow, false);
+  void setPrimaryWindowAlwaysOnTop(false, false);
   return publicBrandSnapshot;
 });
 
@@ -17385,7 +17634,8 @@ ipcMain.handle('kt4-window:get-state', async (): Promise<DesktopWindowState> => 
       isMaximized: false,
       isMaximizable: false,
       isFullScreen: false,
-      isFocused: false
+      isFocused: false,
+      isAlwaysOnTop: false
     };
   }
 
@@ -17427,8 +17677,13 @@ ipcMain.handle('kt4-window:toggle-maximize', async (): Promise<DesktopWindowStat
     isMaximized: false,
     isMaximizable: false,
     isFullScreen: false,
-    isFocused: false
+    isFocused: false,
+    isAlwaysOnTop: false
   };
+});
+
+ipcMain.handle('kt4-window:set-always-on-top', async (_event, enabled: boolean): Promise<DesktopWindowState> => {
+  return setPrimaryWindowAlwaysOnTop(enabled === true, true);
 });
 
 ipcMain.handle('kt4-window:toggle-devtools', async () => {
@@ -17457,6 +17712,127 @@ ipcMain.handle('kt4-window:close', async () => {
   await handlePrimaryWindowClose(primaryWindow);
 });
 
+
+function registerAppActivateHandlerOnce() {
+  if (appActivateHandlerRegistered) {
+    return;
+  }
+  appActivateHandlerRegistered = true;
+  app.on('activate', async () => {
+    if (primaryWindow && !primaryWindow.isDestroyed()) {
+      focusPrimaryWindow();
+      return;
+    }
+    if (startupWindow && !startupWindow.isDestroyed()) {
+      focusStartupWindow();
+      return;
+    }
+    if (!mainWindowCreateInFlight && !appStartupInFlight) {
+      await runDesktopStartupSequence('activate');
+    }
+  });
+}
+
+async function runDesktopStartupSequence(source = 'startup') {
+  if (appStartupInFlight) {
+    focusApplicationEntryWindow();
+    return appStartupInFlight;
+  }
+
+  appStartupInFlight = (async () => {
+    try {
+      updateStartupStatus({ phase: 'starting', target: 'unknown' });
+      await createStartupWindow();
+      applyMacOSDockIcon();
+      configureGeolocationPermissions();
+      if (!defaultSessionHookInstalled) {
+        networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
+        defaultSessionHookInstalled = true;
+      }
+      if (!avatarCacheProtocolRegistered) {
+        await avatarCacheRuntime.registerProtocol(session.defaultSession);
+        avatarCacheProtocolRegistered = true;
+      }
+      if (!conversationArchiveInitialized) {
+        await conversationArchiveRuntime.init();
+        conversationArchiveInitialized = true;
+      }
+
+      updateStartupStatus({ phase: 'restoring-auth', target: 'unknown' });
+      let restoredAuth = await authRuntime.restore();
+      if (restoredAuth.status !== 'authenticated') {
+        restoredAuth = await authRuntime.refreshPublicBrandProfile({
+          status: restoredAuth.status,
+          lastError: restoredAuth.lastError
+        });
+      }
+      syncDesktopBrandPresentation(restoredAuth);
+      runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+
+      updateStartupStatus({
+        phase: 'loading-local-data',
+        target: restoredAuth.status === 'authenticated' ? 'workspace' : 'login'
+      });
+      if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
+        await hydrateAuthenticatedDesktopState(restoredAuth, source === 'activate' ? 'restore' : 'restore');
+      } else {
+        resetConversationArchiveTranslationReuseState(
+          conversationArchiveReusableTranslationCache,
+          conversationArchiveGapFillInFlight
+        );
+        conversationArchiveHydrationInFlight.clear();
+        lastConversationArchiveHydrationState = null;
+        await localPersistenceRuntime.restore({
+          userId: restoredAuth.userId
+        });
+        runtimeControlRuntime.clear();
+        runtimeIdentityRuntime.clear();
+        await resetPrivateServiceContext();
+        entitlementRuntime.clear();
+        conversationAssetRuntime.clear();
+        runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
+      }
+
+      const authenticated = authRuntime.snapshot().status === 'authenticated';
+      updateStartupStatus({
+        phase: authenticated ? 'opening-workspace' : 'opening-login',
+        target: authenticated ? 'workspace' : 'login'
+      });
+      const mainWindow = await createMainWindowOnce();
+      applyPrimaryWindowAlwaysOnTopForAuthState(mainWindow, authenticated);
+      closeStartupWindow();
+
+      if (!runtimeStartPromise) {
+        runtimeStartPromise = runtime
+          .start()
+          .then(() => {
+            console.info('[runtime] start:resolved');
+          })
+          .catch((error) => {
+            console.error('[runtime] start:failed', error);
+          });
+      }
+
+      registerAppActivateHandlerOnce();
+    } catch (error) {
+      console.error('[startup] failed', {
+        source,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      updateStartupStatus({
+        phase: 'failed',
+        target: 'failed',
+        error: error instanceof Error ? error.message : String(error)
+      });
+      await createStartupWindow();
+    } finally {
+      appStartupInFlight = null;
+    }
+  })();
+
+  return appStartupInFlight;
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!hasSingleInstanceLock) {
@@ -17464,7 +17840,7 @@ if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    focusPrimaryWindow();
+    focusApplicationEntryWindow();
   });
 
   app.on('before-quit', (event) => {
@@ -17486,61 +17862,10 @@ if (!hasSingleInstanceLock) {
   });
 
   configureDevRemoteDebugging();
+  registerAppActivateHandlerOnce();
 
-  app.whenReady().then(async () => {
-    applyMacOSDockIcon();
-    configureGeolocationPermissions();
-    networkLogRuntime.installWebContentsSessionHook(session.defaultSession);
-    await avatarCacheRuntime.registerProtocol(session.defaultSession);
-    await conversationArchiveRuntime.init();
-    let restoredAuth = await authRuntime.restore();
-    if (restoredAuth.status !== 'authenticated') {
-      restoredAuth = await authRuntime.refreshPublicBrandProfile({
-        status: restoredAuth.status,
-        lastError: restoredAuth.lastError
-      });
-    }
-    syncDesktopBrandPresentation(restoredAuth);
-    runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
-    if (restoredAuth.status === 'authenticated' && restoredAuth.userId) {
-      await hydrateAuthenticatedDesktopState(restoredAuth, 'restore');
-    } else {
-      resetConversationArchiveTranslationReuseState(
-        conversationArchiveReusableTranslationCache,
-        conversationArchiveGapFillInFlight
-      );
-      conversationArchiveHydrationInFlight.clear();
-      lastConversationArchiveHydrationState = null;
-      await localPersistenceRuntime.restore({
-        userId: restoredAuth.userId
-      });
-      runtimeControlRuntime.clear();
-      runtimeIdentityRuntime.clear();
-      await resetPrivateServiceContext();
-      entitlementRuntime.clear();
-      conversationAssetRuntime.clear();
-      runtimeContext.identity.deviceId = runtimeIdentityRuntime.deviceId();
-    }
-    await createMainWindow();
-    if (!runtimeStartPromise) {
-      runtimeStartPromise = runtime
-        .start()
-        .then(() => {
-          console.info('[runtime] start:resolved');
-        })
-        .catch((error) => {
-          console.error('[runtime] start:failed', error);
-        });
-    }
-
-    app.on('activate', async () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        await createMainWindow();
-        return;
-      }
-
-      focusPrimaryWindow();
-    });
+  app.whenReady().then(() => {
+    void runDesktopStartupSequence('app_ready');
   });
 
   app.on('window-all-closed', async () => {

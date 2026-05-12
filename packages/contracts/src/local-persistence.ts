@@ -43,6 +43,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   defaultCustomerLanguage?: string | null;
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
+  mainWindowAlwaysOnTop?: boolean;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;

@@ -122,6 +122,22 @@ type DesktopConsumptionModeSwitchResult = {
 
 type DesktopWindowTheme = 'light' | 'dark';
 
+export type DesktopStartupPhase =
+  | 'starting'
+  | 'restoring-auth'
+  | 'loading-local-data'
+  | 'opening-login'
+  | 'opening-workspace'
+  | 'failed';
+
+export interface DesktopStartupStatusPayload {
+  phase: DesktopStartupPhase;
+  message?: string | null;
+  target?: 'unknown' | 'login' | 'workspace' | 'failed';
+  updatedAt: string;
+  error?: string | null;
+}
+
 interface ContactProfileCachedMatchRequest {
   accountId: string;
   peerId?: string;
@@ -577,6 +593,10 @@ export interface DesktopRiskMirrorBackfillResult {
 export interface DesktopBridgeApi {
   version: string;
   ping(): string;
+  getStartupStatus(): Promise<DesktopStartupStatusPayload>;
+  retryStartup(): Promise<void>;
+  exitStartup(): Promise<void>;
+  onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   setUiLocale(args: { locale: 'zh-CN' | 'en-US' }): Promise<{ locale: 'zh-CN' | 'en-US'; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
@@ -927,6 +947,7 @@ export interface DesktopWindowState {
   isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
+  isAlwaysOnTop: boolean;
 }
 
 export interface DesktopWindowApi {
@@ -936,6 +957,7 @@ export interface DesktopWindowApi {
   unmaximize(): Promise<void>;
   toggleMaximize(): Promise<DesktopWindowState>;
   toggleDevTools(): Promise<void>;
+  setAlwaysOnTop(enabled: boolean): Promise<DesktopWindowState>;
   close(): Promise<void>;
   onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
 }
@@ -1110,8 +1132,8 @@ function invokeDesktopChannel<T>(name: string, args?: unknown) {
   return ipcRenderer.invoke(desktopChannel(name), args) as Promise<T>;
 }
 
-function invokeWindowChannel<T>(name: string) {
-  return ipcRenderer.invoke(windowChannel(name)) as Promise<T>;
+function invokeWindowChannel<T>(name: string, args?: unknown) {
+  return ipcRenderer.invoke(windowChannel(name), args) as Promise<T>;
 }
 
 function onDesktopChannel(name: string, handler: (event: Electron.IpcRendererEvent, ...args: any[]) => void) {
@@ -1132,6 +1154,21 @@ const bridgeApi: DesktopBridgeApi = {
   version: GENERATED_APP_VERSION,
   ping() {
     return 'kt4-desktop-preload-ok';
+  },
+  async getStartupStatus() {
+    return invokeDesktopChannel('get-startup-status');
+  },
+  async retryStartup() {
+    await invokeDesktopChannel('retry-startup');
+  },
+  async exitStartup() {
+    await invokeDesktopChannel('exit-startup');
+  },
+  onStartupStatusChanged(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, status: DesktopStartupStatusPayload) => {
+      listener(status);
+    };
+    return onDesktopChannel('startup-status-changed', handler);
   },
   async getAuthSnapshot() {
     return invokeDesktopChannel('get-auth-snapshot');
@@ -1949,6 +1986,9 @@ const windowApi: DesktopWindowApi = {
   },
   async toggleDevTools() {
     await invokeWindowChannel('toggle-devtools');
+  },
+  async setAlwaysOnTop(enabled) {
+    return invokeWindowChannel('set-always-on-top', enabled);
   },
   async close() {
     await invokeWindowChannel('close');

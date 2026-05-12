@@ -579,6 +579,7 @@ type DesktopWindowState = {
   isMaximizable: boolean;
   isFullScreen: boolean;
   isFocused: boolean;
+  isAlwaysOnTop: boolean;
 };
 
 type DesktopWindowApi = {
@@ -588,6 +589,7 @@ type DesktopWindowApi = {
   unmaximize(): Promise<void>;
   toggleMaximize(): Promise<DesktopWindowState>;
   toggleDevTools(): Promise<void>;
+  setAlwaysOnTop(enabled: boolean): Promise<DesktopWindowState>;
   close(): Promise<void>;
   onStateChanged(listener: (state: DesktopWindowState) => void): () => void;
 };
@@ -5738,6 +5740,18 @@ export function App() {
     }
   };
 
+  const handleToggleMainWindowAlwaysOnTop = async () => {
+    if (!windowBridge?.setAlwaysOnTop) {
+      return;
+    }
+    try {
+      const nextState = await windowBridge.setAlwaysOnTop(!isMainWindowAlwaysOnTop);
+      setWindowState(nextState);
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
   const openDuplicateFanDetectionEntry = async () => {
     if (!bridge) {
       showAppMessage('preload bridge unavailable', 'error');
@@ -8894,6 +8908,14 @@ export function App() {
   const isWideNavScene = isHomeScene || isInnerScene;
   const effectiveSecondaryNavWidth = secondaryNavWidth;
   const navAccentColor = '#228be6';
+  const isMainWindowAlwaysOnTop = windowState?.isAlwaysOnTop === true;
+  const mainWindowAlwaysOnTopLabel = isMainWindowAlwaysOnTop
+    ? locale === 'zh-CN'
+      ? '取消置顶'
+      : 'Disable always on top'
+    : locale === 'zh-CN'
+      ? '置顶窗口'
+      : 'Always on top';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
   const currentAccountUsername = auth?.username ?? summary?.auth?.username ?? '-';
   const currentAccountStatusLabel = formatAuthStatusLabel(auth?.status ?? summary?.auth?.status, locale);
@@ -13090,6 +13112,21 @@ export function App() {
                   <IconLifebuoy size={25} stroke={1.35} />
                 </ActionIcon>
               </Indicator>
+
+              <Tooltip label={mainWindowAlwaysOnTopLabel} withArrow openDelay={300}>
+                <ActionIcon
+                  className="workspace-topbar-pin-action"
+                  data-active={isMainWindowAlwaysOnTop ? 'true' : undefined}
+                  size={42}
+                  variant="subtle"
+                  color={isMainWindowAlwaysOnTop ? 'yellow' : 'gray'}
+                  aria-label={mainWindowAlwaysOnTopLabel}
+                  title={mainWindowAlwaysOnTopLabel}
+                  onClick={() => void handleToggleMainWindowAlwaysOnTop()}
+                >
+                  {isMainWindowAlwaysOnTop ? <IconPinnedOff size={25} stroke={1.35} /> : <IconPinned size={25} stroke={1.35} />}
+                </ActionIcon>
+              </Tooltip>
 
               <ActionIcon
                 size={42}
