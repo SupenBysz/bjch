@@ -8,6 +8,7 @@ import type {
   TranslationResultV1,
   TranslationUsageV1
 } from '@kt4/contracts';
+import { isTranslationBypassText } from './translation-bypass-text';
 
 export type OutgoingPrepareTranslationRequestV1 = TranslationRequestV1 & {
   messageId?: string;
@@ -222,6 +223,43 @@ function buildMessageEvent(input: {
   };
 }
 
+function buildTranslationNotRequiredUsage(input: {
+  sourceText: string;
+  provider: TranslationProviderIdV1;
+  mode: TranslationRequestV1['mode'];
+}): Pick<
+  TranslationUsageV1,
+  | 'sourceCharCount'
+  | 'resultCharCount'
+  | 'billableCharCount'
+  | 'chargedCharCount'
+  | 'provider'
+  | 'mode'
+  | 'latencyMs'
+  | 'success'
+  | 'billable'
+  | 'billingReason'
+  | 'billingStatus'
+  | 'usageVersion'
+  | 'executionSide'
+> {
+  return {
+    sourceCharCount: input.sourceText.length,
+    resultCharCount: input.sourceText.length,
+    billableCharCount: 0,
+    chargedCharCount: 0,
+    provider: input.provider,
+    mode: input.mode,
+    latencyMs: 0,
+    success: true,
+    billable: false,
+    billingReason: 'translation_not_required',
+    billingStatus: 'not_required',
+    usageVersion: 'translation-usage-v1',
+    executionSide: 'client'
+  };
+}
+
 async function appendFailedEvent(input: {
   request: RuntimeOutgoingPrepareRequestV1;
   eventBase: string;
@@ -356,7 +394,110 @@ export async function prepareOutgoingMessageWithTranslation(
     });
   }
 
+  const translationNotRequired = isTranslationBypassText(sourceText);
+
   if (!targetLang || targetLang === 'auto') {
+    if (translationNotRequired) {
+      const translationId = `${eventBase}:translation-not-required`;
+      const usage = buildTranslationNotRequiredUsage({
+        sourceText,
+        provider,
+        mode: 'translate'
+      });
+      await options.appendEvent({
+        eventId: translationId,
+        conversationId: request.conversationId,
+        platform: request.platform,
+        accountId: request.accountId,
+        eventType: 'translation.completed',
+        messageId: request.clientMessageId,
+        clientMessageId: request.clientMessageId,
+        seq: nextSeq(),
+        occurredAt: now(),
+        payload: {
+          requestId: translationId,
+          text: sourceText,
+          sourceLang: sourceLang ?? undefined,
+          targetLang: targetLang ?? undefined,
+          detectedSourceLang: sourceLang ?? undefined,
+          translatedText: sourceText,
+          ...usage,
+          provider,
+          mode: 'translate',
+          translationPurpose: 'outgoing_prepare',
+          translationNotRequired: true,
+          translationNotRequiredReason: 'no_translatable_letters'
+        }
+      });
+
+      const preflightEvent = buildMessageEvent({
+        request,
+        eventId: `${eventBase}:preflight`,
+        eventType: 'message.outgoing.preflight',
+        occurredAt: now(),
+        seq: nextSeq(),
+        payload: {
+          ...buildCommonPayload({
+            request,
+            sourceText,
+            sourceLang: sourceLang ?? undefined,
+            targetLang: undefined,
+            provider
+          }),
+          translatedText: sourceText,
+          sendText: sourceText,
+          deliveredText: sourceText,
+          detectedSourceLang: sourceLang ?? undefined,
+          translationId,
+          translationStatus: 'not_required',
+          translationNotRequired: true,
+          translationNotRequiredReason: 'no_translatable_letters',
+          deliveryStatus: 'preflight'
+        }
+      });
+      const sendGateDecision = await options.decideSendGate(preflightEvent);
+      if (!sendGateDecision.allowed) {
+        return appendFailedEvent({
+          request,
+          eventBase,
+          appendEvent: options.appendEvent,
+          now,
+          nextSeq,
+          sourceText,
+          sourceLang: sourceLang ?? undefined,
+          targetLang,
+          provider,
+          translatedText: sourceText,
+          detectedSourceLang: sourceLang ?? undefined,
+          failureStage: 'send_gate',
+          reasonCode: sendGateDecision.reasonCode ?? 'send_gate_blocked',
+          message: sendGateDecision.message ?? 'send gate blocked outgoing message',
+          mode: sendGateDecision.mode,
+          sendGateDecision
+        });
+      }
+      await options.appendEvent({
+        ...preflightEvent,
+        payload: {
+          ...preflightEvent.payload,
+          sendGateDecision
+        }
+      });
+      return {
+        allowed: true,
+        mode: sendGateDecision.mode,
+        clientMessageId: request.clientMessageId,
+        sourceText,
+        translatedText: sourceText,
+        sendText: sourceText,
+        requestedSourceLang: request.requestedSourceLang,
+        detectedSourceLang: sourceLang ?? undefined,
+        targetLang: undefined,
+        provider,
+        translationId,
+        billingStatus: 'not_required'
+      };
+    }
     return appendFailedEvent({
       request,
       eventBase,
@@ -388,7 +529,18 @@ export async function prepareOutgoingMessageWithTranslation(
   let translationRequestFingerprint: string | undefined;
   let translationContextDigest: string | null = null;
 
-  if (preparedTranslation) {
+  if (translationNotRequired) {
+    translatedText = sourceText;
+    resolvedProvider = provider;
+    detectedSourceLang = sourceLang || undefined;
+    translationMode = 'translate';
+    translationBillableCharCount = 0;
+    translationChargedCharCount = 0;
+    translationBillingStatus = 'not_required';
+    translationUsageVersion = 'translation-usage-v1';
+    translationExecutionSide = 'client';
+    translationContextDigest = 'translation-not-required:no-translatable-letters';
+  } else if (preparedTranslation) {
     translatedText = preparedTranslation.translatedText;
     resolvedProvider = preparedTranslation.provider;
     detectedSourceLang = preparedTranslation.detectedSourceLang || sourceLang || undefined;
@@ -419,7 +571,9 @@ export async function prepareOutgoingMessageWithTranslation(
     });
   }
 
-  const translationId = preparedTranslation?.translationId ?? `${translationRequestId}:completed`;
+  const translationId = translationNotRequired
+    ? `${translationRequestId}:not-required`
+    : preparedTranslation?.translationId ?? `${translationRequestId}:completed`;
 
   if (!translatedText) {
     return appendFailedEvent({
@@ -469,7 +623,9 @@ export async function prepareOutgoingMessageWithTranslation(
       credentialTranslationId: preparedTranslation?.translationId,
       contextDigest: translationContextDigest,
       requestFingerprint: translationRequestFingerprint,
-      previewReused: true
+      previewReused: Boolean(preparedTranslation),
+      translationNotRequired,
+      translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined
     }
   });
 
@@ -492,7 +648,9 @@ export async function prepareOutgoingMessageWithTranslation(
       deliveredText: translatedText,
       detectedSourceLang,
       translationId,
-      translationStatus: 'completed',
+      translationStatus: translationNotRequired ? 'not_required' : 'completed',
+      translationNotRequired,
+      translationNotRequiredReason: translationNotRequired ? 'no_translatable_letters' : undefined,
       deliveryStatus: 'preflight'
     }
   });
@@ -542,6 +700,8 @@ export async function prepareOutgoingMessageWithTranslation(
   };
   if (preparedTranslation?.billingStatus) {
     allowedResult.billingStatus = preparedTranslation.billingStatus;
+  } else if (translationNotRequired) {
+    allowedResult.billingStatus = 'not_required';
   } else if (translationBillingStatus) {
     allowedResult.billingStatus = translationBillingStatus;
   }

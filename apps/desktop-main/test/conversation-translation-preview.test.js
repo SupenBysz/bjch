@@ -304,6 +304,35 @@ test('requestLocalTranslationPreview passes auto source language through the rea
   assert.equal(result.translatedText, 'Let Google detect this source text');
 });
 
+test('requestLocalTranslationPreview bypasses translation for number and emoji only text', async () => {
+  const calls = [];
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'telegram',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText: '12345🎉',
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward',
+      provider: 'ai-context'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        throw new Error('translation should not run');
+      }
+    }
+  );
+
+  assert.equal(calls.length, 0);
+  assert.equal(result.provider, 'ai-context');
+  assert.equal(result.translatedText, '12345🎉');
+  assert.equal(result.usage.billingStatus, 'not_required');
+  assert.equal(result.usage.billableCharCount, 0);
+});
+
 test('requestLocalTranslationPreview can route input preview through AI context provider', async () => {
   const calls = [];
   const result = await requestLocalTranslationPreview(

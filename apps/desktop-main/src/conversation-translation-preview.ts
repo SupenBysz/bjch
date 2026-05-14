@@ -12,6 +12,7 @@ import type {
   TranslationResultV1
 } from '@kt4/contracts';
 import type { ContactProfileRuntime } from './contact-profile-runtime';
+import { isTranslationBypassText } from './translation-bypass-text';
 
 const PREVIEW_SOURCE_LANG = 'zh-Hans-CN';
 
@@ -288,6 +289,35 @@ export async function requestLocalTranslationPreview(
       provider: 'mock-local-preview',
       mode: input.mode,
       elapsedMs: Date.now() - startedAt
+    };
+  }
+
+  if (isTranslationBypassText(sourceText)) {
+    const provider = input.provider ?? options?.selectedProvider ?? 'google-local';
+    return {
+      sourceText,
+      sourceLangDetected: sourceLang,
+      targetLang,
+      translatedText: sourceText,
+      provider,
+      mode: input.mode,
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      translationId: `preview:${input.platform}:${input.accountId}:${input.conversationId ?? 'standalone'}:${input.mode}:translation-not-required`,
+      usage: {
+        sourceCharCount: sourceText.length,
+        resultCharCount: sourceText.length,
+        billableCharCount: 0,
+        chargedCharCount: 0,
+        provider,
+        mode: 'translate',
+        latencyMs: Math.max(1, Date.now() - startedAt),
+        success: true,
+        billable: false,
+        billingReason: 'translation_not_required',
+        billingStatus: 'not_required',
+        usageVersion: 'translation-usage-v1',
+        executionSide: 'client'
+      }
     };
   }
 

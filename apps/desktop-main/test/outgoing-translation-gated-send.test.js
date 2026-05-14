@@ -192,6 +192,40 @@ test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt w
   assert.equal(harness.gateEvents.length, 0);
 });
 
+test('prepareOutgoingMessageWithTranslation allows number and emoji only text without translation preview', async () => {
+  let translateCallCount = 0;
+  const harness = createHarness({
+    async translate() {
+      translateCallCount += 1;
+      throw new Error('translation should not run');
+    }
+  });
+
+  const result = await prepareOutgoingMessageWithTranslation({
+    request: createRequest({
+      sourceText: '12345🎉',
+      targetLang: undefined
+    }),
+    ...harness.options
+  });
+
+  assert.equal(translateCallCount, 0);
+  assert.deepEqual(
+    harness.events.map((event) => event.eventType),
+    ['message.outgoing.draft', 'translation.completed', 'message.outgoing.preflight']
+  );
+  assert.equal(harness.events[1].payload.translatedText, '12345🎉');
+  assert.equal(harness.events[1].payload.translationNotRequired, true);
+  assert.equal(harness.events[1].payload.billingStatus, 'not_required');
+  assert.equal(harness.events[2].payload.sendText, '12345🎉');
+  assert.equal(harness.events[2].payload.translationStatus, 'not_required');
+  assert.equal(harness.gateEvents.length, 1);
+  assert.equal(result.allowed, true);
+  assert.equal(result.translatedText, '12345🎉');
+  assert.equal(result.sendText, '12345🎉');
+  assert.equal(result.billingStatus, 'not_required');
+});
+
 test('prepareOutgoingMessageWithTranslation blocks and archives failed attempt when send gate blocks', async () => {
   const harness = createHarness({
     async decideSendGate(event) {
