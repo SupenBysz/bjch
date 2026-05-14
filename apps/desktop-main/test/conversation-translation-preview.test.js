@@ -333,6 +333,36 @@ test('requestLocalTranslationPreview bypasses translation for number and emoji o
   assert.equal(result.usage.billableCharCount, 0);
 });
 
+test('requestLocalTranslationPreview bypasses translation for link and email only text', async () => {
+  const calls = [];
+  const sourceText = 'https://example.com/a?x=1 🎉 support@example.com www.example.org t.me/demo';
+  const result = await requestLocalTranslationPreview(
+    {
+      platform: 'whatsapp',
+      accountId: 'account-1',
+      conversationId: 'conversation-1',
+      sourceText,
+      sourceLang: 'auto',
+      targetLang: 'en-US',
+      mode: 'forward',
+      provider: 'google-local'
+    },
+    {
+      selectedProvider: 'google-local',
+      async executeTranslation(request) {
+        calls.push(request);
+        throw new Error('translation should not run');
+      }
+    }
+  );
+
+  assert.equal(calls.length, 0);
+  assert.equal(result.provider, 'google-local');
+  assert.equal(result.translatedText, sourceText);
+  assert.equal(result.usage.billingStatus, 'not_required');
+  assert.equal(result.usage.billableCharCount, 0);
+});
+
 test('requestLocalTranslationPreview can route input preview through AI context provider', async () => {
   const calls = [];
   const result = await requestLocalTranslationPreview(
