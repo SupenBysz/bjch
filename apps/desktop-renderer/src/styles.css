@@ -1319,6 +1319,27 @@ select {
   transform: translateY(-50%);
 }
 
+.workspace-whatsapp-direct-chat {
+  position: absolute;
+  top: 50%;
+  left: clamp(218px, 23vw, 300px);
+  z-index: 2;
+  width: clamp(188px, 18vw, 260px);
+  transform: translateY(-50%);
+}
+
+.workspace-whatsapp-direct-chat .mantine-TextInput-root {
+  width: 100%;
+}
+
+.workspace-whatsapp-direct-chat .mantine-TextInput-input {
+  min-height: 32px;
+  border-color: color-mix(in srgb, var(--kt4-window-accent, #f5c77e) 36%, transparent);
+  background: color-mix(in srgb, var(--kt4-brand-surface, #ffffff) 92%, transparent);
+  color: var(--kt4-brand-text, #161616);
+  box-shadow: 0 8px 22px rgba(17, 24, 39, 0.08);
+}
+
 .workspace-branding {
   height: 100%;
   display: flex;
@@ -12038,6 +12059,17 @@ textarea.kt4-themed-field__input {
 
 .workspace-shell-frame[data-inner-scene='true'] .workspace-utility-controls {
   right: 126px;
+}
+
+.workspace-shell-frame[data-inner-scene='true'] .workspace-whatsapp-direct-chat {
+  left: clamp(204px, 21vw, 280px);
+  width: clamp(176px, 17vw, 240px);
+}
+
+@media (max-width: 1120px) {
+  .workspace-whatsapp-direct-chat {
+    display: none;
+  }
 }
 
 .workspace-shell-frame[data-inner-scene='true'] .workspace-utility-controls .mantine-ActionIcon-root {

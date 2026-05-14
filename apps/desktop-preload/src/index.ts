@@ -777,6 +777,7 @@ export interface DesktopBridgeApi {
   archivePlatformInstance(args: { instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: { platform: string; instanceId?: string | null }): Promise<DesktopLocalPersistenceSnapshotV1>;
   refreshPlatformInstance(args: { platform: string; instanceId: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   setWorkspaceBrowserState(args: {
     requestId: number;
     visible: boolean;
@@ -1400,6 +1401,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async refreshPlatformInstance(args) {
     return invokeDesktopChannel('refresh-platform-instance', args);
+  },
+  async openWhatsAppDirectChatByPhone(args) {
+    return invokeDesktopChannel('open-whatsapp-direct-chat-by-phone', args);
   },
   async setWorkspaceBrowserState(args) {
     await invokeDesktopChannel('set-workspace-browser-state', args);

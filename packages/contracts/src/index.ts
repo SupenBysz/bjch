@@ -20,6 +20,7 @@ export * from './debug';
 export * from './private-service';
 export * from './telegram';
 export * from './whatsapp';
+export * from './whatsapp-direct-chat';
 export * from './line';
 export * from './runtime-injection';
 export * from './runtime-bridge';

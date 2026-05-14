@@ -155,6 +155,7 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1
 } from '@kt4/contracts';
+import { buildWhatsAppDirectChatUrl, normalizeWhatsAppPhoneInput } from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -3891,6 +3892,8 @@ let runtimePagePluginSelections = new Map<RuntimePlatform, RuntimePagePluginSele
 const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>();
 let workspaceBrowserGenerationCounter = 0;
 const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
+const workspaceBrowserPhoneDirectNavigationExpiries = new Map<string, number>();
+const WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS = 45_000;
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
@@ -4126,6 +4129,60 @@ function normalizeWorkspaceWebLink(url: string | undefined | null): string | nul
   } catch {
     return null;
   }
+}
+
+function redactWorkspaceUrlForLog(url: string | undefined | null) {
+  const rawUrl = `${url ?? ''}`.trim();
+  if (!rawUrl) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname === 'web.whatsapp.com' && parsed.searchParams.has('phone')) {
+      parsed.searchParams.set('phone', '[redacted]');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl.replace(/([?&]phone=)[^&]+/i, '$1[redacted]');
+  }
+}
+
+function isWorkspaceWhatsAppDirectChatUrl(url: string | undefined | null) {
+  const rawUrl = `${url ?? ''}`.trim();
+  if (!rawUrl) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.hostname === 'web.whatsapp.com' && (parsed.pathname === '/send' || parsed.pathname === '/send/') && parsed.searchParams.has('phone');
+  } catch {
+    return /https:\/\/web\.whatsapp\.com\/send\/?\?[^\s]*phone=/i.test(rawUrl);
+  }
+}
+
+function markWorkspacePhoneDirectNavigation(instanceId: string) {
+  const expiresAt = Date.now() + WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS;
+  workspaceBrowserPhoneDirectNavigationExpiries.set(instanceId, expiresAt);
+  setTimeout(() => {
+    if (workspaceBrowserPhoneDirectNavigationExpiries.get(instanceId) === expiresAt) {
+      workspaceBrowserPhoneDirectNavigationExpiries.delete(instanceId);
+    }
+  }, WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS + 1_000).unref?.();
+}
+
+function isWorkspacePhoneDirectNavigationActive(input: WorkspaceBrowserViewHandle | string) {
+  const instanceId = typeof input === 'string' ? input : input.binding.instanceId;
+  const expiresAt = workspaceBrowserPhoneDirectNavigationExpiries.get(instanceId);
+  if (!expiresAt) {
+    return false;
+  }
+  if (expiresAt <= Date.now()) {
+    workspaceBrowserPhoneDirectNavigationExpiries.delete(instanceId);
+    return false;
+  }
+  return true;
 }
 
 function isSameOriginWorkspaceNavigation(url: string, sourceUrl: string) {
@@ -5535,7 +5592,7 @@ function buildWorkspaceBrowserLifecycleSnapshot(
     keepaliveLimit: WORKSPACE_BROWSER_KEEPALIVE_LIMIT,
     attached: handle.attached,
     actuallyAttached: isWorkspaceBrowserViewActuallyAttached(handle),
-    actualUrl: webContentsDestroyed ? null : handle.view.webContents.getURL(),
+    actualUrl: webContentsDestroyed ? null : redactWorkspaceUrlForLog(handle.view.webContents.getURL()),
     lastActivatedAt: handle.lastActivatedAt,
     activeWorkspaceBrowserInstanceId,
     availableMemoryMb: resolveWorkspaceBrowserAvailableMemoryMb(),
@@ -5791,7 +5848,26 @@ function scheduleWorkspaceBrowserHardResync(
     return;
   }
 
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
+    logWorkspaceBrowserLifecycle('info', 'hard-resync-skipped', handle, reason, {
+      skippedReason: 'whatsapp_phone_direct_navigation_active',
+      ...details
+    });
+    return;
+  }
+
   scheduleWorkspaceBrowserRecoveryTimers(handle, 'hard-resync', delays, (currentHandle, delay) => {
+    if (isWorkspacePhoneDirectNavigationActive(currentHandle)) {
+      logWorkspaceBrowserRecovery('info', 'hard-resync-skipped', currentHandle, {
+        reason,
+        action: 'observe',
+        level: 'L0',
+        skippedReason: 'whatsapp_phone_direct_navigation_active',
+        scheduledDelayMs: delay,
+        ...details
+      });
+      return;
+    }
     const state = getWorkspaceBrowserRecoveryState(currentHandle);
     if (state.inFlight) {
       logWorkspaceBrowserRecovery('info', 'hard-resync-skipped', currentHandle, {
@@ -5888,6 +5964,15 @@ function scheduleWorkspaceBrowserLoadWatch(handle: WorkspaceBrowserViewHandle, d
 
     const currentHandle = workspaceBrowserViewHandles.get(handle.binding.instanceId);
     if (!currentHandle || currentHandle.view.webContents.isDestroyed()) {
+      return;
+    }
+
+    if (isWorkspacePhoneDirectNavigationActive(currentHandle)) {
+      console.info('[workspace-browser] load watchdog skipped', {
+        instanceId: currentHandle.binding.instanceId,
+        platform: currentHandle.binding.platform,
+        reason: 'whatsapp_phone_direct_navigation_active'
+      });
       return;
     }
 
@@ -12291,6 +12376,17 @@ async function runWorkspaceRecoveryAutofix(handle: WorkspaceBrowserViewHandle, r
 
 async function runWorkspaceDelayedReload(handle: WorkspaceBrowserViewHandle, reason: string, snapshot: WorkspaceBrowserRecoverySnapshot) {
   const state = getWorkspaceBrowserRecoveryState(handle);
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
+    logWorkspaceBrowserRecovery('info', 'delayed-reload-skipped', handle, {
+      reason,
+      action: 'observe',
+      level: 'L0',
+      skippedReason: 'whatsapp_phone_direct_navigation_active',
+      detectorSnapshot: snapshot.detectorSnapshot,
+      inputSnapshot: snapshot.inputSnapshot
+    });
+    return;
+  }
   if (state.inFlight) {
     logWorkspaceBrowserRecovery('info', 'delayed-reload-skipped', handle, {
       reason,
@@ -12367,6 +12463,9 @@ async function maybeResetWorkspaceSessionForTakeover(handle: WorkspaceBrowserVie
   if (handle.binding.platform !== 'whatsapp') {
     return;
   }
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
+    return;
+  }
 
   try {
     const snapshot = await readWorkspaceRecoverySnapshot(handle);
@@ -12406,6 +12505,9 @@ async function maybeRecoverWorkspacePlatformError(
   reason = 'platform_probe'
 ) {
   if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
     return;
   }
 
@@ -12482,6 +12584,9 @@ function scheduleWorkspacePlatformErrorRecoveryProbe(
   if (handle.binding.platform !== 'whatsapp') {
     return;
   }
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
+    return;
+  }
 
   scheduleWorkspaceBrowserRecoveryTimers(handle, 'probe', delays, (currentHandle) => {
     void maybeRecoverWorkspacePlatformError(currentHandle, 'scheduled_probe');
@@ -12490,6 +12595,9 @@ function scheduleWorkspacePlatformErrorRecoveryProbe(
 
 function scheduleWorkspaceTakeoverRecoveryProbe(handle: WorkspaceBrowserViewHandle, delays = [1200]) {
   if (handle.binding.platform !== 'whatsapp') {
+    return;
+  }
+  if (isWorkspacePhoneDirectNavigationActive(handle)) {
     return;
   }
 
@@ -12614,6 +12722,178 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
     });
 }
 
+
+async function openWorkspaceWhatsAppDirectChatByPhone(args: {
+  instanceId?: string | null;
+  phone?: string | null;
+}): Promise<{ status: 'ok' }> {
+  const instanceId = `${args.instanceId ?? ''}`.trim();
+  const phoneInput = `${args.phone ?? ''}`.trim();
+  if (!instanceId) {
+    throw new Error('whatsapp_instance_required');
+  }
+  const normalized = normalizeWhatsAppPhoneInput({ phoneInput });
+  if (!normalized.ok) {
+    throw new Error('whatsapp_phone_invalid');
+  }
+  const phone = normalized.phone;
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.view.webContents.isDestroyed()) {
+    throw new Error('whatsapp_workspace_unavailable');
+  }
+  if (handle.binding.platform !== 'whatsapp') {
+    throw new Error('whatsapp_direct_chat_unsupported_platform');
+  }
+
+  const targetUrl = buildWhatsAppDirectChatUrl(phone);
+  if (!isWorkspaceMainFrameNavigationAllowed(targetUrl, handle.binding)) {
+    throw new Error('whatsapp_direct_chat_navigation_blocked');
+  }
+
+  markWorkspacePhoneDirectNavigation(instanceId);
+  if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
+    await handle.navigationPromise;
+    return { status: 'ok' };
+  }
+
+  handle.navigationTargetUrl = targetUrl;
+  console.info('[workspace-browser] whatsapp direct chat navigation', {
+    instanceId: handle.binding.instanceId,
+    platform: handle.binding.platform
+  });
+
+  const navigationPromise = navigateWorkspaceWhatsAppDirectChatWithDebugger(handle, targetUrl)
+    .finally(() => {
+      if (handle.navigationPromise === navigationPromise) {
+        handle.navigationPromise = null;
+        handle.navigationTargetUrl = null;
+      }
+    });
+  handle.navigationPromise = navigationPromise;
+  await navigationPromise;
+  return { status: 'ok' };
+}
+
+async function navigateWorkspaceWhatsAppDirectChatWithDebugger(handle: WorkspaceBrowserViewHandle, targetUrl: string) {
+  const debuggerApi = handle.view.webContents.debugger;
+  let attachedForNavigation = false;
+
+  try {
+    await applyWorkspaceAutofix(handle.view, handle.binding);
+    if (!debuggerApi.isAttached()) {
+      debuggerApi.attach('1.3');
+      attachedForNavigation = true;
+    }
+    const clickPoint = await handle.view.webContents.executeJavaScript(
+      `
+(() => {
+  const existing = document.getElementById('kt4-whatsapp-direct-chat-link');
+  if (existing) {
+    existing.remove();
+  }
+  const anchor = document.createElement('a');
+  anchor.id = 'kt4-whatsapp-direct-chat-link';
+  anchor.href = ${JSON.stringify(targetUrl)};
+  anchor.rel = 'noopener';
+  anchor.textContent = 'open';
+  anchor.setAttribute('aria-hidden', 'true');
+  anchor.style.cssText = [
+    'position:fixed',
+    'left:24px',
+    'top:80px',
+    'width:8px',
+    'height:8px',
+    'opacity:0.001',
+    'z-index:2147483647',
+    'pointer-events:auto',
+    'overflow:hidden'
+  ].join(';');
+  document.body.appendChild(anchor);
+  const rect = anchor.getBoundingClientRect();
+  return {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2
+  };
+})()
+      `,
+      true
+    );
+    const x = Number((clickPoint as { x?: unknown } | null)?.x);
+    const y = Number((clickPoint as { y?: unknown } | null)?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error('whatsapp_direct_chat_click_point_unavailable');
+    }
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y,
+      button: 'none'
+    });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1
+    });
+    await debuggerApi.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1
+    });
+    await handle.view.webContents
+      .executeJavaScript("document.getElementById('kt4-whatsapp-direct-chat-link')?.remove();", true)
+      .catch((cleanupError) => {
+        console.warn('[workspace-browser] whatsapp direct chat link cleanup failed', {
+          instanceId: handle.binding.instanceId,
+          platform: handle.binding.platform,
+          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+        });
+      });
+  } catch (error) {
+    await handle.view.webContents
+      .executeJavaScript("document.getElementById('kt4-whatsapp-direct-chat-link')?.remove();", true)
+      .catch(() => undefined);
+    console.warn('[workspace-browser] whatsapp direct chat link click navigation failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    try {
+      if (!debuggerApi.isAttached()) {
+        debuggerApi.attach('1.3');
+        attachedForNavigation = true;
+      }
+      await debuggerApi.sendCommand('Page.navigate', { url: targetUrl });
+    } catch (fallbackError) {
+      console.warn('[workspace-browser] whatsapp direct chat debugger navigation fallback failed', {
+        instanceId: handle.binding.instanceId,
+        platform: handle.binding.platform,
+        error: fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+      });
+      await handle.view.webContents.loadURL(targetUrl);
+    }
+    await applyWorkspaceAutofix(handle.view, handle.binding);
+  } finally {
+    if (attachedForNavigation && !handle.view.webContents.isDestroyed()) {
+      try {
+        if (debuggerApi.isAttached()) {
+          debuggerApi.detach();
+        }
+      } catch (error) {
+        console.warn('[workspace-browser] whatsapp direct chat debugger detach failed', {
+          instanceId: handle.binding.instanceId,
+          platform: handle.binding.platform,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+}
+
 function navigateWorkspaceBrowserView(handle: WorkspaceBrowserViewHandle, binding: WorkspaceBrowserBinding) {
   const targetUrl = binding.sourceUrl;
   if (handle.navigationPromise && handle.navigationTargetUrl === targetUrl) {
@@ -12660,7 +12940,11 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     existingHandle.binding.userAgent === binding.userAgent &&
     Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
   ) {
-    existingHandle.binding = binding;
+    const preservedBinding =
+      existingHandle.binding.platform === 'whatsapp' && isWorkspaceWhatsAppDirectChatUrl(existingHandle.currentUrl)
+        ? { ...binding, sourceUrl: existingHandle.currentUrl }
+        : binding;
+    existingHandle.binding = preservedBinding;
     syncWorkspaceRuntimeController(existingHandle);
     existingHandle.lastActivatedAt = Date.now();
     void applyWorkspaceRuntimeThemeToHandle(existingHandle);
@@ -12767,7 +13051,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       platform: binding.platform,
       errorCode,
       errorDescription,
-      validatedURL,
+      validatedURL: redactWorkspaceUrlForLog(validatedURL),
       userAgent: binding.userAgent
     });
     if (errorCode !== -3) {
@@ -12781,8 +13065,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
         scheduleWorkspaceBrowserHardResync(binding.instanceId, [160, 620, 1400], 'hard_load_failure', {
           errorCode,
           errorDescription,
-          validatedURL,
-          actualUrl,
+          validatedURL: redactWorkspaceUrlForLog(validatedURL),
+          actualUrl: redactWorkspaceUrlForLog(actualUrl),
           userAgent: binding.userAgent ?? null
         });
         return;
@@ -12801,7 +13085,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     console.info('[workspace-browser] did-finish-load', {
       instanceId: binding.instanceId,
       platform: binding.platform,
-      url: view.webContents.getURL(),
+      url: redactWorkspaceUrlForLog(view.webContents.getURL()),
       userAgent: binding.userAgent
     });
     scheduleWorkspaceBrowserViewResyncForInstance(binding.instanceId, [0, 160, 520]);
@@ -17489,6 +17773,15 @@ ipcMain.handle(
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
+);
+
+ipcMain.handle(
+  'kt4-desktop:open-whatsapp-direct-chat-by-phone',
+  async (_event, args?: { instanceId?: string | null; phone?: string | null }) =>
+    openWorkspaceWhatsAppDirectChatByPhone({
+      instanceId: args?.instanceId ?? null,
+      phone: args?.phone ?? null
+    })
 );
 
 ipcMain.handle(

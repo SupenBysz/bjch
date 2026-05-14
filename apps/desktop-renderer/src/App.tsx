@@ -8,6 +8,7 @@ import {
   type ComponentType,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject
 } from 'react';
@@ -44,6 +45,7 @@ import type {
 } from '@kt4/host-core';
 import {
   IconActivity,
+  IconArrowRight,
   IconBell,
   IconBug,
   IconChevronDown,
@@ -156,6 +158,7 @@ import type {
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
+import { normalizeWhatsAppPhoneInput } from '../../../packages/contracts/src/whatsapp-direct-chat';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
@@ -538,6 +541,7 @@ type DesktopBridgeApi = {
     theme?: DesktopWindowTheme;
     contextPayload?: DuplicateFanWindowContextPayload;
   }): Promise<void>;
+  openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -3471,6 +3475,18 @@ function isExpiredPlatformInstance(instance: DesktopPlatformInstanceV1) {
   return instance.status === 'expired';
 }
 
+function formatWhatsAppDirectChatNormalizeError(reason: string, locale: Locale) {
+  if (reason === 'missing_country_code') {
+    return locale === 'zh-CN'
+      ? '请输入带国家码的手机号，例如 +8613812345678。'
+      : 'Enter a phone number with country code, for example +8613812345678.';
+  }
+  if (reason === 'empty_input') {
+    return locale === 'zh-CN' ? '请输入手机号。' : 'Enter a phone number.';
+  }
+  return locale === 'zh-CN' ? '手机号格式不正确。' : 'Invalid phone number.';
+}
+
 function isNotLoggedInPlatformInstance(instance: DesktopPlatformInstanceV1) {
   return !isLoggedInPlatformInstance(instance) && !isExpiredPlatformInstance(instance) && instance.status !== 'archived';
 }
@@ -5492,6 +5508,9 @@ export function App() {
   const [supportSelectedTicket, setSupportSelectedTicket] = useState<DesktopSupportTicketDetailV1 | null>(null);
   const [supportError, setSupportError] = useState<string | null>(null);
   const [supportUnreadCount, setSupportUnreadCount] = useState(0);
+  const [whatsappDirectChatPhoneInput, setWhatsappDirectChatPhoneInput] = useState('');
+  const [whatsappDirectChatOpening, setWhatsappDirectChatOpening] = useState(false);
+  const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
@@ -9050,6 +9069,70 @@ export function App() {
         ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
     : workspaceCopy.profileSummary;
+  const shouldShowWhatsAppDirectChatEntry = Boolean(
+    selectedSection === 'platform' &&
+      selectedPlatform === 'whatsapp'
+  );
+  const canUseWhatsAppDirectChatEntry = Boolean(
+    bridge &&
+      selectedInstance &&
+      selectedEffectiveInstanceStatus === 'authenticated'
+  );
+  const whatsappDirectChatPlaceholder = locale === 'zh-CN' ? '手机号（含国家码）' : 'Phone with country code';
+
+  async function openWhatsAppDirectChatByPhone(options?: { silentInvalid?: boolean; force?: boolean }) {
+    if (whatsappDirectChatOpening) {
+      return;
+    }
+    if (!bridge || !selectedInstance || selectedEffectiveInstanceStatus !== 'authenticated') {
+      if (!options?.silentInvalid) {
+        showAppMessage(locale === 'zh-CN' ? '请先登录当前 WhatsApp 账号。' : 'Sign in to the current WhatsApp account first.', 'info');
+      }
+      return;
+    }
+
+    const normalized = normalizeWhatsAppPhoneInput({
+      phoneInput: whatsappDirectChatPhoneInput
+    });
+    if (!normalized.ok) {
+      if (!options?.silentInvalid) {
+        showAppMessage(formatWhatsAppDirectChatNormalizeError(normalized.reason, locale), 'info');
+      }
+      return;
+    }
+    if (!options?.force && whatsappDirectChatLastOpenedPhoneRef.current === normalized.phone) {
+      return;
+    }
+
+    whatsappDirectChatLastOpenedPhoneRef.current = normalized.phone;
+    setWhatsappDirectChatOpening(true);
+    try {
+      await bridge.openWhatsAppDirectChatByPhone({
+        instanceId: selectedInstance.instanceId,
+        phone: normalized.phone
+      });
+      setWhatsappDirectChatPhoneInput('');
+      showAppMessage(locale === 'zh-CN' ? '已打开 WhatsApp 会话。' : 'WhatsApp chat opened.', 'success');
+    } catch (openError) {
+      whatsappDirectChatLastOpenedPhoneRef.current = null;
+      showAppMessage(normalizeDesktopBridgeError(openError), 'error');
+    } finally {
+      setWhatsappDirectChatOpening(false);
+    }
+  }
+
+  function handleOpenWhatsAppDirectChatByPhone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void openWhatsAppDirectChatByPhone({ force: true });
+  }
+
+  function handleWhatsAppDirectChatKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter') {
+      return;
+    }
+    event.preventDefault();
+    void openWhatsAppDirectChatByPhone({ force: true });
+  }
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const effectiveContactProfileFocusRequest =
     contactProfileFocusRequest &&
@@ -13060,6 +13143,58 @@ export function App() {
           <Box className="workspace-window-controls window-no-drag">
             <WindowControlButtons windowBridge={windowBridge} windowState={windowState} />
           </Box>
+          {shouldShowWhatsAppDirectChatEntry ? (
+            <form className="workspace-whatsapp-direct-chat window-no-drag" onSubmit={handleOpenWhatsAppDirectChatByPhone}>
+              <TextInput
+                aria-label={locale === 'zh-CN' ? '输入 WhatsApp 手机号' : 'Enter WhatsApp phone'}
+                value={whatsappDirectChatPhoneInput}
+                onChange={(event) => setWhatsappDirectChatPhoneInput(event.currentTarget.value)}
+                onKeyDown={handleWhatsAppDirectChatKeyDown}
+                placeholder={whatsappDirectChatPlaceholder}
+                size="xs"
+                radius="xl"
+	                leftSection={<IconPhone size={16} stroke={1.55} />}
+	                rightSection={
+	                  <Group gap={2} wrap="nowrap">
+	                    {whatsappDirectChatPhoneInput ? (
+	                      <ActionIcon
+	                        type="button"
+	                        size={22}
+	                        radius="xl"
+	                        variant="subtle"
+	                        color="gray"
+	                        onMouseDown={(event) => event.preventDefault()}
+	                        onClick={() => {
+	                          whatsappDirectChatLastOpenedPhoneRef.current = null;
+	                          setWhatsappDirectChatPhoneInput('');
+	                        }}
+	                        aria-label={locale === 'zh-CN' ? '清除手机号' : 'Clear phone number'}
+	                        title={locale === 'zh-CN' ? '清除手机号' : 'Clear phone number'}
+	                      >
+	                        <IconX size={13} stroke={1.8} />
+	                      </ActionIcon>
+	                    ) : null}
+	                    <ActionIcon
+	                      type="button"
+	                      size={24}
+	                      radius="xl"
+	                      variant="filled"
+	                      color="yellow"
+	                      disabled={!canUseWhatsAppDirectChatEntry || whatsappDirectChatOpening}
+	                      onClick={() => void openWhatsAppDirectChatByPhone({ force: true })}
+	                      aria-label={locale === 'zh-CN' ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
+	                      title={locale === 'zh-CN' ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
+	                    >
+	                      <IconArrowRight size={15} stroke={1.8} />
+	                    </ActionIcon>
+	                  </Group>
+	                }
+	                rightSectionWidth={whatsappDirectChatPhoneInput ? 58 : 34}
+	                rightSectionPointerEvents="auto"
+	                disabled={!canUseWhatsAppDirectChatEntry}
+	              />
+            </form>
+          ) : null}
           <Box className="workspace-utility-controls window-no-drag">
             <Group gap={6} wrap="nowrap">
               {shouldShowTopBarDebugControls ? (
