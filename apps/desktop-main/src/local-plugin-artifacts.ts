@@ -24463,6 +24463,12 @@ ${contactProfileInjectedPanelRuntime}
       if (!decoration || !Array.isArray(decoration.chips)) {
         return '';
       }
+      const duplicateFan = decoration.duplicateFan && decoration.duplicateFan.duplicated === true
+        ? {
+            matchedBy: normalizeText(decoration.duplicateFan.matchedBy),
+            matchCount: Number(decoration.duplicateFan.matchCount || 0)
+          }
+        : null;
       return JSON.stringify({
         conversationId: normalizeText(decoration.conversationId),
         matchedContactId: normalizeText(decoration.matchedContactId),
@@ -24476,7 +24482,8 @@ ${contactProfileInjectedPanelRuntime}
             text: normalizeText(chip.text),
             color: normalizeText(chip.color),
             label: normalizeText(chip.label)
-          }))
+          })),
+        duplicateFan
       });
     }
 
@@ -24654,6 +24661,17 @@ ${contactProfileInjectedPanelRuntime}
       return Array.from(root.querySelectorAll(selector)).filter((slot) => slot instanceof HTMLElement);
     }
 
+    function getOwnedWhatsAppConversationDuplicateFanBadges(scope, rowId) {
+      const root = scope instanceof Element || scope instanceof Document ? scope : document;
+      const badges = Array.from(
+        root.querySelectorAll('.kt4-whatsapp-duplicate-fan-badge[data-kt4-owned="true"]')
+      ).filter((badge) => badge instanceof HTMLElement);
+      if (typeof rowId !== 'string' || !rowId) {
+        return badges;
+      }
+      return badges.filter((badge) => badge.dataset.kt4RowId === rowId);
+    }
+
     function getOwnedWhatsAppHeaderTagStrip(scope) {
       const root = scope instanceof Element || scope instanceof Document ? scope : document;
       return Array.from(
@@ -24719,6 +24737,18 @@ ${contactProfileInjectedPanelRuntime}
       });
     }
 
+    function cleanupWhatsAppConversationRowDuplicateFanBadges(rowHost, keepBadge) {
+      if (!(rowHost instanceof HTMLElement)) {
+        return;
+      }
+      getOwnedWhatsAppConversationDuplicateFanBadges(rowHost).forEach((badge) => {
+        if (!(badge instanceof HTMLElement) || badge === keepBadge) {
+          return;
+        }
+        badge.remove();
+      });
+    }
+
     function clearAllWhatsAppConversationEditButtons() {
       getOwnedWhatsAppConversationEditButtons(document).forEach((button) => {
         if (button instanceof HTMLElement) {
@@ -24728,6 +24758,11 @@ ${contactProfileInjectedPanelRuntime}
       getOwnedWhatsAppConversationTagSlots(document).forEach((slot) => {
         if (slot instanceof HTMLElement) {
           slot.remove();
+        }
+      });
+      getOwnedWhatsAppConversationDuplicateFanBadges(document).forEach((badge) => {
+        if (badge instanceof HTMLElement) {
+          badge.remove();
         }
       });
       document.querySelectorAll('.kt4-whatsapp-conversation-edit-button-host').forEach((node) => {
@@ -24744,6 +24779,11 @@ ${contactProfileInjectedPanelRuntime}
         if (node instanceof HTMLElement) {
           node.classList.remove('kt4-whatsapp-conversation-tag-row');
           node.style.removeProperty('--kt4-contact-list-row-height');
+        }
+      });
+      document.querySelectorAll('.kt4-whatsapp-conversation-duplicate-fan-row').forEach((node) => {
+        if (node instanceof HTMLElement) {
+          node.classList.remove('kt4-whatsapp-conversation-duplicate-fan-row');
         }
       });
     }
@@ -24764,11 +24804,17 @@ ${contactProfileInjectedPanelRuntime}
           slot.remove();
         }
       });
+      getOwnedWhatsAppConversationDuplicateFanBadges(rowHost).forEach((badge) => {
+        if (badge instanceof HTMLElement) {
+          badge.remove();
+        }
+      });
       if (mountHost instanceof HTMLElement) {
         mountHost.classList.remove('kt4-whatsapp-conversation-edit-button-host');
       }
       rowHost.classList.remove('kt4-whatsapp-conversation-edit-row');
       rowHost.classList.remove('kt4-whatsapp-conversation-tag-row');
+      rowHost.classList.remove('kt4-whatsapp-conversation-duplicate-fan-row');
       rowHost.style.removeProperty('--kt4-contact-list-row-height');
     }
 
@@ -24815,6 +24861,20 @@ ${contactProfileInjectedPanelRuntime}
         if (rowHost instanceof HTMLElement) {
           rowHost.classList.remove('kt4-whatsapp-conversation-tag-row');
           rowHost.style.removeProperty('--kt4-contact-list-row-height');
+        }
+      });
+      getOwnedWhatsAppConversationDuplicateFanBadges(document).forEach((badge) => {
+        if (!(badge instanceof HTMLElement)) {
+          return;
+        }
+        const rowId = badge.dataset.kt4RowId || '';
+        if (!rowId || visibleRowIds.has(rowId)) {
+          return;
+        }
+        const rowHost = normalizeWhatsAppConversationRowNode(badge);
+        badge.remove();
+        if (rowHost instanceof HTMLElement) {
+          rowHost.classList.remove('kt4-whatsapp-conversation-duplicate-fan-row');
         }
       });
     }
@@ -24938,6 +24998,7 @@ ${contactProfileInjectedPanelRuntime}
         || node.classList.contains('kt4-whatsapp-conversation-tag-slot')
         || node.classList.contains('kt4-whatsapp-conversation-tag-strip')
         || node.classList.contains('kt4-whatsapp-conversation-tag-chip')
+        || node.classList.contains('kt4-whatsapp-duplicate-fan-badge')
       );
     }
 
@@ -25063,6 +25124,55 @@ ${contactProfileInjectedPanelRuntime}
       return slot;
     }
 
+    function hasWhatsAppDuplicateFanDecoration(decoration) {
+      return Boolean(decoration && decoration.duplicateFan && decoration.duplicateFan.duplicated === true);
+    }
+
+    function renderWhatsAppConversationDuplicateFanBadge(node, row, decoration) {
+      const rowHost = normalizeWhatsAppConversationRowNode(node);
+      if (!(rowHost instanceof HTMLElement) || !row) {
+        return;
+      }
+      const rowId = getWhatsAppConversationRowNodeId(rowHost);
+      if (!hasWhatsAppDuplicateFanDecoration(decoration)) {
+        getOwnedWhatsAppConversationDuplicateFanBadges(rowHost, rowId).forEach((badge) => {
+          if (badge instanceof HTMLElement) {
+            badge.remove();
+          }
+        });
+        rowHost.classList.remove('kt4-whatsapp-conversation-duplicate-fan-row');
+        return;
+      }
+
+      let badge = getOwnedWhatsAppConversationDuplicateFanBadges(rowHost, rowId)
+        .find((candidate) => candidate instanceof HTMLElement);
+      if (!(badge instanceof HTMLElement)) {
+        badge = document.createElement('span');
+        badge.className = 'kt4-whatsapp-duplicate-fan-badge';
+        badge.setAttribute('aria-hidden', 'true');
+      }
+      markWhatsAppOwnedElement(badge, rowId);
+      rowHost.classList.add('kt4-whatsapp-conversation-duplicate-fan-row');
+      const tooltip = normalizeText(decoration.duplicateFan.tooltip) || '重粉';
+      const signature = JSON.stringify([
+        row.conversationId,
+        row.chatId,
+        decoration.duplicateFan.matchedBy,
+        decoration.duplicateFan.matchCount || 0,
+        tooltip
+      ]);
+      if (badge.dataset.kt4DuplicateFanSignature !== signature) {
+        badge.dataset.kt4DuplicateFanSignature = signature;
+        badge.title = tooltip;
+        badge.setAttribute('aria-label', tooltip);
+        badge.innerHTML = '<svg viewBox="0 0 1163 1024" aria-hidden="true" focusable="false"><path d="M477.090909 395.636364h69.818182v232.727272h-69.818182V395.636364z m0 279.272727h69.818182v69.864727h-69.818182V674.909091z m54.760727-570.600727L974.312727 850.385455a22.388364 22.388364 0 0 1-8.261818 30.906181 23.272727 23.272727 0 0 1-11.566545 3.072H69.515636A22.807273 22.807273 0 0 1 46.545455 861.765818c0-4.002909 1.070545-7.912727 3.118545-11.403636L492.148364 104.331636a23.179636 23.179636 0 0 1 39.703272 0z m-29.905454 145.640727L196.375273 773.771636a11.636364 11.636364 0 0 0 10.077091 17.501091h611.095272a11.636364 11.636364 0 0 0 10.053819-17.501091L522.030545 249.949091a11.636364 11.636364 0 0 0-20.084363 0z" fill="currentColor"></path></svg>';
+      }
+      if (badge.parentElement !== rowHost) {
+        rowHost.appendChild(badge);
+      }
+      cleanupWhatsAppConversationRowDuplicateFanBadges(rowHost, badge);
+    }
+
     function syncWhatsAppConversationMatchedContactId(rowHost, decoration) {
       if (!(rowHost instanceof HTMLElement)) {
         return;
@@ -25089,8 +25199,12 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       syncWhatsAppConversationMatchedContactId(normalizeWhatsAppConversationRowNode(node), decoration);
+      renderWhatsAppConversationDuplicateFanBadge(node, row, decoration);
 
-      if (!decoration || !Array.isArray(decoration.chips) || decoration.chips.length === 0) {
+      const chipsToRender = decoration && Array.isArray(decoration.chips)
+        ? decoration.chips.filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim())
+        : [];
+      if (!decoration || chipsToRender.length === 0) {
         delete slot.dataset.kt4DecorationSignature;
         delete slot.dataset.kt4MatchedContactId;
         slot.replaceChildren();
@@ -25112,8 +25226,6 @@ ${contactProfileInjectedPanelRuntime}
 
       const strip = document.createElement('div');
       strip.className = 'kt4-whatsapp-conversation-tag-strip';
-      const chipsToRender = decoration.chips
-        .filter((chip) => chip && typeof chip.text === 'string' && chip.text.trim());
 
       for (const chip of chipsToRender) {
         const chipEl = document.createElement('span');
@@ -25298,7 +25410,14 @@ ${contactProfileInjectedPanelRuntime}
                       label: typeof chip.label === 'string' ? chip.label : undefined
                     }))
                     .filter((chip) => chip.text.trim())
-                : []
+                : [],
+              duplicateFan: parsed.duplicateFan && parsed.duplicateFan.matchedBy
+                ? {
+                    duplicated: true,
+                    matchedBy: parsed.duplicateFan.matchedBy === 'phone' ? 'phone' : 'whatsapp_id',
+                    matchCount: Number(parsed.duplicateFan.matchCount || 0)
+                  }
+                : undefined
             }
           : null;
       } catch (_error) {
@@ -29612,6 +29731,35 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-conversation-tag-slot[hidden] {
   display: none !important;
+}
+
+.kt4-whatsapp-duplicate-fan-badge {
+  position: absolute !important;
+  top: 50%;
+  right: 12px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  color: #d81e06;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 5px rgba(17, 24, 39, 0.18);
+  transform: translateY(-50%);
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.kt4-whatsapp-duplicate-fan-badge svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.kt4-whatsapp-conversation-duplicate-fan-row .kt4-whatsapp-conversation-tag-slot {
+  right: max(var(--kt4-contact-list-tags-right, 54px), 76px);
 }
 
 .kt4-whatsapp-conversation-tag-strip {

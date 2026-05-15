@@ -32,7 +32,7 @@ function plain(value) {
 }
 
 test('whatsapp direct chat normalizes international and default-country phone input', () => {
-  const { normalizeWhatsAppPhoneInput, buildWhatsAppDirectChatUrl } = loadContractsSourceModule();
+  const { normalizeWhatsAppPhoneInput, buildWhatsAppDirectChatUrl, sanitizeWhatsAppDirectChatPhoneInput } = loadContractsSourceModule();
 
   assert.deepEqual(plain(normalizeWhatsAppPhoneInput({ phoneInput: '+8613812345678' })), {
     ok: true,
@@ -53,6 +53,13 @@ test('whatsapp direct chat normalizes international and default-country phone in
   assert.deepEqual(plain(normalizeWhatsAppPhoneInput({ phoneInput: '852 5345 5977', defaultCountryCode: '+86' })), {
     ok: true,
     phone: '85253455977'
+  });
+  assert.equal(sanitizeWhatsAppDirectChatPhoneInput('‪+44 7355 574644‬'), '447355574644');
+  assert.deepEqual(plain(normalizeWhatsAppPhoneInput({
+    phoneInput: '‪+44 7355 574644‬'
+  })), {
+    ok: true,
+    phone: '447355574644'
   });
   assert.deepEqual(plain(normalizeWhatsAppPhoneInput({ phoneInput: 'abc' })), {
     ok: false,

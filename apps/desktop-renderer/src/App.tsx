@@ -114,8 +114,16 @@ import type {
   Kt4ClientThemeTokensV1,
   Kt4LocalizedTextV1,
   DesktopConsumptionModePolicyV1,
+  DesktopDuplicateFanBatchCheckRequestV1,
+  DesktopDuplicateFanBatchCheckResponseV1,
+  DesktopDuplicateFanWorkbenchBatchDetailV1,
+  DesktopDuplicateFanWorkbenchImportRequestV1,
+  DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
+  DesktopDuplicateFanWorkbenchRunRequestV1,
+  DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
+  DesktopNetworkEgressProbeV1,
   DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -159,7 +167,10 @@ import type {
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
-import { normalizeWhatsAppPhoneInput } from '../../../packages/contracts/src/whatsapp-direct-chat';
+import {
+  normalizeWhatsAppPhoneInput,
+  sanitizeWhatsAppDirectChatPhoneInput
+} from '../../../packages/contracts/src/whatsapp-direct-chat';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
@@ -216,6 +227,7 @@ import {
 } from './components/shared/platform-port-dialog';
 import { ThemedWindowShell, type DesktopWindowTheme } from './components/shared/window-appearance';
 import { ProxyManagementPanel } from './ProxySettingsWindowApp';
+import { DuplicateFanDetectionPanel } from './DuplicateFanDetectionWindowApp';
 import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
 import {
   SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
@@ -268,6 +280,49 @@ interface DuplicateFanWindowContextPayload {
   username?: string | null;
   phone?: string | null;
   externalUid?: string | null;
+}
+
+type WhatsAppDuplicateFanBadgeState = {
+  status: 'idle' | 'checking' | 'hit' | 'not_hit' | 'error';
+  key: string;
+  matchedBy?: 'whatsapp_id' | 'phone';
+  matchCount?: number;
+  tooltip?: string;
+};
+
+const EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE: WhatsAppDuplicateFanBadgeState = { status: 'idle', key: '' };
+
+function normalizeWhatsAppDuplicateFanLookupText(value: unknown) {
+  return typeof value === 'string' ? value.trim().replace(/^whatsapp:/i, '') : '';
+}
+
+function normalizeWhatsAppDuplicateFanPhoneLookup(value: unknown) {
+  const normalized = normalizeWhatsAppDuplicateFanLookupText(value);
+  const beforeDomain = normalized.split('@')[0] || normalized;
+  const digits = beforeDomain.replace(/\D/g, '');
+  return digits.length >= 5 ? digits : '';
+}
+
+function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
+  const normalized = normalizeWhatsAppDuplicateFanLookupText(value);
+  const lowered = normalized.toLowerCase();
+  if (!lowered || !lowered.includes("@") || /@g\.us\b/.test(lowered) || /@newsletter\b/.test(lowered) || /@broadcast\b/.test(lowered)) {
+    return '';
+  }
+  return normalized;
+}
+
+function isDuplicateFanBatchResultHit(response: DesktopDuplicateFanBatchCheckResponseV1 | null | undefined) {
+  const item = Array.isArray(response?.results) ? response.results[0] : null;
+  return Boolean(item && (item.status === 'hit' || (Array.isArray(item.matches) && item.matches.length > 0)));
+}
+
+function WhatsAppDuplicateFanIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 1163 1024" width={size} height={size} aria-hidden="true" focusable="false">
+      <path d="M477.090909 395.636364h69.818182v232.727272h-69.818182V395.636364z m0 279.272727h69.818182v69.864727h-69.818182V674.909091z m54.760727-570.600727L974.312727 850.385455a22.388364 22.388364 0 0 1-8.261818 30.906181 23.272727 23.272727 0 0 1-11.566545 3.072H69.515636A22.807273 22.807273 0 0 1 46.545455 861.765818c0-4.002909 1.070545-7.912727 3.118545-11.403636L492.148364 104.331636a23.179636 23.179636 0 0 1 39.703272 0z m-29.905454 145.640727L196.375273 773.771636a11.636364 11.636364 0 0 0 10.077091 17.501091h611.095272a11.636364 11.636364 0 0 0 10.053819-17.501091L522.030545 249.949091a11.636364 11.636364 0 0 0-20.084363 0z" fill="currentColor" />
+    </svg>
+  );
 }
 
 interface DesktopContactProfileFocusRequest {
@@ -348,6 +403,7 @@ type DesktopBridgeApi = {
   deleteSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSocialProxyEnabled(args: { id: string; enabled: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
   testSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  probeNetworkEgress(): Promise<DesktopNetworkEgressProbeV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -559,6 +615,21 @@ type DesktopBridgeApi = {
     theme?: DesktopWindowTheme;
     contextPayload?: DuplicateFanWindowContextPayload;
   }): Promise<void>;
+  checkDuplicateFanBatch(args: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
+  getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  importDuplicateFanCurrentItems(
+    args: DesktopDuplicateFanWorkbenchImportRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  clearDuplicateFanCurrentItems(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  deleteDuplicateFanCurrentItem(args: { id: string }): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  runDuplicateFanCurrentBatch(
+    args?: DesktopDuplicateFanWorkbenchRunRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  getDuplicateFanBatchDetail(args: { batchId: string }): Promise<DesktopDuplicateFanWorkbenchBatchDetailV1 | null>;
+  deleteDuplicateFanBatch(args: { batchId: string }): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  restoreDuplicateFanBatch(
+    args: DesktopDuplicateFanWorkbenchRestoreBatchRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   openWhatsAppDirectChatByPhone(args: { instanceId: string; phone: string }): Promise<{ status: 'ok' }>;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
@@ -634,6 +705,7 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
   };
 };
 type WorkbenchTool =
+  | 'duplicate-fan'
   | 'lead-gen'
   | 'automation'
   | 'contacts'
@@ -1444,6 +1516,7 @@ const WORKBENCH_COPY: Record<
       contacts: '客户管理',
       teams: '团队管理',
       'tag-center': '客户属性',
+      'duplicate-fan': '重粉检测',
       'proxy-management': '代理管理',
       'quick-phrase': '快捷话术',
       settings: '设置'
@@ -1488,6 +1561,7 @@ const WORKBENCH_COPY: Record<
       contacts: 'Contacts',
       teams: 'Team Management',
       'tag-center': 'Customer Attributes',
+      'duplicate-fan': 'Duplicate Detection',
       'proxy-management': 'Proxy Management',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
@@ -5250,6 +5324,31 @@ function buildHomeWorkspaceToolTabId(tool: WorkbenchTool): HomeWorkspaceTabID {
   return `tool:${tool}`;
 }
 
+function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale) {
+  const normalized = `${value ?? ''}`.trim();
+  if (!normalized) {
+    return '';
+  }
+
+  const legacyCountryCode =
+    normalized.match(/^(?:国家\/地区|country\/region|region)\s+([a-z]{2})$/i)?.[1] ??
+    (normalized.match(/^[a-z]{2}$/i)?.[0] ?? '');
+  if (legacyCountryCode) {
+    const countryCode = legacyCountryCode.toUpperCase();
+    try {
+      return new Intl.DisplayNames([locale === 'zh-CN' ? 'zh-CN' : 'en-US'], { type: 'region' }).of(countryCode) ?? countryCode;
+    } catch {
+      return countryCode;
+    }
+  }
+
+  if (normalized === '连接成功') {
+    return '';
+  }
+
+  return normalized;
+}
+
 export function App() {
   const bridge = window.kt4Desktop;
   const windowBridge = window.kt4Window;
@@ -5264,6 +5363,10 @@ export function App() {
   const [quotaStatusBarLastRefreshError, setQuotaStatusBarLastRefreshError] = useState<string | null>(null);
   const [restoredLocalPersistence, setRestoredLocalPersistence] = useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
   const [diagnostics, setDiagnostics] = useState<DesktopLoginDiagnosticsV1 | null>(null);
+  const [duplicateFanWorkspaceContext, setDuplicateFanWorkspaceContext] = useState<DuplicateFanWindowContextPayload | null>(null);
+  const [directEgressProbe, setDirectEgressProbe] = useState<DesktopNetworkEgressProbeV1 | null>(null);
+  const [directEgressProbeState, setDirectEgressProbeState] = useState<'idle' | 'probing'>('idle');
+  const [networkEgressRefreshState, setNetworkEgressRefreshState] = useState<'idle' | 'refreshing'>('idle');
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
   const authRenderSignatureRef = useRef('');
@@ -5541,7 +5644,13 @@ export function App() {
   const [supportUnreadCount, setSupportUnreadCount] = useState(0);
   const [whatsappDirectChatPhoneInput, setWhatsappDirectChatPhoneInput] = useState('');
   const [whatsappDirectChatOpening, setWhatsappDirectChatOpening] = useState(false);
+  const [whatsappDirectChatDuplicateFan, setWhatsappDirectChatDuplicateFan] =
+    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+  const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
+    useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
+  const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
+  const whatsappDuplicateFanLookupSeqRef = useRef(0);
   const supportUnreadRefreshSeqRef = useRef(0);
   const [engineeringModePreference, setEngineeringModePreference] = useState(false);
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
@@ -5602,6 +5711,9 @@ export function App() {
     (selectedSettingsSection === 'translation' && !SHOW_TRANSLATION_SETTINGS)
       ? 'general'
       : selectedSettingsSection;
+  const isNetworkSettingsActive =
+    effectiveSelectedSettingsSection === 'network' &&
+    (selectedSection === 'settings' || (selectedSection === 'home' && selectedWorkbenchTool === 'settings'));
   const shouldShowDebugQuickLogin =
     !isAuthenticated && isDevelopmentOrDebugMode && DEBUG_QUICK_LOGIN_ACCOUNTS.length > 0;
   const didAutofillDebugCredentialsRef = useRef(false);
@@ -5802,11 +5914,7 @@ export function App() {
     }
   };
 
-  const openDuplicateFanDetectionEntry = async () => {
-    if (!bridge) {
-      showAppMessage('preload bridge unavailable', 'error');
-      return;
-    }
+  const buildCurrentDuplicateFanContextPayload = (): DuplicateFanWindowContextPayload | null => {
     const duplicateFanContextPayload: DuplicateFanWindowContextPayload | undefined =
       selectedSection === 'platform' && (selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') && selectedInstance
         ? {
@@ -5827,15 +5935,12 @@ export function App() {
                 : contactProfileObservedConversation?.peerId ?? null
           }
         : undefined;
-    try {
-      await bridge.openDuplicateFanDetectionWindow({
-        locale,
-        theme: colorMode,
-        contextPayload: duplicateFanContextPayload
-      });
-    } catch (error) {
-      showAppMessage(normalizeDesktopBridgeError(error), 'error');
-    }
+    return duplicateFanContextPayload ?? null;
+  };
+
+  const openDuplicateFanDetectionEntry = () => {
+    setDuplicateFanWorkspaceContext(buildCurrentDuplicateFanContextPayload());
+    openWorkbenchTool('duplicate-fan');
   };
 
   useEffect(() => {
@@ -8993,6 +9098,160 @@ export function App() {
       : locale === 'zh-CN'
         ? '直连'
         : 'Direct';
+  const networkProxyModeLabel = selectedInstance?.proxyBindingPending
+    ? locale === 'zh-CN'
+      ? '待下次打开生效'
+      : 'Pending next open'
+    : selectedInstanceProxyConfig
+      ? selectedInstanceProxyConfig.name
+      : selectedInstanceProxyMode === 'auto'
+        ? locale === 'zh-CN'
+          ? '自动分配'
+          : 'Auto'
+        : locale === 'zh-CN'
+          ? '直连'
+          : 'Direct';
+  const currentNetworkEgressIp = selectedInstanceProxyConfig?.lastEgressIp ?? directEgressProbe?.egressIp ?? '';
+  const currentNetworkGeoText =
+    formatNetworkGeoLabel(
+      selectedInstanceProxyConfig?.lastGeoText ?? directEgressProbe?.geoText ?? directEgressProbe?.countryCode,
+      locale
+    ) ||
+    (directEgressProbeState === 'probing'
+      ? locale === 'zh-CN'
+        ? '检测中'
+        : 'Checking'
+      : '');
+  const currentNetworkEgressError =
+    selectedInstanceProxyConfig?.lastCheckStatus === 'failed'
+      ? selectedInstanceProxyConfig.lastGeoText
+      : !selectedInstanceProxyConfig && directEgressProbe?.status === 'failed'
+        ? directEgressProbe.error
+        : '';
+  const currentNetworkEgressRows = [
+    {
+      id: 'mode',
+      label: locale === 'zh-CN' ? '当前模式' : 'Current mode',
+      value: networkProxyModeLabel
+    },
+    {
+      id: 'geo',
+      label: locale === 'zh-CN' ? '当前地区' : 'Region',
+      value:
+        currentNetworkGeoText ||
+        (selectedInstanceProxyConfig
+          ? locale === 'zh-CN'
+            ? '未检测'
+            : 'Unchecked'
+          : locale === 'zh-CN'
+            ? '检测中'
+            : 'Checking')
+    },
+    {
+      id: 'ip',
+      label: locale === 'zh-CN' ? '出口外网 IP' : 'Egress IP',
+      value:
+        currentNetworkEgressIp ||
+        (directEgressProbeState === 'probing'
+          ? locale === 'zh-CN'
+            ? '检测中'
+            : 'Checking'
+          : locale === 'zh-CN'
+            ? '未检测'
+            : 'Unchecked')
+    }
+  ];
+  const isNetworkEgressRefreshing = networkEgressRefreshState === 'refreshing' || directEgressProbeState === 'probing';
+
+  async function refreshNetworkEgressInfo() {
+    if (!bridge || !isAuthenticated || networkEgressRefreshState === 'refreshing') {
+      return;
+    }
+
+    setNetworkEgressRefreshState('refreshing');
+    if (!selectedInstanceProxyConfig) {
+      setDirectEgressProbeState('probing');
+    }
+
+    try {
+      if (selectedInstanceProxyConfig?.id) {
+        const localPersistence = await bridge.testSocialProxyConfig({ id: selectedInstanceProxyConfig.id });
+        applyLocalPersistenceSnapshot(localPersistence);
+        return;
+      }
+
+      const result = await bridge.probeNetworkEgress();
+      setDirectEgressProbe(result);
+    } catch (error) {
+      if (!selectedInstanceProxyConfig) {
+        setDirectEgressProbe({
+          status: 'failed',
+          checkedAt: new Date().toISOString(),
+          egressIp: null,
+          geoText: null,
+          latencyMs: null,
+          error: normalizeDesktopBridgeError(error)
+        });
+      } else {
+        showAppMessage(normalizeDesktopBridgeError(error), 'error');
+      }
+    } finally {
+      setNetworkEgressRefreshState('idle');
+      setDirectEgressProbeState('idle');
+    }
+  }
+
+  useEffect(() => {
+    if (!bridge || !isAuthenticated || !isNetworkSettingsActive) {
+      return;
+    }
+
+    let active = true;
+    setNetworkEgressRefreshState('refreshing');
+    if (!selectedInstanceProxyConfig) {
+      setDirectEgressProbeState('probing');
+    }
+
+    const run = async () => {
+      try {
+        if (selectedInstanceProxyConfig?.id) {
+          const localPersistence = await bridge.testSocialProxyConfig({ id: selectedInstanceProxyConfig.id });
+          if (active) {
+            applyLocalPersistenceSnapshot(localPersistence);
+          }
+          return;
+        }
+
+        const result = await bridge.probeNetworkEgress();
+        if (active) {
+          setDirectEgressProbe(result);
+        }
+      } catch (error) {
+        if (active && !selectedInstanceProxyConfig) {
+          setDirectEgressProbe({
+            status: 'failed',
+            checkedAt: new Date().toISOString(),
+            egressIp: null,
+            geoText: null,
+            latencyMs: null,
+            error: normalizeDesktopBridgeError(error)
+          });
+        }
+      } finally {
+        if (active) {
+          setNetworkEgressRefreshState('idle');
+          setDirectEgressProbeState('idle');
+        }
+      }
+    };
+
+    void run();
+
+    return () => {
+      active = false;
+    };
+  }, [bridge, isAuthenticated, isNetworkSettingsActive, selectedInstanceProxyConfig?.id]);
+
   const showFixedSecondaryNav = selectedSection !== 'home' && selectedSection !== 'platform' && secondaryNavMode === 'fixed';
   const isHomeScene = selectedSection === 'home';
   const shouldCollapseHomeAside = isHomeScene;
@@ -9207,6 +9466,100 @@ export function App() {
     event.preventDefault();
     void openWhatsAppDirectChatByPhone({ force: true });
   }
+
+  const checkWhatsAppDuplicateFanBadge = useCallback(async (lookup: {
+    key: string;
+    rawInput: string;
+    normalizedValue: string;
+    inputKind: 'external_uid' | 'phone';
+    matchedBy: 'whatsapp_id' | 'phone';
+    conversationId?: string | null;
+  }): Promise<WhatsAppDuplicateFanBadgeState> => {
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(lookup.key);
+    if (cached) {
+      return cached;
+    }
+    if (!bridge || !selectedInstance) {
+      return EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE;
+    }
+    try {
+      const response = await bridge.checkDuplicateFanBatch({
+        batchId: `desktop-whatsapp-duplicate-fan-badge-${Date.now()}`,
+        detectionMode: lookup.inputKind === 'external_uid' ? 'external_uid' : 'contact',
+        platform: 'whatsapp',
+        sourceMode: 'manual',
+        currentAccountId: selectedInstance.instanceId,
+        currentInstanceId: selectedInstance.instanceId,
+        currentConversationId: lookup.conversationId ?? undefined,
+        items: [{
+          inputItemId: 'whatsapp-badge:0',
+          sourceIndex: 0,
+          rawInput: lookup.rawInput,
+          inputKind: lookup.inputKind,
+          platform: 'whatsapp',
+          normalizedValue: lookup.normalizedValue
+        }]
+      });
+      const item = Array.isArray(response.results) ? response.results[0] : null;
+      const nextState: WhatsAppDuplicateFanBadgeState = isDuplicateFanBatchResultHit(response)
+        ? {
+            status: 'hit',
+            key: lookup.key,
+            matchedBy: lookup.matchedBy,
+            matchCount: Array.isArray(item?.matches) ? item.matches.length : 0,
+            tooltip: lookup.matchedBy === 'whatsapp_id' ? '重粉：WhatsApp 账号已存在' : '重粉：手机号已存在'
+          }
+        : {
+            status: 'not_hit',
+            key: lookup.key,
+            matchedBy: lookup.matchedBy
+          };
+      whatsappDuplicateFanLookupCacheRef.current.set(lookup.key, nextState);
+      return nextState;
+    } catch {
+      return {
+        status: 'error',
+        key: lookup.key,
+        matchedBy: lookup.matchedBy
+      };
+    }
+  }, [bridge, selectedInstance]);
+
+  useEffect(() => {
+    const phone = normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput);
+    if (!shouldShowWhatsAppDirectChatEntry || !canUseWhatsAppDirectChatEntry || !phone) {
+      setWhatsappDirectChatDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+      return undefined;
+    }
+    const key = 'whatsapp:phone:' + phone;
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(key);
+    if (cached) {
+      setWhatsappDirectChatDuplicateFan(cached);
+      return undefined;
+    }
+    const seq = ++whatsappDuplicateFanLookupSeqRef.current;
+    setWhatsappDirectChatDuplicateFan({ status: 'checking', key, matchedBy: 'phone' });
+    const sanitizedPhoneInput = sanitizeWhatsAppDirectChatPhoneInput(whatsappDirectChatPhoneInput);
+    const timer = window.setTimeout(() => {
+      void checkWhatsAppDuplicateFanBadge({
+        key,
+        rawInput: sanitizedPhoneInput,
+        normalizedValue: phone,
+        inputKind: 'phone',
+        matchedBy: 'phone'
+      }).then((nextState) => {
+        if (whatsappDuplicateFanLookupSeqRef.current === seq) {
+          setWhatsappDirectChatDuplicateFan(nextState);
+        }
+      });
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [
+    canUseWhatsAppDirectChatEntry,
+    checkWhatsAppDuplicateFanBadge,
+    shouldShowWhatsAppDirectChatEntry,
+    whatsappDirectChatPhoneInput
+  ]);
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const effectiveContactProfileFocusRequest =
     contactProfileFocusRequest &&
@@ -9215,6 +9568,92 @@ export function App() {
       ? contactProfileFocusRequest
       : null;
   const contactProfileObservedConversation = effectiveContactProfileFocusRequest?.conversation ?? null;
+  const whatsappCurrentConversationDuplicateFanLookup = useMemo(() => {
+    if (
+      selectedSection !== 'platform' ||
+      selectedPlatform !== 'whatsapp' ||
+      !selectedInstance ||
+      selectedEffectiveInstanceStatus !== 'authenticated'
+    ) {
+      return null;
+    }
+    const observedConversation = (selectedObservedPlatformState?.currentConversation ?? null) as {
+      conversationId?: string;
+      peerId?: string;
+      chatId?: string;
+      title?: string;
+    } | null;
+    const conversationId =
+      contactProfileObservedConversation?.conversationId ??
+      observedConversation?.conversationId ??
+      selectedObservedPlatformState?.activeConversationId ??
+      selectedObservedPlatformState?.conversationId ??
+      '';
+    const rawPeer =
+      contactProfileObservedConversation?.peerId ??
+      observedConversation?.peerId ??
+      observedConversation?.chatId ??
+      conversationId;
+    const externalUid = normalizeWhatsAppDuplicateFanExternalUidLookup(rawPeer);
+    if (externalUid) {
+      return {
+        key: 'whatsapp:external_uid:' + externalUid,
+        rawInput: externalUid,
+        normalizedValue: externalUid,
+        inputKind: 'external_uid' as const,
+        matchedBy: 'whatsapp_id' as const,
+        conversationId
+      };
+    }
+    const phone = normalizeWhatsAppDuplicateFanPhoneLookup(rawPeer || conversationId);
+    if (!phone) {
+      return null;
+    }
+    return {
+      key: 'whatsapp:phone:' + phone,
+      rawInput: phone,
+      normalizedValue: phone,
+      inputKind: 'phone' as const,
+      matchedBy: 'phone' as const,
+      conversationId
+    };
+  }, [
+    contactProfileObservedConversation?.conversationId,
+    contactProfileObservedConversation?.peerId,
+    selectedEffectiveInstanceStatus,
+    selectedInstance,
+    selectedObservedPlatformState?.activeConversationId,
+    selectedObservedPlatformState?.conversationId,
+    selectedObservedPlatformState?.currentConversation,
+    selectedPlatform,
+    selectedSection
+  ]);
+
+  useEffect(() => {
+    if (!whatsappCurrentConversationDuplicateFanLookup) {
+      setWhatsappCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+      return;
+    }
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(whatsappCurrentConversationDuplicateFanLookup.key);
+    if (cached) {
+      setWhatsappCurrentConversationDuplicateFan(cached);
+      return;
+    }
+    let active = true;
+    setWhatsappCurrentConversationDuplicateFan({
+      status: 'checking',
+      key: whatsappCurrentConversationDuplicateFanLookup.key,
+      matchedBy: whatsappCurrentConversationDuplicateFanLookup.matchedBy
+    });
+    void checkWhatsAppDuplicateFanBadge(whatsappCurrentConversationDuplicateFanLookup).then((nextState) => {
+      if (active) {
+        setWhatsappCurrentConversationDuplicateFan(nextState);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup]);
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -9336,6 +9775,17 @@ export function App() {
     disabled?: boolean;
   }> = [
     {
+      tool: 'duplicate-fan' as const,
+      label: workspaceCopy.tools['duplicate-fan'],
+      lead:
+        locale === 'zh-CN'
+          ? '批量检测手机号、邮箱和平台唯一 ID，快速分流无重粉与重粉名单。'
+          : 'Check phones, emails, and platform IDs in bulk, then split clean and duplicate lists.',
+      accentColor: '#d49a3d',
+      iconSrc: homeToolIconContacts,
+      badge: locale === 'zh-CN' ? '批量检测' : 'Batch check'
+    },
+    {
       tool: 'teams' as const,
       label: workspaceCopy.tools.teams,
       lead:
@@ -9417,19 +9867,9 @@ export function App() {
       label: locale === 'zh-CN' ? '重粉检测' : 'Duplicate',
       title: locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection',
       Icon: IconUsersGroup,
-      active: false,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'duplicate-fan',
       onClick: () => {
-        void openDuplicateFanDetectionEntry();
-      }
-    },
-    {
-      id: 'proxy-management',
-      label: locale === 'zh-CN' ? '代理管理' : 'Proxy',
-      title: locale === 'zh-CN' ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
-      Icon: IconCloudNetwork,
-      active: selectedSection === 'home' && selectedWorkbenchTool === 'proxy-management',
-      onClick: () => {
-        openWorkbenchTool('proxy-management');
+        openDuplicateFanDetectionEntry();
       }
     },
     ...(quickPhraseEntryVisible
@@ -9453,6 +9893,16 @@ export function App() {
       active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
       onClick: () => {
         openWorkbenchTool('teams');
+      }
+    },
+    {
+      id: 'proxy-management',
+      label: locale === 'zh-CN' ? '代理管理' : 'Proxy',
+      title: locale === 'zh-CN' ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
+      Icon: IconCloudNetwork,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'proxy-management',
+      onClick: () => {
+        openWorkbenchTool('proxy-management');
       }
     },
     {
@@ -12810,8 +13260,8 @@ export function App() {
               />
               <Text c="dimmed" mt={6} size="sm">
                 {locale === 'zh-CN'
-                  ? '创建小组并管理小组成员；公司和部门仅按组织服务结果只读展示。'
-                  : 'Create groups and manage group members. Companies and departments are read-only.'}
+                  ? '管理小组与成员，组织同步团队仅查看。'
+                  : 'Manage groups and members. Synced organization teams are read-only.'}
               </Text>
             </Box>
             <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
@@ -12844,10 +13294,20 @@ export function App() {
               onChange={(event) => setTeamCreateName(event.currentTarget.value)}
               style={{ flex: 1, minWidth: 220 }}
             />
-            <Button onClick={() => void handleCreateTeam()} loading={teamLoading} disabled={teamReadOnly}>
+            <Button
+              leftSection={<IconPlus size={14} stroke={2} />}
+              onClick={() => void handleCreateTeam()}
+              loading={teamLoading}
+              disabled={teamReadOnly}
+            >
               {locale === 'zh-CN' ? '创建小组' : 'Create Group'}
             </Button>
-            <Button variant="default" onClick={() => void loadMyTeams()} loading={teamLoading}>
+            <Button
+              variant="default"
+              leftSection={<IconRefresh size={14} stroke={1.9} />}
+              onClick={() => void loadMyTeams()}
+              loading={teamLoading}
+            >
               {locale === 'zh-CN' ? '刷新' : 'Refresh'}
             </Button>
           </Group>
@@ -13303,7 +13763,7 @@ export function App() {
               <TextInput
                 aria-label={locale === 'zh-CN' ? '输入 WhatsApp 手机号' : 'Enter WhatsApp phone'}
                 value={whatsappDirectChatPhoneInput}
-                onChange={(event) => setWhatsappDirectChatPhoneInput(event.currentTarget.value)}
+                onChange={(event) => setWhatsappDirectChatPhoneInput(sanitizeWhatsAppDirectChatPhoneInput(event.currentTarget.value))}
                 onKeyDown={handleWhatsAppDirectChatKeyDown}
                 placeholder={whatsappDirectChatPlaceholder}
                 size="xs"
@@ -13311,6 +13771,13 @@ export function App() {
 	                leftSection={<IconPhone size={16} stroke={1.55} />}
 	                rightSection={
 	                  <Group gap={2} wrap="nowrap">
+	                    {whatsappDirectChatDuplicateFan.status === 'hit' ? (
+	                      <Tooltip label={whatsappDirectChatDuplicateFan.tooltip ?? '重粉'} withArrow openDelay={120}>
+	                        <span className="workspace-whatsapp-direct-chat__duplicate-fan" aria-label={whatsappDirectChatDuplicateFan.tooltip ?? '重粉'}>
+	                          <WhatsAppDuplicateFanIcon size={15} />
+	                        </span>
+	                      </Tooltip>
+	                    ) : null}
 	                    {whatsappDirectChatPhoneInput ? (
 	                      <ActionIcon
 	                        type="button"
@@ -13344,7 +13811,7 @@ export function App() {
 	                    </ActionIcon>
 	                  </Group>
 	                }
-	                rightSectionWidth={whatsappDirectChatPhoneInput ? 58 : 34}
+	                rightSectionWidth={whatsappDirectChatPhoneInput ? (whatsappDirectChatDuplicateFan.status === 'hit' ? 80 : 58) : 34}
 	                rightSectionPointerEvents="auto"
 	                disabled={!canUseWhatsAppDirectChatEntry}
 	              />
@@ -15138,6 +15605,16 @@ export function App() {
                                 ) : null}
                               </Stack>
                         </Box>
+                      ) : selectedWorkbenchTool === 'duplicate-fan' ? (
+                        <ThemedWindowShell className="home-duplicate-fan-workspace" kind="duplicate-fan-detection" theme={colorMode}>
+                          <DuplicateFanDetectionPanel
+                            bridge={bridge}
+                            locale={locale}
+                            theme={colorMode}
+                            initialContext={duplicateFanWorkspaceContext}
+                            embedded
+                          />
+                        </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'proxy-management' ? (
                         <ThemedWindowShell className="home-proxy-workspace" kind="home-proxy" theme={colorMode}>
                           <Paper withBorder className="home-proxy-hero">
@@ -15196,15 +15673,6 @@ export function App() {
                                     : 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.'}
                                 </Text>
                               </Box>
-                              <Badge variant="light" color={consumptionModePolicy?.selectedMode ? 'orange' : 'gray'}>
-                                {consumptionModePolicy?.selectedMode
-                                  ? locale === 'zh-CN'
-                                    ? '已设置消费偏好'
-                                    : 'Preference set'
-                                  : locale === 'zh-CN'
-                                    ? '默认模式'
-                                    : 'Default mode'}
-                              </Badge>
                             </Group>
                           </Paper>
 
@@ -15255,8 +15723,8 @@ export function App() {
                                           : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                         : effectiveSelectedSettingsSection === 'general'
                                           ? locale === 'zh-CN'
-                                            ? '调整界面语言和工作区显示比例。'
-                                            : 'Adjust interface language and workspace zoom.'
+                                            ? '查看当前界面语言，并调整工作区显示比例。'
+                                            : 'View the current interface language and adjust workspace zoom.'
                                           : effectiveSelectedSettingsSection === 'network'
                                             ? locale === 'zh-CN'
                                               ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
@@ -15301,6 +15769,41 @@ export function App() {
                                       >
                                         {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
                                       </Button>
+                                    ) : null}
+                                    {effectiveSelectedSettingsSection === 'network' ? (
+                                      <>
+                                        <Button size="compact-sm" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
+                                          {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
+                                        </Button>
+                                        <Button
+                                          size="compact-sm"
+                                          variant="light"
+                                          leftSection={<IconRefresh size={14} stroke={1.9} />}
+                                          loading={isNetworkEgressRefreshing}
+                                          onClick={() => void refreshNetworkEgressInfo()}
+                                        >
+                                          {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                        </Button>
+                                      </>
+                                    ) : null}
+                                    {effectiveSelectedSettingsSection === 'translation' ? (
+                                      <>
+                                        <Button size="compact-sm" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
+                                          {locale === 'zh-CN' ? '选择语言' : 'Choose language'}
+                                        </Button>
+                                        {defaultCustomerLanguage ? (
+                                          <Button
+                                            size="compact-sm"
+                                            variant="subtle"
+                                            color="gray"
+                                            onClick={() => {
+                                              void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
+                                            }}
+                                          >
+                                            {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                          </Button>
+                                        ) : null}
+                                      </>
                                     ) : null}
                                     {isEngineeringModeEnabled ? (
                                       <Badge color="blue" variant="light">
@@ -15415,9 +15918,6 @@ export function App() {
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
                                       </Text>
-                                      <Button size="compact-sm" variant="light" mt="md" onClick={handleToggleUiLanguage}>
-                                        {locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                                      </Button>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
@@ -15436,13 +15936,20 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'network' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '代理管理' : 'Proxy Management'}</Text>
-                                      <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
-                                      </Text>
-                                      <Button size="compact-sm" variant="light" mt="md" onClick={() => openWorkbenchTool('proxy-management')}>
-                                        {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
-                                      </Button>
+                                      <Text fw={800}>{locale === 'zh-CN' ? '网络出口' : 'Network Egress'}</Text>
+                                      <Stack gap={6} mt={8}>
+                                        {currentNetworkEgressRows.map((row) => (
+                                          <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
+                                            <Text size="sm" c="dimmed">{row.label}</Text>
+                                            <Text size="sm" fw={800}>{row.value}</Text>
+                                          </Group>
+                                        ))}
+                                        {currentNetworkEgressError ? (
+                                          <Text size="xs" c="dimmed">
+                                            {locale === 'zh-CN' ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                          </Text>
+                                        ) : null}
+                                      </Stack>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
@@ -15480,23 +15987,6 @@ export function App() {
                                           {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
                                         </Text>
                                       </Tooltip>
-                                      <Group gap="xs" mt="md">
-                                        <Button size="compact-sm" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                          {locale === 'zh-CN' ? '选择语言' : 'Choose language'}
-                                        </Button>
-                                        {defaultCustomerLanguage ? (
-                                          <Button
-                                            size="compact-sm"
-                                            variant="subtle"
-                                            color="gray"
-                                            onClick={() => {
-                                              void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
-                                            }}
-                                          >
-                                            {locale === 'zh-CN' ? '清除' : 'Clear'}
-                                          </Button>
-                                        ) : null}
-                                      </Group>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
                                       <Text fw={800}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
@@ -16014,8 +16504,8 @@ export function App() {
                                         : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                       : effectiveSelectedSettingsSection === 'general'
                                       ? locale === 'zh-CN'
-                                        ? '调整界面语言和工作区显示比例。'
-                                        : 'Adjust interface language and workspace zoom.'
+                                        ? '查看当前界面语言，并调整工作区显示比例。'
+                                        : 'View the current interface language and adjust workspace zoom.'
                                       : effectiveSelectedSettingsSection === 'network'
                                         ? locale === 'zh-CN'
                                           ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
@@ -16060,6 +16550,41 @@ export function App() {
                                     >
                                       {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
                                     </Button>
+                                  ) : null}
+                                  {effectiveSelectedSettingsSection === 'network' ? (
+                                    <>
+                                      <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
+                                        {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
+                                      </Button>
+                                      <Button
+                                        size="xs"
+                                        variant="light"
+                                        leftSection={<IconRefresh size={13} stroke={1.9} />}
+                                        loading={isNetworkEgressRefreshing}
+                                        onClick={() => void refreshNetworkEgressInfo()}
+                                      >
+                                        {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                      </Button>
+                                    </>
+                                  ) : null}
+                                  {effectiveSelectedSettingsSection === 'translation' ? (
+                                    <>
+                                      <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
+                                        {locale === 'zh-CN' ? '选择语言' : 'Choose Language'}
+                                      </Button>
+                                      {defaultCustomerLanguage ? (
+                                        <Button
+                                          size="xs"
+                                          variant="subtle"
+                                          color="gray"
+                                          onClick={() => {
+                                            void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
+                                          }}
+                                        >
+                                          {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                        </Button>
+                                      ) : null}
+                                    </>
                                   ) : null}
                                   {isEngineeringModeEnabled ? (
                                     <Badge color="blue" variant="light">
@@ -16162,9 +16687,6 @@ export function App() {
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
                                     </Text>
-                                    <Button size="xs" variant="light" onClick={handleToggleUiLanguage}>
-                                      {locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                                    </Button>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
@@ -16194,13 +16716,20 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '代理管理' : 'Proxy Management'}</Text>
-                                    <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
-                                    </Text>
-                                    <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                      {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
-                                    </Button>
+                                    <Text fw={700}>{locale === 'zh-CN' ? '网络出口' : 'Network Egress'}</Text>
+                                    <Stack gap={6}>
+                                      {currentNetworkEgressRows.map((row) => (
+                                        <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
+                                          <Text size="sm" c="dimmed">{row.label}</Text>
+                                          <Text size="sm" fw={700}>{row.value}</Text>
+                                        </Group>
+                                      ))}
+                                      {currentNetworkEgressError ? (
+                                        <Text size="xs" c="dimmed">
+                                          {locale === 'zh-CN' ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                        </Text>
+                                      ) : null}
+                                    </Stack>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
@@ -16256,23 +16785,6 @@ export function App() {
                                         {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
                                       </Text>
                                     </Tooltip>
-                                    <Group gap="xs">
-                                      <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                        {locale === 'zh-CN' ? '选择语言' : 'Choose Language'}
-                                      </Button>
-                                      {defaultCustomerLanguage ? (
-                                        <Button
-                                          size="xs"
-                                          variant="subtle"
-                                          color="gray"
-                                          onClick={() => {
-                                            void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
-                                          }}
-                                        >
-                                          {locale === 'zh-CN' ? '清除' : 'Clear'}
-                                        </Button>
-                                      ) : null}
-                                    </Group>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
@@ -18711,6 +19223,22 @@ export function App() {
                       ) : null}
                     </button>
                   </Tooltip>
+                  {whatsappCurrentConversationDuplicateFan.status === 'hit' ? (
+                    <>
+                      <Text className="workspace-statusbar__separator" size="sm">|</Text>
+                      <Tooltip label={whatsappCurrentConversationDuplicateFan.tooltip ?? '重粉'} withArrow openDelay={120}>
+                        <Box
+                          className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
+                          aria-label={whatsappCurrentConversationDuplicateFan.tooltip ?? '重粉'}
+                        >
+                          <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
+                            <WhatsAppDuplicateFanIcon size={16} />
+                          </span>
+                          <Text span className="workspace-statusbar__value">重粉</Text>
+                        </Box>
+                      </Tooltip>
+                    </>
+                  ) : null}
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">

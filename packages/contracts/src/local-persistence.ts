@@ -30,6 +30,16 @@ export interface DesktopSocialProxyConfigV1 {
   updatedAt: string;
 }
 
+export interface DesktopNetworkEgressProbeV1 {
+  status: 'ok' | 'failed';
+  egressIp?: string | null;
+  countryCode?: string | null;
+  geoText?: string | null;
+  latencyMs?: number | null;
+  checkedAt: string;
+  error?: string | null;
+}
+
 export interface DesktopPlatformInstanceV1 {
   instanceId: string;
   userId: string;

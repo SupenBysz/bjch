@@ -82,7 +82,7 @@ export interface DesktopDuplicateFanTargetRefV1 {
 
 export interface DesktopDuplicateFanCheckRequestV1 {
   platform: DesktopDuplicateFanPlatformV1;
-  scopeType: DesktopDuplicateFanScopeTypeV1;
+  scopeType?: DesktopDuplicateFanScopeTypeV1;
   scopeRefId?: string;
   sourceMode: DesktopDuplicateFanSourceModeV1;
   validityWindowDays?: number;
@@ -162,7 +162,7 @@ export interface DesktopDuplicateFanBatchCheckRequestV1 {
   batchId: string;
   detectionMode: DesktopDuplicateFanDetectionModeV1;
   platform?: DesktopDuplicateFanPlatformV1;
-  scopeType: DesktopDuplicateFanScopeTypeV1;
+  scopeType?: DesktopDuplicateFanScopeTypeV1;
   scopeRefId?: string;
   sourceMode: DesktopDuplicateFanSourceModeV1;
   currentAccountId?: string;
@@ -254,4 +254,78 @@ export interface DesktopDuplicateFanApplyDecisionResponseV1 {
   note?: string;
   updatedAt: string;
   updatedBy?: string;
+}
+
+export type DesktopDuplicateFanWorkbenchItemStatusV1 =
+  | 'pending'
+  | 'running'
+  | 'clean'
+  | 'duplicate'
+  | 'invalid'
+  | 'failed';
+
+export type DesktopDuplicateFanWorkbenchBatchStatusV1 =
+  | 'running'
+  | 'completed'
+  | 'partial_failed'
+  | 'failed'
+  | 'interrupted';
+
+export interface DesktopDuplicateFanWorkbenchItemV1 {
+  id: string;
+  sourceIndex: number;
+  rawInput: string;
+  inputKind: DesktopDuplicateFanInputKindV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  normalizedValue: string;
+  status: DesktopDuplicateFanWorkbenchItemStatusV1;
+  matchCount: number;
+  invalidReason?: string;
+  error?: string;
+  matches: DesktopDuplicateFanBatchMatchV1[];
+  lastCheckedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesktopDuplicateFanWorkbenchBatchV1 {
+  batchId: string;
+  detectionMode: DesktopDuplicateFanDetectionModeV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  status: DesktopDuplicateFanWorkbenchBatchStatusV1;
+  total: number;
+  clean: number;
+  duplicate: number;
+  failed: number;
+  invalid: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface DesktopDuplicateFanWorkbenchBatchDetailV1 extends DesktopDuplicateFanWorkbenchBatchV1 {
+  items: DesktopDuplicateFanWorkbenchItemV1[];
+}
+
+export interface DesktopDuplicateFanWorkbenchSnapshotV1 {
+  currentItems: DesktopDuplicateFanWorkbenchItemV1[];
+  batches: DesktopDuplicateFanWorkbenchBatchV1[];
+}
+
+export interface DesktopDuplicateFanWorkbenchImportRequestV1 {
+  detectionMode: DesktopDuplicateFanDetectionModeV1;
+  platform?: DesktopDuplicateFanPlatformV1;
+  mode?: 'append' | 'replace';
+  items: DesktopDuplicateFanBatchInputItemV1[];
+}
+
+export interface DesktopDuplicateFanWorkbenchRunRequestV1 {
+  currentAccountId?: string;
+  currentInstanceId?: string;
+  currentConversationId?: string;
+}
+
+export interface DesktopDuplicateFanWorkbenchRestoreBatchRequestV1 {
+  batchId: string;
+  mode: 'append' | 'replace';
 }

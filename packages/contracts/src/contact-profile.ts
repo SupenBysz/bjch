@@ -217,11 +217,20 @@ export interface ContactConversationListChipV1 {
   label?: string;
 }
 
+export interface ContactConversationListDuplicateFanV1 {
+  duplicated: boolean;
+  matchedBy: "whatsapp_id" | "phone";
+  matchCount?: number;
+  label?: string;
+  tooltip?: string;
+}
+
 export interface ContactConversationListDecorationV1 {
   conversationId: string;
   matchedContactId?: string;
   chips: ContactConversationListChipV1[];
   overflowCount?: number;
+  duplicateFan?: ContactConversationListDuplicateFanV1;
 }
 
 export interface ContactConversationListFeedbackV1 {

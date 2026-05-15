@@ -133,10 +133,7 @@ function normalizeCheckInput(
   }
   return {
     platform: normalizePlatform(input.platform),
-    scopeType:
-      requestedScopeType && requestedScopeType !== 'platform'
-        ? requestedScopeType
-        : defaultScopeType,
+    scopeType: requestedScopeType ?? defaultScopeType,
     scopeRefId: trimString(input.scopeRefId) || undefined,
     sourceMode: normalizeSourceMode(input.sourceMode),
     validityWindowDays: Number.isFinite(input.validityWindowDays) ? Number(input.validityWindowDays) : undefined,
@@ -191,10 +188,7 @@ function normalizeBatchInput(
     batchId: trimString(input.batchId) || `duplicate-fan-batch-${Date.now()}`,
     detectionMode,
     platform,
-    scopeType:
-      requestedScopeType && requestedScopeType !== 'platform'
-        ? requestedScopeType
-        : defaultScopeType,
+    scopeType: requestedScopeType ?? defaultScopeType,
     scopeRefId: trimString(input.scopeRefId) || undefined,
     sourceMode: normalizeSourceMode(input.sourceMode),
     currentAccountId: trimString(input.currentAccountId) || undefined,

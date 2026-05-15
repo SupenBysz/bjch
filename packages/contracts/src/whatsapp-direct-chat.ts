@@ -225,8 +225,12 @@ function normalizeCountryCallingCode(value?: string | null) {
   return digits.replace(/^0+/, '') || null;
 }
 
+export function sanitizeWhatsAppDirectChatPhoneInput(value?: string | null) {
+  return `${value ?? ''}`.replace(/\D/g, '');
+}
+
 function normalizeRawPhoneInput(value: string) {
-  return value.trim().replace(/[\s\-().]/g, '');
+  return sanitizeWhatsAppDirectChatPhoneInput(value);
 }
 
 export function isValidWhatsAppDirectChatPhone(phone: string) {
@@ -239,17 +243,11 @@ export function normalizeWhatsAppPhoneInput(input: {
 }): WhatsAppDirectChatNormalizeResult {
   const compact = normalizeRawPhoneInput(`${input.phoneInput ?? ''}`);
   if (!compact) {
-    return { ok: false, reason: 'empty_input' };
-  }
-
-  if (!/^\+?\d+$/.test(compact)) {
-    return { ok: false, reason: 'invalid_phone' };
+    return `${input.phoneInput ?? ''}`.trim() ? { ok: false, reason: 'invalid_phone' } : { ok: false, reason: 'empty_input' };
   }
 
   let phoneDigits = '';
-  if (compact.startsWith('+')) {
-    phoneDigits = compact.slice(1);
-  } else if (compact.startsWith('00')) {
+  if (compact.startsWith('00')) {
     phoneDigits = compact.slice(2);
   } else {
     const defaultCountryCode = normalizeCountryCallingCode(input.defaultCountryCode);

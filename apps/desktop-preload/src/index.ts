@@ -39,6 +39,11 @@ import type {
   DesktopDuplicateFanBatchCheckResponseV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
+  DesktopDuplicateFanWorkbenchBatchDetailV1,
+  DesktopDuplicateFanWorkbenchImportRequestV1,
+  DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
+  DesktopDuplicateFanWorkbenchRunRequestV1,
+  DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
@@ -80,6 +85,7 @@ import type {
   DesktopAuthSnapshotV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
+  DesktopNetworkEgressProbeV1,
   DesktopPlatformInstanceStatusV1,
   DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
@@ -633,6 +639,7 @@ export interface DesktopBridgeApi {
   deleteSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSocialProxyEnabled(args: { id: string; enabled: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
   testSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  probeNetworkEgress(): Promise<DesktopNetworkEgressProbeV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   runConversationRiskMirrorBackfill(
     args: DesktopRiskMirrorBackfillRequest
@@ -741,6 +748,20 @@ export interface DesktopBridgeApi {
   applyDuplicateFanDecision(
     args: DesktopDuplicateFanApplyDecisionRequestV1
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
+  getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  importDuplicateFanCurrentItems(
+    args: DesktopDuplicateFanWorkbenchImportRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  clearDuplicateFanCurrentItems(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  deleteDuplicateFanCurrentItem(args: { id: string }): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  runDuplicateFanCurrentBatch(
+    args?: DesktopDuplicateFanWorkbenchRunRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  getDuplicateFanBatchDetail(args: { batchId: string }): Promise<DesktopDuplicateFanWorkbenchBatchDetailV1 | null>;
+  deleteDuplicateFanBatch(args: { batchId: string }): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  restoreDuplicateFanBatch(
+    args: DesktopDuplicateFanWorkbenchRestoreBatchRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   resizeAnnouncementsPanel(args: {
     height: number;
   }): Promise<void>;
@@ -1254,6 +1275,9 @@ const bridgeApi: DesktopBridgeApi = {
   async testSocialProxyConfig(args) {
     return invokeDesktopChannel('test-social-proxy-config', args);
   },
+  async probeNetworkEgress() {
+    return invokeDesktopChannel('probe-network-egress');
+  },
   async getConversationArchiveSnapshot() {
     return invokeDesktopChannel('get-conversation-archive-snapshot');
   },
@@ -1382,6 +1406,30 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async applyDuplicateFanDecision(args) {
     return invokeDesktopChannel('duplicate-fan-apply-decision', args);
+  },
+  async getDuplicateFanWorkbenchSnapshot() {
+    return invokeDesktopChannel('duplicate-fan-workbench-snapshot');
+  },
+  async importDuplicateFanCurrentItems(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-import-current', args);
+  },
+  async clearDuplicateFanCurrentItems() {
+    return invokeDesktopChannel('duplicate-fan-workbench-clear-current');
+  },
+  async deleteDuplicateFanCurrentItem(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-delete-current-item', args);
+  },
+  async runDuplicateFanCurrentBatch(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-run-current', args);
+  },
+  async getDuplicateFanBatchDetail(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-get-batch-detail', args);
+  },
+  async deleteDuplicateFanBatch(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-delete-batch', args);
+  },
+  async restoreDuplicateFanBatch(args) {
+    return invokeDesktopChannel('duplicate-fan-workbench-restore-batch', args);
   },
   async resizeAnnouncementsPanel(args) {
     await invokeDesktopChannel('resize-announcements-panel', args);

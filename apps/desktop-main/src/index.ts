@@ -72,11 +72,19 @@ import type {
   DesktopDuplicateFanApplyDecisionResponseV1,
   DesktopDuplicateFanBatchCheckRequestV1,
   DesktopDuplicateFanBatchCheckResponseV1,
+  DesktopDuplicateFanBatchInputItemV1,
+  DesktopDuplicateFanBatchResultItemV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
+  DesktopDuplicateFanWorkbenchBatchDetailV1,
+  DesktopDuplicateFanWorkbenchImportRequestV1,
+  DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
+  DesktopDuplicateFanWorkbenchRunRequestV1,
+  DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
+  DesktopNetworkEgressProbeV1,
   DesktopSystemInfoV1,
   DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
@@ -181,6 +189,7 @@ import { createAnnouncementRuntime } from './announcement-runtime';
 import { registerSupportIpcHandlers } from './support-ipc';
 import { createSupportRuntime } from './support-runtime';
 import { createDuplicateFanRuntime } from './duplicate-fan-runtime';
+import { createDuplicateFanWorkbenchRuntime } from './duplicate-fan-workbench-runtime';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -2021,6 +2030,10 @@ const duplicateFanRuntime = createDuplicateFanRuntime({
   serviceConfigured: Boolean(duplicateFanServiceBaseUrl),
   correlationIdFactory: buildCorrelationId
 });
+const duplicateFanWorkbenchRuntime = createDuplicateFanWorkbenchRuntime({
+  authRuntime,
+  duplicateFanRuntime
+});
 const localPersistenceRuntime = createLocalPersistenceRuntime({
   defaultSecondaryNavMode: 'fixed'
 });
@@ -2677,6 +2690,78 @@ async function measureEndpointLatency(
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
       error: error instanceof Error ? error.message : 'network_probe_failed'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseCloudflareTrace(traceText: string) {
+  return new Map(
+    traceText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const separatorIndex = line.indexOf('=');
+        return separatorIndex > 0
+          ? [line.slice(0, separatorIndex), line.slice(separatorIndex + 1)]
+          : [line, ''];
+      })
+  );
+}
+
+function resolveNetworkCountryLabel(countryCode?: string | null) {
+  const normalized = `${countryCode ?? ''}`.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) {
+    return null;
+  }
+
+  try {
+    return new Intl.DisplayNames(['zh-CN'], { type: 'region' }).of(normalized) ?? normalized;
+  } catch {
+    return normalized;
+  }
+}
+
+async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> {
+  const checkedAt = new Date().toISOString();
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+
+  try {
+    const response = await net.fetch('https://www.cloudflare.com/cdn-cgi/trace', {
+      headers: {
+        'Cache-Control': 'no-cache'
+      },
+      signal: controller.signal
+    } as RequestInit);
+    if (!response.ok) {
+      throw new Error(`egress_probe_http_${response.status}`);
+    }
+
+    const traceEntries = parseCloudflareTrace(await response.text());
+    const egressIp = traceEntries.get('ip') ?? null;
+    const countryCode = traceEntries.get('loc') ?? null;
+    const countryLabel = resolveNetworkCountryLabel(countryCode);
+    return {
+      status: 'ok',
+      egressIp,
+      countryCode,
+      geoText: countryLabel,
+      latencyMs: Date.now() - startedAt,
+      checkedAt
+    };
+  } catch (error) {
+    return {
+      status: 'failed',
+      egressIp: null,
+      countryCode: null,
+      geoText: null,
+      latencyMs: Date.now() - startedAt,
+      checkedAt,
+      error: error instanceof Error ? error.message : 'egress_probe_failed'
     };
   } finally {
     clearTimeout(timer);
@@ -11465,6 +11550,205 @@ function scheduleRuntimeConversationProfileRecordsEnsure(
     });
 }
 
+type RuntimeConversationListDuplicateFanDecoration = NonNullable<
+  RuntimeConversationListDecorationsResultV1['decorations'][number]['duplicateFan']
+>;
+
+type RuntimeWhatsAppDuplicateFanCandidate = {
+  conversationId: string;
+  rawInput: string;
+  normalizedValue: string;
+  sourceIndex: number;
+};
+
+const RUNTIME_WHATSAPP_DUPLICATE_FAN_BATCH_LIMIT = 100;
+
+function normalizeRuntimeWhatsAppDuplicateFanChatId(value: unknown) {
+  return normalizeRuntimeContactProfilePanelText(value).replace(/^whatsapp:/i, '');
+}
+
+function normalizeRuntimeWhatsAppDuplicateFanExternalUid(row: RuntimeConversationListDecorationsRequestV1['rows'][number]) {
+  const rawChatId = normalizeRuntimeWhatsAppDuplicateFanChatId(row.peerId || row.conversationId);
+  const lowered = rawChatId.toLowerCase();
+  if (!lowered || !lowered.includes("@") || /@g\.us\b/.test(lowered) || /@newsletter\b/.test(lowered) || /@broadcast\b/.test(lowered)) {
+    return '';
+  }
+  return rawChatId;
+}
+
+function normalizeRuntimeWhatsAppDuplicateFanPhone(value: unknown) {
+  const rawText = normalizeRuntimeWhatsAppDuplicateFanChatId(value);
+  const beforeDomain = rawText.split('@')[0] || rawText;
+  const digits = beforeDomain.replace(/\D/g, '');
+  return digits.length >= 5 ? digits : '';
+}
+
+function buildRuntimeWhatsAppDuplicateFanDecoration(
+  item: DesktopDuplicateFanBatchResultItemV1,
+  matchedBy: RuntimeConversationListDuplicateFanDecoration['matchedBy']
+): RuntimeConversationListDuplicateFanDecoration {
+  const matchCount = Array.isArray(item.matches) ? item.matches.length : 0;
+  return {
+    duplicated: true,
+    matchedBy,
+    matchCount,
+    label: '重粉',
+    tooltip: matchedBy === 'whatsapp_id' ? '重粉：WhatsApp 账号已存在' : '重粉：手机号已存在'
+  };
+}
+
+function isRuntimeDuplicateFanBatchHit(item: DesktopDuplicateFanBatchResultItemV1 | undefined) {
+  return Boolean(
+    item &&
+      (
+        item.status === 'hit' ||
+        (Array.isArray(item.matches) && item.matches.length > 0)
+      )
+  );
+}
+
+async function checkRuntimeWhatsAppDuplicateFanCandidates(
+  request: RuntimeConversationListDecorationsRequestV1,
+  detectionMode: DesktopDuplicateFanBatchCheckRequestV1['detectionMode'],
+  inputKind: DesktopDuplicateFanBatchInputItemV1['inputKind'],
+  matchedBy: RuntimeConversationListDuplicateFanDecoration['matchedBy'],
+  candidates: RuntimeWhatsAppDuplicateFanCandidate[]
+) {
+  const hits = new Map<string, RuntimeConversationListDuplicateFanDecoration>();
+  const submittedCandidates = candidates.slice(0, RUNTIME_WHATSAPP_DUPLICATE_FAN_BATCH_LIMIT);
+  if (!submittedCandidates.length) {
+    return hits;
+  }
+
+  try {
+    const response = await duplicateFanRuntime.checkBatch({
+      batchId: 'runtime-whatsapp-duplicate-fan-' + detectionMode + '-' + Date.now(),
+      detectionMode,
+      platform: 'whatsapp',
+      sourceMode: 'manual',
+      currentAccountId: request.accountId,
+      currentInstanceId: request.accountId,
+      items: submittedCandidates.map((candidate) => ({
+        inputItemId: inputKind + ':' + candidate.sourceIndex,
+        sourceIndex: candidate.sourceIndex,
+        rawInput: candidate.rawInput,
+        inputKind,
+        platform: 'whatsapp',
+        normalizedValue: candidate.normalizedValue
+      }))
+    });
+    const candidatesByItemId = new Map(
+      submittedCandidates.map((candidate) => [inputKind + ':' + candidate.sourceIndex, candidate] as const)
+    );
+    for (const item of Array.isArray(response.results) ? response.results : []) {
+      if (!isRuntimeDuplicateFanBatchHit(item)) {
+        continue;
+      }
+      const candidate = candidatesByItemId.get(item.inputItemId);
+      if (!candidate || hits.has(candidate.conversationId)) {
+        continue;
+      }
+      hits.set(candidate.conversationId, buildRuntimeWhatsAppDuplicateFanDecoration(item, matchedBy));
+    }
+  } catch (error) {
+    console.warn('[runtime-bridge] whatsapp duplicate fan decoration check skipped', {
+      platform: request.platform,
+      accountId: request.accountId,
+      detectionMode,
+      inputKind,
+      rowCount: submittedCandidates.length,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  return hits;
+}
+
+async function enrichRuntimeWhatsAppDuplicateFanDecorations(
+  request: RuntimeConversationListDecorationsRequestV1,
+  result: RuntimeConversationListDecorationsResultV1
+): Promise<RuntimeConversationListDecorationsResultV1> {
+  if (request.platform !== 'whatsapp' || !Array.isArray(request.rows) || request.rows.length === 0) {
+    return result;
+  }
+
+  const externalUidCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
+  const phoneCandidates: RuntimeWhatsAppDuplicateFanCandidate[] = [];
+  const seenExternalUids = new Set<string>();
+  const seenPhones = new Set<string>();
+
+  for (const row of request.rows) {
+    const conversationId = normalizeRuntimeContactProfilePanelText(row.conversationId);
+    if (!conversationId) {
+      continue;
+    }
+    const externalUid = normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
+    if (externalUid && !seenExternalUids.has(externalUid)) {
+      seenExternalUids.add(externalUid);
+      externalUidCandidates.push({
+        conversationId,
+        rawInput: externalUid,
+        normalizedValue: externalUid,
+        sourceIndex: externalUidCandidates.length
+      });
+    }
+    const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(externalUid || row.peerId || row.conversationId);
+    if (phone && !seenPhones.has(phone)) {
+      seenPhones.add(phone);
+      phoneCandidates.push({
+        conversationId,
+        rawInput: phone,
+        normalizedValue: phone,
+        sourceIndex: phoneCandidates.length
+      });
+    }
+  }
+
+  if (!externalUidCandidates.length && !phoneCandidates.length) {
+    return result;
+  }
+
+  const externalUidHits = await checkRuntimeWhatsAppDuplicateFanCandidates(
+    request,
+    'external_uid',
+    'external_uid',
+    'whatsapp_id',
+    externalUidCandidates
+  );
+  const phoneHits = await checkRuntimeWhatsAppDuplicateFanCandidates(
+    request,
+    'contact',
+    'phone',
+    'phone',
+    phoneCandidates.filter((candidate) => !externalUidHits.has(candidate.conversationId))
+  );
+  if (!externalUidHits.size && !phoneHits.size) {
+    return result;
+  }
+
+  const decorationsByConversationId = new Map<string, RuntimeConversationListDecorationsResultV1['decorations'][number]>();
+  for (const decoration of Array.isArray(result.decorations) ? result.decorations : []) {
+    const conversationId = normalizeRuntimeContactProfilePanelText(decoration.conversationId);
+    if (conversationId) {
+      decorationsByConversationId.set(conversationId, decoration);
+    }
+  }
+  const duplicateFanHits = new Map([...phoneHits.entries(), ...externalUidHits.entries()]);
+  for (const [conversationId, duplicateFan] of duplicateFanHits.entries()) {
+    const current = decorationsByConversationId.get(conversationId);
+    decorationsByConversationId.set(conversationId, {
+      ...(current ?? { conversationId, chips: [] }),
+      chips: Array.isArray(current?.chips) ? current.chips : [],
+      duplicateFan
+    });
+  }
+
+  return {
+    ...result,
+    decorations: Array.from(decorationsByConversationId.values())
+  };
+}
+
 async function saveRuntimeContactProfilePanel(
   request: RuntimeContactProfilePanelSaveRequestV1
 ): Promise<RuntimeContactProfilePanelSaveResultV1> {
@@ -11967,13 +12251,14 @@ function resolveWorkspaceSocialProxyBindingConfig(
 async function applyWorkspaceSessionProxy(binding: WorkspaceBrowserBinding) {
   const browserSession = session.fromPartition(binding.partitionKey);
   if (!binding.proxyConfig) {
-    await browserSession.setProxy({ mode: 'direct' });
+    await browserSession.setProxy({ mode: 'system' });
     await browserSession.closeAllConnections().catch(() => undefined);
     await markWorkspaceProxyApplyResult(binding, null);
     return;
   }
   const protocol = binding.proxyConfig.protocol === 'socks5' ? 'socks5' : binding.proxyConfig.protocol;
   await browserSession.setProxy({
+    mode: 'fixed_servers',
     proxyRules: `${protocol}://${binding.proxyConfig.host}:${binding.proxyConfig.port}`
   });
   await browserSession.closeAllConnections().catch(() => undefined);
@@ -16187,8 +16472,9 @@ ipcMain.handle(
         preferences,
         refreshOptions
       );
-      scheduleRuntimeConversationProfileRecordsEnsure(request, result.decorations);
-      return result;
+      const enrichedResult = await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
+      scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
+      return enrichedResult;
     } catch (error) {
       console.warn('[runtime-bridge] conversation decoration request failed', {
         platform: request.platform,
@@ -17137,12 +17423,13 @@ ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id
     );
     const egressIp = traceEntries.get('ip') ?? null;
     const countryCode = traceEntries.get('loc') ?? null;
+    const countryLabel = resolveNetworkCountryLabel(countryCode);
     return localPersistenceRuntime.updateSocialProxyCheckResult({
       userId: authSnapshot.userId,
       id: proxy.id,
       status: 'ok',
       egressIp,
-      geoText: countryCode ? `国家/地区 ${countryCode}` : '连接成功',
+      geoText: countryLabel,
       latencyMs: Date.now() - startedAt,
       checkedAt
     });
@@ -17159,6 +17446,14 @@ ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id
   } finally {
     app.off('login', loginHandler);
   }
+});
+
+ipcMain.handle('kt4-desktop:probe-network-egress', async (): Promise<DesktopNetworkEgressProbeV1> => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  return probeDirectNetworkEgress();
 });
 
 ipcMain.handle('kt4-desktop:get-conversation-archive-snapshot', async () => {
@@ -17436,6 +17731,64 @@ ipcMain.handle(
     _event,
     args: DesktopDuplicateFanApplyDecisionRequestV1
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1> => duplicateFanRuntime.applyDecision(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-snapshot',
+  async (): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.getSnapshot()
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-import-current',
+  async (
+    _event,
+    args: DesktopDuplicateFanWorkbenchImportRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.importCurrentItems(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-clear-current',
+  async (): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.clearCurrentItems()
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-delete-current-item',
+  async (
+    _event,
+    args: { id: string }
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.deleteCurrentItem(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-run-current',
+  async (
+    _event,
+    args?: DesktopDuplicateFanWorkbenchRunRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.runCurrentBatch(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-get-batch-detail',
+  async (
+    _event,
+    args: { batchId: string }
+  ): Promise<DesktopDuplicateFanWorkbenchBatchDetailV1 | null> => duplicateFanWorkbenchRuntime.getBatchDetail(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-delete-batch',
+  async (
+    _event,
+    args: { batchId: string }
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.deleteBatch(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:duplicate-fan-workbench-restore-batch',
+  async (
+    _event,
+    args: DesktopDuplicateFanWorkbenchRestoreBatchRequestV1
+  ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.restoreBatch(args)
 );
 announcementRuntime.onSnapshotChanged((snapshot) => {
   for (const window of BrowserWindow.getAllWindows()) {
