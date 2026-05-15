@@ -118,6 +118,8 @@ import type {
   RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalV1,
   RuntimeBridgeTargetMetaV1,
+  WhatsAppDuplicateFanDetailRecordV1,
+  WhatsAppDuplicateFanDetailWindowPayloadV1,
   RuntimeAIComposerAssistAvailabilityRequestV1,
   RuntimeAIComposerAssistAvailabilityResultV1,
   RuntimeAIComposerAssistModeV1,
@@ -665,6 +667,13 @@ interface DuplicateFanDetectionWindowHandle {
   window: BrowserWindow;
   locale: 'zh-CN' | 'en-US';
   theme: DesktopWindowTheme;
+}
+
+interface WhatsAppDuplicateFanDetailWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+  theme: DesktopWindowTheme;
+  payload: WhatsAppDuplicateFanDetailWindowPayloadV1;
 }
 
 function resolveRuntimeBootstrapMode(): HostRuntimeContext['options']['mode'] {
@@ -4421,6 +4430,7 @@ let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
+let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
 let runtimeStartPromise: Promise<void> | null = null;
 let isQuitting = false;
 let isHandlingPrimaryWindowClose = false;
@@ -14831,6 +14841,21 @@ function closeDuplicateFanDetectionWindow() {
   }
 }
 
+function closeWhatsAppDuplicateFanDetailWindow() {
+  const currentHandle = whatsAppDuplicateFanDetailWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (whatsAppDuplicateFanDetailWindowHandle === currentHandle) {
+    whatsAppDuplicateFanDetailWindowHandle = null;
+  }
+}
+
 function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle || currentHandle.window.isDestroyed()) {
@@ -14851,6 +14876,17 @@ function syncDuplicateFanDetectionWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.theme = theme;
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:duplicate-fan-detection-theme-changed', { theme });
+}
+
+function syncWhatsAppDuplicateFanDetailWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = whatsAppDuplicateFanDetailWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:whatsapp-duplicate-fan-detail-theme-changed', { theme });
 }
 
 function resizeAnnouncementsPanelWindow(height: number) {
@@ -15235,6 +15271,146 @@ async function openDuplicateFanDetectionWindow(
       duplicateFanDetectionWindowHandle = null;
     }
     console.error('[duplicate-fan-detection] failed to load duplicate fan detection window', error);
+  });
+}
+
+function normalizeWhatsAppDuplicateFanDetailWindowText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeWhatsAppDuplicateFanDetailWindowRecord(
+  record: WhatsAppDuplicateFanDetailRecordV1,
+  index: number
+): WhatsAppDuplicateFanDetailRecordV1 {
+  const businessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
+  const customerName =
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.customerName) ||
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) ||
+    '-';
+  const phone = normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) || '-';
+  const lastContactedAt =
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.lastContactedAt) ||
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.rawTime);
+  const lastContactedAtText =
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.lastContactedAtText) ||
+    normalizeWhatsAppDuplicateFanDetailWindowText(record.recent) ||
+    '-';
+  return {
+    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${businessAccount}|${phone}|${index}`,
+    businessAccount,
+    customerName,
+    phone,
+    lastContactedAt,
+    lastContactedAtText,
+    rawTime: lastContactedAt,
+    recent: lastContactedAtText
+  };
+}
+
+function normalizeWhatsAppDuplicateFanDetailWindowPayload(
+  args: WhatsAppDuplicateFanDetailWindowPayloadV1
+): WhatsAppDuplicateFanDetailWindowPayloadV1 {
+  const records = (Array.isArray(args.records) ? args.records : [])
+    .map((record, index) => normalizeWhatsAppDuplicateFanDetailWindowRecord(record, index))
+    .filter((record) => record.businessAccount || record.phone);
+  return {
+    locale: args.locale === 'en-US' ? 'en-US' : 'zh-CN',
+    theme: args.theme === 'light' || args.theme === 'dark' ? args.theme : workspaceRuntimeTheme,
+    phone:
+      normalizeWhatsAppDuplicateFanDetailWindowText(args.phone) ||
+      normalizeWhatsAppDuplicateFanDetailWindowText(records[0]?.phone) ||
+      '-',
+    source: args.source,
+    records
+  };
+}
+
+async function openWhatsAppDuplicateFanDetailWindow(
+  args: WhatsAppDuplicateFanDetailWindowPayloadV1,
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const payload = normalizeWhatsAppDuplicateFanDetailWindowPayload(args);
+  const locale = payload.locale === 'en-US' ? 'en-US' : 'zh-CN';
+  const theme = resolveDesktopWindowTheme(payload.theme ?? workspaceRuntimeTheme);
+
+  if (whatsAppDuplicateFanDetailWindowHandle) {
+    if (!whatsAppDuplicateFanDetailWindowHandle.window.isDestroyed() && whatsAppDuplicateFanDetailWindowHandle.locale === locale) {
+      whatsAppDuplicateFanDetailWindowHandle.payload = payload;
+      if (whatsAppDuplicateFanDetailWindowHandle.theme !== theme) {
+        syncWhatsAppDuplicateFanDetailWindowTheme(theme);
+      }
+      whatsAppDuplicateFanDetailWindowHandle.window.webContents.send(
+        'kt4-desktop:whatsapp-duplicate-fan-detail-payload-changed',
+        payload
+      );
+      whatsAppDuplicateFanDetailWindowHandle.window.show();
+      whatsAppDuplicateFanDetailWindowHandle.window.focus();
+      return;
+    }
+    closeWhatsAppDuplicateFanDetailWindow();
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const detailWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 680,
+    height: 560,
+    minWidth: 560,
+    minHeight: 420,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: locale === 'zh-CN' ? '重粉记录' : 'Duplicate fan records'
+  });
+
+  const handle: WhatsAppDuplicateFanDetailWindowHandle = {
+    window: detailWindow,
+    locale,
+    theme,
+    payload
+  };
+  whatsAppDuplicateFanDetailWindowHandle = handle;
+
+  detailWindow.on('closed', () => {
+    if (whatsAppDuplicateFanDetailWindowHandle === handle) {
+      whatsAppDuplicateFanDetailWindowHandle = null;
+    }
+  });
+
+  detailWindow.once('ready-to-show', () => {
+    if (!detailWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(detailWindow, resolvedParent, 0);
+      detailWindow.show();
+      detailWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(detailWindow, buildThemedRendererQuery({
+    modal: 'whatsapp-duplicate-fan-detail',
+    locale
+  }, theme)).catch((error) => {
+    if (!detailWindow.isDestroyed()) {
+      detailWindow.destroy();
+    }
+    if (whatsAppDuplicateFanDetailWindowHandle === handle) {
+      whatsAppDuplicateFanDetailWindowHandle = null;
+    }
+    console.error('[whatsapp-duplicate-fan-detail] failed to load detail window', error);
   });
 }
 
@@ -15670,6 +15846,16 @@ async function openPlatformPortDialogWindow(
 
 
 ipcMain.handle('kt4-desktop:runtime-emit', async (_event, signal: RuntimeInjectionSignalV1) => {
+  if (signal.type === 'duplicate_fan_detail_request' && signal.platform === 'whatsapp') {
+    await openWhatsAppDuplicateFanDetailWindow({
+      ...signal.payload,
+      locale: signal.payload.locale ?? 'zh-CN',
+      theme: signal.payload.theme ?? workspaceRuntimeTheme,
+      source: signal.payload.source ?? 'conversation-list-badge'
+    });
+    return;
+  }
+
   if (signal.type === 'contact_profile_focus' && (signal.platform === 'telegram' || signal.platform === 'whatsapp')) {
     const conversation =
       signal.platform === 'telegram'
@@ -18083,6 +18269,23 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-whatsapp-duplicate-fan-detail-window',
+  async (
+    event,
+    args: WhatsAppDuplicateFanDetailWindowPayloadV1
+  ) => {
+    await openWhatsAppDuplicateFanDetailWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:get-whatsapp-duplicate-fan-detail-window-payload',
+  async (): Promise<WhatsAppDuplicateFanDetailWindowPayloadV1 | null> => {
+    return whatsAppDuplicateFanDetailWindowHandle?.payload ?? null;
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-announcements-panel',
   async (
     event,
@@ -18562,6 +18765,7 @@ ipcMain.handle(
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
     syncSupportFeedbackWindowTheme(workspaceRuntimeTheme);
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
+    syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
     await applyWorkspaceRuntimeThemeToWorkspaceViews(workspaceRuntimeTheme);
   }
 );

@@ -36,6 +36,25 @@ export interface RuntimeBridgeLogSignalV1 extends RuntimeBridgeTargetMetaV1 {
   extra?: Record<string, unknown>;
 }
 
+export interface WhatsAppDuplicateFanDetailRecordV1 {
+  key?: string;
+  businessAccount?: string;
+  customerName?: string;
+  phone?: string;
+  lastContactedAt?: string;
+  lastContactedAtText?: string;
+  rawTime?: string;
+  recent?: string;
+}
+
+export interface WhatsAppDuplicateFanDetailWindowPayloadV1 {
+  locale?: 'zh-CN' | 'en-US';
+  theme?: 'light' | 'dark';
+  phone?: string;
+  source?: 'conversation-list-badge' | 'top-search-badge' | 'statusbar-badge';
+  records: WhatsAppDuplicateFanDetailRecordV1[];
+}
+
 export type RuntimeInjectionSignalV1 =
   | {
       platform: 'telegram';
@@ -176,6 +195,14 @@ export type RuntimeInjectionSignalV1 =
         matchedContactId?: string;
         source?: 'conversation-list-edit-button';
       };
+    }
+  | {
+      platform: 'whatsapp';
+      viewId: string;
+      accountId: string;
+      occurredAt: string;
+      type: 'duplicate_fan_detail_request';
+      payload: WhatsAppDuplicateFanDetailWindowPayloadV1;
     }
   | {
       platform: 'whatsapp';

@@ -24656,6 +24656,34 @@ ${contactProfileInjectedPanelRuntime}
       }, 0);
     }
 
+    function requestWhatsAppDuplicateFanDetailWindow(decoration, row) {
+      const duplicateFan = decoration && decoration.duplicateFan;
+      const records = normalizeWhatsAppDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
+      if (!records.length) {
+        return;
+      }
+      const phone = normalizeText(duplicateFan && duplicateFan.normalizedValue) || records[0].phone || normalizeText(row && row.chatId).replace(/\D/g, '') || '-';
+      void emit('duplicate_fan_detail_request', {
+        locale: 'zh-CN',
+        source: 'conversation-list-badge',
+        phone,
+        records: records.map((record) => ({
+          key: record.key,
+          businessAccount: record.businessAccount,
+          customerName: record.customerName,
+          phone: record.phone,
+          lastContactedAt: record.rawTime,
+          lastContactedAtText: record.recent,
+          rawTime: record.rawTime,
+          recent: record.recent
+        }))
+      }).catch((error) => {
+        void bridge.log('warn', 'whatsapp duplicate fan detail request failed', {
+          error: error instanceof Error ? error.message : String(error)
+        }).catch((_error) => {});
+      });
+    }
+
     function findWhatsAppConversationRowTitleNode(rowHost) {
       if (!(rowHost instanceof HTMLElement)) {
         return null;
@@ -25349,13 +25377,13 @@ ${contactProfileInjectedPanelRuntime}
       badge.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        openWhatsAppDuplicateFanDetailPopover(badge, decoration, row);
+        requestWhatsAppDuplicateFanDetailWindow(decoration, row);
       };
       badge.onkeydown = (event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           event.stopPropagation();
-          openWhatsAppDuplicateFanDetailPopover(badge, decoration, row);
+          requestWhatsAppDuplicateFanDetailWindow(decoration, row);
         }
       };
       if (badge.parentElement !== rowHost) {

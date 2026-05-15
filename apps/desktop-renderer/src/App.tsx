@@ -166,7 +166,8 @@ import type {
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
-  UpdateQuickPhraseRequestV1
+  UpdateQuickPhraseRequestV1,
+  WhatsAppDuplicateFanDetailWindowPayloadV1
 } from '@kt4/contracts';
 import {
   normalizeWhatsAppPhoneInput,
@@ -310,12 +311,6 @@ interface WhatsAppDuplicateFanDetailRecord {
   lastContactedAt: string;
   lastContactedAtText: string;
 }
-
-type WhatsAppDuplicateFanDetailModalState = {
-  opened: boolean;
-  phone: string;
-  records: WhatsAppDuplicateFanDetailRecord[];
-};
 
 function normalizeWhatsAppDuplicateFanLookupText(value: unknown) {
   return typeof value === 'string' ? value.trim().replace(/^whatsapp:/i, '') : '';
@@ -779,6 +774,7 @@ type DesktopBridgeApi = {
     theme?: DesktopWindowTheme;
     contextPayload?: DuplicateFanWindowContextPayload;
   }): Promise<void>;
+  openWhatsAppDuplicateFanDetailWindow(args: WhatsAppDuplicateFanDetailWindowPayloadV1): Promise<void>;
   checkDuplicateFanBatch(args: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
@@ -5812,8 +5808,6 @@ export function App() {
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
-  const [whatsappDuplicateFanDetailModal, setWhatsappDuplicateFanDetailModal] =
-    useState<WhatsAppDuplicateFanDetailModalState>({ opened: false, phone: '', records: [] });
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
   const whatsappDuplicateFanLookupSeqRef = useRef(0);
@@ -9854,7 +9848,7 @@ export function App() {
       active = false;
     };
   }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup, whatsappDuplicateFanSelfFingerprint]);
-  const openWhatsAppDuplicateFanDetailModal = useCallback((
+  const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
     fallbackPhone?: string
   ) => {
@@ -9862,8 +9856,16 @@ export function App() {
       return;
     }
     const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, whatsappDuplicateFanSelfContext);
-    setWhatsappDuplicateFanDetailModal({
-      opened: true,
+    if (!records.length) {
+      return;
+    }
+    if (!bridge?.openWhatsAppDuplicateFanDetailWindow) {
+      return;
+    }
+    void bridge.openWhatsAppDuplicateFanDetailWindow({
+      locale,
+      theme: colorMode,
+      source: fallbackPhone ? 'top-search-badge' : 'statusbar-badge',
       phone:
         normalizeWhatsAppDuplicateFanDetailText(fallbackPhone) ||
         normalizeWhatsAppDuplicateFanDetailText(state.normalizedValue) ||
@@ -9871,10 +9873,7 @@ export function App() {
         '-',
       records
     });
-  }, [whatsappDuplicateFanSelfContext]);
-  const closeWhatsAppDuplicateFanDetailModal = useCallback(() => {
-    setWhatsappDuplicateFanDetailModal((current) => ({ ...current, opened: false }));
-  }, []);
+  }, [bridge, colorMode, locale, whatsappDuplicateFanSelfContext]);
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -14002,7 +14001,7 @@ export function App() {
                           onClick={(event) => {
                             event.preventDefault();
                             event.stopPropagation();
-                            openWhatsAppDuplicateFanDetailModal(
+                            openWhatsAppDuplicateFanDetailWindow(
                               whatsappDirectChatDuplicateFan,
                               normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput)
                             );
@@ -19465,7 +19464,7 @@ export function App() {
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
                           aria-label="查看重粉记录"
-                          onClick={() => openWhatsAppDuplicateFanDetailModal(
+                          onClick={() => openWhatsAppDuplicateFanDetailWindow(
                             whatsappCurrentConversationDuplicateFan,
                             whatsappCurrentConversationDuplicateFanLookup?.normalizedValue
                           )}
@@ -19535,44 +19534,6 @@ export function App() {
           </Box>
         </Box>
         </Box>
-      <ThemedModal
-        theme={colorMode}
-        opened={whatsappDuplicateFanDetailModal.opened}
-        onClose={closeWhatsAppDuplicateFanDetailModal}
-        title="重粉记录"
-        size="lg"
-        centered
-        classNames={{ root: 'whatsapp-duplicate-fan-detail-modal' }}
-      >
-        <Stack gap="sm" className="whatsapp-duplicate-fan-detail">
-          <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-            <Text size="sm" fw={700}>手机号 {whatsappDuplicateFanDetailModal.phone || '-'}</Text>
-            <Badge variant="light" color="red">
-              命中 {whatsappDuplicateFanDetailModal.records.length} 个其他业务账号
-            </Badge>
-          </Group>
-          {whatsappDuplicateFanDetailModal.records.length > 0 ? (
-            <Box className="whatsapp-duplicate-fan-detail__table" role="table" aria-label="重粉记录">
-              <Box className="whatsapp-duplicate-fan-detail__row whatsapp-duplicate-fan-detail__row--head" role="row">
-                <span role="columnheader">业务账号</span>
-                <span role="columnheader">客户名称</span>
-                <span role="columnheader">手机号</span>
-                <span role="columnheader">最近记录</span>
-              </Box>
-              {whatsappDuplicateFanDetailModal.records.map((record) => (
-                <Box key={record.key} className="whatsapp-duplicate-fan-detail__row" role="row">
-                  <span role="cell" title={record.businessAccount}>{record.businessAccount}</span>
-                  <span role="cell" title={record.customerName}>{record.customerName}</span>
-                  <span role="cell" title={record.phone}>{record.phone}</span>
-                  <span role="cell" title={record.lastContactedAt || record.lastContactedAtText}>{record.lastContactedAtText}</span>
-                </Box>
-              ))}
-            </Box>
-          ) : (
-            <Text size="sm" c="dimmed">暂无其他重粉记录</Text>
-          )}
-        </Stack>
-      </ThemedModal>
       <ThemedModal
         theme={colorMode}
         opened={supportModalOpen}

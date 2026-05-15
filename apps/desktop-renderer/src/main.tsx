@@ -12,6 +12,7 @@ import { PlatformPortDialogApp } from './PlatformPortDialogApp';
 import { ProxySettingsWindowApp } from './ProxySettingsWindowApp';
 import { RegisterAccountWindowApp } from './RegisterAccountWindowApp';
 import { DuplicateFanDetectionWindowApp } from './DuplicateFanDetectionWindowApp';
+import { WhatsAppDuplicateFanDetailWindowApp } from './WhatsAppDuplicateFanDetailWindowApp';
 import { SupportFeedbackWindowApp } from './SupportFeedbackWindowApp';
 import { StartupSplashWindowApp } from './StartupSplashWindowApp';
 import './styles.css';
@@ -27,6 +28,7 @@ const isPlatformPortDialogModal = params.get('modal') === 'platform-port-dialog'
 const isProxySettingsWindow = params.get('modal') === 'login-proxy-settings';
 const isRegisterAccountWindow = params.get('modal') === 'register-account';
 const isDuplicateFanDetectionWindow = params.get('modal') === 'duplicate-fan-detection';
+const isWhatsAppDuplicateFanDetailWindow = params.get('modal') === 'whatsapp-duplicate-fan-detail';
 const isSupportFeedbackWindow = params.get('modal') === 'support-feedback';
 const isStartupSplashWindow = params.get('modal') === 'startup-splash';
 const queryTheme = params.get('theme');
@@ -53,6 +55,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <RegisterAccountWindowApp />
       ) : isDuplicateFanDetectionWindow ? (
         <DuplicateFanDetectionWindowApp />
+      ) : isWhatsAppDuplicateFanDetailWindow ? (
+        <WhatsAppDuplicateFanDetailWindowApp />
       ) : isSupportFeedbackWindow ? (
         <SupportFeedbackWindowApp />
       ) : isStartupSplashWindow ? (

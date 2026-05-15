@@ -112,6 +112,7 @@ import type {
   RuntimeBridgeTargetMetaV1,
   RuntimeComposerTextInjectionResultV1,
   RuntimeInjectionSignalTypeV1,
+  WhatsAppDuplicateFanDetailWindowPayloadV1,
   RuntimeMessageDisplayTranslationResolveRequestV1,
   RuntimeMessageDisplayTranslationResolveResultV1,
   RuntimeOutgoingPrepareRequestV1,
@@ -958,6 +959,14 @@ export interface DesktopBridgeApi {
       externalUid?: string | null;
     };
   }): Promise<void>;
+  openWhatsAppDuplicateFanDetailWindow(args: WhatsAppDuplicateFanDetailWindowPayloadV1): Promise<void>;
+  getWhatsAppDuplicateFanDetailWindowPayload(): Promise<WhatsAppDuplicateFanDetailWindowPayloadV1 | null>;
+  onWhatsAppDuplicateFanDetailWindowPayloadChanged(
+    listener: (payload: WhatsAppDuplicateFanDetailWindowPayloadV1) => void
+  ): () => void;
+  onWhatsAppDuplicateFanDetailThemeChanged(
+    listener: (payload: { theme: DesktopWindowTheme }) => void
+  ): () => void;
   onContactProfileFocusRequest(
     listener: (request: DesktopContactProfileFocusRequest) => void
   ): () => void;
@@ -1658,6 +1667,30 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openDuplicateFanDetectionWindow(args) {
     return invokeDesktopChannel('open-duplicate-fan-detection-window', args);
+  },
+  async openWhatsAppDuplicateFanDetailWindow(args) {
+    return invokeDesktopChannel('open-whatsapp-duplicate-fan-detail-window', args);
+  },
+  async getWhatsAppDuplicateFanDetailWindowPayload() {
+    return invokeDesktopChannel('get-whatsapp-duplicate-fan-detail-window-payload');
+  },
+  onWhatsAppDuplicateFanDetailWindowPayloadChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: WhatsAppDuplicateFanDetailWindowPayloadV1
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('whatsapp-duplicate-fan-detail-payload-changed', handler);
+  },
+  onWhatsAppDuplicateFanDetailThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('whatsapp-duplicate-fan-detail-theme-changed', handler);
   },
   onContactProfileFocusRequest(listener) {
     const handler = (
