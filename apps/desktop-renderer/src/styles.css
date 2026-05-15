@@ -2256,25 +2256,48 @@ select {
   --quick-phrase-radius-lg: var(--kt4-window-radius);
   --quick-phrase-radius-md: 10px;
   --quick-phrase-radius-sm: 9px;
+  gap: 16px;
   color: var(--kt4-window-text);
 }
 
 .quick-phrase-hero,
 .quick-phrase-tree-panel {
-  border: 1px solid var(--kt4-window-border) !important;
-  border-radius: var(--quick-phrase-radius-lg) !important;
+  border: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 72%, var(--kt4-window-border)) !important;
+  border-radius: 12px !important;
   color: var(--kt4-window-text);
-  box-shadow: var(--kt4-window-shadow);
+  box-shadow: none !important;
   overflow: hidden;
 }
 
 .quick-phrase-hero {
   flex: 0 0 auto;
-  background: var(--kt4-window-header-bg) !important;
+  position: relative;
+  padding: 16px 16px 16px 20px !important;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--kt4-window-accent-soft) 88%, var(--kt4-window-surface-soft)),
+      color-mix(in srgb, var(--kt4-window-surface-soft) 96%, var(--kt4-window-accent-soft)) 58%,
+      color-mix(in srgb, var(--kt4-window-surface) 76%, transparent)
+    ) !important;
+}
+
+.quick-phrase-hero::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--kt4-window-accent);
+  opacity: 0.95;
 }
 
 .quick-phrase-hero .mantine-Title-root {
-  font-size: 18px;
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: 0;
 }
 
 .quick-phrase-hero .mantine-Title-root,
@@ -2301,15 +2324,19 @@ select {
   flex: 1 1 auto;
   min-height: 0;
   background:
-    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--kt4-window-accent) 8%, transparent), transparent 36%),
-    var(--kt4-window-surface) !important;
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--kt4-window-accent-soft) 28%, var(--kt4-window-surface)) 0%,
+      color-mix(in srgb, var(--kt4-window-surface) 92%, var(--kt4-window-accent-soft)) 34%,
+      var(--kt4-window-surface) 100%
+    ) !important;
 }
 
 .quick-phrase-tree-toolbar {
   padding: 12px 14px;
   align-items: flex-start;
-  border-bottom: 1px solid var(--kt4-window-divider);
-  background: color-mix(in srgb, var(--kt4-window-surface-soft) 42%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 58%, var(--kt4-window-divider));
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 48%, var(--kt4-window-surface));
 }
 
 .quick-phrase-tree-filters {
@@ -2323,12 +2350,13 @@ select {
   gap: 12px;
   padding: 8px 14px;
   border: 0;
-  border-bottom: 1px solid var(--kt4-window-divider);
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 78%, var(--kt4-window-divider));
   border-radius: 0;
-  background: color-mix(in srgb, var(--kt4-window-surface-soft) 52%, transparent);
-  color: var(--kt4-window-text-muted);
-  font-size: 12px;
-  font-weight: 850;
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 76%, var(--kt4-window-surface));
+  color: var(--kt4-window-text);
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 950;
 }
 
 .quick-phrase-tree-scroll {
@@ -2342,7 +2370,7 @@ select {
 
 .quick-phrase-tree-section {
   border: 0;
-  border-bottom: 1px solid var(--kt4-window-divider);
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-divider) 76%, transparent);
   border-radius: 0;
   background: transparent;
   overflow: visible;
@@ -2360,10 +2388,10 @@ select {
   align-items: center;
   min-height: 48px;
   padding: 8px 14px;
-  border-bottom: 1px solid var(--kt4-window-divider);
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 52%, var(--kt4-window-divider));
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--kt4-window-accent) 6%, transparent), transparent 60%),
-    color-mix(in srgb, var(--kt4-window-surface-soft) 34%, transparent);
+    linear-gradient(90deg, color-mix(in srgb, var(--kt4-window-accent-soft) 72%, transparent), transparent 72%),
+    color-mix(in srgb, var(--kt4-window-surface-soft) 64%, var(--kt4-window-surface));
 }
 
 .quick-phrase-tree-category-main {
@@ -2394,7 +2422,7 @@ select {
   left: 17px;
   width: 1px;
   content: '';
-  background: color-mix(in srgb, var(--kt4-window-accent) 18%, var(--kt4-window-border));
+  background: color-mix(in srgb, var(--kt4-window-accent) 34%, var(--kt4-window-border));
 }
 
 .quick-phrase-tree-phrase-row {
@@ -2405,7 +2433,7 @@ select {
   min-height: 64px;
   padding: 9px 14px 9px 10px;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-divider) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--kt4-window-divider) 78%, transparent);
   border-radius: 0;
   background: transparent;
   transition:
@@ -2417,7 +2445,7 @@ select {
 .quick-phrase-tree-phrase-row:hover {
   transform: none;
   border-bottom-color: var(--kt4-window-accent-border);
-  background: linear-gradient(90deg, var(--kt4-window-accent-soft), transparent 78%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--kt4-window-accent-soft) 82%, transparent), transparent 78%);
 }
 
 .quick-phrase-tree-phrase-row:last-child {
