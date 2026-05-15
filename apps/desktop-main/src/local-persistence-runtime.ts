@@ -9,10 +9,14 @@ import type {
   DesktopPlatformInstanceStatusV1,
   DesktopPlatformInstanceV1,
   DesktopWorkspacePreferenceSnapshotV1,
+  DesktopSocialProxyAssignmentModeV1,
+  DesktopSocialProxyCheckStatusV1,
+  DesktopSocialProxyConfigV1,
+  DesktopSocialProxyProtocolV1,
   ComposerTranslationChannelV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 4;
+const STORAGE_VERSION = 5;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -50,6 +54,7 @@ interface SetWorkspacePreferenceArgs {
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean> | null;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
+  defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> | null;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -76,6 +81,12 @@ interface CreatePlatformInstanceArgs {
   customerLanguage?: string | null;
   sourceUrl?: string | null;
   proxyMode?: string | null;
+  proxyAssignmentMode?: DesktopSocialProxyAssignmentModeV1 | null;
+  manualProxyId?: string | null;
+  resolvedProxyId?: string | null;
+  proxyBindingPending?: boolean | null;
+  proxyLastAppliedAt?: string | null;
+  proxyLastApplyError?: string | null;
   userAgent?: string | null;
   timezone?: string | null;
   geoLocation?: string | null;
@@ -95,9 +106,50 @@ interface UpdatePlatformInstanceArgs {
   customerLanguage?: string | null;
   sourceUrl?: string | null;
   proxyMode?: string | null;
+  proxyAssignmentMode?: DesktopSocialProxyAssignmentModeV1 | null;
+  manualProxyId?: string | null;
+  resolvedProxyId?: string | null;
+  proxyBindingPending?: boolean | null;
+  proxyLastAppliedAt?: string | null;
+  proxyLastApplyError?: string | null;
   userAgent?: string | null;
   timezone?: string | null;
   geoLocation?: string | null;
+}
+
+interface SocialProxyConfigWriteArgs {
+  userId: string;
+  id?: string;
+  name: string;
+  protocol: DesktopSocialProxyProtocolV1;
+  host: string;
+  port: number;
+  username?: string | null;
+  password?: string | null;
+  preservePassword?: boolean;
+  enabled?: boolean;
+  remark?: string | null;
+}
+
+interface DeleteSocialProxyConfigArgs {
+  userId: string;
+  id: string;
+}
+
+interface SetSocialProxyEnabledArgs {
+  userId: string;
+  id: string;
+  enabled: boolean;
+}
+
+interface UpdateSocialProxyCheckResultArgs {
+  userId: string;
+  id: string;
+  status: DesktopSocialProxyCheckStatusV1;
+  egressIp?: string | null;
+  geoText?: string | null;
+  latencyMs?: number | null;
+  checkedAt?: string | null;
 }
 
 interface ArchivePlatformInstanceArgs {
@@ -127,6 +179,12 @@ interface PlatformInstanceRow {
   customer_language?: string | null;
   source_url?: string | null;
   proxy_mode?: string | null;
+  proxy_assignment_mode?: string | null;
+  manual_proxy_id?: string | null;
+  resolved_proxy_id?: string | null;
+  proxy_binding_pending?: number | null;
+  proxy_last_applied_at?: string | null;
+  proxy_last_apply_error?: string | null;
   user_agent?: string | null;
   timezone?: string | null;
   geo_location?: string | null;
@@ -144,6 +202,26 @@ interface PlatformInstanceRow {
   archived_at?: string | null;
 }
 
+interface SocialProxyConfigRow {
+  id: string;
+  user_id: string;
+  name: string;
+  protocol: string;
+  host: string;
+  port: number;
+  username?: string | null;
+  password?: string | null;
+  enabled: number;
+  remark?: string | null;
+  last_check_status?: string | null;
+  last_egress_ip?: string | null;
+  last_geo_text?: string | null;
+  last_latency_ms?: number | null;
+  last_checked_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LocalPersistenceRuntime {
   snapshot(): DesktopLocalPersistenceSnapshotV1;
   restore(args?: RestoreArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -151,6 +229,11 @@ export interface LocalPersistenceRuntime {
   resolvePartitionKey(userId: string, platform: string, instanceId: string): string;
   setWorkspacePreference(args: SetWorkspacePreferenceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   resolvePlatformInstance(args: ResolvePlatformInstanceArgs): DesktopPlatformInstanceV1 | null;
+  getSocialProxySecret(args: { userId: string; id: string }): { password: string | null } | null;
+  upsertSocialProxyConfig(args: SocialProxyConfigWriteArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deleteSocialProxyConfig(args: DeleteSocialProxyConfigArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setSocialProxyEnabled(args: SetSocialProxyEnabledArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  updateSocialProxyCheckResult(args: UpdateSocialProxyCheckResultArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   activatePlatformInstance(args: ActivatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -167,6 +250,50 @@ export function buildPlatformPartitionKey(userId: string, platform: string, inst
   return `persist:kt4.${normalizeSegment(userId)}.${normalizeSegment(platform)}.${normalizeSegment(instanceId)}`;
 }
 
+function normalizeProxyProtocol(value: unknown): DesktopSocialProxyProtocolV1 {
+  return value === 'https' || value === 'socks5' ? value : 'http';
+}
+
+function normalizeProxyCheckStatus(value: unknown): DesktopSocialProxyCheckStatusV1 {
+  return value === 'checking' || value === 'ok' || value === 'failed' || value === 'unverified'
+    ? value
+    : 'unchecked';
+}
+
+function normalizeProxyAssignmentMode(value: unknown): DesktopSocialProxyAssignmentModeV1 {
+  return value === 'auto' || value === 'manual' ? value : 'direct';
+}
+
+function normalizeDefaultProxyAssignmentMode(value: unknown): Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'> {
+  return value === 'auto' ? 'auto' : 'direct';
+}
+
+function normalizeProxyPort(value: unknown): number {
+  const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 0;
+}
+
+function mapSocialProxyConfig(row: SocialProxyConfigRow): DesktopSocialProxyConfigV1 {
+  return {
+    id: row.id,
+    name: row.name,
+    protocol: normalizeProxyProtocol(row.protocol),
+    host: row.host,
+    port: normalizeProxyPort(row.port),
+    username: row.username ?? null,
+    hasPassword: Boolean(row.password),
+    enabled: row.enabled === 1,
+    remark: row.remark ?? null,
+    lastCheckStatus: normalizeProxyCheckStatus(row.last_check_status),
+    lastEgressIp: row.last_egress_ip ?? null,
+    lastGeoText: row.last_geo_text ?? null,
+    lastLatencyMs: typeof row.last_latency_ms === 'number' ? row.last_latency_ms : null,
+    lastCheckedAt: row.last_checked_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): DesktopLocalPersistenceSnapshotV1 {
   return {
     status: 'idle',
@@ -177,6 +304,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
     restoreOrder: [...DEFAULT_RESTORE_ORDER],
     instanceCount: 0,
     activeInstanceCount: 0,
+    socialProxies: [],
     workspacePreference: {
       secondaryNavMode: options.defaultSecondaryNavMode ?? 'fixed',
       secondaryNavWidth: clampSecondaryNavWidth(options.defaultSecondaryNavWidth ?? DEFAULT_SECONDARY_NAV_WIDTH),
@@ -186,6 +314,7 @@ function createInitialSnapshot(options: LocalPersistenceRuntimeOptions): Desktop
       contactProfileSummaryVisibilityOverrides: {},
       composerTranslationChannel: 'local-provider',
       mainWindowAlwaysOnTop: false,
+      defaultProxyAssignmentMode: 'direct',
       lastSection: 'home'
     },
     instances: []
@@ -266,6 +395,12 @@ function mapPlatformInstance(row: PlatformInstanceRow): DesktopPlatformInstanceV
     customerLanguage: row.customer_language ?? null,
     sourceUrl: row.source_url ?? null,
     proxyMode: row.proxy_mode ?? null,
+    proxyAssignmentMode: normalizeProxyAssignmentMode(row.proxy_assignment_mode ?? row.proxy_mode),
+    manualProxyId: row.manual_proxy_id ?? null,
+    resolvedProxyId: row.resolved_proxy_id ?? null,
+    proxyBindingPending: row.proxy_binding_pending === 1,
+    proxyLastAppliedAt: row.proxy_last_applied_at ?? null,
+    proxyLastApplyError: row.proxy_last_apply_error ?? null,
     userAgent: row.user_agent ?? null,
     timezone: row.timezone ?? null,
     geoLocation: row.geo_location ?? null,
@@ -330,6 +465,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         contact_profile_summary_visibility_overrides TEXT,
         composer_translation_channel TEXT,
         main_window_always_on_top INTEGER NOT NULL DEFAULT 0,
+        default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct',
         last_section TEXT,
         last_platform TEXT,
         last_instance_id TEXT,
@@ -347,6 +483,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         customer_language TEXT,
         source_url TEXT,
         proxy_mode TEXT,
+        proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct',
+        manual_proxy_id TEXT,
+        resolved_proxy_id TEXT,
+        proxy_binding_pending INTEGER NOT NULL DEFAULT 0,
+        proxy_last_applied_at TEXT,
+        proxy_last_apply_error TEXT,
         user_agent TEXT,
         timezone TEXT,
         geo_location TEXT,
@@ -369,6 +511,29 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       CREATE INDEX IF NOT EXISTS idx_platform_instance_user_platform
       ON platform_instance (user_id, platform);
+
+      CREATE TABLE IF NOT EXISTS social_proxy_config (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        protocol TEXT NOT NULL,
+        host TEXT NOT NULL,
+        port INTEGER NOT NULL,
+        username TEXT,
+        password TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        remark TEXT,
+        last_check_status TEXT NOT NULL DEFAULT 'unchecked',
+        last_egress_ip TEXT,
+        last_geo_text TEXT,
+        last_latency_ms INTEGER,
+        last_checked_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_social_proxy_config_user_sort
+      ON social_proxy_config (user_id, created_at);
     `);
 
     const workspacePreferenceColumns = new Set(
@@ -402,6 +567,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     if (!workspacePreferenceColumns.has('main_window_always_on_top')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN main_window_always_on_top INTEGER NOT NULL DEFAULT 0`);
     }
+    if (!workspacePreferenceColumns.has('default_proxy_assignment_mode')) {
+      db.exec(`ALTER TABLE workspace_preference ADD COLUMN default_proxy_assignment_mode TEXT NOT NULL DEFAULT 'direct'`);
+    }
     if (!workspacePreferenceColumns.has('last_section')) {
       db.exec(`ALTER TABLE workspace_preference ADD COLUMN last_section TEXT`);
     }
@@ -421,6 +589,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ['customer_language', 'TEXT'],
       ['source_url', 'TEXT'],
       ['proxy_mode', 'TEXT'],
+      ['proxy_assignment_mode', "TEXT NOT NULL DEFAULT 'direct'"],
+      ['manual_proxy_id', 'TEXT'],
+      ['resolved_proxy_id', 'TEXT'],
+      ['proxy_binding_pending', 'INTEGER NOT NULL DEFAULT 0'],
+      ['proxy_last_applied_at', 'TEXT'],
+      ['proxy_last_apply_error', 'TEXT'],
       ['user_agent', 'TEXT'],
       ['timezone', 'TEXT'],
       ['geo_location', 'TEXT'],
@@ -460,6 +634,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         contactProfileSummaryVisibilityOverrides: {},
         composerTranslationChannel: 'local-provider',
         mainWindowAlwaysOnTop: false,
+        defaultProxyAssignmentMode: 'direct',
         lastSection: 'home',
         lastPlatform: null,
         lastInstanceId: null
@@ -477,6 +652,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides,
           composer_translation_channel,
           main_window_always_on_top,
+          default_proxy_assignment_mode,
           last_section,
           last_platform,
           last_instance_id
@@ -493,6 +669,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides?: string | null;
           composer_translation_channel?: string | null;
           main_window_always_on_top?: number | null;
+          default_proxy_assignment_mode?: string | null;
           last_section?: string | null;
           last_platform?: string | null;
           last_instance_id?: string | null;
@@ -510,6 +687,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       ),
       composerTranslationChannel: normalizeComposerTranslationChannel(row?.composer_translation_channel),
       mainWindowAlwaysOnTop: Boolean(row?.main_window_always_on_top),
+      defaultProxyAssignmentMode: normalizeDefaultProxyAssignmentMode(row?.default_proxy_assignment_mode),
       lastSection:
         row?.last_section === 'platform' ||
         row?.last_section === 'user' ||
@@ -541,6 +719,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           customer_language,
           source_url,
           proxy_mode,
+          proxy_assignment_mode,
+          manual_proxy_id,
+          resolved_proxy_id,
+          proxy_binding_pending,
+          proxy_last_applied_at,
+          proxy_last_apply_error,
           user_agent,
           timezone,
           geo_location,
@@ -565,11 +749,46 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
     return rows.map(mapPlatformInstance);
   }
 
+  function loadSocialProxyConfigs(db: DatabaseSync, userId?: string): DesktopSocialProxyConfigV1[] {
+    if (!userId) {
+      return [];
+    }
+
+    const rows = db
+      .prepare(`
+        SELECT
+          id,
+          user_id,
+          name,
+          protocol,
+          host,
+          port,
+          username,
+          password,
+          enabled,
+          remark,
+          last_check_status,
+          last_egress_ip,
+          last_geo_text,
+          last_latency_ms,
+          last_checked_at,
+          created_at,
+          updated_at
+        FROM social_proxy_config
+        WHERE user_id = ?
+        ORDER BY created_at ASC
+      `)
+      .all(userId) as unknown as SocialProxyConfigRow[];
+
+    return rows.map(mapSocialProxyConfig);
+  }
+
   function refreshSnapshot(userId?: string) {
     const db = getDatabase();
     ensureSchema(db);
     const workspacePreference = loadWorkspacePreference(db, userId);
     const instances = loadPlatformInstances(db, userId);
+    const socialProxies = loadSocialProxyConfigs(db, userId);
 
     snapshot = {
       ...snapshot,
@@ -581,6 +800,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       restoreOrder: [...DEFAULT_RESTORE_ORDER],
       workspacePreference,
       instances,
+      socialProxies,
       instanceCount: instances.length,
       activeInstanceCount: instances.filter((instance) => isActiveInstance(instance.status)).length,
       lastRestoreAt: new Date().toISOString(),
@@ -651,6 +871,9 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           const nextMainWindowAlwaysOnTop = Object.prototype.hasOwnProperty.call(args, 'mainWindowAlwaysOnTop')
             ? args.mainWindowAlwaysOnTop === true
             : snapshot.workspacePreference?.mainWindowAlwaysOnTop === true;
+          const nextDefaultProxyAssignmentMode = Object.prototype.hasOwnProperty.call(args, 'defaultProxyAssignmentMode')
+            ? normalizeDefaultProxyAssignmentMode(args.defaultProxyAssignmentMode)
+            : snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct';
           db.prepare(`
             INSERT INTO workspace_preference (
               user_id,
@@ -662,12 +885,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               contact_profile_summary_visibility_overrides,
               composer_translation_channel,
               main_window_always_on_top,
+              default_proxy_assignment_mode,
               last_section,
               last_platform,
               last_instance_id,
               updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
               secondary_nav_mode = excluded.secondary_nav_mode,
               secondary_nav_width = excluded.secondary_nav_width,
@@ -677,6 +901,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
               contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
               composer_translation_channel = excluded.composer_translation_channel,
               main_window_always_on_top = excluded.main_window_always_on_top,
+              default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
               last_section = excluded.last_section,
               last_platform = excluded.last_platform,
               last_instance_id = excluded.last_instance_id,
@@ -691,6 +916,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             JSON.stringify(nextContactProfileSummaryVisibilityOverrides),
             nextComposerTranslationChannel,
             nextMainWindowAlwaysOnTop ? 1 : 0,
+            nextDefaultProxyAssignmentMode,
             args.lastSection ?? snapshot.workspacePreference?.lastSection ?? 'home',
             args.lastPlatform ?? snapshot.workspacePreference?.lastPlatform ?? null,
             args.lastInstanceId ?? snapshot.workspacePreference?.lastInstanceId ?? null,
@@ -713,6 +939,198 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
       const instances =
         snapshot.currentUserId === args.userId ? snapshot.instances : loadPlatformInstances(getDatabase(), args.userId);
       return instances.find((instance) => instance.instanceId === args.instanceId && !instance.archivedAt) ?? null;
+    },
+    getSocialProxySecret(args) {
+      const db = getDatabase();
+      ensureSchema(db);
+      const row = db
+        .prepare(`
+          SELECT password
+          FROM social_proxy_config
+          WHERE user_id = ? AND id = ?
+        `)
+        .get(args.userId, args.id) as { password?: string | null } | undefined;
+      return row ? { password: row.password ?? null } : null;
+    },
+    async upsertSocialProxyConfig(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+
+      if (!args.userId) {
+        return refreshSnapshot(args.userId);
+      }
+      const now = new Date().toISOString();
+      const proxyId = args.id?.trim() || randomUUID();
+      const protocol = normalizeProxyProtocol(args.protocol);
+      const host = args.host.trim();
+      const port = normalizeProxyPort(args.port);
+      const name = args.name.trim() || `${protocol.toUpperCase()} ${host}:${port || ''}`.trim();
+      if (!host || port <= 0) {
+        throw new Error('social_proxy_endpoint_invalid');
+      }
+      const existingRow = db
+        .prepare(`
+          SELECT password, created_at
+          FROM social_proxy_config
+          WHERE user_id = ? AND id = ?
+        `)
+        .get(args.userId, proxyId) as { password?: string | null; created_at?: string | null } | undefined;
+      const nextPassword = args.preservePassword ? existingRow?.password ?? null : args.password?.trim() || null;
+      db.prepare(`
+        INSERT INTO social_proxy_config (
+          id,
+          user_id,
+          name,
+          protocol,
+          host,
+          port,
+          username,
+          password,
+          enabled,
+          remark,
+          last_check_status,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          protocol = excluded.protocol,
+          host = excluded.host,
+          port = excluded.port,
+          username = excluded.username,
+          password = excluded.password,
+          enabled = excluded.enabled,
+          remark = excluded.remark,
+          last_check_status = CASE
+            WHEN social_proxy_config.host != excluded.host
+              OR social_proxy_config.port != excluded.port
+              OR social_proxy_config.protocol != excluded.protocol
+              OR COALESCE(social_proxy_config.username, '') != COALESCE(excluded.username, '')
+              OR COALESCE(social_proxy_config.password, '') != COALESCE(excluded.password, '')
+            THEN 'unchecked'
+            ELSE social_proxy_config.last_check_status
+          END,
+          last_egress_ip = CASE
+            WHEN social_proxy_config.host != excluded.host
+              OR social_proxy_config.port != excluded.port
+              OR social_proxy_config.protocol != excluded.protocol
+              OR COALESCE(social_proxy_config.username, '') != COALESCE(excluded.username, '')
+              OR COALESCE(social_proxy_config.password, '') != COALESCE(excluded.password, '')
+            THEN NULL
+            ELSE social_proxy_config.last_egress_ip
+          END,
+          last_geo_text = CASE
+            WHEN social_proxy_config.host != excluded.host
+              OR social_proxy_config.port != excluded.port
+              OR social_proxy_config.protocol != excluded.protocol
+              OR COALESCE(social_proxy_config.username, '') != COALESCE(excluded.username, '')
+              OR COALESCE(social_proxy_config.password, '') != COALESCE(excluded.password, '')
+            THEN NULL
+            ELSE social_proxy_config.last_geo_text
+          END,
+          last_latency_ms = CASE
+            WHEN social_proxy_config.host != excluded.host
+              OR social_proxy_config.port != excluded.port
+              OR social_proxy_config.protocol != excluded.protocol
+              OR COALESCE(social_proxy_config.username, '') != COALESCE(excluded.username, '')
+              OR COALESCE(social_proxy_config.password, '') != COALESCE(excluded.password, '')
+            THEN NULL
+            ELSE social_proxy_config.last_latency_ms
+          END,
+          last_checked_at = CASE
+            WHEN social_proxy_config.host != excluded.host
+              OR social_proxy_config.port != excluded.port
+              OR social_proxy_config.protocol != excluded.protocol
+              OR COALESCE(social_proxy_config.username, '') != COALESCE(excluded.username, '')
+              OR COALESCE(social_proxy_config.password, '') != COALESCE(excluded.password, '')
+            THEN NULL
+            ELSE social_proxy_config.last_checked_at
+          END,
+          updated_at = excluded.updated_at
+      `).run(
+        proxyId,
+        args.userId,
+        name,
+        protocol,
+        host,
+        port,
+        args.username?.trim() || null,
+        nextPassword,
+        args.enabled === false ? 0 : 1,
+        args.remark?.trim() || null,
+        'unchecked',
+        existingRow?.created_at ?? now,
+        now
+      );
+
+      return refreshSnapshot(args.userId);
+    },
+    async deleteSocialProxyConfig(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+      const usedRow = db
+        .prepare(`
+          SELECT instance_id
+          FROM platform_instance
+          WHERE user_id = ?
+            AND archived_at IS NULL
+            AND (
+              manual_proxy_id = ?
+              OR resolved_proxy_id = ?
+            )
+          LIMIT 1
+        `)
+        .get(args.userId, args.id, args.id) as { instance_id?: string } | undefined;
+      if (usedRow?.instance_id) {
+        throw new Error('social_proxy_config_in_use');
+      }
+      db.prepare(`
+        DELETE FROM social_proxy_config
+        WHERE user_id = ? AND id = ?
+      `).run(args.userId, args.id);
+      return refreshSnapshot(args.userId);
+    },
+    async setSocialProxyEnabled(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE social_proxy_config
+        SET enabled = ?, updated_at = ?
+        WHERE user_id = ? AND id = ?
+      `).run(args.enabled ? 1 : 0, now, args.userId, args.id);
+      return refreshSnapshot(args.userId);
+    },
+    async updateSocialProxyCheckResult(args) {
+      await ensureStorageRoot();
+      const db = getDatabase();
+      ensureSchema(db);
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE social_proxy_config
+        SET
+          last_check_status = ?,
+          last_egress_ip = ?,
+          last_geo_text = ?,
+          last_latency_ms = ?,
+          last_checked_at = ?,
+          updated_at = ?
+        WHERE user_id = ? AND id = ?
+      `).run(
+        normalizeProxyCheckStatus(args.status),
+        args.egressIp ?? null,
+        args.geoText ?? null,
+        args.latencyMs ?? null,
+        args.checkedAt ?? now,
+        now,
+        args.userId,
+        args.id
+      );
+      return refreshSnapshot(args.userId);
     },
     async activatePlatformInstance(args) {
       await ensureStorageRoot();
@@ -739,12 +1157,13 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides,
           composer_translation_channel,
           main_window_always_on_top,
+          default_proxy_assignment_mode,
           last_section,
           last_platform,
           last_instance_id,
           updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           secondary_nav_mode = excluded.secondary_nav_mode,
           secondary_nav_width = excluded.secondary_nav_width,
@@ -754,6 +1173,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           contact_profile_summary_visibility_overrides = excluded.contact_profile_summary_visibility_overrides,
           composer_translation_channel = excluded.composer_translation_channel,
           main_window_always_on_top = excluded.main_window_always_on_top,
+          default_proxy_assignment_mode = excluded.default_proxy_assignment_mode,
           last_section = excluded.last_section,
           last_platform = excluded.last_platform,
           last_instance_id = excluded.last_instance_id,
@@ -768,6 +1188,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         JSON.stringify(snapshot.workspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}),
         snapshot.workspacePreference?.composerTranslationChannel ?? 'local-provider',
         snapshot.workspacePreference?.mainWindowAlwaysOnTop === true ? 1 : 0,
+        snapshot.workspacePreference?.defaultProxyAssignmentMode ?? 'direct',
         'platform',
         args.platform,
         args.instanceId ?? null,
@@ -809,6 +1230,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           customer_language,
           source_url,
           proxy_mode,
+          proxy_assignment_mode,
+          manual_proxy_id,
+          resolved_proxy_id,
+          proxy_binding_pending,
+          proxy_last_applied_at,
+          proxy_last_apply_error,
           user_agent,
           timezone,
           geo_location,
@@ -817,7 +1244,7 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           sort_order,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         instanceId,
         args.userId,
@@ -829,6 +1256,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.customerLanguage ?? null,
         args.sourceUrl ?? null,
         args.proxyMode ?? null,
+        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? args.proxyMode),
+        args.manualProxyId?.trim() || null,
+        args.resolvedProxyId?.trim() || null,
+        args.proxyBindingPending === true ? 1 : 0,
+        args.proxyLastAppliedAt ?? null,
+        args.proxyLastApplyError ?? null,
         args.userAgent ?? null,
         args.timezone ?? null,
         args.geoLocation ?? null,
@@ -852,6 +1285,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         customerLanguage: args.customerLanguage ?? null,
         sourceUrl: args.sourceUrl ?? null,
         proxyMode: args.proxyMode ?? null,
+        proxyAssignmentMode: normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? args.proxyMode),
+        manualProxyId: args.manualProxyId?.trim() || null,
+        resolvedProxyId: args.resolvedProxyId?.trim() || null,
+        proxyBindingPending: args.proxyBindingPending === true,
+        proxyLastAppliedAt: args.proxyLastAppliedAt ?? null,
+        proxyLastApplyError: args.proxyLastApplyError ?? null,
         userAgent: args.userAgent ?? null,
         timezone: args.timezone ?? null,
         geoLocation: args.geoLocation ?? null,
@@ -875,7 +1314,19 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       const currentRow = db
         .prepare(`
-          SELECT cached_avatar_url, cached_display_name, cached_uid, status, last_auth_at, last_offline_at
+          SELECT
+            cached_avatar_url,
+            cached_display_name,
+            cached_uid,
+            status,
+            proxy_assignment_mode,
+            manual_proxy_id,
+            resolved_proxy_id,
+            proxy_binding_pending,
+            proxy_last_applied_at,
+            proxy_last_apply_error,
+            last_auth_at,
+            last_offline_at
           FROM platform_instance
           WHERE instance_id = ? AND user_id = ?
         `)
@@ -885,6 +1336,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
             cached_display_name?: string | null;
             cached_uid?: string | null;
             status?: DesktopPlatformInstanceStatusV1;
+            proxy_assignment_mode?: string | null;
+            manual_proxy_id?: string | null;
+            resolved_proxy_id?: string | null;
+            proxy_binding_pending?: number | null;
+            proxy_last_applied_at?: string | null;
+            proxy_last_apply_error?: string | null;
             last_auth_at?: string | null;
             last_offline_at?: string | null;
           }
@@ -912,6 +1369,12 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
           customer_language = ?,
           source_url = ?,
           proxy_mode = ?,
+          proxy_assignment_mode = ?,
+          manual_proxy_id = ?,
+          resolved_proxy_id = ?,
+          proxy_binding_pending = ?,
+          proxy_last_applied_at = ?,
+          proxy_last_apply_error = ?,
           user_agent = ?,
           timezone = ?,
           geo_location = ?,
@@ -930,6 +1393,18 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.customerLanguage ?? null,
         args.sourceUrl ?? null,
         args.proxyMode ?? null,
+        normalizeProxyAssignmentMode(args.proxyAssignmentMode ?? currentRow?.proxy_assignment_mode ?? args.proxyMode),
+        args.manualProxyId === undefined ? currentRow?.manual_proxy_id ?? null : args.manualProxyId?.trim() || null,
+        args.resolvedProxyId === undefined ? currentRow?.resolved_proxy_id ?? null : args.resolvedProxyId?.trim() || null,
+        args.proxyBindingPending === undefined
+          ? currentRow?.proxy_binding_pending === 1
+            ? 1
+            : 0
+          : args.proxyBindingPending
+            ? 1
+            : 0,
+        args.proxyLastAppliedAt === undefined ? currentRow?.proxy_last_applied_at ?? null : args.proxyLastAppliedAt,
+        args.proxyLastApplyError === undefined ? currentRow?.proxy_last_apply_error ?? null : args.proxyLastApplyError,
         args.userAgent ?? null,
         args.timezone ?? null,
         args.geoLocation ?? null,

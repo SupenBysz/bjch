@@ -1,4 +1,8 @@
-import type { DesktopLocalPersistenceSnapshotV1 } from './local-persistence';
+import type {
+  DesktopLocalPersistenceSnapshotV1,
+  DesktopSocialProxyAssignmentModeV1,
+  DesktopSocialProxyConfigV1
+} from './local-persistence';
 
 export type DesktopPlatformPortDialogModeV1 = 'create' | 'edit' | 'archive';
 
@@ -9,6 +13,8 @@ export interface DesktopPlatformPortDialogDraftV1 {
   customerLanguage: string;
   sourceUrl: string;
   proxyMode: string;
+  proxyAssignmentMode: DesktopSocialProxyAssignmentModeV1;
+  manualProxyId: string;
   userAgent: string;
   timezone: string;
   geoLocation: string;
@@ -25,6 +31,7 @@ export interface DesktopPlatformPortDialogPayloadV1 {
   dialog: DesktopPlatformPortDialogStateV1;
   platformLabel: string;
   draft: DesktopPlatformPortDialogDraftV1;
+  socialProxies?: DesktopSocialProxyConfigV1[];
 }
 
 export interface DesktopPlatformPortDialogResultV1 {

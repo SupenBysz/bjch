@@ -92,6 +92,7 @@ export const PORT_TIMEZONE_GROUPS = PORT_TIMEZONE_GROUP_ORDER.map((id) => ({
 })).filter((group) => group.options.length > 0);
 
 export const PORT_TIMEZONE_VALUE_SET = new Set(PORT_TIMEZONE_OPTIONS);
+export const PORT_PROXY_ASSIGNMENT_OPTIONS = ['direct', 'auto', 'manual'] as const;
 export const PORT_PROXY_OPTIONS = ['direct', 'inherit-client'];
 export const PORT_REMARK_COLORS = ['#ff4d4f', '#fa8c16', '#13c2c2', '#2f54eb', '#722ed1', '#7cb305'];
 export const PORT_SOURCE_URLS: Record<string, string> = {
@@ -182,6 +183,8 @@ export function resolveDefaultPortDraft(
     customerLanguage: 'en-US',
     sourceUrl: PORT_SOURCE_URLS[platformId] ?? '',
     proxyMode: 'direct',
+    proxyAssignmentMode: 'direct',
+    manualProxyId: '',
     userAgent: SAMPLE_USER_AGENTS[0],
     timezone: 'system',
     geoLocation: ''
@@ -196,6 +199,8 @@ export function mapInstanceToPortDraft(instance: DesktopPlatformInstanceV1): Des
     customerLanguage: instance.customerLanguage ?? '',
     sourceUrl: instance.sourceUrl ?? PORT_SOURCE_URLS[instance.platform] ?? '',
     proxyMode: instance.proxyMode ?? 'direct',
+    proxyAssignmentMode: instance.proxyAssignmentMode ?? (instance.proxyMode === 'inherit-client' ? 'auto' : 'direct'),
+    manualProxyId: instance.manualProxyId ?? '',
     userAgent: instance.userAgent ?? SAMPLE_USER_AGENTS[0],
     timezone: instance.timezone ?? 'system',
     geoLocation: instance.geoLocation ?? ''

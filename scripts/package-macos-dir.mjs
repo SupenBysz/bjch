@@ -90,6 +90,7 @@ function prepareStagingDir() {
 
   writeStagingPackageJson();
   copyFileIfExists(path.join(rootDir, '.env.defaults'), path.join(stagingDir, '.env.defaults'));
+  copyDirectory(path.join(rootDir, 'resources'), path.join(stagingDir, 'resources'));
   copyDesktopAppBuild('desktop-main');
   copyDesktopAppBuild('desktop-preload');
   copyDesktopAppBuild('desktop-renderer');

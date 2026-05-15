@@ -8,7 +8,7 @@ import type {
 import { resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   pickRandomUserAgent,
-  PORT_PROXY_OPTIONS,
+  PORT_PROXY_ASSIGNMENT_OPTIONS,
   PORT_TIMEZONE_GROUPS,
   PORT_TIMEZONE_VALUE_SET,
   PORT_USER_AGENT_PRESETS,
@@ -26,6 +26,7 @@ type PlatformPortDialogBridgeApi = {
   getPlatformPortDialogPayload(): Promise<DesktopPlatformPortDialogPayloadV1>;
   submitPlatformPortDialog(args: DesktopPlatformPortDialogSubmitArgsV1): Promise<void>;
   cancelPlatformPortDialog(): Promise<void>;
+  openLoginProxySettingsWindow?(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
   openLanguagePicker(args: {
     locale: Locale;
     field: 'account' | 'customer';
@@ -104,6 +105,7 @@ export function PlatformPortDialogApp() {
   }, [bridge]);
 
   const title = useMemo(() => (payload ? resolveTitle(locale, payload) : ''), [locale, payload]);
+  const enabledSocialProxies = useMemo(() => (payload?.socialProxies ?? []).filter((proxy) => proxy.enabled), [payload]);
 
   async function handleOpenPortLanguagePicker(field: 'account' | 'customer') {
     if (!bridge || !draft) {
@@ -166,6 +168,9 @@ export function PlatformPortDialogApp() {
       const nextDisplayName = draft.displayName.trim();
       if (payload.dialog.type !== 'archive' && !nextDisplayName) {
         throw new Error(locale === 'zh-CN' ? '备注不能为空' : 'Port remark is required');
+      }
+      if (payload.dialog.type !== 'archive' && draft.proxyAssignmentMode === 'manual' && !draft.manualProxyId) {
+        throw new Error(locale === 'zh-CN' ? '请选择代理配置' : 'Select a proxy config');
       }
       await bridge.submitPlatformPortDialog({ draft: { ...draft, displayName: nextDisplayName } });
     } catch (submitError) {
@@ -315,24 +320,73 @@ export function PlatformPortDialogApp() {
 
                 <div className="platform-port-form__grid">
                   <label className="field platform-port-form__field">
-                    <span>{locale === 'zh-CN' ? '代理' : 'Proxy'}</span>
+                    <span>{locale === 'zh-CN' ? '代理策略' : 'Proxy policy'}</span>
                     <select
-                      value={draft.proxyMode}
-                      onChange={(event) => setDraft((current) => (current ? { ...current, proxyMode: event.target.value } : current))}
+                      value={draft.proxyAssignmentMode}
+                      onChange={(event) =>
+                        setDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                proxyAssignmentMode: event.target.value as DesktopPlatformPortDialogDraftV1['proxyAssignmentMode'],
+                                proxyMode: event.target.value === 'auto' ? 'inherit-client' : 'direct',
+                                manualProxyId: event.target.value === 'manual' ? current.manualProxyId : ''
+                              }
+                            : current
+                        )
+                      }
                     >
-                      {PORT_PROXY_OPTIONS.map((option) => (
+                      {PORT_PROXY_ASSIGNMENT_OPTIONS.map((option) => (
                         <option key={option} value={option}>
                           {option === 'direct'
                             ? locale === 'zh-CN'
                               ? '直连'
                               : 'Direct'
-                            : locale === 'zh-CN'
-                              ? '沿用客户端设置'
-                              : 'Use client default'}
+                            : option === 'auto'
+                              ? locale === 'zh-CN'
+                                ? '自动分配'
+                                : 'Auto assign'
+                              : locale === 'zh-CN'
+                                ? '手动选择'
+                                : 'Manual'}
                         </option>
                       ))}
                     </select>
+                    <small className="platform-port-form__help">
+                      {locale === 'zh-CN'
+                        ? '每个端口可直连、自动分配，或手动绑定一个代理。'
+                        : 'Each port can be direct, auto-assigned, or manually bound to one proxy.'}
+                    </small>
                   </label>
+                  {draft.proxyAssignmentMode === 'manual' ? (
+                    <label className="field platform-port-form__field">
+                      <span>{locale === 'zh-CN' ? '代理配置' : 'Proxy config'}</span>
+                      <select
+                        value={draft.manualProxyId}
+                        onChange={(event) =>
+                          setDraft((current) => (current ? { ...current, manualProxyId: event.target.value } : current))
+                        }
+                      >
+                        <option value="">
+                          {locale === 'zh-CN' ? '请选择代理配置' : 'Select proxy config'}
+                        </option>
+                        {enabledSocialProxies.map((proxy) => (
+                          <option key={proxy.id} value={proxy.id}>
+                            {proxy.name} · {proxy.protocol.toUpperCase()} {proxy.host}:{proxy.port}
+                          </option>
+                        ))}
+                      </select>
+                      {!enabledSocialProxies.length ? (
+                        <button
+                          className="secondary-button secondary-button-ghost field-inline-button platform-port-form__proxy-manage"
+                          type="button"
+                          onClick={() => void bridge?.openLoginProxySettingsWindow?.({ locale, theme })}
+                        >
+                          {locale === 'zh-CN' ? '打开代理管理新增代理' : 'Open proxy management'}
+                        </button>
+                      ) : null}
+                    </label>
+                  ) : null}
                   <label className="field platform-port-form__field">
                     <span>{locale === 'zh-CN' ? '来源' : 'Source URL'}</span>
                     <input

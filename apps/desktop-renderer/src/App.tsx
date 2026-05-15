@@ -121,6 +121,7 @@ import type {
   DesktopPlatformPortDialogResultV1,
   DesktopPlatformPortDialogStateV1,
   DesktopPlatformInstanceV1,
+  DesktopSocialProxyProtocolV1,
   DesktopResourceStatusBarSnapshotV1,
   DesktopSupportAttachmentPreviewV1,
   DesktopSupportCreateFeedbackInputV1,
@@ -213,7 +214,8 @@ import {
   resolveDefaultPortDraft,
   type Locale
 } from './components/shared/platform-port-dialog';
-import type { DesktopWindowTheme } from './components/shared/window-appearance';
+import { ThemedWindowShell, type DesktopWindowTheme } from './components/shared/window-appearance';
+import { ProxyManagementPanel } from './ProxySettingsWindowApp';
 import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
 import {
   SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
@@ -330,6 +332,22 @@ type DesktopBridgeApi = {
   setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   setSecondaryNavMode(mode: 'fixed' | 'floating'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  upsertSocialProxyConfig(args: {
+    id?: string;
+    name: string;
+    protocol: DesktopSocialProxyProtocolV1;
+    host: string;
+    port: number;
+    username?: string | null;
+    password?: string | null;
+    preservePassword?: boolean;
+    enabled?: boolean;
+    remark?: string | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deleteSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setSocialProxyEnabled(args: { id: string; enabled: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  testSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSecondaryNavWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setPlatformAsideWidth(width: number): Promise<DesktopLocalPersistenceSnapshotV1>;
   setWorkspaceZoomFactor(zoomFactor: number): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -615,7 +633,15 @@ type DesktopConversationArchiveSnapshot = ConversationArchiveRuntimeSnapshotV1 &
     gapFillInFlightCount?: number;
   };
 };
-type WorkbenchTool = 'lead-gen' | 'automation' | 'contacts' | 'teams' | 'tag-center' | 'quick-phrase' | 'settings';
+type WorkbenchTool =
+  | 'lead-gen'
+  | 'automation'
+  | 'contacts'
+  | 'teams'
+  | 'tag-center'
+  | 'proxy-management'
+  | 'quick-phrase'
+  | 'settings';
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
   id: HomeWorkspaceTabID;
@@ -1418,6 +1444,7 @@ const WORKBENCH_COPY: Record<
       contacts: '客户管理',
       teams: '团队管理',
       'tag-center': '客户属性',
+      'proxy-management': '代理管理',
       'quick-phrase': '快捷话术',
       settings: '设置'
     },
@@ -1461,6 +1488,7 @@ const WORKBENCH_COPY: Record<
       contacts: 'Contacts',
       teams: 'Team Management',
       'tag-center': 'Customer Attributes',
+      'proxy-management': 'Proxy Management',
       'quick-phrase': 'Quick Phrases',
       settings: 'Settings'
     },
@@ -5333,6 +5361,9 @@ export function App() {
   );
   const homeWorkspaceTabsListRef = useRef<HTMLDivElement | null>(null);
   const homeWorkspaceTabShellRefs = useRef<Partial<Record<HomeWorkspaceTabID, HTMLDivElement | null>>>({});
+  const homeProxyPanelRef = useRef<HTMLDivElement | null>(null);
+  const [homeProxyAddSignal, setHomeProxyAddSignal] = useState(0);
+  const [homeProxyStrategySignal, setHomeProxyStrategySignal] = useState(0);
   const [homeWorkspaceTabIndicator, setHomeWorkspaceTabIndicator] = useState<{
     left: number;
     width: number;
@@ -7382,12 +7413,20 @@ export function App() {
     }
 
     const nextIndex = (platformInstanceMap.get(dialog.platformId)?.length ?? 0) + 1;
+    const defaultPortDraft = resolveDefaultPortDraft(dialog.platformId, resolvePlatformLabel(dialog.platformId), nextIndex);
+    const defaultProxyMode = restoredLocalPersistence?.workspacePreference?.defaultProxyAssignmentMode ?? 'direct';
+    const enabledSocialProxies = restoredLocalPersistence?.socialProxies?.filter((proxy) => proxy.enabled) ?? [];
+    if (!instance && defaultProxyMode === 'auto' && enabledSocialProxies.length > 0) {
+      defaultPortDraft.proxyAssignmentMode = 'auto';
+      defaultPortDraft.proxyMode = 'inherit-client';
+    }
     const payload: DesktopPlatformPortDialogPayloadV1 & { theme: DesktopWindowTheme } = {
       locale,
       theme: colorMode,
       dialog,
       platformLabel: resolvePlatformLabel(dialog.platformId),
-      draft: instance ? mapInstanceToPortDraft(instance) : resolveDefaultPortDraft(dialog.platformId, resolvePlatformLabel(dialog.platformId), nextIndex)
+      draft: instance ? mapInstanceToPortDraft(instance) : defaultPortDraft,
+      socialProxies: restoredLocalPersistence?.socialProxies ?? summary?.localPersistence?.socialProxies ?? []
     };
 
     const result = await bridge.openPlatformPortDialog(payload);
@@ -7528,6 +7567,11 @@ export function App() {
           ]
     );
     openHomeWorkspaceTab(tabId);
+    if (effectiveTool === "proxy-management") {
+      window.requestAnimationFrame(() => {
+        homeProxyPanelRef.current?.scrollTo({ top: 0, left: 0 });
+      });
+    }
   }
 
   function openHomeWorkspace() {
@@ -8914,14 +8958,38 @@ export function App() {
     </Stack>
   );
   const visibleLatencyColor = resolveSignalToneColor(visibleLatencyDisplay.tone);
-  const proxyModeDisplay =
-    !summary?.proxy?.mode || summary.proxy.mode === 'platform_sticky'
+  const socialProxyConfigs = restoredLocalPersistence?.socialProxies ?? summary?.localPersistence?.socialProxies ?? [];
+  const selectedInstanceProxyMode =
+    selectedInstance?.proxyAssignmentMode ?? (selectedInstance?.proxyMode === 'inherit-client' ? 'auto' : 'direct');
+  const selectedInstanceProxyConfig =
+    selectedInstanceProxyMode === 'manual'
+      ? socialProxyConfigs.find((proxy) => proxy.id === selectedInstance?.manualProxyId)
+      : selectedInstanceProxyMode === 'auto' && selectedInstance
+        ? selectedInstance.resolvedProxyId
+          ? socialProxyConfigs.find((proxy) => proxy.id === selectedInstance.resolvedProxyId) ?? null
+          : socialProxyConfigs.filter((proxy) => proxy.enabled)[
+              Math.max(0, activeLocalInstances.findIndex((instance) => instance.instanceId === selectedInstance.instanceId)) %
+                Math.max(1, socialProxyConfigs.filter((proxy) => proxy.enabled).length)
+            ] ?? null
+        : null;
+  const proxyModeDisplay = selectedInstance?.proxyBindingPending
+    ? locale === 'zh-CN'
+      ? '待下次打开生效'
+      : 'Pending next open'
+    : selectedInstanceProxyConfig
+    ? selectedInstanceProxyConfig.lastEgressIp
+      ? `${selectedInstanceProxyConfig.lastEgressIp}${selectedInstanceProxyConfig.lastGeoText ? ` · ${selectedInstanceProxyConfig.lastGeoText}` : ''}`
+      : selectedInstanceProxyConfig.name
+    : selectedInstanceProxyMode === 'auto'
       ? locale === 'zh-CN'
-        ? '未设置'
-        : 'Not set'
-      : summary.proxy.mode;
+        ? '自动分配'
+        : 'Auto'
+      : locale === 'zh-CN'
+        ? '直连'
+        : 'Direct';
   const showFixedSecondaryNav = selectedSection !== 'home' && selectedSection !== 'platform' && secondaryNavMode === 'fixed';
   const isHomeScene = selectedSection === 'home';
+  const shouldCollapseHomeAside = isHomeScene;
   const isWorkspaceZoomDisabled = isHomeScene;
   const isInnerScene = selectedSection === 'platform';
   const isWideNavScene = isHomeScene || isInnerScene;
@@ -9286,6 +9354,20 @@ export function App() {
           ? `${contactTagPreviewValueItems.length} 个字段`
           : `${contactTagPreviewValueItems.length} fields`
     },
+    {
+      tool: 'proxy-management' as const,
+      label: workspaceCopy.tools['proxy-management'],
+      lead:
+        locale === 'zh-CN'
+          ? '代理配置与端口绑定。'
+          : 'Proxy configs and port binding.',
+      accentColor: '#0f9f7a',
+      iconSrc: homeToolIconSettings,
+      badge:
+        locale === 'zh-CN'
+          ? `${socialProxyConfigs.length} 个代理`
+          : `${socialProxyConfigs.length} proxies`
+    },
     ...(quickPhraseEntryVisible
       ? [{
           tool: 'quick-phrase' as const,
@@ -9332,6 +9414,16 @@ export function App() {
       active: false,
       onClick: () => {
         void openDuplicateFanDetectionEntry();
+      }
+    },
+    {
+      id: 'proxy-management',
+      label: locale === 'zh-CN' ? '代理管理' : 'Proxy',
+      title: locale === 'zh-CN' ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
+      Icon: IconCloudNetwork,
+      active: selectedSection === 'home' && selectedWorkbenchTool === 'proxy-management',
+      onClick: () => {
+        openWorkbenchTool('proxy-management');
       }
     },
     ...(quickPhraseEntryVisible
@@ -9417,6 +9509,56 @@ export function App() {
   ];
   const homeOverviewPrimaryRows = homeOverviewRows.slice(0, 2);
   const homeOverviewMetricRows = homeOverviewRows.slice(2);
+  const homeOverviewCard = (
+    <Box className="home-aside-card home-aside-card--overview">
+      <Box className="home-overview-card__primary">
+        <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
+          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+          <Box className="home-aside-card__avatar" aria-hidden="true">
+            <img src={homeOverviewAvatar} alt="" />
+          </Box>
+        </Group>
+        <Stack gap={0} className="home-overview-list home-overview-list--primary">
+          {homeOverviewPrimaryRows.map((row) => (
+            <Group
+              key={row.id}
+              justify="space-between"
+              align="flex-start"
+              wrap="nowrap"
+              className="home-overview-row"
+              data-overview-row={row.id}
+            >
+              <Box className="home-overview-row__label-group">
+                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                <Text className="home-overview-row__label">{row.label}</Text>
+              </Box>
+              <Text className="home-overview-row__value">{row.value}</Text>
+            </Group>
+          ))}
+        </Stack>
+      </Box>
+      <Box className="home-overview-card__metrics">
+        <Stack gap={0} className="home-overview-list home-overview-list--metrics">
+          {homeOverviewMetricRows.map((row) => (
+            <Group
+              key={row.id}
+              justify="space-between"
+              align="flex-start"
+              wrap="nowrap"
+              className="home-overview-row"
+              data-overview-row={row.id}
+            >
+              <Box className="home-overview-row__label-group">
+                <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
+                <Text className="home-overview-row__label">{row.label}</Text>
+              </Box>
+              <Text className="home-overview-row__value">{row.value}</Text>
+            </Group>
+          ))}
+        </Stack>
+      </Box>
+    </Box>
+  );
   const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
   const announcementUnreadCount = normalizeUnreadCount(announcementSnapshot?.unreadCount);
   const homeAnnouncementFallbackText = locale === 'zh-CN' ? '暂无公告' : 'No announcements';
@@ -9831,13 +9973,20 @@ export function App() {
   }, [isTagCenterItemModalOpen, tagCenterItemEditTab, tagCenterSelectedItemHasOptions, tagCenterSelectedItemId]);
 
   useEffect(() => {
-    if (selectedWorkbenchTool === 'tag-center') {
+    if (selectedWorkbenchTool === "tag-center") {
       return;
     }
     setIsTagCenterItemModalOpen(false);
     clearTagCenterLivePreviewTimer();
     setIsTagCenterLivePreviewVisible(false);
     setIsTagCenterLivePreviewMounted(false);
+  }, [selectedWorkbenchTool]);
+
+  useLayoutEffect(() => {
+    if (selectedWorkbenchTool !== "proxy-management") {
+      return;
+    }
+    homeProxyPanelRef.current?.scrollTo({ top: 0, left: 0 });
   }, [selectedWorkbenchTool]);
 
   useEffect(() => {
@@ -14983,6 +15132,45 @@ export function App() {
                                 ) : null}
                               </Stack>
                         </Box>
+                      ) : selectedWorkbenchTool === 'proxy-management' ? (
+                        <ThemedWindowShell className="home-proxy-workspace" kind="home-proxy" theme={colorMode}>
+                          <Paper withBorder className="home-proxy-hero">
+                            <Group justify="space-between" align="center" wrap="nowrap">
+                              <Box>
+                                <Title order={3}>{workspaceCopy.tools['proxy-management']}</Title>
+                              </Box>
+                              <Group gap={8} wrap="nowrap">
+                                <Button
+                                  className="home-proxy-hero__add"
+                                  leftSection={<IconPlus size={15} stroke={2} />}
+                                  onClick={() => setHomeProxyAddSignal((value) => value + 1)}
+                                >
+                                  {locale === 'zh-CN' ? '添加代理' : 'Add Proxy'}
+                                </Button>
+                                <Tooltip label={locale === 'zh-CN' ? '新端口默认策略' : 'Default strategy for new ports'}>
+                                  <ActionIcon
+                                    className="home-proxy-hero__settings"
+                                    variant="light"
+                                    aria-label={locale === 'zh-CN' ? '新端口默认策略' : 'Default strategy for new ports'}
+                                    onClick={() => setHomeProxyStrategySignal((value) => value + 1)}
+                                  >
+                                    <IconSettings size={17} stroke={1.9} />
+                                  </ActionIcon>
+                                </Tooltip>
+                              </Group>
+                            </Group>
+                          </Paper>
+                          <Box className="home-proxy-panel kt4-themed-scrollbar" ref={homeProxyPanelRef}>
+                            <ProxyManagementPanel
+                              bridge={bridge}
+                              embedded
+                              locale={locale}
+                              theme={colorMode}
+                              openAddProxySignal={homeProxyAddSignal}
+                              openDefaultStrategySignal={homeProxyStrategySignal}
+                            />
+                          </Box>
+                        </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'quick-phrase' ? (
                         <QuickPhraseWorkspace
                           locale={locale}
@@ -15245,12 +15433,12 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'network' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '代理设置' : 'Proxy Settings'}</Text>
+                                      <Text fw={800}>{locale === 'zh-CN' ? '代理管理' : 'Proxy Management'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
                                       </Text>
-                                      <Button size="compact-sm" variant="light" mt="md" onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}>
-                                        {locale === 'zh-CN' ? '配置代理' : 'Configure proxy'}
+                                      <Button size="compact-sm" variant="light" mt="md" onClick={() => openWorkbenchTool('proxy-management')}>
+                                        {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
                                       </Button>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
@@ -15561,141 +15749,111 @@ export function App() {
                       ) : (
                       <>
                         <Box className="home-dashboard">
-                          <Box className="home-scene-hero-card">
-                            <Box className="home-scene-hero-card__copy">
-                              <Group gap="md" wrap="nowrap" align="center" className="home-scene-hero-card__headline">
-                                <Box className="home-scene-hero-card__headline-icon" aria-hidden="true">
-                                  <img src={homeHeroIcon} alt="" />
-                                </Box>
-                                <Text className="home-scene-hero-card__title">{homeSceneTitle}</Text>
-                              </Group>
-                              <Box className="home-scene-hero-card__metrics">
-                                <Box className="home-scene-hero-card__metric home-scene-hero-card__metric--primary">
-                                  <Text className="home-scene-hero-card__metric-label">{entitlementPrimaryLabel}</Text>
-                                  <Text className="home-scene-hero-card__metric-value home-scene-hero-card__metric-value--quota">
-                                    {quotaStatusBarDisplayValue}
-                                  </Text>
-                                </Box>
-                                {homeHeaderMetrics.map((metric) => (
-                                  <Box key={metric.id} className="home-scene-hero-card__metric">
-                                    <Text className="home-scene-hero-card__metric-label">{metric.label}</Text>
-                                    <Text className="home-scene-hero-card__metric-value">{metric.value}</Text>
+                          <Box className="home-dashboard__main">
+                            <Box className="home-scene-hero-card">
+                              <Box className="home-scene-hero-card__copy">
+                                <Group gap="md" wrap="nowrap" align="center" className="home-scene-hero-card__headline">
+                                  <Box className="home-scene-hero-card__headline-icon" aria-hidden="true">
+                                    <img src={homeHeroIcon} alt="" />
                                   </Box>
-                                ))}
+                                  <Text className="home-scene-hero-card__title">{homeSceneTitle}</Text>
+                                </Group>
+                                <Box className="home-scene-hero-card__metrics">
+                                  <Box className="home-scene-hero-card__metric home-scene-hero-card__metric--primary">
+                                    <Text className="home-scene-hero-card__metric-label">{entitlementPrimaryLabel}</Text>
+                                    <Text className="home-scene-hero-card__metric-value home-scene-hero-card__metric-value--quota">
+                                      {quotaStatusBarDisplayValue}
+                                    </Text>
+                                  </Box>
+                                  {homeHeaderMetrics.map((metric) => (
+                                    <Box key={metric.id} className="home-scene-hero-card__metric">
+                                      <Text className="home-scene-hero-card__metric-label">{metric.label}</Text>
+                                      <Text className="home-scene-hero-card__metric-value">{metric.value}</Text>
+                                    </Box>
+                                  ))}
+                                </Box>
+                              </Box>
+                              <Box className="home-scene-hero-card__brand" aria-hidden="true">
+                                {effectiveSquareLogoUrl || effectiveHorizontalLogoUrl ? (
+                                  <img src={effectiveSquareLogoUrl || effectiveHorizontalLogoUrl} alt="" />
+                                ) : (
+                                  <span className="home-scene-hero-card__brand-text">{effectiveTextLogo}</span>
+                                )}
                               </Box>
                             </Box>
-                            <Box className="home-scene-hero-card__brand" aria-hidden="true">
-                              {effectiveSquareLogoUrl || effectiveHorizontalLogoUrl ? (
-                                <img src={effectiveSquareLogoUrl || effectiveHorizontalLogoUrl} alt="" />
-                              ) : (
-                                <span className="home-scene-hero-card__brand-text">{effectiveTextLogo}</span>
-                              )}
-                            </Box>
-                          </Box>
 
-                          <Box
-                            className="home-announcement-card"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => {
-                              if (homeAnnouncementItem) {
-                                openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
-                              } else {
-                                void bridge?.openAnnouncementsList({ locale, theme: colorMode });
-                              }
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
+                            <Box
+                              className="home-announcement-card"
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => {
                                 if (homeAnnouncementItem) {
                                   openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
                                 } else {
                                   void bridge?.openAnnouncementsList({ locale, theme: colorMode });
                                 }
-                              }
-                            }}
-                          >
-                            <Text className="home-announcement-card__label">{locale === 'zh-CN' ? '公告：' : 'Notice:'}</Text>
-                            <Text className="home-announcement-card__content" title={homeAnnouncementDisplayText}>
-                              {homeAnnouncementDisplayText}
-                            </Text>
-                            <Box className="home-announcement-card__icon" aria-hidden="true">
-                              <img src={homeAnnouncementIcon} alt="" />
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault();
+                                  if (homeAnnouncementItem) {
+                                    openAnnouncementContentModal(homeAnnouncementItem, 'home_card');
+                                  } else {
+                                    void bridge?.openAnnouncementsList({ locale, theme: colorMode });
+                                  }
+                                }
+                              }}
+                            >
+                              <Text className="home-announcement-card__label">{locale === 'zh-CN' ? '公告：' : 'Notice:'}</Text>
+                              <Text className="home-announcement-card__content" title={homeAnnouncementDisplayText}>
+                                {homeAnnouncementDisplayText}
+                              </Text>
+                              <Box className="home-announcement-card__icon" aria-hidden="true">
+                                <img src={homeAnnouncementIcon} alt="" />
+                              </Box>
                             </Box>
-                          </Box>
 
-                          <Box className="home-scene-section">
-                            <Group justify="space-between" align="flex-end" wrap="nowrap" className="home-scene-section__header">
-                              <Text className="home-scene-section__title">{workspaceCopy.platformLabel}</Text>
-                              {isLocalPersistenceRestoring ? (
-                                <Text className="home-scene-section__hint">{homeSceneRestoreHint}</Text>
-                              ) : null}
-                            </Group>
-                            <Box className="home-platform-matrix">
-                              {homePlatformColumns.map((column, columnIndex) => (
-                                <Box
-                                  key={column.map((platform) => platform.id).join(':')}
-                                  className="home-platform-matrix__column"
-                                  data-first-column={columnIndex === 0 ? 'true' : 'false'}
-                                >
-                                  {column.map((platform, itemIndex) => {
-                                    const badgeCount = platform.count;
-                                    return (
-                                      <Box
-                                        key={platform.id}
-                                        role="button"
-                                        tabIndex={0}
-                                        className="home-platform-matrix__item"
-                                        data-row={itemIndex === 0 ? 'top' : 'bottom'}
-                                        onClick={() => {
-                                          openPlatformWorkspace(platform.id);
-                                        }}
-                                        onKeyDown={(event) => {
-                                          if (event.key === 'Enter' || event.key === ' ') {
-                                            event.preventDefault();
+                            <Box className="home-scene-section">
+                              <Group justify="space-between" align="flex-end" wrap="nowrap" className="home-scene-section__header">
+                                <Text className="home-scene-section__title">{workspaceCopy.platformLabel}</Text>
+                                {isLocalPersistenceRestoring ? (
+                                  <Text className="home-scene-section__hint">{homeSceneRestoreHint}</Text>
+                                ) : null}
+                              </Group>
+                              <Box className="home-platform-matrix">
+                                {homePlatformColumns.map((column, columnIndex) => (
+                                  <Box
+                                    key={column.map((platform) => platform.id).join(':')}
+                                    className="home-platform-matrix__column"
+                                    data-first-column={columnIndex === 0 ? 'true' : 'false'}
+                                  >
+                                    {column.map((platform, itemIndex) => {
+                                      const badgeCount = platform.count;
+                                      return (
+                                        <Box
+                                          key={platform.id}
+                                          role="button"
+                                          tabIndex={0}
+                                          className="home-platform-matrix__item"
+                                          data-row={itemIndex === 0 ? 'top' : 'bottom'}
+                                          onClick={() => {
                                             openPlatformWorkspace(platform.id);
-                                          }
-                                        }}
-                                      >
-                                        <div className="home-platform-matrix__header">
-                                          <Text className="home-platform-matrix__label">{platform.label}</Text>
-                                          {badgeCount > 0 ? <Text className="home-platform-matrix__badge">{badgeCount}</Text> : null}
-                                        </div>
-                                        <div className="home-platform-matrix__stage">
-                                          <div className="home-platform-matrix__primary">
-                                            <Box
-                                              className="home-platform-matrix__icon"
-                                              data-brand-kind={platform.brandAssetFit ? 'figma' : platform.brandAsset ? 'asset' : 'fallback'}
-                                            >
-                                              <PlatformGlyph
-                                                label={platform.label}
-                                                asset={platform.brandAsset}
-                                                assetFit={platform.brandAssetFit}
-                                                Icon={platform.icon}
-                                                size={PLATFORM_ICON_DESIGN_SIZE}
-                                                active={platform.count > 0}
-                                                accentColor={platform.brandColor ?? navAccentColor}
-                                                scale={1}
-                                              />
-                                            </Box>
+                                          }}
+                                          onKeyDown={(event) => {
+                                            if (event.key === 'Enter' || event.key === ' ') {
+                                              event.preventDefault();
+                                              openPlatformWorkspace(platform.id);
+                                            }
+                                          }}
+                                        >
+                                          <div className="home-platform-matrix__header">
+                                            <Text className="home-platform-matrix__label">{platform.label}</Text>
+                                            {badgeCount > 0 ? <Text className="home-platform-matrix__badge">{badgeCount}</Text> : null}
                                           </div>
-                                          <div className="home-platform-matrix__actions">
-                                            <button
-                                              className="home-platform-matrix__action home-platform-matrix__action--home"
-                                              type="button"
-                                              aria-label={
-                                                locale === 'zh-CN'
-                                                  ? `打开 ${platform.label} 平台主页`
-                                                  : `Open ${platform.label} platform home`
-                                              }
-                                              onClick={(event) => {
-                                                event.preventDefault();
-                                                event.stopPropagation();
-                                                openPlatformWorkspace(platform.id);
-                                              }}
-                                            >
-                                              <span
-                                                className="home-platform-matrix__action-shell"
+                                          <div className="home-platform-matrix__stage">
+                                            <div className="home-platform-matrix__primary">
+                                              <Box
+                                                className="home-platform-matrix__icon"
                                                 data-brand-kind={platform.brandAssetFit ? 'figma' : platform.brandAsset ? 'asset' : 'fallback'}
                                               >
                                                 <PlatformGlyph
@@ -15708,38 +15866,73 @@ export function App() {
                                                   accentColor={platform.brandColor ?? navAccentColor}
                                                   scale={1}
                                                 />
-                                              </span>
-                                              <span className="home-platform-matrix__action-label">
-                                                {locale === 'zh-CN' ? '平台主页' : 'Platform'}
-                                              </span>
-                                            </button>
-                                            <button
-                                              className="home-platform-matrix__action home-platform-matrix__action--add"
-                                              type="button"
-                                              aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
-                                              onClick={(event) => {
-                                                event.preventDefault();
-                                                event.stopPropagation();
-                                                openCreatePlatformPortDialog(platform.id);
-                                              }}
-                                            >
-                                              <span className="home-platform-matrix__action-shell home-platform-matrix__action-shell--add">
-                                                <IconPlus size={26} stroke={2.1} />
-                                              </span>
-                                              <span className="home-platform-matrix__action-label">
-                                                {locale === 'zh-CN' ? '新增端口' : 'Add port'}
-                                              </span>
-                                            </button>
+                                              </Box>
+                                            </div>
+                                            <div className="home-platform-matrix__actions">
+                                              <button
+                                                className="home-platform-matrix__action home-platform-matrix__action--home"
+                                                type="button"
+                                                aria-label={
+                                                  locale === 'zh-CN'
+                                                    ? `打开 ${platform.label} 平台主页`
+                                                    : `Open ${platform.label} platform home`
+                                                }
+                                                onClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                  openPlatformWorkspace(platform.id);
+                                                }}
+                                              >
+                                                <span
+                                                  className="home-platform-matrix__action-shell"
+                                                  data-brand-kind={platform.brandAssetFit ? 'figma' : platform.brandAsset ? 'asset' : 'fallback'}
+                                                >
+                                                  <PlatformGlyph
+                                                    label={platform.label}
+                                                    asset={platform.brandAsset}
+                                                    assetFit={platform.brandAssetFit}
+                                                    Icon={platform.icon}
+                                                    size={PLATFORM_ICON_DESIGN_SIZE}
+                                                    active={platform.count > 0}
+                                                    accentColor={platform.brandColor ?? navAccentColor}
+                                                    scale={1}
+                                                  />
+                                                </span>
+                                                <span className="home-platform-matrix__action-label">
+                                                  {locale === 'zh-CN' ? '平台主页' : 'Platform'}
+                                                </span>
+                                              </button>
+                                              <button
+                                                className="home-platform-matrix__action home-platform-matrix__action--add"
+                                                type="button"
+                                                aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                                onClick={(event) => {
+                                                  event.preventDefault();
+                                                  event.stopPropagation();
+                                                  openCreatePlatformPortDialog(platform.id);
+                                                }}
+                                              >
+                                                <span className="home-platform-matrix__action-shell home-platform-matrix__action-shell--add">
+                                                  <IconPlus size={26} stroke={2.1} />
+                                                </span>
+                                                <span className="home-platform-matrix__action-label">
+                                                  {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                                                </span>
+                                              </button>
+                                            </div>
                                           </div>
-                                        </div>
-                                      </Box>
-                                    );
-                                  })}
-                                </Box>
-                              ))}
+                                        </Box>
+                                      );
+                                    })}
+                                  </Box>
+                                ))}
+                              </Box>
                             </Box>
                           </Box>
 
+                          <Box className="home-dashboard__overview">
+                            {homeOverviewCard}
+                          </Box>
                         </Box>
                       </>
                           )}
@@ -16001,12 +16194,12 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '代理设置' : 'Proxy Settings'}</Text>
+                                    <Text fw={700}>{locale === 'zh-CN' ? '代理管理' : 'Proxy Management'}</Text>
                                     <Text size="sm" c="dimmed">
                                       {locale === 'zh-CN' ? `当前模式：${proxyModeDisplay}` : `Current mode: ${proxyModeDisplay}`}
                                     </Text>
-                                    <Button size="xs" variant="light" onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}>
-                                      {locale === 'zh-CN' ? '配置代理' : 'Configure Proxy'}
+                                    <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
+                                      {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
                                     </Button>
                                   </Stack>
                                 </Card>
@@ -17702,7 +17895,7 @@ export function App() {
               data-home-scene={isHomeScene ? 'true' : 'false'}
               data-platform-collapsed={selectedSection === 'platform' && !isPlatformAsideExpanded ? 'true' : 'false'}
               style={
-                selectedSection === 'platform'
+                selectedSection === 'platform' || shouldCollapseHomeAside
                   ? {
                       top: 0,
                       right: 0,
@@ -18257,59 +18450,6 @@ export function App() {
                 <ScrollArea h="100%">
                   <Box p="sm">
                     <Stack gap="sm">
-                  {selectedSection === 'home' ? (
-                    <>
-                      <Box className="home-aside-card home-aside-card--overview">
-                        <Box className="home-overview-card__primary">
-                          <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
-                            <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
-                            <Box className="home-aside-card__avatar" aria-hidden="true">
-                              <img src={homeOverviewAvatar} alt="" />
-                            </Box>
-                          </Group>
-                          <Stack gap={0} className="home-overview-list home-overview-list--primary">
-                            {homeOverviewPrimaryRows.map((row) => (
-                              <Group
-                                key={row.id}
-                                justify="space-between"
-                                align="flex-start"
-                                wrap="nowrap"
-                                className="home-overview-row"
-                                data-overview-row={row.id}
-                              >
-                                <Box className="home-overview-row__label-group">
-                                  <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
-                                  <Text className="home-overview-row__label">{row.label}</Text>
-                                </Box>
-                                <Text className="home-overview-row__value">{row.value}</Text>
-                              </Group>
-                            ))}
-                          </Stack>
-                        </Box>
-                        <Box className="home-overview-card__metrics">
-                          <Stack gap={0} className="home-overview-list home-overview-list--metrics">
-                            {homeOverviewMetricRows.map((row) => (
-                              <Group
-                                key={row.id}
-                                justify="space-between"
-                                align="flex-start"
-                                wrap="nowrap"
-                                className="home-overview-row"
-                                data-overview-row={row.id}
-                              >
-                                <Box className="home-overview-row__label-group">
-                                  <img className="home-overview-row__icon" src={row.iconSrc} alt="" aria-hidden="true" />
-                                  <Text className="home-overview-row__label">{row.label}</Text>
-                                </Box>
-                                <Text className="home-overview-row__value">{row.value}</Text>
-                              </Group>
-                            ))}
-                          </Stack>
-                        </Box>
-                      </Box>
-                    </>
-                  ) : null}
-
                   {selectedSection === 'user' ? (
                     <>
                       <Card withBorder>
@@ -18523,7 +18663,7 @@ export function App() {
                       type="button"
                       className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__proxy"
                       aria-label={locale === 'zh-CN' ? '打开代理设置' : 'Open proxy settings'}
-                      onClick={() => void bridge?.openLoginProxySettingsWindow({ locale, theme: colorMode })}
+                      onClick={() => openWorkbenchTool('proxy-management')}
                     >
                       <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={locale === 'zh-CN' ? '代理' : 'Proxy'}>
                         <IconCloudNetwork size={16} stroke={1.85} />

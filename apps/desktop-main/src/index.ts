@@ -474,9 +474,21 @@ interface WorkspaceBrowserBinding {
   instanceId: string;
   partitionKey: string;
   sourceUrl: string;
+  proxyBindingSignature?: string | null;
+  proxyConfig?: WorkspaceSocialProxyBindingConfig | null;
   userAgent?: string | null;
   runtimeBinding?: RuntimeWindowBinding | null;
   runtimeSelectionSignature?: string | null;
+}
+
+interface WorkspaceSocialProxyBindingConfig {
+  id: string;
+  name: string;
+  protocol: 'http' | 'https' | 'socks5';
+  host: string;
+  port: number;
+  username?: string | null;
+  password?: string | null;
 }
 
 interface WorkspaceBrowserBounds {
@@ -10056,13 +10068,11 @@ function resolveDesktopStartupLogoUrl(): string | null {
 
 function buildStartupRendererQuery(status: DesktopStartupStatusPayload): Record<string, string> {
   const brandQuery = resolveDesktopBrandLogoRendererQuery();
-  const theme: DesktopWindowTheme = workspaceRuntimeTheme || (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
   return {
     modal: 'startup-splash',
     title: resolveDesktopAppTitle(),
     version: APP_VERSION,
     locale: resolveDesktopBrandLocale(),
-    theme,
     phase: status.phase,
     target: status.target ?? 'unknown',
     ...(status.message ? { message: status.message } : {}),
@@ -11848,12 +11858,15 @@ function createWorkspaceBrowserBinding(args: {
   instance: DesktopPlatformInstanceV1;
 }): WorkspaceBrowserBinding {
   const runtimeBinding = createWorkspaceRuntimeBinding(args.instance);
+  const proxyConfig = resolveWorkspaceSocialProxyBindingConfig(args.userId, args.instance);
   return {
     userId: args.userId,
     platform: args.instance.platform,
     instanceId: args.instance.instanceId,
     partitionKey: args.instance.partitionKey,
     sourceUrl: resolvePlatformSourceUrl(args.instance.platform, args.instance.sourceUrl),
+    proxyConfig,
+    proxyBindingSignature: buildWorkspaceSocialProxyBindingSignature(proxyConfig),
     userAgent: normalizeManagedBrowserUserAgent(args.instance.userAgent),
     runtimeBinding,
     runtimeSelectionSignature:
@@ -11861,6 +11874,143 @@ function createWorkspaceBrowserBinding(args: {
         ? getRuntimePageSelectionSignature(runtimeBinding.platform)
         : null
   };
+}
+
+function buildWorkspaceSocialProxyBindingSignature(proxyConfig?: WorkspaceSocialProxyBindingConfig | null) {
+  if (!proxyConfig) {
+    return 'direct';
+  }
+  return [
+    proxyConfig.id,
+    proxyConfig.protocol,
+    proxyConfig.host,
+    proxyConfig.port,
+    proxyConfig.username ? 'auth' : 'anonymous'
+  ].join('|');
+}
+
+function resolveSocialProxyIdForAssignment(
+  userId: string,
+  assignmentMode?: 'direct' | 'auto' | 'manual' | null,
+  manualProxyId?: string | null,
+  instanceId?: string | null
+) {
+  const snapshot = localPersistenceRuntime.snapshot();
+  const enabledProxies = (snapshot.socialProxies ?? []).filter((proxy) => proxy.enabled);
+  if (assignmentMode === 'manual') {
+    return manualProxyId && enabledProxies.some((proxy) => proxy.id === manualProxyId) ? manualProxyId : null;
+  }
+  if (assignmentMode !== 'auto' || enabledProxies.length === 0) {
+    return null;
+  }
+
+  const activeInstances = (snapshot.instances ?? [])
+    .filter((item) => item.userId === userId && !item.archivedAt)
+    .sort((left, right) => left.sortOrder - right.sortOrder);
+  const existingInstance = instanceId ? activeInstances.find((item) => item.instanceId === instanceId) : null;
+  if (existingInstance?.resolvedProxyId && enabledProxies.some((proxy) => proxy.id === existingInstance.resolvedProxyId)) {
+    return existingInstance.resolvedProxyId;
+  }
+  const assignmentIndex = instanceId
+    ? Math.max(0, activeInstances.findIndex((item) => item.instanceId === instanceId))
+    : activeInstances.length;
+  return enabledProxies[assignmentIndex % enabledProxies.length]?.id ?? null;
+}
+
+function resolveWorkspaceSocialProxyBindingConfig(
+  userId: string,
+  instance: DesktopPlatformInstanceV1
+): WorkspaceSocialProxyBindingConfig | null {
+  const snapshot = localPersistenceRuntime.snapshot();
+  const enabledProxies = (snapshot.socialProxies ?? []).filter((proxy) => proxy.enabled);
+  const assignmentMode = instance.proxyAssignmentMode ?? (instance.proxyMode === 'inherit-client' ? 'auto' : 'direct');
+  if (assignmentMode === 'direct' || enabledProxies.length === 0) {
+    return null;
+  }
+
+  let selectedProxyId: string | null = null;
+  if (assignmentMode === 'manual') {
+    selectedProxyId = instance.manualProxyId ?? null;
+  } else {
+    if (instance.resolvedProxyId) {
+      selectedProxyId = instance.resolvedProxyId;
+    }
+    const activeInstances = (snapshot.instances ?? [])
+      .filter((item) => item.userId === userId && !item.archivedAt)
+      .sort((left, right) => left.sortOrder - right.sortOrder);
+    const instanceIndex = Math.max(
+      0,
+      activeInstances.findIndex((item) => item.instanceId === instance.instanceId)
+    );
+    selectedProxyId = selectedProxyId ?? enabledProxies[instanceIndex % enabledProxies.length]?.id ?? null;
+  }
+
+  const proxy = selectedProxyId ? enabledProxies.find((item) => item.id === selectedProxyId) : null;
+  if (!proxy) {
+    return null;
+  }
+  const secret = localPersistenceRuntime.getSocialProxySecret({
+    userId,
+    id: proxy.id
+  });
+  return {
+    id: proxy.id,
+    name: proxy.name,
+    protocol: proxy.protocol,
+    host: proxy.host,
+    port: proxy.port,
+    username: proxy.username ?? null,
+    password: secret?.password ?? null
+  };
+}
+
+async function applyWorkspaceSessionProxy(binding: WorkspaceBrowserBinding) {
+  const browserSession = session.fromPartition(binding.partitionKey);
+  if (!binding.proxyConfig) {
+    await browserSession.setProxy({ mode: 'direct' });
+    await browserSession.closeAllConnections().catch(() => undefined);
+    await markWorkspaceProxyApplyResult(binding, null);
+    return;
+  }
+  const protocol = binding.proxyConfig.protocol === 'socks5' ? 'socks5' : binding.proxyConfig.protocol;
+  await browserSession.setProxy({
+    proxyRules: `${protocol}://${binding.proxyConfig.host}:${binding.proxyConfig.port}`
+  });
+  await browserSession.closeAllConnections().catch(() => undefined);
+  await markWorkspaceProxyApplyResult(binding, null);
+}
+
+async function markWorkspaceProxyApplyResult(binding: WorkspaceBrowserBinding, error: Error | null) {
+  const instance = localPersistenceRuntime.resolvePlatformInstance({
+    userId: binding.userId,
+    instanceId: binding.instanceId
+  });
+  if (!instance) {
+    return;
+  }
+  await localPersistenceRuntime.updatePlatformInstance({
+    userId: binding.userId,
+    instanceId: binding.instanceId,
+    displayName: instance.displayName,
+    status: instance.status,
+    cachedAvatarUrl: instance.cachedAvatarUrl ?? null,
+    cachedDisplayName: instance.cachedDisplayName ?? null,
+    cachedUid: instance.cachedUid ?? null,
+    remarkColor: instance.remarkColor ?? null,
+    accountLanguage: instance.accountLanguage ?? null,
+    customerLanguage: instance.customerLanguage ?? null,
+    sourceUrl: instance.sourceUrl ?? null,
+    proxyMode: instance.proxyMode ?? null,
+    proxyAssignmentMode: instance.proxyAssignmentMode ?? null,
+    manualProxyId: instance.manualProxyId ?? null,
+    resolvedProxyId: instance.resolvedProxyId ?? binding.proxyConfig?.id ?? null,
+    proxyBindingPending: Boolean(error),
+    proxyLastAppliedAt: error ? instance.proxyLastAppliedAt ?? null : new Date().toISOString(),
+    proxyLastApplyError: error ? error.message : null,
+    userAgent: instance.userAgent ?? null,
+    timezone: instance.timezone ?? null,
+    geoLocation: instance.geoLocation ?? null
+  });
 }
 
 function buildWorkspaceAutofixScript(platform: string) {
@@ -12938,6 +13088,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     !existingHandle.view.webContents.isDestroyed() &&
     existingHandle.binding.partitionKey === binding.partitionKey &&
     existingHandle.binding.userAgent === binding.userAgent &&
+    existingHandle.binding.proxyBindingSignature === binding.proxyBindingSignature &&
     Boolean(existingHandle.binding.runtimeBinding) === Boolean(binding.runtimeBinding)
   ) {
     const preservedBinding =
@@ -12956,11 +13107,21 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       source: 'ensure_workspace_browser_view_binding_changed',
       nextPartitionKey: binding.partitionKey,
       nextUserAgent: binding.userAgent ?? null,
+      nextProxyBindingSignature: binding.proxyBindingSignature ?? null,
       nextHasRuntimeBinding: Boolean(binding.runtimeBinding)
     });
   }
 
   enforceWorkspaceBrowserPoolLimit(binding.instanceId);
+  await applyWorkspaceSessionProxy(binding).catch((error) => {
+    void markWorkspaceProxyApplyResult(binding, error instanceof Error ? error : new Error(String(error)));
+    console.warn('[workspace-browser] failed to apply session proxy', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      proxyBindingSignature: binding.proxyBindingSignature ?? null,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
 
   const initialRuntimeController = binding.runtimeBinding
     ? createRuntimeInjectionController(binding.runtimeBinding)
@@ -13026,6 +13187,13 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
       });
     });
     return { action: 'deny' };
+  });
+  view.webContents.on('login', (event, _details, authInfo, callback) => {
+    if (!authInfo?.isProxy || !binding.proxyConfig?.username) {
+      return;
+    }
+    event.preventDefault();
+    callback(binding.proxyConfig.username ?? '', binding.proxyConfig.password ?? '');
   });
   view.webContents.on('will-navigate', (event, url) => {
     if (isWorkspaceMainFrameNavigationAllowed(url, binding)) {
@@ -13143,6 +13311,7 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
   logWorkspaceBrowserLifecycle('info', 'create', handle, 'create_workspace_browser_view', {
     sourceUrl: binding.sourceUrl,
     partitionKey: binding.partitionKey,
+    proxyBindingSignature: binding.proxyBindingSignature ?? null,
     userAgent: binding.userAgent ?? null,
     hasRuntimeBinding: Boolean(binding.runtimeBinding)
   });
@@ -14444,10 +14613,10 @@ async function openLoginProxySettingsWindow(
     movable: true,
     skipTaskbar: true,
     alwaysOnTop: false,
-    width: 580,
-    height: 540,
-    minWidth: 560,
-    minHeight: 520,
+    width: 780,
+    height: 700,
+    minWidth: 720,
+    minHeight: 640,
     backgroundColor: windowBackgroundColor,
     maximizable: false,
     minimizable: false,
@@ -16855,6 +17024,143 @@ ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<D
   return localPersistenceRuntime.snapshot();
 });
 
+ipcMain.handle('kt4-desktop:set-default-proxy-assignment-mode', async (_event, mode: 'direct' | 'auto') => {
+  return localPersistenceRuntime.setWorkspacePreference({
+    userId: authRuntime.snapshot().userId,
+    defaultProxyAssignmentMode: mode === 'auto' ? 'auto' : 'direct'
+  });
+});
+
+ipcMain.handle(
+  'kt4-desktop:upsert-social-proxy-config',
+  async (
+    _event,
+    args: {
+      id?: string;
+      name: string;
+      protocol: 'http' | 'https' | 'socks5';
+      host: string;
+      port: number;
+      username?: string | null;
+      password?: string | null;
+      preservePassword?: boolean;
+      enabled?: boolean;
+      remark?: string | null;
+    }
+  ) => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+    return localPersistenceRuntime.upsertSocialProxyConfig({
+      userId: authSnapshot.userId,
+      ...args
+    });
+  }
+);
+
+ipcMain.handle('kt4-desktop:delete-social-proxy-config', async (_event, args: { id: string }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  return localPersistenceRuntime.deleteSocialProxyConfig({
+    userId: authSnapshot.userId,
+    id: args.id
+  });
+});
+
+ipcMain.handle('kt4-desktop:set-social-proxy-enabled', async (_event, args: { id: string; enabled: boolean }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  return localPersistenceRuntime.setSocialProxyEnabled({
+    userId: authSnapshot.userId,
+    id: args.id,
+    enabled: args.enabled
+  });
+});
+
+ipcMain.handle('kt4-desktop:test-social-proxy-config', async (_event, args: { id: string }) => {
+  const authSnapshot = authRuntime.snapshot();
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+    throw new Error('auth_required');
+  }
+  const snapshot = localPersistenceRuntime.snapshot();
+  const proxy = snapshot.socialProxies?.find((item) => item.id === args.id);
+  if (!proxy) {
+    throw new Error('social_proxy_config_not_found');
+  }
+
+  const checkedAt = new Date().toISOString();
+  const startedAt = Date.now();
+  const tempPartition = `persist:kt4.proxy-check.${authSnapshot.userId}.${proxy.id}`;
+  const proxySession = session.fromPartition(tempPartition);
+  const protocol = proxy.protocol === 'socks5' ? 'socks5' : proxy.protocol;
+  const proxyRules = `${protocol}://${proxy.host}:${proxy.port}`;
+  const secret = localPersistenceRuntime.getSocialProxySecret({
+    userId: authSnapshot.userId,
+    id: proxy.id
+  });
+  const loginHandler = (
+    event: Electron.Event,
+    _webContents: WebContents,
+    request: Electron.AuthenticationResponseDetails,
+    _authInfo: Electron.AuthInfo,
+    callback: (username?: string, password?: string) => void
+  ) => {
+    event.preventDefault();
+    callback(proxy.username ?? '', secret?.password ?? '');
+  };
+  app.on('login', loginHandler);
+  try {
+    await proxySession.setProxy({ proxyRules });
+    const response = await net.fetch('https://www.cloudflare.com/cdn-cgi/trace', {
+      session: proxySession
+    } as unknown as RequestInit);
+    if (!response.ok) {
+      throw new Error(`proxy_check_http_${response.status}`);
+    }
+    const traceText = await response.text();
+    const traceEntries = new Map(
+      traceText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const separatorIndex = line.indexOf('=');
+          return separatorIndex > 0
+            ? [line.slice(0, separatorIndex), line.slice(separatorIndex + 1)]
+            : [line, ''];
+        })
+    );
+    const egressIp = traceEntries.get('ip') ?? null;
+    const countryCode = traceEntries.get('loc') ?? null;
+    return localPersistenceRuntime.updateSocialProxyCheckResult({
+      userId: authSnapshot.userId,
+      id: proxy.id,
+      status: 'ok',
+      egressIp,
+      geoText: countryCode ? `国家/地区 ${countryCode}` : '连接成功',
+      latencyMs: Date.now() - startedAt,
+      checkedAt
+    });
+  } catch (error) {
+    return localPersistenceRuntime.updateSocialProxyCheckResult({
+      userId: authSnapshot.userId,
+      id: proxy.id,
+      status: 'failed',
+      egressIp: null,
+      geoText: error instanceof Error ? error.message : 'proxy_check_failed',
+      latencyMs: Date.now() - startedAt,
+      checkedAt
+    });
+  } finally {
+    app.off('login', loginHandler);
+  }
+});
+
 ipcMain.handle('kt4-desktop:get-conversation-archive-snapshot', async () => {
   const riskMirrorOutbox = await conversationArchiveRuntime.getRiskMirrorSnapshot().catch((error) => ({
     error: error instanceof Error ? error.message : 'risk_mirror_snapshot_failed'
@@ -17431,6 +17737,17 @@ ipcMain.handle(
         customerLanguage: args.draft.customerLanguage || null,
         sourceUrl: args.draft.sourceUrl.trim() || null,
         proxyMode: args.draft.proxyMode,
+        proxyAssignmentMode: args.draft.proxyAssignmentMode,
+        manualProxyId: args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null,
+        resolvedProxyId: resolveSocialProxyIdForAssignment(
+          authSnapshot.userId,
+          args.draft.proxyAssignmentMode,
+          args.draft.manualProxyId,
+          null
+        ),
+        proxyBindingPending: false,
+        proxyLastAppliedAt: null,
+        proxyLastApplyError: null,
         userAgent: args.draft.userAgent.trim() || null,
         timezone: args.draft.timezone || null,
         geoLocation: args.draft.geoLocation.trim() || null,
@@ -17452,6 +17769,16 @@ ipcMain.handle(
         customerLanguage: args.draft.customerLanguage || null,
         sourceUrl: args.draft.sourceUrl.trim() || null,
         proxyMode: args.draft.proxyMode,
+        proxyAssignmentMode: args.draft.proxyAssignmentMode,
+        manualProxyId: args.draft.proxyAssignmentMode === 'manual' ? args.draft.manualProxyId : null,
+        resolvedProxyId: resolveSocialProxyIdForAssignment(
+          authSnapshot.userId,
+          args.draft.proxyAssignmentMode,
+          args.draft.manualProxyId,
+          currentHandle.payload.dialog.instanceId ?? null
+        ),
+        proxyBindingPending: true,
+        proxyLastApplyError: null,
         userAgent: args.draft.userAgent.trim() || null,
         timezone: args.draft.timezone || null,
         geoLocation: args.draft.geoLocation.trim() || null

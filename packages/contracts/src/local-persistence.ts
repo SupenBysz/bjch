@@ -7,6 +7,29 @@ export type DesktopPlatformInstanceStatusV1 =
   | 'expired'
   | 'archived';
 
+export type DesktopSocialProxyProtocolV1 = 'http' | 'https' | 'socks5';
+export type DesktopSocialProxyCheckStatusV1 = 'unchecked' | 'checking' | 'ok' | 'failed' | 'unverified';
+export type DesktopSocialProxyAssignmentModeV1 = 'direct' | 'auto' | 'manual';
+
+export interface DesktopSocialProxyConfigV1 {
+  id: string;
+  name: string;
+  protocol: DesktopSocialProxyProtocolV1;
+  host: string;
+  port: number;
+  username?: string | null;
+  hasPassword: boolean;
+  enabled: boolean;
+  remark?: string | null;
+  lastCheckStatus: DesktopSocialProxyCheckStatusV1;
+  lastEgressIp?: string | null;
+  lastGeoText?: string | null;
+  lastLatencyMs?: number | null;
+  lastCheckedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DesktopPlatformInstanceV1 {
   instanceId: string;
   userId: string;
@@ -18,6 +41,12 @@ export interface DesktopPlatformInstanceV1 {
   customerLanguage?: string | null;
   sourceUrl?: string | null;
   proxyMode?: string | null;
+  proxyAssignmentMode?: DesktopSocialProxyAssignmentModeV1 | null;
+  manualProxyId?: string | null;
+  resolvedProxyId?: string | null;
+  proxyBindingPending?: boolean;
+  proxyLastAppliedAt?: string | null;
+  proxyLastApplyError?: string | null;
   userAgent?: string | null;
   timezone?: string | null;
   geoLocation?: string | null;
@@ -44,6 +73,7 @@ export interface DesktopWorkspacePreferenceSnapshotV1 {
   contactProfileSummaryVisibilityOverrides?: Record<string, boolean>;
   composerTranslationChannel?: ComposerTranslationChannelV1 | null;
   mainWindowAlwaysOnTop?: boolean;
+  defaultProxyAssignmentMode?: Exclude<DesktopSocialProxyAssignmentModeV1, 'manual'>;
   lastSection?: DesktopWorkspaceSectionV1 | null;
   lastPlatform?: string | null;
   lastInstanceId?: string | null;
@@ -63,6 +93,7 @@ export interface DesktopLocalPersistenceSnapshotV1 {
   activeInstanceCount: number;
   workspacePreference?: DesktopWorkspacePreferenceSnapshotV1;
   instances: DesktopPlatformInstanceV1[];
+  socialProxies?: DesktopSocialProxyConfigV1[];
   lastRestoreAt?: string;
   lastError?: string;
 }

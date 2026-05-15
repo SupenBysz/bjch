@@ -81,6 +81,7 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopPlatformInstanceStatusV1,
+  DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
   DesktopTeamDetailV1,
   DesktopTeamMemberAddRequestV1,
@@ -616,6 +617,22 @@ export interface DesktopBridgeApi {
   setMyTeamMemberRole(args: { teamId: string; userId: string; role: DesktopTeamRoleV1 }): Promise<DesktopTeamMemberV1>;
   removeMyTeamMember(args: { teamId: string; userId: string }): Promise<DesktopTeamMemberV1>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setDefaultProxyAssignmentMode(mode: 'direct' | 'auto'): Promise<DesktopLocalPersistenceSnapshotV1>;
+  upsertSocialProxyConfig(args: {
+    id?: string;
+    name: string;
+    protocol: DesktopSocialProxyProtocolV1;
+    host: string;
+    port: number;
+    username?: string | null;
+    password?: string | null;
+    preservePassword?: boolean;
+    enabled?: boolean;
+    remark?: string | null;
+  }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  deleteSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setSocialProxyEnabled(args: { id: string; enabled: boolean }): Promise<DesktopLocalPersistenceSnapshotV1>;
+  testSocialProxyConfig(args: { id: string }): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   runConversationRiskMirrorBackfill(
     args: DesktopRiskMirrorBackfillRequest
@@ -1221,6 +1238,21 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async getLocalPersistenceSnapshot() {
     return invokeDesktopChannel('get-local-persistence-snapshot');
+  },
+  async setDefaultProxyAssignmentMode(mode) {
+    return invokeDesktopChannel('set-default-proxy-assignment-mode', mode);
+  },
+  async upsertSocialProxyConfig(args) {
+    return invokeDesktopChannel('upsert-social-proxy-config', args);
+  },
+  async deleteSocialProxyConfig(args) {
+    return invokeDesktopChannel('delete-social-proxy-config', args);
+  },
+  async setSocialProxyEnabled(args) {
+    return invokeDesktopChannel('set-social-proxy-enabled', args);
+  },
+  async testSocialProxyConfig(args) {
+    return invokeDesktopChannel('test-social-proxy-config', args);
   },
   async getConversationArchiveSnapshot() {
     return invokeDesktopChannel('get-conversation-archive-snapshot');
