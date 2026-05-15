@@ -1025,6 +1025,9 @@ export interface RuntimeBridgeApi {
   ): Promise<LocalTranslationPreviewResultV1>;
   requestConversationListDecorations(args: {
     rows: ContactConversationListLookupV1[];
+    currentAccountDisplayName?: string;
+    currentAccountUid?: string;
+    currentAccountPhone?: string;
     force?: boolean;
   }): Promise<RuntimeConversationListDecorationsResultV1>;
   loadContactProfilePanel(
@@ -1796,6 +1799,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
     return invokeDesktopChannel('runtime-request-conversation-list-decorations', {
       ...runtimeTarget,
       occurredAt: new Date().toISOString(),
+      currentAccountDisplayName: typeof args?.currentAccountDisplayName === 'string' ? args.currentAccountDisplayName : undefined,
+      currentAccountUid: typeof args?.currentAccountUid === 'string' ? args.currentAccountUid : undefined,
+      currentAccountPhone: typeof args?.currentAccountPhone === 'string' ? args.currentAccountPhone : undefined,
       rows: Array.isArray(args?.rows) ? args.rows : [],
       force: args?.force === true
     });

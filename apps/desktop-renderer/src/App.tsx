@@ -115,6 +115,7 @@ import type {
   Kt4LocalizedTextV1,
   DesktopConsumptionModePolicyV1,
   DesktopDuplicateFanBatchCheckRequestV1,
+  DesktopDuplicateFanBatchMatchV1,
   DesktopDuplicateFanBatchCheckResponseV1,
   DesktopDuplicateFanWorkbenchBatchDetailV1,
   DesktopDuplicateFanWorkbenchImportRequestV1,
@@ -288,9 +289,33 @@ type WhatsAppDuplicateFanBadgeState = {
   matchedBy?: 'whatsapp_id' | 'phone';
   matchCount?: number;
   tooltip?: string;
+  normalizedValue?: string;
+  matches?: DesktopDuplicateFanBatchMatchV1[];
 };
 
 const EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE: WhatsAppDuplicateFanBadgeState = { status: 'idle', key: '' };
+
+interface WhatsAppDuplicateFanSelfContext {
+  instanceId?: string | null;
+  accountDisplayName?: string | null;
+  accountUid?: string | null;
+  accountPhone?: string | null;
+}
+
+interface WhatsAppDuplicateFanDetailRecord {
+  key: string;
+  businessAccount: string;
+  customerName: string;
+  phone: string;
+  lastContactedAt: string;
+  lastContactedAtText: string;
+}
+
+type WhatsAppDuplicateFanDetailModalState = {
+  opened: boolean;
+  phone: string;
+  records: WhatsAppDuplicateFanDetailRecord[];
+};
 
 function normalizeWhatsAppDuplicateFanLookupText(value: unknown) {
   return typeof value === 'string' ? value.trim().replace(/^whatsapp:/i, '') : '';
@@ -315,6 +340,145 @@ function normalizeWhatsAppDuplicateFanExternalUidLookup(value: unknown) {
 function isDuplicateFanBatchResultHit(response: DesktopDuplicateFanBatchCheckResponseV1 | null | undefined) {
   const item = Array.isArray(response?.results) ? response.results[0] : null;
   return Boolean(item && (item.status === 'hit' || (Array.isArray(item.matches) && item.matches.length > 0)));
+}
+
+function buildWhatsAppDuplicateFanLookupCacheKey(key: string, selfFingerprint: string) {
+  return key + '|self:' + selfFingerprint;
+}
+
+function normalizeWhatsAppDuplicateFanDetailText(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function normalizeWhatsAppDuplicateFanDetailComparable(value: unknown) {
+  return normalizeWhatsAppDuplicateFanDetailText(value).toLowerCase();
+}
+
+function normalizeWhatsAppDuplicateFanDetailPhone(value: unknown) {
+  const digits = normalizeWhatsAppDuplicateFanDetailComparable(value).replace(/\D/g, '');
+  return digits.length >= 5 ? digits : '';
+}
+
+function buildWhatsAppDuplicateFanSelfSets(selfContext: WhatsAppDuplicateFanSelfContext) {
+  const ids = new Set<string>();
+  const phones = new Set<string>();
+  const add = (value: unknown) => {
+    const normalized = normalizeWhatsAppDuplicateFanDetailComparable(value);
+    if (normalized) {
+      ids.add(normalized);
+    }
+    const phone = normalizeWhatsAppDuplicateFanDetailPhone(value);
+    if (phone) {
+      phones.add(phone);
+    }
+  };
+  [
+    selfContext.instanceId,
+    selfContext.accountDisplayName,
+    selfContext.accountUid,
+    selfContext.accountPhone
+  ].forEach(add);
+  return { ids, phones };
+}
+
+function isWhatsAppDuplicateFanSelfMatch(
+  match: DesktopDuplicateFanBatchMatchV1,
+  selfContext: WhatsAppDuplicateFanSelfContext
+) {
+  const self = buildWhatsAppDuplicateFanSelfSets(selfContext);
+  const target = match.candidateTarget ?? { platform: 'whatsapp' as const };
+  const candidates = [
+    match.businessAccountId,
+    match.businessAccountDisplayName,
+    target.accountId,
+    target.instanceId,
+    target.phone,
+    target.displayName
+  ];
+  if (candidates.some((value) => {
+    const normalized = normalizeWhatsAppDuplicateFanDetailComparable(value);
+    return normalized && self.ids.has(normalized);
+  })) {
+    return true;
+  }
+  return candidates.some((value) => {
+    const phone = normalizeWhatsAppDuplicateFanDetailPhone(value);
+    return phone && self.phones.has(phone);
+  });
+}
+
+function filterWhatsAppDuplicateFanMatches(
+  matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined,
+  selfContext: WhatsAppDuplicateFanSelfContext
+) {
+  const seen = new Set<string>();
+  return (Array.isArray(matches) ? matches : [])
+    .filter((match) => !isWhatsAppDuplicateFanSelfMatch(match, selfContext))
+    .filter((match) => {
+      const businessAccount = normalizeWhatsAppDuplicateFanDetailComparable(
+        match.businessAccountDisplayName || match.businessAccountId || match.candidateTarget?.accountId || match.candidateTarget?.instanceId
+      );
+      const phone = normalizeWhatsAppDuplicateFanDetailPhone(match.normalizedValue || match.matchedValue || match.candidateTarget?.phone)
+        || normalizeWhatsAppDuplicateFanDetailComparable(match.normalizedValue || match.matchedValue);
+      const key = businessAccount + '|' + phone;
+      if (!key || seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .sort((left, right) => {
+      const leftTime = left.lastContactedAt ? Date.parse(left.lastContactedAt) : Number.NaN;
+      const rightTime = right.lastContactedAt ? Date.parse(right.lastContactedAt) : Number.NaN;
+      const leftValid = Number.isFinite(leftTime);
+      const rightValid = Number.isFinite(rightTime);
+      if (leftValid && rightValid && rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      if (leftValid !== rightValid) {
+        return leftValid ? -1 : 1;
+      }
+      return normalizeWhatsAppDuplicateFanDetailComparable(left.businessAccountDisplayName)
+        .localeCompare(normalizeWhatsAppDuplicateFanDetailComparable(right.businessAccountDisplayName));
+    });
+}
+
+function formatWhatsAppDuplicateFanRecentTime(value: string) {
+  if (!value) {
+    return '-';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function buildWhatsAppDuplicateFanDetailRecords(
+  matches: DesktopDuplicateFanBatchMatchV1[] | null | undefined,
+  selfContext: WhatsAppDuplicateFanSelfContext
+): WhatsAppDuplicateFanDetailRecord[] {
+  return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match) => {
+    const businessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
+    const customerName =
+      normalizeWhatsAppDuplicateFanDetailText(match.customerName) ||
+      normalizeWhatsAppDuplicateFanDetailText(match.socialAccountName) ||
+      normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
+      '-';
+    const phone =
+      normalizeWhatsAppDuplicateFanDetailText(match.normalizedValue) ||
+      normalizeWhatsAppDuplicateFanDetailText(match.matchedValue) ||
+      '-';
+    const lastContactedAt = normalizeWhatsAppDuplicateFanDetailText(match.lastContactedAt);
+    return {
+      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || businessAccount + '|' + phone,
+      businessAccount,
+      customerName,
+      phone,
+      lastContactedAt,
+      lastContactedAtText: formatWhatsAppDuplicateFanRecentTime(lastContactedAt)
+    };
+  });
 }
 
 function WhatsAppDuplicateFanIcon({ size = 16 }: { size?: number }) {
@@ -5648,6 +5812,8 @@ export function App() {
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
   const [whatsappCurrentConversationDuplicateFan, setWhatsappCurrentConversationDuplicateFan] =
     useState<WhatsAppDuplicateFanBadgeState>(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
+  const [whatsappDuplicateFanDetailModal, setWhatsappDuplicateFanDetailModal] =
+    useState<WhatsAppDuplicateFanDetailModalState>({ opened: false, phone: '', records: [] });
   const whatsappDirectChatLastOpenedPhoneRef = useRef<string | null>(null);
   const whatsappDuplicateFanLookupCacheRef = useRef(new Map<string, WhatsAppDuplicateFanBadgeState>());
   const whatsappDuplicateFanLookupSeqRef = useRef(0);
@@ -9402,6 +9568,24 @@ export function App() {
         ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
     : workspaceCopy.profileSummary;
+  const whatsappDuplicateFanSelfContext = useMemo<WhatsAppDuplicateFanSelfContext>(() => ({
+    instanceId: selectedInstance?.instanceId ?? null,
+    accountDisplayName: selectedInstanceIdentityName,
+    accountUid: selectedInstanceIdentityUid,
+    accountPhone: selectedPlatform === 'whatsapp' ? selectedObservedIdentity?.phone ?? selectedInstanceIdentityUid : null
+  }), [
+    selectedInstance?.instanceId,
+    selectedInstanceIdentityName,
+    selectedInstanceIdentityUid,
+    selectedObservedIdentity?.phone,
+    selectedPlatform
+  ]);
+  const whatsappDuplicateFanSelfFingerprint = useMemo(() => JSON.stringify([
+    whatsappDuplicateFanSelfContext.instanceId ?? '',
+    whatsappDuplicateFanSelfContext.accountDisplayName ?? '',
+    whatsappDuplicateFanSelfContext.accountUid ?? '',
+    whatsappDuplicateFanSelfContext.accountPhone ?? ''
+  ]), [whatsappDuplicateFanSelfContext]);
   const shouldShowWhatsAppDirectChatEntry = Boolean(
     selectedSection === 'platform' &&
       selectedPlatform === 'whatsapp'
@@ -9475,7 +9659,8 @@ export function App() {
     matchedBy: 'whatsapp_id' | 'phone';
     conversationId?: string | null;
   }): Promise<WhatsAppDuplicateFanBadgeState> => {
-    const cached = whatsappDuplicateFanLookupCacheRef.current.get(lookup.key);
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(lookup.key, whatsappDuplicateFanSelfFingerprint);
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(cacheKey);
     if (cached) {
       return cached;
     }
@@ -9501,29 +9686,38 @@ export function App() {
         }]
       });
       const item = Array.isArray(response.results) ? response.results[0] : null;
-      const nextState: WhatsAppDuplicateFanBadgeState = isDuplicateFanBatchResultHit(response)
+      const matches = filterWhatsAppDuplicateFanMatches(item?.matches, whatsappDuplicateFanSelfContext);
+      const isHit = isDuplicateFanBatchResultHit(response) && matches.length > 0;
+      const nextState: WhatsAppDuplicateFanBadgeState = isHit
         ? {
             status: 'hit',
             key: lookup.key,
             matchedBy: lookup.matchedBy,
-            matchCount: Array.isArray(item?.matches) ? item.matches.length : 0,
-            tooltip: lookup.matchedBy === 'whatsapp_id' ? '重粉：WhatsApp 账号已存在' : '重粉：手机号已存在'
+            matchCount: matches.length,
+            normalizedValue: lookup.normalizedValue,
+            matches,
+            tooltip: '查看重粉记录'
           }
         : {
             status: 'not_hit',
             key: lookup.key,
-            matchedBy: lookup.matchedBy
+            matchedBy: lookup.matchedBy,
+            normalizedValue: lookup.normalizedValue,
+            matches: []
           };
-      whatsappDuplicateFanLookupCacheRef.current.set(lookup.key, nextState);
+      whatsappDuplicateFanLookupCacheRef.current.set(cacheKey, nextState);
       return nextState;
     } catch {
       return {
         status: 'error',
         key: lookup.key,
-        matchedBy: lookup.matchedBy
+        matchedBy: lookup.matchedBy,
+        normalizedValue: lookup.normalizedValue,
+        matches: [],
+        tooltip: '重粉记录加载失败'
       };
     }
-  }, [bridge, selectedInstance]);
+  }, [bridge, selectedInstance, whatsappDuplicateFanSelfContext, whatsappDuplicateFanSelfFingerprint]);
 
   useEffect(() => {
     const phone = normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput);
@@ -9532,7 +9726,8 @@ export function App() {
       return undefined;
     }
     const key = 'whatsapp:phone:' + phone;
-    const cached = whatsappDuplicateFanLookupCacheRef.current.get(key);
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(key, whatsappDuplicateFanSelfFingerprint);
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(cacheKey);
     if (cached) {
       setWhatsappDirectChatDuplicateFan(cached);
       return undefined;
@@ -9558,7 +9753,8 @@ export function App() {
     canUseWhatsAppDirectChatEntry,
     checkWhatsAppDuplicateFanBadge,
     shouldShowWhatsAppDirectChatEntry,
-    whatsappDirectChatPhoneInput
+    whatsappDirectChatPhoneInput,
+    whatsappDuplicateFanSelfFingerprint
   ]);
   const selectedContactProfileAccountId = buildContactProfileAccountId(selectedPlatform, selectedInstance?.instanceId);
   const effectiveContactProfileFocusRequest =
@@ -9634,7 +9830,11 @@ export function App() {
       setWhatsappCurrentConversationDuplicateFan(EMPTY_WHATSAPP_DUPLICATE_FAN_BADGE);
       return;
     }
-    const cached = whatsappDuplicateFanLookupCacheRef.current.get(whatsappCurrentConversationDuplicateFanLookup.key);
+    const cacheKey = buildWhatsAppDuplicateFanLookupCacheKey(
+      whatsappCurrentConversationDuplicateFanLookup.key,
+      whatsappDuplicateFanSelfFingerprint
+    );
+    const cached = whatsappDuplicateFanLookupCacheRef.current.get(cacheKey);
     if (cached) {
       setWhatsappCurrentConversationDuplicateFan(cached);
       return;
@@ -9653,7 +9853,28 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup]);
+  }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup, whatsappDuplicateFanSelfFingerprint]);
+  const openWhatsAppDuplicateFanDetailModal = useCallback((
+    state: WhatsAppDuplicateFanBadgeState,
+    fallbackPhone?: string
+  ) => {
+    if (state.status !== 'hit') {
+      return;
+    }
+    const records = buildWhatsAppDuplicateFanDetailRecords(state.matches, whatsappDuplicateFanSelfContext);
+    setWhatsappDuplicateFanDetailModal({
+      opened: true,
+      phone:
+        normalizeWhatsAppDuplicateFanDetailText(fallbackPhone) ||
+        normalizeWhatsAppDuplicateFanDetailText(state.normalizedValue) ||
+        normalizeWhatsAppDuplicateFanDetailText(records[0]?.phone) ||
+        '-',
+      records
+    });
+  }, [whatsappDuplicateFanSelfContext]);
+  const closeWhatsAppDuplicateFanDetailModal = useCallback(() => {
+    setWhatsappDuplicateFanDetailModal((current) => ({ ...current, opened: false }));
+  }, []);
   const contactProfileObservedConversationSignature = buildObservedConversationSignature(contactProfileObservedConversation);
   const contactProfileFocusedMatchedContactId =
     typeof effectiveContactProfileFocusRequest?.matchedContactId === 'string'
@@ -13771,13 +13992,26 @@ export function App() {
 	                leftSection={<IconPhone size={16} stroke={1.55} />}
 	                rightSection={
 	                  <Group gap={2} wrap="nowrap">
-	                    {whatsappDirectChatDuplicateFan.status === 'hit' ? (
-	                      <Tooltip label={whatsappDirectChatDuplicateFan.tooltip ?? '重粉'} withArrow openDelay={120}>
-	                        <span className="workspace-whatsapp-direct-chat__duplicate-fan" aria-label={whatsappDirectChatDuplicateFan.tooltip ?? '重粉'}>
-	                          <WhatsAppDuplicateFanIcon size={15} />
-	                        </span>
-	                      </Tooltip>
-	                    ) : null}
+                    {whatsappDirectChatDuplicateFan.status === 'hit' ? (
+                      <Tooltip label="查看重粉记录" withArrow openDelay={120}>
+                        <button
+                          type="button"
+                          className="workspace-whatsapp-direct-chat__duplicate-fan"
+                          aria-label="查看重粉记录"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openWhatsAppDuplicateFanDetailModal(
+                              whatsappDirectChatDuplicateFan,
+                              normalizeWhatsAppDuplicateFanPhoneLookup(whatsappDirectChatPhoneInput)
+                            );
+                          }}
+                        >
+                          <WhatsAppDuplicateFanIcon size={15} />
+                        </button>
+                      </Tooltip>
+                    ) : null}
 	                    {whatsappDirectChatPhoneInput ? (
 	                      <ActionIcon
 	                        type="button"
@@ -19226,16 +19460,21 @@ export function App() {
                   {whatsappCurrentConversationDuplicateFan.status === 'hit' ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                      <Tooltip label={whatsappCurrentConversationDuplicateFan.tooltip ?? '重粉'} withArrow openDelay={120}>
-                        <Box
+                      <Tooltip label="查看重粉记录" withArrow openDelay={120}>
+                        <button
+                          type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
-                          aria-label={whatsappCurrentConversationDuplicateFan.tooltip ?? '重粉'}
+                          aria-label="查看重粉记录"
+                          onClick={() => openWhatsAppDuplicateFanDetailModal(
+                            whatsappCurrentConversationDuplicateFan,
+                            whatsappCurrentConversationDuplicateFanLookup?.normalizedValue
+                          )}
                         >
                           <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
                             <WhatsAppDuplicateFanIcon size={16} />
                           </span>
                           <Text span className="workspace-statusbar__value">重粉</Text>
-                        </Box>
+                        </button>
                       </Tooltip>
                     </>
                   ) : null}
@@ -19296,6 +19535,44 @@ export function App() {
           </Box>
         </Box>
         </Box>
+      <ThemedModal
+        theme={colorMode}
+        opened={whatsappDuplicateFanDetailModal.opened}
+        onClose={closeWhatsAppDuplicateFanDetailModal}
+        title="重粉记录"
+        size="lg"
+        centered
+        classNames={{ root: 'whatsapp-duplicate-fan-detail-modal' }}
+      >
+        <Stack gap="sm" className="whatsapp-duplicate-fan-detail">
+          <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+            <Text size="sm" fw={700}>手机号 {whatsappDuplicateFanDetailModal.phone || '-'}</Text>
+            <Badge variant="light" color="red">
+              命中 {whatsappDuplicateFanDetailModal.records.length} 个其他业务账号
+            </Badge>
+          </Group>
+          {whatsappDuplicateFanDetailModal.records.length > 0 ? (
+            <Box className="whatsapp-duplicate-fan-detail__table" role="table" aria-label="重粉记录">
+              <Box className="whatsapp-duplicate-fan-detail__row whatsapp-duplicate-fan-detail__row--head" role="row">
+                <span role="columnheader">业务账号</span>
+                <span role="columnheader">客户名称</span>
+                <span role="columnheader">手机号</span>
+                <span role="columnheader">最近记录</span>
+              </Box>
+              {whatsappDuplicateFanDetailModal.records.map((record) => (
+                <Box key={record.key} className="whatsapp-duplicate-fan-detail__row" role="row">
+                  <span role="cell" title={record.businessAccount}>{record.businessAccount}</span>
+                  <span role="cell" title={record.customerName}>{record.customerName}</span>
+                  <span role="cell" title={record.phone}>{record.phone}</span>
+                  <span role="cell" title={record.lastContactedAt || record.lastContactedAtText}>{record.lastContactedAtText}</span>
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <Text size="sm" c="dimmed">暂无其他重粉记录</Text>
+          )}
+        </Stack>
+      </ThemedModal>
       <ThemedModal
         theme={colorMode}
         opened={supportModalOpen}

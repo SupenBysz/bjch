@@ -73,6 +73,7 @@ import type {
   DesktopDuplicateFanBatchCheckRequestV1,
   DesktopDuplicateFanBatchCheckResponseV1,
   DesktopDuplicateFanBatchInputItemV1,
+  DesktopDuplicateFanBatchMatchV1,
   DesktopDuplicateFanBatchResultItemV1,
   DesktopDuplicateFanCheckRequestV1,
   DesktopDuplicateFanCheckResponseV1,
@@ -11563,6 +11564,20 @@ type RuntimeWhatsAppDuplicateFanCandidate = {
 
 const RUNTIME_WHATSAPP_DUPLICATE_FAN_BATCH_LIMIT = 100;
 
+type RuntimeWhatsAppDuplicateFanSelfContext = {
+  normalizedIds: Set<string>;
+  normalizedPhones: Set<string>;
+};
+
+function normalizeRuntimeWhatsAppDuplicateFanComparable(value: unknown) {
+  return normalizeRuntimeContactProfilePanelText(value).toLowerCase();
+}
+
+function normalizeRuntimeWhatsAppDuplicateFanPhoneDigits(value: unknown) {
+  const digits = normalizeRuntimeWhatsAppDuplicateFanComparable(value).replace(/\D/g, '');
+  return digits.length >= 5 ? digits : '';
+}
+
 function normalizeRuntimeWhatsAppDuplicateFanChatId(value: unknown) {
   return normalizeRuntimeContactProfilePanelText(value).replace(/^whatsapp:/i, '');
 }
@@ -11583,6 +11598,96 @@ function normalizeRuntimeWhatsAppDuplicateFanPhone(value: unknown) {
   return digits.length >= 5 ? digits : '';
 }
 
+function buildRuntimeWhatsAppDuplicateFanSelfContext(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppDuplicateFanSelfContext {
+  const normalizedIds = new Set<string>();
+  const normalizedPhones = new Set<string>();
+  const addId = (value: unknown) => {
+    const normalized = normalizeRuntimeWhatsAppDuplicateFanComparable(value);
+    if (normalized) {
+      normalizedIds.add(normalized);
+    }
+    const phone = normalizeRuntimeWhatsAppDuplicateFanPhoneDigits(value);
+    if (phone) {
+      normalizedPhones.add(phone);
+    }
+  };
+  [
+    request.accountId,
+    request.currentAccountUid,
+    request.currentAccountPhone,
+    request.currentAccountDisplayName
+  ].forEach(addId);
+  return { normalizedIds, normalizedPhones };
+}
+
+function isRuntimeWhatsAppDuplicateFanSelfMatch(
+  match: DesktopDuplicateFanBatchMatchV1,
+  selfContext: RuntimeWhatsAppDuplicateFanSelfContext
+) {
+  const target = match.candidateTarget ?? { platform: 'whatsapp' as const };
+  const idCandidates = [
+    match.businessAccountId,
+    match.businessAccountDisplayName,
+    target.accountId,
+    target.instanceId,
+    target.phone,
+    target.displayName
+  ];
+  if (idCandidates.some((value) => {
+    const normalized = normalizeRuntimeWhatsAppDuplicateFanComparable(value);
+    return normalized && selfContext.normalizedIds.has(normalized);
+  })) {
+    return true;
+  }
+  return idCandidates.some((value) => {
+    const phone = normalizeRuntimeWhatsAppDuplicateFanPhoneDigits(value);
+    return phone && selfContext.normalizedPhones.has(phone);
+  });
+}
+
+function sortRuntimeWhatsAppDuplicateFanMatches(matches: DesktopDuplicateFanBatchMatchV1[]) {
+  return matches.slice().sort((left, right) => {
+    const leftTime = left.lastContactedAt ? Date.parse(left.lastContactedAt) : Number.NaN;
+    const rightTime = right.lastContactedAt ? Date.parse(right.lastContactedAt) : Number.NaN;
+    const leftValid = Number.isFinite(leftTime);
+    const rightValid = Number.isFinite(rightTime);
+    if (leftValid && rightValid && rightTime !== leftTime) {
+      return rightTime - leftTime;
+    }
+    if (leftValid !== rightValid) {
+      return leftValid ? -1 : 1;
+    }
+    return normalizeRuntimeWhatsAppDuplicateFanComparable(left.businessAccountDisplayName)
+      .localeCompare(normalizeRuntimeWhatsAppDuplicateFanComparable(right.businessAccountDisplayName));
+  });
+}
+
+function filterRuntimeWhatsAppDuplicateFanMatches(
+  item: DesktopDuplicateFanBatchResultItemV1,
+  selfContext: RuntimeWhatsAppDuplicateFanSelfContext
+) {
+  const seen = new Set<string>();
+  const filtered = (Array.isArray(item.matches) ? item.matches : [])
+    .filter((match) => !isRuntimeWhatsAppDuplicateFanSelfMatch(match, selfContext))
+    .filter((match) => {
+      const accountKey = normalizeRuntimeWhatsAppDuplicateFanComparable(
+        match.businessAccountDisplayName || match.businessAccountId || match.candidateTarget?.accountId || match.candidateTarget?.instanceId
+      );
+      const phoneKey = normalizeRuntimeWhatsAppDuplicateFanPhoneDigits(
+        match.normalizedValue || match.matchedValue || match.candidateTarget?.phone
+      ) || normalizeRuntimeWhatsAppDuplicateFanComparable(match.normalizedValue || match.matchedValue);
+      const key = accountKey + '|' + phoneKey;
+      if (!key || seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  return sortRuntimeWhatsAppDuplicateFanMatches(filtered);
+}
+
 function buildRuntimeWhatsAppDuplicateFanDecoration(
   item: DesktopDuplicateFanBatchResultItemV1,
   matchedBy: RuntimeConversationListDuplicateFanDecoration['matchedBy']
@@ -11593,7 +11698,8 @@ function buildRuntimeWhatsAppDuplicateFanDecoration(
     matchedBy,
     matchCount,
     label: '重粉',
-    tooltip: matchedBy === 'whatsapp_id' ? '重粉：WhatsApp 账号已存在' : '重粉：手机号已存在'
+    tooltip: '查看重粉记录',
+    matches: Array.isArray(item.matches) ? item.matches : []
   };
 }
 
@@ -11619,6 +11725,7 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
   if (!submittedCandidates.length) {
     return hits;
   }
+  const selfContext = buildRuntimeWhatsAppDuplicateFanSelfContext(request);
 
   try {
     const response = await duplicateFanRuntime.checkBatch({
@@ -11644,11 +11751,15 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
       if (!isRuntimeDuplicateFanBatchHit(item)) {
         continue;
       }
+      const filteredMatches = filterRuntimeWhatsAppDuplicateFanMatches(item, selfContext);
+      if (!filteredMatches.length) {
+        continue;
+      }
       const candidate = candidatesByItemId.get(item.inputItemId);
       if (!candidate || hits.has(candidate.conversationId)) {
         continue;
       }
-      hits.set(candidate.conversationId, buildRuntimeWhatsAppDuplicateFanDecoration(item, matchedBy));
+      hits.set(candidate.conversationId, buildRuntimeWhatsAppDuplicateFanDecoration({ ...item, matches: filteredMatches }, matchedBy));
     }
   } catch (error) {
     console.warn('[runtime-bridge] whatsapp duplicate fan decoration check skipped', {

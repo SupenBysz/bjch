@@ -24466,7 +24466,9 @@ ${contactProfileInjectedPanelRuntime}
       const duplicateFan = decoration.duplicateFan && decoration.duplicateFan.duplicated === true
         ? {
             matchedBy: normalizeText(decoration.duplicateFan.matchedBy),
-            matchCount: Number(decoration.duplicateFan.matchCount || 0)
+            matchCount: Number(decoration.duplicateFan.matchCount || 0),
+            normalizedValue: normalizeText(decoration.duplicateFan.normalizedValue),
+            records: normalizeWhatsAppDuplicateFanDetailRecords(decoration.duplicateFan.matches)
           }
         : null;
       return JSON.stringify({
@@ -24485,6 +24487,173 @@ ${contactProfileInjectedPanelRuntime}
           })),
         duplicateFan
       });
+    }
+
+    let whatsAppDuplicateFanDetailPopover = null;
+    let whatsAppDuplicateFanDetailPopoverPointerHandler = null;
+    let whatsAppDuplicateFanDetailPopoverKeyHandler = null;
+    let whatsAppDuplicateFanDetailPopoverRepositionHandler = null;
+
+    function escapeWhatsAppDuplicateFanDetailHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function normalizeWhatsAppDuplicateFanDetailRecord(match) {
+      const businessAccount = normalizeText(match && match.businessAccountDisplayName) || '-';
+      const customerName =
+        normalizeText(match && match.customerName) ||
+        normalizeText(match && match.socialAccountName) ||
+        normalizeText(match && match.matchedValue) ||
+        '-';
+      const phone =
+        normalizeText(match && match.normalizedValue) ||
+        normalizeText(match && match.matchedValue) ||
+        '-';
+      const rawTime = normalizeText(match && match.lastContactedAt);
+      let recent = '-';
+      if (rawTime) {
+        const parsed = Date.parse(rawTime);
+        recent = Number.isFinite(parsed)
+          ? new Date(parsed).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+          : rawTime;
+      }
+      return {
+        key: normalizeText(match && match.matchId) || businessAccount + '|' + phone,
+        businessAccount,
+        customerName,
+        phone,
+        rawTime,
+        recent
+      };
+    }
+
+    function normalizeWhatsAppDuplicateFanDetailRecords(matches) {
+      const seen = new Set();
+      return (Array.isArray(matches) ? matches : [])
+        .map(normalizeWhatsAppDuplicateFanDetailRecord)
+        .filter((record) => {
+          const key = normalizeText(record.businessAccount).toLowerCase() + '|' + normalizeText(record.phone).toLowerCase();
+          if (!key || seen.has(key)) {
+            return false;
+          }
+          seen.add(key);
+          return true;
+        })
+        .sort((left, right) => {
+          const leftTime = left.rawTime ? Date.parse(left.rawTime) : Number.NaN;
+          const rightTime = right.rawTime ? Date.parse(right.rawTime) : Number.NaN;
+          const leftValid = Number.isFinite(leftTime);
+          const rightValid = Number.isFinite(rightTime);
+          if (leftValid && rightValid && rightTime !== leftTime) {
+            return rightTime - leftTime;
+          }
+          if (leftValid !== rightValid) {
+            return leftValid ? -1 : 1;
+          }
+          return normalizeText(left.businessAccount).localeCompare(normalizeText(right.businessAccount));
+        });
+    }
+
+    function closeWhatsAppDuplicateFanDetailPopover() {
+      if (whatsAppDuplicateFanDetailPopover instanceof HTMLElement) {
+        whatsAppDuplicateFanDetailPopover.remove();
+      }
+      whatsAppDuplicateFanDetailPopover = null;
+      if (whatsAppDuplicateFanDetailPopoverPointerHandler) {
+        document.removeEventListener('pointerdown', whatsAppDuplicateFanDetailPopoverPointerHandler, true);
+      }
+      if (whatsAppDuplicateFanDetailPopoverKeyHandler) {
+        document.removeEventListener('keydown', whatsAppDuplicateFanDetailPopoverKeyHandler, true);
+      }
+      if (whatsAppDuplicateFanDetailPopoverRepositionHandler) {
+        window.removeEventListener('resize', whatsAppDuplicateFanDetailPopoverRepositionHandler, true);
+        window.removeEventListener('scroll', whatsAppDuplicateFanDetailPopoverRepositionHandler, true);
+      }
+      whatsAppDuplicateFanDetailPopoverPointerHandler = null;
+      whatsAppDuplicateFanDetailPopoverKeyHandler = null;
+      whatsAppDuplicateFanDetailPopoverRepositionHandler = null;
+    }
+
+    function positionWhatsAppDuplicateFanDetailPopover(anchor, popover) {
+      if (!(anchor instanceof HTMLElement) || !(popover instanceof HTMLElement)) {
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(460, Math.max(320, window.innerWidth - 24));
+      popover.style.width = width + 'px';
+      const measuredHeight = Math.max(180, Math.min(360, popover.offsetHeight || 260));
+      const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.right - width));
+      const preferTop = rect.top - measuredHeight - 10;
+      const top = preferTop > 12
+        ? preferTop
+        : Math.max(12, Math.min(window.innerHeight - measuredHeight - 12, rect.bottom + 10));
+      popover.style.left = left + 'px';
+      popover.style.top = top + 'px';
+    }
+
+    function openWhatsAppDuplicateFanDetailPopover(anchor, decoration, row) {
+      const duplicateFan = decoration && decoration.duplicateFan;
+      const records = normalizeWhatsAppDuplicateFanDetailRecords(duplicateFan && duplicateFan.matches);
+      if (!records.length) {
+        return;
+      }
+      closeWhatsAppDuplicateFanDetailPopover();
+      const phone = normalizeText(duplicateFan && duplicateFan.normalizedValue) || records[0].phone || normalizeText(row && row.chatId).replace(/\D/g, '') || '-';
+      const rowsHtml = records.map((record) => (
+        '<div class="kt4-whatsapp-duplicate-fan-detail__row" role="row">' +
+          '<span role="cell" title="' + escapeWhatsAppDuplicateFanDetailHtml(record.businessAccount) + '">' + escapeWhatsAppDuplicateFanDetailHtml(record.businessAccount) + '</span>' +
+          '<span role="cell" title="' + escapeWhatsAppDuplicateFanDetailHtml(record.customerName) + '">' + escapeWhatsAppDuplicateFanDetailHtml(record.customerName) + '</span>' +
+          '<span role="cell" title="' + escapeWhatsAppDuplicateFanDetailHtml(record.phone) + '">' + escapeWhatsAppDuplicateFanDetailHtml(record.phone) + '</span>' +
+          '<span role="cell" title="' + escapeWhatsAppDuplicateFanDetailHtml(record.rawTime || record.recent) + '">' + escapeWhatsAppDuplicateFanDetailHtml(record.recent) + '</span>' +
+        '</div>'
+      )).join('');
+      const popover = document.createElement('div');
+      popover.className = 'kt4-whatsapp-duplicate-fan-detail';
+      popover.setAttribute('role', 'dialog');
+      popover.setAttribute('aria-label', '重粉记录');
+      popover.innerHTML =
+        '<div class="kt4-whatsapp-duplicate-fan-detail__head">' +
+          '<div><div class="kt4-whatsapp-duplicate-fan-detail__title">重粉记录</div>' +
+          '<div class="kt4-whatsapp-duplicate-fan-detail__phone">手机号 ' + escapeWhatsAppDuplicateFanDetailHtml(phone) + '</div></div>' +
+          '<button type="button" class="kt4-whatsapp-duplicate-fan-detail__close" aria-label="关闭">×</button>' +
+        '</div>' +
+        '<div class="kt4-whatsapp-duplicate-fan-detail__summary">命中 ' + records.length + ' 个其他业务账号</div>' +
+        '<div class="kt4-whatsapp-duplicate-fan-detail__table" role="table">' +
+          '<div class="kt4-whatsapp-duplicate-fan-detail__row kt4-whatsapp-duplicate-fan-detail__row--head" role="row">' +
+            '<span role="columnheader">业务账号</span><span role="columnheader">客户名称</span><span role="columnheader">手机号</span><span role="columnheader">最近记录</span>' +
+          '</div>' + rowsHtml +
+        '</div>';
+      document.documentElement.appendChild(popover);
+      popover.querySelector('.kt4-whatsapp-duplicate-fan-detail__close')?.addEventListener('click', closeWhatsAppDuplicateFanDetailPopover);
+      positionWhatsAppDuplicateFanDetailPopover(anchor, popover);
+      whatsAppDuplicateFanDetailPopover = popover;
+      whatsAppDuplicateFanDetailPopoverPointerHandler = (event) => {
+        const target = event.target;
+        if (
+          target instanceof Node &&
+          (popover.contains(target) || (anchor instanceof HTMLElement && anchor.contains(target)))
+        ) {
+          return;
+        }
+        closeWhatsAppDuplicateFanDetailPopover();
+      };
+      whatsAppDuplicateFanDetailPopoverKeyHandler = (event) => {
+        if (event.key === 'Escape') {
+          closeWhatsAppDuplicateFanDetailPopover();
+        }
+      };
+      whatsAppDuplicateFanDetailPopoverRepositionHandler = () => positionWhatsAppDuplicateFanDetailPopover(anchor, popover);
+      window.setTimeout(() => {
+        document.addEventListener('pointerdown', whatsAppDuplicateFanDetailPopoverPointerHandler, true);
+        document.addEventListener('keydown', whatsAppDuplicateFanDetailPopoverKeyHandler, true);
+        window.addEventListener('resize', whatsAppDuplicateFanDetailPopoverRepositionHandler, true);
+        window.addEventListener('scroll', whatsAppDuplicateFanDetailPopoverRepositionHandler, true);
+      }, 0);
     }
 
     function findWhatsAppConversationRowTitleNode(rowHost) {
@@ -25125,7 +25294,12 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function hasWhatsAppDuplicateFanDecoration(decoration) {
-      return Boolean(decoration && decoration.duplicateFan && decoration.duplicateFan.duplicated === true);
+      return Boolean(
+        decoration &&
+        decoration.duplicateFan &&
+        decoration.duplicateFan.duplicated === true &&
+        normalizeWhatsAppDuplicateFanDetailRecords(decoration.duplicateFan.matches).length > 0
+      );
     }
 
     function renderWhatsAppConversationDuplicateFanBadge(node, row, decoration) {
@@ -25147,18 +25321,20 @@ ${contactProfileInjectedPanelRuntime}
       let badge = getOwnedWhatsAppConversationDuplicateFanBadges(rowHost, rowId)
         .find((candidate) => candidate instanceof HTMLElement);
       if (!(badge instanceof HTMLElement)) {
-        badge = document.createElement('span');
+        badge = document.createElement('button');
+        badge.type = 'button';
         badge.className = 'kt4-whatsapp-duplicate-fan-badge';
-        badge.setAttribute('aria-hidden', 'true');
       }
       markWhatsAppOwnedElement(badge, rowId);
       rowHost.classList.add('kt4-whatsapp-conversation-duplicate-fan-row');
-      const tooltip = normalizeText(decoration.duplicateFan.tooltip) || '重粉';
+      const tooltip = '查看重粉记录';
+      const detailRecords = normalizeWhatsAppDuplicateFanDetailRecords(decoration.duplicateFan.matches);
       const signature = JSON.stringify([
         row.conversationId,
         row.chatId,
         decoration.duplicateFan.matchedBy,
-        decoration.duplicateFan.matchCount || 0,
+        detailRecords.length,
+        detailRecords.map((record) => [record.businessAccount, record.customerName, record.phone, record.rawTime]).join('||'),
         tooltip
       ]);
       if (badge.dataset.kt4DuplicateFanSignature !== signature) {
@@ -25167,6 +25343,21 @@ ${contactProfileInjectedPanelRuntime}
         badge.setAttribute('aria-label', tooltip);
         badge.innerHTML = '<svg viewBox="0 0 1163 1024" aria-hidden="true" focusable="false"><path d="M477.090909 395.636364h69.818182v232.727272h-69.818182V395.636364z m0 279.272727h69.818182v69.864727h-69.818182V674.909091z m54.760727-570.600727L974.312727 850.385455a22.388364 22.388364 0 0 1-8.261818 30.906181 23.272727 23.272727 0 0 1-11.566545 3.072H69.515636A22.807273 22.807273 0 0 1 46.545455 861.765818c0-4.002909 1.070545-7.912727 3.118545-11.403636L492.148364 104.331636a23.179636 23.179636 0 0 1 39.703272 0z m-29.905454 145.640727L196.375273 773.771636a11.636364 11.636364 0 0 0 10.077091 17.501091h611.095272a11.636364 11.636364 0 0 0 10.053819-17.501091L522.030545 249.949091a11.636364 11.636364 0 0 0-20.084363 0z" fill="currentColor"></path></svg>';
       }
+      badge.onmousedown = (event) => {
+        event.stopPropagation();
+      };
+      badge.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openWhatsAppDuplicateFanDetailPopover(badge, decoration, row);
+      };
+      badge.onkeydown = (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          event.stopPropagation();
+          openWhatsAppDuplicateFanDetailPopover(badge, decoration, row);
+        }
+      };
       if (badge.parentElement !== rowHost) {
         rowHost.appendChild(badge);
       }
@@ -25674,8 +25865,14 @@ ${contactProfileInjectedPanelRuntime}
 
       conversationListDecorationInFlight = true;
       try {
+        const accountSnapshot = typeof readWhatsAppAccountSnapshot === 'function'
+          ? readWhatsAppAccountSnapshot(false)
+          : null;
         const forceRefresh = conversationListDecorationForceRefresh;
         const response = await bridge.requestConversationListDecorations({
+          currentAccountDisplayName: normalizeText((accountSnapshot && (accountSnapshot.displayName || accountSnapshot.businessName)) || ''),
+          currentAccountUid: normalizeText((accountSnapshot && (accountSnapshot.phone || accountSnapshot.accountId)) || ''),
+          currentAccountPhone: normalizeText((accountSnapshot && accountSnapshot.phone) || ''),
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
           force: forceRefresh
         });
@@ -29743,6 +29940,8 @@ const whatsappAdapterStyles = String.raw`
   justify-content: center;
   width: 19px;
   height: 19px;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
   color: #d81e06;
   background: rgba(255, 255, 255, 0.92);
@@ -29750,12 +29949,127 @@ const whatsappAdapterStyles = String.raw`
   transform: translateY(-50%);
   pointer-events: auto;
   box-sizing: border-box;
+  cursor: pointer;
+}
+
+.kt4-whatsapp-duplicate-fan-badge:focus-visible {
+  outline: 2px solid rgba(216, 30, 6, 0.42);
+  outline-offset: 2px;
 }
 
 .kt4-whatsapp-duplicate-fan-badge svg {
   width: 16px;
   height: 16px;
   display: block;
+}
+
+.kt4-whatsapp-duplicate-fan-detail {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  max-height: min(360px, calc(100vh - 24px));
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  background: rgba(20, 24, 31, 0.98);
+  color: rgba(248, 250, 252, 0.94);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.34);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.98);
+  color: rgba(15, 23, 42, 0.9);
+  box-shadow: 0 16px 42px rgba(15, 23, 42, 0.18);
+}
+
+.kt4-whatsapp-duplicate-fan-detail__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__phone,
+.kt4-whatsapp-duplicate-fan-detail__summary {
+  margin-top: 3px;
+  color: rgba(203, 213, 225, 0.8);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__phone,
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__summary,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__phone,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__summary {
+  color: rgba(71, 85, 105, 0.82);
+}
+
+.kt4-whatsapp-duplicate-fan-detail__close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: currentColor;
+  font-size: 18px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__table {
+  max-height: 248px;
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(86px, .9fr) minmax(96px, .86fr) minmax(74px, .7fr);
+  min-height: 32px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.kt4-whatsapp-duplicate-fan-detail__row:first-child {
+  border-top: 0;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__row > span {
+  min-width: 0;
+  padding: 8px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.kt4-whatsapp-duplicate-fan-detail__row--head {
+  min-height: 30px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.kt4-whatsapp-duplicate-fan-detail__row--head > span {
+  color: rgba(203, 213, 225, 0.82);
+  font-weight: 800;
+}
+
+:root[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--head > span,
+body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--head > span {
+  color: rgba(71, 85, 105, 0.84);
 }
 
 .kt4-whatsapp-conversation-duplicate-fan-row .kt4-whatsapp-conversation-tag-slot {

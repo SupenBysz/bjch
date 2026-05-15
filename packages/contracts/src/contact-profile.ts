@@ -1,3 +1,5 @@
+import type { DesktopDuplicateFanBatchMatchV1 } from './duplicate-fan';
+
 export interface ContactProfileAccountV1 {
   id: string;
   platform: string;
@@ -223,6 +225,7 @@ export interface ContactConversationListDuplicateFanV1 {
   matchCount?: number;
   label?: string;
   tooltip?: string;
+  matches?: DesktopDuplicateFanBatchMatchV1[];
 }
 
 export interface ContactConversationListDecorationV1 {

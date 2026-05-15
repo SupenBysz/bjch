@@ -495,6 +495,9 @@ export type RuntimeAIMessageDisplayRetranslateResultV1 = RuntimeMessageDisplayTr
 export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBridgeTargetMetaV1 {
   occurredAt: string;
   rows: ContactConversationListLookupV1[];
+  currentAccountDisplayName?: string;
+  currentAccountUid?: string;
+  currentAccountPhone?: string;
   force?: boolean;
 }
 
