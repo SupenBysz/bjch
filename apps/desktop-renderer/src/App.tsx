@@ -6910,6 +6910,12 @@ export function App() {
     setConsumptionModeActionState('switching');
     setPendingConsumptionMode(selectedMode);
     clearAppError();
+    showAppMessage(
+      locale === 'zh-CN'
+        ? `正在保存消费偏好：${formatConsumptionModeLabel(selectedMode, locale)}`
+        : `Saving consumption preference: ${formatConsumptionModeLabel(selectedMode, locale)}`,
+      'info'
+    );
     try {
       const result = await bridge.switchMyConsumptionMode({ selectedMode });
       setConsumptionModePolicy(result.policy);
@@ -15284,11 +15290,24 @@ export function App() {
                                                         : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                     </Text>
                                   </Box>
-                                  {isEngineeringModeEnabled ? (
-                                    <Badge color="blue" variant="light">
-                                      {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
-                                    </Badge>
-                                  ) : null}
+                                  <Group gap="xs" wrap="nowrap">
+                                    {effectiveSelectedSettingsSection === 'consumption' ? (
+                                      <Button
+                                        size="compact-sm"
+                                        variant="light"
+                                        loading={quotaStatusBarRefreshState === 'refreshing'}
+                                        disabled={consumptionModeActionState === 'switching'}
+                                        onClick={() => void refreshQuotaStatusBar()}
+                                      >
+                                        {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                      </Button>
+                                    ) : null}
+                                    {isEngineeringModeEnabled ? (
+                                      <Badge color="blue" variant="light">
+                                        {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
+                                      </Badge>
+                                    ) : null}
+                                  </Group>
                                 </Group>
 
                                 {effectiveSelectedSettingsSection === 'consumption' ? (
@@ -15337,22 +15356,6 @@ export function App() {
                                                 : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                             </Text>
                                           </Box>
-                                          <Group gap="xs" wrap="nowrap">
-                                            {consumptionModeActionState === 'switching' ? (
-                                              <Badge className="home-settings-consumption-saving-badge" variant="light">
-                                                {locale === 'zh-CN' ? '正在保存' : 'Saving'}
-                                              </Badge>
-                                            ) : null}
-                                            <Button
-                                              size="compact-sm"
-                                              variant="light"
-                                              loading={quotaStatusBarRefreshState === 'refreshing'}
-                                              disabled={consumptionModeActionState === 'switching'}
-                                              onClick={() => void refreshQuotaStatusBar()}
-                                            >
-                                              {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
-                                            </Button>
-                                          </Group>
                                         </Group>
                                         <Group gap={10} wrap="wrap">
                                           {(consumptionModePolicy?.availableModes ?? []).map((mode) => {
@@ -16046,11 +16049,24 @@ export function App() {
                                                     : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                   </Text>
                                 </Box>
-                                {isEngineeringModeEnabled ? (
-                                  <Badge color="blue" variant="light">
-                                    {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
-                                  </Badge>
-                                ) : null}
+                                <Group gap="xs" wrap="nowrap">
+                                  {effectiveSelectedSettingsSection === 'consumption' ? (
+                                    <Button
+                                      size="xs"
+                                      variant="light"
+                                      loading={quotaStatusBarRefreshState === 'refreshing'}
+                                      disabled={consumptionModeActionState === 'switching'}
+                                      onClick={() => void refreshQuotaStatusBar()}
+                                    >
+                                      {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                    </Button>
+                                  ) : null}
+                                  {isEngineeringModeEnabled ? (
+                                    <Badge color="blue" variant="light">
+                                      {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
+                                    </Badge>
+                                  ) : null}
+                                </Group>
                               </Group>
                             </Box>
                             {effectiveSelectedSettingsSection === 'consumption' ? (
@@ -16104,22 +16120,6 @@ export function App() {
                                             : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                         </Text>
                                       </Box>
-                                      <Group gap="xs" wrap="nowrap">
-                                        {consumptionModeActionState === 'switching' ? (
-                                          <Badge className="home-settings-consumption-saving-badge" variant="light">
-                                            {locale === 'zh-CN' ? '正在保存' : 'Saving'}
-                                          </Badge>
-                                        ) : null}
-                                        <Button
-                                          size="xs"
-                                          variant="light"
-                                          loading={quotaStatusBarRefreshState === 'refreshing'}
-                                          disabled={consumptionModeActionState === 'switching'}
-                                          onClick={() => void refreshQuotaStatusBar()}
-                                        >
-                                          {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
-                                        </Button>
-                                      </Group>
                                     </Group>
                                     <Group gap="xs" wrap="wrap">
                                       {(consumptionModePolicy?.availableModes ?? []).map((mode) => {

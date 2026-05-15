@@ -9161,30 +9161,6 @@ textarea.kt4-themed-field__input {
   padding: 14px 0 !important;
 }
 
-.home-settings-consumption-saving-badge {
-  min-width: 82px;
-  border: 1px solid color-mix(in srgb, var(--home-accent) 36%, var(--home-border));
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--home-accent) 18%, transparent),
-      color-mix(in srgb, var(--home-accent) 8%, transparent)
-    ),
-    var(--home-surface-soft);
-  color: var(--home-text);
-}
-
-.home-settings-consumption-saving-badge::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 999px;
-  background: var(--home-accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--home-accent) 16%, transparent);
-  animation: homeSettingsConsumptionPulse 1s ease-in-out infinite;
-}
-
 .home-settings-consumption-option {
   position: relative;
   min-width: 132px;
