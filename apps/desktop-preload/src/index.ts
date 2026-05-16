@@ -32,6 +32,7 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DesktopAppUpdateStateV1,
   DesktopSupportAddMessageRequestV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
@@ -943,6 +944,15 @@ export interface DesktopBridgeApi {
     instanceId: string;
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
   openSupportFeedbackWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
+  getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
+  checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
+  downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
+  cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
+  openDownloadedAppUpdate(): Promise<DesktopAppUpdateStateV1>;
+  ignoreAppUpdateVersion(args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1>;
+  onAppUpdateStateChanged(listener: (state: DesktopAppUpdateStateV1) => void): () => void;
+  onAppUpdateThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
   openDuplicateFanDetectionWindow(args: {
     locale: 'zh-CN' | 'en-US';
     theme?: 'light' | 'dark';
@@ -1664,6 +1674,45 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async openSupportFeedbackWindow(args) {
     return invokeDesktopChannel('open-support-feedback-window', args);
+  },
+  async openAppUpdateWindow(args) {
+    return invokeDesktopChannel('open-app-update-window', args);
+  },
+  async getAppUpdateState() {
+    return invokeDesktopChannel('get-app-update-state');
+  },
+  async checkForAppUpdate(args) {
+    return invokeDesktopChannel('check-for-app-update', args);
+  },
+  async downloadAppUpdate() {
+    return invokeDesktopChannel('download-app-update');
+  },
+  async cancelAppUpdateDownload() {
+    return invokeDesktopChannel('cancel-app-update-download');
+  },
+  async openDownloadedAppUpdate() {
+    return invokeDesktopChannel('open-downloaded-app-update');
+  },
+  async ignoreAppUpdateVersion(args) {
+    return invokeDesktopChannel('ignore-app-update-version', args);
+  },
+  onAppUpdateStateChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: DesktopAppUpdateStateV1
+    ) => {
+      listener(state);
+    };
+    return onDesktopChannel('app-update-state-changed', handler);
+  },
+  onAppUpdateThemeChanged(listener) {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { theme: DesktopWindowTheme }
+    ) => {
+      listener(payload);
+    };
+    return onDesktopChannel('app-update-theme-changed', handler);
   },
   async openDuplicateFanDetectionWindow(args) {
     return invokeDesktopChannel('open-duplicate-fan-detection-window', args);

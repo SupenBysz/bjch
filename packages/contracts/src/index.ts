@@ -28,3 +28,4 @@ export * from './team';
 export * from './network-log';
 export * from './support';
 export * from './duplicate-fan';
+export * from './app-update';

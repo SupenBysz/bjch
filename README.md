@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-`kt4-desktop-client` 是 KT4 桌面客户端主线仓，当前产品名为 `宝金出海`，以 `Electron + React + TypeScript` 承载桌面工作台、社交平台 BrowserView、翻译预览、客户档案、风控镜像和私有化同步等客户端运行时能力。
+`kt4-desktop-client` 是桌面客户端主线仓，当前产品名为 `<productName>`，以 `Electron + React + TypeScript` 承载桌面工作台、社交平台 BrowserView、翻译预览、客户档案、风控镜像和私有化同步等客户端运行时能力。
 
 当前实现已经从早期迁移验证进入产品化迭代阶段，README 以本仓 `package.json`、`apps/`、`packages/`、运行时注入脚本和打包脚本为准，不再引用旧实验工作区作为主线来源。
 
@@ -21,7 +21,7 @@
 - 翻译链路支持本地 Google 通道、远端网关通道和 AI 上下文通道，并与额度归属、消费后刷新和译文缓存协作。
 - 会话归档使用本地 SQLite append-only 事件模型，支持消息、译文、附件处理状态和风险镜像 outbox。
 - 风控上报支持可读参与者身份、历史身份补全、消息方向归一和平台侧/私有化侧双通道镜像。
-- 应用品牌支持 `宝金出海` 应用名、macOS/Windows 图标、登录页品牌与用户偏好语言。
+- 应用品牌支持 `<productName>` 应用名、macOS/Windows 图标、登录页品牌与用户偏好语言。
 
 ## 依赖关系
 
@@ -89,7 +89,7 @@ scripts/     本地调试与构建脚本
 > 本节按当前 `package.json` workspaces、`apps/`、`packages/` 和打包脚本维护，用于防止 README 与实现漂移。
 
 - 仓库类型：Electron + React + TypeScript 桌面客户端 monorepo。
-- 产品名：`宝金出海`，应用版本：`4.0.0`。
+- 产品名：`<productName>`，应用版本：`4.0.0`。
 - 应用入口：`desktop-main`、`desktop-preload`、`desktop-renderer`。
 - 共享包：`automation`、`communication`、`contracts`、`conversation-pipeline`、`debug-agent`、`host-core`、`lead-gen`、`module-host`、`plugin-host`、`private-mode`、`proxy`、`translation`。
 - 核心脚本：`test`、`verify:desktop-shell`、`build:desktop-shell`、`start:desktop-shell`、`package:mac:x64:dir`、`package:mac:arm64:dir`、`package:win:x64:dir`、`package:win:arm64:dir`。
@@ -105,6 +105,49 @@ scripts/     本地调试与构建脚本
 4. 启动桌面壳：`npm run start:desktop-shell`
 
 如果需要本地联调某个服务，只使用显式 `KT4_*_SERVICE_URL` 覆盖对应服务；不要把 `localhost` 当成客户端业务默认入口。
+
+## 更新包发布
+
+桌面端在线更新使用 MinIO/S3 兼容对象存储托管安装包和版本清单。发布脚本只从环境变量或本地 `.env.local` 读取 MinIO 配置，禁止把访问密钥写入源码。
+
+推荐对象目录：
+
+```text
+<bucket>/public/desktop-updates/stable/
+  desktop-update-manifest.json
+  desktop-update-manifest-<version>.json
+  <version>/<productName>-<version>-darwin-arm64.pkg
+  <version>/<productName>-<version>-darwin-x64.pkg
+  <version>/<productName>-<version>-win-x64.msi
+```
+
+本地配置示例：
+
+```bash
+KT4_DESKTOP_UPDATE_S3_ENDPOINT=https://<minio-s3-endpoint>
+KT4_DESKTOP_UPDATE_S3_REGION=us-east-1
+KT4_DESKTOP_UPDATE_S3_BUCKET=<bucket>
+KT4_DESKTOP_UPDATE_S3_PREFIX=public/desktop-updates/stable
+KT4_DESKTOP_UPDATE_S3_FORCE_PATH_STYLE=true
+KT4_DESKTOP_UPDATE_PUBLIC_BASE_URL=https://<asset-public-host>/<bucket>/public/desktop-updates/stable
+KT4_DESKTOP_UPDATE_S3_ACCESS_KEY_ID=<access-key-id>
+KT4_DESKTOP_UPDATE_S3_SECRET_ACCESS_KEY=<secret-access-key>
+KT4_DESKTOP_UPDATE_MANIFEST_URL=https://<asset-public-host>/<bucket>/public/desktop-updates/stable/desktop-update-manifest.json
+```
+
+发布前先 dry-run，确认文件、对象 key、manifest URL 和版本号：
+
+```bash
+npm run publish:desktop-update:minio -- --dry-run
+```
+
+确认无误后执行发布：
+
+```bash
+npm run publish:desktop-update:minio
+```
+
+脚本会先上传当前版本目录下的 pkg/msi，再上传版本化清单，最后覆盖 `desktop-update-manifest.json`，避免客户端读到未上传完整的安装包。
 
 更多说明见：
 

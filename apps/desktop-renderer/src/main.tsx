@@ -15,6 +15,7 @@ import { DuplicateFanDetectionWindowApp } from './DuplicateFanDetectionWindowApp
 import { WhatsAppDuplicateFanDetailWindowApp } from './WhatsAppDuplicateFanDetailWindowApp';
 import { SupportFeedbackWindowApp } from './SupportFeedbackWindowApp';
 import { StartupSplashWindowApp } from './StartupSplashWindowApp';
+import { AppUpdateWindowApp } from './AppUpdateWindowApp';
 import './styles.css';
 
 const params = new URLSearchParams(window.location.search);
@@ -31,6 +32,7 @@ const isDuplicateFanDetectionWindow = params.get('modal') === 'duplicate-fan-det
 const isWhatsAppDuplicateFanDetailWindow = params.get('modal') === 'whatsapp-duplicate-fan-detail';
 const isSupportFeedbackWindow = params.get('modal') === 'support-feedback';
 const isStartupSplashWindow = params.get('modal') === 'startup-splash';
+const isAppUpdateWindow = params.get('modal') === 'app-update';
 const queryTheme = params.get('theme');
 const forcedColorScheme = queryTheme === 'dark' || queryTheme === 'light' ? queryTheme : undefined;
 
@@ -61,6 +63,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <SupportFeedbackWindowApp />
       ) : isStartupSplashWindow ? (
         <StartupSplashWindowApp />
+      ) : isAppUpdateWindow ? (
+        <AppUpdateWindowApp />
       ) : (
         <App />
       )}

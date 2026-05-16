@@ -1,0 +1,79 @@
+export type DesktopAppUpdatePlatformV1 = 'darwin' | 'win32';
+
+export type DesktopAppUpdateArchV1 = 'x64' | 'arm64';
+
+export type DesktopAppUpdateStatusV1 =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not_available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready_to_install'
+  | 'failed';
+
+export type DesktopAppUpdateErrorCodeV1 =
+  | 'update_service_not_configured'
+  | 'network_failed'
+  | 'invalid_manifest'
+  | 'unsupported_manifest'
+  | 'no_matching_package'
+  | 'insecure_download_url'
+  | 'download_failed'
+  | 'download_cancelled'
+  | 'checksum_failed'
+  | 'installer_missing'
+  | 'open_installer_failed';
+
+export interface DesktopAppUpdatePackageV1 {
+  platform: DesktopAppUpdatePlatformV1;
+  arch: DesktopAppUpdateArchV1;
+  fileName: string;
+  downloadUrl: string;
+  sha256: string;
+  size: number;
+}
+
+export interface DesktopAppUpdateManifestV1 {
+  schemaVersion: 1;
+  channel: string;
+  latestVersion: string;
+  publishedAt: string;
+  releaseNotes: string[];
+  minSupportedVersion?: string | null;
+  packages: DesktopAppUpdatePackageV1[];
+}
+
+export interface DesktopAppUpdateProgressV1 {
+  receivedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+}
+
+export interface DesktopAppUpdateStateV1 {
+  status: DesktopAppUpdateStatusV1;
+  currentVersion: string;
+  platform: string;
+  arch: string;
+  channel: string;
+  manifestUrlConfigured: boolean;
+  checkedAt?: string | null;
+  updatedAt: string;
+  latestVersion?: string | null;
+  publishedAt?: string | null;
+  releaseNotes?: string[];
+  minSupportedVersion?: string | null;
+  package?: DesktopAppUpdatePackageV1 | null;
+  progress?: DesktopAppUpdateProgressV1 | null;
+  ignoredVersion?: string | null;
+  errorCode?: DesktopAppUpdateErrorCodeV1 | null;
+  errorMessage?: string | null;
+}
+
+export interface DesktopAppUpdateCheckRequestV1 {
+  manual?: boolean;
+}
+
+export interface DesktopAppUpdateIgnoreRequestV1 {
+  version?: string | null;
+}

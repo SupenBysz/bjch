@@ -49,6 +49,7 @@ import {
   IconBell,
   IconBug,
   IconChevronDown,
+  IconDownload,
   IconBrandChrome,
   IconBrandFacebook,
   IconBrandInstagram,
@@ -110,6 +111,7 @@ import type {
   ConversationArchiveRuntimeSnapshotV1,
   DebugSessionV1,
   DesktopAuthSnapshotV1,
+  DesktopAppUpdateStateV1,
   Kt4BrandProfileV1,
   Kt4ClientThemeTokensV1,
   Kt4LocalizedTextV1,
@@ -769,6 +771,10 @@ type DesktopBridgeApi = {
     error?: string;
   }>;
   openSupportFeedbackWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  openAppUpdateWindow(args: { locale: Locale; theme?: DesktopWindowTheme }): Promise<void>;
+  getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
+  checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
+  onAppUpdateStateChanged?(listener: (state: DesktopAppUpdateStateV1) => void): () => void;
   openDuplicateFanDetectionWindow(args: {
     locale: Locale;
     theme?: DesktopWindowTheme;
@@ -5527,6 +5533,8 @@ export function App() {
   const [directEgressProbe, setDirectEgressProbe] = useState<DesktopNetworkEgressProbeV1 | null>(null);
   const [directEgressProbeState, setDirectEgressProbeState] = useState<'idle' | 'probing'>('idle');
   const [networkEgressRefreshState, setNetworkEgressRefreshState] = useState<'idle' | 'refreshing'>('idle');
+  const [appUpdateState, setAppUpdateState] = useState<DesktopAppUpdateStateV1 | null>(null);
+  const [appUpdateCheckState, setAppUpdateCheckState] = useState<'idle' | 'checking'>('idle');
   const [windowState, setWindowState] = useState<DesktopWindowState | null>(null);
   const [pluginResolutionSnapshot, setPluginResolutionSnapshot] = useState<HostPluginResolutionSnapshot | null>(null);
   const authRenderSignatureRef = useRef('');
@@ -6062,6 +6070,35 @@ export function App() {
     }
   };
 
+  const openAppUpdateEntry = async () => {
+    if (!bridge) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    try {
+      await bridge.openAppUpdateWindow({ locale, theme: colorMode });
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
+  const handleManualAppUpdateCheck = async () => {
+    if (!bridge?.checkForAppUpdate) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    setAppUpdateCheckState('checking');
+    try {
+      const nextState = await bridge.checkForAppUpdate({ manual: true });
+      setAppUpdateState(nextState);
+      await openAppUpdateEntry();
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    } finally {
+      setAppUpdateCheckState('idle');
+    }
+  };
+
   const handleToggleMainWindowAlwaysOnTop = async () => {
     if (!windowBridge?.setAlwaysOnTop) {
       return;
@@ -6340,6 +6377,28 @@ export function App() {
       setAppMessage(null);
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!bridge) {
+      return undefined;
+    }
+    let active = true;
+    bridge.getAppUpdateState()
+      .then((nextState) => {
+        if (active) {
+          setAppUpdateState(nextState);
+        }
+      })
+      .catch(() => undefined);
+
+    const unsubscribe = bridge.onAppUpdateStateChanged?.((nextState) => {
+      setAppUpdateState(nextState);
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [bridge]);
 
   useEffect(() => {
     return () => {
@@ -16366,12 +16425,30 @@ export function App() {
                                           : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Divider />
-                                      <Box>
-                                        <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
-                                        <Text size="sm" c="dimmed" mt={4}>
-                                          {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
-                                        </Text>
-                                      </Box>
+                                      <Group justify="space-between" align="center" wrap="nowrap">
+                                        <Box>
+                                          <Group gap={8} align="center">
+                                            <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                            {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
+                                              <Badge size="sm" color="green" variant="light">
+                                                {locale === 'zh-CN' ? '有新版本' : 'New'}
+                                              </Badge>
+                                            ) : null}
+                                          </Group>
+                                          <Text size="sm" c="dimmed" mt={4}>
+                                            {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                          </Text>
+                                        </Box>
+                                        <Button
+                                          size="compact-sm"
+                                          variant="light"
+                                          leftSection={<IconDownload size={14} stroke={1.9} />}
+                                          loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
+                                          onClick={() => void handleManualAppUpdateCheck()}
+                                        >
+                                          {locale === 'zh-CN' ? '检查更新' : 'Check update'}
+                                        </Button>
+                                      </Group>
                                     </Stack>
                                   </Card>
                                 ) : effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
@@ -17187,12 +17264,30 @@ export function App() {
                                     </Text>
                                   </Box>
                                   <Divider />
-                                  <Box>
-                                    <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
-                                    <Text size="sm" c="dimmed" mt={4}>
-                                      {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
-                                    </Text>
-                                  </Box>
+                                  <Group justify="space-between" align="center" wrap="nowrap">
+                                    <Box>
+                                      <Group gap={8} align="center">
+                                        <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                        {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
+                                          <Badge size="sm" color="green" variant="light">
+                                            {locale === 'zh-CN' ? '有新版本' : 'New'}
+                                          </Badge>
+                                        ) : null}
+                                      </Group>
+                                      <Text size="sm" c="dimmed" mt={4}>
+                                        {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                      </Text>
+                                    </Box>
+                                    <Button
+                                      size="xs"
+                                      variant="light"
+                                      leftSection={<IconDownload size={13} stroke={1.9} />}
+                                      loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
+                                      onClick={() => void handleManualAppUpdateCheck()}
+                                    >
+                                      {locale === 'zh-CN' ? '检查更新' : 'Check update'}
+                                    </Button>
+                                  </Group>
                                 </Stack>
                               </Card>
                             ) : null}

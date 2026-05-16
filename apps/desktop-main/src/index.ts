@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
@@ -67,6 +67,7 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopAppUpdateStateV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
   DesktopDuplicateFanApplyDecisionResponseV1,
@@ -266,6 +267,7 @@ import { createTelegramRuntimeInjectionController, type TelegramRuntimeInjection
 import { createWhatsAppRuntimeInjectionController, type WhatsAppRuntimeInjectionController } from './whatsapp-runtime-injection';
 import { loadDesktopEnv } from './dotenv';
 import { createNetworkLogRuntime } from './network-log-runtime';
+import { createDesktopAppUpdateRuntime, type DesktopAppUpdateRuntime } from './app-update-runtime';
 import { GENERATED_APP_VERSION } from './generated-app-version';
 
 loadDesktopEnv();
@@ -324,6 +326,42 @@ networkLogRuntime.installNetFetchHook(net);
 setCommunicationNetworkLogObserver((entry) => {
   networkLogRuntime.append(entry);
 });
+
+let appUpdateRuntime: DesktopAppUpdateRuntime | null = null;
+
+function broadcastAppUpdateState(state: DesktopAppUpdateStateV1) {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:app-update-state-changed', state);
+    }
+  }
+}
+
+function getAppUpdateRuntime() {
+  if (appUpdateRuntime) {
+    return appUpdateRuntime;
+  }
+
+  appUpdateRuntime = createDesktopAppUpdateRuntime({
+    currentVersion: APP_VERSION,
+    userDataPath: app.getPath('userData'),
+    channel: process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable',
+    manifestUrl: process.env.KT4_DESKTOP_UPDATE_MANIFEST_URL || null,
+    openPath: (filePath) => shell.openPath(filePath),
+    onStateChanged: broadcastAppUpdateState
+  });
+  return appUpdateRuntime;
+}
+
+function scheduleStartupAppUpdateCheck() {
+  setTimeout(() => {
+    getAppUpdateRuntime().checkForUpdates({ manual: false }).catch((error) => {
+      console.warn('[app-update] startup check failed', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
+  }, 2500);
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -655,6 +693,12 @@ interface RegisterAccountWindowHandle {
 interface NetworkLogWindowHandle {
   window: BrowserWindow;
   locale: 'zh-CN' | 'en-US';
+}
+
+interface AppUpdateWindowHandle {
+  window: BrowserWindow;
+  locale: 'zh-CN' | 'en-US';
+  theme: DesktopWindowTheme;
 }
 
 interface SupportFeedbackWindowHandle {
@@ -4428,6 +4472,7 @@ let announcementsPanelWindowHandle: AnnouncementsPanelWindowHandle | null = null
 let announcementDetailWindowHandle: AnnouncementDetailWindowHandle | null = null;
 let registerAccountWindowHandle: RegisterAccountWindowHandle | null = null;
 let networkLogWindowHandle: NetworkLogWindowHandle | null = null;
+let appUpdateWindowHandle: AppUpdateWindowHandle | null = null;
 let supportFeedbackWindowHandle: SupportFeedbackWindowHandle | null = null;
 let duplicateFanDetectionWindowHandle: DuplicateFanDetectionWindowHandle | null = null;
 let whatsAppDuplicateFanDetailWindowHandle: WhatsAppDuplicateFanDetailWindowHandle | null = null;
@@ -14811,6 +14856,21 @@ function closeNetworkLogWindow() {
   }
 }
 
+function closeAppUpdateWindow() {
+  const currentHandle = appUpdateWindowHandle;
+  if (!currentHandle) {
+    return;
+  }
+
+  if (!currentHandle.window.isDestroyed()) {
+    currentHandle.window.close();
+  }
+
+  if (appUpdateWindowHandle === currentHandle) {
+    appUpdateWindowHandle = null;
+  }
+}
+
 function closeSupportFeedbackWindow() {
   const currentHandle = supportFeedbackWindowHandle;
   if (!currentHandle) {
@@ -14865,6 +14925,17 @@ function syncSupportFeedbackWindowTheme(theme: DesktopWindowTheme) {
   currentHandle.theme = theme;
   currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
   currentHandle.window.webContents.send('kt4-desktop:support-feedback-theme-changed', { theme });
+}
+
+function syncAppUpdateWindowTheme(theme: DesktopWindowTheme) {
+  const currentHandle = appUpdateWindowHandle;
+  if (!currentHandle || currentHandle.window.isDestroyed()) {
+    return;
+  }
+
+  currentHandle.theme = theme;
+  currentHandle.window.setBackgroundColor(theme === 'light' ? '#fff9ec' : '#171717');
+  currentHandle.window.webContents.send('kt4-desktop:app-update-theme-changed', { theme });
 }
 
 function syncDuplicateFanDetectionWindowTheme(theme: DesktopWindowTheme) {
@@ -15171,6 +15242,90 @@ async function openSupportFeedbackWindow(
       supportFeedbackWindowHandle = null;
     }
     console.error('[support-feedback] failed to load support feedback window', error);
+  });
+}
+
+async function openAppUpdateWindow(
+  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  parentWindow?: BrowserWindow | null
+) {
+  const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
+  if (!resolvedParent || resolvedParent.isDestroyed()) {
+    throw new Error('main_window_unavailable');
+  }
+
+  const theme = resolveDesktopWindowTheme(args.theme ?? workspaceRuntimeTheme);
+
+  if (appUpdateWindowHandle) {
+    if (
+      appUpdateWindowHandle.locale === args.locale &&
+      !appUpdateWindowHandle.window.isDestroyed()
+    ) {
+      if (appUpdateWindowHandle.theme !== theme) {
+        syncAppUpdateWindowTheme(theme);
+      }
+      appUpdateWindowHandle.window.show();
+      appUpdateWindowHandle.window.focus();
+      return;
+    }
+    closeAppUpdateWindow();
+  }
+
+  const windowBackgroundColor = theme === 'light' ? '#fff9ec' : '#171717';
+  const updateWindow = createThemedChildWindow({
+    parent: resolvedParent,
+    modal: true,
+    frame: false,
+    transparent: false,
+    roundedCorners: true,
+    hasShadow: true,
+    resizable: true,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: false,
+    width: 720,
+    height: 620,
+    minWidth: 640,
+    minHeight: 520,
+    backgroundColor: windowBackgroundColor,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    title: args.locale === 'zh-CN' ? '版本更新' : 'App Update'
+  });
+
+  const handle: AppUpdateWindowHandle = {
+    window: updateWindow,
+    locale: args.locale,
+    theme
+  };
+  appUpdateWindowHandle = handle;
+
+  updateWindow.on('closed', () => {
+    if (appUpdateWindowHandle === handle) {
+      appUpdateWindowHandle = null;
+    }
+  });
+
+  updateWindow.once('ready-to-show', () => {
+    if (!updateWindow.isDestroyed() && !resolvedParent.isDestroyed()) {
+      centerChildWindowInParent(updateWindow, resolvedParent, 0);
+      updateWindow.show();
+      updateWindow.focus();
+    }
+  });
+
+  void loadRendererWindow(updateWindow, buildThemedRendererQuery({
+    modal: 'app-update',
+    locale: args.locale
+  }, theme)).catch((error) => {
+    if (!updateWindow.isDestroyed()) {
+      updateWindow.destroy();
+    }
+    if (appUpdateWindowHandle === handle) {
+      appUpdateWindowHandle = null;
+    }
+    console.error('[app-update] failed to load update window', error);
   });
 }
 
@@ -18244,6 +18399,49 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:open-app-update-window',
+  async (
+    event,
+    args: {
+      locale: 'zh-CN' | 'en-US';
+      theme?: DesktopWindowTheme;
+    }
+  ) => {
+    await openAppUpdateWindow(args, BrowserWindow.fromWebContents(event.sender));
+  }
+);
+
+ipcMain.handle('kt4-desktop:get-app-update-state', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().getState();
+});
+
+ipcMain.handle(
+  'kt4-desktop:check-for-app-update',
+  async (_event, args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1> => {
+    return getAppUpdateRuntime().checkForUpdates({ manual: Boolean(args?.manual) });
+  }
+);
+
+ipcMain.handle('kt4-desktop:download-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().downloadUpdate();
+});
+
+ipcMain.handle('kt4-desktop:cancel-app-update-download', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().cancelDownload();
+});
+
+ipcMain.handle('kt4-desktop:open-downloaded-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
+  return getAppUpdateRuntime().openDownloadedUpdate();
+});
+
+ipcMain.handle(
+  'kt4-desktop:ignore-app-update-version',
+  async (_event, args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1> => {
+    return getAppUpdateRuntime().ignoreVersion(args?.version ?? null);
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:open-duplicate-fan-detection-window',
   async (
     event,
@@ -18763,6 +18961,7 @@ ipcMain.handle(
   'kt4-desktop:set-workspace-runtime-theme',
   async (_event, args?: { theme?: DesktopWindowTheme | string | null }): Promise<void> => {
     workspaceRuntimeTheme = resolveDesktopWindowTheme(args?.theme ?? null);
+    syncAppUpdateWindowTheme(workspaceRuntimeTheme);
     syncSupportFeedbackWindowTheme(workspaceRuntimeTheme);
     syncDuplicateFanDetectionWindowTheme(workspaceRuntimeTheme);
     syncWhatsAppDuplicateFanDetailWindowTheme(workspaceRuntimeTheme);
@@ -19153,6 +19352,7 @@ if (!hasSingleInstanceLock) {
   registerAppActivateHandlerOnce();
 
   app.whenReady().then(() => {
+    scheduleStartupAppUpdateCheck();
     void runDesktopStartupSequence('app_ready');
   });
 
