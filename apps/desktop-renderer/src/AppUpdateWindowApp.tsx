@@ -111,6 +111,11 @@ export function AppUpdateWindowApp() {
   const packageInfo = state?.package ?? null;
   const progress = state?.progress?.percent ?? 0;
   const notes = useMemo(() => state?.releaseNotes?.filter((item) => item.trim()) ?? [], [state?.releaseNotes]);
+  const isCurrentVersionNotes = state?.status === 'not_available';
+  const showInstallReminder = state?.status === 'available' ||
+    state?.status === 'downloading' ||
+    state?.status === 'verifying' ||
+    state?.status === 'ready_to_install';
 
   useEffect(() => {
     let mounted = true;
@@ -171,9 +176,11 @@ export function AppUpdateWindowApp() {
                 <Text size="sm" c="dimmed">{locale === 'zh-CN' ? '当前版本' : 'Current version'}</Text>
                 <Text fw={800}>{state?.currentVersion ?? '-'}</Text>
               </div>
-              <Badge color={statusTone(state?.status)} variant="light">
-                {statusLabel(state, locale)}
-              </Badge>
+              {!isCurrentVersionNotes ? (
+                <Badge color={statusTone(state?.status)} variant="light">
+                  {statusLabel(state, locale)}
+                </Badge>
+              ) : null}
             </Group>
 
             {state?.latestVersion ? (
@@ -181,16 +188,22 @@ export function AppUpdateWindowApp() {
                 <Group justify="space-between" align="flex-start" wrap="nowrap">
                   <div>
                     <Text size="sm" c="dimmed">
-                      {state.status === 'not_available'
+                      {isCurrentVersionNotes
                         ? (locale === 'zh-CN' ? '当前版本内容' : 'Current version notes')
                         : (locale === 'zh-CN' ? '新版本' : 'New version')}
                     </Text>
-                    <Text fw={900} size="xl">{state.latestVersion}</Text>
+                    {!isCurrentVersionNotes ? (
+                      <Text fw={900} size="xl">{state.latestVersion}</Text>
+                    ) : null}
                   </div>
                   <div className="app-update-window__meta">
                     <Text size="sm">{formatTime(state.publishedAt, locale)}</Text>
-                    <Text size="sm" c="dimmed">{packageInfo ? `${packageInfo.platform} / ${packageInfo.arch}` : '-'}</Text>
-                    <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                    {!isCurrentVersionNotes ? (
+                      <>
+                        <Text size="sm" c="dimmed">{packageInfo ? `${packageInfo.platform} / ${packageInfo.arch}` : '-'}</Text>
+                        <Text size="sm" c="dimmed">{formatBytes(packageInfo?.size)}</Text>
+                      </>
+                    ) : null}
                   </div>
                 </Group>
                 {notes.length ? (
@@ -217,12 +230,6 @@ export function AppUpdateWindowApp() {
               </div>
             ) : null}
 
-            {state?.status === 'not_available' ? (
-              <Text size="sm" c="dimmed">
-                {locale === 'zh-CN' ? '当前客户端已是最新版本。' : 'This client is up to date.'}
-              </Text>
-            ) : null}
-
             {state?.errorMessage || error ? (
               <Text size="sm" c="red">
                 {error ?? state?.errorMessage}
@@ -232,11 +239,15 @@ export function AppUpdateWindowApp() {
             <Divider />
 
             <Group justify="space-between" align="center" wrap="wrap">
-              <Text size="xs" c="dimmed">
-                {locale === 'zh-CN'
-                  ? '安装前请保存当前工作。安装器由系统打开，不会静默安装。'
-                  : 'Save your work first. The system installer opens manually.'}
-              </Text>
+              {showInstallReminder ? (
+                <Text size="xs" c="dimmed">
+                  {locale === 'zh-CN'
+                    ? '安装前请保存当前工作。安装器由系统打开，不会静默安装。'
+                    : 'Save your work first. The system installer opens manually.'}
+                </Text>
+              ) : (
+                <span />
+              )}
               <Group gap="xs">
                 {state?.status === 'downloading' ? (
                   <Button variant="light" color="gray" onClick={() => void runAction(() => bridge!.cancelAppUpdateDownload())}>
@@ -255,7 +266,9 @@ export function AppUpdateWindowApp() {
                   disabled={!bridge || state?.status === 'downloading' || state?.status === 'verifying'}
                   onClick={() => void runAction(() => bridge!.checkForAppUpdate({ manual: true }))}
                 >
-                  {locale === 'zh-CN' ? '重新检测' : 'Check again'}
+                  {isCurrentVersionNotes
+                    ? (locale === 'zh-CN' ? '已是最新 · 重新检测' : 'Up to date · Check again')
+                    : (locale === 'zh-CN' ? '重新检测' : 'Check again')}
                 </Button>
                 {state?.status === 'available' ? (
                   <Button
