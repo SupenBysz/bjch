@@ -6,6 +6,7 @@ import path from 'node:path';
 import process from 'node:process';
 import packager from '@electron/packager';
 import { createRequire } from 'node:module';
+import { writeDesktopPackageEnvDefaults } from './desktop-package-env-defaults.mjs';
 
 const SUPPORTED_ARCHES = new Set(['x64', 'arm64']);
 const arch = process.argv[2] ?? 'x64';
@@ -77,7 +78,7 @@ function prepareStagingDir() {
       2
     )}\n`
   );
-  copyFileIfExists(path.join(rootDir, '.env.defaults'), path.join(stagingDir, '.env.defaults'));
+  writeDesktopPackageEnvDefaults({ rootDir, targetPath: path.join(stagingDir, '.env.defaults') });
   copyDirectory(path.join(rootDir, 'resources'), path.join(stagingDir, 'resources'));
   copyDesktopAppBuild('desktop-main');
   copyDesktopAppBuild('desktop-preload');
