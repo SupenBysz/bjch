@@ -6,6 +6,8 @@ import type {
   DesktopAppUpdateArchV1,
   DesktopAppUpdateCheckRequestV1,
   DesktopAppUpdateErrorCodeV1,
+  DesktopAppUpdateHistoryEntryV1,
+  DesktopAppUpdateHistoryManifestV1,
   DesktopAppUpdateManifestV1,
   DesktopAppUpdatePackageV1,
   DesktopAppUpdatePlatformV1,
@@ -28,6 +30,7 @@ export interface DesktopAppUpdateRuntimeOptions {
   userDataPath: string;
   channel?: string;
   manifestUrl?: string | null;
+  historyUrl?: string | null;
   autoCheckIntervalMs?: number;
   fetchImpl?: FetchLike;
   now?: () => Date;
@@ -92,6 +95,10 @@ export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpd
   const releaseNotes = normalizeReleaseNotes(source.releaseNotes);
   const packages = normalizePackages(source.packages);
   const minSupportedVersion = normalizeOptionalString(source.minSupportedVersion);
+  const historyUrl = normalizeOptionalString(source.historyUrl);
+  if (historyUrl && !isHttpsUrl(historyUrl)) {
+    throw createUpdateError('insecure_download_url', 'manifest historyUrl must use HTTPS');
+  }
 
   return {
     schemaVersion: 1,
@@ -100,7 +107,43 @@ export function normalizeDesktopAppUpdateManifest(input: unknown): DesktopAppUpd
     publishedAt,
     releaseNotes,
     minSupportedVersion,
+    historyUrl,
     packages
+  };
+}
+
+export function normalizeDesktopAppUpdateHistoryManifest(input: unknown): DesktopAppUpdateHistoryManifestV1 {
+  if (!input || typeof input !== 'object') {
+    throw createUpdateError('invalid_manifest', 'history manifest must be an object');
+  }
+
+  const source = input as Record<string, unknown>;
+  if (source.schemaVersion !== 1) {
+    throw createUpdateError('unsupported_manifest', 'history manifest schema is not supported');
+  }
+
+  const channel = normalizeOptionalString(source.channel) || DEFAULT_CHANNEL;
+  const generatedAt = normalizeRequiredString(source.generatedAt, 'generatedAt');
+  const versions = Array.isArray(source.versions)
+    ? source.versions.map((item) => normalizeUpdateHistoryEntry(item))
+    : [];
+  const seen = new Set<string>();
+  const uniqueVersions = versions.filter((item) => {
+    const key = item.version.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+
+  uniqueVersions.sort((left, right) => compareDesktopAppVersions(right.version, left.version));
+
+  return {
+    schemaVersion: 1,
+    channel,
+    generatedAt,
+    versions: uniqueVersions
   };
 }
 
@@ -113,6 +156,7 @@ export function createDesktopAppUpdateRuntime(
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const manifestUrl = options.manifestUrl?.trim() || null;
+  const configuredHistoryUrl = options.historyUrl?.trim() || null;
   const autoCheckIntervalMs = Math.max(60_000, options.autoCheckIntervalMs ?? DEFAULT_AUTO_CHECK_INTERVAL_MS);
   const statePath = path.join(options.userDataPath, APP_UPDATE_STATE_FILE);
   const downloadRoot = path.join(options.userDataPath, APP_UPDATE_DOWNLOAD_DIR);
@@ -133,6 +177,9 @@ export function createDesktopAppUpdateRuntime(
       channel,
       manifestUrlConfigured: Boolean(manifestUrl),
       updatedAt: now().toISOString(),
+      updateHistory: [],
+      updateHistoryLoadedAt: null,
+      updateHistoryErrorMessage: null,
       ignoredVersion: persisted.ignoredVersion ?? null
     };
   }
@@ -217,6 +264,7 @@ export function createDesktopAppUpdateRuntime(
         persisted.lastAutoCheckAt = checkedAt;
         await savePersistedState();
       }
+      const historyState = await loadUpdateHistory(manifest, checkedAt);
 
       if (compareDesktopAppVersions(manifest.latestVersion, options.currentVersion) <= 0) {
         selectedPackage = null;
@@ -227,6 +275,7 @@ export function createDesktopAppUpdateRuntime(
           latestVersion: manifest.latestVersion,
           publishedAt: manifest.publishedAt,
           releaseNotes: manifest.releaseNotes,
+          ...historyState,
           minSupportedVersion: manifest.minSupportedVersion ?? null,
           package: null,
           progress: null,
@@ -240,13 +289,14 @@ export function createDesktopAppUpdateRuntime(
         selectedPackage = null;
         downloadedFilePath = null;
         return manual
-          ? fail('no_matching_package', 'No update package matches this device.')
+          ? fail('no_matching_package', 'No update package matches this device.', historyState)
           : updateState({
               status: 'not_available',
               checkedAt,
               latestVersion: manifest.latestVersion,
               publishedAt: manifest.publishedAt,
               releaseNotes: manifest.releaseNotes,
+              ...historyState,
               minSupportedVersion: manifest.minSupportedVersion ?? null,
               package: null,
               progress: null,
@@ -267,6 +317,7 @@ export function createDesktopAppUpdateRuntime(
         latestVersion: manifest.latestVersion,
         publishedAt: manifest.publishedAt,
         releaseNotes: manifest.releaseNotes,
+        ...historyState,
         minSupportedVersion: manifest.minSupportedVersion ?? null,
         package: matchedPackage,
         progress: null,
@@ -387,12 +438,83 @@ export function createDesktopAppUpdateRuntime(
     });
   }
 
-  function fail(code: DesktopAppUpdateErrorCodeV1, message: string) {
+  async function loadUpdateHistory(manifest: DesktopAppUpdateManifestV1, checkedAt: string): Promise<Pick<
+    DesktopAppUpdateStateV1,
+    'updateHistory' | 'updateHistoryLoadedAt' | 'updateHistoryErrorMessage'
+  >> {
+    const historyUrl = resolveHistoryUrl(manifest);
+    if (!historyUrl) {
+      return {
+        updateHistory: [],
+        updateHistoryLoadedAt: checkedAt,
+        updateHistoryErrorMessage: null
+      };
+    }
+    if (!isHttpsUrl(historyUrl)) {
+      return {
+        updateHistory: [],
+        updateHistoryLoadedAt: checkedAt,
+        updateHistoryErrorMessage: 'Update history URL must use HTTPS.'
+      };
+    }
+
+    try {
+      const response = await fetchImpl(historyUrl, {
+        method: 'GET',
+        headers: { accept: 'application/json' }
+      });
+      if (!response.ok) {
+        throw createUpdateError('network_failed', `history request failed: ${response.status}`);
+      }
+      const history = normalizeDesktopAppUpdateHistoryManifest(await response.json());
+      return {
+        updateHistory: history.versions,
+        updateHistoryLoadedAt: checkedAt,
+        updateHistoryErrorMessage: null
+      };
+    } catch (error) {
+      return {
+        updateHistory: [],
+        updateHistoryLoadedAt: checkedAt,
+        updateHistoryErrorMessage: normalizeUpdateErrorMessage(error)
+      };
+    }
+  }
+
+  function resolveHistoryUrl(manifest: DesktopAppUpdateManifestV1) {
+    const explicitUrl = manifest.historyUrl ?? configuredHistoryUrl;
+    if (explicitUrl) {
+      return explicitUrl;
+    }
+    if (!manifestUrl) {
+      return null;
+    }
+
+    try {
+      const url = new URL(manifestUrl);
+      const fileName = path.posix.basename(url.pathname);
+      if (fileName !== 'desktop-update-manifest.json') {
+        return null;
+      }
+      const directory = path.posix.dirname(url.pathname);
+      url.pathname = `${directory === '/' ? '' : directory}/desktop-update-history.json`;
+      return url.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  function fail(
+    code: DesktopAppUpdateErrorCodeV1,
+    message: string,
+    extra: Partial<DesktopAppUpdateStateV1> = {}
+  ) {
     return updateState({
       status: 'failed',
       progress: null,
       errorCode: code,
-      errorMessage: message
+      errorMessage: message,
+      ...extra
     });
   }
 
@@ -469,6 +591,19 @@ function normalizeReleaseNotes(value: unknown) {
   return value
     .map((item) => normalizeOptionalString(item))
     .filter((item): item is string => Boolean(item));
+}
+
+function normalizeUpdateHistoryEntry(value: unknown): DesktopAppUpdateHistoryEntryV1 {
+  if (!value || typeof value !== 'object') {
+    throw createUpdateError('invalid_manifest', 'history entry must be an object');
+  }
+  const source = value as Record<string, unknown>;
+  return {
+    version: normalizeRequiredString(source.version, 'history.version'),
+    publishedAt: normalizeRequiredString(source.publishedAt, 'history.publishedAt'),
+    releaseNotes: normalizeReleaseNotes(source.releaseNotes),
+    minSupportedVersion: normalizeOptionalString(source.minSupportedVersion)
+  };
 }
 
 function normalizePackages(value: unknown) {

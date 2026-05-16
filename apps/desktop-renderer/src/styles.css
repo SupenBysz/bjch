@@ -15936,7 +15936,8 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 }
 
 .app-update-window__release,
-.app-update-window__progress {
+.app-update-window__progress,
+.app-update-window__history {
   padding: 14px;
   border: 1px solid var(--kt4-window-border);
   border-radius: 12px;
@@ -15954,6 +15955,51 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   color: var(--kt4-window-text);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.app-update-window__history-list {
+  display: grid;
+  gap: 0;
+  max-height: 220px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.app-update-window__history-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--kt4-window-divider);
+}
+
+.app-update-window__history-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.app-update-window__history-version {
+  color: var(--kt4-window-text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.app-update-window__history-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--kt4-window-text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.app-update-window__history-notes li + li {
+  margin-top: 4px;
+}
+
+.app-update-window__history-end {
+  padding: 6px 0 0;
+  color: var(--kt4-window-text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
 }
 
 .app-update-window .mantine-Button-root {

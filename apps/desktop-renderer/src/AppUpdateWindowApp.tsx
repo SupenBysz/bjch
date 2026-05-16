@@ -1,5 +1,5 @@
 import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Divider, Group, Progress, Stack, Text } from '@mantine/core';
 import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdateStateV1 } from '@kt4/contracts';
@@ -12,6 +12,8 @@ import {
 import { t } from './i18n/t';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
+const INITIAL_HISTORY_VISIBLE_COUNT = 10;
+const HISTORY_PAGE_SIZE = 10;
 
 interface AppUpdateBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
@@ -88,11 +90,32 @@ export function AppUpdateWindowApp() {
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
   const [state, setState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
+  const historyListRef = useRef<HTMLDivElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
   const busy = state?.status === 'checking' || state?.status === 'downloading' || state?.status === 'verifying';
   const packageInfo = state?.package ?? null;
   const progress = state?.progress?.percent ?? 0;
   const notes = useMemo(() => state?.releaseNotes?.filter((item) => item.trim()) ?? [], [state?.releaseNotes]);
+  const historyItems = useMemo(() => {
+    const latestVersion = state?.latestVersion?.trim() ?? null;
+    const seen = new Set<string>();
+    return (state?.updateHistory ?? [])
+      .filter((item) => item.version.trim() && item.version !== latestVersion)
+      .filter((item) => {
+        const key = item.version.toLowerCase();
+        if (seen.has(key)) {
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
+  }, [state?.latestVersion, state?.updateHistory]);
+  const visibleHistoryItems = useMemo(
+    () => historyItems.slice(0, visibleHistoryCount),
+    [historyItems, visibleHistoryCount]
+  );
+  const hasMoreHistory = visibleHistoryCount < historyItems.length;
   const isCurrentVersionNotes = state?.status === 'not_available';
   const showInstallReminder = state?.status === 'available' ||
     state?.status === 'downloading' ||
@@ -125,6 +148,20 @@ export function AppUpdateWindowApp() {
       unsubscribeTheme?.();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    setVisibleHistoryCount(INITIAL_HISTORY_VISIBLE_COUNT);
+  }, [state?.latestVersion, state?.updateHistory]);
+
+  const handleHistoryScroll = useCallback(() => {
+    const list = historyListRef.current;
+    if (!list || !hasMoreHistory) {
+      return;
+    }
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24) {
+      setVisibleHistoryCount((count) => Math.min(count + HISTORY_PAGE_SIZE, historyItems.length));
+    }
+  }, [hasMoreHistory, historyItems.length]);
 
   const runAction = async (action: () => Promise<DesktopAppUpdateStateV1>) => {
     setError(null);
@@ -209,6 +246,59 @@ export function AppUpdateWindowApp() {
                   </Text>
                 </Group>
                 <Progress value={progress} animated={state.status === 'downloading'} radius="xl" />
+              </div>
+            ) : null}
+
+            {state ? (
+              <div className="app-update-window__history">
+                <Group justify="space-between" align="center" wrap="nowrap" mb={8}>
+                  <Text size="sm" fw={800}>{t(locale, 'appUpdate.historyTitle')}</Text>
+                  {historyItems.length ? (
+                    <Badge color="gray" variant="light">
+                      {visibleHistoryItems.length}/{historyItems.length}
+                    </Badge>
+                  ) : null}
+                </Group>
+                {state.updateHistoryErrorMessage ? (
+                  <Text size="xs" c="dimmed" mb={8}>
+                    {t(locale, 'appUpdate.historyLoadFailed')}
+                  </Text>
+                ) : null}
+                {historyItems.length ? (
+                  <div
+                    ref={historyListRef}
+                    className="app-update-window__history-list"
+                    onScroll={handleHistoryScroll}
+                  >
+                    {visibleHistoryItems.map((item) => {
+                      const itemNotes = item.releaseNotes.filter((note) => note.trim());
+                      return (
+                        <article key={item.version} className="app-update-window__history-item">
+                          <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
+                            <Text fw={800} className="app-update-window__history-version">{item.version}</Text>
+                            <Text size="xs" c="dimmed" ta="right">{formatTime(item.publishedAt, locale)}</Text>
+                          </Group>
+                          {itemNotes.length ? (
+                            <ul className="app-update-window__history-notes">
+                              {itemNotes.map((note, index) => (
+                                <li key={`${item.version}:${index}:${note}`}>{note}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <Text size="xs" c="dimmed">{t(locale, 'appUpdate.noReleaseNotes')}</Text>
+                          )}
+                        </article>
+                      );
+                    })}
+                    <Text className="app-update-window__history-end">
+                      {hasMoreHistory
+                        ? t(locale, 'appUpdate.historyScrollForMore')
+                        : t(locale, 'appUpdate.historyNoMore')}
+                    </Text>
+                  </div>
+                ) : (
+                  <Text size="sm" c="dimmed">{t(locale, 'appUpdate.historyEmpty')}</Text>
+                )}
               </div>
             ) : null}
 

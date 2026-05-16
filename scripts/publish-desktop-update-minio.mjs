@@ -90,25 +90,41 @@ if (packageUploads.length === 0) {
   throw new Error(`No desktop installer artifacts found in ${releaseDir}`);
 }
 
+const publishedAt = new Date().toISOString();
+const versionedManifestFileName = `desktop-update-manifest-${version}.json`;
+const currentManifestFileName = 'desktop-update-manifest.json';
+const historyManifestFileName = 'desktop-update-history.json';
+const historyUrl = `${publicPrefixUrl}/${historyManifestFileName}`;
 const manifest = {
   schemaVersion: 1,
   channel,
   latestVersion: version,
-  publishedAt: new Date().toISOString(),
+  publishedAt,
   releaseNotes,
   minSupportedVersion: null,
+  historyUrl,
   packages: packageUploads.map((item) => item.manifestPackage)
 };
-const versionedManifestFileName = `desktop-update-manifest-${version}.json`;
-const currentManifestFileName = 'desktop-update-manifest.json';
+const historyManifest = await buildUpdateHistoryManifest({
+  current: {
+    version,
+    publishedAt,
+    releaseNotes,
+    minSupportedVersion: null
+  },
+  historyUrl
+});
 const manifestBuffer = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+const historyManifestBuffer = Buffer.from(`${JSON.stringify(historyManifest, null, 2)}\n`, 'utf8');
 const versionedManifestPath = path.join(releaseDir, versionedManifestFileName);
 const currentManifestPath = path.join(releaseDir, currentManifestFileName);
+const historyManifestPath = path.join(releaseDir, historyManifestFileName);
 
 if (!dryRun) {
   fs.mkdirSync(releaseDir, { recursive: true });
   fs.writeFileSync(versionedManifestPath, manifestBuffer);
   fs.writeFileSync(currentManifestPath, manifestBuffer);
+  fs.writeFileSync(historyManifestPath, historyManifestBuffer);
 }
 
 const manifestUploads = [
@@ -117,6 +133,12 @@ const manifestUploads = [
     objectKey: joinObjectKey(prefix, versionedManifestFileName),
     contentType: 'application/json; charset=utf-8',
     body: manifestBuffer
+  },
+  {
+    label: historyManifestFileName,
+    objectKey: joinObjectKey(prefix, historyManifestFileName),
+    contentType: 'application/json; charset=utf-8',
+    body: historyManifestBuffer
   },
   {
     label: currentManifestFileName,
@@ -149,7 +171,107 @@ for (const upload of uploads) {
 }
 
 console.log(`Desktop update manifest URL: ${publicPrefixUrl}/${currentManifestFileName}`);
+console.log(`Desktop update history URL: ${historyUrl}`);
 
+
+async function buildUpdateHistoryManifest({ current, historyUrl }) {
+  const existingVersions = await loadExistingUpdateHistory(historyUrl);
+  const byVersion = new Map();
+  for (const item of [current, ...existingVersions]) {
+    const normalized = normalizeUpdateHistoryEntry(item);
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.version.toLowerCase();
+    if (!byVersion.has(key)) {
+      byVersion.set(key, normalized);
+    }
+  }
+  const versions = Array.from(byVersion.values())
+    .sort((left, right) => compareReleaseVersions(right.version, left.version));
+
+  return {
+    schemaVersion: 1,
+    channel,
+    generatedAt: new Date().toISOString(),
+    versions
+  };
+}
+
+async function loadExistingUpdateHistory(historyUrl) {
+  if (dryRun || !historyUrl) {
+    return [];
+  }
+
+  try {
+    const response = await fetch(historyUrl, {
+      method: 'GET',
+      headers: { accept: 'application/json' }
+    });
+    if (response.status === 404) {
+      return [];
+    }
+    if (!response.ok) {
+      console.warn(`Skip existing update history: ${response.status} ${response.statusText}`);
+      return [];
+    }
+    const body = await response.json();
+    return Array.isArray(body?.versions) ? body.versions : [];
+  } catch (error) {
+    console.warn(`Skip existing update history: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
+}
+
+function normalizeUpdateHistoryEntry(value) {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const entryVersion = String(value.version ?? '').trim();
+  const entryPublishedAt = String(value.publishedAt ?? '').trim();
+  if (!entryVersion || !entryPublishedAt) {
+    return null;
+  }
+  return {
+    version: entryVersion,
+    publishedAt: entryPublishedAt,
+    releaseNotes: normalizeReleaseNoteList(value.releaseNotes),
+    minSupportedVersion: typeof value.minSupportedVersion === 'string' && value.minSupportedVersion.trim()
+      ? value.minSupportedVersion.trim()
+      : null
+  };
+}
+
+function normalizeReleaseNoteList(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return Array.from(new Set(value.map((item) => String(item ?? '').trim()).filter(Boolean)));
+}
+
+function compareReleaseVersions(left, right) {
+  const leftParts = parseReleaseVersionParts(left);
+  const rightParts = parseReleaseVersionParts(right);
+  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+    const leftValue = leftParts[index] ?? 0;
+    const rightValue = rightParts[index] ?? 0;
+    if (leftValue > rightValue) {
+      return 1;
+    }
+    if (leftValue < rightValue) {
+      return -1;
+    }
+  }
+  return 0;
+}
+
+function parseReleaseVersionParts(value) {
+  return String(value ?? '')
+    .trim()
+    .split(/[.-]/)
+    .map((part) => Number.parseInt(part.replace(/\D+/g, '') || '0', 10))
+    .filter((part) => Number.isFinite(part));
+}
 
 function resolveReleaseNotes() {
   const releaseNotesFile = getArgValue('--release-notes-file') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES_FILE');
@@ -455,6 +577,7 @@ function printPlan({ uploads, manifestUrl }) {
   console.log(`Desktop update version: ${version}`);
   console.log(`MinIO bucket/prefix: ${bucket}/${prefix}`);
   console.log(`Manifest URL: ${manifestUrl}`);
+  console.log(`History URL: ${historyUrl}`);
   for (const upload of uploads) {
     console.log(`- ${upload.label} -> s3://${bucket}/${upload.objectKey} (${upload.body.length} bytes)`);
   }

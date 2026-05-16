@@ -41,7 +41,22 @@ export interface DesktopAppUpdateManifestV1 {
   publishedAt: string;
   releaseNotes: string[];
   minSupportedVersion?: string | null;
+  historyUrl?: string | null;
   packages: DesktopAppUpdatePackageV1[];
+}
+
+export interface DesktopAppUpdateHistoryEntryV1 {
+  version: string;
+  publishedAt: string;
+  releaseNotes: string[];
+  minSupportedVersion?: string | null;
+}
+
+export interface DesktopAppUpdateHistoryManifestV1 {
+  schemaVersion: 1;
+  channel: string;
+  generatedAt: string;
+  versions: DesktopAppUpdateHistoryEntryV1[];
 }
 
 export interface DesktopAppUpdateProgressV1 {
@@ -62,6 +77,9 @@ export interface DesktopAppUpdateStateV1 {
   latestVersion?: string | null;
   publishedAt?: string | null;
   releaseNotes?: string[];
+  updateHistory?: DesktopAppUpdateHistoryEntryV1[];
+  updateHistoryLoadedAt?: string | null;
+  updateHistoryErrorMessage?: string | null;
   minSupportedVersion?: string | null;
   package?: DesktopAppUpdatePackageV1 | null;
   progress?: DesktopAppUpdateProgressV1 | null;
