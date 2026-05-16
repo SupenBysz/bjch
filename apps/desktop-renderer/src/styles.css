@@ -1122,6 +1122,7 @@ select {
 
 .workspace-shell-frame {
   --kt4-workspace-statusbar-height: 41px;
+  --workspace-primary-nav-width: 192px;
   padding: 0;
   width: 100%;
   height: 100%;
@@ -1141,7 +1142,8 @@ select {
 
 .workspace-primary-nav {
   position: relative;
-  min-width: 165px;
+  width: var(--workspace-primary-nav-width);
+  min-width: var(--workspace-primary-nav-width);
   min-height: 0;
   height: 100%;
   display: flex;
@@ -1296,7 +1298,7 @@ select {
   overflow: hidden;
   position: relative;
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr) 320px;
+  grid-template-columns: var(--workspace-primary-nav-width) minmax(0, 1fr) 320px;
 }
 
 .workspace-top-shell {
@@ -1323,7 +1325,7 @@ select {
 .workspace-whatsapp-direct-chat {
   position: absolute;
   top: 50%;
-  left: clamp(218px, 23vw, 300px);
+  left: clamp(calc(var(--workspace-primary-nav-width) + 26px), 23vw, 300px);
   z-index: 2;
   width: clamp(188px, 18vw, 260px);
   transform: translateY(-50%);
@@ -9537,7 +9539,7 @@ textarea.kt4-themed-field__input {
 }
 
 .workspace-shell-frame[data-home-scene='true'] .workspace-top-shell::before {
-  left: 164px;
+  left: var(--workspace-primary-nav-width);
   right: 0;
   background: var(--home-right-shell-bg);
   border-top-left-radius: 40px;
@@ -9559,7 +9561,7 @@ textarea.kt4-themed-field__input {
   top: 60px;
   right: 0;
   bottom: 0;
-  left: 164px;
+  left: var(--workspace-primary-nav-width);
   background: var(--home-right-shell-bg);
   border-bottom-left-radius: 40px;
   pointer-events: none;
@@ -9602,7 +9604,7 @@ textarea.kt4-themed-field__input {
 
 .workspace-shell-frame[data-home-scene='true'] .workspace-content-main {
   background: transparent;
-  grid-template-columns: 148px minmax(0, 1fr) !important;
+  grid-template-columns: var(--workspace-primary-nav-width) minmax(0, 1fr) !important;
 }
 
 .workspace-shell-frame[data-home-scene='true'] .workspace-branding {
@@ -11263,7 +11265,7 @@ textarea.kt4-themed-field__input {
 
 @media (max-width: 1320px) {
   .workspace-shell-frame[data-home-scene='true'] .workspace-content-main {
-    grid-template-columns: 148px minmax(0, 1fr) !important;
+    grid-template-columns: var(--workspace-primary-nav-width) minmax(0, 1fr) !important;
   }
 
   .home-platform-matrix {
@@ -12641,7 +12643,7 @@ textarea.kt4-themed-field__input {
   top: 60px;
   right: 0;
   bottom: 0;
-  left: 192px;
+  left: var(--workspace-primary-nav-width);
   background: var(--home-right-shell-bg);
   border-bottom-left-radius: 40px;
   pointer-events: none;
@@ -12688,7 +12690,7 @@ textarea.kt4-themed-field__input {
   top: 0;
   right: 0;
   bottom: 0;
-  left: 192px;
+  left: var(--workspace-primary-nav-width);
   background: var(--home-right-shell-bg);
   border-top-left-radius: 40px;
   pointer-events: none;
@@ -12714,7 +12716,7 @@ textarea.kt4-themed-field__input {
 }
 
 .workspace-shell-frame[data-inner-scene='true'] .workspace-whatsapp-direct-chat {
-  left: clamp(204px, 21vw, 280px);
+  left: clamp(calc(var(--workspace-primary-nav-width) + 12px), 21vw, 280px);
   width: clamp(176px, 17vw, 240px);
 }
 

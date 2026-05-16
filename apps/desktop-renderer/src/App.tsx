@@ -14274,10 +14274,10 @@ export function App() {
             style={{
               gridTemplateColumns:
                 isHomeScene
-                  ? '164px minmax(0, 1fr) 387px'
+                  ? 'var(--workspace-primary-nav-width) minmax(0, 1fr)'
                   : isInnerScene
-                    ? '192px minmax(0, 1fr) 0px'
-                    : '80px minmax(0, 1fr) 320px'
+                    ? 'var(--workspace-primary-nav-width) minmax(0, 1fr) 0px'
+                    : 'var(--workspace-primary-nav-width) minmax(0, 1fr) 320px'
             }}
           >
             <Box

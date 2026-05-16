@@ -1496,7 +1496,7 @@ test('local telegram live observer links sent echo to outgoing preparation metad
   assert.notEqual(applyPendingStart, -1);
   assert.notEqual(cacheStart, -1);
   assert.notEqual(pendingScanStart, -1);
-  const pendingSnippet = source.slice(pendingStart, pendingStart + 3400);
+  const pendingSnippet = source.slice(pendingStart, pendingStart + 5200);
   const payloadSnippet = source.slice(payloadStart, payloadStart + 3600);
   const applyPendingSnippet = source.slice(applyPendingStart, applyPendingStart + 2200);
   const cacheSnippet = source.slice(cacheStart, cacheStart + 2600);
@@ -1504,7 +1504,7 @@ test('local telegram live observer links sent echo to outgoing preparation metad
 
   assert.match(pendingSnippet, /clientMessageId: prepareRequest\.clientMessageId/);
   assert.match(pendingSnippet, /deliveredText,/);
-  assert.match(pendingSnippet, /translationStatus: 'completed'/);
+  assert.match(pendingSnippet, /const translationStatus = prepareResult\.translationStatus \|\| 'completed'/);
   assert.match(pendingSnippet, /deliveryStatus: 'sent'/);
   assert.match(pendingSnippet, /expiresAt: nowMs \+ 45000/);
   assert.match(pendingSnippet, /matchTextVariants: buildOutgoingEchoMatchTextVariants\(deliveredText\)/);
@@ -1608,7 +1608,7 @@ test('local telegram live outgoing send diagnostics expose prepare and echo stat
 
   const diagnosticsSnippet = source.slice(diagnosticsStart, diagnosticsStart + 5200);
   const prepareSnippet = source.slice(prepareStart, prepareStart + 11200);
-  const pendingSnippet = source.slice(pendingStart, pendingStart + 3600);
+  const pendingSnippet = source.slice(pendingStart, pendingStart + 5200);
 
   assert.match(source, /window\.__kt4ForceOutgoingSendProbe = \(\) =>/);
   assert.match(source, /window\.__kt4TelegramOutgoingSendDebug/);
