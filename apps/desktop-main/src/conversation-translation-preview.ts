@@ -79,7 +79,13 @@ const PROVIDER_LABELS: Record<'google-local' | 'gogopad-local', string> = {
 };
 
 export function normalizeComposerTranslationChannel(value?: string | null): ComposerTranslationChannelV1 {
-  return value === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : 'local-provider';
+  if (value === 'gpt-input-refine-translate') {
+    return 'gpt-input-refine-translate';
+  }
+  if (value === 'source-original') {
+    return 'source-original';
+  }
+  return 'local-provider';
 }
 
 export function buildConversationTranslationPreviewChannelOptions(input?: {
@@ -101,6 +107,13 @@ export function buildConversationTranslationPreviewChannelOptions(input?: {
       label: 'GPT',
       description: 'AI 润色翻译，不读取上下文',
       provider: 'ai-context',
+      enabled: true
+    },
+    {
+      id: 'source-original',
+      label: '不翻译',
+      description: '按原文发送，不扣翻译字符',
+      provider: selectedProvider,
       enabled: true
     }
   ];

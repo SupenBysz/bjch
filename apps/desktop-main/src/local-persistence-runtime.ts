@@ -354,7 +354,13 @@ function normalizeWorkspacePreferenceLanguage(value?: string | null) {
 }
 
 function normalizeComposerTranslationChannel(value?: string | null): ComposerTranslationChannelV1 {
-  return value === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : 'local-provider';
+  if (value === 'gpt-input-refine-translate') {
+    return 'gpt-input-refine-translate';
+  }
+  if (value === 'source-original') {
+    return 'source-original';
+  }
+  return 'local-provider';
 }
 
 function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {

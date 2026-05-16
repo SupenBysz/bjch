@@ -9506,18 +9506,19 @@ ${contactProfileInjectedPanelRuntime}
 
       const nowMs = Date.now();
       prunePendingOutgoingSentEchoes(nowMs);
+      const translationStatus = prepareResult.translationStatus || 'completed';
       const pendingEcho = {
         conversationId: prepareRequest.conversationId,
         clientMessageId: prepareRequest.clientMessageId,
         sourceText: prepareResult.sourceText || prepareRequest.sourceText,
-        translatedText: prepareResult.translatedText || deliveredText,
+        translatedText: translationStatus === 'not_required' ? '' : (prepareResult.translatedText || deliveredText),
         deliveredText,
         detectedSourceLang: prepareResult.detectedSourceLang,
         targetLang: prepareResult.targetLang || prepareRequest.targetLang,
         deliveredLang: prepareResult.targetLang || prepareRequest.targetLang,
         provider: prepareResult.provider || prepareRequest.provider,
         translationId: prepareResult.translationId,
-        translationStatus: 'completed',
+        translationStatus,
         deliveryStatus: 'sent',
         createdAt: nowMs,
         expiresAt: nowMs + 45000,
@@ -10158,7 +10159,29 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const requestSourceLang = prepareRequest.requestedSourceLang || (prepareRequest.sourceMode === 'auto' ? 'auto' : 'zh-Hans-CN');
-      const activeProvider = prepareRequest.provider === 'ai-context' || resolveTranslationPreviewComposerChannel(context) === 'gpt-input-refine-translate'
+      const composerChannel = resolveTranslationPreviewComposerChannel(context);
+      if (composerChannel === 'source-original') {
+        return {
+          sourceText: prepareRequest.sourceText,
+          translatedText: prepareRequest.sourceText,
+          detectedSourceLang: undefined,
+          targetLang: prepareRequest.requestedSourceLang || prepareRequest.targetLang,
+          provider: prepareRequest.provider || 'google-local',
+          translationId: '',
+          mode: 'source_original',
+          translationStatus: 'not_required',
+          billingStatus: 'not_required',
+          billingLedgerId: '',
+          reservationId: '',
+          usageVersion: '',
+          executionSide: 'client',
+          billableCharCount: 0,
+          chargedCharCount: 0,
+          aiSourceKind: 'source_original',
+          aiRequestFingerprint: ''
+        };
+      }
+      const activeProvider = prepareRequest.provider === 'ai-context' || composerChannel === 'gpt-input-refine-translate'
         ? 'ai-context'
         : 'local';
       const forward = await bridge.requestLocalTranslationPreview({
@@ -10342,6 +10365,7 @@ ${contactProfileInjectedPanelRuntime}
           targetLang: (preparedTranslation && preparedTranslation.targetLang) || prepareRequest.targetLang,
           provider: (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider,
           translationId: preparedTranslation && preparedTranslation.translationId,
+          translationStatus: preparedTranslation && preparedTranslation.translationStatus,
           billingStatus: preparedTranslation && preparedTranslation.billingStatus,
           billingLedgerId: preparedTranslation && preparedTranslation.billingLedgerId,
           reservationId: preparedTranslation && preparedTranslation.reservationId
@@ -11168,9 +11192,13 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveTranslationPreviewComposerChannel(context) {
-      return context && context.composerTranslationChannel === 'gpt-input-refine-translate'
-        ? 'gpt-input-refine-translate'
-        : 'local-provider';
+      if (context && context.composerTranslationChannel === 'gpt-input-refine-translate') {
+        return 'gpt-input-refine-translate';
+      }
+      if (context && context.composerTranslationChannel === 'source-original') {
+        return 'source-original';
+      }
+      return 'local-provider';
     }
 
     function resolveTranslationPreviewEffectiveProvider(context) {
@@ -11190,6 +11218,7 @@ ${contactProfileInjectedPanelRuntime}
         ? context.availableTranslationChannels.filter((option) => option && option.enabled !== false)
         : [];
       const hasGptChannel = channelOptions.some((option) => option.id === 'gpt-input-refine-translate');
+      const hasSourceOriginalChannel = channelOptions.some((option) => option.id === 'source-original');
       const options = localProviders.map((option) => ({
         id: 'local-provider:' + option.id,
         providerId: option.id,
@@ -11208,6 +11237,16 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
+      if (hasSourceOriginalChannel || channelOptions.length === 0) {
+        options.push({
+          id: 'source-original',
+          providerId: selectedProvider,
+          channel: 'source-original',
+          label: '不翻译',
+          description: '按原文发送，不扣翻译字符',
+          enabled: true
+        });
+      }
       return options;
     }
 
@@ -11217,6 +11256,13 @@ ${contactProfileInjectedPanelRuntime}
           label: 'GPT',
           key: 'gpt-input-refine-translate',
           title: 'GPT 通道：AI 润色翻译，不读取上下文'
+        };
+      }
+      if (resolveTranslationPreviewComposerChannel(context) === 'source-original') {
+        return {
+          label: '不翻译',
+          key: 'source-original',
+          title: '不翻译：按原文发送，不扣翻译字符'
         };
       }
       const providerLabel =
@@ -11346,7 +11392,7 @@ ${contactProfileInjectedPanelRuntime}
           button.dataset.kt4PreviewChannel = option.channel;
           button.title = option.description || option.label;
           const descriptor = resolveTelegramMessageDisplayProviderDescriptor(
-            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.providerId
+            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.channel === 'source-original' ? 'source-original' : option.providerId
           ) || resolveTelegramMessageDisplayProviderDescriptor(option.label);
           const icon = document.createElement('span');
           icon.className = 'kt4-telegram-translation-preview-provider-option-icon';
@@ -11363,7 +11409,7 @@ ${contactProfileInjectedPanelRuntime}
           button.classList.toggle(
             'is-active',
             option.channel === selectedChannel &&
-              (option.channel === 'gpt-input-refine-translate' || option.providerId === selectedProvider)
+              (option.channel === 'gpt-input-refine-translate' || option.channel === 'source-original' || option.providerId === selectedProvider)
           );
           button.addEventListener('click', (event) => {
             event.preventDefault();
@@ -12164,6 +12210,32 @@ ${contactProfileInjectedPanelRuntime}
         enabled: !!(context && context.enabled),
         mode: translationPreviewMode
       });
+      const sourceText = getTranslationPreviewInputText(inputNode).trim();
+      if (resolveTranslationPreviewComposerChannel(context) === 'source-original') {
+        const sourceOriginalFingerprint = JSON.stringify({
+          kind: 'source-original-preview',
+          conversationId: context && typeof context.conversationId === 'string' ? context.conversationId : '',
+          sourceText,
+          sourceMode: translationPreviewSourceMode
+        });
+        clearTelegramPreparedOutgoingTranslation();
+        applyTranslationPreviewLineLayout(shell, sourceText, inputNode);
+        syncTranslationPreviewPanelActions(shell, context, sourceText);
+        if (shouldSkipTranslationPreviewRender(shell, sourceOriginalFingerprint)) {
+          return;
+        }
+        setTranslationPreviewMessage(
+          shell,
+          sourceText ? '不翻译，按原文发送' : '输入内容后按原文发送',
+          {
+            state: sourceText ? 'ready' : 'idle',
+            meta: '原文发送，不扣翻译字符',
+            renderFingerprint: sourceOriginalFingerprint
+          }
+        );
+        updateTelegramManagedComposerSendButton(inputNode, 'source_original_preview_ready');
+        return;
+      }
       if (!context || !context.enabled || !context.targetLang) {
         clearTelegramPreparedOutgoingTranslation();
         if (shouldSkipTranslationPreviewRender(shell, contextFingerprint)) {
@@ -12183,7 +12255,6 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      const sourceText = getTranslationPreviewInputText(inputNode).trim();
       applyTranslationPreviewLineLayout(shell, sourceText, inputNode);
       syncTranslationPreviewPanelActions(shell, context, sourceText);
       const aiPendingFingerprint = normalizeWhitespace(shell.dataset.kt4AIPending || '');
@@ -13835,6 +13906,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!descriptor || !descriptor.kind) {
         return '';
       }
+      if (descriptor.kind === 'source-original') {
+        return '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false"><path d="M512 960c-246.4 0-448-201.6-448-448s201.6-448 448-448 448 201.6 448 448-201.6 448-448 448zM512 120C296.384 120 120 296.384 120 512S296.384 904 512 904 904 727.616 904 512 727.616 120 512 120z m235.2 369.6c-53.184-5.632-103.616-19.584-148.416-44.8-47.552 22.4-100.8 39.168-151.168 50.368l-25.216-44.8c44.8-8.32 89.6-22.4 131.584-39.168-27.968-25.216-50.368-56-61.568-92.416h-36.416v-44.8h265.984v44.8A237.76 237.76 0 0 1 646.4 416.832c39.232 13.952 78.4 25.152 117.632 27.968l-16.832 44.8z m-81.216-168H539.968c14.08 28.032 33.664 50.368 58.88 67.2 25.152-16.832 50.368-39.168 67.2-67.2z m-369.6-25.216l36.416-36.416a617.6 617.6 0 0 1 89.6 81.28l-36.416 36.352a412.992 412.992 0 0 0-89.6-81.216z m86.784 347.2c14.08-13.952 28.032-30.784 44.8-47.552l14.08 55.936c-30.848 33.664-64.448 67.2-100.864 95.232l-19.584-47.616a44.992 44.992 0 0 0 14.016-30.784V470.016H260.032v-50.432h123.2v224zM570.88 570.88H472.768v-47.616H570.88v-44.8h50.368v44.8h106.432v47.616H621.184v53.184h131.584v50.368H621.184v89.6H570.88v-89.6H450.368V624H570.88v-53.184z"></path><line x1="242" y1="242" x2="782" y2="782" stroke="#d81e06" stroke-width="82" stroke-linecap="round"></line></svg>';
+      }
       if (descriptor.kind === 'google') {
         return '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false"><path d="M853.333333 213.333333h-389.12L426.666667 85.333333H170.666667a85.589333 85.589333 0 0 0-85.333334 85.333334v554.666666a85.589333 85.589333 0 0 0 85.333334 85.333334h298.666666l42.666667 128h341.333333a85.589333 85.589333 0 0 0 85.333334-85.333334V298.666667a85.589333 85.589333 0 0 0-85.333334-85.333334zM305.92 622.506667a174.506667 174.506667 0 0 1 0-349.013334 168.490667 168.490667 0 0 1 116.906667 45.653334l2.986666 2.56-52.48 50.346666-2.56-2.133333a92.672 92.672 0 0 0-64.853333-25.173333 103.253333 103.253333 0 0 0 0 206.506666 87.424 87.424 0 0 0 90.453333-62.293333H302.08V422.826667h168.533333l0.426667 2.986666a133.973333 133.973333 0 0 1 2.133333 26.026667 161.749333 161.749333 0 0 1-167.253333 170.666667z m257.28-72.96a425.898667 425.898667 0 0 0 50.773333 72.533333l-23.04 22.613333-27.733333-95.146666z m32.853333-32.426667h-42.24l-13.226666-44.373333h170.24a327.722667 327.722667 0 0 1-66.56 116.906666 391.722667 391.722667 0 0 1-48.213334-72.533333zM896 853.333333a42.666667 42.666667 0 0 1-42.666667 42.666667h-298.666666l85.333333-85.333333-34.56-118.186667 39.253333-39.253333L759.04 768l31.146667-31.146667-115.626667-114.346666a372.522667 372.522667 0 0 0 81.92-149.76H810.666667v-44.373334h-155.306667V384h-44.373333v44.373333h-83.626667L477.013333 256H853.333333a42.666667 42.666667 0 0 1 42.666667 42.666667z"></path></svg>';
       }
@@ -13855,6 +13929,14 @@ ${contactProfileInjectedPanelRuntime}
       const normalized = normalizeTelegramMessageDisplayProviderKey(provider);
       if (!normalized || normalized === 'archive-source') {
         return null;
+      }
+      if (normalized === 'source-original' || normalized === 'source_original' || normalized === 'not_required' || normalized.includes('source-original') || normalized.includes('不翻译')) {
+        return {
+          key: normalized,
+          kind: 'source-original',
+          title: '不翻译',
+          label: '原'
+        };
       }
       if (normalized.includes('google')) {
         return {
@@ -16018,6 +16100,24 @@ const telegramAdapterStyles = String.raw`
   pointer-events: auto;
 }
 
+.kt4-telegram-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-telegram-translation-preview-toolbar {
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  gap: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.kt4-telegram-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-telegram-translation-preview-toolbar > :not([data-kt4-preview-role="provider-menu"]) {
+  display: none !important;
+}
+
+.kt4-telegram-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-telegram-translation-preview-provider-menu {
+  pointer-events: auto;
+}
+
 .composer-wrapper:has(.ComposerEmbeddedMessage.open.shown) .kt4-telegram-translation-preview-toolbar {
   top: -82px;
 }
@@ -16100,6 +16200,11 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
 .kt4-telegram-translation-preview-provider-option-icon[data-kt4-provider-kind="gpt"],
 .kt4-whatsapp-translation-preview-provider-option-icon[data-kt4-provider-kind="gpt"] {
   color: #13227a;
+}
+
+.kt4-telegram-translation-preview-provider-option-icon[data-kt4-provider-kind="source-original"],
+.kt4-whatsapp-translation-preview-provider-option-icon[data-kt4-provider-kind="source-original"] {
+  color: #515151;
 }
 
 .kt4-telegram-translation-preview-provider-option-label,
@@ -16256,6 +16361,12 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
   color: #13227a;
 }
 
+.kt4-telegram-translation-preview-tab-provider[data-kt4-provider-kind="source-original"],
+.kt4-whatsapp-translation-preview-tab-provider[data-kt4-provider-kind="source-original"] {
+  background: rgba(255, 255, 255, 0.96);
+  color: #515151;
+}
+
 .kt4-telegram-translation-preview-pill {
   border-color: rgba(255, 255, 255, 0.34);
   color: rgba(255, 255, 255, 0.84);
@@ -16359,6 +16470,12 @@ body:has(.AttachMenu .bubble.menu-container.open) .kt4-telegram-translation-prev
 .kt4-telegram-translation-preview-panel-provider[data-kt4-provider-kind="gpt"] {
   background: rgba(255, 255, 255, 0.96);
   color: #13227a;
+  border-color: transparent;
+}
+
+.kt4-telegram-translation-preview-panel-provider[data-kt4-provider-kind="source-original"] {
+  background: rgba(255, 255, 255, 0.96);
+  color: #515151;
   border-color: transparent;
 }
 
@@ -22285,9 +22402,13 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveWhatsAppTranslationPreviewComposerChannel(context) {
-      return context && context.composerTranslationChannel === 'gpt-input-refine-translate'
-        ? 'gpt-input-refine-translate'
-        : 'local-provider';
+      if (context && context.composerTranslationChannel === 'gpt-input-refine-translate') {
+        return 'gpt-input-refine-translate';
+      }
+      if (context && context.composerTranslationChannel === 'source-original') {
+        return 'source-original';
+      }
+      return 'local-provider';
     }
 
     function resolveWhatsAppTranslationPreviewEffectiveProvider(context) {
@@ -22307,6 +22428,7 @@ ${contactProfileInjectedPanelRuntime}
         ? context.availableTranslationChannels.filter((option) => option && option.enabled !== false)
         : [];
       const hasGptChannel = channelOptions.some((option) => option.id === 'gpt-input-refine-translate');
+      const hasSourceOriginalChannel = channelOptions.some((option) => option.id === 'source-original');
       const options = localProviders.map((option) => ({
         id: 'local-provider:' + option.id,
         providerId: option.id,
@@ -22325,6 +22447,16 @@ ${contactProfileInjectedPanelRuntime}
           enabled: true
         });
       }
+      if (hasSourceOriginalChannel || channelOptions.length === 0) {
+        options.push({
+          id: 'source-original',
+          providerId: selectedProvider,
+          channel: 'source-original',
+          label: '不翻译',
+          description: '按原文发送，不扣翻译字符',
+          enabled: true
+        });
+      }
       return options;
     }
 
@@ -22334,6 +22466,13 @@ ${contactProfileInjectedPanelRuntime}
           label: 'GPT',
           key: 'gpt-input-refine-translate',
           title: 'GPT 通道：AI 润色翻译，不读取上下文'
+        };
+      }
+      if (resolveWhatsAppTranslationPreviewComposerChannel(context) === 'source-original') {
+        return {
+          label: '不翻译',
+          key: 'source-original',
+          title: '不翻译：按原文发送，不扣翻译字符'
         };
       }
       const providerLabel =
@@ -22663,7 +22802,7 @@ ${contactProfileInjectedPanelRuntime}
           button.dataset.kt4PreviewChannel = option.channel;
           button.title = option.description || option.label;
           const descriptor = resolveWhatsAppMessageDisplayProviderDescriptor(
-            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.providerId
+            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.channel === 'source-original' ? 'source-original' : option.providerId
           ) || resolveWhatsAppMessageDisplayProviderDescriptor(option.label);
           const icon = document.createElement('span');
           icon.className = 'kt4-whatsapp-translation-preview-provider-option-icon';
@@ -22680,7 +22819,7 @@ ${contactProfileInjectedPanelRuntime}
           button.classList.toggle(
             'is-active',
             option.channel === selectedChannel &&
-              (option.channel === 'gpt-input-refine-translate' || option.providerId === selectedProvider)
+              (option.channel === 'gpt-input-refine-translate' || option.channel === 'source-original' || option.providerId === selectedProvider)
           );
           button.addEventListener('click', (event) => {
             event.preventDefault();
@@ -23690,6 +23829,35 @@ ${contactProfileInjectedPanelRuntime}
         mode: translationPreviewMode,
         activeProvider: activePreviewProvider
       });
+      const sourceText = readWhatsAppOutgoingSourceText(inputNode);
+      if (resolveWhatsAppTranslationPreviewComposerChannel(context) === 'source-original') {
+        const sourceOriginalFingerprint = JSON.stringify({
+          kind: 'source-original-preview',
+          conversationId: context && typeof context.conversationId === 'string' ? context.conversationId : '',
+          sourceText,
+          sourceMode: translationPreviewSourceMode
+        });
+        clearWhatsAppPreparedOutgoingTranslation();
+        clearWhatsAppOutgoingSendStatus();
+        syncWhatsAppTranslationPreviewPanelActions(shell, context);
+        setWhatsAppManagedComposerState(sourceText ? 'ready' : 'idle', 'managed_composer_source_original_preview', {
+          lastSourceTextCharCount: sourceText.length
+        });
+        if (shouldSkipWhatsAppTranslationPreviewRender(shell, sourceOriginalFingerprint)) {
+          return;
+        }
+        setWhatsAppTranslationPreviewMessage(
+          shell,
+          sourceText ? '不翻译，按原文发送' : '输入内容后按原文发送',
+          {
+            state: sourceText ? 'ready' : 'idle',
+            meta: '原文发送，不扣翻译字符',
+            renderFingerprint: sourceOriginalFingerprint
+          }
+        );
+        updateWhatsAppManagedComposerSendButton(inputNode, 'source_original_preview_ready');
+        return;
+      }
       if (!context || !context.enabled || !context.targetLang) {
         clearWhatsAppPreparedOutgoingTranslation();
         if (shouldSkipWhatsAppTranslationPreviewRender(shell, contextFingerprint)) {
@@ -23709,7 +23877,6 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      const sourceText = readWhatsAppOutgoingSourceText(inputNode);
       const currentInputText = sourceText;
       const outgoingStatus = translationPreviewOutgoingStatus;
       if (
@@ -26524,18 +26691,19 @@ ${contactProfileInjectedPanelRuntime}
 
       const nowMs = Date.now();
       prunePendingOutgoingSentEchoes(nowMs);
+      const translationStatus = prepareResult.translationStatus || 'completed';
       const pendingEcho = {
         conversationId: prepareRequest.conversationId,
         clientMessageId: prepareRequest.clientMessageId,
         sourceText: prepareResult.sourceText || prepareRequest.sourceText,
-        translatedText: prepareResult.translatedText || deliveredText,
+        translatedText: translationStatus === 'not_required' ? '' : (prepareResult.translatedText || deliveredText),
         deliveredText,
         detectedSourceLang: prepareResult.detectedSourceLang,
         targetLang: prepareResult.targetLang || prepareRequest.targetLang,
         deliveredLang: prepareResult.targetLang || prepareRequest.targetLang,
         provider: prepareResult.provider || prepareRequest.provider,
         translationId: prepareResult.translationId,
-        translationStatus: 'completed',
+        translationStatus,
         deliveryStatus: 'sent',
         createdAt: nowMs,
         expiresAt: nowMs + 45000,
@@ -27006,7 +27174,29 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const requestSourceLang = prepareRequest.requestedSourceLang || (prepareRequest.sourceMode === 'auto' ? 'auto' : 'zh-Hans-CN');
-      const activeProvider = prepareRequest.provider === 'ai-context' || resolveWhatsAppTranslationPreviewComposerChannel(context) === 'gpt-input-refine-translate'
+      const composerChannel = resolveWhatsAppTranslationPreviewComposerChannel(context);
+      if (composerChannel === 'source-original') {
+        return {
+          sourceText: prepareRequest.sourceText,
+          translatedText: prepareRequest.sourceText,
+          detectedSourceLang: undefined,
+          targetLang: prepareRequest.requestedSourceLang || prepareRequest.targetLang,
+          provider: prepareRequest.provider || 'google-local',
+          translationId: '',
+          mode: 'source_original',
+          translationStatus: 'not_required',
+          billingStatus: 'not_required',
+          billingLedgerId: '',
+          reservationId: '',
+          usageVersion: '',
+          executionSide: 'client',
+          billableCharCount: 0,
+          chargedCharCount: 0,
+          aiSourceKind: 'source_original',
+          aiRequestFingerprint: ''
+        };
+      }
+      const activeProvider = prepareRequest.provider === 'ai-context' || composerChannel === 'gpt-input-refine-translate'
         ? 'ai-context'
         : 'local';
       const forward = await bridge.requestLocalTranslationPreview({
@@ -27198,6 +27388,7 @@ ${contactProfileInjectedPanelRuntime}
           targetLang: (preparedTranslation && preparedTranslation.targetLang) || prepareRequest.targetLang,
           provider: (preparedTranslation && preparedTranslation.provider) || prepareRequest.provider,
           translationId: preparedTranslation && preparedTranslation.translationId,
+          translationStatus: preparedTranslation && preparedTranslation.translationStatus,
           billingStatus: preparedTranslation && preparedTranslation.billingStatus,
           billingLedgerId: preparedTranslation && preparedTranslation.billingLedgerId,
           reservationId: preparedTranslation && preparedTranslation.reservationId
@@ -30370,6 +30561,25 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   pointer-events: auto;
 }
 
+.kt4-whatsapp-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-whatsapp-translation-preview-toolbar {
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  gap: 0;
+  max-width: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.kt4-whatsapp-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-whatsapp-translation-preview-toolbar > :not([data-kt4-preview-role="provider-menu"]) {
+  display: none !important;
+}
+
+.kt4-whatsapp-translation-preview-shell[data-kt4-composer-translation-channel="source-original"] .kt4-whatsapp-translation-preview-provider-menu {
+  pointer-events: auto;
+}
+
 .kt4-whatsapp-translation-preview-shell[data-kt4-whatsapp-composer-avoidance="quote-active"] .kt4-whatsapp-translation-preview-toolbar {
   left: 0 !important;
   right: 0 !important;
@@ -30742,6 +30952,12 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
 .kt4-whatsapp-translation-preview-panel-provider[data-kt4-provider-kind="gpt"] {
   background: rgba(255, 255, 255, 0.96);
   color: #13227a;
+  border-color: transparent;
+}
+
+.kt4-whatsapp-translation-preview-panel-provider[data-kt4-provider-kind="source-original"] {
+  background: rgba(255, 255, 255, 0.96);
+  color: #515151;
   border-color: transparent;
 }
 

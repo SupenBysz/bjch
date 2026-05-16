@@ -9848,6 +9848,15 @@ export function App() {
       active = false;
     };
   }, [checkWhatsAppDuplicateFanBadge, whatsappCurrentConversationDuplicateFanLookup, whatsappDuplicateFanSelfFingerprint]);
+  const whatsappCurrentConversationDuplicateFanVisibleCount = useMemo(() => {
+    if (whatsappCurrentConversationDuplicateFan.status !== 'hit') {
+      return 0;
+    }
+    return buildWhatsAppDuplicateFanDetailRecords(
+      whatsappCurrentConversationDuplicateFan.matches,
+      whatsappDuplicateFanSelfContext
+    ).length;
+  }, [whatsappCurrentConversationDuplicateFan, whatsappDuplicateFanSelfContext]);
   const openWhatsAppDuplicateFanDetailWindow = useCallback((
     state: WhatsAppDuplicateFanBadgeState,
     fallbackPhone?: string
@@ -19456,14 +19465,14 @@ export function App() {
                       ) : null}
                     </button>
                   </Tooltip>
-                  {whatsappCurrentConversationDuplicateFan.status === 'hit' ? (
+                  {whatsappCurrentConversationDuplicateFanVisibleCount > 0 ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                      <Tooltip label="查看重粉记录" withArrow openDelay={120}>
+                      <Tooltip label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`} withArrow openDelay={120}>
                         <button
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
-                          aria-label="查看重粉记录"
+                          aria-label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
                           onClick={() => openWhatsAppDuplicateFanDetailWindow(
                             whatsappCurrentConversationDuplicateFan,
                             whatsappCurrentConversationDuplicateFanLookup?.normalizedValue
@@ -19472,7 +19481,7 @@ export function App() {
                           <span className="workspace-statusbar__meta-icon workspace-statusbar__duplicate-fan-icon" aria-hidden="true">
                             <WhatsAppDuplicateFanIcon size={16} />
                           </span>
-                          <Text span className="workspace-statusbar__value">重粉</Text>
+                          <Text span className="workspace-statusbar__value">重粉 {whatsappCurrentConversationDuplicateFanVisibleCount}</Text>
                         </button>
                       </Tooltip>
                     </>

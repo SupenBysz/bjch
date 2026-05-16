@@ -12,7 +12,7 @@ export type TranslationProviderIdV1 =
 
 export type TranslationModeV1 = 'translate' | 'translate_with_context' | 'refine_translate' | 'reply_suggest';
 
-export type ComposerTranslationChannelV1 = 'local-provider' | 'gpt-input-refine-translate';
+export type ComposerTranslationChannelV1 = 'local-provider' | 'gpt-input-refine-translate' | 'source-original';
 
 export type TranslationObservedConsumptionModeV1 = 'character' | 'port' | 'day';
 
