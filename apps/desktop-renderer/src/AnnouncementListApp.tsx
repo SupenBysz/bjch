@@ -1,3 +1,5 @@
+import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
+import { t } from './i18n/t';
 import { useEffect, useRef, useState } from 'react';
 import { IconCircleCheck, IconLoader2, IconRefresh, IconX } from '@tabler/icons-react';
 import type {
@@ -31,7 +33,11 @@ interface AnnouncementMutationArgs {
   source: 'home_card' | 'panel' | 'modal' | 'list' | 'detail';
 }
 
-function resolveLocale(value: string | null): AnnouncementLocaleV1 {
+function resolveUiLocale(value: string | null): DesktopUiLocale {
+  return normalizeDesktopUiLocale(value) ?? DEFAULT_DESKTOP_UI_LOCALE;
+}
+
+function resolveAnnouncementLocale(value: DesktopUiLocale): AnnouncementLocaleV1 {
   return value === 'en-US' ? 'en-US' : 'zh-CN';
 }
 
@@ -43,10 +49,11 @@ export function AnnouncementListApp() {
   const bridge = (window as Window & { kt4Desktop?: AnnouncementListBridgeApi }).kt4Desktop;
   const readMarkedRef = useRef<string | null>(null);
   const params = new URLSearchParams(window.location.search);
-  const locale = resolveLocale(params.get('locale'));
+  const uiLocale = resolveUiLocale(params.get('locale'));
+  const locale = resolveAnnouncementLocale(uiLocale);
   const theme = resolveWindowThemeFromLocation();
-  const title = locale === 'zh-CN' ? '公告中心' : 'Announcement Center';
-  const subtitle = locale === 'zh-CN' ? '查看平台公告、未读提醒与工作台通知' : 'Review platform announcements, unread notices and workspace updates';
+  const title = t(uiLocale, 'announcement.center.title');
+  const subtitle = t(uiLocale, 'announcement.center.subtitle');
   const [snapshot, setSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -173,17 +180,17 @@ export function AnnouncementListApp() {
   }
 
   const filters: Array<{ id: AnnouncementCenterFilter; label: string; count: number }> = [
-    { id: 'all', label: locale === 'zh-CN' ? '全部' : 'All', count: items.length },
-    { id: 'unread', label: locale === 'zh-CN' ? '未读' : 'Unread', count: unreadItems.length },
-    { id: 'important', label: locale === 'zh-CN' ? '重要' : 'Important', count: importantItems.length }
+    { id: 'all', label: t(uiLocale, 'announcement.filter.all'), count: items.length },
+    { id: 'unread', label: t(uiLocale, 'announcement.filter.unread'), count: unreadItems.length },
+    { id: 'important', label: t(uiLocale, 'announcement.filter.important'), count: importantItems.length }
   ];
   const statusText = snapshot?.source === 'cache'
-    ? locale === 'zh-CN' ? '缓存公告' : 'Cached announcements'
+    ? t(uiLocale, 'announcement.status.cached')
     : snapshot?.source === 'static'
-      ? locale === 'zh-CN' ? '本地公告' : 'Local announcements'
+      ? t(uiLocale, 'announcement.status.local')
       : snapshot?.lastError
-        ? locale === 'zh-CN' ? '同步失败' : 'Sync failed'
-        : locale === 'zh-CN' ? '已同步' : 'Synced';
+        ? t(uiLocale, 'announcement.status.syncFailed')
+        : t(uiLocale, 'announcement.status.synced');
   const statusTone = snapshot?.source === 'cache' || snapshot?.source === 'static'
     ? 'ready'
     : snapshot?.status ?? 'ready';
@@ -206,7 +213,7 @@ export function AnnouncementListApp() {
               className="announcement-center-window__icon-button"
               onClick={() => void handleRefresh()}
               disabled={refreshing}
-              aria-label={locale === 'zh-CN' ? '刷新公告' : 'Refresh announcements'}
+              aria-label={t(uiLocale, 'announcement.refresh')}
             >
               <IconRefresh size={16} stroke={1.8} />
             </button>
@@ -214,7 +221,7 @@ export function AnnouncementListApp() {
               type="button"
               className="announcement-center-window__icon-button"
               onClick={() => window.close()}
-              aria-label="Close"
+              aria-label={t(uiLocale, 'common.close')}
             >
               <IconX size={16} stroke={1.9} />
             </button>
@@ -222,7 +229,7 @@ export function AnnouncementListApp() {
         </header>
 
         <div className="announcement-center-window__toolbar window-no-drag">
-          <div className="announcement-center-window__filters" role="tablist" aria-label={locale === 'zh-CN' ? '公告筛选' : 'Announcement filters'}>
+          <div className="announcement-center-window__filters" role="tablist" aria-label={t(uiLocale, 'announcement.center.title')}>
             {filters.map((item) => (
               <button
                 key={item.id}
@@ -244,12 +251,12 @@ export function AnnouncementListApp() {
             {loading ? (
               <div className="announcement-center-window__state">
                 <IconLoader2 size={16} stroke={1.8} />
-                <span>{locale === 'zh-CN' ? '正在加载公告...' : 'Loading announcements...'}</span>
+                <span>{t(uiLocale, 'announcement.loading')}</span>
               </div>
             ) : filteredItems.length === 0 ? (
               <div className="announcement-center-window__state announcement-center-window__state--empty">
                 <IconCircleCheck size={17} stroke={1.8} />
-                <span>{locale === 'zh-CN' ? '暂无符合条件的公告' : 'No matching announcements'}</span>
+                <span>{t(uiLocale, 'announcement.noMatching')}</span>
               </div>
             ) : (
               filteredItems.map((item) => {
@@ -267,8 +274,8 @@ export function AnnouncementListApp() {
                     onClick={() => setSelectedId(item.id)}
                   >
                     <span className="announcement-center-item__meta">
-                      <span className="announcement-center-item__severity">{announcementSeverityLabel(item, locale)}</span>
-                      <span>{formatAnnouncementDate(item.publishedAt, locale)}</span>
+                      <span className="announcement-center-item__severity">{announcementSeverityLabel(item, uiLocale)}</span>
+                      <span>{formatAnnouncementDate(item.publishedAt, uiLocale)}</span>
                     </span>
                     <span className="announcement-center-item__title">{item.title}</span>
                     <span className="announcement-center-item__summary">{content}</span>
@@ -281,11 +288,11 @@ export function AnnouncementListApp() {
           <section className="announcement-center-window__detail kt4-themed-scrollbar window-no-drag">
             <AnnouncementContent
               item={selectedItem}
-              locale={locale}
+              locale={uiLocale}
               loading={loading}
               variant="center"
-              emptyTitle={locale === 'zh-CN' ? '选择一条公告' : 'Select an announcement'}
-              emptyDescription={locale === 'zh-CN' ? '左侧列表中的公告会在这里展示完整内容。' : 'Full announcement content appears here.'}
+              emptyTitle={t(uiLocale, 'announcement.selectTitle')}
+              emptyDescription={t(uiLocale, 'announcement.selectDescription')}
               onDismiss={handleDismiss}
               onAction={handleAction}
             />

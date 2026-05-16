@@ -1,3 +1,5 @@
+import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
+import { t } from './i18n/t';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconExternalLink, IconLoader2, IconX } from '@tabler/icons-react';
 import type {
@@ -26,7 +28,11 @@ interface AnnouncementDetailBridgeApi {
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<unknown>;
 }
 
-function resolveLocale(value: string | null): AnnouncementLocaleV1 {
+function resolveUiLocale(value: string | null): DesktopUiLocale {
+  return normalizeDesktopUiLocale(value) ?? DEFAULT_DESKTOP_UI_LOCALE;
+}
+
+function resolveAnnouncementLocale(value: DesktopUiLocale): AnnouncementLocaleV1 {
   return value === 'en-US' ? 'en-US' : 'zh-CN';
 }
 
@@ -47,18 +53,17 @@ function formatDate(value: string | undefined, locale: AnnouncementLocaleV1) {
   }).format(new Date(timestamp));
 }
 
-function severityTitle(item: ClientAnnouncementV1, locale: AnnouncementLocaleV1) {
-  const zh = locale !== 'en-US';
+function severityTitle(item: ClientAnnouncementV1, locale: DesktopUiLocale) {
   if (item.severity === 'critical') {
-    return zh ? '重要公告' : 'Critical announcement';
+    return t(locale, 'announcement.severityTitle.critical');
   }
   if (item.severity === 'warning') {
-    return zh ? '提醒公告' : 'Warning announcement';
+    return t(locale, 'announcement.severityTitle.warning');
   }
   if (item.severity === 'success') {
-    return zh ? '更新公告' : 'Update announcement';
+    return t(locale, 'announcement.severityTitle.success');
   }
-  return zh ? '平台公告' : 'Announcement';
+  return t(locale, 'announcement.severityTitle.info');
 }
 
 function isSafeHttpsUrl(value: string | undefined) {
@@ -77,15 +82,16 @@ export function AnnouncementDetailApp() {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const readMarkedRef = useRef<string | null>(null);
   const params = new URLSearchParams(window.location.search);
-  const locale = resolveLocale(params.get('locale'));
+  const uiLocale = resolveUiLocale(params.get('locale'));
+  const locale = resolveAnnouncementLocale(uiLocale);
   const theme = resolveWindowThemeFromLocation();
   const announcementId = params.get('announcementId')?.trim() ?? '';
   const [item, setItem] = useState<ClientAnnouncementV1 | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    document.title = locale === 'zh-CN' ? '公告详情' : 'Announcement detail';
-  }, [locale]);
+    document.title = t(uiLocale, 'announcement.detail.title');
+  }, [uiLocale]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,9 +176,10 @@ export function AnnouncementDetailApp() {
   const bodyText = item?.body.trim() ?? '';
   const displaySummary = summaryText && bodyText && summaryText !== bodyText ? summaryText : '';
   const displayBody = bodyText || summaryText || item?.title || '';
-  const actionLabel = item?.action?.label || (locale === 'zh-CN' ? '查看详情' : 'Open');
-  const summaryLabel = locale === 'zh-CN' ? '摘要' : 'Summary';
-  const bodyLabel = locale === 'zh-CN' ? '正文' : 'Details';
+  const actionLabel = item?.action?.label || t(uiLocale, 'announcement.action.open');
+  const summaryLabel = t(uiLocale, 'announcement.summary');
+  const bodyLabel = t(uiLocale, 'announcement.details');
+  const detailTitle = t(uiLocale, 'announcement.detail.title');
 
   return (
     <ThemedWindowShell ref={shellRef} className="announcement-detail-shell" kind="announcement-detail" theme={theme as DesktopWindowTheme}>
@@ -183,12 +190,12 @@ export function AnnouncementDetailApp() {
               <span className="announcement-detail-window__title-icon" aria-hidden="true">
                 <img src={announcementIcon} alt="" />
               </span>
-              <span>{item ? severityTitle(item, locale) : locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}</span>
+              <span>{item ? severityTitle(item, uiLocale) : detailTitle}</span>
             </div>
-            <h1>{item?.title ?? (locale === 'zh-CN' ? '公告详情' : 'Announcement detail')}</h1>
+            <h1>{item?.title ?? detailTitle}</h1>
             {item ? <p>{formatDate(item.publishedAt, locale)}</p> : null}
           </div>
-          <button type="button" className="announcement-detail-window__close" onClick={() => window.close()} aria-label="Close">
+          <button type="button" className="announcement-detail-window__close" onClick={() => window.close()} aria-label={t(uiLocale, 'common.close')}>
             <IconX size={16} stroke={1.9} />
           </button>
         </header>
@@ -202,7 +209,7 @@ export function AnnouncementDetailApp() {
           {loading ? (
             <div className="announcement-detail-window__state">
               <IconLoader2 size={16} stroke={1.8} />
-              <span>{locale === 'zh-CN' ? '正在加载公告...' : 'Loading announcement...'}</span>
+              <span>{t(uiLocale, 'announcement.loading')}</span>
             </div>
           ) : item ? (
             <>
@@ -219,7 +226,7 @@ export function AnnouncementDetailApp() {
             </>
           ) : (
             <div className="announcement-detail-window__state">
-              <span>{locale === 'zh-CN' ? '公告不存在或已过期' : 'This announcement is unavailable or expired.'}</span>
+              <span>{t(uiLocale, 'announcement.unavailable')}</span>
             </div>
           )}
         </main>
@@ -234,7 +241,7 @@ export function AnnouncementDetailApp() {
                 window.close();
               }}
             >
-              {locale === 'zh-CN' ? '不再显示' : 'Dismiss'}
+              {t(uiLocale, 'announcement.dismiss')}
             </button>
             {item.action && item.action.type !== 'none' ? (
               <button type="button" className="announcement-detail-window__action" onClick={handleAction}>

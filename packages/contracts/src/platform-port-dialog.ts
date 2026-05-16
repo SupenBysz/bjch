@@ -1,3 +1,4 @@
+import type { DesktopUiLocale } from './desktop-ui-locale';
 import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopSocialProxyAssignmentModeV1,
@@ -27,7 +28,7 @@ export interface DesktopPlatformPortDialogStateV1 {
 }
 
 export interface DesktopPlatformPortDialogPayloadV1 {
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopUiLocale;
   dialog: DesktopPlatformPortDialogStateV1;
   platformLabel: string;
   draft: DesktopPlatformPortDialogDraftV1;

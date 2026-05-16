@@ -40,7 +40,9 @@ import {
 import { createConversationPipelineSkeleton } from '@kt4/conversation-pipeline';
 import { createDebugAgentSkeleton } from '@kt4/debug-agent';
 import type {
+  AnnouncementLocaleV1,
   ConversationArchiveQueryAssetUploadQueueInputV1,
+  DesktopUiLocale,
   ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationContextInputV1,
   ConversationArchiveQueryConversationMessageRowV1,
@@ -167,7 +169,7 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1
 } from '@kt4/contracts';
-import { buildWhatsAppDirectChatUrl, normalizeWhatsAppPhoneInput } from '@kt4/contracts';
+import { buildWhatsAppDirectChatUrl, isChineseDesktopUiLocale, normalizeDesktopUiLocale, normalizeWhatsAppPhoneInput, resolveDesktopUiLocale } from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -275,9 +277,13 @@ loadDesktopEnv();
 const DEFAULT_APP_DISPLAY_NAME = '宝金出海';
 const APP_VERSION = GENERATED_APP_VERSION;
 const execFileAsync = promisify(execFile);
-type DesktopBrandLocale = 'zh-CN' | 'en-US';
+type DesktopBrandLocale = DesktopUiLocale;
 let desktopBrandLocaleOverride: DesktopBrandLocale | null = null;
-const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'es-ES', 'pt-BR'];
+
+function toAnnouncementLocale(locale: DesktopBrandLocale): AnnouncementLocaleV1 {
+  return locale === 'en-US' ? 'en-US' : 'zh-CN';
+}
 
 const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   adminTitle: { 'zh-CN': '管理后台', 'en-US': 'Admin Console' },
@@ -671,51 +677,51 @@ interface PlatformPortDialogWindowHandle {
 
 interface LoginProxySettingsWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
 }
 
 interface AnnouncementsPanelWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
 }
 
 interface AnnouncementDetailWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
   announcementId: string;
 }
 
 interface RegisterAccountWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
 }
 
 interface NetworkLogWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
 }
 
 interface AppUpdateWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
 }
 
 interface SupportFeedbackWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
 }
 
 interface DuplicateFanDetectionWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
 }
 
 interface WhatsAppDuplicateFanDetailWindowHandle {
   window: BrowserWindow;
-  locale: 'zh-CN' | 'en-US';
+  locale: DesktopBrandLocale;
   theme: DesktopWindowTheme;
   payload: WhatsAppDuplicateFanDetailWindowPayloadV1;
 }
@@ -1040,8 +1046,8 @@ function readFallbackLocalizedDesktopBrandText(value: unknown, locale: string) {
   }
   return (
     normalizeRuntimeText(value[locale]) ||
-    normalizeRuntimeText(value['zh-CN']) ||
-    normalizeRuntimeText(value['en-US'])
+    normalizeRuntimeText(value['en-US']) ||
+    normalizeRuntimeText(value['zh-CN'])
   );
 }
 
@@ -1053,8 +1059,8 @@ function normalizeLocalizedBrandFields(fallback: Kt4LocalizedTextV1, ...values: 
       exactText ||
       values.map((value) => readFallbackLocalizedDesktopBrandText(value, locale)).find(Boolean) ||
       normalizeRuntimeText(fallback[locale]) ||
-      normalizeRuntimeText(fallback['zh-CN']) ||
-      normalizeRuntimeText(fallback['en-US']);
+      normalizeRuntimeText(fallback['en-US']) ||
+      normalizeRuntimeText(fallback['zh-CN']);
     if (text) {
       normalized[locale] = text;
     }
@@ -1063,7 +1069,7 @@ function normalizeLocalizedBrandFields(fallback: Kt4LocalizedTextV1, ...values: 
 }
 
 function normalizeDesktopBrandLocale(value: unknown): DesktopBrandLocale | null {
-  return value === 'zh-CN' || value === 'en-US' ? value : null;
+  return normalizeDesktopUiLocale(value);
 }
 
 function resolveDesktopBrandLocale(): DesktopBrandLocale {
@@ -1071,7 +1077,7 @@ function resolveDesktopBrandLocale(): DesktopBrandLocale {
     return desktopBrandLocaleOverride;
   }
   try {
-    return app.getLocale().toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
+    return resolveDesktopUiLocale(app.getLocale(), 'zh-CN');
   } catch {
     return 'zh-CN';
   }
@@ -1083,8 +1089,8 @@ function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale
   }
   return (
     normalizeRuntimeText(value[locale]) ||
-    normalizeRuntimeText(value['zh-CN']) ||
-    normalizeRuntimeText(value['en-US'])
+    normalizeRuntimeText(value['en-US']) ||
+    normalizeRuntimeText(value['zh-CN'])
   );
 }
 
@@ -14998,7 +15004,7 @@ function resizeAnnouncementDetailWindow(height: number) {
 
 async function openLanguagePickerWindow(
   args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopBrandLocale;
     field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
@@ -15083,7 +15089,7 @@ async function openLanguagePickerWindow(
 }
 
 async function openLoginProxySettingsWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15162,7 +15168,7 @@ async function openLoginProxySettingsWindow(
 }
 
 async function openSupportFeedbackWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15207,7 +15213,7 @@ async function openSupportFeedbackWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: args.locale === 'zh-CN' ? '反馈' : 'Support'
+    title: isChineseDesktopUiLocale(args.locale) ? '反馈' : 'Support'
   });
 
   const handle: SupportFeedbackWindowHandle = {
@@ -15246,7 +15252,7 @@ async function openSupportFeedbackWindow(
 }
 
 async function openAppUpdateWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15291,7 +15297,7 @@ async function openAppUpdateWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: args.locale === 'zh-CN' ? '版本更新' : 'App Update'
+    title: isChineseDesktopUiLocale(args.locale) ? '版本更新' : 'App Update'
   });
 
   const handle: AppUpdateWindowHandle = {
@@ -15331,7 +15337,7 @@ async function openAppUpdateWindow(
 
 async function openDuplicateFanDetectionWindow(
   args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopBrandLocale;
     theme?: DesktopWindowTheme;
     contextPayload?: {
       platform?: 'whatsapp' | 'telegram' | null;
@@ -15390,7 +15396,7 @@ async function openDuplicateFanDetectionWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: args.locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'
+    title: isChineseDesktopUiLocale(args.locale) ? '重粉检测' : 'Duplicate fan detection'
   });
 
   const handle: DuplicateFanDetectionWindowHandle = {
@@ -15469,7 +15475,7 @@ function normalizeWhatsAppDuplicateFanDetailWindowPayload(
     .map((record, index) => normalizeWhatsAppDuplicateFanDetailWindowRecord(record, index))
     .filter((record) => record.businessAccount || record.phone);
   return {
-    locale: args.locale === 'en-US' ? 'en-US' : 'zh-CN',
+    locale: normalizeDesktopBrandLocale(args.locale) ?? resolveDesktopBrandLocale(),
     theme: args.theme === 'light' || args.theme === 'dark' ? args.theme : workspaceRuntimeTheme,
     phone:
       normalizeWhatsAppDuplicateFanDetailWindowText(args.phone) ||
@@ -15490,7 +15496,7 @@ async function openWhatsAppDuplicateFanDetailWindow(
   }
 
   const payload = normalizeWhatsAppDuplicateFanDetailWindowPayload(args);
-  const locale = payload.locale === 'en-US' ? 'en-US' : 'zh-CN';
+  const locale = normalizeDesktopBrandLocale(payload.locale) ?? resolveDesktopBrandLocale();
   const theme = resolveDesktopWindowTheme(payload.theme ?? workspaceRuntimeTheme);
 
   if (whatsAppDuplicateFanDetailWindowHandle) {
@@ -15530,7 +15536,7 @@ async function openWhatsAppDuplicateFanDetailWindow(
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    title: locale === 'zh-CN' ? '重粉记录' : 'Duplicate fan records'
+    title: isChineseDesktopUiLocale(locale) ? '重粉记录' : 'Duplicate fan records'
   });
 
   const handle: WhatsAppDuplicateFanDetailWindowHandle = {
@@ -15570,7 +15576,7 @@ async function openWhatsAppDuplicateFanDetailWindow(
 }
 
 async function openAnnouncementsPanelWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15647,7 +15653,7 @@ async function openAnnouncementsPanelWindow(
 }
 
 async function openAnnouncementDetailWindow(
-  args: { announcementId: string; locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { announcementId: string; locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15742,10 +15748,10 @@ async function openAnnouncementDetailWindow(
 }
 
 async function openFirstModalAnnouncementWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
-  const item = await announcementRuntime.consumeFirstModal({ locale: args.locale });
+  const item = await announcementRuntime.consumeFirstModal({ locale: toAnnouncementLocale(args.locale) });
   if (!item) {
     return false;
   }
@@ -15757,7 +15763,7 @@ async function openFirstModalAnnouncementWindow(
 }
 
 async function openRegisterAccountWindow(
-  args: { locale: 'zh-CN' | 'en-US'; theme?: DesktopWindowTheme },
+  args: { locale: DesktopBrandLocale; theme?: DesktopWindowTheme },
   parentWindow?: BrowserWindow | null
 ) {
   const resolvedParent = parentWindow && !parentWindow.isDestroyed() ? parentWindow : primaryWindow;
@@ -15843,7 +15849,7 @@ async function openRegisterAccountWindow(
 }
 
 async function openNetworkLogWindow(
-  args: { locale: 'zh-CN' | 'en-US' },
+  args: { locale: DesktopBrandLocale },
   parentWindow?: BrowserWindow | null
 ) {
   if (networkLogWindowHandle && !networkLogWindowHandle.window.isDestroyed()) {
@@ -15876,7 +15882,7 @@ async function openNetworkLogWindow(
     x,
     y,
     backgroundColor: '#f8f9fb',
-    title: args.locale === 'zh-CN' ? '网络请求日志' : 'Network Request Logs',
+    title: isChineseDesktopUiLocale(args.locale) ? '网络请求日志' : 'Network Request Logs',
     autoHideMenuBar: true,
     webPreferences: {
       preload: resolvePreloadEntry(),
@@ -17611,7 +17617,7 @@ ipcMain.handle('kt4-desktop:network-log-set-enabled', async (_event, args: { ena
   networkLogRuntime.setEnabled(Boolean(args?.enabled))
 );
 
-ipcMain.handle('kt4-desktop:network-log-open-window', async (event, args: { locale?: 'zh-CN' | 'en-US' } | undefined) => {
+ipcMain.handle('kt4-desktop:network-log-open-window', async (event, args: { locale?: DesktopBrandLocale } | undefined) => {
   await openNetworkLogWindow(
     {
       locale: args?.locale === 'en-US' ? 'en-US' : 'zh-CN'
@@ -18262,11 +18268,11 @@ ipcMain.handle(
   async (
     _event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       targetTitle: string;
     }
   ): Promise<'cancel' | 'discard' | 'save'> => {
-    const isZh = args?.locale !== 'en-US';
+    const isZh = isChineseDesktopUiLocale(args?.locale);
     const targetTitle = String(args?.targetTitle ?? '').trim() || (isZh ? '新的客户会话' : 'the next customer conversation');
     const ownerWindow = primaryWindow ?? BrowserWindow.getFocusedWindow() ?? null;
     const dialogOptions: MessageBoxOptions = {
@@ -18362,7 +18368,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
       selectedValue?: string | null;
       theme?: DesktopWindowTheme;
@@ -18377,7 +18383,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18390,7 +18396,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18403,7 +18409,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18446,7 +18452,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
       contextPayload?: {
         platform?: 'whatsapp' | 'telegram' | null;
@@ -18488,7 +18494,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18501,7 +18507,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18515,7 +18521,7 @@ ipcMain.handle(
     event,
     args: {
       announcementId: string;
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18528,7 +18534,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {
@@ -18541,7 +18547,7 @@ ipcMain.handle(
   async (
     event,
     args: {
-      locale: 'zh-CN' | 'en-US';
+      locale: DesktopBrandLocale;
       theme?: DesktopWindowTheme;
     }
   ) => {

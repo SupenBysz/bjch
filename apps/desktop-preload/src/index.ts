@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { GENERATED_APP_VERSION } from './generated-app-version';
 import type {
   ConversationArchiveQueryAssetUploadQueueInputV1,
+  DesktopUiLocale,
   ConversationArchiveQueryAssetUploadQueueResultV1,
   ConversationArchiveQueryConversationContextInputV1,
   ConversationArchiveQueryConversationContextResultV1,
@@ -607,7 +608,7 @@ export interface DesktopBridgeApi {
   exitStartup(): Promise<void>;
   onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
-  setUiLocale(args: { locale: 'zh-CN' | 'en-US' }): Promise<{ locale: 'zh-CN' | 'en-US'; appTitle: string }>;
+  setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
@@ -679,21 +680,21 @@ export interface DesktopBridgeApi {
   ): () => void;
   setWorkspaceSection(section: 'home' | 'platform' | 'user' | 'settings' | 'teams'): Promise<DesktopLocalPersistenceSnapshotV1>;
   openLanguagePicker(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;
   }): Promise<string | null>;
   openLoginProxySettingsWindow(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
   }): Promise<void>;
   openRegisterAccountWindow(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
   }): Promise<void>;
   openAnnouncementsPanel(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     theme?: DesktopWindowTheme;
   }): Promise<void>;
   openAnnouncementsList(args: {
@@ -932,7 +933,7 @@ export interface DesktopBridgeApi {
     listener: (payload: { theme: DesktopWindowTheme }) => void
   ): () => void;
   confirmContactProfileContextSwitch(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     targetTitle: string;
   }): Promise<'cancel' | 'discard' | 'save'>;
   forceWorkspaceRuntimeProbe(args: {
@@ -943,8 +944,8 @@ export interface DesktopBridgeApi {
     platform: string;
     instanceId: string;
   }): Promise<DesktopWorkspaceRuntimeReinjectResult>;
-  openSupportFeedbackWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
-  openAppUpdateWindow(args: { locale: 'zh-CN' | 'en-US'; theme?: 'light' | 'dark' }): Promise<void>;
+  openSupportFeedbackWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
+  openAppUpdateWindow(args: { locale: DesktopUiLocale; theme?: 'light' | 'dark' }): Promise<void>;
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
@@ -954,7 +955,7 @@ export interface DesktopBridgeApi {
   onAppUpdateStateChanged(listener: (state: DesktopAppUpdateStateV1) => void): () => void;
   onAppUpdateThemeChanged(listener: (payload: { theme: DesktopWindowTheme }) => void): () => void;
   openDuplicateFanDetectionWindow(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     theme?: 'light' | 'dark';
     contextPayload?: {
       platform?: 'whatsapp' | 'telegram' | null;
@@ -986,7 +987,7 @@ export interface DesktopBridgeApi {
   getNetworkLogSnapshot(): Promise<NetworkLogSnapshotV1>;
   clearNetworkLogs(): Promise<NetworkLogSnapshotV1>;
   setNetworkLogEnabled(args: { enabled: boolean }): Promise<NetworkLogSnapshotV1>;
-  openNetworkLogWindow(args: { locale: 'zh-CN' | 'en-US' }): Promise<void>;
+  openNetworkLogWindow(args: { locale: DesktopUiLocale }): Promise<void>;
   onNetworkLogEntry(listener: (entry: NetworkLogEntryV1) => void): () => void;
   getRuntimeSummary(args?: { forceEntitlementRefresh?: boolean }): Promise<HostRuntimeSnapshot>;
   onEntitlementStatusBarChanged(listener: (payload: {
@@ -1031,7 +1032,7 @@ export interface RuntimeBridgeApi {
     args: ConversationTranslationPreviewLanguageSelectionRequestV1
   ): Promise<ConversationTranslationPreviewLanguageSelectionResultV1>;
   openLanguagePicker(args: {
-    locale: 'zh-CN' | 'en-US';
+    locale: DesktopUiLocale;
     field: 'account' | 'customer' | 'defaultCustomer' | 'ui';
     selectedValue?: string | null;
     theme?: DesktopWindowTheme;

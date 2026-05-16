@@ -1,3 +1,4 @@
+import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
@@ -49,7 +50,7 @@ import {
   parseDuplicateFanBatchInput
 } from './duplicate-fan-batch-input';
 
-type Locale = 'zh-CN' | 'en-US';
+type Locale = import('./i18n/locales').DesktopUiLocale;
 type WorkbenchTab = 'current' | 'history';
 type CurrentFilter = 'all' | DesktopDuplicateFanWorkbenchItemStatusV1;
 
@@ -95,7 +96,7 @@ const EMPTY_SNAPSHOT: DesktopDuplicateFanWorkbenchSnapshotV1 = {
 };
 
 function resolveLocale(value: string | null): Locale {
-  return value === 'en-US' ? 'en-US' : 'zh-CN';
+  return normalizeDesktopUiLocale(value) ?? 'zh-CN';
 }
 
 function trimString(value: unknown) {
@@ -179,7 +180,7 @@ function statusLabel(status: DesktopDuplicateFanWorkbenchItemStatusV1, locale: L
     invalid: 'Invalid',
     failed: 'Failed'
   };
-  return locale === 'zh-CN' ? zh[status] : en[status];
+  return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
 }
 
 function statusColor(status: DesktopDuplicateFanWorkbenchItemStatusV1) {
@@ -213,7 +214,7 @@ function batchStatusLabel(status: DesktopDuplicateFanWorkbenchBatchDetailV1['sta
     failed: 'Failed',
     interrupted: 'Interrupted'
   };
-  return locale === 'zh-CN' ? zh[status] : en[status];
+  return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
 }
 
 function kindLabel(kind: DesktopDuplicateFanWorkbenchItemV1['inputKind'], locale: Locale) {
@@ -229,7 +230,7 @@ function kindLabel(kind: DesktopDuplicateFanWorkbenchItemV1['inputKind'], locale
     external_uid: 'Platform ID',
     username: 'Username'
   };
-  return locale === 'zh-CN' ? zh[kind] : en[kind];
+  return isChineseDesktopUiLocale(locale) ? zh[kind] : en[kind];
 }
 
 function formatDateTime(value?: string) {
@@ -277,12 +278,12 @@ function resolveRunErrorText(error: string | null, locale: Locale) {
     return '';
   }
   if (error === 'duplicate_fan_no_pending_items') {
-    return locale === 'zh-CN' ? '没有待检测数据' : 'No pending items';
+    return isChineseDesktopUiLocale(locale) ? '没有待检测数据' : 'No pending items';
   }
   if (error === 'auth_required' || error === 'duplicate_fan_auth_required') {
-    return locale === 'zh-CN' ? '当前登录态不可用，请重新登录后再试' : 'Sign in again first';
+    return isChineseDesktopUiLocale(locale) ? '当前登录态不可用，请重新登录后再试' : 'Sign in again first';
   }
-  return locale === 'zh-CN' ? '操作失败，请稍后重试' : 'Action failed. Try again later.';
+  return isChineseDesktopUiLocale(locale) ? '操作失败，请稍后重试' : 'Action failed. Try again later.';
 }
 
 export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProps) {
@@ -321,14 +322,15 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   );
   const pendingCount = statusCounts.pending + statusCounts.failed;
   const needsImportPlatform = importMode === 'external_uid' || importMode === 'username';
+  const parserLocale = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
   const importParseResult = useMemo(
     () => parseDuplicateFanBatchInput({
       value: importInput,
       detectionMode: importMode,
       platform: importPlatform || undefined,
-      locale
+      locale: parserLocale
     }),
-    [importInput, importMode, importPlatform, locale]
+    [importInput, importMode, importPlatform, parserLocale]
   );
 
   const platformOptions = useMemo(
@@ -340,15 +342,15 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   );
   const detectionModeOptions = useMemo(
     () => [
-      { value: 'contact', label: locale === 'zh-CN' ? '联系方式' : 'Contact' },
-      { value: 'external_uid', label: locale === 'zh-CN' ? '平台 ID' : 'Platform ID' },
+      { value: 'contact', label: isChineseDesktopUiLocale(locale) ? '联系方式' : 'Contact' },
+      { value: 'external_uid', label: isChineseDesktopUiLocale(locale) ? '平台 ID' : 'Platform ID' },
       { value: 'username', label: 'Username' }
     ],
     [locale]
   );
   const filterOptions = useMemo(
     () => [
-      { value: 'all', label: locale === 'zh-CN' ? '全部' : 'All' },
+      { value: 'all', label: isChineseDesktopUiLocale(locale) ? '全部' : 'All' },
       { value: 'pending', label: statusLabel('pending', locale) },
       { value: 'clean', label: statusLabel('clean', locale) },
       { value: 'duplicate', label: statusLabel('duplicate', locale) },
@@ -359,7 +361,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
 
   const loadSnapshot = async () => {
     if (!bridge?.getDuplicateFanWorkbenchSnapshot) {
-      setError(locale === 'zh-CN' ? '当前客户端未接入重粉检测工作台。' : 'Duplicate-fan workbench is unavailable.');
+      setError(isChineseDesktopUiLocale(locale) ? '当前客户端未接入重粉检测工作台。' : 'Duplicate-fan workbench is unavailable.');
       return;
     }
     try {
@@ -433,11 +435,11 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const handleImport = async (mode: 'append' | 'replace') => {
     const importCurrentItems = bridge?.importDuplicateFanCurrentItems;
     if (!importCurrentItems) {
-      setError(locale === 'zh-CN' ? '导入能力不可用' : 'Import is unavailable');
+      setError(isChineseDesktopUiLocale(locale) ? '导入能力不可用' : 'Import is unavailable');
       return;
     }
     if (needsImportPlatform && !importPlatform) {
-      setError(locale === 'zh-CN' ? '请选择平台' : 'Select a platform first');
+      setError(isChineseDesktopUiLocale(locale) ? '请选择平台' : 'Select a platform first');
       return;
     }
     if (importParseResult.stats.valid === 0 || importParseResult.stats.overLimit) {
@@ -453,7 +455,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       setSnapshot(next);
       setImportOpened(false);
       setActiveTab('current');
-      setMessage(locale === 'zh-CN' ? '已导入' : 'Imported');
+      setMessage(isChineseDesktopUiLocale(locale) ? '已导入' : 'Imported');
     });
   };
 
@@ -469,7 +471,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         currentConversationId: initialContext?.conversationId ?? undefined
       });
       setSnapshot(next);
-      setMessage(locale === 'zh-CN' ? '检测完成' : 'Detection complete');
+      setMessage(isChineseDesktopUiLocale(locale) ? '检测完成' : 'Detection complete');
     });
   };
 
@@ -477,13 +479,13 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     if (!bridge?.clearDuplicateFanCurrentItems || busy || snapshot.currentItems.length === 0) {
       return;
     }
-    const confirmed = window.confirm(locale === 'zh-CN' ? '确定清空当前检测数据？历史记录不会删除。' : 'Clear current items? History will not be deleted.');
+    const confirmed = window.confirm(isChineseDesktopUiLocale(locale) ? '确定清空当前检测数据？历史记录不会删除。' : 'Clear current items? History will not be deleted.');
     if (!confirmed) {
       return;
     }
     await runAction(async () => {
       setSnapshot(await bridge.clearDuplicateFanCurrentItems!());
-      setMessage(locale === 'zh-CN' ? '已清空当前检测' : 'Current items cleared');
+      setMessage(isChineseDesktopUiLocale(locale) ? '已清空当前检测' : 'Current items cleared');
     });
   };
 
@@ -510,7 +512,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     if (!bridge?.deleteDuplicateFanBatch) {
       return;
     }
-    const confirmed = window.confirm(locale === 'zh-CN' ? '确定删除这条历史检测？' : 'Delete this history batch?');
+    const confirmed = window.confirm(isChineseDesktopUiLocale(locale) ? '确定删除这条历史检测？' : 'Delete this history batch?');
     if (!confirmed) {
       return;
     }
@@ -527,7 +529,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       return;
     }
     const confirmed = mode === 'replace'
-      ? window.confirm(locale === 'zh-CN' ? '覆盖会清空当前检测数据，确定继续？' : 'Replace current items?')
+      ? window.confirm(isChineseDesktopUiLocale(locale) ? '覆盖会清空当前检测数据，确定继续？' : 'Replace current items?')
       : true;
     if (!confirmed) {
       return;
@@ -538,21 +540,21 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         mode
       }));
       setActiveTab('current');
-      setMessage(locale === 'zh-CN' ? '已恢复到当前检测' : 'Restored to current items');
+      setMessage(isChineseDesktopUiLocale(locale) ? '已恢复到当前检测' : 'Restored to current items');
     });
   };
 
   const handleCopyItems = async (items: DesktopDuplicateFanWorkbenchItemV1[], copiedText: string) => {
     const text = buildCopyText(items);
     if (!text.trim()) {
-      setMessage(locale === 'zh-CN' ? '暂无可复制内容' : 'Nothing to copy');
+      setMessage(isChineseDesktopUiLocale(locale) ? '暂无可复制内容' : 'Nothing to copy');
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       setMessage(copiedText);
     } catch {
-      setError(locale === 'zh-CN' ? '复制失败，请手动复制' : 'Copy failed. Copy manually instead.');
+      setError(isChineseDesktopUiLocale(locale) ? '复制失败，请手动复制' : 'Copy failed. Copy manually instead.');
     }
   };
 
@@ -562,7 +564,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       data-embedded={embedded ? 'true' : 'false'}
       role="dialog"
       aria-modal={embedded ? 'false' : 'true'}
-      aria-label={locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}
+      aria-label={isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}
     >
       <MessageToast message={message} />
       <header className={`duplicate-fan-window__header ${embedded ? '' : 'window-drag-region'}`.trim()}>
@@ -571,9 +573,9 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
             <IconUsersGroup size={18} />
           </span>
           <div>
-            <h1>{locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}</h1>
+            <h1>{isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}</h1>
             <p>
-              {locale === 'zh-CN'
+              {isChineseDesktopUiLocale(locale)
                 ? '导入待检测数据，按列表查看检测状态和历史批次。'
                 : 'Import identifiers, then review status and history in lists.'}
             </p>
@@ -594,9 +596,9 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       <main className="duplicate-fan-window__body window-no-drag">
         <Stack gap="sm" className="duplicate-fan-window__content">
           <div className="duplicate-fan-workbench-title">
-            <h2>{locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection'}</h2>
+            <h2>{isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}</h2>
             <p>
-              {locale === 'zh-CN'
+              {isChineseDesktopUiLocale(locale)
                 ? '批量导入联系方式，按列表完成检测和历史追溯。'
                 : 'Import contacts in batches, then review results and history.'}
             </p>
@@ -608,10 +610,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
           >
             <Tabs.List>
               <Tabs.Tab value="current" leftSection={<IconSearch size={15} />}>
-                {locale === 'zh-CN' ? '当前检测' : 'Current'}
+                {isChineseDesktopUiLocale(locale) ? '当前检测' : 'Current'}
               </Tabs.Tab>
               <Tabs.Tab value="history" leftSection={<IconHistory size={15} />}>
-                {locale === 'zh-CN' ? '历史检测' : 'History'}
+                {isChineseDesktopUiLocale(locale) ? '历史检测' : 'History'}
               </Tabs.Tab>
             </Tabs.List>
 
@@ -619,10 +621,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               <Stack gap="sm">
                 <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
                   <Group gap="xs" className="duplicate-fan-window__stat-row">
-                    <Badge variant="light" color="gray">{locale === 'zh-CN' ? `当前 ${snapshot.currentItems.length}` : `Current ${snapshot.currentItems.length}`}</Badge>
-                    <Badge variant="light" color="green">{locale === 'zh-CN' ? `无重粉 ${statusCounts.clean}` : `Clean ${statusCounts.clean}`}</Badge>
-                    <Badge variant="light" color="red">{locale === 'zh-CN' ? `重粉 ${statusCounts.duplicate}` : `Duplicate ${statusCounts.duplicate}`}</Badge>
-                    <Badge variant="light" color="orange">{locale === 'zh-CN' ? `待处理 ${pendingCount}` : `Pending ${pendingCount}`}</Badge>
+                    <Badge variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? `当前 ${snapshot.currentItems.length}` : `Current ${snapshot.currentItems.length}`}</Badge>
+                    <Badge variant="light" color="green">{isChineseDesktopUiLocale(locale) ? `无重粉 ${statusCounts.clean}` : `Clean ${statusCounts.clean}`}</Badge>
+                    <Badge variant="light" color="red">{isChineseDesktopUiLocale(locale) ? `重粉 ${statusCounts.duplicate}` : `Duplicate ${statusCounts.duplicate}`}</Badge>
+                    <Badge variant="light" color="orange">{isChineseDesktopUiLocale(locale) ? `待处理 ${pendingCount}` : `Pending ${pendingCount}`}</Badge>
                   </Group>
                   <Group gap="xs" justify="flex-end">
                     <Select
@@ -637,10 +639,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                     <Button
                       variant="subtle"
                       leftSection={<IconCopy size={15} />}
-                      onClick={() => void handleCopyItems(filteredCurrentItems, locale === 'zh-CN' ? '已复制当前列表' : 'Current rows copied')}
+                      onClick={() => void handleCopyItems(filteredCurrentItems, isChineseDesktopUiLocale(locale) ? '已复制当前列表' : 'Current rows copied')}
                       disabled={filteredCurrentItems.length === 0}
                     >
-                      {locale === 'zh-CN' ? '复制' : 'Copy'}
+                      {isChineseDesktopUiLocale(locale) ? '复制' : 'Copy'}
                     </Button>
                     <Button
                       variant="light"
@@ -648,7 +650,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => setImportOpened(true)}
                       disabled={busy || !serviceReady}
                     >
-                      {locale === 'zh-CN' ? '导入数据' : 'Import'}
+                      {isChineseDesktopUiLocale(locale) ? '导入数据' : 'Import'}
                     </Button>
                     <Button
                       className="duplicate-fan-run-button"
@@ -657,7 +659,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => void handleRun()}
                       disabled={!serviceReady || pendingCount === 0 || busy}
                     >
-                      {locale === 'zh-CN' ? '开始检测' : 'Run'}
+                      {isChineseDesktopUiLocale(locale) ? '开始检测' : 'Run'}
                     </Button>
                     <Button
                       variant="default"
@@ -665,7 +667,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => void handleClear()}
                       disabled={busy || snapshot.currentItems.length === 0}
                     >
-                      {locale === 'zh-CN' ? '清空' : 'Clear'}
+                      {isChineseDesktopUiLocale(locale) ? '清空' : 'Clear'}
                     </Button>
                   </Group>
                 </Group>
@@ -701,8 +703,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                   detail={selectedBatch}
                   onRestoreAppend={() => void handleRestoreBatch('append')}
                   onRestoreReplace={() => void handleRestoreBatch('replace')}
-                  onCopyClean={(items) => void handleCopyItems(items, locale === 'zh-CN' ? '已复制无重粉' : 'Clean rows copied')}
-                  onCopyDuplicate={(items) => void handleCopyItems(items, locale === 'zh-CN' ? '已复制重粉' : 'Duplicate rows copied')}
+                  onCopyClean={(items) => void handleCopyItems(items, isChineseDesktopUiLocale(locale) ? '已复制无重粉' : 'Clean rows copied')}
+                  onCopyDuplicate={(items) => void handleCopyItems(items, isChineseDesktopUiLocale(locale) ? '已复制重粉' : 'Duplicate rows copied')}
                 />
               </Stack>
             </Tabs.Panel>
@@ -741,10 +743,10 @@ function StatusLine(props: {
   const text = props.error
     ? props.error
     : props.serviceReady
-        ? props.locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(props.locale)
           ? '当前草稿和历史检测会保存在本机。'
           : 'Current draft and history are saved locally.'
-        : props.locale === 'zh-CN'
+        : isChineseDesktopUiLocale(props.locale)
           ? '当前客户端未接入重粉检测工作台。'
           : 'Duplicate-fan workbench is unavailable.';
   return (
@@ -778,8 +780,8 @@ function CurrentItemsTable(props: {
   if (!props.items.length) {
     return (
       <div className="duplicate-fan-empty-state">
-        <strong>{props.locale === 'zh-CN' ? '暂无当前检测数据' : 'No current items'}</strong>
-        <span>{props.locale === 'zh-CN' ? '点击导入数据开始批量检测。' : 'Import data to start batch detection.'}</span>
+        <strong>{isChineseDesktopUiLocale(props.locale) ? '暂无当前检测数据' : 'No current items'}</strong>
+        <span>{isChineseDesktopUiLocale(props.locale) ? '点击导入数据开始批量检测。' : 'Import data to start batch detection.'}</span>
       </div>
     );
   }
@@ -788,20 +790,20 @@ function CurrentItemsTable(props: {
       {props.readonly && props.onCopy ? (
         <Group justify="flex-end" className="duplicate-fan-table-tools">
           <Button size="xs" variant="subtle" leftSection={<IconCopy size={14} />} onClick={() => props.onCopy?.(props.items)}>
-            {props.locale === 'zh-CN' ? '复制列表' : 'Copy rows'}
+            {isChineseDesktopUiLocale(props.locale) ? '复制列表' : 'Copy rows'}
           </Button>
         </Group>
       ) : null}
       <Table stickyHeader highlightOnHover className="duplicate-fan-table">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>{props.locale === 'zh-CN' ? '输入内容' : 'Input'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '类型' : 'Type'}</Table.Th>
-            {props.items.some((item) => item.platform) ? <Table.Th>{props.locale === 'zh-CN' ? '平台' : 'Platform'}</Table.Th> : null}
-            <Table.Th>{props.locale === 'zh-CN' ? '状态' : 'Status'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '命中' : 'Hits'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '检测时间' : 'Checked'}</Table.Th>
-            {!props.readonly ? <Table.Th>{props.locale === 'zh-CN' ? '操作' : 'Action'}</Table.Th> : null}
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '输入内容' : 'Input'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '类型' : 'Type'}</Table.Th>
+            {props.items.some((item) => item.platform) ? <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '平台' : 'Platform'}</Table.Th> : null}
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '状态' : 'Status'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '命中' : 'Hits'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '检测时间' : 'Checked'}</Table.Th>
+            {!props.readonly ? <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '操作' : 'Action'}</Table.Th> : null}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -842,7 +844,7 @@ function CurrentItemsTable(props: {
                       disabled={props.busy}
                       onClick={() => props.onDelete?.(item.id)}
                     >
-                      {props.locale === 'zh-CN' ? '删除' : 'Delete'}
+                      {isChineseDesktopUiLocale(props.locale) ? '删除' : 'Delete'}
                     </Button>
                   </Table.Td>
                 ) : null}
@@ -865,8 +867,8 @@ function HistoryTable(props: {
   if (!props.batches.length) {
     return (
       <div className="duplicate-fan-empty-state">
-        <strong>{props.locale === 'zh-CN' ? '暂无历史检测' : 'No history'}</strong>
-        <span>{props.locale === 'zh-CN' ? '开始检测后会自动保存历史批次。' : 'Detection batches are saved after runs.'}</span>
+        <strong>{isChineseDesktopUiLocale(props.locale) ? '暂无历史检测' : 'No history'}</strong>
+        <span>{isChineseDesktopUiLocale(props.locale) ? '开始检测后会自动保存历史批次。' : 'Detection batches are saved after runs.'}</span>
       </div>
     );
   }
@@ -875,21 +877,21 @@ function HistoryTable(props: {
       <Table highlightOnHover className="duplicate-fan-table">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>{props.locale === 'zh-CN' ? '检测时间' : 'Time'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '类型' : 'Mode'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '状态' : 'Status'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '总数' : 'Total'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '无重粉' : 'Clean'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '重粉' : 'Duplicate'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '失败' : 'Failed'}</Table.Th>
-            <Table.Th>{props.locale === 'zh-CN' ? '操作' : 'Action'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '检测时间' : 'Time'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '类型' : 'Mode'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '状态' : 'Status'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '总数' : 'Total'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '无重粉' : 'Clean'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '重粉' : 'Duplicate'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '失败' : 'Failed'}</Table.Th>
+            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '操作' : 'Action'}</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {props.batches.map((batch) => (
             <Table.Tr key={batch.batchId} data-selected={props.selectedBatchId === batch.batchId ? 'true' : 'false'}>
               <Table.Td>{formatDateTime(batch.createdAt)}</Table.Td>
-              <Table.Td>{batch.detectionMode === 'contact' ? (props.locale === 'zh-CN' ? '联系方式' : 'Contact') : batch.detectionMode}</Table.Td>
+              <Table.Td>{batch.detectionMode === 'contact' ? (isChineseDesktopUiLocale(props.locale) ? '联系方式' : 'Contact') : batch.detectionMode}</Table.Td>
               <Table.Td>
                 <Badge variant="light" color={batch.status === 'completed' ? 'green' : batch.status === 'running' ? 'blue' : 'orange'}>
                   {batchStatusLabel(batch.status, props.locale)}
@@ -902,10 +904,10 @@ function HistoryTable(props: {
               <Table.Td>
                 <Group gap="xs" wrap="nowrap">
                   <Button size="xs" variant="light" onClick={() => props.onView(batch.batchId)}>
-                    {props.locale === 'zh-CN' ? '详情' : 'Detail'}
+                    {isChineseDesktopUiLocale(props.locale) ? '详情' : 'Detail'}
                   </Button>
                   <Button size="xs" variant="subtle" color="red" onClick={() => props.onDelete(batch.batchId)}>
-                    {props.locale === 'zh-CN' ? '删除' : 'Delete'}
+                    {isChineseDesktopUiLocale(props.locale) ? '删除' : 'Delete'}
                   </Button>
                 </Group>
               </Table.Td>
@@ -934,21 +936,21 @@ function BatchDetail(props: {
     <section className="duplicate-fan-detail-panel">
       <Group justify="space-between" align="center" gap="sm">
         <div>
-          <h2>{props.locale === 'zh-CN' ? '历史详情' : 'History detail'}</h2>
+          <h2>{isChineseDesktopUiLocale(props.locale) ? '历史详情' : 'History detail'}</h2>
           <p>{formatDateTime(props.detail.createdAt)}</p>
         </div>
         <Group gap="xs">
           <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={() => props.onCopyClean(cleanItems)}>
-            {props.locale === 'zh-CN' ? '复制无重粉' : 'Copy clean'}
+            {isChineseDesktopUiLocale(props.locale) ? '复制无重粉' : 'Copy clean'}
           </Button>
           <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={() => props.onCopyDuplicate(duplicateItems)}>
-            {props.locale === 'zh-CN' ? '复制重粉' : 'Copy duplicate'}
+            {isChineseDesktopUiLocale(props.locale) ? '复制重粉' : 'Copy duplicate'}
           </Button>
           <Button size="xs" variant="default" onClick={props.onRestoreAppend}>
-            {props.locale === 'zh-CN' ? '追加到当前' : 'Append'}
+            {isChineseDesktopUiLocale(props.locale) ? '追加到当前' : 'Append'}
           </Button>
           <Button size="xs" variant="default" onClick={props.onRestoreReplace}>
-            {props.locale === 'zh-CN' ? '覆盖当前' : 'Replace'}
+            {isChineseDesktopUiLocale(props.locale) ? '覆盖当前' : 'Replace'}
           </Button>
         </Group>
       </Group>
@@ -990,7 +992,7 @@ function ImportModal(props: {
     <ThemedModal
       opened={props.opened}
       onClose={props.onClose}
-      title={props.locale === 'zh-CN' ? '导入待检测数据' : 'Import data'}
+      title={isChineseDesktopUiLocale(props.locale) ? '导入待检测数据' : 'Import data'}
       centered
       size="lg"
       theme={props.theme}
@@ -1006,7 +1008,7 @@ function ImportModal(props: {
       <Stack gap="sm" className="duplicate-fan-import-modal__form">
         <Group grow align="flex-start">
           <Select
-            label={props.locale === 'zh-CN' ? '检测类型' : 'Type'}
+            label={isChineseDesktopUiLocale(props.locale) ? '检测类型' : 'Type'}
             value={props.detectionMode}
             data={props.modeOptions}
             onChange={(value) => props.onDetectionModeChange((value as DesktopDuplicateFanDetectionModeV1 | null) ?? 'contact')}
@@ -1016,13 +1018,13 @@ function ImportModal(props: {
           />
           {props.needsPlatform ? (
             <Select
-              label={props.locale === 'zh-CN' ? '平台' : 'Platform'}
+              label={isChineseDesktopUiLocale(props.locale) ? '平台' : 'Platform'}
               value={props.platform}
               data={props.platformOptions}
               onChange={(value) => props.onPlatformChange((value as DesktopDuplicateFanPlatformV1 | null) ?? '')}
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              placeholder={props.locale === 'zh-CN' ? '选择平台' : 'Select platform'}
+              placeholder={isChineseDesktopUiLocale(props.locale) ? '选择平台' : 'Select platform'}
               allowDeselect
             />
           ) : null}
@@ -1033,33 +1035,33 @@ function ImportModal(props: {
           autosize
           value={props.input}
           onChange={(event) => props.onInputChange(event.currentTarget.value)}
-          placeholder={props.locale === 'zh-CN' ? '一行一条，也支持逗号或分号分隔' : 'One per line. Comma and semicolon separators also work.'}
+          placeholder={isChineseDesktopUiLocale(props.locale) ? '一行一条，也支持逗号或分号分隔' : 'One per line. Comma and semicolon separators also work.'}
           classNames={buildInputClassNames('duplicate-fan-window__textarea-input')}
         />
         <Group gap="xs" className="duplicate-fan-window__stat-row">
-          <Badge variant="light" color="gray">{props.locale === 'zh-CN' ? `总数 ${props.parseResult.stats.total}` : `Total ${props.parseResult.stats.total}`}</Badge>
-          <Badge variant="light" color="green">{props.locale === 'zh-CN' ? `有效 ${props.parseResult.stats.valid}` : `Valid ${props.parseResult.stats.valid}`}</Badge>
-          <Badge variant="light" color="yellow">{props.locale === 'zh-CN' ? `重复 ${props.parseResult.stats.duplicate}` : `Duplicate ${props.parseResult.stats.duplicate}`}</Badge>
-          <Badge variant="light" color="orange">{props.locale === 'zh-CN' ? `忽略 ${props.parseResult.stats.invalid}` : `Ignored ${props.parseResult.stats.invalid}`}</Badge>
+          <Badge variant="light" color="gray">{isChineseDesktopUiLocale(props.locale) ? `总数 ${props.parseResult.stats.total}` : `Total ${props.parseResult.stats.total}`}</Badge>
+          <Badge variant="light" color="green">{isChineseDesktopUiLocale(props.locale) ? `有效 ${props.parseResult.stats.valid}` : `Valid ${props.parseResult.stats.valid}`}</Badge>
+          <Badge variant="light" color="yellow">{isChineseDesktopUiLocale(props.locale) ? `重复 ${props.parseResult.stats.duplicate}` : `Duplicate ${props.parseResult.stats.duplicate}`}</Badge>
+          <Badge variant="light" color="orange">{isChineseDesktopUiLocale(props.locale) ? `忽略 ${props.parseResult.stats.invalid}` : `Ignored ${props.parseResult.stats.invalid}`}</Badge>
         </Group>
         <Text size="sm" c={props.parseResult.stats.overLimit ? 'orange' : 'dimmed'}>
           {props.parseResult.stats.overLimit
-            ? props.locale === 'zh-CN'
+            ? isChineseDesktopUiLocale(props.locale)
               ? `单批最多 ${DUPLICATE_FAN_BATCH_LIMIT} 条有效输入。`
               : `Up to ${DUPLICATE_FAN_BATCH_LIMIT} valid inputs per batch.`
-            : props.locale === 'zh-CN'
+            : isChineseDesktopUiLocale(props.locale)
               ? '无效项不会进入当前检测列表。'
               : 'Invalid items are excluded from the current list.'}
         </Text>
         <Group justify="flex-end" className="duplicate-fan-import-modal__actions">
           <Button variant="default" onClick={props.onClose}>
-            {props.locale === 'zh-CN' ? '取消' : 'Cancel'}
+            {isChineseDesktopUiLocale(props.locale) ? '取消' : 'Cancel'}
           </Button>
           <Button variant="light" disabled={disabled} loading={props.busy} onClick={props.onReplace}>
-            {props.locale === 'zh-CN' ? '覆盖导入' : 'Replace'}
+            {isChineseDesktopUiLocale(props.locale) ? '覆盖导入' : 'Replace'}
           </Button>
           <Button disabled={disabled} loading={props.busy} onClick={props.onAppend}>
-            {props.locale === 'zh-CN' ? '追加导入' : 'Append'}
+            {isChineseDesktopUiLocale(props.locale) ? '追加导入' : 'Append'}
           </Button>
         </Group>
       </Stack>
@@ -1075,7 +1077,7 @@ export function DuplicateFanDetectionWindowApp() {
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
 
   useEffect(() => {
-    document.title = locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection';
+    document.title = isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection';
   }, [locale]);
 
   useEffect(() => {

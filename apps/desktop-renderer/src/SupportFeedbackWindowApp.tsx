@@ -1,3 +1,4 @@
+import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -39,7 +40,7 @@ import {
   markSupportFeedbackTicketSeen,
 } from './support-feedback-state';
 
-type Locale = 'zh-CN' | 'en-US';
+type Locale = import('./i18n/locales').DesktopUiLocale;
 
 interface SupportFeedbackBridgeApi {
   selectSupportAttachments(): Promise<DesktopSupportLocalAttachmentInputV1[]>;
@@ -70,7 +71,7 @@ const SUPPORT_FEEDBACK_DRAFT_STORAGE_KEY = 'kt4-desktop-support-feedback-draft';
 const SUPPORT_FEEDBACK_INCLUDE_DIAGNOSTIC = true;
 
 function resolveLocale(value: string | null): Locale {
-  return value === 'en-US' ? 'en-US' : 'zh-CN';
+  return normalizeDesktopUiLocale(value) ?? 'zh-CN';
 }
 
 function isSupportTicketType(value: unknown): value is DesktopSupportTicketTypeV1 {
@@ -135,7 +136,7 @@ function formatSupportDate(value: string | null | undefined, locale: Locale) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return new Intl.DateTimeFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+  return new Intl.DateTimeFormat(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -191,10 +192,10 @@ export function SupportFeedbackWindowApp() {
 
   const ticketTypeOptions = useMemo(
     () => [
-      { value: 'feedback', label: locale === 'zh-CN' ? '意见' : 'Feedback' },
-      { value: 'bug', label: locale === 'zh-CN' ? '故障' : 'Bug' },
-      { value: 'question', label: locale === 'zh-CN' ? '咨询' : 'Question' },
-      { value: 'other', label: locale === 'zh-CN' ? '其它' : 'Other' }
+      { value: 'feedback', label: isChineseDesktopUiLocale(locale) ? '意见' : 'Feedback' },
+      { value: 'bug', label: isChineseDesktopUiLocale(locale) ? '故障' : 'Bug' },
+      { value: 'question', label: isChineseDesktopUiLocale(locale) ? '咨询' : 'Question' },
+      { value: 'other', label: isChineseDesktopUiLocale(locale) ? '其它' : 'Other' }
     ],
     [locale]
   );
@@ -214,7 +215,7 @@ export function SupportFeedbackWindowApp() {
       resolved: 'Resolved',
       closed: 'Closed'
     };
-    return locale === 'zh-CN' ? zh[status] : en[status];
+    return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
   };
 
   const resolveTypeLabel = (type: DesktopSupportTicketTypeV1) => {
@@ -224,12 +225,12 @@ export function SupportFeedbackWindowApp() {
 
   const resolveSenderLabel = (senderType: DesktopSupportMessageV1['senderType']) => {
     if (senderType === 'support') {
-      return locale === 'zh-CN' ? '客服' : 'Support';
+      return isChineseDesktopUiLocale(locale) ? '客服' : 'Support';
     }
     if (senderType === 'system') {
-      return locale === 'zh-CN' ? '系统' : 'System';
+      return isChineseDesktopUiLocale(locale) ? '系统' : 'System';
     }
-    return locale === 'zh-CN' ? '我' : 'Me';
+    return isChineseDesktopUiLocale(locale) ? '我' : 'Me';
   };
 
   const resolveStatusSummary = (ticket: DesktopSupportTicketV1) => {
@@ -243,18 +244,18 @@ export function SupportFeedbackWindowApp() {
     }
 
     if (ticket.status === 'waiting_user') {
-      return locale === 'zh-CN' ? '等待你补充信息' : 'Waiting for your update';
+      return isChineseDesktopUiLocale(locale) ? '等待你补充信息' : 'Waiting for your update';
     }
     if (ticket.status === 'processing') {
-      return locale === 'zh-CN' ? '客服正在处理' : 'Support is working on it';
+      return isChineseDesktopUiLocale(locale) ? '客服正在处理' : 'Support is working on it';
     }
     if (ticket.status === 'resolved') {
-      return locale === 'zh-CN' ? '问题已解决' : 'Resolved';
+      return isChineseDesktopUiLocale(locale) ? '问题已解决' : 'Resolved';
     }
     if (ticket.status === 'closed') {
-      return locale === 'zh-CN' ? '工单已关闭' : 'Closed';
+      return isChineseDesktopUiLocale(locale) ? '工单已关闭' : 'Closed';
     }
-    return locale === 'zh-CN' ? '已提交，等待客服处理' : 'Submitted, waiting for support';
+    return isChineseDesktopUiLocale(locale) ? '已提交，等待客服处理' : 'Submitted, waiting for support';
   };
 
   const initialSelectedTicketMessage = useMemo(() => {
@@ -326,8 +327,8 @@ export function SupportFeedbackWindowApp() {
             <span className="support-ticket-attachment-chip__name">{attachment.fileName}</span>
             <span className="support-ticket-attachment-chip__meta">
               {attachment.attachmentRole === 'system_screenshot'
-                ? locale === 'zh-CN' ? '界面截图' : 'Screenshot'
-                : `${formatSupportAttachmentSize(attachment.sizeBytes)}${isPreviewableImageAttachment(attachment) ? ` · ${locale === 'zh-CN' ? '查看' : 'View'}` : ''}`}
+                ? isChineseDesktopUiLocale(locale) ? '界面截图' : 'Screenshot'
+                : `${formatSupportAttachmentSize(attachment.sizeBytes)}${isPreviewableImageAttachment(attachment) ? ` · ${isChineseDesktopUiLocale(locale) ? '查看' : 'View'}` : ''}`}
             </span>
           </button>
         ))}
@@ -356,7 +357,7 @@ export function SupportFeedbackWindowApp() {
   }, [bridge, selectedTicket]);
 
   useEffect(() => {
-    document.title = locale === 'zh-CN' ? '反馈' : 'Support';
+    document.title = isChineseDesktopUiLocale(locale) ? '反馈' : 'Support';
   }, [locale]);
 
   useEffect(() => {
@@ -473,7 +474,7 @@ export function SupportFeedbackWindowApp() {
     const title = draftTitle.trim();
     const description = draftDescription.trim();
     if (!title || !description) {
-      setError(locale === 'zh-CN' ? '请填写标题和内容' : 'Title and description are required.');
+      setError(isChineseDesktopUiLocale(locale) ? '请填写标题和内容' : 'Title and description are required.');
       return;
     }
     setSubmitting(true);
@@ -493,10 +494,10 @@ export function SupportFeedbackWindowApp() {
       setDraftAttachments([]);
       setSelectedTicket(detail);
       setActiveTab('tickets');
-      setMessage(locale === 'zh-CN' ? '反馈已提交' : 'Feedback submitted');
+      setMessage(isChineseDesktopUiLocale(locale) ? '反馈已提交' : 'Feedback submitted');
       await loadTickets();
     } catch (submitError) {
-      setError(`${normalizeDesktopBridgeError(submitError)}${locale === 'zh-CN' ? '，草稿已保留' : ', draft saved'}`);
+      setError(`${normalizeDesktopBridgeError(submitError)}${isChineseDesktopUiLocale(locale) ? '，草稿已保留' : ', draft saved'}`);
     } finally {
       setSubmitting(false);
     }
@@ -530,7 +531,7 @@ export function SupportFeedbackWindowApp() {
     }
     const content = replyDraft.trim();
     if (!content) {
-      setError(locale === 'zh-CN' ? '请填写补充内容' : 'Reply content is required.');
+      setError(isChineseDesktopUiLocale(locale) ? '请填写补充内容' : 'Reply content is required.');
       return;
     }
     setReplySubmitting(true);
@@ -546,7 +547,7 @@ export function SupportFeedbackWindowApp() {
       setReplyDraft('');
       setReplyAttachments([]);
       await loadTickets();
-      setMessage(locale === 'zh-CN' ? '已补充反馈' : 'Reply added');
+      setMessage(isChineseDesktopUiLocale(locale) ? '已补充反馈' : 'Reply added');
     } catch (replyError) {
       setError(normalizeDesktopBridgeError(replyError));
     } finally {
@@ -563,12 +564,12 @@ export function SupportFeedbackWindowApp() {
           setPreviewError(null);
           setPreviewLoading(false);
         }}
-        title={previewAttachment?.fileName ?? (locale === 'zh-CN' ? '图片预览' : 'Image preview')}
+        title={previewAttachment?.fileName ?? (isChineseDesktopUiLocale(locale) ? '图片预览' : 'Image preview')}
         centered
         size="auto"
       >
         {previewLoading ? (
-          <Text size="sm" c="dimmed">{locale === 'zh-CN' ? '正在加载图片...' : 'Loading image...'}</Text>
+          <Text size="sm" c="dimmed">{isChineseDesktopUiLocale(locale) ? '正在加载图片...' : 'Loading image...'}</Text>
         ) : null}
         {previewError ? (
           <Text size="sm" c="red">{previewError}</Text>
@@ -583,13 +584,13 @@ export function SupportFeedbackWindowApp() {
           />
         ) : null}
       </Modal>
-      <section className="support-feedback-window" role="dialog" aria-modal="true" aria-label={locale === 'zh-CN' ? '反馈' : 'Support'}>
+      <section className="support-feedback-window" role="dialog" aria-modal="true" aria-label={isChineseDesktopUiLocale(locale) ? '反馈' : 'Support'}>
         <header className="support-feedback-window__header window-drag-region">
           <div className="support-feedback-window__heading">
             <span className="support-feedback-window__icon" aria-hidden="true"><IconLifebuoy size={18} /></span>
             <div>
-              <h1>{locale === 'zh-CN' ? '反馈' : 'Support'}</h1>
-              <p>{locale === 'zh-CN' ? '提交意见、故障和补充记录' : 'Submit feedback, issues, and follow-ups'}</p>
+              <h1>{isChineseDesktopUiLocale(locale) ? '反馈' : 'Support'}</h1>
+              <p>{isChineseDesktopUiLocale(locale) ? '提交意见、故障和补充记录' : 'Submit feedback, issues, and follow-ups'}</p>
             </div>
           </div>
           <button type="button" className="support-feedback-window__close window-no-drag" onClick={() => window.close()} aria-label="Close">
@@ -599,13 +600,13 @@ export function SupportFeedbackWindowApp() {
         <main className="support-feedback-window__body window-no-drag">
           <Tabs value={activeTab} onChange={(value) => setActiveTab(value === 'tickets' ? 'tickets' : 'create')}>
             <Tabs.List>
-              <Tabs.Tab value="create">{locale === 'zh-CN' ? '提交' : 'Submit'}</Tabs.Tab>
-              <Tabs.Tab value="tickets">{locale === 'zh-CN' ? '记录' : 'Tickets'}</Tabs.Tab>
+              <Tabs.Tab value="create">{isChineseDesktopUiLocale(locale) ? '提交' : 'Submit'}</Tabs.Tab>
+              <Tabs.Tab value="tickets">{isChineseDesktopUiLocale(locale) ? '记录' : 'Tickets'}</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="create" pt="md">
               <Stack gap="md" className="support-feedback-form">
                 <Select
-                  label={locale === 'zh-CN' ? '类型' : 'Type'}
+                  label={isChineseDesktopUiLocale(locale) ? '类型' : 'Type'}
                   data={ticketTypeOptions}
                   value={draftType}
                   onChange={(value) => setDraftType((value as DesktopSupportTicketTypeV1 | null) ?? 'feedback')}
@@ -613,17 +614,17 @@ export function SupportFeedbackWindowApp() {
                   allowDeselect={false}
                 />
                 <TextInput
-                  label={locale === 'zh-CN' ? '标题' : 'Title'}
+                  label={isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}
                   value={draftTitle}
                   onChange={(event) => setDraftTitle(event.currentTarget.value)}
-                  placeholder={locale === 'zh-CN' ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
+                  placeholder={isChineseDesktopUiLocale(locale) ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
                   classNames={themedFieldClassNames}
                 />
                 <Textarea
-                  label={locale === 'zh-CN' ? '内容' : 'Description'}
+                  label={isChineseDesktopUiLocale(locale) ? '内容' : 'Description'}
                   value={draftDescription}
                   onChange={(event) => setDraftDescription(event.currentTarget.value)}
-                  placeholder={locale === 'zh-CN' ? '补充复现步骤、期望结果或影响范围' : 'Add steps, expected result, or impact'}
+                  placeholder={isChineseDesktopUiLocale(locale) ? '补充复现步骤、期望结果或影响范围' : 'Add steps, expected result, or impact'}
                   minRows={5}
                   autosize
                   classNames={themedFieldClassNames}
@@ -631,9 +632,9 @@ export function SupportFeedbackWindowApp() {
                 <Paper withBorder className="support-feedback-attachments">
                   <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
                     <Stack gap={2}>
-                      <Text size="sm" fw={700}>{locale === 'zh-CN' ? '附件' : 'Attachments'}</Text>
+                      <Text size="sm" fw={700}>{isChineseDesktopUiLocale(locale) ? '附件' : 'Attachments'}</Text>
                       <Text size="sm" c="dimmed">
-                        {locale === 'zh-CN'
+                        {isChineseDesktopUiLocale(locale)
                           ? '支持图片、PDF、日志和压缩包，最多 10 个。'
                           : 'Images, PDF, logs, and zip files. Up to 10.'}
                       </Text>
@@ -645,7 +646,7 @@ export function SupportFeedbackWindowApp() {
                       disabled={submitting || draftAttachments.length >= 10}
                       onClick={() => void handleSelectAttachments()}
                     >
-                      {locale === 'zh-CN' ? '添加' : 'Add'}
+                      {isChineseDesktopUiLocale(locale) ? '添加' : 'Add'}
                     </Button>
                   </Group>
                   {draftAttachments.length > 0 ? (
@@ -662,7 +663,7 @@ export function SupportFeedbackWindowApp() {
                             size="sm"
                             variant="subtle"
                             color="gray"
-                            aria-label={locale === 'zh-CN' ? '移除附件' : 'Remove attachment'}
+                            aria-label={isChineseDesktopUiLocale(locale) ? '移除附件' : 'Remove attachment'}
                             onClick={() => setDraftAttachments((current) => current.filter((item) => item.id !== attachment.id))}
                           >
                             <IconX size={14} />
@@ -676,7 +677,7 @@ export function SupportFeedbackWindowApp() {
                 {message ? <Text c="green" size="sm">{message}</Text> : null}
                 <Group justify="flex-end" gap="sm">
                   <Button variant="default" onClick={() => window.close()}>
-                    {locale === 'zh-CN' ? '取消' : 'Cancel'}
+                    {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
                   </Button>
                   <Button
                     leftSection={<IconLifebuoy size={16} />}
@@ -684,7 +685,7 @@ export function SupportFeedbackWindowApp() {
                     disabled={!draftTitle.trim() || !draftDescription.trim()}
                     onClick={() => void handleSubmitTicket()}
                   >
-                    {locale === 'zh-CN' ? '提交反馈' : 'Submit'}
+                    {isChineseDesktopUiLocale(locale) ? '提交反馈' : 'Submit'}
                   </Button>
                 </Group>
               </Stack>
@@ -692,9 +693,9 @@ export function SupportFeedbackWindowApp() {
             <Tabs.Panel value="tickets" pt="md">
               <Stack gap="sm">
                 <Group justify="space-between" align="center">
-                  <Text fw={700}>{locale === 'zh-CN' ? '我的反馈' : 'My tickets'}</Text>
+                  <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '我的反馈' : 'My tickets'}</Text>
                   <Button size="xs" variant="default" leftSection={<IconRefresh size={14} />} loading={loadingTickets} onClick={() => void loadTickets()}>
-                    {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                    {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                   </Button>
                 </Group>
                 {error ? <Text c="red" size="sm">{error}</Text> : null}
@@ -703,8 +704,8 @@ export function SupportFeedbackWindowApp() {
                   {(tickets?.items ?? []).length === 0 ? (
                     <Text c="dimmed" size="sm">
                       {loadingTickets
-                        ? locale === 'zh-CN' ? '正在加载...' : 'Loading...'
-                        : locale === 'zh-CN' ? '暂无反馈记录' : 'No support tickets yet'}
+                        ? isChineseDesktopUiLocale(locale) ? '正在加载...' : 'Loading...'
+                        : isChineseDesktopUiLocale(locale) ? '暂无反馈记录' : 'No support tickets yet'}
                     </Text>
                 ) : (
                   (tickets?.items ?? []).map((ticket) => (
@@ -741,13 +742,13 @@ export function SupportFeedbackWindowApp() {
                                 <span>{resolveStatusLabel(selectedTicket.ticket.status)}</span>
                                 <span>{selectedTicket.ticket.ticketNo || selectedTicket.ticket.id}</span>
                                 <span>
-                                  {locale === 'zh-CN' ? '创建' : 'Created'} {formatSupportDate(selectedTicket.ticket.createdAt, locale)}
+                                  {isChineseDesktopUiLocale(locale) ? '创建' : 'Created'} {formatSupportDate(selectedTicket.ticket.createdAt, locale)}
                                 </span>
                               </div>
                               <div className="support-ticket-message-list">
                                 <Box className="support-ticket-message" data-sender="user">
                                   <div className="support-ticket-message__head">
-                                    <span>{locale === 'zh-CN' ? '我提交的反馈' : 'My feedback'}</span>
+                                    <span>{isChineseDesktopUiLocale(locale) ? '我提交的反馈' : 'My feedback'}</span>
                                     <span>{formatSupportDate(selectedTicket.ticket.createdAt, locale)}</span>
                                   </div>
                                   <Text size="sm">{selectedTicket.ticket.description}</Text>
@@ -773,17 +774,17 @@ export function SupportFeedbackWindowApp() {
                               </div>
                               {selectedTicket.ticket.status === 'closed' || selectedTicket.ticket.status === 'resolved' ? (
                                 <div className="support-ticket-closed-note">
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? '该工单已收口，如需继续反馈请提交新工单。'
                                     : 'This ticket is closed. Submit a new ticket for further feedback.'}
                                 </div>
                               ) : (
                                 <Stack gap="xs" className="support-ticket-reply">
                                   <Textarea
-                                    label={locale === 'zh-CN' ? '补充说明' : 'Add reply'}
+                                    label={isChineseDesktopUiLocale(locale) ? '补充说明' : 'Add reply'}
                                     value={replyDraft}
                                     onChange={(event) => setReplyDraft(event.currentTarget.value)}
-                                    placeholder={locale === 'zh-CN' ? '继续补充问题、截图说明或处理结果反馈' : 'Add details or follow-up feedback'}
+                                    placeholder={isChineseDesktopUiLocale(locale) ? '继续补充问题、截图说明或处理结果反馈' : 'Add details or follow-up feedback'}
                                     minRows={3}
                                     autosize
                                     classNames={themedFieldClassNames}
@@ -791,9 +792,9 @@ export function SupportFeedbackWindowApp() {
                                   <Paper withBorder className="support-feedback-attachments support-feedback-attachments--reply">
                                     <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
                                       <Stack gap={2}>
-                                        <Text size="sm" fw={700}>{locale === 'zh-CN' ? '附件（可选）' : 'Attachments (optional)'}</Text>
+                                        <Text size="sm" fw={700}>{isChineseDesktopUiLocale(locale) ? '附件（可选）' : 'Attachments (optional)'}</Text>
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '补充说明可继续添加附件，最多 10 个。'
                                             : 'You can continue adding attachments, up to 10.'}
                                         </Text>
@@ -806,8 +807,8 @@ export function SupportFeedbackWindowApp() {
                                         onClick={() => void handleSelectReplyAttachments()}
                                       >
                                         {replyAttachments.length > 0
-                                          ? (locale === 'zh-CN' ? '继续添加' : 'Add more')
-                                          : (locale === 'zh-CN' ? '添加附件' : 'Add')}
+                                          ? (isChineseDesktopUiLocale(locale) ? '继续添加' : 'Add more')
+                                          : (isChineseDesktopUiLocale(locale) ? '添加附件' : 'Add')}
                                       </Button>
                                     </Group>
                                     {replyAttachments.length > 0 ? (
@@ -824,7 +825,7 @@ export function SupportFeedbackWindowApp() {
                                               size="sm"
                                               variant="subtle"
                                               color="gray"
-                                              aria-label={locale === 'zh-CN' ? '移除附件' : 'Remove attachment'}
+                                              aria-label={isChineseDesktopUiLocale(locale) ? '移除附件' : 'Remove attachment'}
                                               onClick={() => setReplyAttachments((current) => current.filter((item) => item.id !== attachment.id))}
                                             >
                                               <IconX size={14} />
@@ -836,7 +837,7 @@ export function SupportFeedbackWindowApp() {
                                   </Paper>
                                   <Group justify="flex-end">
                                     <Button size="xs" loading={replySubmitting} disabled={!replyDraft.trim()} onClick={() => void handleSubmitReply()}>
-                                      {locale === 'zh-CN' ? '发送补充' : 'Send reply'}
+                                      {isChineseDesktopUiLocale(locale) ? '发送补充' : 'Send reply'}
                                     </Button>
                                   </Group>
                                 </Stack>

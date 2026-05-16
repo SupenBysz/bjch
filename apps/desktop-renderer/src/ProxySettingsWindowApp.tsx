@@ -1,3 +1,4 @@
+import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
 import { useEffect, useState } from "react";
 import { IconSettings, IconX } from "@tabler/icons-react";
 import type {
@@ -11,7 +12,7 @@ import {
   type DesktopWindowTheme,
 } from "./components/shared/window-appearance";
 
-export type ProxySettingsLocale = "zh-CN" | "en-US";
+export type ProxySettingsLocale = import('./i18n/locales').DesktopUiLocale;
 
 type LoginProxyConfig = {
   enabled: boolean;
@@ -89,7 +90,7 @@ const DEFAULT_SOCIAL_PROXY_DRAFT: SocialProxyDraft = {
 };
 
 const PROXY_WINDOW_COPY: Record<
-  ProxySettingsLocale,
+  'zh-CN' | 'en-US',
   {
     title: string;
     subtitle: string;
@@ -214,7 +215,7 @@ const PROXY_WINDOW_COPY: Record<
 };
 
 function resolveLocale(value: string | null): ProxySettingsLocale {
-  return value === "en-US" ? "en-US" : "zh-CN";
+  return normalizeDesktopUiLocale(value) ?? 'zh-CN';
 }
 
 function readLocalStorageWithLegacyFallback(
@@ -290,20 +291,20 @@ function formatProxyStatus(
 ) {
   if (proxy.lastCheckStatus === "ok") {
     return proxy.lastEgressIp
-      ? locale === "zh-CN"
+      ? isChineseDesktopUiLocale(locale)
         ? `可用 · ${proxy.lastEgressIp}${proxy.lastGeoText ? ` · ${proxy.lastGeoText}` : ""}`
         : `OK · ${proxy.lastEgressIp}${proxy.lastGeoText ? ` · ${proxy.lastGeoText}` : ""}`
-      : locale === "zh-CN"
+      : isChineseDesktopUiLocale(locale)
         ? "可用"
         : "OK";
   }
   if (proxy.lastCheckStatus === "failed") {
-    return proxy.lastGeoText || (locale === "zh-CN" ? "连接失败" : "Failed");
+    return proxy.lastGeoText || (isChineseDesktopUiLocale(locale) ? "连接失败" : "Failed");
   }
   if (proxy.lastCheckStatus === "checking") {
-    return locale === "zh-CN" ? "检测中" : "Checking";
+    return isChineseDesktopUiLocale(locale) ? "检测中" : "Checking";
   }
-  return locale === "zh-CN" ? "未检测" : "Unchecked";
+  return isChineseDesktopUiLocale(locale) ? "未检测" : "Unchecked";
 }
 
 export function ProxyManagementPanel({
@@ -322,7 +323,8 @@ export function ProxyManagementPanel({
   openAddProxySignal?: number;
   openDefaultStrategySignal?: number;
 }) {
-  const copy = PROXY_WINDOW_COPY[locale];
+  const copyLocale = isChineseDesktopUiLocale(locale) ? "zh-CN" : "en-US";
+  const copy = PROXY_WINDOW_COPY[copyLocale];
   const [draft, setDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [localPersistence, setLocalPersistence] =
     useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
@@ -421,7 +423,7 @@ export function ProxyManagementPanel({
       port > 65535
     ) {
       setSocialError(
-        locale === "zh-CN"
+        isChineseDesktopUiLocale(locale)
           ? "代理地址或端口不正确"
           : "Invalid proxy host or port",
       );
@@ -451,7 +453,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : locale === "zh-CN"
+          : isChineseDesktopUiLocale(locale)
             ? "代理保存失败"
             : "Failed to save proxy",
       );
@@ -491,7 +493,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : locale === "zh-CN"
+          : isChineseDesktopUiLocale(locale)
             ? "代理删除失败"
             : "Failed to delete proxy",
       );
@@ -522,7 +524,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : locale === "zh-CN"
+          : isChineseDesktopUiLocale(locale)
             ? "代理检测失败"
             : "Failed to test proxy",
       );
@@ -892,7 +894,7 @@ export function ProxyManagementPanel({
                 </label>
               </div>
               <label className="login-proxy-modal__field login-proxy-modal__field--wide">
-                <span>{locale === "zh-CN" ? "备注" : "Remark"}</span>
+                <span>{isChineseDesktopUiLocale(locale) ? "备注" : "Remark"}</span>
                 <input
                   className="login-proxy-modal__input"
                   value={socialDraft.remark}
@@ -1019,7 +1021,7 @@ export function ProxySettingsWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("locale"));
   const theme = resolveWindowThemeFromLocation();
-  const copy = PROXY_WINDOW_COPY[locale];
+  const copy = PROXY_WINDOW_COPY[isChineseDesktopUiLocale(locale) ? "zh-CN" : "en-US"];
 
   useEffect(() => {
     document.title = copy.title;
@@ -1058,7 +1060,7 @@ export function ProxySettingsWindowApp() {
             type="button"
             className="login-proxy-window__close window-no-drag"
             aria-label={
-              locale === "zh-CN" ? "关闭代理设置" : "Close proxy settings"
+              isChineseDesktopUiLocale(locale) ? "关闭代理设置" : "Close proxy settings"
             }
             onClick={() => window.close()}
           >

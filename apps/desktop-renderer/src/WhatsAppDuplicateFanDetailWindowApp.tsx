@@ -1,3 +1,4 @@
+import { normalizeDesktopUiLocale } from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import { IconX } from '@tabler/icons-react';
 import type {
@@ -10,8 +11,9 @@ import {
   resolveWindowThemeFromLocation,
   type DesktopWindowTheme
 } from './components/shared/window-appearance';
+import { t } from './i18n/t';
 
-type Locale = 'zh-CN' | 'en-US';
+type Locale = import('./i18n/locales').DesktopUiLocale;
 
 interface WhatsAppDuplicateFanDetailBridgeApi {
   getWhatsAppDuplicateFanDetailWindowPayload?(): Promise<WhatsAppDuplicateFanDetailWindowPayloadV1 | null>;
@@ -22,7 +24,7 @@ interface WhatsAppDuplicateFanDetailBridgeApi {
 }
 
 function resolveLocale(value: string | null | undefined): Locale {
-  return value === 'en-US' ? 'en-US' : 'zh-CN';
+  return normalizeDesktopUiLocale(value) ?? 'zh-CN';
 }
 
 function normalizeText(value: unknown) {
@@ -74,7 +76,7 @@ export function WhatsAppDuplicateFanDetailWindowApp() {
   const [payload, setPayload] = useState<WhatsAppDuplicateFanDetailWindowPayloadV1 | null>(null);
 
   useEffect(() => {
-    document.title = locale === 'zh-CN' ? '重粉记录' : 'Duplicate fan records';
+    document.title = t(locale, 'whatsappDuplicate.title');
   }, [locale]);
 
   useEffect(() => {
@@ -123,27 +125,25 @@ export function WhatsAppDuplicateFanDetailWindowApp() {
               <WhatsAppDuplicateFanWarningIcon />
             </span>
             <div>
-              <h1>{locale === 'zh-CN' ? '重粉记录' : 'Duplicate fan records'}</h1>
-              <p>{locale === 'zh-CN' ? `手机号 ${detail.phone}` : `Phone ${detail.phone}`}</p>
+              <h1>{t(locale, 'whatsappDuplicate.title')}</h1>
+              <p>{t(locale, 'whatsappDuplicate.phoneTitle', { phone: detail.phone })}</p>
             </div>
           </div>
-          <button type="button" className="whatsapp-duplicate-fan-detail-window__close window-no-drag" onClick={() => window.close()} aria-label="Close">
+          <button type="button" className="whatsapp-duplicate-fan-detail-window__close window-no-drag" onClick={() => window.close()} aria-label={t(locale, 'common.close')}>
             <IconX size={16} />
           </button>
         </header>
         <div className="whatsapp-duplicate-fan-detail-window__summary window-no-drag">
-          {locale === 'zh-CN'
-            ? `命中 ${detail.records.length} 个其他业务账号`
-            : `${detail.records.length} other business account${detail.records.length === 1 ? '' : 's'}`}
+          {t(locale, 'whatsappDuplicate.summary', { count: detail.records.length })}
         </div>
         <main className="whatsapp-duplicate-fan-detail-window__body window-no-drag">
           {detail.records.length > 0 ? (
-            <div className="whatsapp-duplicate-fan-detail-window__table" role="table" aria-label={locale === 'zh-CN' ? '重粉记录' : 'Duplicate fan records'}>
+            <div className="whatsapp-duplicate-fan-detail-window__table" role="table" aria-label={t(locale, 'whatsappDuplicate.title')}>
               <div className="whatsapp-duplicate-fan-detail-window__row whatsapp-duplicate-fan-detail-window__row--head" role="row">
-                <span role="columnheader">{locale === 'zh-CN' ? '业务账号' : 'Business account'}</span>
-                <span role="columnheader">{locale === 'zh-CN' ? '客户名称' : 'Customer'}</span>
-                <span role="columnheader">{locale === 'zh-CN' ? '手机号' : 'Phone'}</span>
-                <span role="columnheader">{locale === 'zh-CN' ? '最近记录' : 'Recent'}</span>
+                <span role="columnheader">{t(locale, 'whatsappDuplicate.businessAccount')}</span>
+                <span role="columnheader">{t(locale, 'whatsappDuplicate.customer')}</span>
+                <span role="columnheader">{t(locale, 'whatsappDuplicate.phone')}</span>
+                <span role="columnheader">{t(locale, 'whatsappDuplicate.recent')}</span>
               </div>
               <div className="whatsapp-duplicate-fan-detail-window__scroll">
                 {detail.records.map((record) => (
@@ -158,7 +158,7 @@ export function WhatsAppDuplicateFanDetailWindowApp() {
             </div>
           ) : (
             <div className="whatsapp-duplicate-fan-detail-window__empty">
-              {locale === 'zh-CN' ? '暂无其他重粉记录' : 'No duplicate records'}
+              {t(locale, 'whatsappDuplicate.empty')}
             </div>
           )}
         </main>

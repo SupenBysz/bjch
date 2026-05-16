@@ -127,11 +127,11 @@ export function resolvePortLanguageFlag(value: string) {
   return countryCodeToFlagEmoji(region);
 }
 
-export function resolvePortLanguageLabel(locale: 'zh-CN' | 'en-US', value: string) {
+export function resolvePortLanguageLabel(locale: string, value: string) {
   if (!value) {
-    return locale === 'zh-CN' ? '未设置' : 'Not set';
+    return locale === 'zh-CN' || locale === 'zh-TW' ? '未设置' : 'Not set';
   }
 
   const option = PORT_LANGUAGE_OPTIONS.find((item) => item.value === value);
-  return option ? option[locale === 'zh-CN' ? 'zh' : 'en'] : value;
+  return option ? option[locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : 'en'] : value;
 }

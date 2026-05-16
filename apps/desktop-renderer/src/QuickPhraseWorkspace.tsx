@@ -1,3 +1,4 @@
+import { isChineseDesktopUiLocale } from './i18n/locales';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -163,7 +164,7 @@ function formatCapabilityLabel(
     disabled: 'Disabled',
     uninstalled: 'Uninstalled'
   };
-  return locale === 'zh-CN' ? zh[status] ?? status : en[status] ?? status;
+  return isChineseDesktopUiLocale(locale) ? zh[status] ?? status : en[status] ?? status;
 }
 
 function formatCapabilityHint(
@@ -172,28 +173,28 @@ function formatCapabilityHint(
 ) {
   switch (capability?.status) {
     case 'enabled':
-      return locale === 'zh-CN' ? '可以管理个人快捷话术库。' : 'Personal quick phrases are manageable.';
+      return isChineseDesktopUiLocale(locale) ? '可以管理个人快捷话术库。' : 'Personal quick phrases are manageable.';
     case 'read_only':
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '当前为只读状态，可以查询和导出，不能新增、编辑、删除、排序或导入。'
         : 'Read-only mode. Query and export are available; writes, reorder, and import are blocked.';
     case 'degraded':
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '服务暂不可用，当前只展示会话缓存，并禁止写操作。'
         : 'Service is unavailable. Showing session cache only and blocking writes.';
     case 'uninstalled':
-      return locale === 'zh-CN' ? '快捷话术能力未安装。' : 'Quick phrase capability is not installed.';
+      return isChineseDesktopUiLocale(locale) ? '快捷话术能力未安装。' : 'Quick phrase capability is not installed.';
     case 'disabled':
     default:
-      return locale === 'zh-CN' ? '快捷话术能力已停用。' : 'Quick phrase capability is disabled.';
+      return isChineseDesktopUiLocale(locale) ? '快捷话术能力已停用。' : 'Quick phrase capability is disabled.';
   }
 }
 
 function resolveCategoryLabel(categories: QuickPhraseCategoryV1[], categoryId?: string, locale: Locale = 'zh-CN') {
   if (!categoryId) {
-    return locale === 'zh-CN' ? '未分类' : 'Uncategorized';
+    return isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized';
   }
-  return categories.find((category) => category.id === categoryId)?.name ?? (locale === 'zh-CN' ? '未分类' : 'Uncategorized');
+  return categories.find((category) => category.id === categoryId)?.name ?? (isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized');
 }
 
 function resolveTreeKey(categoryId?: string | null) {
@@ -313,7 +314,7 @@ function buildTreeSections(
     sections.push({
       key: UNCATEGORIZED_KEY,
       category: null,
-      label: locale === 'zh-CN' ? '未分类' : 'Uncategorized',
+      label: isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized',
       phrases: uncategorized,
       sortOrder: Number.MAX_SAFE_INTEGER
     });
@@ -326,7 +327,7 @@ function buildTreeSections(
     sections.push({
       key,
       category: null,
-      label: items[0]?.categoryName || (locale === 'zh-CN' ? '未知分类' : 'Unknown Category'),
+      label: items[0]?.categoryName || (isChineseDesktopUiLocale(locale) ? '未知分类' : 'Unknown Category'),
       phrases: items,
       sortOrder: Number.MAX_SAFE_INTEGER - 1
     });
@@ -373,7 +374,7 @@ export function QuickPhraseWorkspace({
   const treeCategoryIds = treeSections.map((section) => section.key);
   const canReorder = writable && !searchQuery && statusFilter === 'all' && !platformFilter && phrases.length > 1;
   const categoryOptions = [
-    { value: '', label: locale === 'zh-CN' ? '未分类' : 'Uncategorized' },
+    { value: '', label: isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized' },
     ...categories.map((category) => ({ value: category.id, label: category.name }))
   ];
 
@@ -535,7 +536,7 @@ export function QuickPhraseWorkspace({
       return;
     }
     const confirmed = window.confirm(
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? `确认删除分类「${category.name}」？分类下的话术会转为未分类。`
         : `Delete category "${category.name}"? Its phrases will become uncategorized.`
     );
@@ -577,7 +578,7 @@ export function QuickPhraseWorkspace({
     }
     const payload = normalizePhrasePayload(draft);
     if (!payload.title || !payload.content) {
-      setError(locale === 'zh-CN' ? '标题和内容不能为空' : 'Title and content are required');
+      setError(isChineseDesktopUiLocale(locale) ? '标题和内容不能为空' : 'Title and content are required');
       return;
     }
     setSaving(true);
@@ -605,7 +606,7 @@ export function QuickPhraseWorkspace({
       return;
     }
     const confirmed = window.confirm(
-      locale === 'zh-CN' ? `确认删除「${phrase.title}」？` : `Delete "${phrase.title}"?`
+      isChineseDesktopUiLocale(locale) ? `确认删除「${phrase.title}」？` : `Delete "${phrase.title}"?`
     );
     if (!confirmed) {
       return;
@@ -670,7 +671,7 @@ export function QuickPhraseWorkspace({
       const text = await file.text();
       const rows = parseImportRows(text);
       if (!rows.length) {
-        throw new Error(locale === 'zh-CN' ? '没有解析到可导入行' : 'No import rows parsed');
+        throw new Error(isChineseDesktopUiLocale(locale) ? '没有解析到可导入行' : 'No import rows parsed');
       }
       const preview = await quickPhraseClient.previewImport({ rows });
       setImportPreview(preview);
@@ -755,9 +756,9 @@ export function QuickPhraseWorkspace({
       <Paper withBorder p="md" className="quick-phrase-hero">
         <Group justify="space-between" align="flex-start" wrap="nowrap">
           <Box>
-            <Title order={3}>{locale === 'zh-CN' ? '快捷话术管理' : 'Quick Phrases'}</Title>
+            <Title order={3}>{isChineseDesktopUiLocale(locale) ? '快捷话术管理' : 'Quick Phrases'}</Title>
             <Text c="dimmed" mt={6}>
-              {locale === 'zh-CN'
+              {isChineseDesktopUiLocale(locale)
                 ? '以树列表管理个人话术库、分类、导入导出和平台适用范围。'
                 : 'Manage personal phrases, categories, imports, exports, and platform scope in a tree list.'}
             </Text>
@@ -784,7 +785,7 @@ export function QuickPhraseWorkspace({
                 classNames={themedFieldClassNames}
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.currentTarget.value)}
-                placeholder={locale === 'zh-CN' ? '搜索标题、内容或标签' : 'Search title, content, or tags'}
+                placeholder={isChineseDesktopUiLocale(locale) ? '搜索标题、内容或标签' : 'Search title, content, or tags'}
               />
               <Select
                 classNames={themedSelectClassNames}
@@ -792,9 +793,9 @@ export function QuickPhraseWorkspace({
                 value={statusFilter}
                 onChange={(value) => setStatusFilter((value as 'enabled' | 'disabled' | 'all') ?? 'enabled')}
                 data={[
-                  { value: 'enabled', label: locale === 'zh-CN' ? '启用' : 'Enabled' },
-                  { value: 'disabled', label: locale === 'zh-CN' ? '停用' : 'Disabled' },
-                  { value: 'all', label: locale === 'zh-CN' ? '全部状态' : 'All statuses' }
+                  { value: 'enabled', label: isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled' },
+                  { value: 'disabled', label: isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled' },
+                  { value: 'all', label: isChineseDesktopUiLocale(locale) ? '全部状态' : 'All statuses' }
                 ]}
               />
               <TextInput
@@ -803,18 +804,18 @@ export function QuickPhraseWorkspace({
                 onChange={(event) => setPlatformFilter(event.currentTarget.value)}
                 placeholder={
                   platform
-                    ? locale === 'zh-CN'
+                    ? isChineseDesktopUiLocale(locale)
                       ? `平台范围，例如 ${platform}`
                       : `Platform, e.g. ${platform}`
-                    : locale === 'zh-CN'
+                    : isChineseDesktopUiLocale(locale)
                       ? '平台范围，例如 telegram'
                       : 'Platform, e.g. telegram'
                 }
               />
             </SimpleGrid>
             <Group gap="xs" wrap="wrap" justify="flex-end">
-              <Button size="xs" variant="subtle" onClick={expandAll}>{locale === 'zh-CN' ? '展开全部' : 'Expand'}</Button>
-              <Button size="xs" variant="subtle" onClick={collapseAll}>{locale === 'zh-CN' ? '收起全部' : 'Collapse'}</Button>
+              <Button size="xs" variant="subtle" onClick={expandAll}>{isChineseDesktopUiLocale(locale) ? '展开全部' : 'Expand'}</Button>
+              <Button size="xs" variant="subtle" onClick={collapseAll}>{isChineseDesktopUiLocale(locale) ? '收起全部' : 'Collapse'}</Button>
               <Button size="xs" variant="light" disabled={!readable || cachedView || saving} leftSection={<IconFileExport size={14} />} onClick={() => void handleExport('json')}>
                 JSON
               </Button>
@@ -824,7 +825,7 @@ export function QuickPhraseWorkspace({
               {writable ? (
                 <>
                   <Button size="xs" variant="light" leftSection={<IconFolderPlus size={14} />} disabled={saving} onClick={openCategoryCreateModal}>
-                    {locale === 'zh-CN' ? '新增分类' : 'New Category'}
+                    {isChineseDesktopUiLocale(locale) ? '新增分类' : 'New Category'}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -834,10 +835,10 @@ export function QuickPhraseWorkspace({
                     onChange={(event) => void handleImportFile(event.currentTarget.files?.[0])}
                   />
                   <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={saving} onClick={() => fileInputRef.current?.click()}>
-                    {locale === 'zh-CN' ? '导入' : 'Import'}
+                    {isChineseDesktopUiLocale(locale) ? '导入' : 'Import'}
                   </Button>
                   <Button size="xs" leftSection={<IconPlus size={14} />} disabled={saving} onClick={() => beginCreatePhrase()}>
-                    {locale === 'zh-CN' ? '新增话术' : 'New Phrase'}
+                    {isChineseDesktopUiLocale(locale) ? '新增话术' : 'New Phrase'}
                   </Button>
                 </>
               ) : null}
@@ -845,11 +846,11 @@ export function QuickPhraseWorkspace({
           </Group>
 
           <Box className="quick-phrase-tree-head" role="row">
-            <Text>{locale === 'zh-CN' ? '名称 / 内容' : 'Name / Content'}</Text>
-            <Text>{locale === 'zh-CN' ? '平台' : 'Platform'}</Text>
-            <Text>{locale === 'zh-CN' ? '标签' : 'Tags'}</Text>
-            <Text>{locale === 'zh-CN' ? '状态' : 'Status'}</Text>
-            <Text ta="right">{locale === 'zh-CN' ? '操作' : 'Actions'}</Text>
+            <Text>{isChineseDesktopUiLocale(locale) ? '名称 / 内容' : 'Name / Content'}</Text>
+            <Text>{isChineseDesktopUiLocale(locale) ? '平台' : 'Platform'}</Text>
+            <Text>{isChineseDesktopUiLocale(locale) ? '标签' : 'Tags'}</Text>
+            <Text>{isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}</Text>
+            <Text ta="right">{isChineseDesktopUiLocale(locale) ? '操作' : 'Actions'}</Text>
           </Box>
 
           <ScrollArea className="quick-phrase-tree-scroll" type="auto">
@@ -860,7 +861,7 @@ export function QuickPhraseWorkspace({
                   <Text size="sm" c="dimmed" mt={4}>{formatCapabilityHint(capability, locale)}</Text>
                 </Paper>
               ) : loading && !phraseList ? (
-                <Text size="sm" c="dimmed">{locale === 'zh-CN' ? '正在加载快捷话术…' : 'Loading quick phrases...'}</Text>
+                <Text size="sm" c="dimmed">{isChineseDesktopUiLocale(locale) ? '正在加载快捷话术…' : 'Loading quick phrases...'}</Text>
               ) : treeSections.length ? (
                 treeSections.map((section) => {
                   const expanded = expandedCategoryIds.has(section.key);
@@ -875,13 +876,13 @@ export function QuickPhraseWorkspace({
                           {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                           <Text fw={760} truncate>{section.label}</Text>
                           <Badge variant="light" color="teal">
-                            {locale === 'zh-CN' ? `${section.phrases.length} 条` : `${section.phrases.length} items`}
+                            {isChineseDesktopUiLocale(locale) ? `${section.phrases.length} 条` : `${section.phrases.length} items`}
                           </Badge>
                         </UnstyledButton>
                         <Group gap={4} justify="flex-end" wrap="nowrap">
                           {writable ? (
                             <Button size="compact-xs" variant="subtle" onClick={() => beginCreatePhrase(section.key)}>
-                              {locale === 'zh-CN' ? '新增话术' : 'Add Phrase'}
+                              {isChineseDesktopUiLocale(locale) ? '新增话术' : 'Add Phrase'}
                             </Button>
                           ) : null}
                           {writable && section.category ? (
@@ -934,8 +935,8 @@ export function QuickPhraseWorkspace({
                                 <Box className="quick-phrase-tree-cell">
                                   <Badge size="xs" variant="light" color={phrase.status === 'enabled' ? 'green' : 'gray'}>
                                     {phrase.status === 'enabled'
-                                      ? locale === 'zh-CN' ? '启用' : 'Enabled'
-                                      : locale === 'zh-CN' ? '停用' : 'Disabled'}
+                                      ? isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled'
+                                      : isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled'}
                                   </Badge>
                                 </Box>
                                 <Group gap={2} justify="flex-end" wrap="nowrap" className="quick-phrase-tree-actions">
@@ -961,7 +962,7 @@ export function QuickPhraseWorkspace({
                                     leftSection={<IconEdit size={13} />}
                                     onClick={() => beginEditPhrase(phrase)}
                                   >
-                                    {locale === 'zh-CN' ? '编辑' : 'Edit'}
+                                    {isChineseDesktopUiLocale(locale) ? '编辑' : 'Edit'}
                                   </Button>
                                   {writable ? (
                                     <ActionIcon size="sm" color="red" variant="subtle" disabled={saving} onClick={() => void handleDeletePhrase(phrase)}>
@@ -974,7 +975,7 @@ export function QuickPhraseWorkspace({
                           ) : (
                             <Box className="quick-phrase-tree-empty-child">
                               <Text size="sm" c="dimmed">
-                                {locale === 'zh-CN' ? '当前筛选下没有话术。' : 'No phrases match the current filters.'}
+                                {isChineseDesktopUiLocale(locale) ? '当前筛选下没有话术。' : 'No phrases match the current filters.'}
                               </Text>
                             </Box>
                           )}
@@ -985,9 +986,9 @@ export function QuickPhraseWorkspace({
                 })
               ) : (
                 <Paper withBorder p="lg" className="quick-phrase-empty">
-                  <Text fw={700}>{locale === 'zh-CN' ? '暂无话术' : 'No phrases yet'}</Text>
+                  <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '暂无话术' : 'No phrases yet'}</Text>
                   <Text size="sm" c="dimmed" mt={4}>
-                    {locale === 'zh-CN' ? '可以新增话术或导入 CSV/JSON。' : 'Create a phrase or import CSV/JSON.'}
+                    {isChineseDesktopUiLocale(locale) ? '可以新增话术或导入 CSV/JSON。' : 'Create a phrase or import CSV/JSON.'}
                   </Text>
                 </Paper>
               )}
@@ -1000,24 +1001,24 @@ export function QuickPhraseWorkspace({
         theme={theme}
         opened={categoryEditorMode !== 'idle'}
         centered
-        title={categoryEditorMode === 'rename' ? locale === 'zh-CN' ? '重命名分类' : 'Rename Category' : locale === 'zh-CN' ? '新增分类' : 'New Category'}
+        title={categoryEditorMode === 'rename' ? isChineseDesktopUiLocale(locale) ? '重命名分类' : 'Rename Category' : isChineseDesktopUiLocale(locale) ? '新增分类' : 'New Category'}
         onClose={() => setCategoryEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
       >
         <Stack gap="md" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '分类名称' : 'Category name'}
+            label={isChineseDesktopUiLocale(locale) ? '分类名称' : 'Category name'}
             value={categoryNameDraft}
             onChange={(event) => setCategoryNameDraft(event.currentTarget.value)}
             disabled={!writable || saving}
           />
           <Group justify="flex-end">
             <Button variant="subtle" onClick={() => setCategoryEditorMode('idle')}>
-              {locale === 'zh-CN' ? '取消' : 'Cancel'}
+              {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
             </Button>
             <Button disabled={!writable || saving || !categoryNameDraft.trim()} onClick={() => void handleSaveCategory()}>
-              {saving ? locale === 'zh-CN' ? '保存中…' : 'Saving...' : locale === 'zh-CN' ? '保存' : 'Save'}
+              {saving ? isChineseDesktopUiLocale(locale) ? '保存中…' : 'Saving...' : isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
             </Button>
           </Group>
         </Stack>
@@ -1030,8 +1031,8 @@ export function QuickPhraseWorkspace({
         centered
         title={
           editorMode === 'edit'
-            ? locale === 'zh-CN' ? '编辑话术' : 'Edit Phrase'
-            : locale === 'zh-CN' ? '新增话术' : 'New Phrase'
+            ? isChineseDesktopUiLocale(locale) ? '编辑话术' : 'Edit Phrase'
+            : isChineseDesktopUiLocale(locale) ? '新增话术' : 'New Phrase'
         }
         onClose={() => setEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
@@ -1039,14 +1040,14 @@ export function QuickPhraseWorkspace({
         <Stack gap="sm" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '标题' : 'Title'}
+            label={isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}
             value={draft.title}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
           />
           <Textarea
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '内容' : 'Content'}
+            label={isChineseDesktopUiLocale(locale) ? '内容' : 'Content'}
             minRows={3}
             maxRows={10}
             autosize
@@ -1058,7 +1059,7 @@ export function QuickPhraseWorkspace({
             <Select
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              label={locale === 'zh-CN' ? '分类' : 'Category'}
+              label={isChineseDesktopUiLocale(locale) ? '分类' : 'Category'}
               value={draft.categoryId}
               data={categoryOptions}
               disabled={!writable}
@@ -1067,11 +1068,11 @@ export function QuickPhraseWorkspace({
             <Select
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              label={locale === 'zh-CN' ? '状态' : 'Status'}
+              label={isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}
               value={draft.status}
               data={[
-                { value: 'enabled', label: locale === 'zh-CN' ? '启用' : 'Enabled' },
-                { value: 'disabled', label: locale === 'zh-CN' ? '停用' : 'Disabled' }
+                { value: 'enabled', label: isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled' },
+                { value: 'disabled', label: isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled' }
               ]}
               disabled={!writable}
               onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
@@ -1079,32 +1080,32 @@ export function QuickPhraseWorkspace({
           </SimpleGrid>
           <TextInput
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '平台范围' : 'Platform scope'}
-            description={locale === 'zh-CN' ? '逗号分隔，空值会归一为 all' : 'Comma separated, empty value falls back to all'}
+            label={isChineseDesktopUiLocale(locale) ? '平台范围' : 'Platform scope'}
+            description={isChineseDesktopUiLocale(locale) ? '逗号分隔，空值会归一为 all' : 'Comma separated, empty value falls back to all'}
             value={draft.platformScopeText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, platformScopeText: event.currentTarget.value }))}
           />
           <TextInput
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '标签' : 'Tags'}
+            label={isChineseDesktopUiLocale(locale) ? '标签' : 'Tags'}
             value={draft.tagsText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
           />
           <TextInput
             classNames={themedFieldClassNames}
-            label={locale === 'zh-CN' ? '变量' : 'Variables'}
+            label={isChineseDesktopUiLocale(locale) ? '变量' : 'Variables'}
             value={draft.variablesText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
           />
           <Group justify="flex-end" mt="sm">
             <Button variant="subtle" onClick={() => setEditorMode('idle')}>
-              {locale === 'zh-CN' ? '取消' : 'Cancel'}
+              {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
             </Button>
             <Button disabled={!writable || saving} onClick={() => void handleSavePhrase()}>
-              {saving ? locale === 'zh-CN' ? '保存中…' : 'Saving...' : locale === 'zh-CN' ? '保存' : 'Save'}
+              {saving ? isChineseDesktopUiLocale(locale) ? '保存中…' : 'Saving...' : isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
             </Button>
           </Group>
         </Stack>
@@ -1115,27 +1116,27 @@ export function QuickPhraseWorkspace({
         opened={Boolean(importPreview)}
         size="xl"
         centered
-        title={locale === 'zh-CN' ? '导入预览' : 'Import Preview'}
+        title={isChineseDesktopUiLocale(locale) ? '导入预览' : 'Import Preview'}
         onClose={() => setImportPreview(null)}
         classNames={quickPhraseModalClassNames}
       >
         {importPreview ? (
           <Stack gap="md" className="quick-phrase-modal-body">
             <Group gap="xs">
-              <Badge variant="light">{locale === 'zh-CN' ? `总 ${importPreview.summary.totalRows}` : `${importPreview.summary.totalRows} total`}</Badge>
-              <Badge color="green" variant="light">{locale === 'zh-CN' ? `可导入 ${importPreview.summary.validRows}` : `${importPreview.summary.validRows} valid`}</Badge>
-              <Badge color="yellow" variant="light">{locale === 'zh-CN' ? `重复 ${importPreview.summary.duplicateRows}` : `${importPreview.summary.duplicateRows} duplicate`}</Badge>
-              <Badge color="red" variant="light">{locale === 'zh-CN' ? `错误 ${importPreview.summary.errorRows}` : `${importPreview.summary.errorRows} error`}</Badge>
+              <Badge variant="light">{isChineseDesktopUiLocale(locale) ? `总 ${importPreview.summary.totalRows}` : `${importPreview.summary.totalRows} total`}</Badge>
+              <Badge color="green" variant="light">{isChineseDesktopUiLocale(locale) ? `可导入 ${importPreview.summary.validRows}` : `${importPreview.summary.validRows} valid`}</Badge>
+              <Badge color="yellow" variant="light">{isChineseDesktopUiLocale(locale) ? `重复 ${importPreview.summary.duplicateRows}` : `${importPreview.summary.duplicateRows} duplicate`}</Badge>
+              <Badge color="red" variant="light">{isChineseDesktopUiLocale(locale) ? `错误 ${importPreview.summary.errorRows}` : `${importPreview.summary.errorRows} error`}</Badge>
             </Group>
             <Divider />
             <ScrollArea h={360} type="auto" className="quick-phrase-import-scroll">
               <Table striped highlightOnHover className="quick-phrase-import-table">
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>{locale === 'zh-CN' ? '行号' : 'Line'}</Table.Th>
-                    <Table.Th>{locale === 'zh-CN' ? '标题' : 'Title'}</Table.Th>
-                    <Table.Th>{locale === 'zh-CN' ? '状态' : 'Status'}</Table.Th>
-                    <Table.Th>{locale === 'zh-CN' ? '原因' : 'Reason'}</Table.Th>
+                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '行号' : 'Line'}</Table.Th>
+                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}</Table.Th>
+                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}</Table.Th>
+                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '原因' : 'Reason'}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -1160,11 +1161,11 @@ export function QuickPhraseWorkspace({
             </ScrollArea>
             <Group justify="flex-end">
               <Button variant="subtle" onClick={() => setImportPreview(null)}>
-                {locale === 'zh-CN' ? '关闭' : 'Close'}
+                {isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
               </Button>
               {writable && importPreview.status !== 'committed' ? (
                 <Button disabled={saving || importPreview.summary.validRows === 0} onClick={() => void handleCommitImport()}>
-                  {locale === 'zh-CN' ? '提交导入' : 'Commit Import'}
+                  {isChineseDesktopUiLocale(locale) ? '提交导入' : 'Commit Import'}
                 </Button>
               ) : null}
             </Group>

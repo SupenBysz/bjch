@@ -16,7 +16,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
       const document = options && options.document;
       const window = options && options.window;
       const fallbackFocus = options && options.fallbackFocus;
-      const locale = options && options.locale === 'en-US' ? 'en-US' : 'zh-CN';
+      const rawLocale = options && typeof options.locale === 'string' ? options.locale : 'zh-CN';
+      const locale = rawLocale === 'zh-CN' || rawLocale === 'zh-TW' ? 'zh-CN' : 'en-US';
       const panelId = 'kt4-contact-profile-injected-panel-root';
       const styleId = 'kt4-contact-profile-injected-panel-style';
       const labels = locale === 'zh-CN'

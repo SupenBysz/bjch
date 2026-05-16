@@ -1,3 +1,4 @@
+import { isChineseDesktopUiLocale } from './i18n/locales';
 import type {
   DesktopDuplicateFanBatchInputItemV1,
   DesktopDuplicateFanDetectionModeV1,
@@ -121,18 +122,18 @@ export function parseDuplicateFanBatchInput(args: {
         inputKind = contact.inputKind;
         normalizedValue = contact.normalizedValue;
       } else {
-        invalidReason = locale === 'zh-CN' ? '不是有效手机号或邮箱' : 'Invalid phone or email';
+        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效手机号或邮箱' : 'Invalid phone or email';
       }
     } else if (!args.platform) {
       inputKind = args.detectionMode;
-      invalidReason = locale === 'zh-CN' ? '请选择平台' : 'Select a platform first';
+      invalidReason = isChineseDesktopUiLocale(locale) ? '请选择平台' : 'Select a platform first';
     } else if (args.detectionMode === 'username') {
       const username = normalizeUsername(rawInput);
       inputKind = 'username';
       if (username) {
         normalizedValue = username;
       } else {
-        invalidReason = locale === 'zh-CN' ? '不是有效 username' : 'Invalid username';
+        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效 username' : 'Invalid username';
       }
     } else {
       const externalUid = normalizeExternalUid(rawInput);
@@ -140,7 +141,7 @@ export function parseDuplicateFanBatchInput(args: {
       if (externalUid) {
         normalizedValue = externalUid;
       } else {
-        invalidReason = locale === 'zh-CN' ? '不是有效平台唯一 ID' : 'Invalid platform ID';
+        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效平台唯一 ID' : 'Invalid platform ID';
       }
     }
 
@@ -163,7 +164,7 @@ export function parseDuplicateFanBatchInput(args: {
       status,
       duplicateOfInputItemId: duplicateOf?.inputItemId,
       invalidReason: status === 'duplicate'
-        ? (locale === 'zh-CN' ? '重复输入，已合并检测' : 'Duplicate input, merged into one check')
+        ? (isChineseDesktopUiLocale(locale) ? '重复输入，已合并检测' : 'Duplicate input, merged into one check')
         : invalidReason || undefined
     };
     if (dedupeKey && status === 'valid') {

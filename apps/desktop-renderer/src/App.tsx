@@ -99,6 +99,7 @@ import type {
   ContactTagItemTypeV1,
   ContactTagOptionV1,
   ContactTagSchemaV1,
+  AnnouncementLocaleV1,
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
@@ -223,6 +224,7 @@ import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
 import { QuickPhraseWorkspace } from './QuickPhraseWorkspace';
 import { PORT_LANGUAGE_OPTIONS, resolvePortLanguageLabel } from './components/shared/port-language';
+import { normalizeDesktopUiLocale, resolveDesktopUiLocale, isChineseDesktopUiLocale } from './i18n/locales';
 import {
   mapInstanceToPortDraft,
   PORT_SOURCE_URLS,
@@ -939,21 +941,21 @@ function appendNetworkLogEntry(snapshot: NetworkLogSnapshotV1 | null, entry: Net
 
 function resolveNetworkLogChannelLabel(channel: NetworkLogChannelV1, locale: Locale) {
   if (channel === 'host') {
-    return locale === 'zh-CN' ? 'Host' : 'Host';
+    return isChineseDesktopUiLocale(locale) ? 'Host' : 'Host';
   }
-  return locale === 'zh-CN' ? '页面' : 'Web';
+  return isChineseDesktopUiLocale(locale) ? '页面' : 'Web';
 }
 
 function resolveNetworkLogSourceLabel(entry: NetworkLogEntryV1, locale: Locale) {
   const labels: Record<NetworkLogEntryV1['source'], string> = {
-    'host.fetch': locale === 'zh-CN' ? 'Host fetch' : 'Host fetch',
-    'host.netFetch': locale === 'zh-CN' ? 'Host net.fetch' : 'Host net.fetch',
-    'host.kt4Gateway': locale === 'zh-CN' ? 'KT4 Gateway' : 'KT4 Gateway',
-    'host.translationProvider': locale === 'zh-CN' ? '翻译服务' : 'Translation',
-    'host.privateRuntime': locale === 'zh-CN' ? '私有化' : 'Private',
-    'host.pluginRuntime': locale === 'zh-CN' ? '插件服务' : 'Plugin',
-    'webcontents.session': locale === 'zh-CN' ? '页面 Session' : 'Web Session',
-    'webcontents.cdp': locale === 'zh-CN' ? '页面 CDP' : 'Web CDP'
+    'host.fetch': isChineseDesktopUiLocale(locale) ? 'Host fetch' : 'Host fetch',
+    'host.netFetch': isChineseDesktopUiLocale(locale) ? 'Host net.fetch' : 'Host net.fetch',
+    'host.kt4Gateway': isChineseDesktopUiLocale(locale) ? 'KT4 Gateway' : 'KT4 Gateway',
+    'host.translationProvider': isChineseDesktopUiLocale(locale) ? '翻译服务' : 'Translation',
+    'host.privateRuntime': isChineseDesktopUiLocale(locale) ? '私有化' : 'Private',
+    'host.pluginRuntime': isChineseDesktopUiLocale(locale) ? '插件服务' : 'Plugin',
+    'webcontents.session': isChineseDesktopUiLocale(locale) ? '页面 Session' : 'Web Session',
+    'webcontents.cdp': isChineseDesktopUiLocale(locale) ? '页面 CDP' : 'Web CDP'
   };
   return entry.serviceName ? `${labels[entry.source]} · ${entry.serviceName}` : labels[entry.source];
 }
@@ -1054,7 +1056,7 @@ function redactNetworkLogText(value: string) {
 
 function formatNetworkLogPreview(value: string | undefined, locale: Locale) {
   if (!value) {
-    return locale === 'zh-CN' ? '无内容' : 'No content';
+    return isChineseDesktopUiLocale(locale) ? '无内容' : 'No content';
   }
   const trimmed = value.trim();
   if (/^[\[{]/.test(trimmed)) {
@@ -1100,7 +1102,7 @@ function formatNetworkLogJson(value: unknown) {
 
 function formatNetworkLogValue(value: NetworkLogDetailRow['value'], locale: Locale) {
   if (value === undefined || value === null || value === '') {
-    return locale === 'zh-CN' ? '无' : 'None';
+    return isChineseDesktopUiLocale(locale) ? '无' : 'None';
   }
   return String(value);
 }
@@ -1126,15 +1128,15 @@ function parseNetworkLogUrl(value: string) {
 
 function buildNetworkLogOverviewRows(entry: NetworkLogEntryV1, locale: Locale): NetworkLogDetailRow[] {
   return [
-    { label: locale === 'zh-CN' ? '来源' : 'Source', value: resolveNetworkLogSourceLabel(entry, locale) },
-    { label: locale === 'zh-CN' ? '通道' : 'Channel', value: resolveNetworkLogChannelLabel(entry.channel, locale) },
-    { label: locale === 'zh-CN' ? '方法' : 'Method', value: entry.method },
-    { label: locale === 'zh-CN' ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
-    { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: entry.ok },
-    { label: locale === 'zh-CN' ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
-    { label: locale === 'zh-CN' ? '开始时间' : 'Started At', value: entry.startedAt },
-    { label: locale === 'zh-CN' ? '结束时间' : 'Ended At', value: entry.endedAt },
-    { label: locale === 'zh-CN' ? '错误' : 'Error', value: entry.error }
+    { label: isChineseDesktopUiLocale(locale) ? '来源' : 'Source', value: resolveNetworkLogSourceLabel(entry, locale) },
+    { label: isChineseDesktopUiLocale(locale) ? '通道' : 'Channel', value: resolveNetworkLogChannelLabel(entry.channel, locale) },
+    { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: entry.method },
+    { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
+    { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: entry.ok },
+    { label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+    { label: isChineseDesktopUiLocale(locale) ? '开始时间' : 'Started At', value: entry.startedAt },
+    { label: isChineseDesktopUiLocale(locale) ? '结束时间' : 'Ended At', value: entry.endedAt },
+    { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: entry.error }
   ];
 }
 
@@ -1144,15 +1146,15 @@ function buildNetworkLogTraceRows(entry: NetworkLogEntryV1, locale: Locale): Net
     { label: 'sequence', value: entry.sequence },
     { label: 'traceId', value: entry.traceId },
     { label: 'correlationId', value: entry.correlationId },
-    { label: locale === 'zh-CN' ? '服务' : 'Service', value: entry.serviceName },
-    { label: locale === 'zh-CN' ? '平台' : 'Platform', value: entry.platform },
-    { label: locale === 'zh-CN' ? '当前展示' : 'Current View', value: entry.redacted ? (locale === 'zh-CN' ? '已脱敏' : 'Redacted') : locale === 'zh-CN' ? '原始' : 'Raw' }
+    { label: isChineseDesktopUiLocale(locale) ? '服务' : 'Service', value: entry.serviceName },
+    { label: isChineseDesktopUiLocale(locale) ? '平台' : 'Platform', value: entry.platform },
+    { label: isChineseDesktopUiLocale(locale) ? '当前展示' : 'Current View', value: entry.redacted ? (isChineseDesktopUiLocale(locale) ? '已脱敏' : 'Redacted') : isChineseDesktopUiLocale(locale) ? '原始' : 'Raw' }
   ];
 }
 
 function buildNetworkLogDetailJson(entry: NetworkLogEntryV1 | null, locale: Locale) {
   if (!entry) {
-    return locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details';
+    return isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details';
   }
 
   return JSON.stringify(
@@ -1196,25 +1198,25 @@ function buildNetworkLogDetailCopyText(tab: NetworkLogDetailTab, entry: NetworkL
     return [
       buildNetworkLogRowsText(
         [
-          { label: locale === 'zh-CN' ? '方法' : 'Method', value: entry.method },
+          { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: entry.method },
           { label: 'URL', value: parsedUrl.href },
           { label: 'Origin', value: parsedUrl.origin },
-          { label: locale === 'zh-CN' ? '路径' : 'Path', value: parsedUrl.path }
+          { label: isChineseDesktopUiLocale(locale) ? '路径' : 'Path', value: parsedUrl.path }
         ],
         locale
       ),
       '',
-      locale === 'zh-CN' ? 'Query 参数:' : 'Query Params:',
+      isChineseDesktopUiLocale(locale) ? 'Query 参数:' : 'Query Params:',
       parsedUrl.query.length > 0
         ? parsedUrl.query.map((item) => `${item.key}: ${item.value}`).join('\n')
-        : locale === 'zh-CN'
+        : isChineseDesktopUiLocale(locale)
           ? '无'
           : 'None',
       '',
-      locale === 'zh-CN' ? '请求头:' : 'Request Headers:',
+      isChineseDesktopUiLocale(locale) ? '请求头:' : 'Request Headers:',
       formatNetworkLogJson(entry.requestHeaders),
       '',
-      locale === 'zh-CN' ? '请求体 Preview:' : 'Request Body Preview:',
+      isChineseDesktopUiLocale(locale) ? '请求体 Preview:' : 'Request Body Preview:',
       formatNetworkLogPreview(entry.requestBodyPreview, locale)
     ].join('\n');
   }
@@ -1222,18 +1224,18 @@ function buildNetworkLogDetailCopyText(tab: NetworkLogDetailTab, entry: NetworkL
     return [
       buildNetworkLogRowsText(
         [
-          { label: locale === 'zh-CN' ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
-          { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: entry.ok },
-          { label: locale === 'zh-CN' ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
-          { label: locale === 'zh-CN' ? '错误' : 'Error', value: entry.error }
+          { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: entry.status ?? (entry.error ? 'ERR' : '-') },
+          { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: entry.ok },
+          { label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration', value: entry.durationMs === undefined ? undefined : `${entry.durationMs} ms` },
+          { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: entry.error }
         ],
         locale
       ),
       '',
-      locale === 'zh-CN' ? '响应头:' : 'Response Headers:',
+      isChineseDesktopUiLocale(locale) ? '响应头:' : 'Response Headers:',
       formatNetworkLogJson(entry.responseHeaders),
       '',
-      locale === 'zh-CN' ? '响应体 Preview:' : 'Response Body Preview:',
+      isChineseDesktopUiLocale(locale) ? '响应体 Preview:' : 'Response Body Preview:',
       formatNetworkLogPreview(entry.responseBodyPreview, locale)
     ].join('\n');
   }
@@ -1364,7 +1366,7 @@ declare global {
 }
 
 const LOGIN_COPY: Record<
-  Locale,
+  'zh-CN' | 'en-US',
   {
     eyebrow: string;
     title: string;
@@ -1564,7 +1566,7 @@ const DEBUG_QUICK_LOGIN_ACCOUNTS: Array<{
 const DEFAULT_DEBUG_LOGIN_ACCOUNT = DEBUG_QUICK_LOGIN_ACCOUNTS[0] ?? null;
 
 const LOGIN_SCENE_COPY: Record<
-  Locale,
+  'zh-CN' | 'en-US',
   {
     title: string;
     leadLines: string[];
@@ -1613,7 +1615,7 @@ const LOGIN_SCENE_COPY: Record<
 };
 
 const WORKBENCH_COPY: Record<
-  Locale,
+  'zh-CN' | 'en-US',
   {
     searchPlaceholder: string;
     officialMode: string;
@@ -1884,7 +1886,7 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   clientTheme: DEFAULT_CLIENT_THEME,
   enabled: true
 };
-const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US'];
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'es-ES', 'pt-BR'];
 
 function normalizeBrandText(value: unknown) {
   return `${value ?? ''}`.trim();
@@ -1935,8 +1937,8 @@ function readFallbackLocalizedBrandFieldText(value: unknown, locale: string) {
   }
   return (
     normalizeBrandText(value[locale]) ||
-    normalizeBrandText(value['zh-CN']) ||
-    normalizeBrandText(value['en-US'])
+    normalizeBrandText(value['en-US']) ||
+    normalizeBrandText(value['zh-CN'])
   );
 }
 
@@ -1948,8 +1950,8 @@ function normalizeLocalizedBrandField(fallback: Kt4LocalizedTextV1, ...values: u
       exactText ||
       values.map((value) => readFallbackLocalizedBrandFieldText(value, locale)).find(Boolean) ||
       normalizeBrandText(fallback[locale]) ||
-      normalizeBrandText(fallback['zh-CN']) ||
-      normalizeBrandText(fallback['en-US']);
+      normalizeBrandText(fallback['en-US']) ||
+      normalizeBrandText(fallback['zh-CN']);
     if (text) {
       normalized[locale] = text;
     }
@@ -1963,8 +1965,8 @@ function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale
   }
   return (
     normalizeBrandText(value[locale]) ||
-    normalizeBrandText(value['zh-CN']) ||
-    normalizeBrandText(value['en-US'])
+    normalizeBrandText(value['en-US']) ||
+    normalizeBrandText(value['zh-CN'])
   );
 }
 
@@ -2105,7 +2107,7 @@ function supportsContactTagValueColor(itemType: ContactTagItemTypeV1) {
 }
 
 function buildDefaultContactTagOption(index: number, locale: Locale, color = TAG_CENTER_DEFAULT_COLOR): ContactTagOptionV1 {
-  const label = locale === 'zh-CN' ? `选项 ${index}` : `Option ${index}`;
+  const label = isChineseDesktopUiLocale(locale) ? `选项 ${index}` : `Option ${index}`;
   const value = normalizeTagCenterKey(label, `option-${index}`);
   return {
     id: createTagCenterStableId('option'),
@@ -2125,22 +2127,22 @@ function defaultPlaceholderTextForContactTagItemType(
   const normalizedLabel = (label ?? '').trim();
   switch (itemType) {
     case 'date':
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? `请选择${normalizedLabel || '日期'}`
         : `Select ${normalizedLabel || 'a date'}`;
     case 'single_select':
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? `请选择${normalizedLabel || '一个选项'}`
         : `Select ${normalizedLabel || 'one option'}`;
     case 'multi_select':
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? `可多选${normalizedLabel ? `，例如${normalizedLabel}` : ''}`
         : `Select one or more ${normalizedLabel || 'options'}`;
     case 'divider':
       return '';
     case 'text':
     default:
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? `请输入${normalizedLabel || '内容'}`
         : `Enter ${normalizedLabel || 'text'}`;
   }
@@ -2149,16 +2151,16 @@ function defaultPlaceholderTextForContactTagItemType(
 function contactTagItemTypeLabel(itemType: ContactTagItemTypeV1, locale: Locale) {
   switch (itemType) {
     case 'divider':
-      return locale === 'zh-CN' ? '分割线' : 'Divider';
+      return isChineseDesktopUiLocale(locale) ? '分割线' : 'Divider';
     case 'date':
-      return locale === 'zh-CN' ? '日期' : 'Date';
+      return isChineseDesktopUiLocale(locale) ? '日期' : 'Date';
     case 'single_select':
-      return locale === 'zh-CN' ? '单选' : 'Single select';
+      return isChineseDesktopUiLocale(locale) ? '单选' : 'Single select';
     case 'multi_select':
-      return locale === 'zh-CN' ? '多选' : 'Multi select';
+      return isChineseDesktopUiLocale(locale) ? '多选' : 'Multi select';
     case 'text':
     default:
-      return locale === 'zh-CN' ? '文本项' : 'Text';
+      return isChineseDesktopUiLocale(locale) ? '文本项' : 'Text';
   }
 }
 
@@ -2216,12 +2218,12 @@ function resolveTagCenterLockLevel(item: ContactTagItemV1): ContactTagSchemaLock
 
 function tagCenterOriginLabel(origin: ContactTagSchemaGovernanceOrigin, locale: Locale) {
   if (origin === 'system') {
-    return locale === 'zh-CN' ? '系统标签' : 'System';
+    return isChineseDesktopUiLocale(locale) ? '系统标签' : 'System';
   }
   if (origin === 'custom') {
-    return locale === 'zh-CN' ? '自定义标签' : 'Custom';
+    return isChineseDesktopUiLocale(locale) ? '自定义标签' : 'Custom';
   }
-  return locale === 'zh-CN' ? '来源未知' : 'Unknown origin';
+  return isChineseDesktopUiLocale(locale) ? '来源未知' : 'Unknown origin';
 }
 
 function tagCenterOriginBadgeColor(origin: ContactTagSchemaGovernanceOrigin) {
@@ -2236,36 +2238,36 @@ function tagCenterOriginBadgeColor(origin: ContactTagSchemaGovernanceOrigin) {
 
 function tagCenterLockLevelLabel(lockLevel: ContactTagSchemaLockLevel, locale: Locale) {
   if (lockLevel === 'extendable') {
-    return locale === 'zh-CN' ? '可扩展' : 'Extendable';
+    return isChineseDesktopUiLocale(locale) ? '可扩展' : 'Extendable';
   }
   if (lockLevel === 'editable') {
-    return locale === 'zh-CN' ? '后台可编辑' : 'Editable in admin';
+    return isChineseDesktopUiLocale(locale) ? '后台可编辑' : 'Editable in admin';
   }
   if (lockLevel === 'readonly') {
-    return locale === 'zh-CN' ? '只读' : 'Read-only';
+    return isChineseDesktopUiLocale(locale) ? '只读' : 'Read-only';
   }
-  return locale === 'zh-CN' ? '权限未知' : 'Unknown lock';
+  return isChineseDesktopUiLocale(locale) ? '权限未知' : 'Unknown lock';
 }
 
 function tagCenterScopeLabel(definedScope: string, locale: Locale) {
   const normalized = definedScope.trim().toLowerCase();
   if (!normalized) {
-    return locale === 'zh-CN' ? '当前有效作用域' : 'Effective scope';
+    return isChineseDesktopUiLocale(locale) ? '当前有效作用域' : 'Effective scope';
   }
   if (normalized === 'organization' || normalized === 'org') {
-    return locale === 'zh-CN' ? '机构' : 'Organization';
+    return isChineseDesktopUiLocale(locale) ? '机构' : 'Organization';
   }
   if (normalized === 'enterprise' || normalized === 'company') {
-    return locale === 'zh-CN' ? '企业' : 'Enterprise';
+    return isChineseDesktopUiLocale(locale) ? '企业' : 'Enterprise';
   }
   if (normalized === 'team') {
-    return locale === 'zh-CN' ? '团队' : 'Team';
+    return isChineseDesktopUiLocale(locale) ? '团队' : 'Team';
   }
   if (normalized === 'employee' || normalized === 'user') {
-    return locale === 'zh-CN' ? '员工' : 'Employee';
+    return isChineseDesktopUiLocale(locale) ? '员工' : 'Employee';
   }
   if (normalized === 'system') {
-    return locale === 'zh-CN' ? '系统' : 'System';
+    return isChineseDesktopUiLocale(locale) ? '系统' : 'System';
   }
   return definedScope;
 }
@@ -2291,24 +2293,24 @@ function resolveTagCenterItemGovernance(item: ContactTagItemV1, locale: Locale) 
 function contactProfileFieldTypeLabel(type: string, locale: Locale) {
   const normalized = type.trim().toLowerCase();
   if (normalized === 'date') {
-    return locale === 'zh-CN' ? '日期' : 'Date';
+    return isChineseDesktopUiLocale(locale) ? '日期' : 'Date';
   }
   if (normalized === 'textarea' || normalized === 'long_text' || normalized === 'multiline') {
-    return locale === 'zh-CN' ? '多行文本' : 'Long text';
+    return isChineseDesktopUiLocale(locale) ? '多行文本' : 'Long text';
   }
   if (normalized === 'number' || normalized === 'integer') {
-    return locale === 'zh-CN' ? '数字' : 'Number';
+    return isChineseDesktopUiLocale(locale) ? '数字' : 'Number';
   }
   if (normalized === 'select' || normalized === 'single_select') {
-    return locale === 'zh-CN' ? '单选' : 'Single select';
+    return isChineseDesktopUiLocale(locale) ? '单选' : 'Single select';
   }
   if (normalized === 'multi_select') {
-    return locale === 'zh-CN' ? '多选' : 'Multi select';
+    return isChineseDesktopUiLocale(locale) ? '多选' : 'Multi select';
   }
   if (normalized === 'boolean' || normalized === 'switch') {
-    return locale === 'zh-CN' ? '开关' : 'Boolean';
+    return isChineseDesktopUiLocale(locale) ? '开关' : 'Boolean';
   }
-  return locale === 'zh-CN' ? '文本' : 'Text';
+  return isChineseDesktopUiLocale(locale) ? '文本' : 'Text';
 }
 
 function contactProfileSectionOrder(position: string | undefined) {
@@ -2459,7 +2461,7 @@ function contactTagDraftValueHasContent(item: ContactTagItemV1, value: ContactTa
 }
 
 function buildContactTagPreviewSchema(locale: Locale): ContactTagSchemaV1 {
-  const isZh = locale === 'zh-CN';
+  const isZh = isChineseDesktopUiLocale(locale);
   return {
     version: 'contact-tag-v1',
     groups: [
@@ -2650,7 +2652,7 @@ function buildContactTagPreviewSections(schema: ContactTagSchemaV1, locale: Loca
   if (ungroupedItems.length) {
     sections.push({
       id: 'ungrouped',
-      label: locale === 'zh-CN' ? '未分组' : 'Ungrouped',
+      label: isChineseDesktopUiLocale(locale) ? '未分组' : 'Ungrouped',
       items: ungroupedItems
     });
   }
@@ -2861,7 +2863,7 @@ function ContactTagSectionList({
                             }
                           >
                             <option value="">
-                              {item.placeholderText || (locale === 'zh-CN' ? '请选择' : 'Select one')}
+                              {item.placeholderText || (isChineseDesktopUiLocale(locale) ? '请选择' : 'Select one')}
                             </option>
                             {getEnabledContactTagOptions(item).map((option) => (
                               <option key={option.id} value={option.value}>
@@ -2872,7 +2874,7 @@ function ContactTagSectionList({
                           <input
                             className="workspace-contact-tag-value-swatch"
                             type="color"
-                            aria-label={locale === 'zh-CN' ? `${item.label}值颜色` : `${item.label} value color`}
+                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
                             value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
                             disabled={!hasSelectedValue}
                             onChange={(event) =>
@@ -2915,7 +2917,7 @@ function ContactTagSectionList({
                           <input
                             className="workspace-contact-tag-value-swatch"
                             type="color"
-                            aria-label={locale === 'zh-CN' ? `${item.label}值颜色` : `${item.label} value color`}
+                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
                             value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
                             disabled={!hasScalarValue}
                             onChange={(event) =>
@@ -3133,9 +3135,9 @@ function buildTagCenterSaveFeedback(
     if (/unknown field "color"/i.test(rawDetail)) {
       return {
         tone: 'error',
-        title: locale === 'zh-CN' ? '联系资料服务还没更新' : 'The contact profile service is still outdated',
+        title: isChineseDesktopUiLocale(locale) ? '联系资料服务还没更新' : 'The contact profile service is still outdated',
         detail:
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? '当前服务端还不支持标签颜色字段。重启本地 8096 服务后，再点一次保存。'
             : 'The running service does not support tag color fields yet. Restart the local 8096 service and save again.',
         rawDetail: isDevelopmentOrDebugMode ? rawDetail : null
@@ -3145,9 +3147,9 @@ function buildTagCenterSaveFeedback(
     if (/ECONNREFUSED|Failed to fetch|fetch failed|NetworkError|connect/i.test(rawDetail)) {
       return {
         tone: 'error',
-        title: locale === 'zh-CN' ? '保存失败，联系资料服务不可达' : 'Save failed because the contact-profile service is unreachable',
+        title: isChineseDesktopUiLocale(locale) ? '保存失败，联系资料服务不可达' : 'Save failed because the contact-profile service is unreachable',
         detail:
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? '客户属性没有写入成功。先确认本地 8096 服务已经启动，再重新保存。'
             : 'Customer attributes could not write the schema. Make sure the local 8096 service is running, then save again.',
         rawDetail: isDevelopmentOrDebugMode ? rawDetail : null
@@ -3157,9 +3159,9 @@ function buildTagCenterSaveFeedback(
     if (/invalid_request|invalid.*schema|schema.*invalid/i.test(rawDetail)) {
       return {
         tone: 'error',
-        title: locale === 'zh-CN' ? '保存失败，当前标签项配置还不合法' : 'Save failed because the current field config is invalid',
+        title: isChineseDesktopUiLocale(locale) ? '保存失败，当前标签项配置还不合法' : 'Save failed because the current field config is invalid',
         detail:
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? '请检查当前字段的名称、Key、类型、选项和值颜色设置后，再重新保存。'
             : 'Check the current field label, key, type, options, and value color settings, then save again.',
         rawDetail: isDevelopmentOrDebugMode ? rawDetail : null
@@ -3168,9 +3170,9 @@ function buildTagCenterSaveFeedback(
 
     return {
       tone: 'error',
-      title: locale === 'zh-CN' ? '客户属性保存失败' : 'Failed to save customer attributes',
+      title: isChineseDesktopUiLocale(locale) ? '客户属性保存失败' : 'Failed to save customer attributes',
       detail:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '这次修改还没有写入服务端。请稍后重试；如果仍然失败，再检查本地联系资料服务。'
           : 'The latest changes were not written to the service. Retry in a moment, and if it still fails, inspect the local contact-profile service.',
       rawDetail: isDevelopmentOrDebugMode ? rawDetail : null
@@ -3180,9 +3182,9 @@ function buildTagCenterSaveFeedback(
   if (saveResult) {
     return {
       tone: 'success',
-      title: locale === 'zh-CN' ? '客户属性已保存' : 'Customer attributes saved',
+      title: isChineseDesktopUiLocale(locale) ? '客户属性已保存' : 'Customer attributes saved',
       detail:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '新的标签结构已经写入联系资料服务，右侧客户标签面板会立即按最新 schema 生效。'
           : 'The new tag schema has been written to the contact-profile service, and the right-side customer tag panel now uses the latest structure.'
     };
@@ -3497,22 +3499,22 @@ function resolveUniqueTeamCount(overview: DesktopTeamOverviewV1) {
 
 function resolveTeamTypeLabel(teamType: DesktopTeamSummaryV1['teamType'] | undefined, locale: Locale) {
   if (teamType === 'company') {
-    return locale === 'zh-CN' ? '公司' : 'Company';
+    return isChineseDesktopUiLocale(locale) ? '公司' : 'Company';
   }
   if (teamType === 'department') {
-    return locale === 'zh-CN' ? '部门' : 'Department';
+    return isChineseDesktopUiLocale(locale) ? '部门' : 'Department';
   }
-  return locale === 'zh-CN' ? '小组' : 'Group';
+  return isChineseDesktopUiLocale(locale) ? '小组' : 'Group';
 }
 
 function resolveTeamRoleLabel(role: DesktopTeamRoleV1 | undefined, locale: Locale) {
   if (role === 'owner') {
-    return locale === 'zh-CN' ? '所有者' : 'Owner';
+    return isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner';
   }
   if (role === 'admin') {
-    return locale === 'zh-CN' ? '管理员' : 'Admin';
+    return isChineseDesktopUiLocale(locale) ? '管理员' : 'Admin';
   }
-  return locale === 'zh-CN' ? '成员' : 'Member';
+  return isChineseDesktopUiLocale(locale) ? '成员' : 'Member';
 }
 
 const USER_NAV: Array<{ id: UserSection; zh: string; en: string }> = [
@@ -3745,14 +3747,14 @@ function isExpiredPlatformInstance(instance: DesktopPlatformInstanceV1) {
 
 function formatWhatsAppDirectChatNormalizeError(reason: string, locale: Locale) {
   if (reason === 'missing_country_code') {
-    return locale === 'zh-CN'
+    return isChineseDesktopUiLocale(locale)
       ? '请输入带国家码的手机号，例如 +8613812345678。'
       : 'Enter a phone number with country code, for example +8613812345678.';
   }
   if (reason === 'empty_input') {
-    return locale === 'zh-CN' ? '请输入手机号。' : 'Enter a phone number.';
+    return isChineseDesktopUiLocale(locale) ? '请输入手机号。' : 'Enter a phone number.';
   }
-  return locale === 'zh-CN' ? '手机号格式不正确。' : 'Invalid phone number.';
+  return isChineseDesktopUiLocale(locale) ? '手机号格式不正确。' : 'Invalid phone number.';
 }
 
 function isNotLoggedInPlatformInstance(instance: DesktopPlatformInstanceV1) {
@@ -4132,7 +4134,7 @@ function buildContactProfileEngagementDayLabel(value: unknown, locale: Locale) {
   const contactDayUtc = Date.UTC(year, month - 1, day);
   const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const dayIndex = Math.max(1, Math.floor((todayUtc - contactDayUtc) / dayMs) + 1);
-  return locale === 'zh-CN' ? `第${dayIndex}天` : `Day ${dayIndex}`;
+  return isChineseDesktopUiLocale(locale) ? `第${dayIndex}天` : `Day ${dayIndex}`;
 }
 
 function buildContactProfileEngagementDayLabelFromProfile(
@@ -4165,15 +4167,15 @@ type ContactProfileRefreshStatus = 'idle' | 'syncing-local' | 'updated' | 'up-to
 function resolveContactProfileSectionLabel(position: string | undefined, locale: Locale) {
   const normalized = (position ?? '').trim().toLowerCase();
   if (normalized === 'core') {
-    return locale === 'zh-CN' ? '基础资料' : 'Basic Info';
+    return isChineseDesktopUiLocale(locale) ? '基础资料' : 'Basic Info';
   }
   if (normalized === 'extension' || normalized === 'extensions') {
-    return locale === 'zh-CN' ? '扩展资料' : 'Extended Info';
+    return isChineseDesktopUiLocale(locale) ? '扩展资料' : 'Extended Info';
   }
   if (normalized === 'system') {
-    return locale === 'zh-CN' ? '系统字段' : 'System Fields';
+    return isChineseDesktopUiLocale(locale) ? '系统字段' : 'System Fields';
   }
-  return locale === 'zh-CN' ? '资料信息' : 'Profile Info';
+  return isChineseDesktopUiLocale(locale) ? '资料信息' : 'Profile Info';
 }
 
 function normalizeContactProfileAvatarUrl(value: string | null | undefined) {
@@ -4874,19 +4876,19 @@ function normalizeRuntimeValidationSummary(input: unknown): RuntimeValidationSum
 function resolveRuntimeValidationStatusLabel(status: string, locale: Locale) {
   switch (status) {
     case 'idle':
-      return locale === 'zh-CN' ? '空闲' : 'Idle';
+      return isChineseDesktopUiLocale(locale) ? '空闲' : 'Idle';
     case 'scheduled':
-      return locale === 'zh-CN' ? '已排队' : 'Scheduled';
+      return isChineseDesktopUiLocale(locale) ? '已排队' : 'Scheduled';
     case 'installed':
-      return locale === 'zh-CN' ? '已安装' : 'Installed';
+      return isChineseDesktopUiLocale(locale) ? '已安装' : 'Installed';
     case 'retrying':
-      return locale === 'zh-CN' ? '重试中' : 'Retrying';
+      return isChineseDesktopUiLocale(locale) ? '重试中' : 'Retrying';
     case 'exhausted':
-      return locale === 'zh-CN' ? '重试耗尽' : 'Exhausted';
+      return isChineseDesktopUiLocale(locale) ? '重试耗尽' : 'Exhausted';
     case 'probe_failed':
-      return locale === 'zh-CN' ? '探针失败' : 'Probe failed';
+      return isChineseDesktopUiLocale(locale) ? '探针失败' : 'Probe failed';
     case 'injection_failed':
-      return locale === 'zh-CN' ? '注入失败' : 'Injection failed';
+      return isChineseDesktopUiLocale(locale) ? '注入失败' : 'Injection failed';
     default:
       return status;
   }
@@ -4895,11 +4897,11 @@ function resolveRuntimeValidationStatusLabel(status: string, locale: Locale) {
 function resolveRuntimeValidationActionLabel(status: string, locale: Locale) {
   switch (status) {
     case 'ok':
-      return locale === 'zh-CN' ? '成功' : 'OK';
+      return isChineseDesktopUiLocale(locale) ? '成功' : 'OK';
     case 'failed':
-      return locale === 'zh-CN' ? '失败' : 'Failed';
+      return isChineseDesktopUiLocale(locale) ? '失败' : 'Failed';
     case 'unavailable':
-      return locale === 'zh-CN' ? '不可用' : 'Unavailable';
+      return isChineseDesktopUiLocale(locale) ? '不可用' : 'Unavailable';
     default:
       return status;
   }
@@ -5024,11 +5026,11 @@ function resolveConsumptionModeCodeFromSnapshot(consumeMode?: number | null): Kt
 function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | undefined, locale: Locale) {
   switch (mode) {
     case 'day':
-      return locale === 'zh-CN' ? '按天' : 'By day';
+      return isChineseDesktopUiLocale(locale) ? '按天' : 'By day';
     case 'character':
-      return locale === 'zh-CN' ? '按字符' : 'By characters';
+      return isChineseDesktopUiLocale(locale) ? '按字符' : 'By characters';
     case 'port':
-      return locale === 'zh-CN' ? '按端口' : 'By ports';
+      return isChineseDesktopUiLocale(locale) ? '按端口' : 'By ports';
     default:
       return '-';
   }
@@ -5037,11 +5039,11 @@ function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | unde
 function formatConsumptionModeLockedReason(reason: string | undefined, locale: Locale) {
   switch (reason) {
     case 'locked_by_institution':
-      return locale === 'zh-CN' ? '机构已锁定消费模式' : 'Locked by institution';
+      return isChineseDesktopUiLocale(locale) ? '机构已锁定消费模式' : 'Locked by institution';
     case 'single_mode_only':
-      return locale === 'zh-CN' ? '当前机构只开放了 1 种消费模式' : 'Single mode only';
+      return isChineseDesktopUiLocale(locale) ? '当前机构只开放了 1 种消费模式' : 'Single mode only';
     default:
-      return locale === 'zh-CN' ? '当前不可切换' : 'Switching unavailable';
+      return isChineseDesktopUiLocale(locale) ? '当前不可切换' : 'Switching unavailable';
   }
 }
 
@@ -5065,7 +5067,7 @@ function formatSystemBytes(value: number | null | undefined, locale: Locale) {
     unitIndex += 1;
   }
 
-  return `${new Intl.NumberFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+  return `${new Intl.NumberFormat(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
     maximumFractionDigits: amount >= 10 || unitIndex === 0 ? 0 : 1
   }).format(amount)} ${units[unitIndex]}`;
 }
@@ -5085,7 +5087,7 @@ function formatPlatformLabel(system: DesktopSystemInfoV1 | null | undefined, loc
           : system.osType || system.platform;
   const release = system.osRelease ? ` ${system.osRelease}` : '';
   const arch = system.arch ? ` (${system.arch})` : '';
-  return `${platformLabel}${release}${arch}`.trim() || (locale === 'zh-CN' ? '未知系统' : 'Unknown OS');
+  return `${platformLabel}${release}${arch}`.trim() || (isChineseDesktopUiLocale(locale) ? '未知系统' : 'Unknown OS');
 }
 
 function formatCpuLabel(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
@@ -5093,10 +5095,10 @@ function formatCpuLabel(system: DesktopSystemInfoV1 | null | undefined, locale: 
     return '-';
   }
 
-  const model = system.cpuModel?.trim() || (locale === 'zh-CN' ? '未知 CPU' : 'Unknown CPU');
+  const model = system.cpuModel?.trim() || (isChineseDesktopUiLocale(locale) ? '未知 CPU' : 'Unknown CPU');
   const cores =
     typeof system.cpuLogicalCores === 'number' && system.cpuLogicalCores > 0
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? `${system.cpuLogicalCores} 核`
         : `${system.cpuLogicalCores} cores`
       : '-';
@@ -5106,19 +5108,19 @@ function formatCpuLabel(system: DesktopSystemInfoV1 | null | undefined, locale: 
 function formatNetworkTypeLabel(type: DesktopSystemInfoV1['networkType'] | undefined, locale: Locale) {
   switch (type) {
     case 'wifi':
-      return locale === 'zh-CN' ? '无线网络' : 'Wi-Fi';
+      return isChineseDesktopUiLocale(locale) ? '无线网络' : 'Wi-Fi';
     case 'ethernet':
-      return locale === 'zh-CN' ? '有线网络' : 'Ethernet';
+      return isChineseDesktopUiLocale(locale) ? '有线网络' : 'Ethernet';
     case 'cellular':
-      return locale === 'zh-CN' ? '蜂窝网络' : 'Cellular';
+      return isChineseDesktopUiLocale(locale) ? '蜂窝网络' : 'Cellular';
     case 'vpn':
       return 'VPN';
     case 'loopback':
-      return locale === 'zh-CN' ? '本机回环' : 'Loopback';
+      return isChineseDesktopUiLocale(locale) ? '本机回环' : 'Loopback';
     case 'offline':
-      return locale === 'zh-CN' ? '离线' : 'Offline';
+      return isChineseDesktopUiLocale(locale) ? '离线' : 'Offline';
     case 'unknown':
-      return locale === 'zh-CN' ? '未知网络' : 'Unknown';
+      return isChineseDesktopUiLocale(locale) ? '未知网络' : 'Unknown';
     default:
       return '-';
   }
@@ -5143,12 +5145,12 @@ function formatDiskSummary(system: DesktopSystemInfoV1 | null | undefined, local
     return '-';
   }
   if (system.disk.error) {
-    return locale === 'zh-CN' ? '暂不可用' : 'Unavailable';
+    return isChineseDesktopUiLocale(locale) ? '暂不可用' : 'Unavailable';
   }
 
   const free = formatSystemBytes(system.disk.freeBytes, locale);
   const total = formatSystemBytes(system.disk.totalBytes, locale);
-  return locale === 'zh-CN' ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
+  return isChineseDesktopUiLocale(locale) ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
 }
 
 function formatMemorySummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
@@ -5158,7 +5160,7 @@ function formatMemorySummary(system: DesktopSystemInfoV1 | null | undefined, loc
 
   const free = formatSystemBytes(system.freeMemoryBytes, locale);
   const total = formatSystemBytes(system.totalMemoryBytes, locale);
-  return locale === 'zh-CN' ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
+  return isChineseDesktopUiLocale(locale) ? `${free} 可用 / ${total}` : `${free} available / ${total}`;
 }
 
 function formatProcessMemorySummary(system: DesktopSystemInfoV1 | null | undefined, locale: Locale) {
@@ -5173,16 +5175,16 @@ function formatProcessMemorySummary(system: DesktopSystemInfoV1 | null | undefin
 function formatAuthStatusLabel(status: string | null | undefined, locale: Locale) {
   switch (status) {
     case 'authenticated':
-      return locale === 'zh-CN' ? '已登录' : 'Signed in';
+      return isChineseDesktopUiLocale(locale) ? '已登录' : 'Signed in';
     case 'anonymous':
     case 'unauthenticated':
     case 'signed_out':
-      return locale === 'zh-CN' ? '未登录' : 'Signed out';
+      return isChineseDesktopUiLocale(locale) ? '未登录' : 'Signed out';
     case 'expired':
-      return locale === 'zh-CN' ? '已失效' : 'Expired';
+      return isChineseDesktopUiLocale(locale) ? '已失效' : 'Expired';
     case 'failed':
     case 'error':
-      return locale === 'zh-CN' ? '登录失败' : 'Sign-in failed';
+      return isChineseDesktopUiLocale(locale) ? '登录失败' : 'Sign-in failed';
     default:
       return status || '-';
   }
@@ -5198,7 +5200,7 @@ function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale)
     return value;
   }
 
-  return date.toLocaleString(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
+  return date.toLocaleString(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -5211,12 +5213,12 @@ function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale)
 function resolveQuotaStatusBarUnit(resourceType: DesktopResourceStatusBarSnapshotV1['displayResourceType'], locale: Locale) {
   switch (resourceType) {
     case 'port':
-      return locale === 'zh-CN' ? '个端口' : 'ports';
+      return isChineseDesktopUiLocale(locale) ? '个端口' : 'ports';
     case 'day':
-      return locale === 'zh-CN' ? '天' : 'days';
+      return isChineseDesktopUiLocale(locale) ? '天' : 'days';
     case 'character':
     default:
-      return locale === 'zh-CN' ? '字符' : 'characters';
+      return isChineseDesktopUiLocale(locale) ? '字符' : 'characters';
   }
 }
 
@@ -5226,13 +5228,13 @@ function resolveQuotaPrimaryLabel(
 ) {
   switch (resourceType) {
     case 'port':
-      return locale === 'zh-CN' ? '剩余端口' : 'Remaining Ports';
+      return isChineseDesktopUiLocale(locale) ? '剩余端口' : 'Remaining Ports';
     case 'day':
-      return locale === 'zh-CN' ? '可用天数' : 'Available Days';
+      return isChineseDesktopUiLocale(locale) ? '可用天数' : 'Available Days';
     case 'character':
-      return locale === 'zh-CN' ? '可用字符' : 'Available Characters';
+      return isChineseDesktopUiLocale(locale) ? '可用字符' : 'Available Characters';
     default:
-      return locale === 'zh-CN' ? '可用额度' : 'Available Quota';
+      return isChineseDesktopUiLocale(locale) ? '可用额度' : 'Available Quota';
   }
 }
 
@@ -5328,33 +5330,33 @@ function resolveQuotaStatusBarTextForConsumptionMode(
   const amount = formatQuotaStatusBarAmount(resolved.amount);
   const unit = resolveQuotaStatusBarUnit(resolved.resourceType, locale);
   if (resolved.resourceType === 'port') {
-    return locale === 'zh-CN' ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+    return isChineseDesktopUiLocale(locale) ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
   }
-  return locale === 'zh-CN' ? `${amount} ${unit}` : `${amount} ${unit}`;
+  return isChineseDesktopUiLocale(locale) ? `${amount} ${unit}` : `${amount} ${unit}`;
 }
 
 function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
   if (!snapshot) {
-    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota unavailable';
+    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota unavailable';
   }
   if (snapshot.status === 'degraded' || snapshot.status === 'unavailable') {
-    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota unavailable';
+    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota unavailable';
   }
   if (snapshot.status === 'insufficient') {
-    return locale === 'zh-CN' ? '额度不足' : 'Insufficient quota';
+    return isChineseDesktopUiLocale(locale) ? '额度不足' : 'Insufficient quota';
   }
   if (snapshot.status === 'expired') {
-    return locale === 'zh-CN' ? '额度已过期' : 'Quota expired';
+    return isChineseDesktopUiLocale(locale) ? '额度已过期' : 'Quota expired';
   }
   if (snapshot.status === 'blocked') {
-    return locale === 'zh-CN' ? '额度已阻断' : 'Quota blocked';
+    return isChineseDesktopUiLocale(locale) ? '额度已阻断' : 'Quota blocked';
   }
   const amount = formatQuotaStatusBarAmount(snapshot.displayAmount);
   const unit = resolveQuotaStatusBarUnit(snapshot.displayResourceType, locale);
   if (snapshot.displayResourceType === 'port') {
-    return locale === 'zh-CN' ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+    return isChineseDesktopUiLocale(locale) ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
   }
-  return locale === 'zh-CN' ? `${amount} ${unit}` : `${amount} ${unit}`;
+  return isChineseDesktopUiLocale(locale) ? `${amount} ${unit}` : `${amount} ${unit}`;
 }
 
 function resolveQuotaOwnershipDisplayLabel(
@@ -5362,15 +5364,15 @@ function resolveQuotaOwnershipDisplayLabel(
   locale: Locale
 ) {
   if (snapshot?.quotaOwnershipMode === 'allocated' || snapshot?.displayScope === 'member' || snapshot?.displayScope === 'member_allocated') {
-    return locale === 'zh-CN' ? '个人可用额度' : 'Personal available quota';
+    return isChineseDesktopUiLocale(locale) ? '个人可用额度' : 'Personal available quota';
   }
   if (snapshot?.quotaOwnershipMode === 'shared' || snapshot?.displayScope === 'institution' || snapshot?.displayScope === 'institution_shared') {
-    return locale === 'zh-CN' ? '机构共享额度' : 'Institution shared quota';
+    return isChineseDesktopUiLocale(locale) ? '机构共享额度' : 'Institution shared quota';
   }
   if (snapshot?.quotaSourceMode === 'personal') {
-    return locale === 'zh-CN' ? '个人可用额度' : 'Personal available quota';
+    return isChineseDesktopUiLocale(locale) ? '个人可用额度' : 'Personal available quota';
   }
-  return locale === 'zh-CN' ? '机构共享额度' : 'Institution shared quota';
+  return isChineseDesktopUiLocale(locale) ? '机构共享额度' : 'Institution shared quota';
 }
 
 function renderQuotaAmountValue(
@@ -5460,20 +5462,20 @@ function resolveQuotaStatusBarTooltip(
   displayValue?: string
 ) {
   if (!snapshot) {
-    return locale === 'zh-CN' ? '配额状态暂不可用' : 'Quota status is unavailable';
+    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota status is unavailable';
   }
   const source = resolveQuotaStatusBarSourceLabel(snapshot, locale);
   const value = displayValue ?? resolveQuotaStatusBarText(snapshot, locale);
   const updatedAt = snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString(locale) : '-';
   const ownershipVersion = snapshot.quotaOwnershipVersion ? `v${snapshot.quotaOwnershipVersion}` : '';
   const parts =
-    (locale === 'zh-CN'
+    (isChineseDesktopUiLocale(locale)
       ? [`口径：${source}`, `余额：${value}`, ownershipVersion ? `策略版本：${ownershipVersion}` : '', `更新时间：${updatedAt}`]
       : [`Scope: ${source}`, `Balance: ${value}`, ownershipVersion ? `Policy version: ${ownershipVersion}` : '', `Updated: ${updatedAt}`]
     ).filter(Boolean);
   if (snapshot.message || snapshot.stale) {
     parts.push(
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? `状态：${snapshot.stale ? '状态可能已过期' : snapshot.message}`
         : `Status: ${snapshot.stale ? 'May be stale' : snapshot.message}`
     );
@@ -5502,7 +5504,7 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
   if (legacyCountryCode) {
     const countryCode = legacyCountryCode.toUpperCase();
     try {
-      return new Intl.DisplayNames([locale === 'zh-CN' ? 'zh-CN' : 'en-US'], { type: 'region' }).of(countryCode) ?? countryCode;
+      return new Intl.DisplayNames([isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'], { type: 'region' }).of(countryCode) ?? countryCode;
     } catch {
       return countryCode;
     }
@@ -5781,10 +5783,7 @@ export function App() {
       return 'zh-CN';
     }
     const persisted = readLocalStorageWithLegacyFallback(LOCALE_STORAGE_KEY, LEGACY_LOCALE_STORAGE_KEY);
-    if (persisted === 'zh-CN' || persisted === 'en-US') {
-      return persisted;
-    }
-    return navigator.language.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
+    return normalizeDesktopUiLocale(persisted) ?? resolveDesktopUiLocale(navigator.language, 'zh-CN');
   });
   const [announcementSnapshot, setAnnouncementSnapshot] = useState<ClientAnnouncementSnapshotV1 | null>(null);
   const [announcementModalItem, setAnnouncementModalItem] = useState<ClientAnnouncementV1 | null>(null);
@@ -5824,20 +5823,21 @@ export function App() {
   const engineeringUnlockClickRef = useRef({ count: 0, lastClickAt: 0 });
 
   const isAuthenticated = auth?.status === 'authenticated';
-  const copy = LOGIN_COPY[locale];
-  const loginSceneCopy = LOGIN_SCENE_COPY[locale];
+  const copyLocale: AnnouncementLocaleV1 = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
+  const copy = LOGIN_COPY[copyLocale];
+  const loginSceneCopy = LOGIN_SCENE_COPY[copyLocale];
   const loginSceneThemeToggleLabel =
     colorMode === 'light'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '切换暗色登录'
         : 'Switch to dark login'
-      : locale === 'zh-CN'
+      : isChineseDesktopUiLocale(locale)
         ? '切换亮色登录'
         : 'Switch to light login';
   const loginSceneBackgroundSrc = colorMode === 'light' ? loginPageBgLight : loginPageBgDark;
   const loginSceneCardFrameSrc = colorMode === 'light' ? loginCardFrameLight : loginCardFrame;
   const loginSceneToolVisuals = colorMode === 'light' ? LOGIN_TOOL_VISUALS.light : LOGIN_TOOL_VISUALS.dark;
-  const workspaceCopy = WORKBENCH_COPY[locale];
+  const workspaceCopy = WORKBENCH_COPY[copyLocale];
   const effectiveBrand = resolveDesktopBrandProfile(auth);
   const effectiveApplicationTitle = resolveBrandApplicationTitle(effectiveBrand, locale);
   const effectiveClientTitle = resolveBrandClientTitle(effectiveBrand, locale);
@@ -5971,10 +5971,10 @@ export function App() {
 
   const supportTicketTypeOptions = useMemo(
     () => [
-      { value: 'feedback', label: locale === 'zh-CN' ? '意见' : 'Feedback' },
-      { value: 'bug', label: locale === 'zh-CN' ? '故障' : 'Bug' },
-      { value: 'question', label: locale === 'zh-CN' ? '咨询' : 'Question' },
-      { value: 'other', label: locale === 'zh-CN' ? '其它' : 'Other' }
+      { value: 'feedback', label: isChineseDesktopUiLocale(locale) ? '意见' : 'Feedback' },
+      { value: 'bug', label: isChineseDesktopUiLocale(locale) ? '故障' : 'Bug' },
+      { value: 'question', label: isChineseDesktopUiLocale(locale) ? '咨询' : 'Question' },
+      { value: 'other', label: isChineseDesktopUiLocale(locale) ? '其它' : 'Other' }
     ],
     [locale]
   );
@@ -5994,7 +5994,7 @@ export function App() {
       resolved: 'Resolved',
       closed: 'Closed'
     };
-    return locale === 'zh-CN' ? zh[status] : en[status];
+    return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
   };
 
   const loadSupportTickets = useCallback(async () => {
@@ -6198,7 +6198,7 @@ export function App() {
     const title = supportDraftTitle.trim();
     const description = supportDraftDescription.trim();
     if (!title || !description) {
-      setSupportError(locale === 'zh-CN' ? '请填写标题和内容' : 'Title and description are required.');
+      setSupportError(isChineseDesktopUiLocale(locale) ? '请填写标题和内容' : 'Title and description are required.');
       return;
     }
     setSupportSubmitting(true);
@@ -6220,7 +6220,7 @@ export function App() {
       setSupportSelectedTicket(detail);
       setSupportActiveTab('tickets');
       showAppMessage(
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? `反馈已提交：${detail.ticket.ticketNo || detail.ticket.id}`
           : `Feedback submitted: ${detail.ticket.ticketNo || detail.ticket.id}`,
         'success'
@@ -6228,7 +6228,7 @@ export function App() {
       await loadSupportTickets();
     } catch (submitError) {
       setSupportError(
-        `${normalizeDesktopBridgeError(submitError)}${locale === 'zh-CN' ? '，草稿已保留' : ', draft saved'}`
+        `${normalizeDesktopBridgeError(submitError)}${isChineseDesktopUiLocale(locale) ? '，草稿已保留' : ', draft saved'}`
       );
     } finally {
       setSupportFeedbackCaptureMode(false);
@@ -6255,7 +6255,7 @@ export function App() {
     }
     const content = supportReplyDraft.trim();
     if (!content) {
-      setSupportError(locale === 'zh-CN' ? '请填写补充内容' : 'Reply content is required.');
+      setSupportError(isChineseDesktopUiLocale(locale) ? '请填写补充内容' : 'Reply content is required.');
       return;
     }
     setSupportReplySubmitting(true);
@@ -6268,7 +6268,7 @@ export function App() {
       setSupportReplyDraft('');
       setSupportSelectedTicket(detail);
       await loadSupportTickets();
-      showAppMessage(locale === 'zh-CN' ? '已补充反馈' : 'Reply added', 'success');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '已补充反馈' : 'Reply added', 'success');
     } catch (replyError) {
       setSupportError(normalizeDesktopBridgeError(replyError));
     } finally {
@@ -6697,12 +6697,27 @@ export function App() {
       unlockState.count = 0;
       setEngineeringModePreference(true);
       setSelectedSettingsSection('plugins');
-      showAppMessage(locale === 'zh-CN' ? '诊断模式已开启。' : 'Diagnostic mode enabled.', 'success');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '诊断模式已开启。' : 'Diagnostic mode enabled.', 'success');
     }
   }
 
-  function handleToggleUiLanguage() {
-    setLocale((value) => (value === 'zh-CN' ? 'en-US' : 'zh-CN'));
+  async function handleOpenUiLanguagePicker() {
+    if (!bridge?.openLanguagePicker) {
+      setLocale((value: Locale) => (value === 'zh-CN' ? 'en-US' : 'zh-CN'));
+      return;
+    }
+
+    const nextValue = await bridge.openLanguagePicker({
+      locale,
+      field: 'ui',
+      selectedValue: locale,
+      theme: colorMode
+    });
+    const nextLocale = normalizeDesktopUiLocale(nextValue);
+    if (!nextLocale || nextLocale === locale) {
+      return;
+    }
+    setLocale(nextLocale);
   }
 
 
@@ -6754,7 +6769,7 @@ export function App() {
       return;
     }
 
-    const targetLang = locale === 'zh-CN' ? 'zh-CN' : 'en-US';
+    const targetLang = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
     const mode = 'translate';
     const requestedAt = new Date().toISOString();
     setConversationArchiveReadback({
@@ -6837,7 +6852,7 @@ export function App() {
           key,
           checkedAt: new Date().toISOString(),
           message:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `探针完成 · runtime ${runtimeAvailable ? 'ok' : 'n/a'} · outgoing ${outgoingAvailable ? 'ok' : 'n/a'}`
               : `Probe completed · runtime ${runtimeAvailable ? 'ok' : 'n/a'} · outgoing ${outgoingAvailable ? 'ok' : 'n/a'}`
         });
@@ -6850,7 +6865,7 @@ export function App() {
         checkedAt: new Date().toISOString(),
         error:
           result.error ||
-          (locale === 'zh-CN'
+          (isChineseDesktopUiLocale(locale)
             ? `探针未完成：${result.status}`
             : `Probe did not complete: ${result.status}`)
       });
@@ -6894,7 +6909,7 @@ export function App() {
           key,
           checkedAt: new Date().toISOString(),
           message:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `已触发重新注入 · ${result.url || ''}`.trim()
               : `Runtime reinjection triggered · ${result.url || ''}`.trim()
         });
@@ -6907,7 +6922,7 @@ export function App() {
         checkedAt: new Date().toISOString(),
         error:
           result.error ||
-          (locale === 'zh-CN'
+          (isChineseDesktopUiLocale(locale)
             ? `重新注入未完成：${result.status}`
             : `Runtime reinjection did not complete: ${result.status}`)
       });
@@ -7235,7 +7250,7 @@ export function App() {
     setPendingConsumptionMode(selectedMode);
     clearAppError();
     showAppMessage(
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? `正在保存消费偏好：${formatConsumptionModeLabel(selectedMode, locale)}`
         : `Saving consumption preference: ${formatConsumptionModeLabel(selectedMode, locale)}`,
       'info'
@@ -7249,11 +7264,11 @@ export function App() {
       if (result.status === 'policy-saved-entitlement-refresh-failed') {
         const refreshError =
           result.error ??
-          (locale === 'zh-CN' ? '额度状态刷新失败' : 'Quota status refresh failed');
+          (isChineseDesktopUiLocale(locale) ? '额度状态刷新失败' : 'Quota status refresh failed');
         setQuotaStatusBarLastRefreshError(refreshError);
         scheduleQuotaStatusBarRefresh(QUOTA_STATUS_BAR_RETRY_MS);
         showAppMessage(
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? '消费模式已保存，额度状态刷新失败，稍后自动重试。'
             : 'Consumption mode saved; quota status refresh failed and will retry.',
           'error'
@@ -7263,7 +7278,7 @@ export function App() {
       setQuotaStatusBarLastRefreshError(null);
       scheduleQuotaStatusBarRefresh();
       showAppMessage(
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? `消费模式已切换为${formatConsumptionModeLabel(selectedMode, locale)}`
           : `Consumption mode switched to ${formatConsumptionModeLabel(selectedMode, locale)}`,
         'success'
@@ -7295,7 +7310,7 @@ export function App() {
         showAppError(message);
       } else {
         showAppMessage(
-          locale === 'zh-CN' ? '配额刷新失败，将自动重试。' : 'Quota refresh failed; retrying automatically.',
+          isChineseDesktopUiLocale(locale) ? '配额刷新失败，将自动重试。' : 'Quota refresh failed; retrying automatically.',
           'error'
         );
       }
@@ -7378,15 +7393,15 @@ export function App() {
     const message = error instanceof Error ? error.message : String(error ?? '');
     const normalized = message.toLowerCase();
     if (normalized.includes('invalid_credentials') || normalized.includes('auth_invalid_credentials')) {
-      return locale === 'zh-CN' ? '当前密码不正确。' : 'Current password is incorrect.';
+      return isChineseDesktopUiLocale(locale) ? '当前密码不正确。' : 'Current password is incorrect.';
     }
     if (normalized.includes('authentication required') || normalized.includes('invalid token')) {
-      return locale === 'zh-CN' ? '登录状态已失效，请重新登录后再修改密码。' : 'Session expired. Sign in again before changing password.';
+      return isChineseDesktopUiLocale(locale) ? '登录状态已失效，请重新登录后再修改密码。' : 'Session expired. Sign in again before changing password.';
     }
     if (normalized.includes('new_password_must_be_different')) {
-      return locale === 'zh-CN' ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.';
+      return isChineseDesktopUiLocale(locale) ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.';
     }
-    return message || (locale === 'zh-CN' ? '修改密码失败。' : 'Failed to change password.');
+    return message || (isChineseDesktopUiLocale(locale) ? '修改密码失败。' : 'Failed to change password.');
   }
 
   async function handleChangePasswordSubmit() {
@@ -7398,19 +7413,19 @@ export function App() {
     const newPassword = changePasswordNext.trim();
     const confirmPassword = changePasswordConfirm.trim();
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setChangePasswordError(locale === 'zh-CN' ? '请完整填写当前密码、新密码和确认密码。' : 'Enter current password, new password, and confirmation.');
+      setChangePasswordError(isChineseDesktopUiLocale(locale) ? '请完整填写当前密码、新密码和确认密码。' : 'Enter current password, new password, and confirmation.');
       return;
     }
     if (newPassword.length < 6) {
-      setChangePasswordError(locale === 'zh-CN' ? '新密码至少需要 6 位。' : 'New password must be at least 6 characters.');
+      setChangePasswordError(isChineseDesktopUiLocale(locale) ? '新密码至少需要 6 位。' : 'New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setChangePasswordError(locale === 'zh-CN' ? '两次输入的新密码不一致。' : 'New password confirmation does not match.');
+      setChangePasswordError(isChineseDesktopUiLocale(locale) ? '两次输入的新密码不一致。' : 'New password confirmation does not match.');
       return;
     }
     if (newPassword === currentPassword) {
-      setChangePasswordError(locale === 'zh-CN' ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.');
+      setChangePasswordError(isChineseDesktopUiLocale(locale) ? '新密码不能与当前密码相同。' : 'New password must be different from the current password.');
       return;
     }
 
@@ -7423,7 +7438,7 @@ export function App() {
       });
       setIsChangePasswordOpen(false);
       resetChangePasswordForm();
-      showAppMessage(locale === 'zh-CN' ? '登录密码已修改。' : 'Password changed.', 'success');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '登录密码已修改。' : 'Password changed.', 'success');
     } catch (changeError) {
       setChangePasswordError(formatChangePasswordError(changeError));
     } finally {
@@ -7441,7 +7456,7 @@ export function App() {
     try {
       const snapshot = await bridge.getPluginResolutionSnapshot();
       commitPluginResolutionSnapshot(snapshot);
-      setPluginActionResult(locale === 'zh-CN' ? '已刷新插件解析快照' : 'Plugin resolution snapshot refreshed');
+      setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已刷新插件解析快照' : 'Plugin resolution snapshot refreshed');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_resolution_snapshot_failed');
       setPluginActionResult(null);
@@ -7468,7 +7483,7 @@ export function App() {
       );
       const snapshot = await bridge.getPluginResolutionSnapshot();
       commitPluginResolutionSnapshot(snapshot);
-      setPluginActionResult(locale === 'zh-CN' ? '已触发正式插件解析' : 'Official plugin resolve triggered');
+      setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已触发正式插件解析' : 'Official plugin resolve triggered');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_registry_resolve_failed');
     } finally {
@@ -7482,7 +7497,7 @@ export function App() {
     }
 
     if (!pluginDebugSessionId.trim()) {
-      setPluginActionError(locale === 'zh-CN' ? '请输入调试会话 ID' : 'Enter a debug session ID');
+      setPluginActionError(isChineseDesktopUiLocale(locale) ? '请输入调试会话 ID' : 'Enter a debug session ID');
       return;
     }
 
@@ -7496,7 +7511,7 @@ export function App() {
       });
       const snapshot = await bridge.getPluginResolutionSnapshot();
       commitPluginResolutionSnapshot(snapshot);
-      setPluginActionResult(locale === 'zh-CN' ? '已挂载调试覆盖' : 'Debug override attached');
+      setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已挂载调试覆盖' : 'Debug override attached');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_attach_failed');
     } finally {
@@ -7512,7 +7527,7 @@ export function App() {
     const resolvedPluginId = pluginDebugPluginId.trim() || inferredPluginId;
     const resolvedPlatform = pluginDebugPlatform.trim() || inferredPluginPlatform;
     if (!resolvedPluginId) {
-      setPluginActionError(locale === 'zh-CN' ? '请输入插件 ID' : 'Enter a plugin ID');
+      setPluginActionError(isChineseDesktopUiLocale(locale) ? '请输入插件 ID' : 'Enter a plugin ID');
       return;
     }
 
@@ -7529,7 +7544,7 @@ export function App() {
       setPluginDebugSessionId(session.sessionId);
       const snapshot = await bridge.getPluginResolutionSnapshot();
       commitPluginResolutionSnapshot(snapshot);
-      setPluginActionResult(locale === 'zh-CN' ? '已创建并挂载调试会话' : 'Debug session created and attached');
+      setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已创建并挂载调试会话' : 'Debug session created and attached');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_session_create_failed');
     } finally {
@@ -7548,7 +7563,7 @@ export function App() {
     try {
       const snapshot = await bridge.clearPluginDebugOverride();
       commitPluginResolutionSnapshot(snapshot);
-      setPluginActionResult(locale === 'zh-CN' ? '已清除调试覆盖' : 'Debug override cleared');
+      setPluginActionResult(isChineseDesktopUiLocale(locale) ? '已清除调试覆盖' : 'Debug override cleared');
     } catch (actionError) {
       setPluginActionError(actionError instanceof Error ? actionError.message : 'plugin_debug_override_clear_failed');
     } finally {
@@ -7949,7 +7964,7 @@ export function App() {
       lower.includes('could not connect') ||
       lower.includes('connect')
     ) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '无法连接登录服务，请检查网络、代理设置或业务服务地址后重试。'
         : 'Cannot reach the sign-in service. Check network, proxy settings, or service URL and try again.';
     }
@@ -7970,7 +7985,7 @@ export function App() {
   }
 
   function authSessionExpiredMessage() {
-    return locale === 'zh-CN'
+    return isChineseDesktopUiLocale(locale)
       ? '登录已过期，请重新登录。'
       : 'Your session has expired. Please sign in again.';
   }
@@ -8000,36 +8015,36 @@ export function App() {
     const message = normalizeDesktopBridgeError(error);
     const lower = message.toLowerCase();
     if (lower.includes('invalid_argument')) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '参数不完整：如果是新账号，请填写初始密码。'
         : 'Invalid input: enter an initial password when creating a new account.';
     }
     if (lower.includes('org_forbidden') || lower.includes('forbidden')) {
-      return locale === 'zh-CN' ? '当前账号没有执行该团队操作的权限。' : 'You do not have permission for this team action.';
+      return isChineseDesktopUiLocale(locale) ? '当前账号没有执行该团队操作的权限。' : 'You do not have permission for this team action.';
     }
     if (lower.includes('org_team_not_found')) {
-      return locale === 'zh-CN' ? '团队不存在或已不可见，请刷新团队列表。' : 'The team is no longer available. Refresh the list.';
+      return isChineseDesktopUiLocale(locale) ? '团队不存在或已不可见，请刷新团队列表。' : 'The team is no longer available. Refresh the list.';
     }
     if (lower.includes('org_team_conflict')) {
-      return locale === 'zh-CN' ? '团队或成员状态已变化，请刷新后重试。' : 'The team or member state changed. Refresh and try again.';
+      return isChineseDesktopUiLocale(locale) ? '团队或成员状态已变化，请刷新后重试。' : 'The team or member state changed. Refresh and try again.';
     }
     if (lower.includes('org_service_route_not_found') || lower.includes('404 page not found')) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '组织服务地址未配置或网关未接入组织服务，请检查 KT4_ORG_SERVICE_URL。'
         : 'Organization service route is unavailable. Check KT4_ORG_SERVICE_URL.';
     }
     if (lower.includes('org_service_auth_unavailable') || lower.includes('org_service_auth_failed')) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '团队服务暂时无法使用当前登录态，已降级为只读，不影响登录。'
         : 'Team service cannot use the current session. It is degraded to read-only and will not affect sign-in.';
     }
     if (lower.includes('org_service_unreachable') || lower.includes('fetch failed') || lower.includes('failed to fetch')) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '组织服务暂不可达，团队管理已降级，不影响登录和其它功能。'
         : 'Organization service is unreachable. Team management is degraded and will not affect sign-in or other features.';
     }
     if (isTeamServiceUnavailableError(error)) {
-      return locale === 'zh-CN'
+      return isChineseDesktopUiLocale(locale)
         ? '组织服务暂不可用，当前仅展示已加载团队数据。'
         : 'Organization service is unavailable. Showing loaded team data only.';
     }
@@ -8140,7 +8155,7 @@ export function App() {
 
     const name = teamCreateName.trim();
     if (!name) {
-      setTeamError(locale === 'zh-CN' ? '请输入团队名称' : 'Enter a team name');
+      setTeamError(isChineseDesktopUiLocale(locale) ? '请输入团队名称' : 'Enter a team name');
       return;
     }
 
@@ -8170,7 +8185,7 @@ export function App() {
     const usernameValue = teamMemberUsername.trim();
     const passwordValue = teamMemberInitialPassword.trim();
     if (!usernameValue) {
-      setTeamError(locale === 'zh-CN' ? '请输入成员账号' : 'Enter a username');
+      setTeamError(isChineseDesktopUiLocale(locale) ? '请输入成员账号' : 'Enter a username');
       return;
     }
 
@@ -8829,9 +8844,9 @@ export function App() {
     }
     try {
       await copyTextToClipboard(text);
-      showAppMessage(locale === 'zh-CN' ? '网络日志已复制' : 'Network log copied', 'success');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '网络日志已复制' : 'Network log copied', 'success');
     } catch {
-      showAppMessage(locale === 'zh-CN' ? '复制网络日志失败' : 'Failed to copy network log', 'error');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '复制网络日志失败' : 'Failed to copy network log', 'error');
     }
   };
   const coveredPlatforms = summary?.debug.runtimeInjectionDiagnostics?.coveredPlatforms ?? [];
@@ -8893,7 +8908,7 @@ export function App() {
     })),
     {
       id: 'ungrouped',
-      label: locale === 'zh-CN' ? '未分组' : 'Ungrouped',
+      label: isChineseDesktopUiLocale(locale) ? '未分组' : 'Ungrouped',
       groupId: null as string | null,
       items: tagCenterWorkingSchema.items
         .filter((item) => !item.groupId)
@@ -8957,16 +8972,16 @@ export function App() {
       contactProfileServiceFailureHints
     );
   const contactTagServiceGuardMessage = isContactTagServiceIncompatible
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? `当前 kt4-contact-profile-service 版本过旧，缺少 ${contactTagMissingServiceCapabilities.join('、') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join('、')}。当前只展示本地 fallback，保存标签前请先切到当前工作树版本。`
       : `The current kt4-contact-profile-service is too old and is missing ${contactTagMissingServiceCapabilities.join(', ') || CONTACT_TAG_REQUIRED_SERVICE_CAPABILITIES.join(', ')}. The local fallback is shown for now. Switch to the current workspace service before saving tag values.`
     : isContactTagServiceUnavailable
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? `当前无法连接 kt4-contact-profile-service，标签 schema 会退回本地 fallback。${contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''}`
         : `kt4-contact-profile-service is currently unreachable, so the tag schema falls back locally.${contactProfileService?.lastError ? ` Error: ${contactProfileService.lastError}` : ''}`
       : null;
   const contactProfileServiceGuardMessage = isEffectiveContactProfileServiceUnavailable
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? `当前无法连接 kt4-contact-profile-service，右侧客户资料和客户列表附加信息都无法完整加载。请先启动 contact-profile 服务。${
           contactProfileService?.lastError ? `错误：${contactProfileService.lastError}` : ''
         }`
@@ -8980,18 +8995,18 @@ export function App() {
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
-    `${selectedRuntimePlatformLabel}${locale === 'zh-CN' ? ' 端口' : ' Port'}`;
+    `${selectedRuntimePlatformLabel}${isChineseDesktopUiLocale(locale) ? ' 端口' : ' Port'}`;
   const visibleSettingsNav = SETTINGS_NAV.filter(
     (item) =>
       (SHOW_TRANSLATION_SETTINGS || item.id !== 'translation') &&
       (!item.engineeringOnly || isEngineeringModeEnabled)
   );
   const currentSettingsLabel =
-    SETTINGS_NAV.find((item) => item.id === effectiveSelectedSettingsSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+    SETTINGS_NAV.find((item) => item.id === effectiveSelectedSettingsSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
   const currentUserLabel =
-    USER_NAV.find((item) => item.id === selectedUserSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+    USER_NAV.find((item) => item.id === selectedUserSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
   const currentTeamLabel =
-    TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[locale === 'zh-CN' ? 'zh' : 'en'] ?? '-';
+    TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
   const teamItems = resolveTeamSectionItems(teamOverview, selectedTeamSection);
   const teamOverviewTotalCount = resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
@@ -9012,12 +9027,12 @@ export function App() {
         effectiveConsumptionMode,
         locale
       )
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '未登录'
       : 'Not signed in';
   const quotaStatusBarScopeLabel = isAuthenticated
     ? resolveQuotaStatusBarSourceLabel(quotaStatusBarSnapshot, locale)
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '配额'
       : 'Quota';
   const quotaStatusBarDisplayValue = renderQuotaAmountValueForConsumptionMode(
@@ -9038,7 +9053,7 @@ export function App() {
     );
   const quotaStatusBarTooltip = isAuthenticated
     ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '登录后显示当前配额'
       : 'Current quota is shown after sign-in';
   const quotaStatusBarCountdownValue =
@@ -9050,18 +9065,18 @@ export function App() {
     : '';
   const quotaStatusBarRefreshHint = isAuthenticated
     ? quotaStatusBarRefreshState === 'refreshing'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '正在刷新配额...'
         : 'Refreshing quota...'
       : quotaStatusBarLastRefreshError
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? `上次刷新失败：${quotaStatusBarLastRefreshError}\n${quotaStatusBarCountdownValue ?? 0} 秒后重试，点击立即刷新`
           : `Last refresh failed: ${quotaStatusBarLastRefreshError}\nRetrying in ${quotaStatusBarCountdownValue ?? 0}s; click to refresh now`
         : quotaStatusBarCountdownValue !== null
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? `${quotaStatusBarCountdownValue} 秒后自动刷新\n点击立即刷新配额`
             : `Auto-refresh in ${quotaStatusBarCountdownValue}s\nClick to refresh quota now`
-      : locale === 'zh-CN'
+      : isChineseDesktopUiLocale(locale)
         ? '点击刷新配额'
         : 'Click to refresh quota'
     : '';
@@ -9148,12 +9163,12 @@ export function App() {
   const homeHeaderMetrics = [
     {
       id: 'mode',
-      label: locale === 'zh-CN' ? '模式' : 'Mode',
+      label: isChineseDesktopUiLocale(locale) ? '模式' : 'Mode',
       value: entitlementModeLabel
     },
     {
       id: 'platforms',
-      label: locale === 'zh-CN' ? '平台' : 'Platforms',
+      label: isChineseDesktopUiLocale(locale) ? '平台' : 'Platforms',
       value: String(registeredPlatforms.length)
     }
   ];
@@ -9177,7 +9192,7 @@ export function App() {
           animated: false,
           text: `${probe.latencyMs}ms`,
           title:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `${subject}${copy.excellent}，延时 ${probe.latencyMs}ms`
               : `${subject} ${copy.excellent.toLowerCase()}, latency ${probe.latencyMs}ms`
         };
@@ -9190,7 +9205,7 @@ export function App() {
           animated: false,
           text: `${probe.latencyMs}ms`,
           title:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `${subject}${copy.good}，延时 ${probe.latencyMs}ms`
               : `${subject} ${copy.good.toLowerCase()}, latency ${probe.latencyMs}ms`
         };
@@ -9203,7 +9218,7 @@ export function App() {
           animated: false,
           text: `${probe.latencyMs}ms`,
           title:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `${subject}${copy.normal}，延时 ${probe.latencyMs}ms`
               : `${subject} ${copy.normal.toLowerCase()}, latency ${probe.latencyMs}ms`
         };
@@ -9216,7 +9231,7 @@ export function App() {
           animated: false,
           text: `${probe.latencyMs}ms`,
           title:
-            locale === 'zh-CN'
+            isChineseDesktopUiLocale(locale)
               ? `${subject}${copy.slow}，延时 ${probe.latencyMs}ms`
               : `${subject} ${copy.slow.toLowerCase()}, latency ${probe.latencyMs}ms`
         };
@@ -9228,7 +9243,7 @@ export function App() {
         animated: false,
         text: `${probe.latencyMs}ms`,
         title:
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? `${subject}${copy.poor}，延时 ${probe.latencyMs}ms`
             : `${subject} ${copy.poor.toLowerCase()}, latency ${probe.latencyMs}ms`
       };
@@ -9241,7 +9256,7 @@ export function App() {
         showOffline: true,
         animated: false,
         text: copy.timeout,
-        title: locale === 'zh-CN' ? `${subject}超时` : `${subject} timeout`
+        title: isChineseDesktopUiLocale(locale) ? `${subject}超时` : `${subject} timeout`
       };
     }
 
@@ -9252,7 +9267,7 @@ export function App() {
         showOffline: true,
         animated: false,
         text: copy.offline,
-        title: locale === 'zh-CN' ? `${subject}离线` : `${subject} offline`
+        title: isChineseDesktopUiLocale(locale) ? `${subject}离线` : `${subject} offline`
       };
     }
 
@@ -9262,29 +9277,29 @@ export function App() {
       showOffline: false,
       animated: true,
       text: copy.measuring,
-      title: locale === 'zh-CN' ? `${subject}测速中` : `${subject} check in progress`
+      title: isChineseDesktopUiLocale(locale) ? `${subject}测速中` : `${subject} check in progress`
     };
   }
 
-  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, locale === 'zh-CN' ? '网络' : 'Network');
-  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, locale === 'zh-CN' ? '业务' : 'Business');
+  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, isChineseDesktopUiLocale(locale) ? '网络' : 'Network');
+  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, isChineseDesktopUiLocale(locale) ? '业务' : 'Business');
   const visibleLatencyDisplay = businessProbe ? businessStatusDisplay : networkStatusDisplay;
   const connectionLatencyRows = [
     {
       id: 'network',
-      label: locale === 'zh-CN' ? '网络延时' : 'Network latency',
+      label: isChineseDesktopUiLocale(locale) ? '网络延时' : 'Network latency',
       display: networkStatusDisplay
     },
     {
       id: 'business',
-      label: locale === 'zh-CN' ? '业务延时' : 'Business latency',
+      label: isChineseDesktopUiLocale(locale) ? '业务延时' : 'Business latency',
       display: businessStatusDisplay
     }
   ];
   const networkTooltipLabel = (
     <Stack gap={2}>
-      <Text size="xs">{locale === 'zh-CN' ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}</Text>
-      <Text size="xs">{locale === 'zh-CN' ? `业务延时：${businessStatusDisplay.text}` : `Business latency: ${businessStatusDisplay.text}`}</Text>
+      <Text size="xs">{isChineseDesktopUiLocale(locale) ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}</Text>
+      <Text size="xs">{isChineseDesktopUiLocale(locale) ? `业务延时：${businessStatusDisplay.text}` : `Business latency: ${businessStatusDisplay.text}`}</Text>
     </Stack>
   );
   const visibleLatencyColor = resolveSignalToneColor(visibleLatencyDisplay.tone);
@@ -9303,7 +9318,7 @@ export function App() {
             ] ?? null
         : null;
   const proxyModeDisplay = selectedInstance?.proxyBindingPending
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '待下次打开生效'
       : 'Pending next open'
     : selectedInstanceProxyConfig
@@ -9311,23 +9326,23 @@ export function App() {
       ? `${selectedInstanceProxyConfig.lastEgressIp}${selectedInstanceProxyConfig.lastGeoText ? ` · ${selectedInstanceProxyConfig.lastGeoText}` : ''}`
       : selectedInstanceProxyConfig.name
     : selectedInstanceProxyMode === 'auto'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '自动分配'
         : 'Auto'
-      : locale === 'zh-CN'
+      : isChineseDesktopUiLocale(locale)
         ? '直连'
         : 'Direct';
   const networkProxyModeLabel = selectedInstance?.proxyBindingPending
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '待下次打开生效'
       : 'Pending next open'
     : selectedInstanceProxyConfig
       ? selectedInstanceProxyConfig.name
       : selectedInstanceProxyMode === 'auto'
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? '自动分配'
           : 'Auto'
-        : locale === 'zh-CN'
+        : isChineseDesktopUiLocale(locale)
           ? '直连'
           : 'Direct';
   const currentNetworkEgressIp = selectedInstanceProxyConfig?.lastEgressIp ?? directEgressProbe?.egressIp ?? '';
@@ -9337,7 +9352,7 @@ export function App() {
       locale
     ) ||
     (directEgressProbeState === 'probing'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '检测中'
         : 'Checking'
       : '');
@@ -9350,32 +9365,32 @@ export function App() {
   const currentNetworkEgressRows = [
     {
       id: 'mode',
-      label: locale === 'zh-CN' ? '当前模式' : 'Current mode',
+      label: isChineseDesktopUiLocale(locale) ? '当前模式' : 'Current mode',
       value: networkProxyModeLabel
     },
     {
       id: 'geo',
-      label: locale === 'zh-CN' ? '当前地区' : 'Region',
+      label: isChineseDesktopUiLocale(locale) ? '当前地区' : 'Region',
       value:
         currentNetworkGeoText ||
         (selectedInstanceProxyConfig
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? '未检测'
             : 'Unchecked'
-          : locale === 'zh-CN'
+          : isChineseDesktopUiLocale(locale)
             ? '检测中'
             : 'Checking')
     },
     {
       id: 'ip',
-      label: locale === 'zh-CN' ? '出口外网 IP' : 'Egress IP',
+      label: isChineseDesktopUiLocale(locale) ? '出口外网 IP' : 'Egress IP',
       value:
         currentNetworkEgressIp ||
         (directEgressProbeState === 'probing'
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? '检测中'
             : 'Checking'
-          : locale === 'zh-CN'
+          : isChineseDesktopUiLocale(locale)
             ? '未检测'
             : 'Unchecked')
     }
@@ -9481,10 +9496,10 @@ export function App() {
   const navAccentColor = '#228be6';
   const isMainWindowAlwaysOnTop = windowState?.isAlwaysOnTop === true;
   const mainWindowAlwaysOnTopLabel = isMainWindowAlwaysOnTop
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '取消置顶'
       : 'Disable always on top'
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '置顶窗口'
       : 'Always on top';
   const wealthJourneyDay = resolveJourneyDay(firstLoginAt);
@@ -9492,16 +9507,16 @@ export function App() {
   const currentAccountStatusLabel = formatAuthStatusLabel(auth?.status ?? summary?.auth?.status, locale);
   const currentStatusBarUsername = isAuthenticated
     ? currentAccountUsername
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '未登录'
       : 'Signed out';
   const currentStatusBarUserTooltip =
-    locale === 'zh-CN'
+    isChineseDesktopUiLocale(locale)
       ? `当前登录用户：${currentStatusBarUsername}`
       : `Current user: ${currentStatusBarUsername}`;
   const currentAccountLastLoginText = formatAuthLastLoginAt(auth?.lastLoginAt ?? summary?.auth?.lastLoginAt, locale);
   const resolveInstanceStatusLabel = (status: DesktopPlatformInstanceV1['status']) => {
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       switch (status) {
         case 'authenticated':
           return '已登录';
@@ -9595,7 +9610,7 @@ export function App() {
     selectedInstanceIsTelegram &&
     selectedObservedIdentity?.phone &&
     selectedInstanceIdentityUid === selectedObservedIdentity.phone
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '手机号'
         : 'Phone'
       : 'UID';
@@ -9609,15 +9624,15 @@ export function App() {
   const selectedInstanceIdentitySubtitle = selectedInstance
     ? selectedInstanceIdentityUid ||
       resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '未选择端口'
       : 'No port selected';
   const selectedInstanceIdentityDetail = selectedInstance
     ? selectedInstanceIdentityUid
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? `${selectedInstanceIdentityLabel}：${selectedInstanceIdentityUid}`
         : `${selectedInstanceIdentityLabel}: ${selectedInstanceIdentityUid}`
-      : locale === 'zh-CN'
+      : isChineseDesktopUiLocale(locale)
         ? `状态：${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
         : `Status: ${resolveInstanceStatusLabel(selectedEffectiveInstanceStatus ?? selectedInstance.status)}`
     : workspaceCopy.profileSummary;
@@ -9648,7 +9663,7 @@ export function App() {
       selectedInstance &&
       selectedEffectiveInstanceStatus === 'authenticated'
   );
-  const whatsappDirectChatPlaceholder = locale === 'zh-CN' ? '手机号（含国家码）' : 'Phone with country code';
+  const whatsappDirectChatPlaceholder = isChineseDesktopUiLocale(locale) ? '手机号（含国家码）' : 'Phone with country code';
 
   async function openWhatsAppDirectChatByPhone(options?: { silentInvalid?: boolean; force?: boolean }) {
     if (whatsappDirectChatOpening) {
@@ -9656,7 +9671,7 @@ export function App() {
     }
     if (!bridge || !selectedInstance || selectedEffectiveInstanceStatus !== 'authenticated') {
       if (!options?.silentInvalid) {
-        showAppMessage(locale === 'zh-CN' ? '请先登录当前 WhatsApp 账号。' : 'Sign in to the current WhatsApp account first.', 'info');
+        showAppMessage(isChineseDesktopUiLocale(locale) ? '请先登录当前 WhatsApp 账号。' : 'Sign in to the current WhatsApp account first.', 'info');
       }
       return;
     }
@@ -9682,7 +9697,7 @@ export function App() {
         phone: normalized.phone
       });
       setWhatsappDirectChatPhoneInput('');
-      showAppMessage(locale === 'zh-CN' ? '已打开 WhatsApp 会话。' : 'WhatsApp chat opened.', 'success');
+      showAppMessage(isChineseDesktopUiLocale(locale) ? '已打开 WhatsApp 会话。' : 'WhatsApp chat opened.', 'success');
     } catch (openError) {
       whatsappDirectChatLastOpenedPhoneRef.current = null;
       showAppMessage(normalizeDesktopBridgeError(openError), 'error');
@@ -10009,29 +10024,29 @@ export function App() {
     selectedContactsToolEntry?.identityName ??
     selectedContactsToolInstance?.cachedDisplayName ??
     selectedContactsToolInstance?.displayName ??
-    (locale === 'zh-CN' ? '未选择账号' : 'No account selected');
+    (isChineseDesktopUiLocale(locale) ? '未选择账号' : 'No account selected');
   const selectedContactsToolUid = selectedContactsToolEntry?.identityUid ?? selectedContactsToolInstance?.cachedUid ?? '';
   const selectedContactsToolAvatarUrl = selectedContactsToolEntry?.avatarUrl ?? undefined;
   const selectedContactsToolAccountId = selectedContactsToolEntry?.accountId ?? null;
   const quickPhraseCapabilityStatus = quickPhraseCapability?.status ?? 'enabled';
   const quickPhraseCapabilityLabel =
     quickPhraseCapabilityStatus === 'read_only'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '只读'
         : 'Read only'
       : quickPhraseCapabilityStatus === 'degraded'
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? '缓存'
           : 'Cached'
         : quickPhraseCapabilityStatus === 'disabled'
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? '已停用'
             : 'Disabled'
           : quickPhraseCapabilityStatus === 'uninstalled'
-            ? locale === 'zh-CN'
+            ? isChineseDesktopUiLocale(locale)
               ? '未安装'
               : 'Uninstalled'
-            : locale === 'zh-CN'
+            : isChineseDesktopUiLocale(locale)
               ? '可用'
               : 'Enabled';
   const quickPhraseEntryVisible = isQuickPhraseVisible(quickPhraseCapability);
@@ -10039,18 +10054,18 @@ export function App() {
   const quickPhraseEntryLead = quickPhraseCapabilityError
     ? quickPhraseCapabilityError
     : quickPhraseCapabilityStatus === 'degraded'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '服务暂不可用，正在使用缓存视图。'
         : 'Service unavailable; using cached view.'
       : quickPhraseCapabilityStatus === 'read_only'
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? '查看和导出个人话术库，写操作已禁用。'
           : 'View and export personal phrases; writes are disabled.'
         : quickPhraseCapabilityStatus === 'disabled'
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? '快捷话术能力已停用，可打开查看当前状态。'
             : 'Quick phrases are disabled; open to view the current status.'
-          : locale === 'zh-CN'
+          : isChineseDesktopUiLocale(locale)
             ? '管理个人快捷话术、分类、导入导出和平台范围。'
             : 'Manage personal phrases, categories, imports, exports, and platform scope.';
   const homeWorkbenchCards: Array<{
@@ -10066,35 +10081,35 @@ export function App() {
       tool: 'duplicate-fan' as const,
       label: workspaceCopy.tools['duplicate-fan'],
       lead:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '批量检测手机号、邮箱和平台唯一 ID，快速分流无重粉与重粉名单。'
           : 'Check phones, emails, and platform IDs in bulk, then split clean and duplicate lists.',
       accentColor: '#d49a3d',
       iconSrc: homeToolIconContacts,
-      badge: locale === 'zh-CN' ? '批量检测' : 'Batch check'
+      badge: isChineseDesktopUiLocale(locale) ? '批量检测' : 'Batch check'
     },
     {
       tool: 'teams' as const,
       label: workspaceCopy.tools.teams,
       lead:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '管理小组、成员和团队角色，按组织服务团队概览展示。'
           : 'Manage groups, members, and team roles from the org team overview.',
       accentColor: '#228be6',
       iconSrc: homeToolIconContacts,
-      badge: locale === 'zh-CN' ? `${teamOverviewTotalCount} 个团队` : `${teamOverviewTotalCount} teams`
+      badge: isChineseDesktopUiLocale(locale) ? `${teamOverviewTotalCount} 个团队` : `${teamOverviewTotalCount} teams`
     },
     {
       tool: 'tag-center' as const,
       label: workspaceCopy.tools['tag-center'],
       lead:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '管理客户标签分组、标签项、选项、颜色和会话列表展示规则。'
           : 'Manage customer tag groups, tag items, options, colors, and conversation-list display rules.',
       accentColor: '#7c3aed',
       iconSrc: homeToolIconTagCenter,
       badge:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? `${contactTagPreviewValueItems.length} 个字段`
           : `${contactTagPreviewValueItems.length} fields`
     },
@@ -10102,13 +10117,13 @@ export function App() {
       tool: 'proxy-management' as const,
       label: workspaceCopy.tools['proxy-management'],
       lead:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '代理配置与端口绑定。'
           : 'Proxy configs and port binding.',
       accentColor: '#0f9f7a',
       iconSrc: homeToolIconSettings,
       badge:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? `${socialProxyConfigs.length} 个代理`
           : `${socialProxyConfigs.length} proxies`
     },
@@ -10127,12 +10142,12 @@ export function App() {
       tool: 'settings' as const,
       label: workspaceCopy.tools.settings,
       lead:
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '在首页标签页中管理语言、导航、消费模式、网络、通知和账号安全。'
           : 'Manage language, navigation, consumption mode, network, notifications, and account security in a home tab.',
       accentColor: '#475569',
       iconSrc: homeToolIconSettings,
-      badge: locale === 'zh-CN' ? '宝金出海' : 'BJCH'
+      badge: isChineseDesktopUiLocale(locale) ? '宝金出海' : 'BJCH'
     }
   ];
   const homeWorkbenchCardMap = new Map(homeWorkbenchCards.map((card) => [card.tool, card]));
@@ -10140,10 +10155,10 @@ export function App() {
     const card = tab.tool ? homeWorkbenchCardMap.get(tab.tool) ?? null : null;
     return {
       ...tab,
-      label: tab.tool ? workspaceCopy.tools[tab.tool] : locale === 'zh-CN' ? '首页' : 'Home',
+      label: tab.tool ? workspaceCopy.tools[tab.tool] : isChineseDesktopUiLocale(locale) ? '首页' : 'Home',
       lead:
         card?.lead ??
-        (locale === 'zh-CN'
+        (isChineseDesktopUiLocale(locale)
           ? '平台入口、工具入口和快捷操作会固定留在这个默认页签里。'
           : 'Platform entries, tool entries, and quick actions stay pinned in this default tab.'),
       accentColor: card?.accentColor ?? '#2563eb'
@@ -10152,8 +10167,8 @@ export function App() {
   const primaryBottomNavItems = [
     {
       id: 'duplicate-fan',
-      label: locale === 'zh-CN' ? '重粉检测' : 'Duplicate',
-      title: locale === 'zh-CN' ? '重粉检测' : 'Duplicate fan detection',
+      label: isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate',
+      title: isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection',
       Icon: IconUsersGroup,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'duplicate-fan',
       onClick: () => {
@@ -10163,7 +10178,7 @@ export function App() {
     ...(quickPhraseEntryVisible
       ? [{
           id: 'quick-phrase',
-          label: locale === 'zh-CN' ? '话术设置' : 'Phrases',
+          label: isChineseDesktopUiLocale(locale) ? '话术设置' : 'Phrases',
           title: quickPhraseEntryLead,
           Icon: IconSparkles,
           active: selectedSection === 'home' && selectedWorkbenchTool === 'quick-phrase',
@@ -10175,7 +10190,7 @@ export function App() {
       : []),
     {
       id: 'teams',
-      label: locale === 'zh-CN' ? '团队管理' : 'Teams',
+      label: isChineseDesktopUiLocale(locale) ? '团队管理' : 'Teams',
       title: currentTeamLabel,
       Icon: IconUserCircle,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
@@ -10185,8 +10200,8 @@ export function App() {
     },
     {
       id: 'proxy-management',
-      label: locale === 'zh-CN' ? '代理管理' : 'Proxy',
-      title: locale === 'zh-CN' ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
+      label: isChineseDesktopUiLocale(locale) ? '代理管理' : 'Proxy',
+      title: isChineseDesktopUiLocale(locale) ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
       Icon: IconCloudNetwork,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'proxy-management',
       onClick: () => {
@@ -10195,7 +10210,7 @@ export function App() {
     },
     {
       id: 'preferences',
-      label: locale === 'zh-CN' ? '偏好设置' : 'Preferences',
+      label: isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences',
       title: currentSettingsLabel,
       Icon: IconSettings,
       active: (selectedSection === 'home' && selectedWorkbenchTool === 'settings') || selectedSection === 'settings',
@@ -10222,25 +10237,25 @@ export function App() {
   const homeOverviewRows = [
     {
       id: 'account',
-      label: locale === 'zh-CN' ? '当前账号' : 'Current Account',
+      label: isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account',
       value: auth?.username ?? summary?.auth?.username ?? '-',
       iconSrc: homeOverviewIconAccount
     },
     {
       id: 'team',
-      label: locale === 'zh-CN' ? '当前团队' : 'Current Team',
+      label: isChineseDesktopUiLocale(locale) ? '当前团队' : 'Current Team',
       value: selectedTeam?.name ?? '-',
       iconSrc: homeOverviewIconTeam
     },
     {
       id: 'platforms',
-      label: locale === 'zh-CN' ? '已开通平台' : 'Opened Platforms',
+      label: isChineseDesktopUiLocale(locale) ? '已开通平台' : 'Opened Platforms',
       value: String(registeredPlatforms.length),
       iconSrc: homeOverviewIconPlatforms
     },
     {
       id: 'mode',
-      label: locale === 'zh-CN' ? '消费模式' : 'Consume Mode',
+      label: isChineseDesktopUiLocale(locale) ? '消费模式' : 'Consume Mode',
       value: entitlementModeLabel,
       iconSrc: homeOverviewIconMode
     },
@@ -10257,7 +10272,7 @@ export function App() {
     <Box className="home-aside-card home-aside-card--overview">
       <Box className="home-overview-card__primary">
         <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
-          <Text className="home-aside-card__title">{locale === 'zh-CN' ? '今日概览' : 'Today Overview'}</Text>
+          <Text className="home-aside-card__title">{isChineseDesktopUiLocale(locale) ? '今日概览' : 'Today Overview'}</Text>
           <Box className="home-aside-card__avatar" aria-hidden="true">
             <img src={homeOverviewAvatar} alt="" />
           </Box>
@@ -10305,16 +10320,16 @@ export function App() {
   );
   const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
   const announcementUnreadCount = normalizeUnreadCount(announcementSnapshot?.unreadCount);
-  const homeAnnouncementFallbackText = locale === 'zh-CN' ? '暂无公告' : 'No announcements';
+  const homeAnnouncementFallbackText = isChineseDesktopUiLocale(locale) ? '暂无公告' : 'No announcements';
   const homeAnnouncementDisplayText = homeAnnouncementItem
     ? homeAnnouncementItem.summary || homeAnnouncementItem.title
     : announcementSnapshot
-      ? locale === 'zh-CN' ? '暂无公告' : 'No announcements'
+      ? isChineseDesktopUiLocale(locale) ? '暂无公告' : 'No announcements'
       : homeAnnouncementFallbackText;
   const homeSceneTitle =
-    locale === 'zh-CN' ? `今天是不断变富有的第${wealthJourneyDay}天` : `Today is day ${wealthJourneyDay} of getting wealthier`;
+    isChineseDesktopUiLocale(locale) ? `今天是不断变富有的第${wealthJourneyDay}天` : `Today is day ${wealthJourneyDay} of getting wealthier`;
   const homeSceneRestoreHint =
-    locale === 'zh-CN'
+    isChineseDesktopUiLocale(locale)
       ? '正在恢复本地平台端口与一级菜单...'
       : 'Restoring local platform ports and primary navigation...';
   const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
@@ -10322,10 +10337,10 @@ export function App() {
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
   const statusBarInjectionTooltip = coveredPlatforms.includes(selectedPlatform)
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '页面能力已接入，翻译和客户识别可用'
       : 'Page capabilities are ready for translation and contact recognition'
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '当前页面能力未接入，相关辅助功能可能不可用'
       : 'Page capabilities are not connected; assistant features may be unavailable';
 
@@ -10395,32 +10410,32 @@ export function App() {
   const contactsToolSyncBadge = contactsToolImporting
     ? {
         color: 'blue',
-        label: locale === 'zh-CN' ? '启动同步' : 'Starting sync'
+        label: isChineseDesktopUiLocale(locale) ? '启动同步' : 'Starting sync'
       }
     : contactsToolHasFailedTasks
       ? {
           color: 'red',
-          label: locale === 'zh-CN' ? '同步失败' : 'Sync failed'
+          label: isChineseDesktopUiLocale(locale) ? '同步失败' : 'Sync failed'
         }
       : contactsToolHasPendingTasks
         ? {
             color: 'yellow',
-            label: locale === 'zh-CN' ? '同步中' : 'Syncing'
+            label: isChineseDesktopUiLocale(locale) ? '同步中' : 'Syncing'
           }
         : contactsToolHasImported
           ? {
               color: 'green',
-              label: locale === 'zh-CN' ? '已同步' : 'Synced'
+              label: isChineseDesktopUiLocale(locale) ? '已同步' : 'Synced'
             }
           : {
               color: 'gray',
-              label: locale === 'zh-CN' ? '待同步' : 'Pending sync'
+              label: isChineseDesktopUiLocale(locale) ? '待同步' : 'Pending sync'
             };
   const contactsToolImportActionLabel = contactsToolHasFailedTasks
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '重试同步'
       : 'Retry sync'
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '开始同步'
       : 'Start sync';
   const contactsToolSyncErrorMessage = contactsToolImportError ?? contactsToolSyncStatus?.lastError ?? null;
@@ -10474,7 +10489,7 @@ export function App() {
         messageLimit: 1000,
         translatedMessageLimit: 0,
         attachmentLimit: 0,
-        targetLang: locale === 'zh-CN' ? 'zh-CN' : 'en-US',
+        targetLang: isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US',
         mode: 'translate'
       });
       const messageDates = contextResult.messages
@@ -10493,7 +10508,7 @@ export function App() {
   );
   const contactProfilePendingSwitchTargetTitle =
     contactProfilePendingContextSwitch?.targetConversation?.title.trim() ||
-    (locale === 'zh-CN' ? '新的客户会话' : 'the next customer conversation');
+    (isChineseDesktopUiLocale(locale) ? '新的客户会话' : 'the next customer conversation');
   const isResolvedContactProfileDetailReady = Boolean(
     contactProfileMatchedContact &&
       contactProfileDetail &&
@@ -10533,10 +10548,10 @@ export function App() {
   const contactProfileHasImported = Boolean(contactProfileSyncStatus?.lastImportAt);
   const contactProfileResetActionLabel =
     contactProfileRefreshStatus === 'updates-available'
-      ? locale === 'zh-CN'
+      ? isChineseDesktopUiLocale(locale)
         ? '载入最新'
         : 'Load latest'
-      : locale === 'zh-CN'
+      : isChineseDesktopUiLocale(locale)
         ? '重置'
         : 'Reset';
   const contactProfileCanTriggerLegacyImport = false;
@@ -10549,7 +10564,7 @@ export function App() {
             tone: 'neutral' as const,
             color: 'dimmed' as const,
             label:
-              locale === 'zh-CN'
+              isChineseDesktopUiLocale(locale)
                 ? '已加载本地资料，正在同步最新信息…'
                 : 'Loaded local profile data and syncing the latest information...'
           }
@@ -10558,21 +10573,21 @@ export function App() {
               tone: 'success' as const,
               color: 'teal' as const,
               label:
-                locale === 'zh-CN' ? '已同步到最新资料' : 'Updated to the latest profile information'
+                isChineseDesktopUiLocale(locale) ? '已同步到最新资料' : 'Updated to the latest profile information'
             }
           : contactProfileRefreshStatus === 'up-to-date'
             ? {
                 tone: 'neutral' as const,
                 color: 'dimmed' as const,
                 label:
-                  locale === 'zh-CN' ? '当前资料已经是最新' : 'The current profile data is already up to date'
+                  isChineseDesktopUiLocale(locale) ? '当前资料已经是最新' : 'The current profile data is already up to date'
               }
             : contactProfileRefreshStatus === 'updates-available'
               ? {
                   tone: 'warning' as const,
                   color: 'orange' as const,
                   label:
-                    locale === 'zh-CN'
+                    isChineseDesktopUiLocale(locale)
                       ? '后台同步到了新资料，当前先保留你的编辑；点“载入最新”可切回最新信息。'
                       : 'New profile data is available in the background. Your draft is preserved; load the latest data when needed.'
                 }
@@ -10580,38 +10595,38 @@ export function App() {
   const contactProfileSyncBadge = contactProfileSaving
     ? {
         color: 'blue',
-        label: locale === 'zh-CN' ? '保存中' : 'Saving'
+        label: isChineseDesktopUiLocale(locale) ? '保存中' : 'Saving'
       }
     : isEffectiveContactProfileServiceUnavailable
       ? {
           color: 'red',
-          label: locale === 'zh-CN' ? '服务离线' : 'Service offline'
+          label: isChineseDesktopUiLocale(locale) ? '服务离线' : 'Service offline'
         }
     : contactProfileImporting
       ? null
     : contactProfileSaveError
       ? {
           color: 'red',
-          label: locale === 'zh-CN' ? '保存失败' : 'Save failed'
+          label: isChineseDesktopUiLocale(locale) ? '保存失败' : 'Save failed'
         }
       : contactProfileHasFailedTasks
         ? {
             color: 'red',
-            label: locale === 'zh-CN' ? '导入失败' : 'Import failed'
+            label: isChineseDesktopUiLocale(locale) ? '导入失败' : 'Import failed'
           }
         : contactProfileHasPendingTasks
           ? null
           : contactProfileHasImported
             ? {
                 color: 'green',
-                label: locale === 'zh-CN' ? '已同步' : 'Synced'
+                label: isChineseDesktopUiLocale(locale) ? '已同步' : 'Synced'
               }
             : null;
   const contactProfileImportActionLabel = contactProfileHasFailedTasks
-    ? locale === 'zh-CN'
+    ? isChineseDesktopUiLocale(locale)
       ? '重试导入'
       : 'Retry import'
-    : locale === 'zh-CN'
+    : isChineseDesktopUiLocale(locale)
       ? '开始导入'
       : 'Start import';
 
@@ -10741,7 +10756,7 @@ export function App() {
 
   function openTagCenterAddGroupModal() {
     const nextIndex = tagCenterWorkingSchema.groups.length + 1;
-    const label = locale === 'zh-CN' ? `新分组 ${nextIndex}` : `New Group ${nextIndex}`;
+    const label = isChineseDesktopUiLocale(locale) ? `新分组 ${nextIndex}` : `New Group ${nextIndex}`;
     setTagCenterGroupDraft({
       label,
       key: normalizeTagCenterKey(label, `group-${nextIndex}`)
@@ -10756,7 +10771,7 @@ export function App() {
   function handleTagCenterCreateGroup(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const fallbackIndex = tagCenterWorkingSchema.groups.length + 1;
-    const label = tagCenterGroupDraft.label.trim() || (locale === 'zh-CN' ? `新分组 ${fallbackIndex}` : `New Group ${fallbackIndex}`);
+    const label = tagCenterGroupDraft.label.trim() || (isChineseDesktopUiLocale(locale) ? `新分组 ${fallbackIndex}` : `New Group ${fallbackIndex}`);
     const baseKey = normalizeTagCenterKey(tagCenterGroupDraft.key || label, `group-${fallbackIndex}`);
     updateTagCenterDraft((schema) => {
       const existingKeys = new Set(schema.groups.map((group) => group.key.trim()).filter(Boolean));
@@ -10836,10 +10851,10 @@ export function App() {
       const peerCount = schema.items.filter((item) => (item.groupId ?? '') === (groupId ?? '')).length + 1;
       const baseLabel =
         itemType === 'divider'
-          ? locale === 'zh-CN'
+          ? isChineseDesktopUiLocale(locale)
             ? `分割线 ${peerCount}`
             : `Divider ${peerCount}`
-          : locale === 'zh-CN'
+          : isChineseDesktopUiLocale(locale)
             ? `新标签项 ${peerCount}`
             : `New Tag Item ${peerCount}`;
       schema.items.push({
@@ -10903,7 +10918,7 @@ export function App() {
 
   function confirmTagCenterRemoveItem(item: Pick<ContactTagItemV1, 'id' | 'label'>) {
     const confirmed = window.confirm(
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? `确认删除「${item.label}」？已有客户的这个标签值可能不再展示。`
         : `Delete "${item.label}"? Existing customer values for this tag may no longer be displayed.`
     );
@@ -11069,7 +11084,7 @@ export function App() {
     if (isTagCenterSaveBlocked) {
       setTagCenterSaveError(
         contactTagServiceGuardMessage ??
-          (locale === 'zh-CN'
+          (isChineseDesktopUiLocale(locale)
             ? '当前联系资料服务不可用，无法保存标签 schema。'
             : 'The contact profile service is unavailable, so the tag schema cannot be saved.')
       );
@@ -11087,7 +11102,7 @@ export function App() {
       setTagCenterDraftSchema(cloneContactTagSchema(savedSchema));
       setTagCenterDraftDirty(false);
       setContactTagSchemaError(null);
-      setTagCenterSaveResult(locale === 'zh-CN' ? '标签 schema 已保存' : 'Tag schema saved');
+      setTagCenterSaveResult(isChineseDesktopUiLocale(locale) ? '标签 schema 已保存' : 'Tag schema saved');
     } catch (saveError) {
       setTagCenterSaveError(
         saveError instanceof Error ? saveError.message : 'contact_tag_schema_save_failed'
@@ -11638,7 +11653,7 @@ export function App() {
   }> = [
     {
       id: 'platformInfo',
-      label: locale === 'zh-CN' ? '平台信息' : 'Platform Info',
+      label: isChineseDesktopUiLocale(locale) ? '平台信息' : 'Platform Info',
       Icon: IconSparkles
     },
     {
@@ -11969,7 +11984,7 @@ export function App() {
       return;
     }
     const message =
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? '联系人快照会由平台运行时按新模型同步。'
         : 'Legacy import has been removed. Contact snapshots are synchronized by the platform runtime.';
     setContactProfileImportError(message);
@@ -11983,7 +11998,7 @@ export function App() {
       return;
     }
     const message =
-      locale === 'zh-CN'
+      isChineseDesktopUiLocale(locale)
         ? '联系人快照会由平台运行时按新模型同步。'
         : 'Legacy import has been removed. Contact snapshots are synchronized by the platform runtime.';
     setContactsToolImportError(message);
@@ -12199,7 +12214,7 @@ export function App() {
       pendingTasks: 0,
       failedTasks: result.compatibility.syncStatus === 'failed' ? 1 : 0,
       lastError: result.compatibility.syncStatus === 'failed'
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? '联系人资料保存后同步失败'
           : 'Contact profile sync failed after save'
         : undefined
@@ -12213,7 +12228,7 @@ export function App() {
 
     if (shouldBlockIncompatibleContactTagSave) {
       setContactProfileSaveError(
-        locale === 'zh-CN'
+        isChineseDesktopUiLocale(locale)
           ? '当前 kt4-contact-profile-service 版本过旧，缺少标签保存接口。请先切到当前工作树版本后再保存标签。'
           : 'The current kt4-contact-profile-service is too old for tag-value saves. Switch to the current workspace service before saving tags.'
       );
@@ -12261,7 +12276,7 @@ export function App() {
           contactProfileFieldSchemas
         );
         if (!payload) {
-          throw new Error(locale === 'zh-CN' ? '当前会话缺少可保存的客户标识' : 'The current conversation has no savable contact identifier');
+          throw new Error(isChineseDesktopUiLocale(locale) ? '当前会话缺少可保存的客户标识' : 'The current conversation has no savable contact identifier');
         }
         result = await bridge.createContactProfile({
           accountId: selectedContactProfileAccountId,
@@ -12878,7 +12893,7 @@ export function App() {
   ]);
 
   const resolvePortGroupLabel = (group: 'logged-in' | 'not-logged-in' | 'expired') => {
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       if (group === 'logged-in') return '已登录';
       if (group === 'not-logged-in') return '未登录';
       return '失效';
@@ -12902,8 +12917,8 @@ export function App() {
   const navTextActionStyles = (active: boolean): CSSProperties => ({
     width: '100%',
     minWidth: 0,
-    height: locale === 'zh-CN' ? 36 : 32,
-    minHeight: locale === 'zh-CN' ? 36 : 32,
+    height: isChineseDesktopUiLocale(locale) ? 36 : 32,
+    minHeight: isChineseDesktopUiLocale(locale) ? 36 : 32,
     margin: 0,
     borderRadius: 10,
     padding: '0 6px',
@@ -12914,7 +12929,7 @@ export function App() {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontSize: locale === 'zh-CN' ? 13 : 11,
+    fontSize: isChineseDesktopUiLocale(locale) ? 13 : 11,
     fontWeight: 700,
     lineHeight: 1,
     whiteSpace: 'nowrap',
@@ -13086,7 +13101,7 @@ export function App() {
   const resolveArtifactFailureReasonLabel = (
     reason: NonNullable<HostPluginExecutionSnapshot['platforms'][number]['loadedArtifactFailureReasons'][number]>
   ) => {
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       switch (reason) {
         case 'artifact-missing-runtime':
           return '缺少运行时资源';
@@ -13118,7 +13133,7 @@ export function App() {
   const resolveExecutionIssueReasonLabel = (
     reason: HostPluginExecutionSnapshot['issues'][number]['reason']
   ) => {
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       switch (reason) {
         case 'missing-local-implementation':
           return '缺少本地实现';
@@ -13167,10 +13182,10 @@ export function App() {
     authState?: HostPluginObservedSnapshot['platforms'][number]['authState']
   ) => {
     if (!authState) {
-      return locale === 'zh-CN' ? '未识别' : 'Unknown';
+      return isChineseDesktopUiLocale(locale) ? '未识别' : 'Unknown';
     }
 
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       switch (authState) {
         case 'logged_in':
           return '已登录';
@@ -13201,10 +13216,10 @@ export function App() {
     source?: 'transport' | 'dom' | 'runtime'
   ) => {
     if (!source) {
-      return locale === 'zh-CN' ? '未知来源' : 'Unknown source';
+      return isChineseDesktopUiLocale(locale) ? '未知来源' : 'Unknown source';
     }
 
-    if (locale === 'zh-CN') {
+    if (isChineseDesktopUiLocale(locale)) {
       switch (source) {
         case 'transport':
           return '传输层';
@@ -13252,10 +13267,10 @@ export function App() {
     };
     const modeToggleLabel =
       secondaryNavMode === 'fixed'
-        ? locale === 'zh-CN'
+        ? isChineseDesktopUiLocale(locale)
           ? '已钉住，点击切换为悬浮二级导航'
           : 'Pinned. Click to switch to floating secondary nav'
-        : locale === 'zh-CN'
+        : isChineseDesktopUiLocale(locale)
           ? '未钉住，点击切换为固定二级导航'
           : 'Unpinned. Click to switch to fixed secondary nav';
     const modeToggle = showModeToggle ? (
@@ -13291,7 +13306,7 @@ export function App() {
         selectedSection === 'platform' && selectedPlatform === platformId && selectedInstanceId === null;
       const secondaryIdentityTitle = platformLabel;
       const secondaryIdentitySubtitle =
-        locale === 'zh-CN' ? '平台主页 · 全部端口总览' : 'Platform home · All ports';
+        isChineseDesktopUiLocale(locale) ? '平台主页 · 全部端口总览' : 'Platform home · All ports';
 
       return (
         <Stack gap="sm" h="100%">
@@ -13374,8 +13389,8 @@ export function App() {
                           radius={3}
                           variant="subtle"
                           color="blue"
-                          title={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
-                          aria-label={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                          title={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
                           onClick={(event) => {
                             event.stopPropagation();
                             void refreshPlatformInstanceView(instance);
@@ -13388,8 +13403,8 @@ export function App() {
                           radius={3}
                           variant="subtle"
                           color="gray"
-                          title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
-                          aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                          title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
                           onClick={(event) => {
                             event.stopPropagation();
                             closeIfNeeded();
@@ -13403,8 +13418,8 @@ export function App() {
                           radius={3}
                           variant="subtle"
                           color="red"
-                          title={locale === 'zh-CN' ? '释放端口' : 'Release port'}
-                          aria-label={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                          title={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
                           onClick={(event) => {
                             event.stopPropagation();
                             closeIfNeeded();
@@ -13428,12 +13443,12 @@ export function App() {
       return (
         <Stack gap="sm" h="100%" style={{ minHeight: 0 }}>
           {renderSecondaryNavIdentity({
-            title: locale === 'zh-CN' ? '我的' : 'User',
-            subtitle: locale === 'zh-CN' ? '用户工作区' : 'User workspace'
+            title: isChineseDesktopUiLocale(locale) ? '我的' : 'User',
+            subtitle: isChineseDesktopUiLocale(locale) ? '用户工作区' : 'User workspace'
           })}
           <Group justify="space-between" align="center">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-              {locale === 'zh-CN' ? '用户信息' : 'User'}
+              {isChineseDesktopUiLocale(locale) ? '用户信息' : 'User'}
             </Text>
             {modeToggle}
           </Group>
@@ -13442,7 +13457,7 @@ export function App() {
               <NavLink
                 key={item.id}
                 active={selectedUserSection === item.id}
-                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
                 onClick={() => {
                   openUserWorkspace();
                   setSelectedUserSection(item.id);
@@ -13475,12 +13490,12 @@ export function App() {
       return (
         <Stack gap="sm" h="100%">
           {renderSecondaryNavIdentity({
-            title: locale === 'zh-CN' ? '设置' : 'Setting',
-            subtitle: locale === 'zh-CN' ? '客户端配置' : 'Client configuration'
+            title: isChineseDesktopUiLocale(locale) ? '设置' : 'Setting',
+            subtitle: isChineseDesktopUiLocale(locale) ? '客户端配置' : 'Client configuration'
           })}
           <Group justify="space-between" align="center">
             <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-              {locale === 'zh-CN' ? '偏好设置' : 'Preferences'}
+              {isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences'}
             </Text>
             {modeToggle}
           </Group>
@@ -13489,7 +13504,7 @@ export function App() {
               <NavLink
                 key={item.id}
                 active={effectiveSelectedSettingsSection === item.id}
-                label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+                label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
                 onClick={() => {
                   openSettingsWorkspace();
                   if (item.id === 'about') {
@@ -13508,12 +13523,12 @@ export function App() {
     return (
       <Stack gap="sm" h="100%">
         {renderSecondaryNavIdentity({
-          title: locale === 'zh-CN' ? '团队' : 'Team',
-          subtitle: locale === 'zh-CN' ? '团队工作区' : 'Team workspace'
+          title: isChineseDesktopUiLocale(locale) ? '团队' : 'Team',
+          subtitle: isChineseDesktopUiLocale(locale) ? '团队工作区' : 'Team workspace'
         })}
         <Group justify="space-between" align="center">
           <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-            {locale === 'zh-CN' ? '团队' : 'Teams'}
+            {isChineseDesktopUiLocale(locale) ? '团队' : 'Teams'}
           </Text>
           {modeToggle}
         </Group>
@@ -13522,7 +13537,7 @@ export function App() {
             <NavLink
               key={item.id}
               active={selectedTeamSection === item.id}
-              label={item[locale === 'zh-CN' ? 'zh' : 'en']}
+              label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
               onClick={() => {
                 openTeamsWorkspace();
                 setSelectedTeamSection(item.id);
@@ -13544,19 +13559,19 @@ export function App() {
               <MobileSectionTitle
                 className="mobile-section-title--page"
                 icon={<IconUsersGroup size={18} stroke={1.55} />}
-                title={locale === 'zh-CN' ? '团队管理' : 'Team Management'}
+                title={isChineseDesktopUiLocale(locale) ? '团队管理' : 'Team Management'}
               />
               <Text c="dimmed" mt={6} size="sm">
-                {locale === 'zh-CN'
+                {isChineseDesktopUiLocale(locale)
                   ? '管理小组与成员，组织同步团队仅查看。'
                   : 'Manage groups and members. Synced organization teams are read-only.'}
               </Text>
             </Box>
             <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
               <Badge variant="light">
-                {teamOverviewTotalCount} {locale === 'zh-CN' ? '团队' : 'teams'}
+                {teamOverviewTotalCount} {isChineseDesktopUiLocale(locale) ? '团队' : 'teams'}
               </Badge>
-              {teamReadOnly ? <Badge variant="light">{locale === 'zh-CN' ? '只读' : 'Read only'}</Badge> : null}
+              {teamReadOnly ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '只读' : 'Read only'}</Badge> : null}
             </Group>
           </Group>
 
@@ -13569,15 +13584,15 @@ export function App() {
                 data-active={selectedTeamSection === item.id ? 'true' : 'false'}
                 onClick={() => setSelectedTeamSection(item.id)}
               >
-                {item[locale === 'zh-CN' ? 'zh' : 'en']}
+                {item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
               </UnstyledButton>
             ))}
           </Box>
 
           <Group mt="md" align="flex-end" className="team-workspace__create-row">
             <TextInput
-              label={locale === 'zh-CN' ? '小组名称' : 'Group Name'}
-              placeholder={locale === 'zh-CN' ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+              label={isChineseDesktopUiLocale(locale) ? '小组名称' : 'Group Name'}
+              placeholder={isChineseDesktopUiLocale(locale) ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
               value={teamCreateName}
               onChange={(event) => setTeamCreateName(event.currentTarget.value)}
               style={{ flex: 1, minWidth: 220 }}
@@ -13588,7 +13603,7 @@ export function App() {
               loading={teamLoading}
               disabled={teamReadOnly}
             >
-              {locale === 'zh-CN' ? '创建小组' : 'Create Group'}
+              {isChineseDesktopUiLocale(locale) ? '创建小组' : 'Create Group'}
             </Button>
             <Button
               variant="default"
@@ -13596,7 +13611,7 @@ export function App() {
               onClick={() => void loadMyTeams()}
               loading={teamLoading}
             >
-              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
             </Button>
           </Group>
 
@@ -13613,7 +13628,7 @@ export function App() {
               <Box>
                 <Text fw={800}>{currentTeamLabel}</Text>
                 <Text size="xs" c="dimmed">
-                  {locale === 'zh-CN' ? '来自团队概览' : 'From team overview'}
+                  {isChineseDesktopUiLocale(locale) ? '来自团队概览' : 'From team overview'}
                 </Text>
               </Box>
               <Badge variant="light">{teamItems.length}</Badge>
@@ -13639,13 +13654,13 @@ export function App() {
                           <Badge variant="light">{resolveTeamTypeLabel(team.teamType, locale)}</Badge>
                         </Group>
                         <Text size="xs" c="dimmed" truncate>
-                          {locale === 'zh-CN' ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                          {isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
                         </Text>
                       </Box>
                       <Box className="team-workspace__team-meta">
                         <Badge variant="light">{resolveTeamRoleLabel(team.myRole, locale)}</Badge>
                         <Text size="xs" c="dimmed">
-                          {team.memberCount} {locale === 'zh-CN' ? '人' : 'members'}
+                          {team.memberCount} {isChineseDesktopUiLocale(locale) ? '人' : 'members'}
                         </Text>
                       </Box>
                     </UnstyledButton>
@@ -13653,10 +13668,10 @@ export function App() {
                 ) : (
                   <Box className="team-workspace__empty">
                     {teamLoading
-                      ? locale === 'zh-CN'
+                      ? isChineseDesktopUiLocale(locale)
                         ? '正在加载团队...'
                         : 'Loading teams...'
-                      : locale === 'zh-CN'
+                      : isChineseDesktopUiLocale(locale)
                         ? '当前分类暂无团队。'
                         : 'No teams in this section.'}
                   </Box>
@@ -13677,21 +13692,21 @@ export function App() {
                       <Badge variant="light">{resolveTeamTypeLabel(selectedTeam.teamType, locale)}</Badge>
                     </Group>
                     <Text size="sm" c="dimmed">
-                      {locale === 'zh-CN' ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
+                      {isChineseDesktopUiLocale(locale) ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
                       {' · '}
-                      {selectedTeam.memberCount} {locale === 'zh-CN' ? '成员' : 'members'}
+                      {selectedTeam.memberCount} {isChineseDesktopUiLocale(locale) ? '成员' : 'members'}
                     </Text>
                   </Box>
-                  {teamMemberLoading ? <Badge variant="light">{locale === 'zh-CN' ? '同步中' : 'Syncing'}</Badge> : null}
+                  {teamMemberLoading ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '同步中' : 'Syncing'}</Badge> : null}
                 </Group>
 
                 {!selectedTeamIsWritableGroup || teamReadOnly ? (
                   <Box className="team-workspace__notice">
                     {!selectedTeamIsWritableGroup
-                      ? locale === 'zh-CN'
+                      ? isChineseDesktopUiLocale(locale)
                         ? '该团队类型由后台维护，客户端仅支持查看成员。'
                         : 'This team type is maintained in admin and is read-only in the client.'
-                      : locale === 'zh-CN'
+                      : isChineseDesktopUiLocale(locale)
                         ? '组织服务暂不可用，写操作已临时禁用。'
                         : 'Organization service is unavailable, so write actions are disabled.'}
                   </Box>
@@ -13700,32 +13715,32 @@ export function App() {
                 {canManageSelectedTeam ? (
                   <Box className="team-workspace__member-form">
                     <Group justify="space-between" align="center">
-                      <Text fw={850}>{locale === 'zh-CN' ? '添加成员' : 'Add Member'}</Text>
+                      <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}</Text>
                       <Text size="xs" c="dimmed">
-                        {locale === 'zh-CN' ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
+                        {isChineseDesktopUiLocale(locale) ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
                       </Text>
                     </Group>
                     <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
                       <TextInput
-                        label={locale === 'zh-CN' ? '登录账号' : 'Username'}
+                        label={isChineseDesktopUiLocale(locale) ? '登录账号' : 'Username'}
                         value={teamMemberUsername}
                         onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
                       />
                       <TextInput
-                        label={locale === 'zh-CN' ? '显示名称' : 'Display Name'}
+                        label={isChineseDesktopUiLocale(locale) ? '显示名称' : 'Display Name'}
                         value={teamMemberDisplayName}
                         onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
                       />
                       <TextInput
-                        label={locale === 'zh-CN' ? '初始密码' : 'Initial Password'}
-                        placeholder={locale === 'zh-CN' ? '已有账号可留空' : 'Optional for existing users'}
+                        label={isChineseDesktopUiLocale(locale) ? '初始密码' : 'Initial Password'}
+                        placeholder={isChineseDesktopUiLocale(locale) ? '已有账号可留空' : 'Optional for existing users'}
                         value={teamMemberInitialPassword}
                         onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
                       />
                     </SimpleGrid>
                     <Group justify="flex-end">
                       <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
-                        {locale === 'zh-CN' ? '添加成员' : 'Add Member'}
+                        {isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}
                       </Button>
                     </Group>
                   </Box>
@@ -13733,7 +13748,7 @@ export function App() {
 
                 <Box className="team-workspace__members">
                   <Group justify="space-between" align="center" className="team-workspace__section-head">
-                    <Text fw={850}>{locale === 'zh-CN' ? '成员列表' : 'Members'}</Text>
+                    <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '成员列表' : 'Members'}</Text>
                     <Badge variant="light">{teamMembers.length}</Badge>
                   </Group>
                   <ScrollArea className="team-workspace__member-scroll" type="auto">
@@ -13761,7 +13776,7 @@ export function App() {
                                     variant="light"
                                     onClick={() => void handleSetTeamMemberRole(member, 'admin')}
                                   >
-                                    {locale === 'zh-CN' ? '设为管理员' : 'Make Admin'}
+                                    {isChineseDesktopUiLocale(locale) ? '设为管理员' : 'Make Admin'}
                                   </Button>
                                 ) : null}
                                 {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
@@ -13770,7 +13785,7 @@ export function App() {
                                     variant="light"
                                     onClick={() => void handleSetTeamMemberRole(member, 'member')}
                                   >
-                                    {locale === 'zh-CN' ? '降为成员' : 'Make Member'}
+                                    {isChineseDesktopUiLocale(locale) ? '降为成员' : 'Make Member'}
                                   </Button>
                                 ) : null}
                                 {member.teamRole === 'member' ? (
@@ -13780,14 +13795,14 @@ export function App() {
                                     variant="subtle"
                                     onClick={() => {
                                       const confirmed = window.confirm(
-                                        locale === 'zh-CN' ? '确认移除该成员？' : 'Remove this member?'
+                                        isChineseDesktopUiLocale(locale) ? '确认移除该成员？' : 'Remove this member?'
                                       );
                                       if (confirmed) {
                                         void handleRemoveTeamMember(member);
                                       }
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '移除' : 'Remove'}
+                                    {isChineseDesktopUiLocale(locale) ? '移除' : 'Remove'}
                                   </Button>
                                 ) : null}
                               </Group>
@@ -13797,10 +13812,10 @@ export function App() {
                       ) : (
                         <Box className="team-workspace__empty">
                           {teamMemberLoading
-                            ? locale === 'zh-CN'
+                            ? isChineseDesktopUiLocale(locale)
                               ? '正在加载成员...'
                               : 'Loading members...'
-                            : locale === 'zh-CN'
+                            : isChineseDesktopUiLocale(locale)
                               ? '暂无成员数据。'
                               : 'No member data.'}
                         </Box>
@@ -13811,7 +13826,7 @@ export function App() {
               </>
             ) : (
               <Box className="team-workspace__empty team-workspace__empty--detail">
-                {locale === 'zh-CN' ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
+                {isChineseDesktopUiLocale(locale) ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
               </Box>
             )}
           </Box>
@@ -13905,9 +13920,9 @@ export function App() {
                   <button
                     className="login-form__tool-button login-form__tool-button--language"
                     type="button"
-                    aria-label={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                    title={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                    onClick={handleToggleUiLanguage}
+                    aria-label={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
+                    title={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
+                    onClick={() => void handleOpenUiLanguagePicker()}
                   >
                     <span className="login-form__tool-button-visual" aria-hidden="true">
                       <img
@@ -14005,11 +14020,11 @@ export function App() {
                           <button
                             className="login-debug-account-link"
                             type="button"
-                            title={locale === 'zh-CN' ? account.zhHint : account.enHint}
+                            title={isChineseDesktopUiLocale(locale) ? account.zhHint : account.enHint}
                             disabled={submitting}
                             onClick={() => void handleQuickLogin(account)}
                           >
-                            {isLoading ? (locale === 'zh-CN' ? `${account.username} 登录中…` : `${account.username} signing in…`) : account.username}
+                            {isLoading ? (isChineseDesktopUiLocale(locale) ? `${account.username} 登录中…` : `${account.username} signing in…`) : account.username}
                           </button>
                         </div>
                       );
@@ -14049,7 +14064,7 @@ export function App() {
           {shouldShowWhatsAppDirectChatEntry ? (
             <form className="workspace-whatsapp-direct-chat window-no-drag" onSubmit={handleOpenWhatsAppDirectChatByPhone}>
               <TextInput
-                aria-label={locale === 'zh-CN' ? '输入 WhatsApp 手机号' : 'Enter WhatsApp phone'}
+                aria-label={isChineseDesktopUiLocale(locale) ? '输入 WhatsApp 手机号' : 'Enter WhatsApp phone'}
                 value={whatsappDirectChatPhoneInput}
                 onChange={(event) => setWhatsappDirectChatPhoneInput(sanitizeWhatsAppDirectChatPhoneInput(event.currentTarget.value))}
                 onKeyDown={handleWhatsAppDirectChatKeyDown}
@@ -14091,8 +14106,8 @@ export function App() {
 	                          whatsappDirectChatLastOpenedPhoneRef.current = null;
 	                          setWhatsappDirectChatPhoneInput('');
 	                        }}
-	                        aria-label={locale === 'zh-CN' ? '清除手机号' : 'Clear phone number'}
-	                        title={locale === 'zh-CN' ? '清除手机号' : 'Clear phone number'}
+	                        aria-label={isChineseDesktopUiLocale(locale) ? '清除手机号' : 'Clear phone number'}
+	                        title={isChineseDesktopUiLocale(locale) ? '清除手机号' : 'Clear phone number'}
 	                      >
 	                        <IconX size={13} stroke={1.8} />
 	                      </ActionIcon>
@@ -14105,8 +14120,8 @@ export function App() {
 	                      color="yellow"
 	                      disabled={!canUseWhatsAppDirectChatEntry || whatsappDirectChatOpening}
 	                      onClick={() => void openWhatsAppDirectChatByPhone({ force: true })}
-	                      aria-label={locale === 'zh-CN' ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
-	                      title={locale === 'zh-CN' ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
+	                      aria-label={isChineseDesktopUiLocale(locale) ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
+	                      title={isChineseDesktopUiLocale(locale) ? '打开 WhatsApp 会话' : 'Open WhatsApp chat'}
 	                    >
 	                      <IconArrowRight size={15} stroke={1.8} />
 	                    </ActionIcon>
@@ -14126,8 +14141,8 @@ export function App() {
                     size={42}
                     variant="subtle"
                     color="gray"
-                    aria-label={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
-                    title={locale === 'zh-CN' ? '打开调试工具' : 'Toggle DevTools'}
+                    aria-label={isChineseDesktopUiLocale(locale) ? '打开调试工具' : 'Toggle DevTools'}
+                    title={isChineseDesktopUiLocale(locale) ? '打开调试工具' : 'Toggle DevTools'}
                     onClick={() => void windowBridge?.toggleDevTools()}
                   >
                     <IconBug size={24} stroke={1.45} />
@@ -14144,8 +14159,8 @@ export function App() {
                       size={42}
                       variant="subtle"
                       color="gray"
-                      aria-label={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
-                      title={locale === 'zh-CN' ? '查看网络请求日志' : 'Open network request logs'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '查看网络请求日志' : 'Open network request logs'}
+                      title={isChineseDesktopUiLocale(locale) ? '查看网络请求日志' : 'Open network request logs'}
                       onClick={() => {
                         void bridge.openNetworkLogWindow({ locale }).catch(() => {
                           setIsNetworkLogOpen(true);
@@ -14163,8 +14178,8 @@ export function App() {
                   size={42}
                   variant="subtle"
                   color="gray"
-                  aria-label={locale === 'zh-CN' ? '反馈' : 'Support'}
-                  title={locale === 'zh-CN' ? '反馈' : 'Support'}
+                  aria-label={isChineseDesktopUiLocale(locale) ? '反馈' : 'Support'}
+                  title={isChineseDesktopUiLocale(locale) ? '反馈' : 'Support'}
                   onClick={() => void openSupportEntry()}
                 >
                   <IconLifebuoy size={25} stroke={1.35} />
@@ -14201,9 +14216,9 @@ export function App() {
                 variant="subtle"
                 color="gray"
                 size={42}
-                aria-label={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                title={locale === 'zh-CN' ? '切换为 English' : 'Switch to Chinese'}
-                onClick={handleToggleUiLanguage}
+                aria-label={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
+                title={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
+                onClick={() => void handleOpenUiLanguagePicker()}
               >
                 <IconLanguage size={26} stroke={1.35} />
               </ActionIcon>
@@ -14213,8 +14228,8 @@ export function App() {
                   size={42}
                   variant="subtle"
                   color="gray"
-                  aria-label={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
-                  title={locale === 'zh-CN' ? '平台通知' : 'Announcements'}
+                  aria-label={isChineseDesktopUiLocale(locale) ? '平台通知' : 'Announcements'}
+                  title={isChineseDesktopUiLocale(locale) ? '平台通知' : 'Announcements'}
                   onClick={() => void bridge?.openAnnouncementsList({ locale, theme: colorMode })}
                 >
                   <IconBell size={26} stroke={1.35} />
@@ -14320,7 +14335,7 @@ export function App() {
                       />
                     ) : (
                       <PlatformGlyph
-                        label={locale === 'zh-CN' ? '首页' : 'Home'}
+                        label={isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}
                         asset={homeIcon}
                         Icon={IconHome2}
                         size={28}
@@ -14330,7 +14345,7 @@ export function App() {
                       />
                     )}
                   </span>
-                  <span className="home-primary-nav-action__label">{locale === 'zh-CN' ? '首页' : 'Home'}</span>
+                  <span className="home-primary-nav-action__label">{isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}</span>
                   {selectedSection === 'home' ? <span aria-hidden="true" className="home-primary-nav-action__highlight" /> : null}
                 </UnstyledButton>
               ) : (
@@ -14356,7 +14371,7 @@ export function App() {
                   }}
                 >
                   <PlatformGlyph
-                    label={locale === 'zh-CN' ? '首页' : 'Home'}
+                    label={isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}
                     asset={homeIcon}
                     Icon={IconHome2}
                     size={40}
@@ -14369,7 +14384,7 @@ export function App() {
 
               {isLocalPersistenceRestoring ? (
                 <Text size="xs" c="dimmed" ta="center" className="workspace-primary-nav__restore-hint">
-                  {locale === 'zh-CN' ? '正在恢复平台菜单...' : 'Restoring platforms...'}
+                  {isChineseDesktopUiLocale(locale) ? '正在恢复平台菜单...' : 'Restoring platforms...'}
                 </Text>
               ) : null}
 
@@ -14437,10 +14452,10 @@ export function App() {
                         variant="transparent"
                         aria-label={
                           isPlatformBranchExpanded
-                            ? locale === 'zh-CN'
+                            ? isChineseDesktopUiLocale(locale)
                               ? `收起 ${platform.label} 端口`
                               : `Collapse ${platform.label} ports`
-                            : locale === 'zh-CN'
+                            : isChineseDesktopUiLocale(locale)
                               ? `展开 ${platform.label} 端口`
                               : `Expand ${platform.label} ports`
                         }
@@ -14515,8 +14530,8 @@ export function App() {
                                   radius={5}
                                   variant="subtle"
                                   color="blue"
-                                  title={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
-                                  aria-label={locale === 'zh-CN' ? '刷新端口' : 'Refresh port'}
+                                  title={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '刷新端口' : 'Refresh port'}
                                   onClick={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
@@ -14530,8 +14545,8 @@ export function App() {
                                   radius={5}
                                   variant="subtle"
                                   color="gray"
-                                  title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
-                                  aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                  title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
                                   onClick={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
@@ -14545,8 +14560,8 @@ export function App() {
                                   radius={5}
                                   variant="subtle"
                                   color="red"
-                                  title={locale === 'zh-CN' ? '释放端口' : 'Release port'}
-                                  aria-label={locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                                  title={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
                                   onClick={(event) => {
                                     event.preventDefault();
                                     event.stopPropagation();
@@ -14695,7 +14710,7 @@ export function App() {
                     className="workspace-secondary-nav-resize-handle"
                     role="separator"
                     aria-orientation="vertical"
-                    aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                    aria-label={isChineseDesktopUiLocale(locale) ? '调整二级导航宽度' : 'Resize secondary navigation'}
                     onMouseDown={handleSecondaryNavResizeMouseDown}
                   />
                 </Box>
@@ -14715,7 +14730,7 @@ export function App() {
                       className="workspace-secondary-nav-resize-handle"
                       role="separator"
                       aria-orientation="vertical"
-                      aria-label={locale === 'zh-CN' ? '调整二级导航宽度' : 'Resize secondary navigation'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '调整二级导航宽度' : 'Resize secondary navigation'}
                       onMouseDown={handleSecondaryNavResizeMouseDown}
                     />
                   </Box>
@@ -14738,10 +14753,10 @@ export function App() {
                           <Group justify="space-between" align="center" className="platform-home__header">
                             <Box>
                               <Text className="platform-home__title">
-                                {locale === 'zh-CN' ? `${selectedRuntimePlatformLabel} 平台主页` : `${selectedRuntimePlatformLabel} Home`}
+                                {isChineseDesktopUiLocale(locale) ? `${selectedRuntimePlatformLabel} 平台主页` : `${selectedRuntimePlatformLabel} Home`}
                               </Text>
                               <Text className="platform-home__subtitle">
-                                {locale === 'zh-CN'
+                                {isChineseDesktopUiLocale(locale)
                                   ? '双击未登录或失效端口后，将加入二级导航并自动打开登录页。'
                                   : 'Double-click not-signed-in or expired ports to add them into secondary navigation and open the login page.'}
                               </Text>
@@ -14751,7 +14766,7 @@ export function App() {
                               type="button"
                               onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
                             >
-                              {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                              {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
                             </button>
                           </Group>
 
@@ -14759,12 +14774,12 @@ export function App() {
                             <Box className="native-stage__empty-state">
                               <Card withBorder maw={460}>
                                 <Text fw={600}>
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? `新增 ${selectedRuntimePlatformLabel} 端口`
                                     : `Add ${selectedRuntimePlatformLabel} port`}
                                 </Text>
                                 <Text size="sm" c="dimmed" mt="xs">
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? '当前平台还没有已配置端口。新增端口后会自动打开对应平台的 Web 登录页。'
                                     : 'This platform has no configured port yet. Add one and the corresponding platform web login page will open automatically.'}
                                 </Text>
@@ -14802,12 +14817,12 @@ export function App() {
                                         );
                                         const identityName = identityDisplay.title;
                                         const identityUid =
-                                          identityDisplay.socialUserId ?? (locale === 'zh-CN' ? '暂无 UID' : 'UID unavailable');
+                                          identityDisplay.socialUserId ?? (isChineseDesktopUiLocale(locale) ? '暂无 UID' : 'UID unavailable');
                                         const cardActionHint = isLoggedIn
-                                          ? locale === 'zh-CN'
+                                          ? isChineseDesktopUiLocale(locale)
                                             ? '点击打开'
                                             : 'Click to open'
-                                          : locale === 'zh-CN'
+                                          : isChineseDesktopUiLocale(locale)
                                             ? '双击加入导航并登录'
                                             : 'Double-click to add and sign in';
 
@@ -14861,8 +14876,8 @@ export function App() {
                                                     radius={3}
                                                     variant="subtle"
                                                     color="gray"
-                                                    title={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
-                                                    aria-label={locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                                    title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                                    aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
                                                     onClick={(event) => {
                                                       event.stopPropagation();
                                                       openEditPlatformPortDialog(instance);
@@ -14875,8 +14890,8 @@ export function App() {
                                                     radius={3}
                                                     variant="subtle"
                                                     color="red"
-                                                    title={locale === 'zh-CN' ? '删除端口' : 'Delete port'}
-                                                    aria-label={locale === 'zh-CN' ? '删除端口' : 'Delete port'}
+                                                    title={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
+                                                    aria-label={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
                                                     onClick={(event) => {
                                                       event.stopPropagation();
                                                       void archivePlatformInstanceFromHomepage(instance);
@@ -14894,7 +14909,7 @@ export function App() {
                                   ) : (
                                     <Box className="platform-home__group-empty">
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? '暂无端口' : 'No ports'}
+                                        {isChineseDesktopUiLocale(locale) ? '暂无端口' : 'No ports'}
                                       </Text>
                                     </Box>
                                   )}
@@ -14908,7 +14923,7 @@ export function App() {
                         <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--fill">
                           <Box className="native-stage__placeholder">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN'
+                              {isChineseDesktopUiLocale(locale)
                                 ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
                                 : `Opening ${selectedRuntimePlatformLabel} homepage...`}
                             </Text>
@@ -14925,7 +14940,7 @@ export function App() {
                             <Box
                               className="home-workspace-tabs-root"
                               role="tablist"
-                              aria-label={locale === 'zh-CN' ? '首页工作区页签' : 'Home workspace tabs'}
+                              aria-label={isChineseDesktopUiLocale(locale) ? '首页工作区页签' : 'Home workspace tabs'}
                             >
                               <Box
                                 className="home-workspace-tabs"
@@ -14977,7 +14992,7 @@ export function App() {
                                             variant="subtle"
                                             color="gray"
                                             className="home-workspace-tab__close"
-                                            aria-label={locale === 'zh-CN' ? `关闭 ${tab.label}` : `Close ${tab.label}`}
+                                            aria-label={isChineseDesktopUiLocale(locale) ? `关闭 ${tab.label}` : `Close ${tab.label}`}
                                             onClick={(event) => {
                                               event.preventDefault();
                                               event.stopPropagation();
@@ -15006,10 +15021,10 @@ export function App() {
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box maw={720}>
                                 <Title order={3}>
-                                  {locale === 'zh-CN' ? '联系人工作台' : 'Contacts Workspace'}
+                                  {isChineseDesktopUiLocale(locale) ? '联系人工作台' : 'Contacts Workspace'}
                                 </Title>
                                 <Text c="dimmed" mt="xs">
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? '这里统一浏览各端口在 kt4-contact-profile-service 中的联系人档案，列表头像仍然只按当前可见区做本地化，不会整页预拉。'
                                     : 'Browse account contacts from kt4-contact-profile-service here. List avatars still localize only for the visible slice instead of prefetching a full page.'}
                                 </Text>
@@ -15037,10 +15052,10 @@ export function App() {
                             <Paper withBorder p="xl" className="contacts-tool-empty-state">
                               <Stack gap="sm" align="center">
                                 <Text fw={700}>
-                                  {locale === 'zh-CN' ? '还没有可用端口' : 'No account is available yet'}
+                                  {isChineseDesktopUiLocale(locale) ? '还没有可用端口' : 'No account is available yet'}
                                 </Text>
                                 <Text size="sm" c="dimmed" ta="center" maw={460}>
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? '先新增并登录一个平台端口，联系人工作台才会挂载对应的 contact-profile 账号。'
                                     : 'Add and sign in a platform port first, then the contacts workspace can mount its contact-profile account.'}
                                 </Text>
@@ -15051,9 +15066,9 @@ export function App() {
                               <Paper withBorder p="md" className="contacts-tool-list-panel">
                                 <Stack gap="md" h="100%">
                                   <Box>
-                                    <Text fw={700}>{locale === 'zh-CN' ? '账号范围' : 'Account scope'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '账号范围' : 'Account scope'}</Text>
                                     <Text size="sm" c="dimmed" mt={4}>
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? '选择一个已登录或保留缓存身份的端口，再浏览对应联系人。'
                                         : 'Choose a signed-in or cached port first, then browse its contacts.'}
                                     </Text>
@@ -15105,7 +15120,7 @@ export function App() {
                                     value={contactsToolKeywordInput}
                                     onChange={(event) => setContactsToolKeywordInput(event.currentTarget.value)}
                                     placeholder={
-                                      locale === 'zh-CN'
+                                      isChineseDesktopUiLocale(locale)
                                         ? '搜索 UID、昵称或备注名'
                                         : 'Search by UID, display name, or remark name'
                                     }
@@ -15125,14 +15140,14 @@ export function App() {
 
                                   <Group justify="space-between" align="center">
                                     <Text size="sm" fw={700}>
-                                      {locale === 'zh-CN' ? '联系人列表' : 'Contacts'}
+                                      {isChineseDesktopUiLocale(locale) ? '联系人列表' : 'Contacts'}
                                     </Text>
                                     <Text size="xs" c="dimmed">
                                       {contactsToolList
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? `共 ${contactsToolList.total} 条`
                                           : `${contactsToolList.total} total`
-                                        : locale === 'zh-CN'
+                                        : isChineseDesktopUiLocale(locale)
                                           ? '等待加载'
                                           : 'Waiting for load'}
                                     </Text>
@@ -15147,7 +15162,7 @@ export function App() {
                                       <Stack gap={6}>
                                         {contactsToolLoading && !contactsToolList ? (
                                           <Text size="sm" c="dimmed">
-                                            {locale === 'zh-CN' ? '正在加载联系人…' : 'Loading contacts...'}
+                                            {isChineseDesktopUiLocale(locale) ? '正在加载联系人…' : 'Loading contacts...'}
                                           </Text>
                                         ) : null}
 
@@ -15206,22 +15221,22 @@ export function App() {
                                         ) : !contactsToolLoading ? (
                                           <Text size="sm" c="dimmed">
                                             {contactsToolKeyword
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '当前搜索条件没有命中联系人。'
                                                 : 'No contacts matched the current query.'
                                               : contactsToolHasPendingTasks
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '联系人快照正在同步，列表会在完成后自动刷新。'
                                                   : 'Contact snapshots are syncing. The list will refresh automatically.'
                                                 : contactsToolHasFailedTasks
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '联系人同步失败，请稍后重试。'
                                                     : 'Contact sync failed. Retry later.'
                                                   : !contactsToolHasImported
-                                                    ? locale === 'zh-CN'
+                                                    ? isChineseDesktopUiLocale(locale)
                                                       ? '当前账号还没有完成联系人快照同步。'
                                                       : 'This account has not completed contact snapshot sync yet.'
-                                                    : locale === 'zh-CN'
+                                                    : isChineseDesktopUiLocale(locale)
                                                       ? '当前账号还没有联系人资料。'
                                                       : 'This account has no contact data yet.'}
                                           </Text>
@@ -15233,10 +15248,10 @@ export function App() {
                                   <Group justify="space-between" align="center">
                                     <Text size="xs" c="dimmed">
                                       {contactsToolList
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? `第 ${contactsToolPage} / ${contactsToolTotalPages} 页`
                                           : `Page ${contactsToolPage} / ${contactsToolTotalPages}`
-                                        : locale === 'zh-CN'
+                                        : isChineseDesktopUiLocale(locale)
                                           ? '尚未加载分页'
                                           : 'Pagination unavailable'}
                                     </Text>
@@ -15249,7 +15264,7 @@ export function App() {
                                           setContactsToolPage((current) => Math.max(1, current - 1));
                                         }}
                                       >
-                                        {locale === 'zh-CN' ? '上一页' : 'Prev'}
+                                        {isChineseDesktopUiLocale(locale) ? '上一页' : 'Prev'}
                                       </Button>
                                       <Button
                                         size="compact-xs"
@@ -15263,7 +15278,7 @@ export function App() {
                                           setContactsToolPage((current) => Math.min(contactsToolTotalPages, current + 1));
                                         }}
                                       >
-                                        {locale === 'zh-CN' ? '下一页' : 'Next'}
+                                        {isChineseDesktopUiLocale(locale) ? '下一页' : 'Next'}
                                       </Button>
                                     </Group>
                                   </Group>
@@ -15277,7 +15292,7 @@ export function App() {
                                       <Box className={`platform-home__card-avatar${selectedContactsToolEntry && !selectedContactsToolEntry.loggedIn ? ' is-dimmed' : ''}`}>
                                         {renderPlatformInstanceAvatarContent({
                                           platformId: selectedContactsToolPlatformId ?? 'custom',
-                                          platformLabel: selectedContactsToolEntry?.platformLabel ?? (locale === 'zh-CN' ? '联系人' : 'Contacts'),
+                                          platformLabel: selectedContactsToolEntry?.platformLabel ?? (isChineseDesktopUiLocale(locale) ? '联系人' : 'Contacts'),
                                           avatarUrl:
                                             normalizeContactProfileAvatarUrl(contactsToolDetail?.contact.avatarUrl) ??
                                             selectedContactsToolAvatarUrl,
@@ -15309,7 +15324,7 @@ export function App() {
 
                                   {contactsToolDetailLoading ? (
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? '正在加载联系人详情…' : 'Loading contact detail...'}
+                                      {isChineseDesktopUiLocale(locale) ? '正在加载联系人详情…' : 'Loading contact detail...'}
                                     </Text>
                                   ) : null}
 
@@ -15321,7 +15336,7 @@ export function App() {
 
                                   {!contactsToolDetailLoading && !contactsToolDetailError && !contactsToolDetail ? (
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? '先从左侧列表选择一个联系人，再在这里查看档案详情。'
                                         : 'Select a contact from the left list to inspect the profile detail here.'}
                                     </Text>
@@ -15344,20 +15359,20 @@ export function App() {
 	                                            ))
 	                                          ) : !contactsToolDetailDayLabel ? (
 	                                            <Badge variant="light" color="gray">
-	                                              {locale === 'zh-CN' ? '暂无标签' : 'No tags'}
+	                                              {isChineseDesktopUiLocale(locale) ? '暂无标签' : 'No tags'}
 	                                            </Badge>
 	                                          ) : null}
 	                                        </Group>
 
                                         <Group gap="md" wrap="wrap">
                                           <Badge variant="outline">
-                                            {locale === 'zh-CN'
+                                            {isChineseDesktopUiLocale(locale)
                                               ? `同步状态：${contactsToolDetail.contact.syncStatus}`
                                               : `Sync: ${contactsToolDetail.contact.syncStatus}`}
                                           </Badge>
                                           {contactsToolDetail.schemaVersion ? (
                                             <Badge variant="outline">
-                                              {locale === 'zh-CN'
+                                              {isChineseDesktopUiLocale(locale)
                                                 ? `Schema：${contactsToolDetail.schemaVersion}`
                                                 : `Schema: ${contactsToolDetail.schemaVersion}`}
                                             </Badge>
@@ -15392,7 +15407,7 @@ export function App() {
                                           ))
                                         ) : (
                                           <Text size="sm" c="dimmed">
-                                            {locale === 'zh-CN' ? '当前联系人还没有更多资料字段。' : 'No extra profile fields are available yet.'}
+                                            {isChineseDesktopUiLocale(locale) ? '当前联系人还没有更多资料字段。' : 'No extra profile fields are available yet.'}
                                           </Text>
                                         )}
                                       </Stack>
@@ -15414,21 +15429,21 @@ export function App() {
 	                                <Group gap={8} wrap="wrap" mt="sm" className="tag-center-header-badges">
 	                                  {contactTagSchemaLoading ? (
 	                                    <Badge color="blue" variant="light">
-	                                      {locale === 'zh-CN' ? '加载中' : 'Loading'}
+	                                      {isChineseDesktopUiLocale(locale) ? '加载中' : 'Loading'}
                                     </Badge>
                                   ) : null}
 	                                  <Badge color="blue" variant="light">
-	                                    {locale === 'zh-CN'
+	                                    {isChineseDesktopUiLocale(locale)
 	                                      ? `${tagCenterPreviewSections.length} 个分组`
 	                                      : `${tagCenterPreviewSections.length} groups`}
                                   </Badge>
                                   <Badge color="teal" variant="light">
-                                    {locale === 'zh-CN'
+                                    {isChineseDesktopUiLocale(locale)
 	                                      ? `${tagCenterPreviewValueItems.length} 个标签项`
 	                                      : `${tagCenterPreviewValueItems.length} tag items`}
 	                                  </Badge>
 	                                  <Badge color="cyan" variant="light">
-	                                    {locale === 'zh-CN'
+	                                    {isChineseDesktopUiLocale(locale)
 	                                      ? `${tagCenterProfileFieldCount} 个客户信息字段`
 	                                      : `${tagCenterProfileFieldCount} customer fields`}
 	                                  </Badge>
@@ -15440,7 +15455,7 @@ export function App() {
                                 ) : null}
                                 {contactTagSchemaError ? (
                                   <Text size="sm" c="red" mt="sm">
-                                    {locale === 'zh-CN'
+                                    {isChineseDesktopUiLocale(locale)
                                       ? `标签 schema 读取失败，当前展示本地 fallback：${contactTagSchemaError}`
                                       : `Failed to load the tag schema. The local fallback is shown now: ${contactTagSchemaError}`}
                                   </Text>
@@ -15452,7 +15467,7 @@ export function App() {
 	                                  variant="subtle"
 	                                  onClick={openTagCenterLivePreview}
 	                                >
-	                                  {locale === 'zh-CN' ? '客户表单预览' : 'Customer form preview'}
+	                                  {isChineseDesktopUiLocale(locale) ? '客户表单预览' : 'Customer form preview'}
 	                                </Button>
 	                              </Stack>
                             </Group>
@@ -15467,10 +15482,10 @@ export function App() {
 	                                          <Stack gap="sm" className="tag-center-schema-block">
 	                                            <Group justify="space-between" align="center" wrap="nowrap">
 	                                              <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
-	                                                {locale === 'zh-CN' ? '标签字段' : 'Tag fields'}
+	                                                {isChineseDesktopUiLocale(locale) ? '标签字段' : 'Tag fields'}
 	                                              </Text>
 	                                              <Badge color="teal" variant="outline">
-	                                                {locale === 'zh-CN'
+	                                                {isChineseDesktopUiLocale(locale)
 	                                                  ? `${tagCenterPreviewValueItems.length} 项`
 	                                                  : `${tagCenterPreviewValueItems.length} items`}
 	                                              </Badge>
@@ -15482,7 +15497,7 @@ export function App() {
 	                                                  {section.label}
 	                                                </Text>
                                                 <Badge color="gray" variant="outline">
-                                                  {locale === 'zh-CN'
+                                                  {isChineseDesktopUiLocale(locale)
                                                     ? `${section.items.length} 项`
                                                     : `${section.items.length} items`}
                                                 </Badge>
@@ -15532,7 +15547,7 @@ export function App() {
                                                             </Badge>
                                                             {governance.inherited ? (
                                                               <Badge variant="outline" color="orange">
-                                                                {locale === 'zh-CN' ? '继承' : 'Inherited'}
+                                                                {isChineseDesktopUiLocale(locale) ? '继承' : 'Inherited'}
                                                               </Badge>
                                                             ) : null}
                                                             <Badge variant="outline" color="gray">
@@ -15540,7 +15555,7 @@ export function App() {
                                                             </Badge>
                                                             {!item.isEnabled ? (
                                                               <Badge variant="outline" color="gray">
-                                                                {locale === 'zh-CN' ? '停用' : 'Disabled'}
+                                                                {isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled'}
                                                               </Badge>
                                                             ) : null}
                                                             <Button
@@ -15551,7 +15566,7 @@ export function App() {
                                                                 openItemViewer();
                                                               }}
                                                             >
-                                                              {locale === 'zh-CN' ? '查看' : 'View'}
+                                                              {isChineseDesktopUiLocale(locale) ? '查看' : 'View'}
                                                             </Button>
                                                           </Group>
                                                         </Group>
@@ -15561,7 +15576,7 @@ export function App() {
                                                 </Stack>
                                               ) : (
                                                 <Text size="sm" c="dimmed">
-                                                  {locale === 'zh-CN'
+                                                  {isChineseDesktopUiLocale(locale)
                                                     ? '当前分组没有有效标签项。'
                                                     : 'No effective tag items in this group.'}
                                                 </Text>
@@ -15573,10 +15588,10 @@ export function App() {
 	                                          <Stack gap="sm" className="tag-center-schema-block">
 	                                            <Group justify="space-between" align="center" wrap="nowrap">
 	                                              <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
-	                                                {locale === 'zh-CN' ? '客户信息字段' : 'Customer profile fields'}
+	                                                {isChineseDesktopUiLocale(locale) ? '客户信息字段' : 'Customer profile fields'}
 	                                              </Text>
 	                                              <Badge color="cyan" variant="outline">
-	                                                {locale === 'zh-CN'
+	                                                {isChineseDesktopUiLocale(locale)
 	                                                  ? `${tagCenterProfileFieldCount} 项`
 	                                                  : `${tagCenterProfileFieldCount} items`}
 	                                              </Badge>
@@ -15589,7 +15604,7 @@ export function App() {
 	                                                      {section.label}
 	                                                    </Text>
 	                                                    <Badge color="gray" variant="outline">
-	                                                      {locale === 'zh-CN'
+	                                                      {isChineseDesktopUiLocale(locale)
 	                                                        ? `${section.fields.length} 项`
 	                                                        : `${section.fields.length} items`}
 	                                                    </Badge>
@@ -15612,22 +15627,22 @@ export function App() {
 	                                                            </Badge>
 	                                                            {field.required ? (
 	                                                              <Badge variant="outline" color="orange">
-	                                                                {locale === 'zh-CN' ? '必填' : 'Required'}
+	                                                                {isChineseDesktopUiLocale(locale) ? '必填' : 'Required'}
 	                                                              </Badge>
 	                                                            ) : null}
 	                                                            {field.searchable ? (
 	                                                              <Badge variant="outline" color="blue">
-	                                                                {locale === 'zh-CN' ? '可搜索' : 'Searchable'}
+	                                                                {isChineseDesktopUiLocale(locale) ? '可搜索' : 'Searchable'}
 	                                                              </Badge>
 	                                                            ) : null}
 	                                                            {field.filterable ? (
 	                                                              <Badge variant="outline" color="teal">
-	                                                                {locale === 'zh-CN' ? '可筛选' : 'Filterable'}
+	                                                                {isChineseDesktopUiLocale(locale) ? '可筛选' : 'Filterable'}
 	                                                              </Badge>
 	                                                            ) : null}
 	                                                            {field.sortable ? (
 	                                                              <Badge variant="outline" color="gray">
-	                                                                {locale === 'zh-CN' ? '可排序' : 'Sortable'}
+	                                                                {isChineseDesktopUiLocale(locale) ? '可排序' : 'Sortable'}
 	                                                              </Badge>
 	                                                            ) : null}
 	                                                          </Group>
@@ -15640,7 +15655,7 @@ export function App() {
 	                                            ) : (
 	                                              <Box className="tag-center-profile-field-empty">
 	                                                <Text size="sm" c="dimmed">
-	                                                  {locale === 'zh-CN'
+	                                                  {isChineseDesktopUiLocale(locale)
 	                                                    ? '当前没有可展示的客户信息字段 schema。'
 	                                                    : 'No customer profile field schema is available.'}
 	                                                </Text>
@@ -15656,7 +15671,7 @@ export function App() {
                                     theme={colorMode}
                                     opened={isTagCenterItemModalOpen && Boolean(tagCenterSelectedItem)}
                                     onClose={() => setIsTagCenterItemModalOpen(false)}
-                                    title={locale === 'zh-CN' ? '查看标签项' : 'View Tag Item'}
+                                    title={isChineseDesktopUiLocale(locale) ? '查看标签项' : 'View Tag Item'}
                                     size="lg"
                                     centered
                                     classNames={{
@@ -15675,10 +15690,10 @@ export function App() {
 	                                      const options = sortContactTagOptions(item.options);
 	                                      const itemColor = item.color?.trim() || TAG_CENTER_DEFAULT_COLOR;
 	                                      const listDisplayText = item.showInConversationList
-	                                        ? locale === 'zh-CN'
+	                                        ? isChineseDesktopUiLocale(locale)
 	                                          ? '客户列表显示'
 	                                          : 'Visible in customer list'
-	                                        : locale === 'zh-CN'
+	                                        : isChineseDesktopUiLocale(locale)
 	                                          ? '客户列表隐藏'
 	                                          : 'Hidden from customer list';
 	                                      return (
@@ -15689,13 +15704,13 @@ export function App() {
 	                                              <span className="tag-center-inspector__pill">{governance.originLabel}</span>
 	                                              {governance.inherited ? (
 	                                                <span className="tag-center-inspector__pill">
-	                                                  {locale === 'zh-CN' ? '继承' : 'Inherited'}
+	                                                  {isChineseDesktopUiLocale(locale) ? '继承' : 'Inherited'}
 	                                                </span>
 	                                              ) : null}
 	                                              <span className="tag-center-inspector__pill">{governance.lockLabel}</span>
 	                                              {!item.isEnabled ? (
 	                                                <span className="tag-center-inspector__pill">
-	                                                  {locale === 'zh-CN' ? '停用' : 'Disabled'}
+	                                                  {isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled'}
 	                                                </span>
 	                                              ) : null}
 	                                            </div>
@@ -15709,10 +15724,10 @@ export function App() {
 
 	                                          <section className="tag-center-inspector__summary">
 	                                            <span className="tag-center-inspector__section-label">
-	                                              {locale === 'zh-CN' ? '摘要' : 'Summary'}
+	                                              {isChineseDesktopUiLocale(locale) ? '摘要' : 'Summary'}
 	                                            </span>
 	                                            <p>
-	                                              {locale === 'zh-CN'
+	                                              {isChineseDesktopUiLocale(locale)
 	                                                ? `${governance.originLabel}，${listDisplayText}，默认颜色 ${itemColor}。`
 	                                                : `${governance.originLabel}, ${listDisplayText}, default color ${itemColor}.`}
 	                                            </p>
@@ -15720,7 +15735,7 @@ export function App() {
 
 	                                          <article className="tag-center-inspector__body">
 	                                            <span className="tag-center-inspector__section-label">
-	                                              {locale === 'zh-CN' ? '字段信息' : 'Field info'}
+	                                              {isChineseDesktopUiLocale(locale) ? '字段信息' : 'Field info'}
 	                                            </span>
 	                                            <dl className="tag-center-inspector__definition-list">
 	                                              <div>
@@ -15728,15 +15743,15 @@ export function App() {
 	                                                <dd>{item.key}</dd>
 	                                              </div>
 	                                              <div>
-	                                                <dt>{locale === 'zh-CN' ? '定义作用域' : 'Defined scope'}</dt>
+	                                                <dt>{isChineseDesktopUiLocale(locale) ? '定义作用域' : 'Defined scope'}</dt>
 	                                                <dd>{governance.scopeLabel}</dd>
 	                                              </div>
 	                                              <div>
-	                                                <dt>{locale === 'zh-CN' ? '客户列表展示' : 'Customer list'}</dt>
+	                                                <dt>{isChineseDesktopUiLocale(locale) ? '客户列表展示' : 'Customer list'}</dt>
 	                                                <dd>{listDisplayText}</dd>
 	                                              </div>
 	                                              <div>
-	                                                <dt>{locale === 'zh-CN' ? '默认颜色' : 'Default color'}</dt>
+	                                                <dt>{isChineseDesktopUiLocale(locale) ? '默认颜色' : 'Default color'}</dt>
 	                                                <dd>
 	                                                  <span className="tag-center-inspector__color" style={{ background: itemColor }} />
 	                                                  <span>{itemColor}</span>
@@ -15744,7 +15759,7 @@ export function App() {
 	                                              </div>
 	                                              {item.placeholderText ? (
 	                                                <div className="tag-center-inspector__definition-row--wide">
-	                                                  <dt>{locale === 'zh-CN' ? '空值提示' : 'Empty-state hint'}</dt>
+	                                                  <dt>{isChineseDesktopUiLocale(locale) ? '空值提示' : 'Empty-state hint'}</dt>
 	                                                  <dd>{item.placeholderText}</dd>
 	                                                </div>
 	                                              ) : null}
@@ -15755,10 +15770,10 @@ export function App() {
 	                                            <article className="tag-center-inspector__body">
 	                                              <div className="tag-center-inspector__section-heading">
 	                                                <span className="tag-center-inspector__section-label">
-	                                                  {locale === 'zh-CN' ? '选项列表' : 'Options'}
+	                                                  {isChineseDesktopUiLocale(locale) ? '选项列表' : 'Options'}
 	                                                </span>
 	                                                <span className="tag-center-inspector__count">
-	                                                  {locale === 'zh-CN' ? `${options.length} 个选项` : `${options.length} options`}
+	                                                  {isChineseDesktopUiLocale(locale) ? `${options.length} 个选项` : `${options.length} options`}
 	                                                </span>
 	                                              </div>
 	                                              {options.length ? (
@@ -15776,7 +15791,7 @@ export function App() {
 	                                                        </div>
 	                                                        {!option.isEnabled ? (
 	                                                          <span className="tag-center-inspector__pill">
-	                                                            {locale === 'zh-CN' ? '停用' : 'Disabled'}
+	                                                            {isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled'}
 	                                                          </span>
 	                                                        ) : null}
 	                                                      </div>
@@ -15785,7 +15800,7 @@ export function App() {
 	                                                </div>
 	                                              ) : (
 	                                                <p className="tag-center-inspector__empty">
-	                                                  {locale === 'zh-CN' ? '当前标签没有固定选项。' : 'This tag has no fixed options.'}
+	                                                  {isChineseDesktopUiLocale(locale) ? '当前标签没有固定选项。' : 'This tag has no fixed options.'}
 	                                                </p>
 	                                              )}
 	                                            </article>
@@ -15797,7 +15812,7 @@ export function App() {
 	                                              className="tag-center-inspector__dismiss"
 	                                              onClick={() => setIsTagCenterItemModalOpen(false)}
 	                                            >
-	                                              {locale === 'zh-CN' ? '关闭' : 'Close'}
+	                                              {isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
 	                                            </button>
 	                                          </footer>
 	                                        </section>
@@ -15805,10 +15820,10 @@ export function App() {
                                     })() : (
                                       <Stack gap="sm" className="tag-center-detail-placeholder">
                                         <Text fw={700}>
-                                          {locale === 'zh-CN' ? '先选择一个标签项' : 'Select a tag item first'}
+                                          {isChineseDesktopUiLocale(locale) ? '先选择一个标签项' : 'Select a tag item first'}
                                         </Text>
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '左侧会列出当前账号有效的标签项。选中后在这里查看来源、权限和选项。'
                                             : 'The list shows effective tag items for the current account. Select one to view origin, permissions, and options.'}
                                         </Text>
@@ -15830,7 +15845,7 @@ export function App() {
                                       className="tag-center-live-preview-drawer"
                                       role="dialog"
                                       aria-modal="true"
-                                      aria-label={locale === 'zh-CN' ? '客户表单预览' : 'Customer form preview'}
+                                      aria-label={isChineseDesktopUiLocale(locale) ? '客户表单预览' : 'Customer form preview'}
                                       onClick={(event) => event.stopPropagation()}
                                     >
                                       <Stack gap="md" h="100%" className="tag-center-live-preview-shell">
@@ -15841,9 +15856,9 @@ export function App() {
                                           className="tag-center-live-preview-header"
                                         >
                                           <Box>
-                                            <Text fw={700}>{locale === 'zh-CN' ? '客户表单预览' : 'Customer Form Preview'}</Text>
+                                            <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '客户表单预览' : 'Customer Form Preview'}</Text>
                                             <Text size="sm" c="dimmed" mt={4}>
-                                              {locale === 'zh-CN'
+                                              {isChineseDesktopUiLocale(locale)
                                                 ? '这里模拟右侧客户标签面板的真实效果。'
                                                 : 'This simulates the real right-side customer tag panel.'}
                                             </Text>
@@ -15853,7 +15868,7 @@ export function App() {
                                             variant="subtle"
                                             onClick={closeTagCenterLivePreview}
                                           >
-                                            {locale === 'zh-CN' ? '关闭' : 'Close'}
+                                            {isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
                                           </Button>
 	                                        </Group>
 	                                        <ScrollArea className="tag-center-live-preview-scroll">
@@ -15861,7 +15876,7 @@ export function App() {
 	                                            {tagCenterProfileFieldSections.length ? (
 	                                              <Stack gap="sm">
 	                                                <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
-	                                                  {locale === 'zh-CN' ? '客户信息' : 'Customer info'}
+	                                                  {isChineseDesktopUiLocale(locale) ? '客户信息' : 'Customer info'}
 	                                                </Text>
 	                                                {tagCenterProfileFieldSections.map((section) => (
 	                                                  <Stack key={section.id} gap={8}>
@@ -15889,7 +15904,7 @@ export function App() {
 	                                              </Stack>
 	                                            ) : null}
 	                                            <Text size="sm" fw={800} className="workspace-contact-profile-section-title">
-	                                              {locale === 'zh-CN' ? '客户标签' : 'Customer tags'}
+	                                              {isChineseDesktopUiLocale(locale) ? '客户标签' : 'Customer tags'}
 	                                            </Text>
 	                                            <ContactTagSectionList
 	                                              sections={tagCenterPreviewSections}
@@ -15929,13 +15944,13 @@ export function App() {
                                   leftSection={<IconPlus size={15} stroke={2} />}
                                   onClick={() => setHomeProxyAddSignal((value) => value + 1)}
                                 >
-                                  {locale === 'zh-CN' ? '添加代理' : 'Add Proxy'}
+                                  {isChineseDesktopUiLocale(locale) ? '添加代理' : 'Add Proxy'}
                                 </Button>
-                                <Tooltip label={locale === 'zh-CN' ? '新端口默认策略' : 'Default strategy for new ports'}>
+                                <Tooltip label={isChineseDesktopUiLocale(locale) ? '新端口默认策略' : 'Default strategy for new ports'}>
                                   <ActionIcon
                                     className="home-proxy-hero__settings"
                                     variant="light"
-                                    aria-label={locale === 'zh-CN' ? '新端口默认策略' : 'Default strategy for new ports'}
+                                    aria-label={isChineseDesktopUiLocale(locale) ? '新端口默认策略' : 'Default strategy for new ports'}
                                     onClick={() => setHomeProxyStrategySignal((value) => value + 1)}
                                   >
                                     <IconSettings size={17} stroke={1.9} />
@@ -15967,9 +15982,9 @@ export function App() {
                           <Paper withBorder className="home-settings-hero">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box>
-                                <Title order={3}>{locale === 'zh-CN' ? '偏好设置' : 'Preferences'}</Title>
+                                <Title order={3}>{isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences'}</Title>
                                 <Text c="dimmed" mt={6} size="sm">
-                                  {locale === 'zh-CN'
+                                  {isChineseDesktopUiLocale(locale)
                                     ? '客户端偏好作为首页标签页管理。消费模式只按你的显式选择生效，默认不自动切换到其它可用额度。'
                                     : 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.'}
                                 </Text>
@@ -15995,7 +16010,7 @@ export function App() {
                                         setSelectedSettingsSection(item.id);
                                       }}
                                     >
-                                      {item[locale === 'zh-CN' ? 'zh' : 'en']}
+                                      {item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
                                     </UnstyledButton>
                                   );
                                 })}
@@ -16019,42 +16034,42 @@ export function App() {
                                     </Text>
                                     <Text c="dimmed" size="sm" mt={4}>
                                       {effectiveSelectedSettingsSection === 'consumption'
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
                                           : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                         : effectiveSelectedSettingsSection === 'general'
-                                          ? locale === 'zh-CN'
+                                          ? isChineseDesktopUiLocale(locale)
                                             ? '查看当前界面语言，并调整工作区显示比例。'
                                             : 'View the current interface language and adjust workspace zoom.'
                                           : effectiveSelectedSettingsSection === 'network'
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
                                               : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
                                             : effectiveSelectedSettingsSection === 'translation'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '查看当前翻译通道和发送前译文预览策略。'
                                                 : 'Review translation provider and pre-send preview behavior.'
                                               : effectiveSelectedSettingsSection === 'notifications'
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
                                                   : 'Control client sound alerts; business notifications follow each social platform.'
                                                 : effectiveSelectedSettingsSection === 'shortcuts'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '查看常用输入、缩放和窗口操作快捷方式。'
                                                     : 'Review common input, zoom, and window shortcuts.'
                                                   : effectiveSelectedSettingsSection === 'account'
-                                                    ? locale === 'zh-CN'
+                                                    ? isChineseDesktopUiLocale(locale)
                                                       ? '查看当前登录状态，并执行退出登录等安全操作。'
                                                       : 'View current sign-in status and perform account security actions.'
                                                     : effectiveSelectedSettingsSection === 'about'
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? '查看客户端版本、系统和运行状态信息。'
                                                         : 'View client version, system, and runtime information.'
                                                       : effectiveSelectedSettingsSection === 'plugins'
-                                                        ? locale === 'zh-CN'
+                                                        ? isChineseDesktopUiLocale(locale)
                                                           ? '查看客户端当前插件解析、加载和平台运行情况。'
                                                           : 'View current client plugin resolution, loading, and platform runtime status.'
-                                                      : locale === 'zh-CN'
+                                                      : isChineseDesktopUiLocale(locale)
                                                         ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
                                                         : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                     </Text>
@@ -16068,13 +16083,13 @@ export function App() {
                                         disabled={consumptionModeActionState === 'switching'}
                                         onClick={() => void refreshQuotaStatusBar()}
                                       >
-                                        {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                        {isChineseDesktopUiLocale(locale) ? '刷新额度' : 'Refresh quota'}
                                       </Button>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'network' ? (
                                       <>
                                         <Button size="compact-sm" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                          {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
+                                          {isChineseDesktopUiLocale(locale) ? '打开代理管理' : 'Open Proxy Management'}
                                         </Button>
                                         <Button
                                           size="compact-sm"
@@ -16083,14 +16098,14 @@ export function App() {
                                           loading={isNetworkEgressRefreshing}
                                           onClick={() => void refreshNetworkEgressInfo()}
                                         >
-                                          {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                                         </Button>
                                       </>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'translation' ? (
                                       <>
                                         <Button size="compact-sm" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                          {locale === 'zh-CN' ? '选择语言' : 'Choose language'}
+                                          {isChineseDesktopUiLocale(locale) ? '选择语言' : 'Choose language'}
                                         </Button>
                                         {defaultCustomerLanguage ? (
                                           <Button
@@ -16101,14 +16116,14 @@ export function App() {
                                               void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
                                             }}
                                           >
-                                            {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                            {isChineseDesktopUiLocale(locale) ? '清除' : 'Clear'}
                                           </Button>
                                         ) : null}
                                       </>
                                     ) : null}
                                     {isEngineeringModeEnabled ? (
                                       <Badge color="blue" variant="light">
-                                        {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
+                                        {isChineseDesktopUiLocale(locale) ? '诊断模式' : 'Diagnostic'}
                                       </Badge>
                                     ) : null}
                                   </Group>
@@ -16119,7 +16134,7 @@ export function App() {
                                     <SimpleGrid cols={3} spacing="md">
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {locale === 'zh-CN' ? '当前生效' : 'Effective'}
+                                          {isChineseDesktopUiLocale(locale) ? '当前生效' : 'Effective'}
                                         </Text>
                                         <Text fw={800} mt={4}>
                                           {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
@@ -16127,19 +16142,19 @@ export function App() {
                                       </Card>
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {locale === 'zh-CN' ? '个人偏好' : 'Preference'}
+                                          {isChineseDesktopUiLocale(locale) ? '个人偏好' : 'Preference'}
                                         </Text>
                                         <Text fw={800} mt={4}>
                                           {consumptionModePolicy?.selectedMode
                                             ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
-                                            : locale === 'zh-CN'
+                                            : isChineseDesktopUiLocale(locale)
                                               ? '未设置'
                                               : 'Not set'}
                                         </Text>
                                       </Card>
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
+                                          {isChineseDesktopUiLocale(locale) ? '状态栏额度' : 'Status quota'}
                                         </Text>
                                         <Text fw={800} mt={4} className="quota-amount-display quota-amount-display--settings">
                                           {quotaStatusBarDisplayValue}
@@ -16151,10 +16166,10 @@ export function App() {
                                       <Stack gap="sm">
                                         <Group justify="space-between" align="center">
                                           <Box>
-                                            <Text fw={800}>{locale === 'zh-CN' ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '消费模式偏好' : 'Consumption mode preference'}</Text>
                                             <Text size="sm" c="dimmed" mt={4}>
                                               {consumptionModePolicy?.editable
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
                                                   : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
                                                 : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
@@ -16185,18 +16200,18 @@ export function App() {
                                                 <Text fw={800}>{formatConsumptionModeLabel(mode, locale)}</Text>
                                                 <Text size="xs" c="dimmed">
                                                   {selected
-                                                    ? locale === 'zh-CN'
+                                                    ? isChineseDesktopUiLocale(locale)
                                                       ? '个人偏好'
                                                       : 'Preference'
                                                     : switching
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? '正在切换'
                                                         : 'Switching'
                                                     : active
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? '当前生效'
                                                         : 'Effective'
-                                                      : locale === 'zh-CN'
+                                                      : isChineseDesktopUiLocale(locale)
                                                         ? '可选择'
                                                         : 'Available'}
                                                 </Text>
@@ -16205,7 +16220,7 @@ export function App() {
                                           })}
                                           {!consumptionModePolicy?.availableModes?.length ? (
                                             <Text size="sm" c="dimmed">
-                                              {locale === 'zh-CN' ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                              {isChineseDesktopUiLocale(locale) ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
                                             </Text>
                                           ) : null}
                                         </Group>
@@ -16215,20 +16230,20 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'general' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '界面语言' : 'Interface Language'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
+                                        {isChineseDesktopUiLocale(locale) ? '当前：简体中文' : 'Current: English'}
                                       </Text>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {Math.round(workspaceZoomFactor * 100)}%
                                       </Text>
                                       <Group gap="xs" mt="md" className="home-settings-zoom-controls">
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>-</Button>
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
-                                          {locale === 'zh-CN' ? '默认' : 'Reset'}
+                                          {isChineseDesktopUiLocale(locale) ? '默认' : 'Reset'}
                                         </Button>
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
                                       </Group>
@@ -16237,7 +16252,7 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'network' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '网络出口' : 'Network Egress'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '网络出口' : 'Network Egress'}</Text>
                                       <Stack gap={6} mt={8}>
                                         {currentNetworkEgressRows.map((row) => (
                                           <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
@@ -16247,13 +16262,13 @@ export function App() {
                                         ))}
                                         {currentNetworkEgressError ? (
                                           <Text size="xs" c="dimmed">
-                                            {locale === 'zh-CN' ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                            {isChineseDesktopUiLocale(locale) ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
                                           </Text>
                                         ) : null}
                                       </Stack>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '连接状态' : 'Connection Status'}</Text>
                                       <Stack gap={6} mt={6}>
                                         {connectionLatencyRows.map((row) => (
                                           <Box key={row.id}>
@@ -16269,15 +16284,15 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'translation' ? (
                                   <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `当前：${defaultCustomerLanguageLabel}`
                                           : `Current: ${defaultCustomerLanguageLabel}`}
                                       </Text>
                                       <Tooltip
                                         label={
-                                          locale === 'zh-CN'
+                                          isChineseDesktopUiLocale(locale)
                                             ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
                                             : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
                                         }
@@ -16285,14 +16300,14 @@ export function App() {
                                         openDelay={120}
                                       >
                                         <Text size="xs" c="dimmed" mt={4} style={{ width: 'fit-content' }}>
-                                          {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                          {isChineseDesktopUiLocale(locale) ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
                                         </Text>
                                       </Tooltip>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '发送前预览' : 'Pre-send Preview'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
                                           : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
                                       </Text>
@@ -16302,13 +16317,13 @@ export function App() {
                                   <Card withBorder className="home-settings-action-card">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={800}>{locale === 'zh-CN' ? '声音提醒' : 'Sound Alerts'}</Text>
+                                        <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '声音提醒' : 'Sound Alerts'}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
                                           {isMuted
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '当前已静音。'
                                               : 'Muted currently.'
-                                            : locale === 'zh-CN'
+                                            : isChineseDesktopUiLocale(locale)
                                               ? '当前允许客户端声音提醒。'
                                               : 'Client sound alerts are enabled.'}
                                         </Text>
@@ -16323,28 +16338,28 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '输入操作' : 'Input'}</Text>
-                                      <Text size="sm" c="dimmed" mt={8}>Enter：{locale === 'zh-CN' ? '发送消息' : 'Send message'}</Text>
-                                      <Text size="sm" c="dimmed">Shift + Enter：{locale === 'zh-CN' ? '换行' : 'New line'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '输入操作' : 'Input'}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>Enter：{isChineseDesktopUiLocale(locale) ? '发送消息' : 'Send message'}</Text>
+                                      <Text size="sm" c="dimmed">Shift + Enter：{isChineseDesktopUiLocale(locale) ? '换行' : 'New line'}</Text>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
-                                      <Text size="sm" c="dimmed" mt={8}>⌘ / Ctrl + +：{locale === 'zh-CN' ? '放大' : 'Zoom in'}</Text>
-                                      <Text size="sm" c="dimmed">⌘ / Ctrl + -：{locale === 'zh-CN' ? '缩小' : 'Zoom out'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>⌘ / Ctrl + +：{isChineseDesktopUiLocale(locale) ? '放大' : 'Zoom in'}</Text>
+                                      <Text size="sm" c="dimmed">⌘ / Ctrl + -：{isChineseDesktopUiLocale(locale) ? '缩小' : 'Zoom out'}</Text>
                                     </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'account' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN' ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
+                                        {isChineseDesktopUiLocale(locale) ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                        {isChineseDesktopUiLocale(locale) ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `最后登录时间：${currentAccountLastLoginText}`
                                           : `Last sign-in: ${currentAccountLastLoginText}`}
                                       </Text>
@@ -16352,23 +16367,23 @@ export function App() {
                                     <Card withBorder className="home-settings-action-card home-settings-account-security-card">
                                       <Group justify="space-between" align="flex-start" gap="md">
                                         <Box>
-                                          <Text fw={800}>{locale === 'zh-CN' ? '登录密码' : 'Login Password'}</Text>
+                                          <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '登录密码' : 'Login Password'}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {locale === 'zh-CN'
+                                            {isChineseDesktopUiLocale(locale)
                                               ? '定期更新密码，保护当前客户端账号。'
                                               : 'Update your password regularly to protect this account.'}
                                           </Text>
                                         </Box>
                                         <Button size="compact-sm" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
-                                          {locale === 'zh-CN' ? '修改密码' : 'Change password'}
+                                          {isChineseDesktopUiLocale(locale) ? '修改密码' : 'Change password'}
                                         </Button>
                                       </Group>
                                       <Divider my="md" />
                                       <Group justify="space-between" align="center" gap="md">
                                         <Box>
-                                          <Text fw={800}>{locale === 'zh-CN' ? '退出登录' : 'Sign out'}</Text>
+                                          <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '退出登录' : 'Sign out'}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {locale === 'zh-CN'
+                                            {isChineseDesktopUiLocale(locale)
                                               ? '退出前会二次确认，不会清除本机偏好设置。'
                                               : 'Requires confirmation and keeps local preferences.'}
                                           </Text>
@@ -16387,40 +16402,40 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'about' ? (
                                   <Card withBorder className="home-settings-action-card">
                                     <Stack gap="sm">
-                                      <Text fw={800}>{locale === 'zh-CN' ? '客户端信息' : 'Client Info'}</Text>
+                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '客户端信息' : 'Client Info'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN' ? `运行模式：${summary?.options.runtimeMode ?? '-'}` : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
+                                        {isChineseDesktopUiLocale(locale) ? `运行模式：${summary?.options.runtimeMode ?? '-'}` : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? `设备 ID：${summary?.identity.deviceId ?? '-'}` : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
+                                        {isChineseDesktopUiLocale(locale) ? `设备 ID：${summary?.identity.deviceId ?? '-'}` : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
                                           : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
                                           : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
                                           : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
                                           : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
                                           : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
                                           : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
                                       </Text>
@@ -16428,15 +16443,15 @@ export function App() {
                                       <Group justify="space-between" align="center" wrap="nowrap">
                                         <Box>
                                           <Group gap={8} align="center">
-                                            <Text fw={800}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '版本信息' : 'Version'}</Text>
                                             {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
                                               <Badge size="sm" color="green" variant="light">
-                                                {locale === 'zh-CN' ? '有新版本' : 'New'}
+                                                {isChineseDesktopUiLocale(locale) ? '有新版本' : 'New'}
                                               </Badge>
                                             ) : null}
                                           </Group>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                            {isChineseDesktopUiLocale(locale) ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
                                           </Text>
                                         </Box>
                                         <Button
@@ -16446,7 +16461,7 @@ export function App() {
                                           loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
                                           onClick={() => void handleManualAppUpdateCheck()}
                                         >
-                                          {locale === 'zh-CN' ? '检查更新' : 'Check update'}
+                                          {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check update'}
                                         </Button>
                                       </Group>
                                     </Stack>
@@ -16454,26 +16469,26 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
                                   <Stack gap="sm">
                                     <Group gap="xs" className="plugin-list-compact-summary">
-                                      <Badge size="sm" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                      <Badge size="sm" variant="light" color="green">{locale === 'zh-CN' ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
+                                      <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
+                                      <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
                                       <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                        {locale === 'zh-CN' ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                        {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
                                       </Badge>
                                     </Group>
                                     <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
                                       <Stack gap="sm">
                                         <Group justify="space-between" align="center">
                                           <Box>
-                                            <Text fw={800}>{locale === 'zh-CN' ? '插件列表' : 'Plugin List'}</Text>
+                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
                                             <Text size="xs" c="dimmed" mt={2}>
-                                              {locale === 'zh-CN'
+                                              {isChineseDesktopUiLocale(locale)
                                                 ? '当前解析生效与客户端加载状态。'
                                                 : 'Effective and loaded client plugins.'}
                                             </Text>
                                           </Box>
                                           <Group gap="xs">
                                             <Button size="compact-sm" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                                             </Button>
                                             <Button
                                               size="compact-sm"
@@ -16484,7 +16499,7 @@ export function App() {
                                                 setSelectedSettingsSection('about');
                                               }}
                                             >
-                                              {locale === 'zh-CN' ? '关闭诊断模式' : 'Disable'}
+                                              {isChineseDesktopUiLocale(locale) ? '关闭诊断模式' : 'Disable'}
                                             </Button>
                                           </Group>
                                         </Group>
@@ -16497,7 +16512,7 @@ export function App() {
                                                   {plugin.version} · {plugin.source}
                                                   {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
                                                   {plugin.targetPlatforms.length
-                                                    ? ` · ${locale === 'zh-CN' ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
+                                                    ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
                                                     : ''}
                                                 </Text>
                                                 {plugin.targetViewIds.length ? (
@@ -16506,17 +16521,17 @@ export function App() {
                                               </Box>
                                               <Group gap={4}>
                                                 {plugin.effective ? (
-                                                  <Badge size="xs" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'}</Badge>
+                                                  <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
                                                 ) : null}
                                                 {plugin.loaded ? (
-                                                  <Badge size="xs" color="green" variant="light">{locale === 'zh-CN' ? '已加载' : 'Loaded'}</Badge>
+                                                  <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
                                                 ) : null}
                                               </Group>
                                             </Group>
                                           ))}
                                           {!pluginListRows.length ? (
                                             <Text size="sm" c="dimmed">
-                                              {locale === 'zh-CN' ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                              {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
                                             </Text>
                                           ) : null}
                                         </Stack>
@@ -16525,9 +16540,9 @@ export function App() {
                                   </Stack>
                                 ) : (
                                   <Card withBorder className="home-settings-action-card">
-                                    <Text fw={800}>{locale === 'zh-CN' ? '诊断调试' : 'Diagnostics'}</Text>
+                                    <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '诊断调试' : 'Diagnostics'}</Text>
                                     <Text size="sm" c="dimmed" mt={4}>
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? '诊断工具仍保留在原调试面板中。'
                                         : 'Diagnostics remain in the original debug panel.'}
                                     </Text>
@@ -16545,14 +16560,14 @@ export function App() {
                             </Title>
                             <Text c="dimmed" mt="xs">
                               {selectedWorkbenchTool === 'automation'
-                                ? locale === 'zh-CN'
+                                ? isChineseDesktopUiLocale(locale)
                                   ? '自动化工作台会在后续把标签表单和动作编排连起来，这一版先预留入口。'
                                   : 'Automation will later connect tag forms with action orchestration. This slice keeps the entry reserved.'
                                 : selectedWorkbenchTool === 'lead-gen'
-                                  ? locale === 'zh-CN'
+                                  ? isChineseDesktopUiLocale(locale)
                                     ? '接粉获客工作台仍保留为独立工具，后续再决定如何消费客户标签。'
                                     : 'Lead-gen remains a separate tool. Its tag-form integration will be decided later.'
-                                  : locale === 'zh-CN'
+                                  : isChineseDesktopUiLocale(locale)
                                     ? '设置仍然有独立工作区，这里先作为统一工具入口保留。'
                                     : 'Settings still has its own workspace. This entry stays as a unified tool access point for now.'}
                             </Text>
@@ -16616,7 +16631,7 @@ export function App() {
                                 }
                               }}
                             >
-                              <Text className="home-announcement-card__label">{locale === 'zh-CN' ? '公告：' : 'Notice:'}</Text>
+                              <Text className="home-announcement-card__label">{isChineseDesktopUiLocale(locale) ? '公告：' : 'Notice:'}</Text>
                               <Text className="home-announcement-card__content" title={homeAnnouncementDisplayText}>
                                 {homeAnnouncementDisplayText}
                               </Text>
@@ -16685,7 +16700,7 @@ export function App() {
                                                 className="home-platform-matrix__action home-platform-matrix__action--home"
                                                 type="button"
                                                 aria-label={
-                                                  locale === 'zh-CN'
+                                                  isChineseDesktopUiLocale(locale)
                                                     ? `打开 ${platform.label} 平台主页`
                                                     : `Open ${platform.label} platform home`
                                                 }
@@ -16711,13 +16726,13 @@ export function App() {
                                                   />
                                                 </span>
                                                 <span className="home-platform-matrix__action-label">
-                                                  {locale === 'zh-CN' ? '平台主页' : 'Platform'}
+                                                  {isChineseDesktopUiLocale(locale) ? '平台主页' : 'Platform'}
                                                 </span>
                                               </button>
                                               <button
                                                 className="home-platform-matrix__action home-platform-matrix__action--add"
                                                 type="button"
-                                                aria-label={locale === 'zh-CN' ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? `新增 ${platform.label} 端口` : `Add ${platform.label} port`}
                                                 onClick={(event) => {
                                                   event.preventDefault();
                                                   event.stopPropagation();
@@ -16728,7 +16743,7 @@ export function App() {
                                                   <IconPlus size={26} stroke={2.1} />
                                                 </span>
                                                 <span className="home-platform-matrix__action-label">
-                                                  {locale === 'zh-CN' ? '新增端口' : 'Add port'}
+                                                  {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
                                                 </span>
                                               </button>
                                             </div>
@@ -16758,10 +16773,10 @@ export function App() {
                           <MobileSectionTitle
                             className="mobile-section-title--page"
                             icon={<IconUserCircle size={18} stroke={1.55} />}
-                            title={locale === 'zh-CN' ? '用户工作区' : 'User Workspace'}
+                            title={isChineseDesktopUiLocale(locale) ? '用户工作区' : 'User Workspace'}
                           />
                           <Text c="dimmed" mt="sm">
-                            {locale === 'zh-CN'
+                            {isChineseDesktopUiLocale(locale)
                               ? '用户信息不再通过弹出菜单承载，而是进入独立工作区，通过二级菜单查看基本信息、作业信息和会话信息。'
                               : 'User information now lives in a dedicated workspace instead of a popup menu.'}
                           </Text>
@@ -16770,15 +16785,15 @@ export function App() {
                           <Text fw={700}>{currentUserLabel}</Text>
                           <Stack gap="sm" mt="sm">
                             <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '用户名' : 'Username'}</Text>
+                              <Text c="dimmed">{isChineseDesktopUiLocale(locale) ? '用户名' : 'Username'}</Text>
                               <Text>{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
                             </Group>
                             <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '运行模式' : 'Runtime Mode'}</Text>
+                              <Text c="dimmed">{isChineseDesktopUiLocale(locale) ? '运行模式' : 'Runtime Mode'}</Text>
                               <Text>{summary?.options.runtimeMode === 'private' ? workspaceCopy.privateMode : workspaceCopy.officialMode}</Text>
                             </Group>
                             <Group justify="space-between">
-                              <Text c="dimmed">{locale === 'zh-CN' ? '设备 ID' : 'Device ID'}</Text>
+                              <Text c="dimmed">{isChineseDesktopUiLocale(locale) ? '设备 ID' : 'Device ID'}</Text>
                               <Text>{summary?.identity.deviceId ?? '-'}</Text>
                             </Group>
                           </Stack>
@@ -16792,10 +16807,10 @@ export function App() {
                           <MobileSectionTitle
                             className="mobile-section-title--page"
                             icon={<IconSettings size={18} stroke={1.55} />}
-                            title={locale === 'zh-CN' ? '偏好设置' : 'Preferences'}
+                            title={isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences'}
                           />
                           <Text c="dimmed" mt="sm">
-                            {locale === 'zh-CN'
+                            {isChineseDesktopUiLocale(locale)
                               ? '管理客户端体验、网络、通知和账号安全。'
                               : 'Manage client experience, network, notifications, and account security.'}
                           </Text>
@@ -16818,42 +16833,42 @@ export function App() {
                                   </Text>
                                   <Text c="dimmed" mt="sm">
                                     {effectiveSelectedSettingsSection === 'consumption'
-                                      ? locale === 'zh-CN'
+                                      ? isChineseDesktopUiLocale(locale)
                                         ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
                                         : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
                                       : effectiveSelectedSettingsSection === 'general'
-                                      ? locale === 'zh-CN'
+                                      ? isChineseDesktopUiLocale(locale)
                                         ? '查看当前界面语言，并调整工作区显示比例。'
                                         : 'View the current interface language and adjust workspace zoom.'
                                       : effectiveSelectedSettingsSection === 'network'
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
                                           : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
                                         : effectiveSelectedSettingsSection === 'translation'
-                                          ? locale === 'zh-CN'
+                                          ? isChineseDesktopUiLocale(locale)
                                             ? '设置默认翻译目标语言和发送前译文预览策略。'
                                             : 'Configure default translation target and pre-send preview behavior.'
                                           : effectiveSelectedSettingsSection === 'notifications'
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
                                               : 'Control client sound alerts; business notifications follow each social platform.'
                                             : effectiveSelectedSettingsSection === 'shortcuts'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '查看常用输入、缩放和窗口操作快捷方式。'
                                                 : 'Review common input, zoom, and window shortcuts.'
                                               : effectiveSelectedSettingsSection === 'account'
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '查看当前登录状态，并执行退出登录等安全操作。'
                                                   : 'View current sign-in status and perform account security actions.'
                                                 : effectiveSelectedSettingsSection === 'about'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '查看客户端版本、系统和运行状态信息。'
                                                     : 'View client version, system, and runtime information.'
                                                   : effectiveSelectedSettingsSection === 'plugins'
-                                                    ? locale === 'zh-CN'
+                                                    ? isChineseDesktopUiLocale(locale)
                                                       ? '查看客户端当前插件解析、加载和平台运行情况。'
                                                       : 'View current client plugin resolution, loading, and platform runtime status.'
-                                                  : locale === 'zh-CN'
+                                                  : isChineseDesktopUiLocale(locale)
                                                     ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
                                                     : 'Diagnostics for plugin, runtime, and network request investigation.'}
                                   </Text>
@@ -16867,13 +16882,13 @@ export function App() {
                                       disabled={consumptionModeActionState === 'switching'}
                                       onClick={() => void refreshQuotaStatusBar()}
                                     >
-                                      {locale === 'zh-CN' ? '刷新额度' : 'Refresh quota'}
+                                      {isChineseDesktopUiLocale(locale) ? '刷新额度' : 'Refresh quota'}
                                     </Button>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'network' ? (
                                     <>
                                       <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                        {locale === 'zh-CN' ? '打开代理管理' : 'Open Proxy Management'}
+                                        {isChineseDesktopUiLocale(locale) ? '打开代理管理' : 'Open Proxy Management'}
                                       </Button>
                                       <Button
                                         size="xs"
@@ -16882,14 +16897,14 @@ export function App() {
                                         loading={isNetworkEgressRefreshing}
                                         onClick={() => void refreshNetworkEgressInfo()}
                                       >
-                                        {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                        {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                                       </Button>
                                     </>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'translation' ? (
                                     <>
                                       <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                        {locale === 'zh-CN' ? '选择语言' : 'Choose Language'}
+                                        {isChineseDesktopUiLocale(locale) ? '选择语言' : 'Choose Language'}
                                       </Button>
                                       {defaultCustomerLanguage ? (
                                         <Button
@@ -16900,14 +16915,14 @@ export function App() {
                                             void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
                                           }}
                                         >
-                                          {locale === 'zh-CN' ? '清除' : 'Clear'}
+                                          {isChineseDesktopUiLocale(locale) ? '清除' : 'Clear'}
                                         </Button>
                                       ) : null}
                                     </>
                                   ) : null}
                                   {isEngineeringModeEnabled ? (
                                     <Badge color="blue" variant="light">
-                                      {locale === 'zh-CN' ? '诊断模式' : 'Diagnostic'}
+                                      {isChineseDesktopUiLocale(locale) ? '诊断模式' : 'Diagnostic'}
                                     </Badge>
                                   ) : null}
                                 </Group>
@@ -16919,7 +16934,7 @@ export function App() {
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {locale === 'zh-CN' ? '当前生效' : 'Effective'}
+                                        {isChineseDesktopUiLocale(locale) ? '当前生效' : 'Effective'}
                                       </Text>
                                       <Text fw={800}>
                                         {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
@@ -16929,12 +16944,12 @@ export function App() {
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {locale === 'zh-CN' ? '个人偏好' : 'Preference'}
+                                        {isChineseDesktopUiLocale(locale) ? '个人偏好' : 'Preference'}
                                       </Text>
                                       <Text fw={800}>
                                         {consumptionModePolicy?.selectedMode
                                           ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
-                                          : locale === 'zh-CN'
+                                          : isChineseDesktopUiLocale(locale)
                                             ? '未设置'
                                             : 'Not set'}
                                       </Text>
@@ -16943,7 +16958,7 @@ export function App() {
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {locale === 'zh-CN' ? '状态栏额度' : 'Status quota'}
+                                        {isChineseDesktopUiLocale(locale) ? '状态栏额度' : 'Status quota'}
                                       </Text>
                                       <Text fw={800} className="quota-amount-display quota-amount-display--settings">
                                         {quotaStatusBarDisplayValue}
@@ -16955,10 +16970,10 @@ export function App() {
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{locale === 'zh-CN' ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '消费模式偏好' : 'Consumption mode preference'}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
                                           {consumptionModePolicy?.editable
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
                                               : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
                                             : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
@@ -16984,13 +16999,13 @@ export function App() {
                                             }}
                                           >
                                             {formatConsumptionModeLabel(mode, locale)}
-                                            {selected ? (locale === 'zh-CN' ? ' · 偏好' : ' · Preference') : ''}
+                                            {selected ? (isChineseDesktopUiLocale(locale) ? ' · 偏好' : ' · Preference') : ''}
                                           </Button>
                                         );
                                       })}
                                       {!consumptionModePolicy?.availableModes?.length ? (
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN' ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                          {isChineseDesktopUiLocale(locale) ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
                                         </Text>
                                       ) : null}
                                     </Group>
@@ -17002,17 +17017,17 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '界面语言' : 'Interface Language'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '界面语言' : 'Interface Language'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? '当前：简体中文' : 'Current: English'}
+                                      {isChineseDesktopUiLocale(locale) ? '当前：简体中文' : 'Current: English'}
                                     </Text>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `当前显示比例：${Math.round(workspaceZoomFactor * 100)}%`
                                         : `Current scale: ${Math.round(workspaceZoomFactor * 100)}%`}
                                     </Text>
@@ -17021,7 +17036,7 @@ export function App() {
                                         -
                                       </Button>
                                       <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
-                                        {locale === 'zh-CN' ? '恢复默认' : 'Reset'}
+                                        {isChineseDesktopUiLocale(locale) ? '恢复默认' : 'Reset'}
                                       </Button>
                                       <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>
                                         +
@@ -17035,7 +17050,7 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '网络出口' : 'Network Egress'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '网络出口' : 'Network Egress'}</Text>
                                     <Stack gap={6}>
                                       {currentNetworkEgressRows.map((row) => (
                                         <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
@@ -17045,7 +17060,7 @@ export function App() {
                                       ))}
                                       {currentNetworkEgressError ? (
                                         <Text size="xs" c="dimmed">
-                                          {locale === 'zh-CN' ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                          {isChineseDesktopUiLocale(locale) ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
                                         </Text>
                                       ) : null}
                                     </Stack>
@@ -17053,7 +17068,7 @@ export function App() {
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '连接状态' : 'Connection Status'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '连接状态' : 'Connection Status'}</Text>
                                     <Stack gap={6}>
                                       {connectionLatencyRows.map((row) => (
                                         <Box key={row.id}>
@@ -17074,7 +17089,7 @@ export function App() {
                                           });
                                         }}
                                       >
-                                        {locale === 'zh-CN' ? '查看网络请求日志' : 'Open Network Logs'}
+                                        {isChineseDesktopUiLocale(locale) ? '查看网络请求日志' : 'Open Network Logs'}
                                       </Button>
                                     ) : null}
                                   </Stack>
@@ -17085,15 +17100,15 @@ export function App() {
                               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `当前：${defaultCustomerLanguageLabel}`
                                         : `Current: ${defaultCustomerLanguageLabel}`}
                                     </Text>
                                     <Tooltip
                                       label={
-                                        locale === 'zh-CN'
+                                        isChineseDesktopUiLocale(locale)
                                           ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
                                           : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
                                       }
@@ -17101,16 +17116,16 @@ export function App() {
                                       openDelay={120}
                                     >
                                       <Text size="xs" c="dimmed" style={{ width: 'fit-content' }}>
-                                        {locale === 'zh-CN' ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                        {isChineseDesktopUiLocale(locale) ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
                                       </Text>
                                     </Tooltip>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '发送前预览' : 'Pre-send Preview'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
                                         : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
                                     </Text>
@@ -17123,13 +17138,13 @@ export function App() {
                                 <Card withBorder>
                                   <Group justify="space-between" align="center">
                                     <Box>
-                                      <Text fw={700}>{locale === 'zh-CN' ? '声音提醒' : 'Sound Alerts'}</Text>
+                                      <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '声音提醒' : 'Sound Alerts'}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {isMuted
-                                          ? locale === 'zh-CN'
+                                          ? isChineseDesktopUiLocale(locale)
                                             ? '当前已静音。'
                                             : 'Muted currently.'
-                                          : locale === 'zh-CN'
+                                          : isChineseDesktopUiLocale(locale)
                                             ? '当前允许客户端声音提醒。'
                                             : 'Client sound alerts are enabled.'}
                                       </Text>
@@ -17147,16 +17162,16 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '输入操作' : 'Input'}</Text>
-                                    <Text size="sm" c="dimmed">Enter：{locale === 'zh-CN' ? '发送消息' : 'Send message'}</Text>
-                                    <Text size="sm" c="dimmed">Shift + Enter：{locale === 'zh-CN' ? '换行' : 'New line'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '输入操作' : 'Input'}</Text>
+                                    <Text size="sm" c="dimmed">Enter：{isChineseDesktopUiLocale(locale) ? '发送消息' : 'Send message'}</Text>
+                                    <Text size="sm" c="dimmed">Shift + Enter：{isChineseDesktopUiLocale(locale) ? '换行' : 'New line'}</Text>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '工作区缩放' : 'Workspace Zoom'}</Text>
-                                    <Text size="sm" c="dimmed">⌘ / Ctrl + +：{locale === 'zh-CN' ? '放大' : 'Zoom in'}</Text>
-                                    <Text size="sm" c="dimmed">⌘ / Ctrl + -：{locale === 'zh-CN' ? '缩小' : 'Zoom out'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + +：{isChineseDesktopUiLocale(locale) ? '放大' : 'Zoom in'}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + -：{isChineseDesktopUiLocale(locale) ? '缩小' : 'Zoom out'}</Text>
                                   </Stack>
                                 </Card>
                               </SimpleGrid>
@@ -17165,15 +17180,15 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{locale === 'zh-CN' ? '当前账号' : 'Current Account'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account'}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
+                                      {isChineseDesktopUiLocale(locale) ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                      {isChineseDesktopUiLocale(locale) ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `最后登录时间：${currentAccountLastLoginText}`
                                         : `Last sign-in: ${currentAccountLastLoginText}`}
                                     </Text>
@@ -17183,23 +17198,23 @@ export function App() {
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{locale === 'zh-CN' ? '登录密码' : 'Login Password'}</Text>
+                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '登录密码' : 'Login Password'}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '修改当前客户端账号的登录密码。'
                                             : 'Change the login password for this client account.'}
                                         </Text>
                                       </Box>
                                       <Button size="xs" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
-                                        {locale === 'zh-CN' ? '修改密码' : 'Change'}
+                                        {isChineseDesktopUiLocale(locale) ? '修改密码' : 'Change'}
                                       </Button>
                                     </Group>
                                     <Divider />
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{locale === 'zh-CN' ? '退出登录' : 'Sign out'}</Text>
+                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '退出登录' : 'Sign out'}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '退出前会弹出确认，避免误操作。'
                                             : 'Sign-out requires confirmation to prevent accidental operation.'}
                                         </Text>
@@ -17221,44 +17236,44 @@ export function App() {
                               <Card withBorder>
                                 <Stack gap="sm">
                                   <Box>
-                                    <Text fw={700}>{locale === 'zh-CN' ? '客户端信息' : 'Client Info'}</Text>
+                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '客户端信息' : 'Client Info'}</Text>
                                     <Text size="sm" c="dimmed" mt={4}>
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `运行模式：${summary?.options.runtimeMode ?? '-'}`
                                         : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `设备 ID：${summary?.identity.deviceId ?? '-'}`
                                         : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
                                         : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
                                         : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
                                         : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
                                         : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
                                         : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
                                         : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
                                     </Text>
@@ -17267,15 +17282,15 @@ export function App() {
                                   <Group justify="space-between" align="center" wrap="nowrap">
                                     <Box>
                                       <Group gap={8} align="center">
-                                        <Text fw={700}>{locale === 'zh-CN' ? '版本信息' : 'Version'}</Text>
+                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '版本信息' : 'Version'}</Text>
                                         {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
                                           <Badge size="sm" color="green" variant="light">
-                                            {locale === 'zh-CN' ? '有新版本' : 'New'}
+                                            {isChineseDesktopUiLocale(locale) ? '有新版本' : 'New'}
                                           </Badge>
                                         ) : null}
                                       </Group>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {locale === 'zh-CN' ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                        {isChineseDesktopUiLocale(locale) ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
                                       </Text>
                                     </Box>
                                     <Button
@@ -17285,7 +17300,7 @@ export function App() {
                                       loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
                                       onClick={() => void handleManualAppUpdateCheck()}
                                     >
-                                      {locale === 'zh-CN' ? '检查更新' : 'Check update'}
+                                      {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check update'}
                                     </Button>
                                   </Group>
                                 </Stack>
@@ -17294,26 +17309,26 @@ export function App() {
                             {effectiveSelectedSettingsSection === 'plugins' && isEngineeringModeEnabled ? (
                               <Stack gap="sm">
                                 <Group gap="xs" className="plugin-list-compact-summary">
-                                  <Badge size="sm" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
-                                  <Badge size="sm" variant="light" color="green">{locale === 'zh-CN' ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
+                                  <Badge size="sm" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'} {pluginResolution?.effective.plugins.length ?? 0}</Badge>
+                                  <Badge size="sm" variant="light" color="green">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'} {summary?.plugins.length ?? 0}</Badge>
                                   <Badge size="sm" variant="light" color={(pluginExecution?.issueCount ?? 0) > 0 ? 'orange' : 'gray'}>
-                                    {locale === 'zh-CN' ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
+                                    {isChineseDesktopUiLocale(locale) ? '问题' : 'Issues'} {pluginExecution?.issueCount ?? 0}
                                   </Badge>
                                 </Group>
                                 <Card withBorder p="sm" className="plugin-debug-card plugin-list-compact-card">
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{locale === 'zh-CN' ? '插件列表' : 'Plugin List'}</Text>
+                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '插件列表' : 'Plugin List'}</Text>
                                         <Text size="xs" c="dimmed" mt={2}>
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '当前解析生效与客户端加载状态。'
                                             : 'Effective and loaded client plugins.'}
                                         </Text>
                                       </Box>
                                       <Group gap="xs">
                                         <Button size="xs" variant="light" onClick={() => void refreshPluginResolutionSnapshot()}>
-                                          {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                                         </Button>
                                         <Button
                                           size="xs"
@@ -17324,7 +17339,7 @@ export function App() {
                                             setSelectedSettingsSection('about');
                                           }}
                                         >
-                                          {locale === 'zh-CN' ? '关闭' : 'Disable'}
+                                          {isChineseDesktopUiLocale(locale) ? '关闭' : 'Disable'}
                                         </Button>
                                       </Group>
                                     </Group>
@@ -17337,7 +17352,7 @@ export function App() {
                                               {plugin.version} · {plugin.source}
                                               {plugin.activationPolicy ? ` · ${plugin.activationPolicy}` : ''}
                                               {plugin.targetPlatforms.length
-                                                ? ` · ${locale === 'zh-CN' ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
+                                                ? ` · ${isChineseDesktopUiLocale(locale) ? '应用于' : 'Used by'}: ${plugin.targetPlatforms.join(', ')}`
                                                 : ''}
                                             </Text>
                                             {plugin.targetViewIds.length ? (
@@ -17346,17 +17361,17 @@ export function App() {
                                           </Box>
                                           <Group gap={4}>
                                             {plugin.effective ? (
-                                              <Badge size="xs" variant="light">{locale === 'zh-CN' ? '生效' : 'Effective'}</Badge>
+                                              <Badge size="xs" variant="light">{isChineseDesktopUiLocale(locale) ? '生效' : 'Effective'}</Badge>
                                             ) : null}
                                             {plugin.loaded ? (
-                                              <Badge size="xs" color="green" variant="light">{locale === 'zh-CN' ? '已加载' : 'Loaded'}</Badge>
+                                              <Badge size="xs" color="green" variant="light">{isChineseDesktopUiLocale(locale) ? '已加载' : 'Loaded'}</Badge>
                                             ) : null}
                                           </Group>
                                         </Group>
                                       ))}
                                       {!pluginListRows.length ? (
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN' ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
+                                          {isChineseDesktopUiLocale(locale) ? '当前没有插件运行记录。' : 'No plugin runtime records currently.'}
                                         </Text>
                                       ) : null}
                                     </Stack>
@@ -17368,41 +17383,41 @@ export function App() {
                             <Card withBorder className="plugin-debug-card">
                               <Stack gap="md">
                                 <Box>
-                                  <Text fw={700}>{locale === 'zh-CN' ? '插件运行时调试' : 'Plugin Runtime Debug'}</Text>
+                                  <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '插件运行时调试' : 'Plugin Runtime Debug'}</Text>
                                   <Text c="dimmed" size="sm" mt={6}>
-                                    {locale === 'zh-CN'
+                                    {isChineseDesktopUiLocale(locale)
                                       ? '内部面板。手动触发正式 resolve、挂载调试覆盖、清除覆盖，并直接查看当前解析快照。'
                                       : 'Internal panel for manual official resolve, debug override attach/clear, and runtime snapshot inspection.'}
                                   </Text>
                                 </Box>
                                 <SimpleGrid cols={2} spacing="md" verticalSpacing="sm">
                                   <TextInput
-                                    label={locale === 'zh-CN' ? '插件 ID' : 'Plugin ID'}
+                                    label={isChineseDesktopUiLocale(locale) ? '插件 ID' : 'Plugin ID'}
                                     placeholder={inferredPluginId}
                                     value={pluginDebugPluginId}
                                     onChange={(event) => setPluginDebugPluginId(event.currentTarget.value)}
                                   />
                                   <TextInput
-                                    label={locale === 'zh-CN' ? '平台' : 'Platform'}
+                                    label={isChineseDesktopUiLocale(locale) ? '平台' : 'Platform'}
                                     placeholder={inferredPluginPlatform}
                                     value={pluginDebugPlatform}
                                     onChange={(event) => setPluginDebugPlatform(event.currentTarget.value)}
                                   />
                                   <TextInput
-                                    label={locale === 'zh-CN' ? '调试原因' : 'Debug Reason'}
-                                    placeholder={locale === 'zh-CN' ? '可选，默认 manual_debug_override' : 'Optional, defaults to manual_debug_override'}
+                                    label={isChineseDesktopUiLocale(locale) ? '调试原因' : 'Debug Reason'}
+                                    placeholder={isChineseDesktopUiLocale(locale) ? '可选，默认 manual_debug_override' : 'Optional, defaults to manual_debug_override'}
                                     value={pluginDebugReason}
                                     onChange={(event) => setPluginDebugReason(event.currentTarget.value)}
                                   />
                                   <TextInput
-                                    label={locale === 'zh-CN' ? '调试会话 ID' : 'Debug Session ID'}
-                                    placeholder={locale === 'zh-CN' ? '输入 control-service 会话 ID' : 'Enter control-service session ID'}
+                                    label={isChineseDesktopUiLocale(locale) ? '调试会话 ID' : 'Debug Session ID'}
+                                    placeholder={isChineseDesktopUiLocale(locale) ? '输入 control-service 会话 ID' : 'Enter control-service session ID'}
                                     value={pluginDebugSessionId}
                                     onChange={(event) => setPluginDebugSessionId(event.currentTarget.value)}
                                   />
                                   <TextInput
-                                    label={locale === 'zh-CN' ? '相关请求 ID' : 'Correlation ID'}
-                                    placeholder={locale === 'zh-CN' ? '可选，留空自动生成' : 'Optional, auto-generated when empty'}
+                                    label={isChineseDesktopUiLocale(locale) ? '相关请求 ID' : 'Correlation ID'}
+                                    placeholder={isChineseDesktopUiLocale(locale) ? '可选，留空自动生成' : 'Optional, auto-generated when empty'}
                                     value={pluginCorrelationId}
                                     onChange={(event) => setPluginCorrelationId(event.currentTarget.value)}
                                   />
@@ -17416,7 +17431,7 @@ export function App() {
                                       void refreshPluginResolutionSnapshot();
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '刷新快照' : 'Refresh Snapshot'}
+                                    {isChineseDesktopUiLocale(locale) ? '刷新快照' : 'Refresh Snapshot'}
                                   </button>
                                   <button
                                     className="secondary-button"
@@ -17426,7 +17441,7 @@ export function App() {
                                       void handleResolvePluginRegistry();
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '执行 Resolve' : 'Run Resolve'}
+                                    {isChineseDesktopUiLocale(locale) ? '执行 Resolve' : 'Run Resolve'}
                                   </button>
                                   <button
                                     className="secondary-button"
@@ -17436,7 +17451,7 @@ export function App() {
                                       void handleCreatePluginDebugOverride();
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '创建并挂载调试会话' : 'Create And Attach Debug Session'}
+                                    {isChineseDesktopUiLocale(locale) ? '创建并挂载调试会话' : 'Create And Attach Debug Session'}
                                   </button>
                                   <button
                                     className="secondary-button"
@@ -17446,7 +17461,7 @@ export function App() {
                                       void handleAttachPluginDebugOverride();
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '挂载调试覆盖' : 'Attach Debug Override'}
+                                    {isChineseDesktopUiLocale(locale) ? '挂载调试覆盖' : 'Attach Debug Override'}
                                   </button>
                                   <button
                                     className="secondary-button secondary-button-ghost"
@@ -17456,7 +17471,7 @@ export function App() {
                                       void handleClearPluginDebugOverride();
                                     }}
                                   >
-                                    {locale === 'zh-CN' ? '清除调试覆盖' : 'Clear Debug Override'}
+                                    {isChineseDesktopUiLocale(locale) ? '清除调试覆盖' : 'Clear Debug Override'}
                                   </button>
                                 </Group>
                                 {pluginActionError ? (
@@ -17470,23 +17485,23 @@ export function App() {
                                 <SimpleGrid cols={2} spacing="md" className="plugin-debug-card__meta">
                                   <Box>
                                     <Text className="plugin-debug-card__label">
-                                      {locale === 'zh-CN' ? '正式解析' : 'Official Resolve'}
+                                      {isChineseDesktopUiLocale(locale) ? '正式解析' : 'Official Resolve'}
                                     </Text>
                                     <Stack gap={4} mt={8}>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '状态：' : 'Status: '}
+                                        {isChineseDesktopUiLocale(locale) ? '状态：' : 'Status: '}
                                         <Text span fw={700}>{pluginResolution?.official.status ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '解析插件数：' : 'Plugin count: '}
+                                        {isChineseDesktopUiLocale(locale) ? '解析插件数：' : 'Plugin count: '}
                                         <Text span fw={700}>{pluginResolution?.official.pluginCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '资源状态：' : 'Artifacts: '}
+                                        {isChineseDesktopUiLocale(locale) ? '资源状态：' : 'Artifacts: '}
                                         <Text span fw={700}>{pluginResolution?.official.artifactStatus ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '资源准备：' : 'Prepared: '}
+                                        {isChineseDesktopUiLocale(locale) ? '资源准备：' : 'Prepared: '}
                                         <Text span fw={700}>
                                           {pluginResolution?.official.preparedPluginCount ?? 0}
                                           {' / '}
@@ -17494,26 +17509,26 @@ export function App() {
                                         </Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '撤销插件数：' : 'Revoked count: '}
+                                        {isChineseDesktopUiLocale(locale) ? '撤销插件数：' : 'Revoked count: '}
                                         <Text span fw={700}>{pluginResolution?.official.revokedPluginCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '工作区会话：' : 'Workspace session: '}
+                                        {isChineseDesktopUiLocale(locale) ? '工作区会话：' : 'Workspace session: '}
                                         <Text span fw={700}>{pluginResolution?.official.lastRequest?.workspaceSessionId ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '过期时间：' : 'Expires at: '}
+                                        {isChineseDesktopUiLocale(locale) ? '过期时间：' : 'Expires at: '}
                                         <Text span fw={700}>{pluginResolution?.official.expiresAt ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '错误：' : 'Error: '}
+                                        {isChineseDesktopUiLocale(locale) ? '错误：' : 'Error: '}
                                         <Text span fw={700}>{pluginResolution?.official.lastError ?? '-'}</Text>
                                       </Text>
                                     </Stack>
                                     {pluginResolution?.official.failedPlugins?.length ? (
                                       <Stack gap={6} mt="sm">
                                         <Text size="xs" fw={700} c="dimmed">
-                                          {locale === 'zh-CN' ? '失败插件' : 'Failed plugins'}
+                                          {isChineseDesktopUiLocale(locale) ? '失败插件' : 'Failed plugins'}
                                         </Text>
                                         {pluginResolution.official.failedPlugins.map((plugin) => (
                                           <Text
@@ -17529,42 +17544,42 @@ export function App() {
                                   </Box>
                                   <Box>
                                     <Text className="plugin-debug-card__label">
-                                      {locale === 'zh-CN' ? '调试覆盖' : 'Debug Override'}
+                                      {isChineseDesktopUiLocale(locale) ? '调试覆盖' : 'Debug Override'}
                                     </Text>
                                     <Stack gap={4} mt={8}>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '状态：' : 'Status: '}
+                                        {isChineseDesktopUiLocale(locale) ? '状态：' : 'Status: '}
                                         <Text span fw={700}>{pluginResolution?.debug.status ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '会话 ID：' : 'Session ID: '}
+                                        {isChineseDesktopUiLocale(locale) ? '会话 ID：' : 'Session ID: '}
                                         <Text span fw={700}>{pluginResolution?.debug.sessionId ?? pluginResolution?.debug.requestedSessionId ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '插件：' : 'Plugin: '}
+                                        {isChineseDesktopUiLocale(locale) ? '插件：' : 'Plugin: '}
                                         <Text span fw={700}>{pluginResolution?.debug.pluginId ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '平台：' : 'Platform: '}
+                                        {isChineseDesktopUiLocale(locale) ? '平台：' : 'Platform: '}
                                         <Text span fw={700}>{pluginResolution?.debug.platform ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '工作区会话：' : 'Workspace session: '}
+                                        {isChineseDesktopUiLocale(locale) ? '工作区会话：' : 'Workspace session: '}
                                         <Text span fw={700}>{pluginResolution?.debug.workspaceSessionId ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '资源状态：' : 'Artifacts: '}
+                                        {isChineseDesktopUiLocale(locale) ? '资源状态：' : 'Artifacts: '}
                                         <Text span fw={700}>{pluginResolution?.debug.artifactStatus ?? '-'}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '资源大小：' : 'Artifact bytes: '}
+                                        {isChineseDesktopUiLocale(locale) ? '资源大小：' : 'Artifact bytes: '}
                                         <Text span fw={700}>
                                           {pluginResolution?.debug.runtimeBytes ?? 0}
                                           {pluginResolution?.debug.stylesBytes ? ` / ${pluginResolution.debug.stylesBytes}` : ''}
                                         </Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '错误：' : 'Error: '}
+                                        {isChineseDesktopUiLocale(locale) ? '错误：' : 'Error: '}
                                         <Text span fw={700}>{pluginResolution?.debug.lastError ?? '-'}</Text>
                                       </Text>
                                     </Stack>
@@ -17572,7 +17587,7 @@ export function App() {
                                 </SimpleGrid>
                                 <Box>
                                   <Text className="plugin-debug-card__label">
-                                    {locale === 'zh-CN' ? '当前生效插件' : 'Effective Plugins'}
+                                    {isChineseDesktopUiLocale(locale) ? '当前生效插件' : 'Effective Plugins'}
                                   </Text>
                                   <Stack gap={8} mt="sm">
                                     {pluginResolution?.effective.plugins.length ? (
@@ -17591,84 +17606,84 @@ export function App() {
                                       ))
                                     ) : (
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? '当前没有生效插件。' : 'No effective plugins currently.'}
+                                        {isChineseDesktopUiLocale(locale) ? '当前没有生效插件。' : 'No effective plugins currently.'}
                                       </Text>
                                     )}
                                   </Stack>
                                 </Box>
                                 <Box>
                                   <Text className="plugin-debug-card__label">
-                                    {locale === 'zh-CN' ? '平台执行状态' : 'Platform Runtime Status'}
+                                    {isChineseDesktopUiLocale(locale) ? '平台执行状态' : 'Platform Runtime Status'}
                                   </Text>
                                   <Stack gap={8} mt="sm">
                                     {pluginExecution?.platforms.length ? (
                                       pluginExecution.platforms.map((platformState) => {
                                         const detailLabel =
                                           platformState.detail === 'resolved-registry'
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '正式解析'
                                               : 'Registry resolved'
                                             : platformState.detail === 'resolved-debug-override'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '调试覆盖'
                                                 : 'Debug override'
                                             : platformState.detail === 'fallback-local-root'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '本地根回退'
                                                 : 'Local root fallback'
                                                 : platformState.detail === 'degraded-artifact-prepare-failed'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '资源准备失败'
                                                     : 'Artifact prepare failed'
                                                 : platformState.detail === 'degraded-artifact-missing-runtime'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '缺少运行时资源'
                                                     : 'Missing runtime artifact'
                                                 : platformState.detail === 'degraded-artifact-invalid-entry'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '运行时入口无效'
                                                     : 'Invalid runtime entry'
                                                 : platformState.detail === 'degraded-artifact-evaluation-failed'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '运行时代码评估失败'
                                                     : 'Runtime evaluation failed'
                                                 : platformState.detail === 'degraded-artifact-bootstrap-failed'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '运行时启动失败'
                                                     : 'Runtime bootstrap failed'
                                                 : platformState.detail === 'degraded-missing-local-implementation'
-                                                  ? locale === 'zh-CN'
+                                                  ? isChineseDesktopUiLocale(locale)
                                                     ? '缺少本地实现'
                                                     : 'Missing local implementation'
                                                 : platformState.detail === 'degraded-missing-dependency'
-                                                    ? locale === 'zh-CN'
+                                                    ? isChineseDesktopUiLocale(locale)
                                                       ? '缺少依赖'
                                                       : 'Missing dependency'
                                                     : platformState.detail === 'degraded-unsupported-runtime-mode'
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? '运行模式不兼容'
                                                         : 'Unsupported runtime mode'
                                                     : platformState.detail === 'degraded-mixed'
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? '多重降级'
                                                         : 'Multiple degradation'
-                                                      : locale === 'zh-CN'
+                                                      : isChineseDesktopUiLocale(locale)
                                                         ? '缺少根插件'
                                                         : 'Missing root';
                                         const badgeLabel =
                                           platformState.status === 'resolved'
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '已解析'
                                               : 'Resolved'
                                             : platformState.status === 'fallback'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '本地回退'
                                                 : 'Fallback'
                                               : platformState.status === 'degraded'
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '降级'
                                                   : 'Degraded'
-                                                : locale === 'zh-CN'
+                                                : isChineseDesktopUiLocale(locale)
                                                   ? '缺失'
                                                   : 'Missing';
                                         const badgeColor =
@@ -17681,14 +17696,14 @@ export function App() {
                                                 : 'red';
                                         const loadedLabel =
                                           platformState.loadedStatus === 'loaded'
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '已加载'
                                               : 'Loaded'
                                             : platformState.loadedStatus === 'partial'
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '部分加载'
                                                 : 'Partially loaded'
-                                              : locale === 'zh-CN'
+                                              : isChineseDesktopUiLocale(locale)
                                                 ? '未加载'
                                                 : 'Not loaded';
 
@@ -17714,21 +17729,21 @@ export function App() {
                                               (platformState.expectedSource !== platformState.source ||
                                                 platformState.expectedPluginId !== platformState.pluginId) ? (
                                                 <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN' ? '期望：' : 'Expected: '}
+                                                  {isChineseDesktopUiLocale(locale) ? '期望：' : 'Expected: '}
                                                   {platformState.expectedPluginId ?? '-'}
                                                   {platformState.expectedSource ? ` · ${platformState.expectedSource}` : ''}
                                                 </Text>
                                               ) : null}
                                               {platformState.issueCount > 0 ? (
                                                 <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN' ? '问题：' : 'Issues: '}
+                                                  {isChineseDesktopUiLocale(locale) ? '问题：' : 'Issues: '}
                                                   {platformState.issueReasons
                                                     .map((reason) => resolveExecutionIssueReasonLabel(reason))
                                                     .join(', ') || '-'}
                                                 </Text>
                                               ) : null}
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '加载：' : 'Loaded: '}
+                                                {isChineseDesktopUiLocale(locale) ? '加载：' : 'Loaded: '}
                                                 {loadedLabel}
                                                 {platformState.loadedHandleCount > 0
                                                   ? ` · ${platformState.loadedHandleCount}`
@@ -17739,13 +17754,13 @@ export function App() {
                                               </Text>
                                               {platformState.loadedExecutionPaths.length > 0 ? (
                                                 <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN' ? '执行路径：' : 'Execution path: '}
+                                                  {isChineseDesktopUiLocale(locale) ? '执行路径：' : 'Execution path: '}
                                                   {platformState.loadedExecutionPaths.join(', ')}
                                                 </Text>
                                               ) : null}
                                               {platformState.loadedArtifactFailureReasons.length > 0 ? (
                                                 <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN' ? '失败分类：' : 'Failure reason: '}
+                                                  {isChineseDesktopUiLocale(locale) ? '失败分类：' : 'Failure reason: '}
                                                   {platformState.loadedArtifactFailureReasons
                                                     .map((reason) => resolveArtifactFailureReasonLabel(reason))
                                                     .join(', ')}
@@ -17753,7 +17768,7 @@ export function App() {
                                               ) : null}
                                               {platformState.loadedArtifactErrors.length > 0 ? (
                                                 <Text size="xs" c="dimmed">
-                                                  {locale === 'zh-CN' ? '执行错误：' : 'Execution error: '}
+                                                  {isChineseDesktopUiLocale(locale) ? '执行错误：' : 'Execution error: '}
                                                   {platformState.loadedArtifactErrors.join(' | ')}
                                                 </Text>
                                               ) : null}
@@ -17766,7 +17781,7 @@ export function App() {
                                       })
                                     ) : (
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? '当前没有平台执行状态。'
                                           : 'No platform execution status currently.'}
                                       </Text>
@@ -17775,7 +17790,7 @@ export function App() {
                                 </Box>
                                 <Box>
                                   <Text className="plugin-debug-card__label">
-                                    {locale === 'zh-CN' ? '平台运行时观测' : 'Platform Runtime Observed State'}
+                                    {isChineseDesktopUiLocale(locale) ? '平台运行时观测' : 'Platform Runtime Observed State'}
                                   </Text>
                                   <Stack gap={8} mt="sm">
                                     {summary?.pluginObserved?.platforms.length ? (
@@ -17791,7 +17806,7 @@ export function App() {
                                               {platformState.targetPlatform}
                                             </Text>
                                             <Text size="xs" c="dimmed">
-                                              {locale === 'zh-CN' ? '登录态：' : 'Auth: '}
+                                              {isChineseDesktopUiLocale(locale) ? '登录态：' : 'Auth: '}
                                               {resolveObservedAuthStateLabel(platformState.authState)}
                                               {platformState.authObservation?.source
                                                 ? ` · ${resolveObservedSourceLabel(platformState.authObservation.source)}`
@@ -17800,12 +17815,12 @@ export function App() {
                                                 ? ` · ${platformState.authObservation.confidence.toFixed(2)}`
                                                 : ''}
                                               {platformState.accountId
-                                                ? ` · ${locale === 'zh-CN' ? '账号：' : 'Account: '}${platformState.accountId}`
+                                                ? ` · ${isChineseDesktopUiLocale(locale) ? '账号：' : 'Account: '}${platformState.accountId}`
                                                 : ''}
                                             </Text>
                                             {platformState.identity ? (
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '身份：' : 'Identity: '}
+                                                {isChineseDesktopUiLocale(locale) ? '身份：' : 'Identity: '}
                                                 {platformState.identity.displayName ||
                                                   platformState.identity.uid ||
                                                   platformState.identity.accountId}
@@ -17822,7 +17837,7 @@ export function App() {
                                             ) : null}
                                             {platformState.currentConversation ? (
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '当前会话：' : 'Conversation: '}
+                                                {isChineseDesktopUiLocale(locale) ? '当前会话：' : 'Conversation: '}
                                                 {platformState.currentConversation.title}
                                                 {platformState.conversationObservation?.source
                                                   ? ` · ${resolveObservedSourceLabel(platformState.conversationObservation.source)}`
@@ -17837,19 +17852,19 @@ export function App() {
                                             ) : null}
                                             {platformState.conversationObservation?.sourceSignals?.length ? (
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '会话信号：' : 'Conversation signals: '}
+                                                {isChineseDesktopUiLocale(locale) ? '会话信号：' : 'Conversation signals: '}
                                                 {formatObservedSignals(
                                                   platformState.conversationObservation.sourceSignals
                                                 )}
                                               </Text>
                                             ) : null}
                                             <Text size="xs" c="dimmed">
-                                              {locale === 'zh-CN' ? '输入区：' : 'Input: '}
+                                              {isChineseDesktopUiLocale(locale) ? '输入区：' : 'Input: '}
                                               {platformState.isReady
-                                                ? locale === 'zh-CN'
+                                                ? isChineseDesktopUiLocale(locale)
                                                   ? '可用'
                                                   : 'Ready'
-                                                : locale === 'zh-CN'
+                                                : isChineseDesktopUiLocale(locale)
                                                   ? '未就绪'
                                                   : 'Not ready'}
                                               {platformState.inputObservation?.source
@@ -17867,13 +17882,13 @@ export function App() {
                                             </Text>
                                             {platformState.inputObservation?.sourceSignals?.length ? (
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '输入信号：' : 'Input signals: '}
+                                                {isChineseDesktopUiLocale(locale) ? '输入信号：' : 'Input signals: '}
                                                 {formatObservedSignals(platformState.inputObservation.sourceSignals)}
                                               </Text>
                                             ) : null}
                                             {platformState.runtimeState ? (
                                               <Text size="xs" c="dimmed">
-                                                {locale === 'zh-CN' ? '运行时：' : 'Runtime: '}
+                                                {isChineseDesktopUiLocale(locale) ? '运行时：' : 'Runtime: '}
                                                 {platformState.runtimeState.pluginId}
                                                 {platformState.runtimeState.version
                                                   ? ` · ${platformState.runtimeState.version}`
@@ -17894,13 +17909,13 @@ export function App() {
                                               return (
                                                 <>
                                                   <Text size="xs" c="dimmed">
-                                                    {locale === 'zh-CN' ? '运行时校验：' : 'Runtime validation: '}
+                                                    {isChineseDesktopUiLocale(locale) ? '运行时校验：' : 'Runtime validation: '}
                                                     {resolveRuntimeValidationStatusLabel(
                                                       runtimeValidation.status,
                                                       locale
                                                     )}
                                                     {runtimeValidation.retryCount > 0
-                                                      ? ` · ${locale === 'zh-CN' ? '重试' : 'retry'} ${runtimeValidation.retryCount}`
+                                                      ? ` · ${isChineseDesktopUiLocale(locale) ? '重试' : 'retry'} ${runtimeValidation.retryCount}`
                                                       : ''}
                                                     {runtimeValidation.lastCheckedAt
                                                       ? ` · ${runtimeValidation.lastCheckedAt}`
@@ -17910,27 +17925,27 @@ export function App() {
                                                   runtimeValidation.lastInstalledAt ||
                                                   runtimeValidation.lastRetryAt ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '校验时间：' : 'Validation timing: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '校验时间：' : 'Validation timing: '}
                                                       {runtimeValidation.lastScheduledAt
-                                                        ? `${locale === 'zh-CN' ? '排队' : 'scheduled'} ${runtimeValidation.lastScheduledAt}`
-                                                        : locale === 'zh-CN'
+                                                        ? `${isChineseDesktopUiLocale(locale) ? '排队' : 'scheduled'} ${runtimeValidation.lastScheduledAt}`
+                                                        : isChineseDesktopUiLocale(locale)
                                                           ? '排队 -'
                                                           : 'scheduled -'}
                                                       {runtimeValidation.lastInstalledAt
-                                                        ? ` · ${locale === 'zh-CN' ? '安装' : 'installed'} ${runtimeValidation.lastInstalledAt}`
+                                                        ? ` · ${isChineseDesktopUiLocale(locale) ? '安装' : 'installed'} ${runtimeValidation.lastInstalledAt}`
                                                         : ''}
                                                       {runtimeValidation.lastRetryAt
-                                                        ? ` · ${locale === 'zh-CN' ? '重试' : 'retry'} ${runtimeValidation.lastRetryAt}`
+                                                        ? ` · ${isChineseDesktopUiLocale(locale) ? '重试' : 'retry'} ${runtimeValidation.lastRetryAt}`
                                                         : ''}
                                                     </Text>
                                                   ) : null}
                                                   {runtimeValidation.lastManualProbeAt ||
                                                   runtimeValidation.lastManualReinjectAt ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '手动操作：' : 'Manual actions: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '手动操作：' : 'Manual actions: '}
                                                       {runtimeValidation.lastManualProbeAt
-                                                        ? `${locale === 'zh-CN' ? '探针' : 'probe'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualProbeStatus || 'ok', locale)} · ${runtimeValidation.lastManualProbeAt}`
-                                                        : locale === 'zh-CN'
+                                                        ? `${isChineseDesktopUiLocale(locale) ? '探针' : 'probe'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualProbeStatus || 'ok', locale)} · ${runtimeValidation.lastManualProbeAt}`
+                                                        : isChineseDesktopUiLocale(locale)
                                                           ? '探针 -'
                                                           : 'probe -'}
                                                       {typeof runtimeValidation.lastManualProbeRuntimeInstalled ===
@@ -17942,16 +17957,16 @@ export function App() {
                                                         ? ` · outgoing ${runtimeValidation.lastManualProbeOutgoingSendInstalled ? 'yes' : 'no'}`
                                                         : ''}
                                                       {runtimeValidation.lastManualReinjectAt
-                                                        ? ` · ${locale === 'zh-CN' ? '重注入' : 'reinject'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualReinjectStatus || 'ok', locale)} · ${runtimeValidation.lastManualReinjectAt}`
+                                                        ? ` · ${isChineseDesktopUiLocale(locale) ? '重注入' : 'reinject'} ${resolveRuntimeValidationActionLabel(runtimeValidation.lastManualReinjectStatus || 'ok', locale)} · ${runtimeValidation.lastManualReinjectAt}`
                                                         : ''}
                                                     </Text>
                                                   ) : null}
                                                   {runtimeValidation.lastError || runtimeValidation.lastUrl ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '校验上下文：' : 'Validation context: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '校验上下文：' : 'Validation context: '}
                                                       {runtimeValidation.lastError
                                                         ? runtimeValidation.lastError
-                                                        : locale === 'zh-CN'
+                                                        : isChineseDesktopUiLocale(locale)
                                                           ? '无错误'
                                                           : 'no error'}
                                                       {runtimeValidation.lastUrl
@@ -17973,10 +17988,10 @@ export function App() {
                                               return (
                                                 <>
                                                   <Text size="xs" c="dimmed">
-                                                    {locale === 'zh-CN' ? '运行时信号：' : 'Runtime signals: '}
+                                                    {isChineseDesktopUiLocale(locale) ? '运行时信号：' : 'Runtime signals: '}
                                                     {runtimeSignals.authState
                                                       ? `${runtimeSignals.authState}`
-                                                      : locale === 'zh-CN'
+                                                      : isChineseDesktopUiLocale(locale)
                                                         ? '未上报'
                                                         : 'n/a'}
                                                     {runtimeSignals.lastSignalType
@@ -17986,7 +18001,7 @@ export function App() {
                                                       ? ` · ${runtimeSignals.lastOccurredAt}`
                                                       : ''}
                                                     {runtimeSignals.pageRuntimeArtifact
-                                                      ? locale === 'zh-CN'
+                                                      ? isChineseDesktopUiLocale(locale)
                                                         ? ' · artifact'
                                                         : ' · artifact'
                                                       : ''}
@@ -17995,7 +18010,7 @@ export function App() {
                                                   runtimeSignals.conversationId ||
                                                   runtimeSignals.chatId ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '运行时会话：' : 'Runtime conversation: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '运行时会话：' : 'Runtime conversation: '}
                                                       {runtimeSignals.conversationTitle ||
                                                         runtimeSignals.conversationId ||
                                                         runtimeSignals.chatId}
@@ -18009,8 +18024,8 @@ export function App() {
                                                   ) : null}
                                                   {runtimeSignals.inputSelector || runtimeSignals.inputKind ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '运行时输入：' : 'Runtime input: '}
-                                                      {runtimeSignals.inputKind || (locale === 'zh-CN' ? '未知' : 'unknown')}
+                                                      {isChineseDesktopUiLocale(locale) ? '运行时输入：' : 'Runtime input: '}
+                                                      {runtimeSignals.inputKind || (isChineseDesktopUiLocale(locale) ? '未知' : 'unknown')}
                                                       {runtimeSignals.inputSelector
                                                         ? ` · ${runtimeSignals.inputSelector}`
                                                         : ''}
@@ -18030,7 +18045,7 @@ export function App() {
                                               return (
                                                 <>
                                                   <Text size="xs" c="dimmed">
-                                                    {locale === 'zh-CN' ? '发送诊断：' : 'Outgoing send: '}
+                                                    {isChineseDesktopUiLocale(locale) ? '发送诊断：' : 'Outgoing send: '}
                                                     {outgoingSend.status}
                                                     {outgoingSend.preparing ? ' · preparing' : ''}
                                                     {outgoingSend.replayInProgress ? ' · replay' : ''}
@@ -18039,13 +18054,13 @@ export function App() {
                                                       : ''}
                                                   </Text>
                                                   <Text size="xs" c="dimmed">
-                                                    {locale === 'zh-CN'
+                                                    {isChineseDesktopUiLocale(locale)
                                                       ? `绑定 ${outgoingSend.bindCount} · 预处理 ${outgoingSend.prepareCount} · 阻断 ${outgoingSend.blockedCount} · 失败 ${outgoingSend.failedCount} · 回放 ${outgoingSend.replayCount} · echo ${outgoingSend.echoMatchedCount} · 待匹配 ${outgoingSend.pendingEchoCount}`
                                                       : `Bind ${outgoingSend.bindCount} · Prepare ${outgoingSend.prepareCount} · Blocked ${outgoingSend.blockedCount} · Failed ${outgoingSend.failedCount} · Replay ${outgoingSend.replayCount} · Echo ${outgoingSend.echoMatchedCount} · Pending ${outgoingSend.pendingEchoCount}`}
                                                   </Text>
                                                   {outgoingSend.input || outgoingSend.sendButton ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '发送节点：' : 'Send nodes: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '发送节点：' : 'Send nodes: '}
                                                       {outgoingSend.input
                                                         ? `input ${outgoingSend.input.selector || '-'}${typeof outgoingSend.input.textLength === 'number' ? ` · ${outgoingSend.input.textLength} chars` : ''}`
                                                         : 'input -'}
@@ -18059,16 +18074,16 @@ export function App() {
                                                   outgoingSend.lastTrigger ||
                                                   outgoingSend.lastTranslationId ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '最近发送：' : 'Last send: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '最近发送：' : 'Last send: '}
                                                       {typeof outgoingSend.lastPrepareAllowed === 'boolean'
                                                         ? outgoingSend.lastPrepareAllowed
-                                                          ? locale === 'zh-CN'
+                                                          ? isChineseDesktopUiLocale(locale)
                                                             ? '允许'
                                                             : 'allowed'
-                                                          : locale === 'zh-CN'
+                                                          : isChineseDesktopUiLocale(locale)
                                                             ? '阻断'
                                                             : 'blocked'
-                                                        : locale === 'zh-CN'
+                                                        : isChineseDesktopUiLocale(locale)
                                                           ? '未知'
                                                           : 'unknown'}
                                                       {outgoingSend.lastPrepareMode
@@ -18094,8 +18109,8 @@ export function App() {
                                                   outgoingSend.lastEchoMessageId ||
                                                   outgoingSend.lastReason ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '发送结果：' : 'Send result: '}
-                                                      {outgoingSend.lastReason || (locale === 'zh-CN' ? '未知' : 'unknown')}
+                                                      {isChineseDesktopUiLocale(locale) ? '发送结果：' : 'Send result: '}
+                                                      {outgoingSend.lastReason || (isChineseDesktopUiLocale(locale) ? '未知' : 'unknown')}
                                                       {outgoingSend.lastEchoMessageId
                                                         ? ` · ${outgoingSend.lastEchoMessageId}`
                                                         : ''}
@@ -18118,14 +18133,14 @@ export function App() {
                                               return (
                                                 <>
                                                   <Text size="xs" c="dimmed">
-                                                    {locale === 'zh-CN' ? '消息观测：' : 'Messages: '}
-                                                    {locale === 'zh-CN'
+                                                    {isChineseDesktopUiLocale(locale) ? '消息观测：' : 'Messages: '}
+                                                    {isChineseDesktopUiLocale(locale)
                                                       ? `总数 ${messageObservation.total} · 收到 ${messageObservation.incomingCount} · 发出 ${messageObservation.outgoingCount} · 重复 ${messageObservation.duplicateCount}`
                                                       : `Total ${messageObservation.total} · Incoming ${messageObservation.incomingCount} · Outgoing ${messageObservation.outgoingCount} · Duplicates ${messageObservation.duplicateCount}`}
                                                   </Text>
                                                   {messageObservation.lastMessageId ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '最近消息：' : 'Last message: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '最近消息：' : 'Last message: '}
                                                       {messageObservation.lastDirection
                                                         ? `${messageObservation.lastDirection} · `
                                                         : ''}
@@ -18143,13 +18158,13 @@ export function App() {
                                                   ) : null}
                                                   {messageObservation.lastConversationId ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '消息会话：' : 'Message conversation: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '消息会话：' : 'Message conversation: '}
                                                       {messageObservation.lastConversationId}
                                                     </Text>
                                                   ) : null}
                                                   {messageObservation.lastSourceSignals?.length ? (
                                                     <Text size="xs" c="dimmed">
-                                                      {locale === 'zh-CN' ? '消息信号：' : 'Message signals: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '消息信号：' : 'Message signals: '}
                                                       {formatObservedSignals(messageObservation.lastSourceSignals)}
                                                     </Text>
                                                   ) : null}
@@ -18218,7 +18233,7 @@ export function App() {
                                                             });
                                                           }}
                                                         >
-                                                          {locale === 'zh-CN' ? '强制探针' : 'Force Probe'}
+                                                          {isChineseDesktopUiLocale(locale) ? '强制探针' : 'Force Probe'}
                                                         </Button>
                                                         <Button
                                                           size="xs"
@@ -18235,7 +18250,7 @@ export function App() {
                                                             });
                                                           }}
                                                         >
-                                                          {locale === 'zh-CN' ? '重新注入' : 'Reinject Runtime'}
+                                                          {isChineseDesktopUiLocale(locale) ? '重新注入' : 'Reinject Runtime'}
                                                         </Button>
                                                       </>
                                                     ) : null}
@@ -18255,11 +18270,11 @@ export function App() {
                                                         });
                                                       }}
                                                     >
-                                                      {locale === 'zh-CN' ? '检查本地归档' : 'Check Local Archive'}
+                                                      {isChineseDesktopUiLocale(locale) ? '检查本地归档' : 'Check Local Archive'}
                                                     </Button>
                                                     {!readbackKey ? (
                                                       <Text size="xs" c="dimmed">
-                                                        {locale === 'zh-CN'
+                                                        {isChineseDesktopUiLocale(locale)
                                                           ? '等待会话观测。'
                                                           : 'Waiting for conversation observation.'}
                                                       </Text>
@@ -18294,26 +18309,26 @@ export function App() {
                                                   {readbackState?.status === 'ready' ? (
                                                     <>
                                                       <Text size="xs" c="dimmed">
-                                                        {locale === 'zh-CN' ? '本地归档：' : 'Archive: '}
-                                                        {locale === 'zh-CN'
+                                                        {isChineseDesktopUiLocale(locale) ? '本地归档：' : 'Archive: '}
+                                                        {isChineseDesktopUiLocale(locale)
                                                           ? `最近 ${readbackState.openResult.summary.recentMessageCount} · 收到 ${readbackState.openResult.summary.incomingMessageCount} · 发出 ${readbackState.openResult.summary.outgoingMessageCount} · 上下文 ${readbackState.contextResult.summary.messageCount}`
                                                           : `Recent ${readbackState.openResult.summary.recentMessageCount} · Incoming ${readbackState.openResult.summary.incomingMessageCount} · Outgoing ${readbackState.openResult.summary.outgoingMessageCount} · Context ${readbackState.contextResult.summary.messageCount}`}
                                                       </Text>
                                                       <Text size="xs" c="dimmed">
-                                                        {locale === 'zh-CN' ? '落库计数：' : 'Persisted counts: '}
-                                                        {locale === 'zh-CN'
+                                                        {isChineseDesktopUiLocale(locale) ? '落库计数：' : 'Persisted counts: '}
+                                                        {isChineseDesktopUiLocale(locale)
                                                           ? `事件 ${readbackState.snapshot.counts.messageEventCount} · 当前 ${readbackState.snapshot.counts.currentMessageCount} · 翻译 ${readbackState.snapshot.counts.translationCount}`
                                                           : `Events ${readbackState.snapshot.counts.messageEventCount} · Current ${readbackState.snapshot.counts.currentMessageCount} · Translations ${readbackState.snapshot.counts.translationCount}`}
                                                       </Text>
                                                       <Text size="xs" c="dimmed">
-                                                        {locale === 'zh-CN' ? '检查时间：' : 'Checked: '}
+                                                        {isChineseDesktopUiLocale(locale) ? '检查时间：' : 'Checked: '}
                                                         {readbackState.checkedAt}
                                                       </Text>
                                                     </>
                                                   ) : null}
                                                   {readbackState?.status === 'failed' ? (
                                                     <Text size="xs" c="red">
-                                                      {locale === 'zh-CN' ? '归档检查失败：' : 'Archive check failed: '}
+                                                      {isChineseDesktopUiLocale(locale) ? '归档检查失败：' : 'Archive check failed: '}
                                                       {readbackState.error}
                                                     </Text>
                                                   ) : null}
@@ -18326,10 +18341,10 @@ export function App() {
                                             variant="light"
                                           >
                                             {platformState.isReady
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '已就绪'
                                                 : 'Ready'
-                                              : locale === 'zh-CN'
+                                              : isChineseDesktopUiLocale(locale)
                                                 ? '观测中'
                                                 : 'Observed'}
                                           </Badge>
@@ -18337,7 +18352,7 @@ export function App() {
                                       ))
                                     ) : (
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? '当前没有平台运行时观测。'
                                           : 'No platform runtime observation currently.'}
                                       </Text>
@@ -18346,20 +18361,20 @@ export function App() {
                                 </Box>
                                 <Box>
                                   <Text className="plugin-debug-card__label">
-                                    {locale === 'zh-CN' ? '当前执行计划' : 'Execution Plan'}
+                                    {isChineseDesktopUiLocale(locale) ? '当前执行计划' : 'Execution Plan'}
                                   </Text>
                                   <Stack gap={8} mt="sm">
                                     <SimpleGrid cols={3} spacing="md" className="plugin-debug-card__meta">
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '计划数：' : 'Plans: '}
+                                        {isChineseDesktopUiLocale(locale) ? '计划数：' : 'Plans: '}
                                         <Text span fw={700}>{pluginExecution?.planCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '回退数：' : 'Fallbacks: '}
+                                        {isChineseDesktopUiLocale(locale) ? '回退数：' : 'Fallbacks: '}
                                         <Text span fw={700}>{pluginExecution?.fallbackCount ?? 0}</Text>
                                       </Text>
                                       <Text size="sm">
-                                        {locale === 'zh-CN' ? '问题数：' : 'Issues: '}
+                                        {isChineseDesktopUiLocale(locale) ? '问题数：' : 'Issues: '}
                                         <Text span fw={700}>{pluginExecution?.issueCount ?? 0}</Text>
                                       </Text>
                                     </SimpleGrid>
@@ -18391,13 +18406,13 @@ export function App() {
                                       ))
                                     ) : (
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? '当前没有生成执行计划。' : 'No execution plans currently.'}
+                                        {isChineseDesktopUiLocale(locale) ? '当前没有生成执行计划。' : 'No execution plans currently.'}
                                       </Text>
                                     )}
                                     {pluginExecution?.issues.length ? (
                                       <Box>
                                         <Text className="plugin-debug-card__label">
-                                          {locale === 'zh-CN' ? '执行问题' : 'Execution Issues'}
+                                          {isChineseDesktopUiLocale(locale) ? '执行问题' : 'Execution Issues'}
                                         </Text>
                                         <Stack gap={8} mt="sm">
                                           {pluginExecution.issues.map((issue, index) => (
@@ -18417,7 +18432,7 @@ export function App() {
                                                 </Text>
                                               </Box>
                                               <Badge color="red" variant="light">
-                                                {locale === 'zh-CN' ? '异常' : 'Issue'}
+                                                {isChineseDesktopUiLocale(locale) ? '异常' : 'Issue'}
                                               </Badge>
                                             </Group>
                                           ))}
@@ -18428,7 +18443,7 @@ export function App() {
                                 </Box>
                                 <Box>
                                   <Text className="plugin-debug-card__label">
-                                    {locale === 'zh-CN' ? '当前已加载运行时插件' : 'Loaded Runtime Plugins'}
+                                    {isChineseDesktopUiLocale(locale) ? '当前已加载运行时插件' : 'Loaded Runtime Plugins'}
                                   </Text>
                                   <Stack gap={8} mt="sm">
                                     {summary?.plugins.length ? (
@@ -18449,7 +18464,7 @@ export function App() {
                                               {' · '}
                                               {plugin.activationPolicy}
                                               {' · '}
-                                              {locale === 'zh-CN' ? '目标平台' : 'Target'}
+                                              {isChineseDesktopUiLocale(locale) ? '目标平台' : 'Target'}
                                               {': '}
                                               {plugin.targetPlatform}
                                             </Text>
@@ -18462,7 +18477,7 @@ export function App() {
                                       ))
                                     ) : (
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN' ? '当前没有已加载运行时插件。' : 'No loaded runtime plugins currently.'}
+                                        {isChineseDesktopUiLocale(locale) ? '当前没有已加载运行时插件。' : 'No loaded runtime plugins currently.'}
                                       </Text>
                                     )}
                                   </Stack>
@@ -18483,35 +18498,35 @@ export function App() {
                               <MobileSectionTitle
                                 className="mobile-section-title--page"
                                 icon={<IconUsersGroup size={18} stroke={1.55} />}
-                                title={locale === 'zh-CN' ? '团队管理' : 'Team Management'}
+                                title={isChineseDesktopUiLocale(locale) ? '团队管理' : 'Team Management'}
                               />
                               <Text c="dimmed" mt={6} size="sm">
-                                {locale === 'zh-CN'
+                                {isChineseDesktopUiLocale(locale)
                                   ? '创建小组并管理小组成员；公司和部门仅按组织服务结果只读展示。'
                                   : 'Create groups and manage group members. Companies and departments are read-only.'}
                               </Text>
                             </Box>
                             <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
                               <Badge variant="light">
-                                {teamOverviewTotalCount} {locale === 'zh-CN' ? '团队' : 'teams'}
+                                {teamOverviewTotalCount} {isChineseDesktopUiLocale(locale) ? '团队' : 'teams'}
                               </Badge>
-                              {teamReadOnly ? <Badge variant="light">{locale === 'zh-CN' ? '只读' : 'Read only'}</Badge> : null}
+                              {teamReadOnly ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '只读' : 'Read only'}</Badge> : null}
                             </Group>
                           </Group>
 
                           <Group mt="md" align="flex-end" className="team-workspace__create-row">
                             <TextInput
-                              label={locale === 'zh-CN' ? '小组名称' : 'Group Name'}
-                              placeholder={locale === 'zh-CN' ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+                              label={isChineseDesktopUiLocale(locale) ? '小组名称' : 'Group Name'}
+                              placeholder={isChineseDesktopUiLocale(locale) ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
                               value={teamCreateName}
                               onChange={(event) => setTeamCreateName(event.currentTarget.value)}
                               style={{ flex: 1, minWidth: 220 }}
                             />
                             <Button onClick={() => void handleCreateTeam()} loading={teamLoading} disabled={teamReadOnly}>
-                              {locale === 'zh-CN' ? '创建小组' : 'Create Group'}
+                              {isChineseDesktopUiLocale(locale) ? '创建小组' : 'Create Group'}
                             </Button>
                             <Button variant="default" onClick={() => void loadMyTeams()} loading={teamLoading}>
-                              {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                             </Button>
                           </Group>
 
@@ -18528,7 +18543,7 @@ export function App() {
                               <Box>
                                 <Text fw={800}>{currentTeamLabel}</Text>
                                 <Text size="xs" c="dimmed">
-                                  {locale === 'zh-CN' ? '来自团队概览' : 'From team overview'}
+                                  {isChineseDesktopUiLocale(locale) ? '来自团队概览' : 'From team overview'}
                                 </Text>
                               </Box>
                               <Badge variant="light">{teamItems.length}</Badge>
@@ -18554,13 +18569,13 @@ export function App() {
                                           <Badge variant="light">{resolveTeamTypeLabel(team.teamType, locale)}</Badge>
                                         </Group>
                                         <Text size="xs" c="dimmed" truncate>
-                                          {locale === 'zh-CN' ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                                          {isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
                                         </Text>
                                       </Box>
                                       <Box className="team-workspace__team-meta">
                                         <Badge variant="light">{resolveTeamRoleLabel(team.myRole, locale)}</Badge>
                                         <Text size="xs" c="dimmed">
-                                          {team.memberCount} {locale === 'zh-CN' ? '人' : 'members'}
+                                          {team.memberCount} {isChineseDesktopUiLocale(locale) ? '人' : 'members'}
                                         </Text>
                                       </Box>
                                     </UnstyledButton>
@@ -18568,10 +18583,10 @@ export function App() {
                                 ) : (
                                   <Box className="team-workspace__empty">
                                     {teamLoading
-                                      ? locale === 'zh-CN'
+                                      ? isChineseDesktopUiLocale(locale)
                                         ? '正在加载团队...'
                                         : 'Loading teams...'
-                                      : locale === 'zh-CN'
+                                      : isChineseDesktopUiLocale(locale)
                                         ? '当前分类暂无团队。'
                                         : 'No teams in this section.'}
                                   </Box>
@@ -18592,21 +18607,21 @@ export function App() {
                                       <Badge variant="light">{resolveTeamTypeLabel(selectedTeam.teamType, locale)}</Badge>
                                     </Group>
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN' ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
+                                      {isChineseDesktopUiLocale(locale) ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
                                       {' · '}
-                                      {selectedTeam.memberCount} {locale === 'zh-CN' ? '成员' : 'members'}
+                                      {selectedTeam.memberCount} {isChineseDesktopUiLocale(locale) ? '成员' : 'members'}
                                     </Text>
                                   </Box>
-                                  {teamMemberLoading ? <Badge variant="light">{locale === 'zh-CN' ? '同步中' : 'Syncing'}</Badge> : null}
+                                  {teamMemberLoading ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '同步中' : 'Syncing'}</Badge> : null}
                                 </Group>
 
                                 {!selectedTeamIsWritableGroup || teamReadOnly ? (
                                   <Box className="team-workspace__notice">
                                     {!selectedTeamIsWritableGroup
-                                      ? locale === 'zh-CN'
+                                      ? isChineseDesktopUiLocale(locale)
                                         ? '该团队类型由后台维护，客户端仅支持查看成员。'
                                         : 'This team type is maintained in admin and is read-only in the client.'
-                                      : locale === 'zh-CN'
+                                      : isChineseDesktopUiLocale(locale)
                                         ? '组织服务暂不可用，写操作已临时禁用。'
                                         : 'Organization service is unavailable, so write actions are disabled.'}
                                   </Box>
@@ -18615,32 +18630,32 @@ export function App() {
                                 {canManageSelectedTeam ? (
                                   <Box className="team-workspace__member-form">
                                     <Group justify="space-between" align="center">
-                                      <Text fw={850}>{locale === 'zh-CN' ? '添加成员' : 'Add Member'}</Text>
+                                      <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}</Text>
                                       <Text size="xs" c="dimmed">
-                                        {locale === 'zh-CN' ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
+                                        {isChineseDesktopUiLocale(locale) ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
                                       </Text>
                                     </Group>
                                     <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
                                       <TextInput
-                                        label={locale === 'zh-CN' ? '登录账号' : 'Username'}
+                                        label={isChineseDesktopUiLocale(locale) ? '登录账号' : 'Username'}
                                         value={teamMemberUsername}
                                         onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
                                       />
                                       <TextInput
-                                        label={locale === 'zh-CN' ? '显示名称' : 'Display Name'}
+                                        label={isChineseDesktopUiLocale(locale) ? '显示名称' : 'Display Name'}
                                         value={teamMemberDisplayName}
                                         onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
                                       />
                                       <TextInput
-                                        label={locale === 'zh-CN' ? '初始密码' : 'Initial Password'}
-                                        placeholder={locale === 'zh-CN' ? '已有账号可留空' : 'Optional for existing users'}
+                                        label={isChineseDesktopUiLocale(locale) ? '初始密码' : 'Initial Password'}
+                                        placeholder={isChineseDesktopUiLocale(locale) ? '已有账号可留空' : 'Optional for existing users'}
                                         value={teamMemberInitialPassword}
                                         onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
                                       />
                                     </SimpleGrid>
                                     <Group justify="flex-end">
                                       <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
-                                        {locale === 'zh-CN' ? '添加成员' : 'Add Member'}
+                                        {isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}
                                       </Button>
                                     </Group>
                                   </Box>
@@ -18648,7 +18663,7 @@ export function App() {
 
                                 <Box className="team-workspace__members">
                                   <Group justify="space-between" align="center" className="team-workspace__section-head">
-                                    <Text fw={850}>{locale === 'zh-CN' ? '成员列表' : 'Members'}</Text>
+                                    <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '成员列表' : 'Members'}</Text>
                                     <Badge variant="light">{teamMembers.length}</Badge>
                                   </Group>
                                   <ScrollArea className="team-workspace__member-scroll" type="auto">
@@ -18676,7 +18691,7 @@ export function App() {
                                                     variant="light"
                                                     onClick={() => void handleSetTeamMemberRole(member, 'admin')}
                                                   >
-                                                    {locale === 'zh-CN' ? '设为管理员' : 'Make Admin'}
+                                                    {isChineseDesktopUiLocale(locale) ? '设为管理员' : 'Make Admin'}
                                                   </Button>
                                                 ) : null}
                                                 {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
@@ -18685,7 +18700,7 @@ export function App() {
                                                     variant="light"
                                                     onClick={() => void handleSetTeamMemberRole(member, 'member')}
                                                   >
-                                                    {locale === 'zh-CN' ? '降为成员' : 'Make Member'}
+                                                    {isChineseDesktopUiLocale(locale) ? '降为成员' : 'Make Member'}
                                                   </Button>
                                                 ) : null}
                                                 {member.teamRole === 'member' ? (
@@ -18695,14 +18710,14 @@ export function App() {
                                                     variant="subtle"
                                                     onClick={() => {
                                                       const confirmed = window.confirm(
-                                                        locale === 'zh-CN' ? '确认移除该成员？' : 'Remove this member?'
+                                                        isChineseDesktopUiLocale(locale) ? '确认移除该成员？' : 'Remove this member?'
                                                       );
                                                       if (confirmed) {
                                                         void handleRemoveTeamMember(member);
                                                       }
                                                     }}
                                                   >
-                                                    {locale === 'zh-CN' ? '移除' : 'Remove'}
+                                                    {isChineseDesktopUiLocale(locale) ? '移除' : 'Remove'}
                                                   </Button>
                                                 ) : null}
                                               </Group>
@@ -18712,10 +18727,10 @@ export function App() {
                                       ) : (
                                         <Box className="team-workspace__empty">
                                           {teamMemberLoading
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '正在加载成员...'
                                               : 'Loading members...'
-                                            : locale === 'zh-CN'
+                                            : isChineseDesktopUiLocale(locale)
                                               ? '暂无成员数据。'
                                               : 'No member data.'}
                                         </Box>
@@ -18726,7 +18741,7 @@ export function App() {
                               </>
                             ) : (
                               <Box className="team-workspace__empty team-workspace__empty--detail">
-                                {locale === 'zh-CN' ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
+                                {isChineseDesktopUiLocale(locale) ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
                               </Box>
                             )}
                           </Box>
@@ -18768,7 +18783,7 @@ export function App() {
                       className="workspace-aside-resize-handle"
                       role="separator"
                       aria-orientation="vertical"
-                      aria-label={locale === 'zh-CN' ? '调整客户标签面板宽度' : 'Resize contact tag panel'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '调整客户标签面板宽度' : 'Resize contact tag panel'}
                       onMouseDown={handlePlatformAsideResizeMouseDown}
                     />
                   ) : null}
@@ -18847,10 +18862,10 @@ export function App() {
                                   {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
                                     <Text size="sm" c="dimmed">
                                       {contactProfileObservedConversation
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? '正在识别并加载当前客户资料…'
                                           : 'Resolving and loading the current customer profile...'
-                                        : locale === 'zh-CN'
+                                        : isChineseDesktopUiLocale(locale)
                                           ? '正在加载当前客户资料…'
                                           : 'Loading current customer profile...'}
                                     </Text>
@@ -18886,7 +18901,7 @@ export function App() {
                                           onClick={resetContactProfileDraft}
                                           disabled={contactProfileSaving}
                                         >
-                                          {locale === 'zh-CN' ? '载入最新' : 'Load latest'}
+                                          {isChineseDesktopUiLocale(locale) ? '载入最新' : 'Load latest'}
                                         </Button>
                                       ) : null}
                                     </Group>
@@ -18894,7 +18909,7 @@ export function App() {
 
                                   {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
                                     <Text size="sm" c="dimmed">
-                                      {locale === 'zh-CN'
+                                      {isChineseDesktopUiLocale(locale)
                                         ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
                                         : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
                                     </Text>
@@ -18906,22 +18921,22 @@ export function App() {
                                   !contactProfileMatchedContact ? (
                                     <Text size="sm" c="dimmed">
                                       {isEffectiveContactProfileServiceUnavailable
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
                                           : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
                                         : contactProfileHasPendingTasks
-                                        ? locale === 'zh-CN'
+                                        ? isChineseDesktopUiLocale(locale)
                                           ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
                                           : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
                                         : contactProfileHasFailedTasks
-                                          ? locale === 'zh-CN'
+                                          ? isChineseDesktopUiLocale(locale)
                                             ? '联系人同步失败，稍后再尝试匹配当前客户。'
                                             : 'Contact sync failed. Retry before matching the current conversation again.'
                                           : !contactProfileHasImported
-                                            ? locale === 'zh-CN'
+                                            ? isChineseDesktopUiLocale(locale)
                                               ? '当前账号还没完成联系人快照同步。'
                                               : 'This account has not completed contact snapshot sync yet.'
-                                            : locale === 'zh-CN'
+                                            : isChineseDesktopUiLocale(locale)
                                               ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
                                               : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
                                     </Text>
@@ -18930,7 +18945,7 @@ export function App() {
                                   {contactProfileMatchedContact && !contactProfileError && !isResolvedContactProfileDetailReady ? (
                                     <Stack gap={8} className="workspace-contact-profile-loading-shell">
                                       <Text size="sm" c="dimmed">
-                                        {locale === 'zh-CN'
+                                        {isChineseDesktopUiLocale(locale)
                                           ? '已命中当前客户，正在同步最新资料…'
                                           : 'Matched the current customer and syncing the latest profile...'}
                                       </Text>
@@ -18947,7 +18962,7 @@ export function App() {
                                     <Stack gap={10}>
                                       {canCreateContactProfileForCurrentConversation ? (
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN'
+                                          {isChineseDesktopUiLocale(locale)
                                             ? '当前会话还没建档。补充标签或资料后点保存，会自动为这个 UID 新建客户档案。'
                                             : 'The current conversation has not been added yet. Fill in tags or profile fields and save to create a contact profile for this UID.'}
                                         </Text>
@@ -18957,17 +18972,17 @@ export function App() {
                                         <Group justify="flex-end" align="center" wrap="nowrap">
                                           <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
                                             {isContactTagSchemaFromService
-                                              ? locale === 'zh-CN'
+                                              ? isChineseDesktopUiLocale(locale)
                                                 ? '服务端 schema'
                                                 : 'Service schema'
-                                              : locale === 'zh-CN'
+                                              : isChineseDesktopUiLocale(locale)
                                                 ? '本地 fallback'
                                                 : 'Local fallback'}
                                           </Badge>
                                         </Group>
                                         {contactProfileTagValuesLoading && contactProfileDetail ? (
                                           <Text size="sm" c="dimmed">
-                                            {locale === 'zh-CN'
+                                            {isChineseDesktopUiLocale(locale)
                                               ? '正在加载这个客户的标签值…'
                                               : 'Loading customer tag values...'}
                                           </Text>
@@ -19024,7 +19039,7 @@ export function App() {
                                                       }
                                                     >
                                                       <option value="">
-                                                        {locale === 'zh-CN' ? '请选择' : 'Select'}
+                                                        {isChineseDesktopUiLocale(locale) ? '请选择' : 'Select'}
                                                       </option>
                                                       {(entry.options ?? []).map((option) => (
                                                         <option key={option.value} value={option.value}>
@@ -19039,11 +19054,11 @@ export function App() {
                                                       onClick={() => {
                                                         void handleOpenContactProfileLanguagePicker();
                                                       }}
-                                                      title={locale === 'zh-CN' ? '选择语种' : 'Select language'}
+                                                      title={isChineseDesktopUiLocale(locale) ? '选择语种' : 'Select language'}
                                                     >
                                                       {entry.value
                                                         ? resolvePortLanguageLabel(locale, entry.value)
-                                                        : locale === 'zh-CN'
+                                                        : isChineseDesktopUiLocale(locale)
                                                           ? '请选择'
                                                           : 'Select'}
                                                     </button>
@@ -19070,7 +19085,7 @@ export function App() {
                                                     className="workspace-contact-profile-inline-swatch"
                                                     type="color"
                                                     aria-label={
-                                                      locale === 'zh-CN'
+                                                      isChineseDesktopUiLocale(locale)
                                                         ? `${entry.label}字段颜色`
                                                         : `${entry.label} field color`
                                                     }
@@ -19116,7 +19131,7 @@ export function App() {
                                       {!contactPanelHasTagValues &&
                                       !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
                                         <Text size="sm" c="dimmed">
-                                          {locale === 'zh-CN' ? '暂无标签或资料' : 'No tags or profile data yet'}
+                                          {isChineseDesktopUiLocale(locale) ? '暂无标签或资料' : 'No tags or profile data yet'}
                                         </Text>
                                       ) : null}
 
@@ -19139,7 +19154,7 @@ export function App() {
                                           loading={contactProfileSaving}
                                           disabled={!contactProfileDraftDirty || shouldBlockIncompatibleContactTagSave}
                                         >
-                                          {locale === 'zh-CN' ? '保存' : 'Save'}
+                                          {isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
                                         </Button>
                                       </Group>
                                     </Stack>
@@ -19148,7 +19163,7 @@ export function App() {
                               </Box>
                             ) : (
                               <Text size="sm" c="dimmed">
-                                {locale === 'zh-CN'
+                                {isChineseDesktopUiLocale(locale)
                                   ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
                                   : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
                               </Text>
@@ -19159,7 +19174,7 @@ export function App() {
                         {selectedPlatformAsideTab === 'platformInfo' ? (
                           <Stack gap="sm">
                             <Card withBorder>
-                              <Text fw={700}>{locale === 'zh-CN' ? '当前平台信息' : 'Current Platform'}</Text>
+                              <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '当前平台信息' : 'Current Platform'}</Text>
                               <Group gap="sm" mt="sm" wrap="nowrap" align="center">
                                 <Box className={`platform-home__card-avatar${selectedInstance && !isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}>
                                   {renderPlatformInstanceAvatarContent({
@@ -19186,13 +19201,13 @@ export function App() {
                               <Stack gap="xs" mt="sm">
                                 <Group justify="space-between">
                                   <Text size="sm" c="dimmed">
-                                    {locale === 'zh-CN' ? '平台' : 'Platform'}
+                                    {isChineseDesktopUiLocale(locale) ? '平台' : 'Platform'}
                                   </Text>
                                   <Text size="sm">{selectedRuntimePlatformLabel}</Text>
                                 </Group>
                                 <Group justify="space-between">
                                   <Text size="sm" c="dimmed">
-                                    {locale === 'zh-CN' ? '当前端口' : 'Current Port'}
+                                    {isChineseDesktopUiLocale(locale) ? '当前端口' : 'Current Port'}
                                   </Text>
                                   <Text size="sm">{selectedPortLabel}</Text>
                                 </Group>
@@ -19210,7 +19225,7 @@ export function App() {
                                 </Group>
                                 <Group justify="space-between" align="flex-start">
                                   <Text size="sm" c="dimmed">
-                                    {locale === 'zh-CN' ? '主页' : 'Home URL'}
+                                    {isChineseDesktopUiLocale(locale) ? '主页' : 'Home URL'}
                                   </Text>
                                   <Text size="sm" ta="right" maw={160}>
                                     {selectedInstance?.sourceUrl ?? PORT_SOURCE_URLS[selectedPlatform] ?? '-'}
@@ -19234,12 +19249,12 @@ export function App() {
                               <Stack gap={6} mt="sm">
                                 {selectedInstance ? (
                                   <Text size="sm" style={{ cursor: 'pointer' }} onClick={() => openEditPlatformPortDialog(selectedInstance)}>
-                                    {locale === 'zh-CN' ? '端口设置' : 'Port settings'}
+                                    {isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
                                   </Text>
                                 ) : null}
                                 {selectedInstance ? (
                                   <Text size="sm" c="red" style={{ cursor: 'pointer' }} onClick={() => void releasePlatformInstanceToHomepage(selectedInstance)}>
-                                    {locale === 'zh-CN' ? '释放端口' : 'Release port'}
+                                    {isChineseDesktopUiLocale(locale) ? '释放端口' : 'Release port'}
                                   </Text>
                                 ) : null}
                                 {workspaceCopy.quickActionsItems.map((item) => (
@@ -19271,7 +19286,7 @@ export function App() {
                         key={tab.id}
                         label={
                           tab.disabled
-                            ? locale === 'zh-CN'
+                            ? isChineseDesktopUiLocale(locale)
                               ? '当前会话未识别到客户资料'
                               : 'Current conversation is not matched to a contact profile'
                             : tab.label
@@ -19302,29 +19317,29 @@ export function App() {
                   {selectedSection === 'user' ? (
                     <>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '账号摘要' : 'Account Summary'}</Text>
+                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '账号摘要' : 'Account Summary'}</Text>
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '账号' : 'Account'}
+                              {isChineseDesktopUiLocale(locale) ? '账号' : 'Account'}
                             </Text>
                             <Text size="sm">{auth?.username ?? summary?.auth?.username ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '登录状态' : 'Status'}
+                              {isChineseDesktopUiLocale(locale) ? '登录状态' : 'Status'}
                             </Text>
                             <Text size="sm">{auth?.status ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前角色' : 'Current Scope'}
+                              {isChineseDesktopUiLocale(locale) ? '当前角色' : 'Current Scope'}
                             </Text>
                             <Text size="sm">{currentUserLabel}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '消费模式' : 'Consume Mode'}
+                              {isChineseDesktopUiLocale(locale) ? '消费模式' : 'Consume Mode'}
                             </Text>
                             <Text size="sm">{entitlementModeLabel}</Text>
                           </Group>
@@ -19339,7 +19354,7 @@ export function App() {
                         </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '工作区状态' : 'Workspace State'}</Text>
+                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '工作区状态' : 'Workspace State'}</Text>
                         <Stack gap={6} mt="sm">
                           <Text size="sm">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
                           <Text size="sm">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
@@ -19351,17 +19366,17 @@ export function App() {
                   {selectedSection === 'settings' ? (
                     <>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '设置概览' : 'Settings Overview'}</Text>
+                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '设置概览' : 'Settings Overview'}</Text>
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前页面' : 'Current Page'}
+                              {isChineseDesktopUiLocale(locale) ? '当前页面' : 'Current Page'}
                             </Text>
                             <Text size="sm">{currentSettingsLabel}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '版本' : 'Version'}
+                              {isChineseDesktopUiLocale(locale) ? '版本' : 'Version'}
                             </Text>
                             <Text size="sm">{diagnostics?.appVersion ?? bridge.version}</Text>
                           </Group>
@@ -19370,23 +19385,23 @@ export function App() {
                       <Card withBorder>
                         <Group justify="space-between" align="center">
                           <Box>
-                            <Text fw={700}>{locale === 'zh-CN' ? '诊断模式' : 'Diagnostic Mode'}</Text>
+                            <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '诊断模式' : 'Diagnostic Mode'}</Text>
                             <Text size="sm" c="dimmed" mt={4}>
                               {isEngineeringModeEnabled
-                                ? locale === 'zh-CN'
+                                ? isChineseDesktopUiLocale(locale)
                                   ? '诊断工具已显示。'
                                   : 'Diagnostic tools are visible.'
-                                : locale === 'zh-CN'
+                                : isChineseDesktopUiLocale(locale)
                                   ? '普通用户视图，不显示内部运行信息。'
                                   : 'User view. Internal runtime details are hidden.'}
                             </Text>
                           </Box>
                           <Badge color={isEngineeringModeEnabled ? 'blue' : 'gray'} variant="light">
                             {isEngineeringModeEnabled
-                              ? locale === 'zh-CN'
+                              ? isChineseDesktopUiLocale(locale)
                                 ? '已开启'
                                 : 'On'
-                              : locale === 'zh-CN'
+                              : isChineseDesktopUiLocale(locale)
                                 ? '关闭'
                                 : 'Off'}
                           </Badge>
@@ -19394,7 +19409,7 @@ export function App() {
                       </Card>
                       {isEngineeringModeEnabled ? (
                         <Card withBorder>
-                          <Text fw={700}>{locale === 'zh-CN' ? '诊断信息' : 'Diagnostics'}</Text>
+                          <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '诊断信息' : 'Diagnostics'}</Text>
                           <Stack gap={6} mt="sm">
                             <Text size="sm" c="dimmed">{workspaceCopy.proxyMode}: {proxyModeDisplay}</Text>
                             <Text size="sm" c="dimmed">{workspaceCopy.injection}: {workspaceCopy.seamPending}</Text>
@@ -19407,57 +19422,57 @@ export function App() {
                   {selectedSection === 'teams' ? (
                     <>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '团队基本信息' : 'Team Basics'}</Text>
+                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '团队基本信息' : 'Team Basics'}</Text>
                         <Stack gap="xs" mt="sm">
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '当前团队' : 'Current Team'}
+                              {isChineseDesktopUiLocale(locale) ? '当前团队' : 'Current Team'}
                             </Text>
                             <Text size="sm">{selectedTeam?.name ?? '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '所有者' : 'Owner'}
+                              {isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner'}
                             </Text>
                             <Text size="sm">{selectedTeam?.ownerUsername || selectedTeam?.ownerUserId || '-'}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '成员数' : 'Members'}
+                              {isChineseDesktopUiLocale(locale) ? '成员数' : 'Members'}
                             </Text>
                             <Text size="sm">{selectedTeam?.memberCount ?? 0}</Text>
                           </Group>
                           <Group justify="space-between">
                             <Text size="sm" c="dimmed">
-                              {locale === 'zh-CN' ? '我的角色' : 'My Role'}
+                              {isChineseDesktopUiLocale(locale) ? '我的角色' : 'My Role'}
                             </Text>
                             <Text size="sm">{selectedTeam ? selectedTeamRoleLabel : '-'}</Text>
                           </Group>
                         </Stack>
                       </Card>
                       <Card withBorder>
-                        <Text fw={700}>{locale === 'zh-CN' ? '团队权限' : 'Team Permissions'}</Text>
+                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '团队权限' : 'Team Permissions'}</Text>
                         <Stack gap={6} mt="sm">
                           <Text size="sm">
                             {canManageSelectedTeam
-                              ? locale === 'zh-CN'
+                              ? isChineseDesktopUiLocale(locale)
                                 ? '可添加和移除客户端成员'
                                 : 'Can add and remove client members'
-                              : locale === 'zh-CN'
+                              : isChineseDesktopUiLocale(locale)
                                 ? '仅可查看所在团队'
                                 : 'Can only view joined teams'}
                           </Text>
                           <Text size="sm">
                             {canManageSelectedTeamRoles
-                              ? locale === 'zh-CN'
+                              ? isChineseDesktopUiLocale(locale)
                                 ? '可设置团队管理员'
                                 : 'Can manage team administrators'
-                              : locale === 'zh-CN'
+                              : isChineseDesktopUiLocale(locale)
                                 ? '不可设置团队管理员'
                                 : 'Cannot manage team administrators'}
                           </Text>
                           <Text size="sm" c="dimmed">
-                            {locale === 'zh-CN'
+                            {isChineseDesktopUiLocale(locale)
                               ? '团队成员只能登录客户端，不能登录管理后台。'
                               : 'Team members can sign in to clients only, not admin web.'}
                           </Text>
@@ -19507,14 +19522,14 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Tooltip label={locale === 'zh-CN' ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
+                  <Tooltip label={isChineseDesktopUiLocale(locale) ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
                     <button
                       type="button"
                       className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__proxy"
-                      aria-label={locale === 'zh-CN' ? '打开代理设置' : 'Open proxy settings'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '打开代理设置' : 'Open proxy settings'}
                       onClick={() => openWorkbenchTool('proxy-management')}
                     >
-                      <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={locale === 'zh-CN' ? '代理' : 'Proxy'}>
+                      <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={isChineseDesktopUiLocale(locale) ? '代理' : 'Proxy'}>
                         <IconCloudNetwork size={16} stroke={1.85} />
                       </span>
                       <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
@@ -19607,7 +19622,7 @@ export function App() {
                     <UnstyledButton
                       type="button"
                       className="workspace-statusbar__zoom-button"
-                      aria-label={locale === 'zh-CN' ? '缩小工作区' : 'Zoom out workspace'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '缩小工作区' : 'Zoom out workspace'}
                       disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR}
                       onClick={() => handleWorkspaceZoomStep(-0.1)}
                     >
@@ -19616,7 +19631,7 @@ export function App() {
                     <UnstyledButton
                       type="button"
                       className="workspace-statusbar__zoom-value"
-                      aria-label={locale === 'zh-CN' ? '重置工作区缩放' : 'Reset workspace zoom'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '重置工作区缩放' : 'Reset workspace zoom'}
                       disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR}
                       onClick={handleWorkspaceZoomReset}
                     >
@@ -19625,7 +19640,7 @@ export function App() {
                     <UnstyledButton
                       type="button"
                       className="workspace-statusbar__zoom-button"
-                      aria-label={locale === 'zh-CN' ? '放大工作区' : 'Zoom in workspace'}
+                      aria-label={isChineseDesktopUiLocale(locale) ? '放大工作区' : 'Zoom in workspace'}
                       disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR}
                       onClick={() => handleWorkspaceZoomStep(0.1)}
                     >
@@ -19642,20 +19657,20 @@ export function App() {
         theme={colorMode}
         opened={supportModalOpen}
         onClose={() => setSupportModalOpen(false)}
-        title={locale === 'zh-CN' ? '反馈' : 'Support'}
+        title={isChineseDesktopUiLocale(locale) ? '反馈' : 'Support'}
         size="lg"
         centered
         classNames={{ root: 'support-feedback-modal' }}
       >
         <Tabs value={supportActiveTab} onChange={(value) => setSupportActiveTab(value === 'tickets' ? 'tickets' : 'create')}>
           <Tabs.List>
-            <Tabs.Tab value="create">{locale === 'zh-CN' ? '提交' : 'Submit'}</Tabs.Tab>
-            <Tabs.Tab value="tickets">{locale === 'zh-CN' ? '记录' : 'Tickets'}</Tabs.Tab>
+            <Tabs.Tab value="create">{isChineseDesktopUiLocale(locale) ? '提交' : 'Submit'}</Tabs.Tab>
+            <Tabs.Tab value="tickets">{isChineseDesktopUiLocale(locale) ? '记录' : 'Tickets'}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="create" pt="md">
             <Stack gap="md" className="support-feedback-form">
               <Select
-                label={locale === 'zh-CN' ? '类型' : 'Type'}
+                label={isChineseDesktopUiLocale(locale) ? '类型' : 'Type'}
                 data={supportTicketTypeOptions}
                 value={supportDraftType}
                 onChange={(value) => setSupportDraftType((value as DesktopSupportTicketTypeV1 | null) ?? 'feedback')}
@@ -19663,17 +19678,17 @@ export function App() {
                 allowDeselect={false}
               />
               <TextInput
-                label={locale === 'zh-CN' ? '标题' : 'Title'}
+                label={isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}
                 value={supportDraftTitle}
                 onChange={(event) => setSupportDraftTitle(event.currentTarget.value)}
-                placeholder={locale === 'zh-CN' ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
+                placeholder={isChineseDesktopUiLocale(locale) ? '简要描述问题或建议' : 'Briefly describe the issue or suggestion'}
                 classNames={themedFieldClassNames}
               />
               <Textarea
-                label={locale === 'zh-CN' ? '内容' : 'Description'}
+                label={isChineseDesktopUiLocale(locale) ? '内容' : 'Description'}
                 value={supportDraftDescription}
                 onChange={(event) => setSupportDraftDescription(event.currentTarget.value)}
-                placeholder={locale === 'zh-CN' ? '补充复现步骤、期望结果或影响范围' : 'Add steps, expected result, or impact'}
+                placeholder={isChineseDesktopUiLocale(locale) ? '补充复现步骤、期望结果或影响范围' : 'Add steps, expected result, or impact'}
                 minRows={5}
                 autosize
                 classNames={themedFieldClassNames}
@@ -19681,9 +19696,9 @@ export function App() {
               <Paper withBorder className="support-feedback-attachments">
                 <Group justify="space-between" align="center" gap="sm" wrap="nowrap">
                   <Stack gap={2}>
-                    <Text size="sm" fw={700}>{locale === 'zh-CN' ? '附件' : 'Attachments'}</Text>
+                    <Text size="sm" fw={700}>{isChineseDesktopUiLocale(locale) ? '附件' : 'Attachments'}</Text>
                     <Text size="sm" c="dimmed">
-                      {locale === 'zh-CN'
+                      {isChineseDesktopUiLocale(locale)
                         ? '支持图片、PDF、日志和压缩包，最多 10 个。'
                         : 'Images, PDF, logs, and zip files. Up to 10.'}
                     </Text>
@@ -19695,7 +19710,7 @@ export function App() {
                     disabled={supportSubmitting || supportDraftAttachments.length >= 10}
                     onClick={() => void handleSelectSupportAttachments()}
                   >
-                    {locale === 'zh-CN' ? '添加' : 'Add'}
+                    {isChineseDesktopUiLocale(locale) ? '添加' : 'Add'}
                   </Button>
                 </Group>
                 {supportDraftAttachments.length > 0 ? (
@@ -19719,7 +19734,7 @@ export function App() {
                           size="sm"
                           variant="subtle"
                           color="gray"
-                          aria-label={locale === 'zh-CN' ? '移除附件' : 'Remove attachment'}
+                          aria-label={isChineseDesktopUiLocale(locale) ? '移除附件' : 'Remove attachment'}
                           onClick={() => handleRemoveSupportAttachment(attachment.id)}
                         >
                           <IconX size={14} />
@@ -19732,7 +19747,7 @@ export function App() {
               {supportError ? <Text c="red" size="sm">{supportError}</Text> : null}
               <Group justify="flex-end" gap="sm">
                 <Button variant="default" onClick={() => setSupportModalOpen(false)}>
-                  {locale === 'zh-CN' ? '取消' : 'Cancel'}
+                  {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
                 </Button>
                 <Button
                   leftSection={<IconLifebuoy size={16} />}
@@ -19740,7 +19755,7 @@ export function App() {
                   disabled={!supportDraftTitle.trim() || !supportDraftDescription.trim()}
                   onClick={() => void handleSubmitSupportTicket()}
                 >
-                  {locale === 'zh-CN' ? '提交反馈' : 'Submit'}
+                  {isChineseDesktopUiLocale(locale) ? '提交反馈' : 'Submit'}
                 </Button>
               </Group>
             </Stack>
@@ -19748,9 +19763,9 @@ export function App() {
           <Tabs.Panel value="tickets" pt="md">
             <Stack gap="sm">
               <Group justify="space-between" align="center">
-                <Text fw={700}>{locale === 'zh-CN' ? '我的反馈' : 'My tickets'}</Text>
+                <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '我的反馈' : 'My tickets'}</Text>
                 <Button size="xs" variant="default" loading={supportLoadingTickets} onClick={() => void loadSupportTickets()}>
-                  {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                  {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
                 </Button>
               </Group>
               {supportError ? <Text c="red" size="sm">{supportError}</Text> : null}
@@ -19758,8 +19773,8 @@ export function App() {
                 {(supportTickets?.items ?? []).length === 0 ? (
                   <Text c="dimmed" size="sm">
                     {supportLoadingTickets
-                      ? locale === 'zh-CN' ? '正在加载...' : 'Loading...'
-                      : locale === 'zh-CN' ? '暂无反馈记录' : 'No support tickets yet'}
+                      ? isChineseDesktopUiLocale(locale) ? '正在加载...' : 'Loading...'
+                      : isChineseDesktopUiLocale(locale) ? '暂无反馈记录' : 'No support tickets yet'}
                   </Text>
                 ) : (
                   (supportTickets?.items ?? []).map((ticket) => (
@@ -19799,10 +19814,10 @@ export function App() {
                   </Stack>
                   <Stack gap="xs" mt="md" className="support-ticket-reply">
                     <Textarea
-                      label={locale === 'zh-CN' ? '补充说明' : 'Add reply'}
+                      label={isChineseDesktopUiLocale(locale) ? '补充说明' : 'Add reply'}
                       value={supportReplyDraft}
                       onChange={(event) => setSupportReplyDraft(event.currentTarget.value)}
-                      placeholder={locale === 'zh-CN' ? '继续补充问题、截图说明或处理结果反馈' : 'Add details or follow-up feedback'}
+                      placeholder={isChineseDesktopUiLocale(locale) ? '继续补充问题、截图说明或处理结果反馈' : 'Add details or follow-up feedback'}
                       minRows={3}
                       autosize
                       classNames={themedFieldClassNames}
@@ -19814,7 +19829,7 @@ export function App() {
                         disabled={!supportReplyDraft.trim()}
                         onClick={() => void handleSubmitSupportReply()}
                       >
-                        {locale === 'zh-CN' ? '发送补充' : 'Send reply'}
+                        {isChineseDesktopUiLocale(locale) ? '发送补充' : 'Send reply'}
                       </Button>
                     </Group>
                   </Stack>
@@ -19828,14 +19843,14 @@ export function App() {
         theme={colorMode}
         opened={isTagCenterGroupModalOpen}
         onClose={closeTagCenterAddGroupModal}
-        title={locale === 'zh-CN' ? '新增标签分组' : 'Add Tag Group'}
+        title={isChineseDesktopUiLocale(locale) ? '新增标签分组' : 'Add Tag Group'}
         size="sm"
         centered
       >
         <form className="tag-center-group-form" onSubmit={handleTagCenterCreateGroup}>
           <Stack gap="md">
             <TextInput
-              label={locale === 'zh-CN' ? '分组名称' : 'Group name'}
+              label={isChineseDesktopUiLocale(locale) ? '分组名称' : 'Group name'}
               value={tagCenterGroupDraft.label}
               onChange={(event) =>
                 setTagCenterGroupDraft((current) => ({
@@ -19849,7 +19864,7 @@ export function App() {
             />
             <TextInput
               label="Key"
-              description={locale === 'zh-CN' ? '用于保存到 schema，留空会按分组名称自动生成。' : 'Stored in the schema. Leave empty to generate from the group name.'}
+              description={isChineseDesktopUiLocale(locale) ? '用于保存到 schema，留空会按分组名称自动生成。' : 'Stored in the schema. Leave empty to generate from the group name.'}
               value={tagCenterGroupDraft.key}
               onChange={(event) =>
                 setTagCenterGroupDraft((current) => ({
@@ -19861,10 +19876,10 @@ export function App() {
             />
             <Group justify="flex-end" gap="sm" wrap="nowrap">
               <Button type="button" variant="default" onClick={closeTagCenterAddGroupModal}>
-                {locale === 'zh-CN' ? '取消' : 'Cancel'}
+                {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
               </Button>
               <Button type="submit" disabled={!tagCenterGroupDraft.label.trim()}>
-                {locale === 'zh-CN' ? '添加分组' : 'Add group'}
+                {isChineseDesktopUiLocale(locale) ? '添加分组' : 'Add group'}
               </Button>
             </Group>
           </Stack>
@@ -19874,16 +19889,16 @@ export function App() {
         theme={colorMode}
         opened={Boolean(announcementModalItem)}
         onClose={closeAnnouncementContentModal}
-        title={locale === 'zh-CN' ? '公告详情' : 'Announcement detail'}
+        title={isChineseDesktopUiLocale(locale) ? '公告详情' : 'Announcement detail'}
         size="lg"
         centered
       >
         <AnnouncementContent
           item={announcementModalItem}
-          locale={locale}
+          locale={copyLocale}
           variant="modal"
-          emptyTitle={locale === 'zh-CN' ? '公告不存在或已过期' : 'Announcement unavailable'}
-          emptyDescription={locale === 'zh-CN' ? '可以从顶部公告中心查看其它公告。' : 'Open the announcement center for other announcements.'}
+          emptyTitle={isChineseDesktopUiLocale(locale) ? '公告不存在或已过期' : 'Announcement unavailable'}
+          emptyDescription={isChineseDesktopUiLocale(locale) ? '可以从顶部公告中心查看其它公告。' : 'Open the announcement center for other announcements.'}
           onDismiss={handleAnnouncementModalDismiss}
           onAction={handleAnnouncementModalAction}
         />
@@ -19891,7 +19906,7 @@ export function App() {
       <Modal
         opened={isNetworkLogOpen}
         onClose={() => setIsNetworkLogOpen(false)}
-        title={locale === 'zh-CN' ? '网络请求日志' : 'Network Request Logs'}
+        title={isChineseDesktopUiLocale(locale) ? '网络请求日志' : 'Network Request Logs'}
         size="92vw"
         centered
         className="network-log-modal"
@@ -19909,17 +19924,17 @@ export function App() {
                     setSelectedNetworkLogId(null);
                   }}
                 >
-                  {locale === 'zh-CN' ? item.zh : item.en}
+                  {isChineseDesktopUiLocale(locale) ? item.zh : item.en}
                 </Button>
               ))}
             </Group>
             <Group gap="xs" wrap="nowrap">
               <Badge color={networkLogSnapshot?.enabled === false ? 'gray' : 'blue'} variant="light">
                 {networkLogSnapshot?.enabled === false
-                  ? locale === 'zh-CN'
+                  ? isChineseDesktopUiLocale(locale)
                     ? '已暂停'
                     : 'Paused'
-                  : locale === 'zh-CN'
+                  : isChineseDesktopUiLocale(locale)
                     ? '记录中'
                     : 'Recording'}
               </Badge>
@@ -19931,10 +19946,10 @@ export function App() {
                 }}
               >
                 {networkLogSnapshot?.enabled === false
-                  ? locale === 'zh-CN'
+                  ? isChineseDesktopUiLocale(locale)
                     ? '继续'
                     : 'Resume'
-                  : locale === 'zh-CN'
+                  : isChineseDesktopUiLocale(locale)
                     ? '暂停'
                     : 'Pause'}
               </Button>
@@ -19945,7 +19960,7 @@ export function App() {
                   void bridge.getNetworkLogSnapshot().then(setNetworkLogSnapshot);
                 }}
               >
-                {locale === 'zh-CN' ? '刷新' : 'Refresh'}
+                {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
               </Button>
               <Button
                 size="xs"
@@ -19956,7 +19971,7 @@ export function App() {
                   void bridge.clearNetworkLogs().then(setNetworkLogSnapshot);
                 }}
               >
-                {locale === 'zh-CN' ? '清空' : 'Clear'}
+                {isChineseDesktopUiLocale(locale) ? '清空' : 'Clear'}
               </Button>
             </Group>
           </Group>
@@ -19964,7 +19979,7 @@ export function App() {
           <TextInput
             value={networkLogSearch}
             onChange={(event) => setNetworkLogSearch(event.currentTarget.value)}
-            placeholder={locale === 'zh-CN' ? '搜索 URL / 服务 / 状态 / traceId / correlationId' : 'Search URL / service / status / traceId / correlationId'}
+            placeholder={isChineseDesktopUiLocale(locale) ? '搜索 URL / 服务 / 状态 / traceId / correlationId' : 'Search URL / service / status / traceId / correlationId'}
           />
 
           <Box className="network-log-modal__grid">
@@ -20013,7 +20028,7 @@ export function App() {
                 ) : (
                   <Paper withBorder p="md">
                     <Text size="sm" c="dimmed">
-                      {locale === 'zh-CN' ? '暂无符合条件的网络日志' : 'No matching network logs'}
+                      {isChineseDesktopUiLocale(locale) ? '暂无符合条件的网络日志' : 'No matching network logs'}
                     </Text>
                   </Paper>
                 )}
@@ -20026,11 +20041,11 @@ export function App() {
                   size="sm"
                   checked={networkLogRedactionEnabled}
                   onChange={(event) => setNetworkLogRedactionEnabled(event.currentTarget.checked)}
-                  label={locale === 'zh-CN' ? '脱敏' : 'Redact'}
-                  description={locale === 'zh-CN' ? '展示和复制同步隐藏敏感字段' : 'Hide sensitive fields in view and copy'}
+                  label={isChineseDesktopUiLocale(locale) ? '脱敏' : 'Redact'}
+                  description={isChineseDesktopUiLocale(locale) ? '展示和复制同步隐藏敏感字段' : 'Hide sensitive fields in view and copy'}
                 />
                 <Button size="xs" variant="filled" disabled={!visibleNetworkLogEntry} onClick={() => void handleCopyNetworkLogDetail()}>
-                  {locale === 'zh-CN' ? '复制' : 'Copy'}
+                  {isChineseDesktopUiLocale(locale) ? '复制' : 'Copy'}
                 </Button>
               </Group>
 
@@ -20042,7 +20057,7 @@ export function App() {
                 <Tabs.List>
                   {NETWORK_LOG_DETAIL_TABS.map((item) => (
                     <Tabs.Tab key={item.id} value={item.id}>
-                      {locale === 'zh-CN' ? item.zh : item.en}
+                      {isChineseDesktopUiLocale(locale) ? item.zh : item.en}
                     </Tabs.Tab>
                   ))}
                 </Tabs.List>
@@ -20060,7 +20075,7 @@ export function App() {
                       </Stack>
                     ) : (
                       <Text size="sm" c="dimmed">
-                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                        {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
                       </Text>
                     )}
                   </ScrollArea>
@@ -20072,10 +20087,10 @@ export function App() {
                       <Stack gap="sm">
                         <Stack gap={0} className="network-log-modal__kv">
                           {[
-                            { label: locale === 'zh-CN' ? '方法' : 'Method', value: visibleNetworkLogEntry.method },
+                            { label: isChineseDesktopUiLocale(locale) ? '方法' : 'Method', value: visibleNetworkLogEntry.method },
                             { label: 'URL', value: visibleNetworkLogUrl.href },
                             { label: 'Origin', value: visibleNetworkLogUrl.origin },
-                            { label: locale === 'zh-CN' ? '路径' : 'Path', value: visibleNetworkLogUrl.path }
+                            { label: isChineseDesktopUiLocale(locale) ? '路径' : 'Path', value: visibleNetworkLogUrl.path }
                           ].map((row) => (
                             <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
                               <Text className="network-log-modal__kv-label">{row.label}</Text>
@@ -20085,7 +20100,7 @@ export function App() {
                         </Stack>
                         <Box>
                           <Text size="xs" fw={700} mb={6}>
-                            {locale === 'zh-CN' ? 'Query 参数' : 'Query Params'}
+                            {isChineseDesktopUiLocale(locale) ? 'Query 参数' : 'Query Params'}
                           </Text>
                           {visibleNetworkLogUrl.query.length > 0 ? (
                             <Stack gap={0} className="network-log-modal__kv">
@@ -20098,13 +20113,13 @@ export function App() {
                             </Stack>
                           ) : (
                             <Text size="xs" c="dimmed">
-                              {locale === 'zh-CN' ? '无 Query 参数' : 'No query params'}
+                              {isChineseDesktopUiLocale(locale) ? '无 Query 参数' : 'No query params'}
                             </Text>
                           )}
                         </Box>
                         <Box>
                           <Text size="xs" fw={700} mb={6}>
-                            {locale === 'zh-CN' ? '请求头' : 'Request Headers'}
+                            {isChineseDesktopUiLocale(locale) ? '请求头' : 'Request Headers'}
                           </Text>
                           <pre className="network-log-modal__code-block">
                             {formatNetworkLogJson(visibleNetworkLogEntry.requestHeaders)}
@@ -20113,11 +20128,11 @@ export function App() {
                         <Box>
                           <Group gap={6} mb={6}>
                             <Text size="xs" fw={700}>
-                              {locale === 'zh-CN' ? '请求体 Preview' : 'Request Body Preview'}
+                              {isChineseDesktopUiLocale(locale) ? '请求体 Preview' : 'Request Body Preview'}
                             </Text>
                             {visibleNetworkLogEntry.requestBodyTruncated ? (
                               <Badge size="xs" color="yellow" variant="light">
-                                {locale === 'zh-CN' ? '已截断' : 'Truncated'}
+                                {isChineseDesktopUiLocale(locale) ? '已截断' : 'Truncated'}
                               </Badge>
                             ) : null}
                           </Group>
@@ -20128,7 +20143,7 @@ export function App() {
                       </Stack>
                     ) : (
                       <Text size="sm" c="dimmed">
-                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                        {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
                       </Text>
                     )}
                   </ScrollArea>
@@ -20140,16 +20155,16 @@ export function App() {
                       <Stack gap="sm">
                         <Stack gap={0} className="network-log-modal__kv">
                           {[
-                            { label: locale === 'zh-CN' ? '状态' : 'Status', value: visibleNetworkLogEntry.status ?? (visibleNetworkLogEntry.error ? 'ERR' : '-') },
-                            { label: locale === 'zh-CN' ? '是否成功' : 'OK', value: visibleNetworkLogEntry.ok },
+                            { label: isChineseDesktopUiLocale(locale) ? '状态' : 'Status', value: visibleNetworkLogEntry.status ?? (visibleNetworkLogEntry.error ? 'ERR' : '-') },
+                            { label: isChineseDesktopUiLocale(locale) ? '是否成功' : 'OK', value: visibleNetworkLogEntry.ok },
                             {
-                              label: locale === 'zh-CN' ? '耗时' : 'Duration',
+                              label: isChineseDesktopUiLocale(locale) ? '耗时' : 'Duration',
                               value:
                                 visibleNetworkLogEntry.durationMs === undefined
                                   ? undefined
                                   : `${visibleNetworkLogEntry.durationMs} ms`
                             },
-                            { label: locale === 'zh-CN' ? '错误' : 'Error', value: visibleNetworkLogEntry.error }
+                            { label: isChineseDesktopUiLocale(locale) ? '错误' : 'Error', value: visibleNetworkLogEntry.error }
                           ].map((row) => (
                             <Group key={row.label} className="network-log-modal__kv-row" align="flex-start" wrap="nowrap">
                               <Text className="network-log-modal__kv-label">{row.label}</Text>
@@ -20159,7 +20174,7 @@ export function App() {
                         </Stack>
                         <Box>
                           <Text size="xs" fw={700} mb={6}>
-                            {locale === 'zh-CN' ? '响应头' : 'Response Headers'}
+                            {isChineseDesktopUiLocale(locale) ? '响应头' : 'Response Headers'}
                           </Text>
                           <pre className="network-log-modal__code-block">
                             {formatNetworkLogJson(visibleNetworkLogEntry.responseHeaders)}
@@ -20168,11 +20183,11 @@ export function App() {
                         <Box>
                           <Group gap={6} mb={6}>
                             <Text size="xs" fw={700}>
-                              {locale === 'zh-CN' ? '响应体 Preview' : 'Response Body Preview'}
+                              {isChineseDesktopUiLocale(locale) ? '响应体 Preview' : 'Response Body Preview'}
                             </Text>
                             {visibleNetworkLogEntry.responseBodyTruncated ? (
                               <Badge size="xs" color="yellow" variant="light">
-                                {locale === 'zh-CN' ? '已截断' : 'Truncated'}
+                                {isChineseDesktopUiLocale(locale) ? '已截断' : 'Truncated'}
                               </Badge>
                             ) : null}
                           </Group>
@@ -20183,7 +20198,7 @@ export function App() {
                       </Stack>
                     ) : (
                       <Text size="sm" c="dimmed">
-                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                        {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
                       </Text>
                     )}
                   </ScrollArea>
@@ -20202,7 +20217,7 @@ export function App() {
                       </Stack>
                     ) : (
                       <Text size="sm" c="dimmed">
-                        {locale === 'zh-CN' ? '选择一条请求查看详情' : 'Select a request to inspect details'}
+                        {isChineseDesktopUiLocale(locale) ? '选择一条请求查看详情' : 'Select a request to inspect details'}
                       </Text>
                     )}
                   </ScrollArea>
@@ -20223,18 +20238,18 @@ export function App() {
       <Modal
         opened={isChangePasswordOpen}
         onClose={closeChangePasswordModal}
-        title={locale === 'zh-CN' ? '修改登录密码' : 'Change login password'}
+        title={isChineseDesktopUiLocale(locale) ? '修改登录密码' : 'Change login password'}
         centered
         withCloseButton={!changePasswordSubmitting}
       >
         <Stack gap="md">
           <Text size="sm" c="dimmed">
-            {locale === 'zh-CN'
+            {isChineseDesktopUiLocale(locale)
               ? '请输入当前密码并设置新密码。修改成功后当前会话保持登录。'
               : 'Enter your current password and set a new one. The current session stays signed in after success.'}
           </Text>
           <TextInput
-            label={locale === 'zh-CN' ? '当前密码' : 'Current password'}
+            label={isChineseDesktopUiLocale(locale) ? '当前密码' : 'Current password'}
             type="password"
             autoComplete="current-password"
             value={changePasswordCurrent}
@@ -20242,7 +20257,7 @@ export function App() {
             onChange={(event) => setChangePasswordCurrent(event.currentTarget.value)}
           />
           <TextInput
-            label={locale === 'zh-CN' ? '新密码' : 'New password'}
+            label={isChineseDesktopUiLocale(locale) ? '新密码' : 'New password'}
             type="password"
             autoComplete="new-password"
             value={changePasswordNext}
@@ -20250,7 +20265,7 @@ export function App() {
             onChange={(event) => setChangePasswordNext(event.currentTarget.value)}
           />
           <TextInput
-            label={locale === 'zh-CN' ? '确认新密码' : 'Confirm new password'}
+            label={isChineseDesktopUiLocale(locale) ? '确认新密码' : 'Confirm new password'}
             type="password"
             autoComplete="new-password"
             value={changePasswordConfirm}
@@ -20264,10 +20279,10 @@ export function App() {
           ) : null}
           <Group justify="flex-end" gap="sm">
             <Button variant="default" disabled={changePasswordSubmitting} onClick={closeChangePasswordModal}>
-              {locale === 'zh-CN' ? '取消' : 'Cancel'}
+              {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
             </Button>
             <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
-              {locale === 'zh-CN' ? '保存新密码' : 'Save password'}
+              {isChineseDesktopUiLocale(locale) ? '保存新密码' : 'Save password'}
             </Button>
           </Group>
         </Stack>
@@ -20280,7 +20295,7 @@ export function App() {
           }
         }}
         title={
-          locale === 'zh-CN'
+          isChineseDesktopUiLocale(locale)
             ? `确认退出 ${effectiveClientTitle}？`
             : `Log out of ${effectiveClientTitle}?`
         }
@@ -20289,7 +20304,7 @@ export function App() {
       >
         <Stack gap="md">
           <Text size="sm" c="dimmed">
-            {locale === 'zh-CN'
+            {isChineseDesktopUiLocale(locale)
               ? `退出后会清理当前登录状态，并返回 ${effectiveClientTitle} 登录页。`
               : `This will clear the current session and return to the ${effectiveClientTitle} sign-in page.`}
           </Text>

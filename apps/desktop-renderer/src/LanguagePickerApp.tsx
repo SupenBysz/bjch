@@ -6,24 +6,39 @@ import {
   resolvePortLanguageLabel
 } from './components/shared/port-language';
 import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
+import {
+  DESKTOP_UI_LANGUAGE_OPTIONS,
+  isChineseDesktopUiLocale,
+  normalizeDesktopUiLocale,
+  resolveDesktopUiGroupLabel,
+  resolveDesktopUiLanguageLabel,
+  type DesktopUiLocale
+} from './i18n/locales';
+import { t } from './i18n/t';
 
-type Locale = 'zh-CN' | 'en-US';
+type Locale = DesktopUiLocale;
 type LanguagePickerField = 'account' | 'customer' | 'defaultCustomer' | 'ui';
 
 const UI_LANGUAGE_GROUPS = [
   {
     id: 'asia',
-    zh: '亚洲',
-    en: 'Asia',
-    items: [{ value: 'zh-CN', zh: '简体中文', en: 'Simplified Chinese' }]
+    items: DESKTOP_UI_LANGUAGE_OPTIONS.filter((item) => item.group === 'asia')
   },
   {
     id: 'west',
-    zh: '欧美',
-    en: 'Europe / Americas',
-    items: [{ value: 'en-US', zh: 'English', en: 'English' }]
+    items: DESKTOP_UI_LANGUAGE_OPTIONS.filter((item) => item.group === 'west')
   }
 ] as const;
+
+type LanguagePickerGroupView = {
+  id: string;
+  title: string;
+  items: Array<{
+    value: string;
+    flag: string;
+    label: string;
+  }>;
+};
 
 type LanguagePickerBridgeApi = {
   submitLanguagePicker(args: { value: string }): Promise<void>;
@@ -31,7 +46,7 @@ type LanguagePickerBridgeApi = {
 };
 
 function resolveLocale(value: string | null): Locale {
-  return value === 'en-US' ? 'en-US' : 'zh-CN';
+  return normalizeDesktopUiLocale(value) ?? 'zh-CN';
 }
 
 function resolveField(value: string | null): LanguagePickerField {
@@ -45,16 +60,10 @@ function resolveField(value: string | null): LanguagePickerField {
 }
 
 function resolveUiLanguageLabel(locale: Locale, value: string) {
-  if (value === 'zh-CN') {
-    return locale === 'zh-CN' ? '简体中文' : 'Simplified Chinese';
-  }
-  if (value === 'en-US') {
-    return 'English';
-  }
-  return locale === 'zh-CN' ? '未设置' : 'Not set';
+  return resolveDesktopUiLanguageLabel(locale, value);
 }
 
-function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en: string; value: string }) {
+function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en: string; value: string; nativeName?: string }) {
   if (!query) {
     return true;
   }
@@ -64,7 +73,8 @@ function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en
     candidate.value.toLowerCase().includes(normalized) ||
     candidate.zh.toLowerCase().includes(normalized) ||
     candidate.en.toLowerCase().includes(normalized) ||
-    (locale === 'zh-CN' ? candidate.zh : candidate.en).toLowerCase().includes(normalized)
+    (candidate.nativeName ?? '').toLowerCase().includes(normalized) ||
+    (isChineseDesktopUiLocale(locale) ? candidate.zh : candidate.en).toLowerCase().includes(normalized)
   );
 }
 
@@ -77,40 +87,35 @@ export function LanguagePickerApp() {
   const bridge = (window as Window & { kt4Desktop?: LanguagePickerBridgeApi }).kt4Desktop;
   const [query, setQuery] = useState('');
 
-  const title =
-    locale === 'zh-CN'
-      ? field === 'ui'
-        ? '选择界面语言'
-        : field === 'defaultCustomer'
-        ? '选择默认翻译目标语言'
-        : field === 'account'
-        ? '选择账号语言'
-        : '选择客户语言'
-      : field === 'ui'
-        ? 'Select UI Language'
-        : field === 'defaultCustomer'
-        ? 'Select Default Translation Target'
-        : field === 'account'
-        ? 'Select Account Language'
-        : 'Select Customer Language';
-  const subtitle =
-    locale === 'zh-CN'
-      ? field === 'ui'
-        ? '选择后会立即应用到当前客户端界面。'
-        : field === 'defaultCustomer'
-        ? '客户语言未知时使用，不写入客户档案。'
-        : '按区域筛选并选择语言。选择后会立即写回端口设置。'
-      : field === 'ui'
-        ? 'Choose the interface language and apply it immediately to the desktop client.'
-        : field === 'defaultCustomer'
-        ? 'Used when customer language is unknown. It is not written to customer profiles.'
-        : 'Browse by region and pick a language. The selected value will be applied immediately.';
+  const title = t(locale, `languagePicker.title.${field}`);
+  const subtitle = t(locale, `languagePicker.subtitle.${field}`);
 
-  const filteredGroups = useMemo(() => {
-    const groups = field === 'ui' ? UI_LANGUAGE_GROUPS : PORT_LANGUAGE_GROUPS;
-    return groups.map((group) => ({
-      ...group,
-      items: group.items.filter((item) => matchesLabel(locale, query, item))
+  const filteredGroups = useMemo<LanguagePickerGroupView[]>(() => {
+    if (field === 'ui') {
+      return UI_LANGUAGE_GROUPS.map((group) => ({
+        id: group.id,
+        title: resolveDesktopUiGroupLabel(locale, group.id),
+        items: group.items
+          .filter((item) => matchesLabel(locale, query, item))
+          .map((item) => ({
+            value: item.value,
+            flag: resolvePortLanguageFlag(item.value),
+            label: resolveUiLanguageLabel(locale, item.value)
+          }))
+      })).filter((group) => group.items.length > 0);
+    }
+
+    const languageLabelKey = isChineseDesktopUiLocale(locale) ? 'zh' : 'en';
+    return PORT_LANGUAGE_GROUPS.map((group) => ({
+      id: group.id,
+      title: group[languageLabelKey],
+      items: group.items
+        .filter((item) => matchesLabel(locale, query, item))
+        .map((item) => ({
+          value: item.value,
+          flag: resolvePortLanguageFlag(item.value),
+          label: item[languageLabelKey]
+        }))
     })).filter((group) => group.items.length > 0);
   }, [field, locale, query]);
 
@@ -144,7 +149,7 @@ export function LanguagePickerApp() {
           <button
             type="button"
             className="language-picker-window__close window-no-drag"
-            aria-label={locale === 'zh-CN' ? '关闭语言选择' : 'Close language picker'}
+            aria-label={t(locale, 'languagePicker.close')}
             onClick={() => void bridge?.cancelLanguagePicker()}
           >
             <IconX size={20} stroke={1.8} />
@@ -158,11 +163,11 @@ export function LanguagePickerApp() {
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={locale === 'zh-CN' ? '搜索语言或代码' : 'Search language or code'}
+              placeholder={t(locale, 'languagePicker.searchPlaceholder')}
             />
           </div>
           <div className="language-picker-current">
-            <span>{locale === 'zh-CN' ? '当前选择' : 'Current'}</span>
+            <span>{t(locale, 'common.current')}</span>
             <strong>
               {selectedFlag ? <span className="language-picker-item__flag">{selectedFlag}</span> : null}
               <span>{selectedLabel}</span>
@@ -176,7 +181,7 @@ export function LanguagePickerApp() {
               {filteredGroups.map((group) => (
                 <section key={group.id} className="language-picker-group">
                   <div className="language-picker-group__title">
-                    {group[locale === 'zh-CN' ? 'zh' : 'en']}
+                    {group.title}
                   </div>
                   <div className="language-picker-group__items">
                     {group.items.map((item) => {
@@ -188,8 +193,8 @@ export function LanguagePickerApp() {
                           className={`language-picker-item${isSelected ? ' language-picker-item--selected' : ''}`}
                           onClick={() => void bridge?.submitLanguagePicker({ value: item.value })}
                         >
-                          <span className="language-picker-item__flag">{resolvePortLanguageFlag(item.value)}</span>
-                          <span>{item[locale === 'zh-CN' ? 'zh' : 'en']}</span>
+                          <span className="language-picker-item__flag">{item.flag}</span>
+                          <span>{item.label}</span>
                         </button>
                       );
                     })}
@@ -199,7 +204,7 @@ export function LanguagePickerApp() {
             </div>
           ) : (
             <div className="language-picker-empty">
-              {locale === 'zh-CN' ? '没有匹配的语言' : 'No languages matched your search'}
+              {t(locale, 'languagePicker.empty')}
             </div>
           )}
         </div>

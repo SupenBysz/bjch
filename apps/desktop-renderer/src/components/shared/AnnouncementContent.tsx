@@ -1,3 +1,5 @@
+import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
 import { IconBell, IconExternalLink, IconLoader2 } from '@tabler/icons-react';
 import type { AnnouncementLocaleV1, ClientAnnouncementV1 } from '@kt4/contracts';
 import announcementIcon from '../../assets/home/home-announcement-icon.png';
@@ -7,7 +9,7 @@ export type AnnouncementContentVariant = 'center' | 'modal' | 'detail';
 
 interface AnnouncementContentProps {
   item: ClientAnnouncementV1 | null;
-  locale: AnnouncementLocaleV1;
+  locale: DesktopUiLocale | AnnouncementLocaleV1;
   loading?: boolean;
   variant?: AnnouncementContentVariant;
   emptyTitle?: string;
@@ -17,7 +19,7 @@ interface AnnouncementContentProps {
   onAction?: (item: ClientAnnouncementV1) => void;
 }
 
-export function formatAnnouncementDate(value: string | undefined, locale: AnnouncementLocaleV1) {
+export function formatAnnouncementDate(value: string | undefined, locale: DesktopUiLocale | AnnouncementLocaleV1) {
   if (!value) {
     return '';
   }
@@ -25,7 +27,8 @@ export function formatAnnouncementDate(value: string | undefined, locale: Announ
   if (!Number.isFinite(timestamp)) {
     return '';
   }
-  return new Intl.DateTimeFormat(locale === 'en-US' ? 'en-US' : 'zh-CN', {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
+  return new Intl.DateTimeFormat(uiLocale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -34,32 +37,32 @@ export function formatAnnouncementDate(value: string | undefined, locale: Announ
   }).format(new Date(timestamp));
 }
 
-export function announcementSeverityLabel(item: ClientAnnouncementV1, locale: AnnouncementLocaleV1) {
-  const zh = locale !== 'en-US';
+export function announcementSeverityLabel(item: ClientAnnouncementV1, locale: DesktopUiLocale | AnnouncementLocaleV1) {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
   if (item.severity === 'critical') {
-    return zh ? '重要' : 'Critical';
+    return t(uiLocale, 'announcement.severity.critical');
   }
   if (item.severity === 'warning') {
-    return zh ? '提醒' : 'Warning';
+    return t(uiLocale, 'announcement.severity.warning');
   }
   if (item.severity === 'success') {
-    return zh ? '更新' : 'Update';
+    return t(uiLocale, 'announcement.severity.success');
   }
-  return zh ? '公告' : 'Info';
+  return t(uiLocale, 'announcement.severity.info');
 }
 
-export function announcementSeverityTitle(item: ClientAnnouncementV1, locale: AnnouncementLocaleV1) {
-  const zh = locale !== 'en-US';
+export function announcementSeverityTitle(item: ClientAnnouncementV1, locale: DesktopUiLocale | AnnouncementLocaleV1) {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
   if (item.severity === 'critical') {
-    return zh ? '重要公告' : 'Critical announcement';
+    return t(uiLocale, 'announcement.severityTitle.critical');
   }
   if (item.severity === 'warning') {
-    return zh ? '提醒公告' : 'Warning announcement';
+    return t(uiLocale, 'announcement.severityTitle.warning');
   }
   if (item.severity === 'success') {
-    return zh ? '更新公告' : 'Update announcement';
+    return t(uiLocale, 'announcement.severityTitle.success');
   }
-  return zh ? '平台公告' : 'Announcement';
+  return t(uiLocale, 'announcement.severityTitle.info');
 }
 
 export function isSafeAnnouncementUrl(value: string | undefined) {
@@ -73,12 +76,14 @@ export function isSafeAnnouncementUrl(value: string | undefined) {
   }
 }
 
-function resolveActionLabel(item: ClientAnnouncementV1, locale: AnnouncementLocaleV1) {
-  return item.action?.label || (locale === 'zh-CN' ? '查看详情' : 'Open');
+function resolveActionLabel(item: ClientAnnouncementV1, locale: DesktopUiLocale | AnnouncementLocaleV1) {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
+  return item.action?.label || t(uiLocale, 'announcement.action.open');
 }
 
-function resolveDismissLabel(locale: AnnouncementLocaleV1, dismissLabel?: string) {
-  return dismissLabel || (locale === 'zh-CN' ? '不再显示' : 'Dismiss');
+function resolveDismissLabel(locale: DesktopUiLocale | AnnouncementLocaleV1, dismissLabel?: string) {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
+  return dismissLabel || t(uiLocale, 'announcement.dismiss');
 }
 
 export function AnnouncementContent({
@@ -92,11 +97,12 @@ export function AnnouncementContent({
   onDismiss,
   onAction
 }: AnnouncementContentProps) {
+  const uiLocale = normalizeDesktopUiLocale(locale) ?? DEFAULT_DESKTOP_UI_LOCALE;
   if (loading) {
     return (
       <section className="announcement-content announcement-content--state" data-variant={variant}>
         <IconLoader2 size={18} stroke={1.8} />
-        <span>{locale === 'zh-CN' ? '正在加载公告...' : 'Loading announcement...'}</span>
+        <span>{t(uiLocale, 'announcement.loading')}</span>
       </section>
     );
   }
@@ -105,7 +111,7 @@ export function AnnouncementContent({
     return (
       <section className="announcement-content announcement-content--empty" data-variant={variant}>
         <IconBell size={22} stroke={1.7} />
-        <h2>{emptyTitle || (locale === 'zh-CN' ? '暂无公告' : 'No announcement')}</h2>
+        <h2>{emptyTitle || t(uiLocale, 'announcement.emptyTitle')}</h2>
         {emptyDescription ? <p>{emptyDescription}</p> : null}
       </section>
     );
@@ -117,8 +123,8 @@ export function AnnouncementContent({
   const displayBody = bodyText || summaryText || item.title;
   const hasAction = Boolean(item.action && item.action.type !== 'none' && onAction);
   const dateLabel = formatAnnouncementDate(item.publishedAt, locale);
-  const summaryLabel = locale === 'zh-CN' ? '摘要' : 'Summary';
-  const bodyLabel = locale === 'zh-CN' ? '正文' : 'Details';
+  const summaryLabel = t(uiLocale, 'announcement.summary');
+  const bodyLabel = t(uiLocale, 'announcement.details');
 
   return (
     <section
@@ -136,8 +142,8 @@ export function AnnouncementContent({
             <img src={announcementIcon} alt="" />
           </span>
           <span>{announcementSeverityTitle(item, locale)}</span>
-          {item.pinned ? <span className="announcement-content__pill">{locale === 'zh-CN' ? '置顶' : 'Pinned'}</span> : null}
-          {!item.readAt ? <span className="announcement-content__pill announcement-content__pill--unread">{locale === 'zh-CN' ? '未读' : 'Unread'}</span> : null}
+          {item.pinned ? <span className="announcement-content__pill">{t(uiLocale, 'announcement.pinned')}</span> : null}
+          {!item.readAt ? <span className="announcement-content__pill announcement-content__pill--unread">{t(uiLocale, 'announcement.unread')}</span> : null}
         </div>
         <h2>{item.title}</h2>
         <div className="announcement-content__meta">

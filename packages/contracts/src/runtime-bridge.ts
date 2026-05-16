@@ -1,3 +1,4 @@
+import type { DesktopUiLocale } from './desktop-ui-locale';
 import type { PluginMirrorBusEventV1 } from './plugin-transport';
 import type { SendGateDecisionV1, SendGateModeV1 } from './send-gate';
 import type {
@@ -48,7 +49,7 @@ export interface WhatsAppDuplicateFanDetailRecordV1 {
 }
 
 export interface WhatsAppDuplicateFanDetailWindowPayloadV1 {
-  locale?: 'zh-CN' | 'en-US';
+  locale?: DesktopUiLocale;
   theme?: 'light' | 'dark';
   phone?: string;
   source?: 'conversation-list-badge' | 'top-search-badge' | 'statusbar-badge';

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { DEFAULT_DESKTOP_UI_LOCALE, normalizeDesktopUiLocale, type DesktopUiLocale } from './i18n/locales';
+import { t } from './i18n/t';
 
 type StartupPhase =
   | 'starting'
@@ -64,50 +66,36 @@ function readInitialStatus(params: URLSearchParams): StartupStatusPayload {
   };
 }
 
-function resolveCopy(status: StartupStatusPayload, isZh: boolean) {
+function startupPhaseKey(phase: StartupPhase) {
+  switch (phase) {
+    case 'restoring-auth':
+      return 'startup.phase.restoringAuth';
+    case 'loading-local-data':
+      return 'startup.phase.loadingLocalData';
+    case 'opening-login':
+      return 'startup.phase.openingLogin';
+    case 'opening-workspace':
+      return 'startup.phase.openingWorkspace';
+    case 'failed':
+      return 'startup.phase.failed';
+    case 'starting':
+    default:
+      return 'startup.phase.starting';
+  }
+}
+
+function resolveCopy(status: StartupStatusPayload, locale: DesktopUiLocale) {
   if (status.message) {
     return status.message;
   }
-  if (isZh) {
-    switch (status.phase) {
-      case 'restoring-auth':
-        return '正在恢复登录状态';
-      case 'loading-local-data':
-        return '正在加载本地工作区';
-      case 'opening-login':
-        return '正在打开登录窗口';
-      case 'opening-workspace':
-        return '正在打开工作台';
-      case 'failed':
-        return '启动未完成';
-      case 'starting':
-      default:
-        return '正在启动客户端';
-    }
-  }
-  switch (status.phase) {
-    case 'restoring-auth':
-      return 'Restoring sign-in state';
-    case 'loading-local-data':
-      return 'Loading local workspace';
-    case 'opening-login':
-      return 'Opening sign-in window';
-    case 'opening-workspace':
-      return 'Opening workspace';
-    case 'failed':
-      return 'Startup did not complete';
-    case 'starting':
-    default:
-      return 'Starting client';
-  }
+  return t(locale, startupPhaseKey(status.phase));
 }
 
 export function StartupSplashWindowApp() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const bridge = (window as Window & { kt4Desktop?: StartupBridgeApi }).kt4Desktop;
-  const locale = params.get('locale') === 'en-US' ? 'en-US' : 'zh-CN';
-  const isZh = locale === 'zh-CN';
-  const title = params.get('title') || (isZh ? '宝金出海' : 'BJCH');
+  const locale = normalizeDesktopUiLocale(params.get('locale')) ?? DEFAULT_DESKTOP_UI_LOCALE;
+  const title = params.get('title') || 'BJCH';
   const version = params.get('version') || '';
   const logoUrl = params.get('logoUrl') || '';
   const logoText = (params.get('logoText') || title).trim().slice(0, 4) || 'KT4';
@@ -145,7 +133,7 @@ export function StartupSplashWindowApp() {
     };
   }, [startupTheme]);
 
-  const statusText = resolveCopy(status, isZh);
+  const statusText = resolveCopy(status, locale);
   const isFailed = status.phase === 'failed';
 
   return (
@@ -157,7 +145,7 @@ export function StartupSplashWindowApp() {
           </div>
           <div className="startup-splash-window__title-group">
             <h1>{title}</h1>
-            {version ? <p>{isZh ? `版本 ${version}` : `Version ${version}`}</p> : null}
+            {version ? <p>{t(locale, 'startup.version', { version })}</p> : null}
           </div>
         </div>
 
@@ -165,17 +153,17 @@ export function StartupSplashWindowApp() {
           <div className="startup-splash-window__spinner" aria-hidden="true" />
           <div>
             <strong>{statusText}</strong>
-            <span>{isFailed ? (status.error || (isZh ? '请重试或退出客户端。' : 'Retry or exit the client.')) : (isZh ? '请稍候' : 'Please wait')}</span>
+            <span>{isFailed ? (status.error || t(locale, 'startup.retryOrExit')) : t(locale, 'startup.pleaseWait')}</span>
           </div>
         </div>
 
         {isFailed ? (
           <div className="startup-splash-window__actions window-no-drag">
             <button type="button" onClick={() => void bridge?.retryStartup?.()}>
-              {isZh ? '重试' : 'Retry'}
+              {t(locale, 'common.retry')}
             </button>
             <button type="button" data-secondary="true" onClick={() => void bridge?.exitStartup?.()}>
-              {isZh ? '退出' : 'Exit'}
+              {t(locale, 'common.exit')}
             </button>
           </div>
         ) : null}
