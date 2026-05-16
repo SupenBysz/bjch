@@ -1,6 +1,6 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Divider, Group, Progress, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
 import type { DesktopAppUpdateStateV1 } from '@kt4/contracts';
 import {
@@ -62,26 +62,6 @@ function formatTime(value: string | null | undefined, locale: Locale) {
     return value;
   }
   return date.toLocaleString(resolveDateTimeLocale(locale));
-}
-
-function statusLabel(state: DesktopAppUpdateStateV1 | null, locale: Locale) {
-  if (!state) {
-    return t(locale, 'appUpdate.status.loading');
-  }
-  return t(locale, `appUpdate.status.${state.status}`);
-}
-
-function statusTone(status: DesktopAppUpdateStateV1['status'] | undefined) {
-  if (status === 'available' || status === 'ready_to_install') {
-    return 'green';
-  }
-  if (status === 'failed') {
-    return 'red';
-  }
-  if (status === 'downloading' || status === 'checking' || status === 'verifying') {
-    return 'blue';
-  }
-  return 'gray';
 }
 
 export function AppUpdateWindowApp() {
@@ -172,6 +152,51 @@ export function AppUpdateWindowApp() {
     }
   };
 
+  const actions = (
+    <Group gap="xs" justify="flex-end" wrap="wrap" className="app-update-window__actions">
+      {state?.status === 'downloading' ? (
+        <Button variant="light" color="gray" onClick={() => void runAction(() => bridge!.cancelAppUpdateDownload())}>
+          {t(locale, 'common.cancel')}
+        </Button>
+      ) : null}
+      {state?.status === 'available' ? (
+        <Button
+          variant="subtle"
+          color="gray"
+          disabled={busy}
+          onClick={() => void runAction(() => bridge!.ignoreAppUpdateVersion({ version: state.latestVersion }))}
+        >
+          {t(locale, 'appUpdate.ignore')}
+        </Button>
+      ) : null}
+      <Button
+        leftSection={<IconRefresh size={15} />}
+        variant="light"
+        loading={state?.status === 'checking'}
+        disabled={!bridge || state?.status === 'downloading' || state?.status === 'verifying'}
+        onClick={() => void runAction(() => bridge!.checkForAppUpdate({ manual: true }))}
+      >
+        {isCurrentVersionNotes
+          ? t(locale, 'appUpdate.upToDateCheckAgain')
+          : t(locale, 'appUpdate.checkAgain')}
+      </Button>
+      {state?.status === 'available' ? (
+        <Button
+          leftSection={<IconDownload size={15} />}
+          disabled={!bridge}
+          onClick={() => void runAction(() => bridge!.downloadAppUpdate())}
+        >
+          {t(locale, 'appUpdate.download')}
+        </Button>
+      ) : null}
+      {state?.status === 'ready_to_install' ? (
+        <Button disabled={!bridge} onClick={() => void runAction(() => bridge!.openDownloadedAppUpdate())}>
+          {t(locale, 'appUpdate.openInstaller')}
+        </Button>
+      ) : null}
+    </Group>
+  );
+
   return (
     <ThemedWindowShell className="app-update-window-shell" kind="app-update" theme={theme}>
       <section className="app-update-window" role="dialog" aria-modal="true" aria-label={t(locale, 'appUpdate.title')}>
@@ -190,16 +215,12 @@ export function AppUpdateWindowApp() {
 
         <main className="app-update-window__body window-no-drag">
           <Stack gap="md">
-            <Group justify="space-between" align="center" wrap="nowrap">
+            <Group justify="space-between" align="center" wrap="wrap" className="app-update-window__summary-row">
               <div>
                 <Text size="sm" c="dimmed">{t(locale, 'appUpdate.currentVersion')}</Text>
                 <Text fw={800}>{state?.currentVersion ?? '-'}</Text>
               </div>
-              {!isCurrentVersionNotes ? (
-                <Badge color={statusTone(state?.status)} variant="light">
-                  {statusLabel(state, locale)}
-                </Badge>
-              ) : null}
+              {actions}
             </Group>
 
             {state?.latestVersion ? (
@@ -234,6 +255,11 @@ export function AppUpdateWindowApp() {
                 ) : (
                   <Text size="sm" c="dimmed">{t(locale, 'appUpdate.noReleaseNotes')}</Text>
                 )}
+                {showInstallReminder ? (
+                  <Text className="app-update-window__install-reminder">
+                    {t(locale, 'appUpdate.installReminder')}
+                  </Text>
+                ) : null}
               </div>
             ) : null}
 
@@ -307,55 +333,6 @@ export function AppUpdateWindowApp() {
                 {error ?? state?.errorMessage}
               </Text>
             ) : null}
-
-            <Divider />
-
-            <Group justify="space-between" align="center" wrap="wrap">
-              {showInstallReminder ? (
-                <Text size="xs" c="dimmed">
-                  {t(locale, 'appUpdate.installReminder')}
-                </Text>
-              ) : (
-                <span />
-              )}
-              <Group gap="xs">
-                {state?.status === 'downloading' ? (
-                  <Button variant="light" color="gray" onClick={() => void runAction(() => bridge!.cancelAppUpdateDownload())}>
-                    {t(locale, 'common.cancel')}
-                  </Button>
-                ) : null}
-                {state?.status === 'available' ? (
-                  <Button variant="subtle" color="gray" disabled={busy} onClick={() => void runAction(() => bridge!.ignoreAppUpdateVersion({ version: state.latestVersion }))}>
-                    {t(locale, 'appUpdate.ignore')}
-                  </Button>
-                ) : null}
-                <Button
-                  leftSection={<IconRefresh size={15} />}
-                  variant="light"
-                  loading={state?.status === 'checking'}
-                  disabled={!bridge || state?.status === 'downloading' || state?.status === 'verifying'}
-                  onClick={() => void runAction(() => bridge!.checkForAppUpdate({ manual: true }))}
-                >
-                  {isCurrentVersionNotes
-                    ? t(locale, 'appUpdate.upToDateCheckAgain')
-                    : t(locale, 'appUpdate.checkAgain')}
-                </Button>
-                {state?.status === 'available' ? (
-                  <Button
-                    leftSection={<IconDownload size={15} />}
-                    disabled={!bridge}
-                    onClick={() => void runAction(() => bridge!.downloadAppUpdate())}
-                  >
-                    {t(locale, 'appUpdate.download')}
-                  </Button>
-                ) : null}
-                {state?.status === 'ready_to_install' ? (
-                  <Button disabled={!bridge} onClick={() => void runAction(() => bridge!.openDownloadedAppUpdate())}>
-                    {t(locale, 'appUpdate.openInstaller')}
-                  </Button>
-                ) : null}
-              </Group>
-            </Group>
           </Stack>
         </main>
       </section>

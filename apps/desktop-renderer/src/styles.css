@@ -15979,6 +15979,15 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   overflow: auto;
 }
 
+.app-update-window__summary-row {
+  gap: 12px;
+}
+
+.app-update-window__actions {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
 .app-update-window__release,
 .app-update-window__progress,
 .app-update-window__history {
@@ -16004,7 +16013,7 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 .app-update-window__history-list {
   display: grid;
   gap: 0;
-  max-height: 220px;
+  max-height: min(360px, 48vh);
   min-height: 0;
   overflow: auto;
   padding-right: 4px;
@@ -16038,6 +16047,13 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
   margin-top: 4px;
 }
 
+.app-update-window__install-reminder {
+  margin-top: 10px;
+  color: var(--kt4-window-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .app-update-window__history-end {
   padding: 6px 0 0;
   color: var(--kt4-window-text-muted);
@@ -16049,6 +16065,11 @@ html[data-kt4-support-capture='true'] .support-feedback-modal {
 .app-update-window .mantine-Button-root {
   border-radius: 9px !important;
   font-weight: 820;
+}
+
+.app-update-window__actions .mantine-Button-root {
+  min-height: 32px;
+  padding-inline: 10px !important;
 }
 
 .app-update-window .mantine-Button-root[data-variant='light'] {
