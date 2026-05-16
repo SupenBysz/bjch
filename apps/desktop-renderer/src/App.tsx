@@ -1372,7 +1372,7 @@ declare global {
 }
 
 const LOGIN_COPY: Record<
-  'zh-CN' | 'en-US',
+  Locale,
   {
     eyebrow: string;
     title: string;
@@ -1556,6 +1556,494 @@ const LOGIN_COPY: Record<
     proxyPassword: 'Password',
     save: 'Save',
     cancel: 'Cancel'
+  },
+  'zh-TW': {
+    eyebrow: '業務作業端',
+    title: '歡迎登入',
+    lead: '控天AI智能拓客系統，聚焦社交平台客戶溝通、自動翻譯、推薦回覆、接粉獲客與自動化作業，幫助業務團隊更高效地持續跟進客戶。',
+    username: '帳號',
+    password: '密碼',
+    usernamePlaceholder: '請輸入帳號',
+    passwordPlaceholder: '請輸入密碼',
+    submit: '登入',
+    submitting: '登入中...',
+    register: '註冊',
+    registerTitle: '註冊業務帳號',
+    registerLead: '填寫帳號資訊後建立客戶端帳號；團隊綁定碼用於加入指定團隊。',
+    registerUsername: '帳號',
+    registerDisplayName: '姓名 / 暱稱',
+    registerPassword: '密碼',
+    registerConfirmPassword: '確認密碼',
+    registerInviteCode: '團隊綁定碼 / 邀請碼',
+    registerUsernamePlaceholder: '請輸入登入帳號',
+    registerDisplayNamePlaceholder: '請輸入姓名或暱稱',
+    registerPasswordPlaceholder: '請輸入密碼',
+    registerConfirmPasswordPlaceholder: '請再次輸入密碼',
+    registerInviteCodePlaceholder: '選填，已有團隊綁定碼時填寫',
+    registerMissing: '請填寫帳號、密碼和確認密碼',
+    registerPasswordMismatch: '兩次輸入的密碼不一致',
+    registerPending: '註冊介面尚未接入，目前僅完成註冊表單入口。',
+    reset: '清空',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: '介面語言',
+    languageGroupWest: '歐美',
+    languageGroupAsia: '亞洲',
+    languageGroupMiddleEast: '中東',
+    languageGroupAfrica: '非洲',
+    languageGroupLatinAmerica: '拉美',
+    languageGroupOceania: '大洋洲',
+    languageComingSoon: '建置中',
+    version: '版本',
+    network: '網路回應',
+    measuring: '測速中',
+    excellent: '優秀',
+    good: '良好',
+    normal: '一般',
+    slow: '較慢',
+    poor: '很差',
+    business: '業務',
+    timeout: '逾時',
+    failed: '異常',
+    offline: '離線',
+    loginMissing: '請輸入帳號和密碼',
+    loginFailed: '登入失敗',
+    proxySettings: '代理設定',
+    proxyEnabled: '啟用代理',
+    proxyProtocol: '協定',
+    proxyHost: '地址',
+    proxyPort: '連接埠',
+    proxyUsername: '使用者名稱',
+    proxyPassword: '密碼',
+    save: '儲存',
+    cancel: '取消'
+  },
+  'ja-JP': {
+    eyebrow: '業務ワークスペース',
+    title: 'ログイン',
+    lead: 'Kontian AI Smart Growth は、SNS上の顧客対応、自動翻訳、返信提案、見込み客獲得、自動化作業を支援し、営業チームの継続的なフォローを効率化します。',
+    username: 'アカウント',
+    password: 'パスワード',
+    usernamePlaceholder: 'アカウントを入力',
+    passwordPlaceholder: 'パスワードを入力',
+    submit: 'ログイン',
+    submitting: 'ログイン中...',
+    register: '登録',
+    registerTitle: '業務アカウント登録',
+    registerLead: 'クライアントアカウントを作成します。チームコードまたは招待コードでチームに参加できます。',
+    registerUsername: 'アカウント',
+    registerDisplayName: '氏名 / ニックネーム',
+    registerPassword: 'パスワード',
+    registerConfirmPassword: 'パスワード確認',
+    registerInviteCode: 'チームコード / 招待コード',
+    registerUsernamePlaceholder: 'ログインアカウントを入力',
+    registerDisplayNamePlaceholder: '氏名またはニックネームを入力',
+    registerPasswordPlaceholder: 'パスワードを入力',
+    registerConfirmPasswordPlaceholder: 'パスワードを再入力',
+    registerInviteCodePlaceholder: 'チームコードがある場合は入力',
+    registerMissing: 'アカウント、パスワード、確認用パスワードを入力してください',
+    registerPasswordMismatch: 'パスワードが一致しません',
+    registerPending: '登録APIは未接続です。フォーム入口のみ利用できます。',
+    reset: 'クリア',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: '表示言語',
+    languageGroupWest: '欧米',
+    languageGroupAsia: 'アジア',
+    languageGroupMiddleEast: '中東',
+    languageGroupAfrica: 'アフリカ',
+    languageGroupLatinAmerica: 'ラテンアメリカ',
+    languageGroupOceania: 'オセアニア',
+    languageComingSoon: '準備中',
+    version: 'バージョン',
+    network: 'ネットワーク',
+    measuring: '測定中',
+    excellent: '非常に良い',
+    good: '良好',
+    normal: '普通',
+    slow: '遅い',
+    poor: '非常に悪い',
+    business: '業務',
+    timeout: 'タイムアウト',
+    failed: '異常',
+    offline: 'オフライン',
+    loginMissing: 'アカウントとパスワードを入力してください',
+    loginFailed: 'ログインに失敗しました',
+    proxySettings: 'プロキシ設定',
+    proxyEnabled: 'プロキシを有効化',
+    proxyProtocol: 'プロトコル',
+    proxyHost: 'ホスト',
+    proxyPort: 'ポート',
+    proxyUsername: 'ユーザー名',
+    proxyPassword: 'パスワード',
+    save: '保存',
+    cancel: 'キャンセル'
+  },
+  'ko-KR': {
+    eyebrow: '업무 작업 공간',
+    title: '로그인',
+    lead: 'Kontian AI Smart Growth는 소셜 플랫폼 고객 소통, 자동 번역, 답변 추천, 리드 확보, 자동화 작업을 지원해 영업팀의 고객 관리를 더 효율적으로 만듭니다.',
+    username: '계정',
+    password: '비밀번호',
+    usernamePlaceholder: '계정을 입력하세요',
+    passwordPlaceholder: '비밀번호를 입력하세요',
+    submit: '로그인',
+    submitting: '로그인 중...',
+    register: '가입',
+    registerTitle: '업무 계정 등록',
+    registerLead: '클라이언트 계정을 생성합니다. 팀 바인딩 코드 또는 초대 코드로 팀에 참여할 수 있습니다.',
+    registerUsername: '계정',
+    registerDisplayName: '이름 / 닉네임',
+    registerPassword: '비밀번호',
+    registerConfirmPassword: '비밀번호 확인',
+    registerInviteCode: '팀 코드 / 초대 코드',
+    registerUsernamePlaceholder: '로그인 계정을 입력하세요',
+    registerDisplayNamePlaceholder: '이름 또는 닉네임을 입력하세요',
+    registerPasswordPlaceholder: '비밀번호를 입력하세요',
+    registerConfirmPasswordPlaceholder: '비밀번호를 다시 입력하세요',
+    registerInviteCodePlaceholder: '팀 코드가 있으면 입력하세요',
+    registerMissing: '계정, 비밀번호, 비밀번호 확인을 입력하세요',
+    registerPasswordMismatch: '비밀번호가 일치하지 않습니다',
+    registerPending: '등록 API가 아직 연결되지 않았습니다. 현재는 등록 양식만 준비되었습니다.',
+    reset: '지우기',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: '화면 언어',
+    languageGroupWest: '유럽/미주',
+    languageGroupAsia: '아시아',
+    languageGroupMiddleEast: '중동',
+    languageGroupAfrica: '아프리카',
+    languageGroupLatinAmerica: '라틴아메리카',
+    languageGroupOceania: '오세아니아',
+    languageComingSoon: '준비 중',
+    version: '버전',
+    network: '네트워크',
+    measuring: '측정 중',
+    excellent: '매우 좋음',
+    good: '좋음',
+    normal: '보통',
+    slow: '느림',
+    poor: '매우 나쁨',
+    business: '업무',
+    timeout: '시간 초과',
+    failed: '오류',
+    offline: '오프라인',
+    loginMissing: '계정과 비밀번호를 입력하세요',
+    loginFailed: '로그인 실패',
+    proxySettings: '프록시 설정',
+    proxyEnabled: '프록시 사용',
+    proxyProtocol: '프로토콜',
+    proxyHost: '주소',
+    proxyPort: '포트',
+    proxyUsername: '사용자 이름',
+    proxyPassword: '비밀번호',
+    save: '저장',
+    cancel: '취소'
+  },
+  'th-TH': {
+    eyebrow: 'พื้นที่ทำงานธุรกิจ',
+    title: 'เข้าสู่ระบบ',
+    lead: 'Kontian AI Smart Growth ช่วยงานสื่อสารลูกค้าบนโซเชียล แปลอัตโนมัติ แนะนำคำตอบ หาโอกาสขาย และทำงานอัตโนมัติ เพื่อให้ทีมติดตามลูกค้าได้ต่อเนื่องขึ้น',
+    username: 'บัญชี',
+    password: 'รหัสผ่าน',
+    usernamePlaceholder: 'กรอกบัญชี',
+    passwordPlaceholder: 'กรอกรหัสผ่าน',
+    submit: 'เข้าสู่ระบบ',
+    submitting: 'กำลังเข้าสู่ระบบ...',
+    register: 'สมัคร',
+    registerTitle: 'สมัครบัญชีธุรกิจ',
+    registerLead: 'สร้างบัญชีไคลเอนต์ ใช้รหัสทีม/รหัสเชิญเพื่อเข้าร่วมทีม',
+    registerUsername: 'บัญชี',
+    registerDisplayName: 'ชื่อ / ชื่อเล่น',
+    registerPassword: 'รหัสผ่าน',
+    registerConfirmPassword: 'ยืนยันรหัสผ่าน',
+    registerInviteCode: 'รหัสทีม / รหัสเชิญ',
+    registerUsernamePlaceholder: 'กรอกบัญชีเข้าสู่ระบบ',
+    registerDisplayNamePlaceholder: 'กรอกชื่อหรือชื่อเล่น',
+    registerPasswordPlaceholder: 'กรอกรหัสผ่าน',
+    registerConfirmPasswordPlaceholder: 'กรอกรหัสผ่านอีกครั้ง',
+    registerInviteCodePlaceholder: 'กรอกเมื่อมีรหัสทีม',
+    registerMissing: 'กรุณากรอกบัญชี รหัสผ่าน และยืนยันรหัสผ่าน',
+    registerPasswordMismatch: 'รหัสผ่านไม่ตรงกัน',
+    registerPending: 'ยังไม่ได้เชื่อมต่อ API สมัครสมาชิก ขณะนี้มีเฉพาะแบบฟอร์ม',
+    reset: 'ล้าง',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'ภาษาอินเทอร์เฟซ',
+    languageGroupWest: 'ยุโรป/อเมริกา',
+    languageGroupAsia: 'เอเชีย',
+    languageGroupMiddleEast: 'ตะวันออกกลาง',
+    languageGroupAfrica: 'แอฟริกา',
+    languageGroupLatinAmerica: 'ลาตินอเมริกา',
+    languageGroupOceania: 'โอเชียเนีย',
+    languageComingSoon: 'เร็วๆ นี้',
+    version: 'เวอร์ชัน',
+    network: 'เครือข่าย',
+    measuring: 'กำลังวัด',
+    excellent: 'ดีเยี่ยม',
+    good: 'ดี',
+    normal: 'ปกติ',
+    slow: 'ช้า',
+    poor: 'แย่',
+    business: 'ธุรกิจ',
+    timeout: 'หมดเวลา',
+    failed: 'ผิดปกติ',
+    offline: 'ออฟไลน์',
+    loginMissing: 'กรุณากรอกบัญชีและรหัสผ่าน',
+    loginFailed: 'เข้าสู่ระบบไม่สำเร็จ',
+    proxySettings: 'ตั้งค่าพร็อกซี',
+    proxyEnabled: 'เปิดใช้พร็อกซี',
+    proxyProtocol: 'โปรโตคอล',
+    proxyHost: 'โฮสต์',
+    proxyPort: 'พอร์ต',
+    proxyUsername: 'ชื่อผู้ใช้',
+    proxyPassword: 'รหัสผ่าน',
+    save: 'บันทึก',
+    cancel: 'ยกเลิก'
+  },
+  'vi-VN': {
+    eyebrow: 'Không gian làm việc',
+    title: 'Đăng nhập',
+    lead: 'Kontian AI Smart Growth hỗ trợ giao tiếp khách hàng trên mạng xã hội, dịch tự động, gợi ý trả lời, tạo khách hàng tiềm năng và tự động hóa để đội ngũ theo dõi khách hàng hiệu quả hơn.',
+    username: 'Tài khoản',
+    password: 'Mật khẩu',
+    usernamePlaceholder: 'Nhập tài khoản',
+    passwordPlaceholder: 'Nhập mật khẩu',
+    submit: 'Đăng nhập',
+    submitting: 'Đang đăng nhập...',
+    register: 'Đăng ký',
+    registerTitle: 'Đăng ký tài khoản',
+    registerLead: 'Tạo tài khoản khách. Dùng mã đội hoặc mã mời để tham gia đội.',
+    registerUsername: 'Tài khoản',
+    registerDisplayName: 'Tên / biệt danh',
+    registerPassword: 'Mật khẩu',
+    registerConfirmPassword: 'Xác nhận mật khẩu',
+    registerInviteCode: 'Mã đội / mã mời',
+    registerUsernamePlaceholder: 'Nhập tài khoản đăng nhập',
+    registerDisplayNamePlaceholder: 'Nhập tên hoặc biệt danh',
+    registerPasswordPlaceholder: 'Nhập mật khẩu',
+    registerConfirmPasswordPlaceholder: 'Nhập lại mật khẩu',
+    registerInviteCodePlaceholder: 'Nhập nếu có mã đội',
+    registerMissing: 'Vui lòng nhập tài khoản, mật khẩu và xác nhận',
+    registerPasswordMismatch: 'Mật khẩu không khớp',
+    registerPending: 'API đăng ký chưa kết nối. Hiện chỉ có biểu mẫu.',
+    reset: 'Xóa',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'Ngôn ngữ giao diện',
+    languageGroupWest: 'Âu / Mỹ',
+    languageGroupAsia: 'Châu Á',
+    languageGroupMiddleEast: 'Trung Đông',
+    languageGroupAfrica: 'Châu Phi',
+    languageGroupLatinAmerica: 'Mỹ Latinh',
+    languageGroupOceania: 'Châu Đại Dương',
+    languageComingSoon: 'Sắp có',
+    version: 'Phiên bản',
+    network: 'Mạng',
+    measuring: 'Đang đo',
+    excellent: 'Rất tốt',
+    good: 'Tốt',
+    normal: 'Bình thường',
+    slow: 'Chậm',
+    poor: 'Rất kém',
+    business: 'Kinh doanh',
+    timeout: 'Hết giờ',
+    failed: 'Lỗi',
+    offline: 'Ngoại tuyến',
+    loginMissing: 'Nhập tài khoản và mật khẩu',
+    loginFailed: 'Đăng nhập thất bại',
+    proxySettings: 'Cài đặt proxy',
+    proxyEnabled: 'Bật proxy',
+    proxyProtocol: 'Giao thức',
+    proxyHost: 'Địa chỉ',
+    proxyPort: 'Cổng',
+    proxyUsername: 'Tên người dùng',
+    proxyPassword: 'Mật khẩu',
+    save: 'Lưu',
+    cancel: 'Hủy'
+  },
+  'id-ID': {
+    eyebrow: 'Ruang Kerja Bisnis',
+    title: 'Masuk',
+    lead: 'Kontian AI Smart Growth mendukung komunikasi pelanggan sosial, terjemahan otomatis, saran balasan, akuisisi prospek, dan otomatisasi agar tim dapat menindaklanjuti pelanggan lebih efisien.',
+    username: 'Akun',
+    password: 'Kata sandi',
+    usernamePlaceholder: 'Masukkan akun',
+    passwordPlaceholder: 'Masukkan kata sandi',
+    submit: 'Masuk',
+    submitting: 'Sedang masuk...',
+    register: 'Daftar',
+    registerTitle: 'Daftar Akun Bisnis',
+    registerLead: 'Buat akun klien. Gunakan kode tim atau undangan untuk bergabung.',
+    registerUsername: 'Akun',
+    registerDisplayName: 'Nama / nama panggilan',
+    registerPassword: 'Kata sandi',
+    registerConfirmPassword: 'Konfirmasi kata sandi',
+    registerInviteCode: 'Kode tim / undangan',
+    registerUsernamePlaceholder: 'Masukkan akun masuk',
+    registerDisplayNamePlaceholder: 'Masukkan nama atau panggilan',
+    registerPasswordPlaceholder: 'Masukkan kata sandi',
+    registerConfirmPasswordPlaceholder: 'Masukkan ulang kata sandi',
+    registerInviteCodePlaceholder: 'Isi jika punya kode tim',
+    registerMissing: 'Masukkan akun, kata sandi, dan konfirmasi',
+    registerPasswordMismatch: 'Kata sandi tidak cocok',
+    registerPending: 'API pendaftaran belum tersambung. Formulir sudah tersedia.',
+    reset: 'Bersihkan',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'Bahasa antarmuka',
+    languageGroupWest: 'Eropa / Amerika',
+    languageGroupAsia: 'Asia',
+    languageGroupMiddleEast: 'Timur Tengah',
+    languageGroupAfrica: 'Afrika',
+    languageGroupLatinAmerica: 'Amerika Latin',
+    languageGroupOceania: 'Oseania',
+    languageComingSoon: 'Segera hadir',
+    version: 'Versi',
+    network: 'Jaringan',
+    measuring: 'Mengukur',
+    excellent: 'Sangat baik',
+    good: 'Baik',
+    normal: 'Normal',
+    slow: 'Lambat',
+    poor: 'Buruk',
+    business: 'Bisnis',
+    timeout: 'Waktu habis',
+    failed: 'Gagal',
+    offline: 'Offline',
+    loginMissing: 'Masukkan akun dan kata sandi',
+    loginFailed: 'Gagal masuk',
+    proxySettings: 'Pengaturan proxy',
+    proxyEnabled: 'Aktifkan proxy',
+    proxyProtocol: 'Protokol',
+    proxyHost: 'Host',
+    proxyPort: 'Port',
+    proxyUsername: 'Nama pengguna',
+    proxyPassword: 'Kata sandi',
+    save: 'Simpan',
+    cancel: 'Batal'
+  },
+  'es-ES': {
+    eyebrow: 'Espacio de trabajo',
+    title: 'Iniciar sesión',
+    lead: 'Kontian AI Smart Growth ayuda con comunicación social, traducción automática, sugerencias de respuesta, captación de leads y automatización para que el equipo haga seguimiento con más eficiencia.',
+    username: 'Cuenta',
+    password: 'Contraseña',
+    usernamePlaceholder: 'Introduce la cuenta',
+    passwordPlaceholder: 'Introduce la contraseña',
+    submit: 'Iniciar sesión',
+    submitting: 'Iniciando sesión...',
+    register: 'Registrarse',
+    registerTitle: 'Registrar cuenta',
+    registerLead: 'Crea una cuenta de cliente. Usa un código de equipo o invitación para unirte.',
+    registerUsername: 'Cuenta',
+    registerDisplayName: 'Nombre / apodo',
+    registerPassword: 'Contraseña',
+    registerConfirmPassword: 'Confirmar contraseña',
+    registerInviteCode: 'Código de equipo / invitación',
+    registerUsernamePlaceholder: 'Introduce la cuenta de acceso',
+    registerDisplayNamePlaceholder: 'Introduce nombre o apodo',
+    registerPasswordPlaceholder: 'Introduce la contraseña',
+    registerConfirmPasswordPlaceholder: 'Repite la contraseña',
+    registerInviteCodePlaceholder: 'Opcional si tienes código de equipo',
+    registerMissing: 'Introduce cuenta, contraseña y confirmación',
+    registerPasswordMismatch: 'Las contraseñas no coinciden',
+    registerPending: 'La API de registro aún no está conectada. El formulario está listo.',
+    reset: 'Limpiar',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'Idioma de la interfaz',
+    languageGroupWest: 'Europa / América',
+    languageGroupAsia: 'Asia',
+    languageGroupMiddleEast: 'Oriente Medio',
+    languageGroupAfrica: 'África',
+    languageGroupLatinAmerica: 'Latinoamérica',
+    languageGroupOceania: 'Oceanía',
+    languageComingSoon: 'Próximamente',
+    version: 'Versión',
+    network: 'Red',
+    measuring: 'Midiendo',
+    excellent: 'Excelente',
+    good: 'Bueno',
+    normal: 'Normal',
+    slow: 'Lento',
+    poor: 'Deficiente',
+    business: 'Negocio',
+    timeout: 'Tiempo agotado',
+    failed: 'Error',
+    offline: 'Sin conexión',
+    loginMissing: 'Introduce cuenta y contraseña',
+    loginFailed: 'Error al iniciar sesión',
+    proxySettings: 'Configuración de proxy',
+    proxyEnabled: 'Activar proxy',
+    proxyProtocol: 'Protocolo',
+    proxyHost: 'Host',
+    proxyPort: 'Puerto',
+    proxyUsername: 'Usuario',
+    proxyPassword: 'Contraseña',
+    save: 'Guardar',
+    cancel: 'Cancelar'
+  },
+  'pt-BR': {
+    eyebrow: 'Área de trabalho',
+    title: 'Entrar',
+    lead: 'Kontian AI Smart Growth ajuda na comunicação social com clientes, tradução automática, sugestões de resposta, geração de leads e automação para o time acompanhar clientes com mais eficiência.',
+    username: 'Conta',
+    password: 'Senha',
+    usernamePlaceholder: 'Digite a conta',
+    passwordPlaceholder: 'Digite a senha',
+    submit: 'Entrar',
+    submitting: 'Entrando...',
+    register: 'Registrar',
+    registerTitle: 'Registrar conta',
+    registerLead: 'Crie uma conta cliente. Use um código de equipe ou convite para entrar.',
+    registerUsername: 'Conta',
+    registerDisplayName: 'Nome / apelido',
+    registerPassword: 'Senha',
+    registerConfirmPassword: 'Confirmar senha',
+    registerInviteCode: 'Código de equipe / convite',
+    registerUsernamePlaceholder: 'Digite a conta de login',
+    registerDisplayNamePlaceholder: 'Digite nome ou apelido',
+    registerPasswordPlaceholder: 'Digite a senha',
+    registerConfirmPasswordPlaceholder: 'Digite a senha novamente',
+    registerInviteCodePlaceholder: 'Opcional se tiver código de equipe',
+    registerMissing: 'Digite conta, senha e confirmação',
+    registerPasswordMismatch: 'As senhas não coincidem',
+    registerPending: 'A API de registro ainda não está conectada. O formulário está pronto.',
+    reset: 'Limpar',
+    languageZh: '中文',
+    languageEn: 'EN',
+    languageMenu: 'Idioma da interface',
+    languageGroupWest: 'Europa / Américas',
+    languageGroupAsia: 'Ásia',
+    languageGroupMiddleEast: 'Oriente Médio',
+    languageGroupAfrica: 'África',
+    languageGroupLatinAmerica: 'América Latina',
+    languageGroupOceania: 'Oceania',
+    languageComingSoon: 'Em breve',
+    version: 'Versão',
+    network: 'Rede',
+    measuring: 'Medindo',
+    excellent: 'Excelente',
+    good: 'Bom',
+    normal: 'Normal',
+    slow: 'Lento',
+    poor: 'Ruim',
+    business: 'Negócio',
+    timeout: 'Tempo esgotado',
+    failed: 'Falha',
+    offline: 'Offline',
+    loginMissing: 'Digite conta e senha',
+    loginFailed: 'Falha ao entrar',
+    proxySettings: 'Configurações de proxy',
+    proxyEnabled: 'Ativar proxy',
+    proxyProtocol: 'Protocolo',
+    proxyHost: 'Host',
+    proxyPort: 'Porta',
+    proxyUsername: 'Usuário',
+    proxyPassword: 'Senha',
+    save: 'Salvar',
+    cancel: 'Cancelar'
   }
 };
 
@@ -1572,7 +2060,7 @@ const DEBUG_QUICK_LOGIN_ACCOUNTS: Array<{
 const DEFAULT_DEBUG_LOGIN_ACCOUNT = DEBUG_QUICK_LOGIN_ACCOUNTS[0] ?? null;
 
 const LOGIN_SCENE_COPY: Record<
-  'zh-CN' | 'en-US',
+  Locale,
   {
     title: string;
     leadLines: string[];
@@ -1617,6 +2105,134 @@ const LOGIN_SCENE_COPY: Record<
     reset: 'Clear',
     register: 'Register',
     version: 'Version'
+  },
+  'zh-TW': {
+    title: '歡迎登入',
+    leadLines: [
+      '寶金出海，聚焦社交平台客戶溝通、自動翻譯、推薦回覆、接粉獲客、客戶營運與自動化作業，',
+      '幫助業務團隊更高效、持續地跟進客戶。',
+      ''
+    ],
+    username: '帳號',
+    password: '密碼',
+    usernamePlaceholder: '請輸入帳號',
+    passwordPlaceholder: '請輸入密碼',
+    submit: '登入',
+    reset: '清空',
+    register: '註冊',
+    version: '版本'
+  },
+  'ja-JP': {
+    title: 'ログイン',
+    leadLines: [
+      'Baojin Overseas は、SNS上の顧客対応、自動翻訳、返信提案、見込み客獲得、顧客運用、自動化作業を支援します。',
+      '営業チームがより効率的かつ継続的に顧客をフォローできるようにします。',
+      ''
+    ],
+    username: 'アカウント',
+    password: 'パスワード',
+    usernamePlaceholder: 'アカウントを入力',
+    passwordPlaceholder: 'パスワードを入力',
+    submit: 'ログイン',
+    reset: 'クリア',
+    register: '登録',
+    version: 'バージョン'
+  },
+  'ko-KR': {
+    title: '로그인',
+    leadLines: [
+      'Baojin Overseas는 소셜 플랫폼 고객 소통, 자동 번역, 답변 추천, 리드 확보, 고객 운영 및 자동화 작업을 지원합니다.',
+      '영업팀이 고객을 더 효율적이고 지속적으로 관리할 수 있도록 돕습니다.',
+      ''
+    ],
+    username: '계정',
+    password: '비밀번호',
+    usernamePlaceholder: '계정을 입력하세요',
+    passwordPlaceholder: '비밀번호를 입력하세요',
+    submit: '로그인',
+    reset: '지우기',
+    register: '가입',
+    version: '버전'
+  },
+  'th-TH': {
+    title: 'เข้าสู่ระบบ',
+    leadLines: [
+      'Baojin Overseas ช่วยสื่อสารกับลูกค้าบนโซเชียล แปลอัตโนมัติ แนะนำคำตอบ หาโอกาสขาย ดูแลลูกค้า และทำงานอัตโนมัติ',
+      'ช่วยให้ทีมธุรกิจติดตามลูกค้าได้มีประสิทธิภาพและต่อเนื่องมากขึ้น',
+      ''
+    ],
+    username: 'บัญชี',
+    password: 'รหัสผ่าน',
+    usernamePlaceholder: 'กรอกบัญชี',
+    passwordPlaceholder: 'กรอกรหัสผ่าน',
+    submit: 'เข้าสู่ระบบ',
+    reset: 'ล้าง',
+    register: 'สมัคร',
+    version: 'เวอร์ชัน'
+  },
+  'vi-VN': {
+    title: 'Đăng nhập',
+    leadLines: [
+      'Baojin Overseas hỗ trợ giao tiếp khách hàng trên mạng xã hội, dịch tự động, gợi ý trả lời, tạo khách hàng tiềm năng, vận hành khách hàng và tự động hóa.',
+      'Giúp đội ngũ kinh doanh theo dõi khách hàng hiệu quả và liên tục hơn.',
+      ''
+    ],
+    username: 'Tài khoản',
+    password: 'Mật khẩu',
+    usernamePlaceholder: 'Nhập tài khoản',
+    passwordPlaceholder: 'Nhập mật khẩu',
+    submit: 'Đăng nhập',
+    reset: 'Xóa',
+    register: 'Đăng ký',
+    version: 'Phiên bản'
+  },
+  'id-ID': {
+    title: 'Masuk',
+    leadLines: [
+      'Baojin Overseas mendukung komunikasi pelanggan sosial, terjemahan otomatis, saran balasan, akuisisi prospek, operasi pelanggan, dan otomatisasi.',
+      'Membantu tim bisnis menindaklanjuti pelanggan dengan lebih efisien dan berkelanjutan.',
+      ''
+    ],
+    username: 'Akun',
+    password: 'Kata sandi',
+    usernamePlaceholder: 'Masukkan akun',
+    passwordPlaceholder: 'Masukkan kata sandi',
+    submit: 'Masuk',
+    reset: 'Bersihkan',
+    register: 'Daftar',
+    version: 'Versi'
+  },
+  'es-ES': {
+    title: 'Iniciar sesión',
+    leadLines: [
+      'Baojin Overseas se centra en comunicación social con clientes, traducción automática, respuestas sugeridas, captación de leads, operación de clientes y automatización.',
+      'Ayuda al equipo comercial a hacer seguimiento de clientes de forma más eficiente y continua.',
+      ''
+    ],
+    username: 'Cuenta',
+    password: 'Contraseña',
+    usernamePlaceholder: 'Introduce la cuenta',
+    passwordPlaceholder: 'Introduce la contraseña',
+    submit: 'Iniciar sesión',
+    reset: 'Limpiar',
+    register: 'Registrarse',
+    version: 'Versión'
+  },
+  'pt-BR': {
+    title: 'Entrar',
+    leadLines: [
+      'Baojin Overseas foca em comunicação social com clientes, tradução automática, respostas sugeridas, geração de leads, operação de clientes e automação.',
+      'Ajuda o time comercial a acompanhar clientes com mais eficiência e continuidade.',
+      ''
+    ],
+    username: 'Conta',
+    password: 'Senha',
+    usernamePlaceholder: 'Digite a conta',
+    passwordPlaceholder: 'Digite a senha',
+    submit: 'Entrar',
+    reset: 'Limpar',
+    register: 'Registrar',
+    version: 'Versão'
   }
 };
 
@@ -2240,6 +2856,2572 @@ const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
     'pt-BR': 'Configurações'
   }
 };
+
+type WorkspaceUiTextKey =
+  | 'common.noAccountSelected'
+  | 'quickPhrase.status.readOnly'
+  | 'quickPhrase.status.cached'
+  | 'quickPhrase.status.disabled'
+  | 'quickPhrase.status.uninstalled'
+  | 'quickPhrase.status.enabled'
+  | 'quickPhrase.lead.degraded'
+  | 'quickPhrase.lead.readOnly'
+  | 'quickPhrase.lead.disabled'
+  | 'quickPhrase.lead.default'
+  | 'home.card.duplicate.lead'
+  | 'home.card.duplicate.badge'
+  | 'home.card.team.lead'
+  | 'home.card.team.badge'
+  | 'home.card.tag.lead'
+  | 'home.card.tag.badge'
+  | 'home.card.proxy.lead'
+  | 'home.card.proxy.badge'
+  | 'home.card.settings.lead'
+  | 'home.card.settings.badge'
+  | 'home.nav.label'
+  | 'home.workspace.tabs'
+  | 'home.overview.account'
+  | 'home.overview.team'
+  | 'home.overview.platforms'
+  | 'home.overview.mode'
+  | 'home.overview.title'
+  | 'home.announcement.empty'
+  | 'home.announcement.label'
+  | 'home.scene.title'
+  | 'home.scene.restoreHint'
+  | 'home.platform.open'
+  | 'home.platform.add'
+  | 'status.injection.readyTooltip'
+  | 'status.injection.pendingTooltip'
+  | 'proxy.add'
+  | 'proxy.defaultStrategy'
+  | 'settings.hero.title'
+  | 'settings.hero.lead'
+  | 'settings.desc.consumption'
+  | 'settings.desc.general'
+  | 'settings.desc.network'
+  | 'settings.desc.translation'
+  | 'settings.desc.notifications'
+  | 'settings.desc.shortcuts'
+  | 'settings.desc.account'
+  | 'settings.desc.about'
+  | 'settings.desc.plugins'
+  | 'settings.desc.engineering'
+  | 'settings.action.refreshQuota'
+  | 'settings.action.openProxyManagement'
+  | 'settings.action.refresh'
+  | 'settings.action.chooseLanguage'
+  | 'settings.action.clear'
+  | 'settings.badge.diagnostic'
+  | 'settings.metric.effective'
+  | 'settings.metric.preference'
+  | 'settings.metric.statusQuota'
+  | 'settings.value.notSet'
+  | 'settings.consumption.title'
+  | 'settings.consumption.leadEditable'
+  | 'settings.consumption.preference'
+  | 'settings.consumption.switching'
+  | 'settings.consumption.effective'
+  | 'settings.consumption.available'
+  | 'settings.consumption.unavailable'
+  | 'settings.general.language'
+  | 'settings.general.currentLanguage'
+  | 'settings.general.workspaceZoom'
+  | 'settings.general.reset'
+  | 'settings.network.egress'
+  | 'settings.network.connectionStatus'
+  | 'settings.network.checkStatus'
+  | 'settings.translation.defaultTarget'
+  | 'settings.translation.current'
+  | 'settings.translation.unknownCustomerTooltip'
+  | 'settings.translation.unknownCustomerLabel'
+  | 'settings.translation.preSendPreview'
+  | 'settings.translation.preSendPreviewLead'
+  | 'settings.notifications.soundAlerts'
+  | 'settings.notifications.muted'
+  | 'settings.notifications.enabled'
+  | 'settings.shortcuts.input'
+  | 'settings.shortcuts.sendMessage'
+  | 'settings.shortcuts.newLine'
+  | 'settings.shortcuts.zoomIn'
+  | 'settings.shortcuts.zoomOut'
+  | 'settings.account.current'
+  | 'settings.account.username'
+  | 'settings.account.status'
+  | 'settings.account.lastSignIn'
+  | 'settings.account.loginPassword'
+  | 'settings.account.passwordLead'
+  | 'settings.account.changePassword'
+  | 'settings.account.signOut'
+  | 'settings.account.signOutLead'
+  | 'settings.about.clientInfo'
+  | 'settings.about.runtimeMode'
+  | 'settings.about.deviceId'
+  | 'settings.about.system'
+  | 'settings.about.cpu'
+  | 'settings.about.memory'
+  | 'settings.about.network'
+  | 'settings.about.diskFree'
+  | 'settings.about.processMemory'
+  | 'settings.about.versionInfo'
+  | 'settings.about.newVersion'
+  | 'settings.about.version'
+  | 'settings.about.checkUpdate';
+
+const WORKSPACE_UI_TEXT: Record<WorkspaceUiTextKey, AppLocalizedText> = {
+  'common.noAccountSelected': {
+    'zh-CN': '未选择账号',
+    'en-US': 'No account selected',
+    'zh-TW': '未選擇帳號',
+    'ja-JP': 'アカウント未選択',
+    'ko-KR': '계정 미선택',
+    'th-TH': 'ยังไม่ได้เลือกบัญชี',
+    'vi-VN': 'Chưa chọn tài khoản',
+    'id-ID': 'Akun belum dipilih',
+    'es-ES': 'Sin cuenta seleccionada',
+    'pt-BR': 'Nenhuma conta selecionada'
+  },
+  'quickPhrase.status.readOnly': {
+    'zh-CN': '只读',
+    'en-US': 'Read only',
+    'zh-TW': '唯讀',
+    'ja-JP': '読み取り専用',
+    'ko-KR': '읽기 전용',
+    'th-TH': 'อ่านอย่างเดียว',
+    'vi-VN': 'Chỉ đọc',
+    'id-ID': 'Hanya baca',
+    'es-ES': 'Solo lectura',
+    'pt-BR': 'Somente leitura'
+  },
+  'quickPhrase.status.cached': {
+    'zh-CN': '缓存',
+    'en-US': 'Cached',
+    'zh-TW': '快取',
+    'ja-JP': 'キャッシュ',
+    'ko-KR': '캐시됨',
+    'th-TH': 'แคช',
+    'vi-VN': 'Đã lưu đệm',
+    'id-ID': 'Tembolok',
+    'es-ES': 'En caché',
+    'pt-BR': 'Em cache'
+  },
+  'quickPhrase.status.disabled': {
+    'zh-CN': '已停用',
+    'en-US': 'Disabled',
+    'zh-TW': '已停用',
+    'ja-JP': '無効',
+    'ko-KR': '사용 안 함',
+    'th-TH': 'ปิดใช้งาน',
+    'vi-VN': 'Đã tắt',
+    'id-ID': 'Nonaktif',
+    'es-ES': 'Desactivado',
+    'pt-BR': 'Desativado'
+  },
+  'quickPhrase.status.uninstalled': {
+    'zh-CN': '未安装',
+    'en-US': 'Uninstalled',
+    'zh-TW': '未安裝',
+    'ja-JP': '未インストール',
+    'ko-KR': '미설치',
+    'th-TH': 'ยังไม่ติดตั้ง',
+    'vi-VN': 'Chưa cài',
+    'id-ID': 'Belum terpasang',
+    'es-ES': 'No instalado',
+    'pt-BR': 'Não instalado'
+  },
+  'quickPhrase.status.enabled': {
+    'zh-CN': '可用',
+    'en-US': 'Enabled',
+    'zh-TW': '可用',
+    'ja-JP': '利用可能',
+    'ko-KR': '사용 가능',
+    'th-TH': 'พร้อมใช้',
+    'vi-VN': 'Khả dụng',
+    'id-ID': 'Aktif',
+    'es-ES': 'Disponible',
+    'pt-BR': 'Disponível'
+  },
+  'quickPhrase.lead.degraded': {
+    'zh-CN': '服务暂不可用，正在使用缓存视图。',
+    'en-US': 'Service unavailable; using cached view.',
+    'zh-TW': '服務暫不可用，正在使用快取視圖。',
+    'ja-JP': 'サービスが一時利用できないため、キャッシュ表示を使用しています。',
+    'ko-KR': '서비스를 사용할 수 없어 캐시 화면을 사용합니다.',
+    'th-TH': 'บริการยังใช้ไม่ได้ กำลังใช้มุมมองแคช',
+    'vi-VN': 'Dịch vụ tạm thời không khả dụng, đang dùng dữ liệu đệm.',
+    'id-ID': 'Layanan tidak tersedia, memakai tampilan tembolok.',
+    'es-ES': 'Servicio no disponible; se usa la vista en caché.',
+    'pt-BR': 'Serviço indisponível; usando visualização em cache.'
+  },
+  'quickPhrase.lead.readOnly': {
+    'zh-CN': '查看和导出个人话术库，写操作已禁用。',
+    'en-US': 'View and export personal phrases; writes are disabled.',
+    'zh-TW': '查看和匯出個人話術庫，寫入操作已停用。',
+    'ja-JP': '個人フレーズ集の閲覧とエクスポートのみ可能です。',
+    'ko-KR': '개인 문구함 조회와 내보내기만 가능하며 쓰기는 비활성화되었습니다.',
+    'th-TH': 'ดูและส่งออกคลังคำตอบส่วนตัวได้เท่านั้น',
+    'vi-VN': 'Chỉ xem và xuất thư viện câu trả lời cá nhân.',
+    'id-ID': 'Lihat dan ekspor frasa pribadi; penulisan dinonaktifkan.',
+    'es-ES': 'Ver y exportar frases personales; la escritura está desactivada.',
+    'pt-BR': 'Veja e exporte frases pessoais; gravação desativada.'
+  },
+  'quickPhrase.lead.disabled': {
+    'zh-CN': '快捷话术能力已停用，可打开查看当前状态。',
+    'en-US': 'Quick phrases are disabled; open to view the current status.',
+    'zh-TW': '快捷話術功能已停用，可開啟查看目前狀態。',
+    'ja-JP': 'クイック返信は無効です。開いて状態を確認できます。',
+    'ko-KR': '빠른 답변 기능이 비활성화되었습니다. 열어서 상태를 확인하세요.',
+    'th-TH': 'คำตอบด่วนถูกปิดใช้งาน เปิดเพื่อดูสถานะ',
+    'vi-VN': 'Câu trả lời nhanh đã tắt; mở để xem trạng thái.',
+    'id-ID': 'Frasa cepat dinonaktifkan; buka untuk melihat status.',
+    'es-ES': 'Respuestas rápidas desactivadas; abre para ver el estado.',
+    'pt-BR': 'Respostas rápidas desativadas; abra para ver o status.'
+  },
+  'quickPhrase.lead.default': {
+    'zh-CN': '管理个人快捷话术、分类、导入导出和平台范围。',
+    'en-US': 'Manage personal phrases, categories, imports, exports, and platform scope.',
+    'zh-TW': '管理個人快捷話術、分類、匯入匯出和平台範圍。',
+    'ja-JP': '個人フレーズ、分類、インポート/エクスポート、平台範囲を管理します。',
+    'ko-KR': '개인 빠른 답변, 분류, 가져오기/내보내기 및 플랫폼 범위를 관리합니다.',
+    'th-TH': 'จัดการคำตอบด่วน หมวดหมู่ นำเข้า ส่งออก และขอบเขตแพลตฟอร์ม',
+    'vi-VN': 'Quản lý câu trả lời nhanh, danh mục, nhập xuất và phạm vi nền tảng.',
+    'id-ID': 'Kelola frasa cepat, kategori, impor, ekspor, dan cakupan platform.',
+    'es-ES': 'Gestiona frases rápidas, categorías, importación, exportación y alcance de plataforma.',
+    'pt-BR': 'Gerencie respostas rápidas, categorias, importação, exportação e escopo da plataforma.'
+  },
+  'home.card.duplicate.lead': {
+    'zh-CN': '批量检测手机号、邮箱和平台唯一 ID，快速分流无重粉与重粉名单。',
+    'en-US': 'Check phones, emails, and platform IDs in bulk, then split clean and duplicate lists.',
+    'zh-TW': '批量檢測手機、信箱和平台唯一 ID，快速分流無重粉與重粉名單。',
+    'ja-JP': '電話番号、メール、平台IDを一括検出し、重複なし/重複リストに分けます。',
+    'ko-KR': '전화번호, 이메일, 플랫폼 ID를 일괄 검사해 정상/중복 목록을 분리합니다.',
+    'th-TH': 'ตรวจเบอร์ อีเมล และ ID แพลตฟอร์มแบบกลุ่ม แล้วแยกรายการซ้ำ',
+    'vi-VN': 'Kiểm tra hàng loạt số điện thoại, email và ID nền tảng để tách danh sách trùng.',
+    'id-ID': 'Periksa telepon, email, dan ID platform massal, lalu pisahkan daftar duplikat.',
+    'es-ES': 'Comprueba teléfonos, correos e ID de plataforma en lote y separa duplicados.',
+    'pt-BR': 'Verifique telefones, e-mails e IDs em lote e separe duplicados.'
+  },
+  'home.card.duplicate.badge': {
+    'zh-CN': '批量检测',
+    'en-US': 'Batch check',
+    'zh-TW': '批量檢測',
+    'ja-JP': '一括検出',
+    'ko-KR': '일괄 검사',
+    'th-TH': 'ตรวจเป็นชุด',
+    'vi-VN': 'Kiểm tra hàng loạt',
+    'id-ID': 'Cek massal',
+    'es-ES': 'Comprobación masiva',
+    'pt-BR': 'Verificação em lote'
+  },
+  'home.card.team.lead': {
+    'zh-CN': '管理小组、成员和团队角色，按组织服务团队概览展示。',
+    'en-US': 'Manage groups, members, and team roles from the org team overview.',
+    'zh-TW': '管理小組、成員和團隊角色，按組織服務團隊概覽展示。',
+    'ja-JP': 'グループ、メンバー、チーム権限を組織チーム概要で管理します。',
+    'ko-KR': '그룹, 구성원, 팀 역할을 조직 팀 개요에서 관리합니다.',
+    'th-TH': 'จัดการกลุ่ม สมาชิก และบทบาททีมจากภาพรวมทีม',
+    'vi-VN': 'Quản lý nhóm, thành viên và vai trò từ tổng quan đội nhóm.',
+    'id-ID': 'Kelola grup, anggota, dan peran tim dari ringkasan organisasi.',
+    'es-ES': 'Gestiona grupos, miembros y roles desde la vista general del equipo.',
+    'pt-BR': 'Gerencie grupos, membros e funções pela visão da equipe.'
+  },
+  'home.card.team.badge': {
+    'zh-CN': '{count} 个团队',
+    'en-US': '{count} teams',
+    'zh-TW': '{count} 個團隊',
+    'ja-JP': '{count} チーム',
+    'ko-KR': '{count}개 팀',
+    'th-TH': '{count} ทีม',
+    'vi-VN': '{count} đội nhóm',
+    'id-ID': '{count} tim',
+    'es-ES': '{count} equipos',
+    'pt-BR': '{count} equipes'
+  },
+  'home.card.tag.lead': {
+    'zh-CN': '管理客户标签分组、标签项、选项、颜色和会话列表展示规则。',
+    'en-US': 'Manage customer tag groups, tag items, options, colors, and conversation-list display rules.',
+    'zh-TW': '管理客戶標籤分組、標籤項、選項、顏色和會話列表顯示規則。',
+    'ja-JP': '顧客タグのグループ、項目、選択肢、色、会話一覧表示ルールを管理します。',
+    'ko-KR': '고객 태그 그룹, 항목, 옵션, 색상 및 대화 목록 표시 규칙을 관리합니다.',
+    'th-TH': 'จัดการกลุ่มแท็กลูกค้า รายการ ตัวเลือก สี และกฎแสดงในรายการสนทนา',
+    'vi-VN': 'Quản lý nhóm thẻ, mục, tùy chọn, màu và quy tắc hiển thị danh sách hội thoại.',
+    'id-ID': 'Kelola grup tag, item, opsi, warna, dan aturan tampilan daftar percakapan.',
+    'es-ES': 'Gestiona grupos, campos, opciones, colores y reglas de visualización.',
+    'pt-BR': 'Gerencie grupos, campos, opções, cores e regras de exibição.'
+  },
+  'home.card.tag.badge': {
+    'zh-CN': '{count} 个字段',
+    'en-US': '{count} fields',
+    'zh-TW': '{count} 個欄位',
+    'ja-JP': '{count} 項目',
+    'ko-KR': '{count}개 필드',
+    'th-TH': '{count} ฟิลด์',
+    'vi-VN': '{count} trường',
+    'id-ID': '{count} bidang',
+    'es-ES': '{count} campos',
+    'pt-BR': '{count} campos'
+  },
+  'home.card.proxy.lead': {
+    'zh-CN': '代理配置与端口绑定。',
+    'en-US': 'Proxy configs and port binding.',
+    'zh-TW': '代理設定與端口綁定。',
+    'ja-JP': 'プロキシ設定とポート紐付け。',
+    'ko-KR': '프록시 설정 및 포트 연결.',
+    'th-TH': 'ตั้งค่าพร็อกซีและผูกพอร์ต',
+    'vi-VN': 'Cấu hình proxy và gắn cổng.',
+    'id-ID': 'Konfigurasi proxy dan pengikatan port.',
+    'es-ES': 'Configuración de proxy y vinculación de puertos.',
+    'pt-BR': 'Configuração de proxy e vínculo de portas.'
+  },
+  'home.card.proxy.badge': {
+    'zh-CN': '{count} 个代理',
+    'en-US': '{count} proxies',
+    'zh-TW': '{count} 個代理',
+    'ja-JP': '{count} プロキシ',
+    'ko-KR': '{count}개 프록시',
+    'th-TH': '{count} พร็อกซี',
+    'vi-VN': '{count} proxy',
+    'id-ID': '{count} proxy',
+    'es-ES': '{count} proxies',
+    'pt-BR': '{count} proxies'
+  },
+  'home.card.settings.lead': {
+    'zh-CN': '在首页标签页中管理语言、导航、消费模式、网络、通知和账号安全。',
+    'en-US': 'Manage language, navigation, consumption mode, network, notifications, and account security in a home tab.',
+    'zh-TW': '在首頁頁籤中管理語言、導航、消費模式、網路、通知和帳號安全。',
+    'ja-JP': 'ホームタブで言語、ナビ、消費モード、ネットワーク、通知、アカウント安全を管理します。',
+    'ko-KR': '홈 탭에서 언어, 내비게이션, 소비 모드, 네트워크, 알림, 계정 보안을 관리합니다.',
+    'th-TH': 'จัดการภาษา เมนู โหมดการใช้ โครงข่าย การแจ้งเตือน และบัญชีในแท็บหน้าแรก',
+    'vi-VN': 'Quản lý ngôn ngữ, điều hướng, chế độ tiêu dùng, mạng, thông báo và bảo mật trong tab home.',
+    'id-ID': 'Kelola bahasa, navigasi, mode konsumsi, jaringan, notifikasi, dan keamanan akun di tab beranda.',
+    'es-ES': 'Gestiona idioma, navegación, consumo, red, avisos y seguridad en una pestaña de inicio.',
+    'pt-BR': 'Gerencie idioma, navegação, consumo, rede, notificações e segurança na aba inicial.'
+  },
+  'home.card.settings.badge': {
+    'zh-CN': '宝金出海',
+    'en-US': 'BJCH',
+    'zh-TW': '寶金出海',
+    'ja-JP': 'BJCH',
+    'ko-KR': 'BJCH',
+    'th-TH': 'BJCH',
+    'vi-VN': 'BJCH',
+    'id-ID': 'BJCH',
+    'es-ES': 'BJCH',
+    'pt-BR': 'BJCH'
+  },
+  'home.nav.label': {
+    'zh-CN': '首页',
+    'en-US': 'Home',
+    'zh-TW': '首頁',
+    'ja-JP': 'ホーム',
+    'ko-KR': '홈',
+    'th-TH': 'หน้าแรก',
+    'vi-VN': 'Trang chủ',
+    'id-ID': 'Beranda',
+    'es-ES': 'Inicio',
+    'pt-BR': 'Início'
+  },
+  'home.workspace.tabs': {
+    'zh-CN': '首页工作区页签',
+    'en-US': 'Home workspace tabs',
+    'zh-TW': '首頁工作區頁籤',
+    'ja-JP': 'ホームワークスペースタブ',
+    'ko-KR': '홈 작업공간 탭',
+    'th-TH': 'แท็บพื้นที่ทำงานหน้าแรก',
+    'vi-VN': 'Tab không gian làm việc trang chủ',
+    'id-ID': 'Tab ruang kerja beranda',
+    'es-ES': 'Pestañas del espacio de inicio',
+    'pt-BR': 'Abas da área inicial'
+  },
+  'home.overview.account': {
+    'zh-CN': '当前账号',
+    'en-US': 'Current Account',
+    'zh-TW': '目前帳號',
+    'ja-JP': '現在のアカウント',
+    'ko-KR': '현재 계정',
+    'th-TH': 'บัญชีปัจจุบัน',
+    'vi-VN': 'Tài khoản hiện tại',
+    'id-ID': 'Akun saat ini',
+    'es-ES': 'Cuenta actual',
+    'pt-BR': 'Conta atual'
+  },
+  'home.overview.team': {
+    'zh-CN': '当前团队',
+    'en-US': 'Current Team',
+    'zh-TW': '目前團隊',
+    'ja-JP': '現在のチーム',
+    'ko-KR': '현재 팀',
+    'th-TH': 'ทีมปัจจุบัน',
+    'vi-VN': 'Đội hiện tại',
+    'id-ID': 'Tim saat ini',
+    'es-ES': 'Equipo actual',
+    'pt-BR': 'Equipe atual'
+  },
+  'home.overview.platforms': {
+    'zh-CN': '已开通平台',
+    'en-US': 'Opened Platforms',
+    'zh-TW': '已開通平台',
+    'ja-JP': '開通済み平台',
+    'ko-KR': '개통 플랫폼',
+    'th-TH': 'แพลตฟอร์มที่เปิดใช้',
+    'vi-VN': 'Nền tảng đã mở',
+    'id-ID': 'Platform aktif',
+    'es-ES': 'Plataformas abiertas',
+    'pt-BR': 'Plataformas abertas'
+  },
+  'home.overview.mode': {
+    'zh-CN': '消费模式',
+    'en-US': 'Consume Mode',
+    'zh-TW': '消費模式',
+    'ja-JP': '消費モード',
+    'ko-KR': '소비 모드',
+    'th-TH': 'โหมดการใช้',
+    'vi-VN': 'Chế độ tiêu dùng',
+    'id-ID': 'Mode konsumsi',
+    'es-ES': 'Modo de consumo',
+    'pt-BR': 'Modo de consumo'
+  },
+  'home.overview.title': {
+    'zh-CN': '今日概览',
+    'en-US': 'Today Overview',
+    'zh-TW': '今日概覽',
+    'ja-JP': '今日の概要',
+    'ko-KR': '오늘 개요',
+    'th-TH': 'ภาพรวมวันนี้',
+    'vi-VN': 'Tổng quan hôm nay',
+    'id-ID': 'Ringkasan hari ini',
+    'es-ES': 'Resumen de hoy',
+    'pt-BR': 'Resumo de hoje'
+  },
+  'home.announcement.empty': {
+    'zh-CN': '暂无公告',
+    'en-US': 'No announcements',
+    'zh-TW': '暫無公告',
+    'ja-JP': 'お知らせはありません',
+    'ko-KR': '공지 없음',
+    'th-TH': 'ยังไม่มีประกาศ',
+    'vi-VN': 'Chưa có thông báo',
+    'id-ID': 'Belum ada pengumuman',
+    'es-ES': 'Sin anuncios',
+    'pt-BR': 'Sem avisos'
+  },
+  'home.announcement.label': {
+    'zh-CN': '公告：',
+    'en-US': 'Notice:',
+    'zh-TW': '公告：',
+    'ja-JP': 'お知らせ:',
+    'ko-KR': '공지:',
+    'th-TH': 'ประกาศ:',
+    'vi-VN': 'Thông báo:',
+    'id-ID': 'Pengumuman:',
+    'es-ES': 'Aviso:',
+    'pt-BR': 'Aviso:'
+  },
+  'home.scene.title': {
+    'zh-CN': '今天是不断变富有的第{day}天',
+    'en-US': 'Today is day {day} of getting wealthier',
+    'zh-TW': '今天是不斷變富有的第{day}天',
+    'ja-JP': '豊かになる旅の{day}日目',
+    'ko-KR': '더 부유해지는 {day}일째',
+    'th-TH': 'วันนี้คือวันที่ {day} ของการเติบโต',
+    'vi-VN': 'Hôm nay là ngày {day} trên hành trình tăng trưởng',
+    'id-ID': 'Hari ke-{day} menuju pertumbuhan',
+    'es-ES': 'Día {day} de crecimiento',
+    'pt-BR': 'Dia {day} de crescimento'
+  },
+  'home.scene.restoreHint': {
+    'zh-CN': '正在恢复本地平台端口与一级菜单...',
+    'en-US': 'Restoring local platform ports and primary navigation...',
+    'zh-TW': '正在恢復本地平台端口與一級選單...',
+    'ja-JP': 'ローカル平台ポートと主ナビを復元中...',
+    'ko-KR': '로컬 플랫폼 포트와 1차 메뉴를 복원 중...',
+    'th-TH': 'กำลังกู้คืนพอร์ตแพลตฟอร์มและเมนูหลัก...',
+    'vi-VN': 'Đang khôi phục cổng nền tảng và điều hướng chính...',
+    'id-ID': 'Memulihkan port platform lokal dan navigasi utama...',
+    'es-ES': 'Restaurando puertos locales y navegación principal...',
+    'pt-BR': 'Restaurando portas locais e navegação principal...'
+  },
+  'home.platform.open': {
+    'zh-CN': '平台主页',
+    'en-US': 'Platform',
+    'zh-TW': '平台首頁',
+    'ja-JP': '平台ホーム',
+    'ko-KR': '플랫폼',
+    'th-TH': 'แพลตฟอร์ม',
+    'vi-VN': 'Nền tảng',
+    'id-ID': 'Platform',
+    'es-ES': 'Plataforma',
+    'pt-BR': 'Plataforma'
+  },
+  'home.platform.add': {
+    'zh-CN': '新增端口',
+    'en-US': 'Add port',
+    'zh-TW': '新增端口',
+    'ja-JP': 'ポート追加',
+    'ko-KR': '포트 추가',
+    'th-TH': 'เพิ่มพอร์ต',
+    'vi-VN': 'Thêm cổng',
+    'id-ID': 'Tambah port',
+    'es-ES': 'Añadir puerto',
+    'pt-BR': 'Adicionar porta'
+  },
+  'status.injection.readyTooltip': {
+    'zh-CN': '页面能力已接入，翻译和客户识别可用',
+    'en-US': 'Page capabilities are ready for translation and contact recognition',
+    'zh-TW': '頁面能力已接入，翻譯和客戶識別可用',
+    'ja-JP': 'ページ機能が接続済みで、翻訳と顧客識別が利用できます',
+    'ko-KR': '페이지 기능이 준비되어 번역과 고객 식별을 사용할 수 있습니다',
+    'th-TH': 'ความสามารถของหน้าพร้อมสำหรับการแปลและระบุตัวลูกค้า',
+    'vi-VN': 'Năng lực trang đã sẵn sàng cho dịch và nhận diện khách.',
+    'id-ID': 'Kemampuan halaman siap untuk terjemahan dan pengenalan kontak.',
+    'es-ES': 'Capacidades listas para traducción e identificación de clientes.',
+    'pt-BR': 'Recursos prontos para tradução e reconhecimento de clientes.'
+  },
+  'status.injection.pendingTooltip': {
+    'zh-CN': '页面能力尚未接入，当前只显示平台原生页面',
+    'en-US': 'Page capabilities are not connected yet; native page only',
+    'zh-TW': '頁面能力尚未接入，目前只顯示平台原生頁面',
+    'ja-JP': 'ページ機能は未接続で、現在は原生ページのみ表示します',
+    'ko-KR': '페이지 기능이 아직 연결되지 않아 원본 페이지만 표시됩니다',
+    'th-TH': 'ความสามารถของหน้ายังไม่เชื่อมต่อ แสดงเฉพาะหน้าดั้งเดิม',
+    'vi-VN': 'Năng lực trang chưa kết nối, chỉ hiển thị trang gốc.',
+    'id-ID': 'Kemampuan halaman belum tersambung; hanya halaman asli.',
+    'es-ES': 'Capacidades no conectadas; solo página nativa.',
+    'pt-BR': 'Recursos ainda não conectados; apenas página nativa.'
+  },
+  'proxy.add': {
+    'zh-CN': '添加代理',
+    'en-US': 'Add Proxy',
+    'zh-TW': '新增代理',
+    'ja-JP': 'プロキシ追加',
+    'ko-KR': '프록시 추가',
+    'th-TH': 'เพิ่มพร็อกซี',
+    'vi-VN': 'Thêm proxy',
+    'id-ID': 'Tambah proxy',
+    'es-ES': 'Añadir proxy',
+    'pt-BR': 'Adicionar proxy'
+  },
+  'proxy.defaultStrategy': {
+    'zh-CN': '新端口默认策略',
+    'en-US': 'Default strategy for new ports',
+    'zh-TW': '新端口預設策略',
+    'ja-JP': '新規ポートの既定方針',
+    'ko-KR': '새 포트 기본 전략',
+    'th-TH': 'กลยุทธ์เริ่มต้นสำหรับพอร์ตใหม่',
+    'vi-VN': 'Chiến lược mặc định cho cổng mới',
+    'id-ID': 'Strategi default untuk port baru',
+    'es-ES': 'Estrategia predeterminada para puertos nuevos',
+    'pt-BR': 'Estratégia padrão para novas portas'
+  },
+  'settings.hero.title': {
+    'zh-CN': '偏好设置',
+    'en-US': 'Preferences',
+    'zh-TW': '偏好設定',
+    'ja-JP': '環境設定',
+    'ko-KR': '환경설정',
+    'th-TH': 'การตั้งค่า',
+    'vi-VN': 'Tùy chọn',
+    'id-ID': 'Preferensi',
+    'es-ES': 'Preferencias',
+    'pt-BR': 'Preferências'
+  },
+  'settings.hero.lead': {
+    'zh-CN': '客户端偏好作为首页标签页管理。消费模式只按你的显式选择生效，默认不自动切换到其它可用额度。',
+    'en-US': 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.',
+    'zh-TW': '客戶端偏好作為首頁頁籤管理。消費模式只按你的明確選擇生效，預設不自動切換到其他可用額度。',
+    'ja-JP': 'クライアント設定はホームタブで管理します。消費モードは明示選択のみ有効で、他の利用可能枠へ自動切替しません。',
+    'ko-KR': '클라이언트 환경설정은 홈 탭에서 관리합니다. 소비 모드는 명시 선택만 따르며 다른 가용 한도로 자동 전환하지 않습니다.',
+    'th-TH': 'ตั้งค่าไคลเอนต์ในแท็บหน้าแรก โหมดการใช้จะยึดตามที่เลือกไว้เท่านั้น',
+    'vi-VN': 'Tùy chọn client nằm trong tab home. Chế độ tiêu dùng chỉ theo lựa chọn rõ ràng của bạn.',
+    'id-ID': 'Preferensi klien dikelola di tab beranda. Mode konsumsi mengikuti pilihan eksplisit Anda.',
+    'es-ES': 'Las preferencias viven en una pestaña de inicio. El modo de consumo sigue tu elección explícita.',
+    'pt-BR': 'Preferências ficam na aba inicial. O modo de consumo segue sua escolha explícita.'
+  },
+  'settings.desc.consumption': {
+    'zh-CN': '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。',
+    'en-US': 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.',
+    'zh-TW': '選擇你優先消費的額度類型。未設定時只使用組織預設消費模式。',
+    'ja-JP': '優先消費する枠種別を選択します。未設定時は組織の既定モードを使用します。',
+    'ko-KR': '우선 소비할 한도 유형을 선택합니다. 미설정 시 조직 기본 모드를 사용합니다.',
+    'th-TH': 'เลือกประเภทโควตาที่ต้องการใช้ก่อน หากไม่ตั้งค่าจะใช้ค่าองค์กร',
+    'vi-VN': 'Chọn loại hạn mức ưu tiên. Nếu chưa đặt, dùng mặc định của tổ chức.',
+    'id-ID': 'Pilih jenis kuota prioritas. Jika tidak disetel, pakai default organisasi.',
+    'es-ES': 'Elige el tipo de cuota preferido. Sin preferencia se usa el valor de la organización.',
+    'pt-BR': 'Escolha o tipo de cota preferido. Sem preferência, usa o padrão da organização.'
+  },
+  'settings.desc.general': {
+    'zh-CN': '查看当前界面语言，并调整工作区显示比例。',
+    'en-US': 'View the current interface language and adjust workspace zoom.',
+    'zh-TW': '查看目前介面語言，並調整工作區縮放。',
+    'ja-JP': '現在の表示言語を確認し、作業エリアのズームを調整します。',
+    'ko-KR': '현재 UI 언어를 확인하고 작업 영역 확대율을 조정합니다.',
+    'th-TH': 'ดูภาษาหน้าจอและปรับขนาดพื้นที่ทำงาน',
+    'vi-VN': 'Xem ngôn ngữ giao diện và chỉnh tỷ lệ vùng làm việc.',
+    'id-ID': 'Lihat bahasa antarmuka dan atur zoom ruang kerja.',
+    'es-ES': 'Ver idioma de interfaz y ajustar zoom del área de trabajo.',
+    'pt-BR': 'Ver idioma da interface e ajustar zoom da área.'
+  },
+  'settings.desc.network': {
+    'zh-CN': '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。',
+    'en-US': 'Configure proxy and connectivity checks for stable social-platform and KT4 access.',
+    'zh-TW': '設定代理和連線檢測，確保穩定存取社交平台與 KT4 服務。',
+    'ja-JP': 'プロキシと接続検査を設定し、ソーシャル平台とKT4へ安定接続します。',
+    'ko-KR': '프록시와 연결 검사를 설정해 소셜 플랫폼 및 KT4 접근을 안정화합니다.',
+    'th-TH': 'ตั้งค่าพร็อกซีและตรวจเชื่อมต่อเพื่อให้ใช้งานแพลตฟอร์มและ KT4 ได้เสถียร',
+    'vi-VN': 'Cấu hình proxy và kiểm tra kết nối để truy cập nền tảng xã hội và KT4 ổn định.',
+    'id-ID': 'Atur proxy dan pemeriksaan koneksi untuk akses sosial dan KT4 yang stabil.',
+    'es-ES': 'Configura proxy y conectividad para acceso estable a plataformas sociales y KT4.',
+    'pt-BR': 'Configure proxy e conectividade para acesso estável a plataformas sociais e KT4.'
+  },
+  'settings.desc.translation': {
+    'zh-CN': '查看当前翻译通道和发送前译文预览策略。',
+    'en-US': 'Review translation provider and pre-send preview behavior.',
+    'zh-TW': '查看目前翻譯通道和發送前譯文預覽策略。',
+    'ja-JP': '翻訳プロバイダーと送信前プレビュー動作を確認します。',
+    'ko-KR': '번역 공급자와 전송 전 미리보기 동작을 확인합니다.',
+    'th-TH': 'ตรวจช่องทางแปลและพฤติกรรมพรีวิวก่อนส่ง',
+    'vi-VN': 'Xem kênh dịch và cách xem trước trước khi gửi.',
+    'id-ID': 'Tinjau penyedia terjemahan dan pratinjau sebelum kirim.',
+    'es-ES': 'Revisa proveedor de traducción y vista previa antes de enviar.',
+    'pt-BR': 'Revise provedor de tradução e prévia antes do envio.'
+  },
+  'settings.desc.notifications': {
+    'zh-CN': '控制客户端声音提醒，业务通知仍跟随对应社交平台。',
+    'en-US': 'Control client sound alerts; business notifications follow each social platform.',
+    'zh-TW': '控制客戶端聲音提醒，業務通知仍跟隨對應社交平台。',
+    'ja-JP': 'クライアントの音声通知を制御します。業務通知は各平台に従います。',
+    'ko-KR': '클라이언트 소리 알림을 제어하며 업무 알림은 각 플랫폼을 따릅니다.',
+    'th-TH': 'ควบคุมเสียงแจ้งเตือนของไคลเอนต์ การแจ้งเตือนธุรกิจตามแต่ละแพลตฟอร์ม',
+    'vi-VN': 'Điều khiển âm báo client; thông báo nghiệp vụ theo từng nền tảng.',
+    'id-ID': 'Atur suara klien; notifikasi bisnis mengikuti platform.',
+    'es-ES': 'Controla sonidos del cliente; avisos de negocio siguen cada plataforma.',
+    'pt-BR': 'Controle sons do cliente; notificações seguem cada plataforma.'
+  },
+  'settings.desc.shortcuts': {
+    'zh-CN': '查看常用输入、缩放和窗口操作快捷方式。',
+    'en-US': 'Review common input, zoom, and window shortcuts.',
+    'zh-TW': '查看常用輸入、縮放和視窗操作快捷鍵。',
+    'ja-JP': 'よく使う入力、ズーム、ウィンドウ操作のショートカットを確認します。',
+    'ko-KR': '자주 쓰는 입력, 확대, 창 조작 단축키를 확인합니다.',
+    'th-TH': 'ดูปุ่มลัดสำหรับพิมพ์ ซูม และหน้าต่าง',
+    'vi-VN': 'Xem phím tắt nhập liệu, thu phóng và cửa sổ.',
+    'id-ID': 'Lihat pintasan input, zoom, dan jendela.',
+    'es-ES': 'Revisa atajos de entrada, zoom y ventana.',
+    'pt-BR': 'Revise atalhos de entrada, zoom e janela.'
+  },
+  'settings.desc.account': {
+    'zh-CN': '查看当前登录状态，并执行退出登录等安全操作。',
+    'en-US': 'View current sign-in status and perform account security actions.',
+    'zh-TW': '查看目前登入狀態，並執行登出等安全操作。',
+    'ja-JP': '現在のログイン状態を確認し、ログアウトなどの安全操作を実行します。',
+    'ko-KR': '현재 로그인 상태를 보고 로그아웃 등 보안 작업을 수행합니다.',
+    'th-TH': 'ดูสถานะเข้าสู่ระบบและดำเนินการด้านความปลอดภัย',
+    'vi-VN': 'Xem trạng thái đăng nhập và thao tác bảo mật tài khoản.',
+    'id-ID': 'Lihat status masuk dan lakukan tindakan keamanan akun.',
+    'es-ES': 'Ver estado de sesión y acciones de seguridad.',
+    'pt-BR': 'Veja status de login e ações de segurança.'
+  },
+  'settings.desc.about': {
+    'zh-CN': '查看客户端版本、系统和运行状态信息。',
+    'en-US': 'View client version, system, and runtime information.',
+    'zh-TW': '查看客戶端版本、系統和執行狀態資訊。',
+    'ja-JP': 'クライアントバージョン、システム、実行状態を確認します。',
+    'ko-KR': '클라이언트 버전, 시스템, 실행 상태 정보를 확인합니다.',
+    'th-TH': 'ดูเวอร์ชัน ระบบ และสถานะรันไทม์',
+    'vi-VN': 'Xem phiên bản client, hệ thống và trạng thái chạy.',
+    'id-ID': 'Lihat versi klien, sistem, dan status runtime.',
+    'es-ES': 'Ver versión, sistema y estado de ejecución.',
+    'pt-BR': 'Ver versão, sistema e status de execução.'
+  },
+  'settings.desc.plugins': {
+    'zh-CN': '查看客户端当前插件解析、加载和平台运行情况。',
+    'en-US': 'View current client plugin resolution, loading, and platform runtime status.',
+    'zh-TW': '查看客戶端目前插件解析、載入和平台執行情況。',
+    'ja-JP': 'プラグイン解決、読み込み、平台実行状態を確認します。',
+    'ko-KR': '플러그인 해석, 로드 및 플랫폼 실행 상태를 확인합니다.',
+    'th-TH': 'ดูการ解析 โหลด และสถานะรันไทม์ของปลั๊กอิน',
+    'vi-VN': 'Xem phân giải, tải và trạng thái plugin.',
+    'id-ID': 'Lihat resolusi, pemuatan, dan runtime plugin.',
+    'es-ES': 'Ver resolución, carga y ejecución de plugins.',
+    'pt-BR': 'Ver resolução, carregamento e execução de plugins.'
+  },
+  'settings.desc.engineering': {
+    'zh-CN': '诊断入口，仅用于排查插件、运行时和网络请求问题。',
+    'en-US': 'Diagnostics for plugin, runtime, and network request investigation.',
+    'zh-TW': '診斷入口，僅用於排查插件、執行時和網路請求問題。',
+    'ja-JP': 'プラグイン、ランタイム、ネットワーク要求の調査用診断入口です。',
+    'ko-KR': '플러그인, 런타임, 네트워크 요청 문제 확인용 진단入口입니다.',
+    'th-TH': 'เครื่องมือวินิจฉัยสำหรับปลั๊กอิน รันไทม์ และคำขอเครือข่าย',
+    'vi-VN': 'Chẩn đoán plugin, runtime và yêu cầu mạng.',
+    'id-ID': 'Diagnostik untuk plugin, runtime, dan permintaan jaringan.',
+    'es-ES': 'Diagnóstico para plugins, runtime y red.',
+    'pt-BR': 'Diagnóstico para plugins, runtime e rede.'
+  },
+  'settings.action.refreshQuota': {
+    'zh-CN': '刷新额度',
+    'en-US': 'Refresh quota',
+    'zh-TW': '刷新額度',
+    'ja-JP': '枠を更新',
+    'ko-KR': '한도 새로고침',
+    'th-TH': 'รีเฟรชโควตา',
+    'vi-VN': 'Làm mới hạn mức',
+    'id-ID': 'Segarkan kuota',
+    'es-ES': 'Actualizar cuota',
+    'pt-BR': 'Atualizar cota'
+  },
+  'settings.action.openProxyManagement': {
+    'zh-CN': '打开代理管理',
+    'en-US': 'Open Proxy Management',
+    'zh-TW': '開啟代理管理',
+    'ja-JP': 'プロキシ管理を開く',
+    'ko-KR': '프록시 관리 열기',
+    'th-TH': 'เปิดจัดการพร็อกซี',
+    'vi-VN': 'Mở quản lý proxy',
+    'id-ID': 'Buka manajemen proxy',
+    'es-ES': 'Abrir gestión de proxy',
+    'pt-BR': 'Abrir gestão de proxy'
+  },
+  'settings.action.refresh': {
+    'zh-CN': '刷新',
+    'en-US': 'Refresh',
+    'zh-TW': '刷新',
+    'ja-JP': '更新',
+    'ko-KR': '새로고침',
+    'th-TH': 'รีเฟรช',
+    'vi-VN': 'Làm mới',
+    'id-ID': 'Segarkan',
+    'es-ES': 'Actualizar',
+    'pt-BR': 'Atualizar'
+  },
+  'settings.action.chooseLanguage': {
+    'zh-CN': '选择语言',
+    'en-US': 'Choose language',
+    'zh-TW': '選擇語言',
+    'ja-JP': '言語を選択',
+    'ko-KR': '언어 선택',
+    'th-TH': 'เลือกภาษา',
+    'vi-VN': 'Chọn ngôn ngữ',
+    'id-ID': 'Pilih bahasa',
+    'es-ES': 'Elegir idioma',
+    'pt-BR': 'Escolher idioma'
+  },
+  'settings.action.clear': {
+    'zh-CN': '清除',
+    'en-US': 'Clear',
+    'zh-TW': '清除',
+    'ja-JP': 'クリア',
+    'ko-KR': '지우기',
+    'th-TH': 'ล้าง',
+    'vi-VN': 'Xóa',
+    'id-ID': 'Bersihkan',
+    'es-ES': 'Limpiar',
+    'pt-BR': 'Limpar'
+  },
+  'settings.badge.diagnostic': {
+    'zh-CN': '诊断模式',
+    'en-US': 'Diagnostic',
+    'zh-TW': '診斷模式',
+    'ja-JP': '診断モード',
+    'ko-KR': '진단 모드',
+    'th-TH': 'โหมดวินิจฉัย',
+    'vi-VN': 'Chế độ chẩn đoán',
+    'id-ID': 'Mode diagnostik',
+    'es-ES': 'Diagnóstico',
+    'pt-BR': 'Diagnóstico'
+  },
+  'settings.metric.effective': {
+    'zh-CN': '当前生效',
+    'en-US': 'Effective',
+    'zh-TW': '目前生效',
+    'ja-JP': '有効中',
+    'ko-KR': '현재 적용',
+    'th-TH': 'มีผลอยู่',
+    'vi-VN': 'Đang áp dụng',
+    'id-ID': 'Aktif',
+    'es-ES': 'Activo',
+    'pt-BR': 'Ativo'
+  },
+  'settings.metric.preference': {
+    'zh-CN': '个人偏好',
+    'en-US': 'Preference',
+    'zh-TW': '個人偏好',
+    'ja-JP': '個人設定',
+    'ko-KR': '개인 설정',
+    'th-TH': 'ค่าที่เลือก',
+    'vi-VN': 'Tùy chọn',
+    'id-ID': 'Preferensi',
+    'es-ES': 'Preferencia',
+    'pt-BR': 'Preferência'
+  },
+  'settings.metric.statusQuota': {
+    'zh-CN': '状态栏额度',
+    'en-US': 'Status quota',
+    'zh-TW': '狀態列額度',
+    'ja-JP': 'ステータス枠',
+    'ko-KR': '상태바 한도',
+    'th-TH': 'โควตาแถบสถานะ',
+    'vi-VN': 'Hạn mức thanh trạng thái',
+    'id-ID': 'Kuota status',
+    'es-ES': 'Cuota de estado',
+    'pt-BR': 'Cota de status'
+  },
+  'settings.value.notSet': {
+    'zh-CN': '未设置',
+    'en-US': 'Not set',
+    'zh-TW': '未設定',
+    'ja-JP': '未設定',
+    'ko-KR': '미설정',
+    'th-TH': 'ยังไม่ตั้งค่า',
+    'vi-VN': 'Chưa đặt',
+    'id-ID': 'Belum disetel',
+    'es-ES': 'Sin configurar',
+    'pt-BR': 'Não definido'
+  },
+  'settings.consumption.title': {
+    'zh-CN': '消费模式偏好',
+    'en-US': 'Consumption mode preference',
+    'zh-TW': '消費模式偏好',
+    'ja-JP': '消費モード設定',
+    'ko-KR': '소비 모드 설정',
+    'th-TH': 'ตั้งค่าโหมดการใช้',
+    'vi-VN': 'Tùy chọn chế độ tiêu dùng',
+    'id-ID': 'Preferensi mode konsumsi',
+    'es-ES': 'Preferencia de consumo',
+    'pt-BR': 'Preferência de consumo'
+  },
+  'settings.consumption.leadEditable': {
+    'zh-CN': '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。',
+    'en-US': 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.',
+    'zh-TW': '點擊一種模式後，後端會按該模式解析額度；不點擊則保持組織預設模式。',
+    'ja-JP': 'モードを選ぶと、バックエンドはその方式で枠を解決します。未選択なら組織既定を維持します。',
+    'ko-KR': '모드를 선택하면 백엔드가 해당 방식으로 한도를 해석합니다. 선택하지 않으면 조직 기본값을 유지합니다.',
+    'th-TH': 'เลือกโหมดเพื่อให้หลังบ้าน解析โควตาตามโหมดนั้น ไม่เลือกจะใช้ค่าองค์กร',
+    'vi-VN': 'Chọn một chế độ để backend tính hạn mức theo chế độ đó; nếu không sẽ giữ mặc định tổ chức.',
+    'id-ID': 'Pilih mode agar backend menghitung kuota dengan mode itu; jika tidak, tetap default organisasi.',
+    'es-ES': 'Elige un modo para que el backend resuelva la cuota; si no, se mantiene el predeterminado.',
+    'pt-BR': 'Escolha um modo para o backend resolver a cota; caso contrário, mantém o padrão.'
+  },
+  'settings.consumption.preference': {
+    'zh-CN': '个人偏好',
+    'en-US': 'Preference',
+    'zh-TW': '個人偏好',
+    'ja-JP': '個人設定',
+    'ko-KR': '개인 설정',
+    'th-TH': 'ค่าที่เลือก',
+    'vi-VN': 'Tùy chọn',
+    'id-ID': 'Preferensi',
+    'es-ES': 'Preferencia',
+    'pt-BR': 'Preferência'
+  },
+  'settings.consumption.switching': {
+    'zh-CN': '正在切换',
+    'en-US': 'Switching',
+    'zh-TW': '正在切換',
+    'ja-JP': '切替中',
+    'ko-KR': '전환 중',
+    'th-TH': 'กำลังสลับ',
+    'vi-VN': 'Đang chuyển',
+    'id-ID': 'Beralih',
+    'es-ES': 'Cambiando',
+    'pt-BR': 'Alternando'
+  },
+  'settings.consumption.effective': {
+    'zh-CN': '当前生效',
+    'en-US': 'Effective',
+    'zh-TW': '目前生效',
+    'ja-JP': '有効中',
+    'ko-KR': '현재 적용',
+    'th-TH': 'มีผลอยู่',
+    'vi-VN': 'Đang áp dụng',
+    'id-ID': 'Aktif',
+    'es-ES': 'Activo',
+    'pt-BR': 'Ativo'
+  },
+  'settings.consumption.available': {
+    'zh-CN': '可选择',
+    'en-US': 'Available',
+    'zh-TW': '可選擇',
+    'ja-JP': '選択可',
+    'ko-KR': '선택 가능',
+    'th-TH': 'เลือกได้',
+    'vi-VN': 'Có thể chọn',
+    'id-ID': 'Tersedia',
+    'es-ES': 'Disponible',
+    'pt-BR': 'Disponível'
+  },
+  'settings.consumption.unavailable': {
+    'zh-CN': '消费模式暂不可用。',
+    'en-US': 'Consumption modes are unavailable.',
+    'zh-TW': '消費模式暫不可用。',
+    'ja-JP': '消費モードは利用できません。',
+    'ko-KR': '소비 모드를 사용할 수 없습니다.',
+    'th-TH': 'โหมดการใช้ยังไม่พร้อม',
+    'vi-VN': 'Chế độ tiêu dùng chưa khả dụng.',
+    'id-ID': 'Mode konsumsi belum tersedia.',
+    'es-ES': 'Los modos de consumo no están disponibles.',
+    'pt-BR': 'Modos de consumo indisponíveis.'
+  },
+  'settings.general.language': {
+    'zh-CN': '界面语言',
+    'en-US': 'Interface Language',
+    'zh-TW': '介面語言',
+    'ja-JP': '表示言語',
+    'ko-KR': '인터페이스 언어',
+    'th-TH': 'ภาษาหน้าจอ',
+    'vi-VN': 'Ngôn ngữ giao diện',
+    'id-ID': 'Bahasa antarmuka',
+    'es-ES': 'Idioma de interfaz',
+    'pt-BR': 'Idioma da interface'
+  },
+  'settings.general.currentLanguage': {
+    'zh-CN': '当前：{language}',
+    'en-US': 'Current: {language}',
+    'zh-TW': '目前：{language}',
+    'ja-JP': '現在: {language}',
+    'ko-KR': '현재: {language}',
+    'th-TH': 'ปัจจุบัน: {language}',
+    'vi-VN': 'Hiện tại: {language}',
+    'id-ID': 'Saat ini: {language}',
+    'es-ES': 'Actual: {language}',
+    'pt-BR': 'Atual: {language}'
+  },
+  'settings.general.workspaceZoom': {
+    'zh-CN': '工作区缩放',
+    'en-US': 'Workspace Zoom',
+    'zh-TW': '工作區縮放',
+    'ja-JP': '作業エリアズーム',
+    'ko-KR': '작업 영역 확대',
+    'th-TH': 'ซูมพื้นที่ทำงาน',
+    'vi-VN': 'Thu phóng không gian',
+    'id-ID': 'Zoom ruang kerja',
+    'es-ES': 'Zoom del área',
+    'pt-BR': 'Zoom da área'
+  },
+  'settings.general.reset': {
+    'zh-CN': '默认',
+    'en-US': 'Reset',
+    'zh-TW': '預設',
+    'ja-JP': 'リセット',
+    'ko-KR': '기본값',
+    'th-TH': 'ค่าเริ่มต้น',
+    'vi-VN': 'Mặc định',
+    'id-ID': 'Reset',
+    'es-ES': 'Restablecer',
+    'pt-BR': 'Redefinir'
+  },
+  'settings.network.egress': {
+    'zh-CN': '网络出口',
+    'en-US': 'Network Egress',
+    'zh-TW': '網路出口',
+    'ja-JP': 'ネットワーク出口',
+    'ko-KR': '네트워크 출구',
+    'th-TH': 'ทางออกเครือข่าย',
+    'vi-VN': 'Đường ra mạng',
+    'id-ID': 'Egress jaringan',
+    'es-ES': 'Salida de red',
+    'pt-BR': 'Saída de rede'
+  },
+  'settings.network.connectionStatus': {
+    'zh-CN': '连接状态',
+    'en-US': 'Connection Status',
+    'zh-TW': '連線狀態',
+    'ja-JP': '接続状態',
+    'ko-KR': '연결 상태',
+    'th-TH': 'สถานะการเชื่อมต่อ',
+    'vi-VN': 'Trạng thái kết nối',
+    'id-ID': 'Status koneksi',
+    'es-ES': 'Estado de conexión',
+    'pt-BR': 'Status da conexão'
+  },
+  'settings.network.checkStatus': {
+    'zh-CN': '检测状态：{status}',
+    'en-US': 'Check status: {status}',
+    'zh-TW': '檢測狀態：{status}',
+    'ja-JP': '検査状態: {status}',
+    'ko-KR': '검사 상태: {status}',
+    'th-TH': 'สถานะตรวจสอบ: {status}',
+    'vi-VN': 'Trạng thái kiểm tra: {status}',
+    'id-ID': 'Status cek: {status}',
+    'es-ES': 'Estado: {status}',
+    'pt-BR': 'Status: {status}'
+  },
+  'settings.translation.defaultTarget': {
+    'zh-CN': '默认翻译目标语言',
+    'en-US': 'Default Translation Target',
+    'zh-TW': '預設翻譯目標語言',
+    'ja-JP': '既定の翻訳先言語',
+    'ko-KR': '기본 번역 대상 언어',
+    'th-TH': 'ภาษาเป้าหมายเริ่มต้น',
+    'vi-VN': 'Ngôn ngữ đích mặc định',
+    'id-ID': 'Target terjemahan default',
+    'es-ES': 'Idioma destino predeterminado',
+    'pt-BR': 'Idioma de destino padrão'
+  },
+  'settings.translation.current': {
+    'zh-CN': '当前：{language}',
+    'en-US': 'Current: {language}',
+    'zh-TW': '目前：{language}',
+    'ja-JP': '現在: {language}',
+    'ko-KR': '현재: {language}',
+    'th-TH': 'ปัจจุบัน: {language}',
+    'vi-VN': 'Hiện tại: {language}',
+    'id-ID': 'Saat ini: {language}',
+    'es-ES': 'Actual: {language}',
+    'pt-BR': 'Atual: {language}'
+  },
+  'settings.translation.unknownCustomerTooltip': {
+    'zh-CN': '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。',
+    'en-US': 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.',
+    'zh-TW': '客戶未建檔或未設定客戶語言時，會用這裡作為翻譯目標；不會寫入客戶檔案。',
+    'ja-JP': '顧客未登録または言語未設定時の翻訳先です。プロフィールには書き込みません。',
+    'ko-KR': '고객 파일이 없거나 언어가 없을 때 번역 대상이며 고객 프로필에는 저장하지 않습니다.',
+    'th-TH': 'ใช้เป็นภาษาเป้าหมายเมื่อลูกค้ายังไม่มีโปรไฟล์หรือภาษา และไม่บันทึกลงโปรไฟล์',
+    'vi-VN': 'Dùng làm ngôn ngữ đích khi khách chưa có hồ sơ hoặc chưa đặt ngôn ngữ; không ghi vào hồ sơ.',
+    'id-ID': 'Dipakai saat pelanggan belum punya profil/bahasa; tidak ditulis ke profil.',
+    'es-ES': 'Se usa si el cliente no tiene perfil o idioma; no se guarda en el perfil.',
+    'pt-BR': 'Usado se o cliente não tem perfil ou idioma; não grava no perfil.'
+  },
+  'settings.translation.unknownCustomerLabel': {
+    'zh-CN': '客户语言未知时使用',
+    'en-US': 'Fallback for unknown customer language',
+    'zh-TW': '客戶語言未知時使用',
+    'ja-JP': '顧客言語不明時に使用',
+    'ko-KR': '고객 언어 미확인 시 사용',
+    'th-TH': 'ใช้เมื่อลูกค้าไม่ทราบภาษา',
+    'vi-VN': 'Dùng khi chưa biết ngôn ngữ khách',
+    'id-ID': 'Saat bahasa pelanggan tidak diketahui',
+    'es-ES': 'Si no se conoce el idioma',
+    'pt-BR': 'Quando idioma do cliente é desconhecido'
+  },
+  'settings.translation.preSendPreview': {
+    'zh-CN': '发送前预览',
+    'en-US': 'Pre-send Preview',
+    'zh-TW': '發送前預覽',
+    'ja-JP': '送信前プレビュー',
+    'ko-KR': '전송 전 미리보기',
+    'th-TH': 'พรีวิวก่อนส่ง',
+    'vi-VN': 'Xem trước khi gửi',
+    'id-ID': 'Pratinjau sebelum kirim',
+    'es-ES': 'Vista previa antes de enviar',
+    'pt-BR': 'Prévia antes do envio'
+  },
+  'settings.translation.preSendPreviewLead': {
+    'zh-CN': '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。',
+    'en-US': 'Send uses the ready preview only; sending is blocked until the translation is ready.',
+    'zh-TW': '發送按鈕只使用已生成的譯文預覽；譯文未就緒時會阻止發送。',
+    'ja-JP': '送信は生成済みプレビューのみ使用し、翻訳未準備なら送信を止めます。',
+    'ko-KR': '전송은 준비된 미리보기만 사용하며 번역 전에는 차단됩니다.',
+    'th-TH': 'ส่งจะใช้พรีวิวที่พร้อมแล้วเท่านั้น หากยังไม่พร้อมจะกันการส่ง',
+    'vi-VN': 'Gửi chỉ dùng bản xem trước đã sẵn sàng; chưa dịch xong sẽ chặn gửi.',
+    'id-ID': 'Kirim hanya memakai pratinjau siap; diblokir sampai terjemahan siap.',
+    'es-ES': 'Enviar usa solo la vista previa lista; se bloquea hasta que esté preparada.',
+    'pt-BR': 'Enviar usa apenas a prévia pronta; bloqueia até a tradução estar pronta.'
+  },
+  'settings.notifications.soundAlerts': {
+    'zh-CN': '声音提醒',
+    'en-US': 'Sound Alerts',
+    'zh-TW': '聲音提醒',
+    'ja-JP': 'サウンド通知',
+    'ko-KR': '소리 알림',
+    'th-TH': 'เสียงแจ้งเตือน',
+    'vi-VN': 'Âm báo',
+    'id-ID': 'Peringatan suara',
+    'es-ES': 'Alertas sonoras',
+    'pt-BR': 'Alertas sonoros'
+  },
+  'settings.notifications.muted': {
+    'zh-CN': '当前已静音。',
+    'en-US': 'Muted currently.',
+    'zh-TW': '目前已靜音。',
+    'ja-JP': '現在ミュート中です。',
+    'ko-KR': '현재 음소거됨.',
+    'th-TH': 'ขณะนี้ปิดเสียง',
+    'vi-VN': 'Hiện đang tắt âm.',
+    'id-ID': 'Saat ini dibisukan.',
+    'es-ES': 'Silenciado actualmente.',
+    'pt-BR': 'Atualmente silenciado.'
+  },
+  'settings.notifications.enabled': {
+    'zh-CN': '当前允许客户端声音提醒。',
+    'en-US': 'Client sound alerts are enabled.',
+    'zh-TW': '目前允許客戶端聲音提醒。',
+    'ja-JP': 'クライアントの音声通知が有効です。',
+    'ko-KR': '클라이언트 소리 알림이 켜져 있습니다.',
+    'th-TH': 'เปิดเสียงแจ้งเตือนของไคลเอนต์',
+    'vi-VN': 'Âm báo client đang bật.',
+    'id-ID': 'Peringatan suara klien aktif.',
+    'es-ES': 'Alertas sonoras activadas.',
+    'pt-BR': 'Alertas sonoros ativados.'
+  },
+  'settings.shortcuts.input': {
+    'zh-CN': '输入操作',
+    'en-US': 'Input',
+    'zh-TW': '輸入操作',
+    'ja-JP': '入力操作',
+    'ko-KR': '입력 작업',
+    'th-TH': 'การพิมพ์',
+    'vi-VN': 'Nhập liệu',
+    'id-ID': 'Input',
+    'es-ES': 'Entrada',
+    'pt-BR': 'Entrada'
+  },
+  'settings.shortcuts.sendMessage': {
+    'zh-CN': '发送消息',
+    'en-US': 'Send message',
+    'zh-TW': '發送訊息',
+    'ja-JP': 'メッセージ送信',
+    'ko-KR': '메시지 보내기',
+    'th-TH': 'ส่งข้อความ',
+    'vi-VN': 'Gửi tin nhắn',
+    'id-ID': 'Kirim pesan',
+    'es-ES': 'Enviar mensaje',
+    'pt-BR': 'Enviar mensagem'
+  },
+  'settings.shortcuts.newLine': {
+    'zh-CN': '换行',
+    'en-US': 'New line',
+    'zh-TW': '換行',
+    'ja-JP': '改行',
+    'ko-KR': '줄바꿈',
+    'th-TH': 'ขึ้นบรรทัดใหม่',
+    'vi-VN': 'Xuống dòng',
+    'id-ID': 'Baris baru',
+    'es-ES': 'Nueva línea',
+    'pt-BR': 'Nova linha'
+  },
+  'settings.shortcuts.zoomIn': {
+    'zh-CN': '放大',
+    'en-US': 'Zoom in',
+    'zh-TW': '放大',
+    'ja-JP': '拡大',
+    'ko-KR': '확대',
+    'th-TH': 'ขยาย',
+    'vi-VN': 'Phóng to',
+    'id-ID': 'Perbesar',
+    'es-ES': 'Acercar',
+    'pt-BR': 'Ampliar'
+  },
+  'settings.shortcuts.zoomOut': {
+    'zh-CN': '缩小',
+    'en-US': 'Zoom out',
+    'zh-TW': '縮小',
+    'ja-JP': '縮小',
+    'ko-KR': '축소',
+    'th-TH': 'ย่อ',
+    'vi-VN': 'Thu nhỏ',
+    'id-ID': 'Perkecil',
+    'es-ES': 'Alejar',
+    'pt-BR': 'Reduzir'
+  },
+  'settings.account.current': {
+    'zh-CN': '当前账号',
+    'en-US': 'Current Account',
+    'zh-TW': '目前帳號',
+    'ja-JP': '現在のアカウント',
+    'ko-KR': '현재 계정',
+    'th-TH': 'บัญชีปัจจุบัน',
+    'vi-VN': 'Tài khoản hiện tại',
+    'id-ID': 'Akun saat ini',
+    'es-ES': 'Cuenta actual',
+    'pt-BR': 'Conta atual'
+  },
+  'settings.account.username': {
+    'zh-CN': '用户名：{value}',
+    'en-US': 'Username: {value}',
+    'zh-TW': '使用者名稱：{value}',
+    'ja-JP': 'ユーザー名: {value}',
+    'ko-KR': '사용자명: {value}',
+    'th-TH': 'ชื่อผู้ใช้: {value}',
+    'vi-VN': 'Tên đăng nhập: {value}',
+    'id-ID': 'Nama pengguna: {value}',
+    'es-ES': 'Usuario: {value}',
+    'pt-BR': 'Usuário: {value}'
+  },
+  'settings.account.status': {
+    'zh-CN': '登录状态：{value}',
+    'en-US': 'Status: {value}',
+    'zh-TW': '登入狀態：{value}',
+    'ja-JP': '状態: {value}',
+    'ko-KR': '상태: {value}',
+    'th-TH': 'สถานะ: {value}',
+    'vi-VN': 'Trạng thái: {value}',
+    'id-ID': 'Status: {value}',
+    'es-ES': 'Estado: {value}',
+    'pt-BR': 'Status: {value}'
+  },
+  'settings.account.lastSignIn': {
+    'zh-CN': '最后登录时间：{value}',
+    'en-US': 'Last sign-in: {value}',
+    'zh-TW': '最後登入時間：{value}',
+    'ja-JP': '最終ログイン: {value}',
+    'ko-KR': '마지막 로그인: {value}',
+    'th-TH': 'เข้าสู่ระบบล่าสุด: {value}',
+    'vi-VN': 'Đăng nhập cuối: {value}',
+    'id-ID': 'Masuk terakhir: {value}',
+    'es-ES': 'Último acceso: {value}',
+    'pt-BR': 'Último login: {value}'
+  },
+  'settings.account.loginPassword': {
+    'zh-CN': '登录密码',
+    'en-US': 'Login Password',
+    'zh-TW': '登入密碼',
+    'ja-JP': 'ログインパスワード',
+    'ko-KR': '로그인 비밀번호',
+    'th-TH': 'รหัสผ่านเข้าสู่ระบบ',
+    'vi-VN': 'Mật khẩu đăng nhập',
+    'id-ID': 'Kata sandi masuk',
+    'es-ES': 'Contraseña de acceso',
+    'pt-BR': 'Senha de login'
+  },
+  'settings.account.passwordLead': {
+    'zh-CN': '定期更新密码，保护当前客户端账号。',
+    'en-US': 'Update your password regularly to protect this account.',
+    'zh-TW': '定期更新密碼，保護目前客戶端帳號。',
+    'ja-JP': '定期的にパスワードを更新して、このアカウントを保護します。',
+    'ko-KR': '비밀번호를 정기적으로 업데이트해 현재 계정을 보호합니다.',
+    'th-TH': 'อัปเดตรหัสผ่านสม่ำเสมอเพื่อปกป้องบัญชี',
+    'vi-VN': 'Cập nhật mật khẩu định kỳ để bảo vệ tài khoản.',
+    'id-ID': 'Perbarui sandi secara berkala untuk melindungi akun.',
+    'es-ES': 'Actualiza la contraseña regularmente para proteger la cuenta.',
+    'pt-BR': 'Atualize a senha regularmente para proteger a conta.'
+  },
+  'settings.account.changePassword': {
+    'zh-CN': '修改密码',
+    'en-US': 'Change password',
+    'zh-TW': '修改密碼',
+    'ja-JP': 'パスワード変更',
+    'ko-KR': '비밀번호 변경',
+    'th-TH': 'เปลี่ยนรหัสผ่าน',
+    'vi-VN': 'Đổi mật khẩu',
+    'id-ID': 'Ubah sandi',
+    'es-ES': 'Cambiar contraseña',
+    'pt-BR': 'Alterar senha'
+  },
+  'settings.account.signOut': {
+    'zh-CN': '退出登录',
+    'en-US': 'Sign out',
+    'zh-TW': '登出',
+    'ja-JP': 'ログアウト',
+    'ko-KR': '로그아웃',
+    'th-TH': 'ออกจากระบบ',
+    'vi-VN': 'Đăng xuất',
+    'id-ID': 'Keluar',
+    'es-ES': 'Cerrar sesión',
+    'pt-BR': 'Sair'
+  },
+  'settings.account.signOutLead': {
+    'zh-CN': '退出前会二次确认，不会清除本机偏好设置。',
+    'en-US': 'Requires confirmation and keeps local preferences.',
+    'zh-TW': '登出前會二次確認，不會清除本機偏好設定。',
+    'ja-JP': '確認後にログアウトし、ローカル設定は保持します。',
+    'ko-KR': '확인 후 로그아웃하며 로컬 설정은 유지됩니다.',
+    'th-TH': 'ต้องยืนยันก่อนออก และคงค่าตั้งค่าในเครื่องไว้',
+    'vi-VN': 'Cần xác nhận và giữ tùy chọn cục bộ.',
+    'id-ID': 'Perlu konfirmasi dan menjaga preferensi lokal.',
+    'es-ES': 'Requiere confirmación y conserva preferencias locales.',
+    'pt-BR': 'Exige confirmação e mantém preferências locais.'
+  },
+  'settings.about.clientInfo': {
+    'zh-CN': '客户端信息',
+    'en-US': 'Client Info',
+    'zh-TW': '客戶端資訊',
+    'ja-JP': 'クライアント情報',
+    'ko-KR': '클라이언트 정보',
+    'th-TH': 'ข้อมูลไคลเอนต์',
+    'vi-VN': 'Thông tin client',
+    'id-ID': 'Info klien',
+    'es-ES': 'Info del cliente',
+    'pt-BR': 'Info do cliente'
+  },
+  'settings.about.runtimeMode': {
+    'zh-CN': '运行模式：{value}',
+    'en-US': 'Runtime mode: {value}',
+    'zh-TW': '執行模式：{value}',
+    'ja-JP': '実行モード: {value}',
+    'ko-KR': '런타임 모드: {value}',
+    'th-TH': 'โหมดรันไทม์: {value}',
+    'vi-VN': 'Chế độ chạy: {value}',
+    'id-ID': 'Mode runtime: {value}',
+    'es-ES': 'Modo runtime: {value}',
+    'pt-BR': 'Modo runtime: {value}'
+  },
+  'settings.about.deviceId': {
+    'zh-CN': '设备 ID：{value}',
+    'en-US': 'Device ID: {value}',
+    'zh-TW': '設備 ID：{value}',
+    'ja-JP': 'デバイス ID: {value}',
+    'ko-KR': '장치 ID: {value}',
+    'th-TH': 'ID อุปกรณ์: {value}',
+    'vi-VN': 'ID thiết bị: {value}',
+    'id-ID': 'ID perangkat: {value}',
+    'es-ES': 'ID de dispositivo: {value}',
+    'pt-BR': 'ID do dispositivo: {value}'
+  },
+  'settings.about.system': {
+    'zh-CN': '系统：{value}',
+    'en-US': 'System: {value}',
+    'zh-TW': '系統：{value}',
+    'ja-JP': 'システム: {value}',
+    'ko-KR': '시스템: {value}',
+    'th-TH': 'ระบบ: {value}',
+    'vi-VN': 'Hệ thống: {value}',
+    'id-ID': 'Sistem: {value}',
+    'es-ES': 'Sistema: {value}',
+    'pt-BR': 'Sistema: {value}'
+  },
+  'settings.about.cpu': {
+    'zh-CN': 'CPU：{value}',
+    'en-US': 'CPU: {value}',
+    'zh-TW': 'CPU：{value}',
+    'ja-JP': 'CPU: {value}',
+    'ko-KR': 'CPU: {value}',
+    'th-TH': 'CPU: {value}',
+    'vi-VN': 'CPU: {value}',
+    'id-ID': 'CPU: {value}',
+    'es-ES': 'CPU: {value}',
+    'pt-BR': 'CPU: {value}'
+  },
+  'settings.about.memory': {
+    'zh-CN': '内存：{value}',
+    'en-US': 'Memory: {value}',
+    'zh-TW': '記憶體：{value}',
+    'ja-JP': 'メモリ: {value}',
+    'ko-KR': '메모리: {value}',
+    'th-TH': 'หน่วยความจำ: {value}',
+    'vi-VN': 'Bộ nhớ: {value}',
+    'id-ID': 'Memori: {value}',
+    'es-ES': 'Memoria: {value}',
+    'pt-BR': 'Memória: {value}'
+  },
+  'settings.about.network': {
+    'zh-CN': '网络类型：{value}',
+    'en-US': 'Network: {value}',
+    'zh-TW': '網路類型：{value}',
+    'ja-JP': 'ネットワーク: {value}',
+    'ko-KR': '네트워크: {value}',
+    'th-TH': 'เครือข่าย: {value}',
+    'vi-VN': 'Mạng: {value}',
+    'id-ID': 'Jaringan: {value}',
+    'es-ES': 'Red: {value}',
+    'pt-BR': 'Rede: {value}'
+  },
+  'settings.about.diskFree': {
+    'zh-CN': '磁盘可用空间：{value}',
+    'en-US': 'Disk free: {value}',
+    'zh-TW': '磁碟可用空間：{value}',
+    'ja-JP': '空き容量: {value}',
+    'ko-KR': '디스크 여유 공간: {value}',
+    'th-TH': 'พื้นที่ว่างดิสก์: {value}',
+    'vi-VN': 'Dung lượng trống: {value}',
+    'id-ID': 'Disk bebas: {value}',
+    'es-ES': 'Disco libre: {value}',
+    'pt-BR': 'Disco livre: {value}'
+  },
+  'settings.about.processMemory': {
+    'zh-CN': '客户端进程内存：{value}',
+    'en-US': 'Client process memory: {value}',
+    'zh-TW': '客戶端行程記憶體：{value}',
+    'ja-JP': 'クライアントプロセスメモリ: {value}',
+    'ko-KR': '클라이언트 프로세스 메모리: {value}',
+    'th-TH': 'หน่วยความจำโปรเซส: {value}',
+    'vi-VN': 'Bộ nhớ tiến trình client: {value}',
+    'id-ID': 'Memori proses klien: {value}',
+    'es-ES': 'Memoria del proceso: {value}',
+    'pt-BR': 'Memória do processo: {value}'
+  },
+  'settings.about.versionInfo': {
+    'zh-CN': '版本信息',
+    'en-US': 'Version',
+    'zh-TW': '版本資訊',
+    'ja-JP': 'バージョン',
+    'ko-KR': '버전',
+    'th-TH': 'เวอร์ชัน',
+    'vi-VN': 'Phiên bản',
+    'id-ID': 'Versi',
+    'es-ES': 'Versión',
+    'pt-BR': 'Versão'
+  },
+  'settings.about.newVersion': {
+    'zh-CN': '有新版本',
+    'en-US': 'New',
+    'zh-TW': '有新版本',
+    'ja-JP': '新規',
+    'ko-KR': '새 버전',
+    'th-TH': 'ใหม่',
+    'vi-VN': 'Mới',
+    'id-ID': 'Baru',
+    'es-ES': 'Nuevo',
+    'pt-BR': 'Novo'
+  },
+  'settings.about.version': {
+    'zh-CN': '版本：{value}',
+    'en-US': 'Version: {value}',
+    'zh-TW': '版本：{value}',
+    'ja-JP': 'バージョン: {value}',
+    'ko-KR': '버전: {value}',
+    'th-TH': 'เวอร์ชัน: {value}',
+    'vi-VN': 'Phiên bản: {value}',
+    'id-ID': 'Versi: {value}',
+    'es-ES': 'Versión: {value}',
+    'pt-BR': 'Versão: {value}'
+  },
+  'settings.about.checkUpdate': {
+    'zh-CN': '检查更新',
+    'en-US': 'Check update',
+    'zh-TW': '檢查更新',
+    'ja-JP': '更新確認',
+    'ko-KR': '업데이트 확인',
+    'th-TH': 'ตรวจอัปเดต',
+    'vi-VN': 'Kiểm tra cập nhật',
+    'id-ID': 'Cek pembaruan',
+    'es-ES': 'Buscar actualización',
+    'pt-BR': 'Verificar atualização'
+  }
+};
+
+function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<string, string | number>) {
+  let text = resolveDesktopUiLocalizedText(locale, WORKSPACE_UI_TEXT[key]);
+  if (values) {
+    for (const [name, value] of Object.entries(values)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return text;
+}
+
+const TEAM_WORKSPACE_TEXT = {
+  title: {
+    'zh-CN': '团队管理',
+    'en-US': 'Team Management',
+    'zh-TW': '團隊管理',
+    'ja-JP': 'チーム管理',
+    'ko-KR': '팀 관리',
+    'th-TH': 'จัดการทีม',
+    'vi-VN': 'Quản lý đội nhóm',
+    'id-ID': 'Manajemen tim',
+    'es-ES': 'Gestión de equipo',
+    'pt-BR': 'Gestão de equipe'
+  },
+  lead: {
+    'zh-CN': '创建小组并管理小组成员；公司和部门仅按组织服务结果只读展示。',
+    'en-US': 'Create groups and manage group members. Companies and departments are read-only.',
+    'zh-TW': '建立小組並管理小組成員；公司和部門僅依組織服務結果唯讀展示。',
+    'ja-JP': 'グループ作成とメンバー管理を行います。会社と部門は読み取り専用です。',
+    'ko-KR': '그룹을 만들고 구성원을 관리합니다. 회사와 부서는 읽기 전용입니다.',
+    'th-TH': 'สร้างกลุ่มและจัดการสมาชิก บริษัทและแผนกแสดงแบบอ่านอย่างเดียว',
+    'vi-VN': 'Tạo nhóm và quản lý thành viên; công ty và phòng ban chỉ đọc.',
+    'id-ID': 'Buat grup dan kelola anggota. Perusahaan dan departemen hanya baca.',
+    'es-ES': 'Crea grupos y gestiona miembros. Empresas y departamentos son de solo lectura.',
+    'pt-BR': 'Crie grupos e gerencie membros. Empresas e departamentos são somente leitura.'
+  },
+  teamsCount: {
+    'zh-CN': '{count} 团队',
+    'en-US': '{count} teams',
+    'zh-TW': '{count} 團隊',
+    'ja-JP': '{count} チーム',
+    'ko-KR': '{count}개 팀',
+    'th-TH': '{count} ทีม',
+    'vi-VN': '{count} đội',
+    'id-ID': '{count} tim',
+    'es-ES': '{count} equipos',
+    'pt-BR': '{count} equipes'
+  },
+  readOnly: WORKSPACE_UI_TEXT['quickPhrase.status.readOnly'],
+  groupName: {
+    'zh-CN': '小组名称',
+    'en-US': 'Group Name',
+    'zh-TW': '小組名稱',
+    'ja-JP': 'グループ名',
+    'ko-KR': '그룹명',
+    'th-TH': 'ชื่อกลุ่ม',
+    'vi-VN': 'Tên nhóm',
+    'id-ID': 'Nama grup',
+    'es-ES': 'Nombre del grupo',
+    'pt-BR': 'Nome do grupo'
+  },
+  groupPlaceholder: {
+    'zh-CN': '例如：香港客户运营组',
+    'en-US': 'e.g. Hong Kong Customer Ops',
+    'zh-TW': '例如：香港客戶營運組',
+    'ja-JP': '例: 香港顧客運用チーム',
+    'ko-KR': '예: 홍콩 고객 운영팀',
+    'th-TH': 'เช่น ทีมดูแลลูกค้าฮ่องกง',
+    'vi-VN': 'VD: Nhóm vận hành khách HK',
+    'id-ID': 'mis. Operasi Pelanggan Hong Kong',
+    'es-ES': 'p. ej. Operaciones Hong Kong',
+    'pt-BR': 'ex.: Operações Hong Kong'
+  },
+  createGroup: {
+    'zh-CN': '创建小组',
+    'en-US': 'Create Group',
+    'zh-TW': '建立小組',
+    'ja-JP': 'グループ作成',
+    'ko-KR': '그룹 만들기',
+    'th-TH': 'สร้างกลุ่ม',
+    'vi-VN': 'Tạo nhóm',
+    'id-ID': 'Buat grup',
+    'es-ES': 'Crear grupo',
+    'pt-BR': 'Criar grupo'
+  },
+  refresh: WORKSPACE_UI_TEXT['settings.action.refresh'],
+  fromOverview: {
+    'zh-CN': '来自团队概览',
+    'en-US': 'From team overview',
+    'zh-TW': '來自團隊概覽',
+    'ja-JP': 'チーム概要から',
+    'ko-KR': '팀 개요 기준',
+    'th-TH': 'จากภาพรวมทีม',
+    'vi-VN': 'Từ tổng quan đội',
+    'id-ID': 'Dari ringkasan tim',
+    'es-ES': 'Desde resumen del equipo',
+    'pt-BR': 'Da visão da equipe'
+  },
+  owner: {
+    'zh-CN': '所有者',
+    'en-US': 'Owner',
+    'zh-TW': '擁有者',
+    'ja-JP': '所有者',
+    'ko-KR': '소유자',
+    'th-TH': 'เจ้าของ',
+    'vi-VN': 'Chủ sở hữu',
+    'id-ID': 'Pemilik',
+    'es-ES': 'Propietario',
+    'pt-BR': 'Proprietário'
+  },
+  membersUnit: {
+    'zh-CN': '{count} 人',
+    'en-US': '{count} members',
+    'zh-TW': '{count} 人',
+    'ja-JP': '{count} 人',
+    'ko-KR': '{count}명',
+    'th-TH': '{count} คน',
+    'vi-VN': '{count} thành viên',
+    'id-ID': '{count} anggota',
+    'es-ES': '{count} miembros',
+    'pt-BR': '{count} membros'
+  },
+  loadingTeams: {
+    'zh-CN': '正在加载团队...',
+    'en-US': 'Loading teams...',
+    'zh-TW': '正在載入團隊...',
+    'ja-JP': 'チームを読み込み中...',
+    'ko-KR': '팀 로딩 중...',
+    'th-TH': 'กำลังโหลดทีม...',
+    'vi-VN': 'Đang tải đội...',
+    'id-ID': 'Memuat tim...',
+    'es-ES': 'Cargando equipos...',
+    'pt-BR': 'Carregando equipes...'
+  },
+  emptyTeams: {
+    'zh-CN': '当前分类暂无团队。',
+    'en-US': 'No teams in this section.',
+    'zh-TW': '目前分類暫無團隊。',
+    'ja-JP': 'この分類にはチームがありません。',
+    'ko-KR': '현재 분류에 팀이 없습니다.',
+    'th-TH': 'หมวดนี้ยังไม่มีทีม',
+    'vi-VN': 'Mục này chưa có đội.',
+    'id-ID': 'Belum ada tim di bagian ini.',
+    'es-ES': 'No hay equipos en esta sección.',
+    'pt-BR': 'Não há equipes nesta seção.'
+  },
+  currentRole: {
+    'zh-CN': '当前角色',
+    'en-US': 'Current role',
+    'zh-TW': '目前角色',
+    'ja-JP': '現在の役割',
+    'ko-KR': '현재 역할',
+    'th-TH': 'บทบาทปัจจุบัน',
+    'vi-VN': 'Vai trò hiện tại',
+    'id-ID': 'Peran saat ini',
+    'es-ES': 'Rol actual',
+    'pt-BR': 'Função atual'
+  },
+  syncing: {
+    'zh-CN': '同步中',
+    'en-US': 'Syncing',
+    'zh-TW': '同步中',
+    'ja-JP': '同期中',
+    'ko-KR': '동기화 중',
+    'th-TH': 'กำลังซิงค์',
+    'vi-VN': 'Đang đồng bộ',
+    'id-ID': 'Menyinkronkan',
+    'es-ES': 'Sincronizando',
+    'pt-BR': 'Sincronizando'
+  },
+  readonlyTeam: {
+    'zh-CN': '该团队类型由后台维护，客户端仅支持查看成员。',
+    'en-US': 'This team type is maintained in admin and is read-only in the client.',
+    'zh-TW': '該團隊類型由後台維護，客戶端僅支援查看成員。',
+    'ja-JP': 'このチーム種別は管理画面で保守され、クライアントでは閲覧のみです。',
+    'ko-KR': '이 팀 유형은 관리자에서 관리되며 클라이언트에서는 읽기 전용입니다.',
+    'th-TH': 'ทีมประเภทนี้ดูแลจากหลังบ้าน ไคลเอนต์ดูสมาชิกได้เท่านั้น',
+    'vi-VN': 'Loại đội này do admin quản lý; client chỉ xem thành viên.',
+    'id-ID': 'Jenis tim ini dikelola admin dan hanya baca di klien.',
+    'es-ES': 'Este tipo de equipo se gestiona en admin y es solo lectura.',
+    'pt-BR': 'Este tipo de equipe é mantido no admin e é somente leitura.'
+  },
+  serviceUnavailable: {
+    'zh-CN': '组织服务暂不可用，写操作已临时禁用。',
+    'en-US': 'Organization service is unavailable, so write actions are disabled.',
+    'zh-TW': '組織服務暫不可用，寫入操作已暫時停用。',
+    'ja-JP': '組織サービスが利用できないため、書き込みは一時無効です。',
+    'ko-KR': '조직 서비스를 사용할 수 없어 쓰기 작업이 일시 중지되었습니다.',
+    'th-TH': 'บริการองค์กรไม่พร้อม จึงปิดการเขียนชั่วคราว',
+    'vi-VN': 'Dịch vụ tổ chức chưa khả dụng, thao tác ghi tạm tắt.',
+    'id-ID': 'Layanan organisasi tidak tersedia, aksi tulis dinonaktifkan.',
+    'es-ES': 'Servicio de organización no disponible; escritura desactivada.',
+    'pt-BR': 'Serviço da organização indisponível; gravação desativada.'
+  },
+  addMember: {
+    'zh-CN': '添加成员',
+    'en-US': 'Add Member',
+    'zh-TW': '新增成員',
+    'ja-JP': 'メンバー追加',
+    'ko-KR': '구성원 추가',
+    'th-TH': 'เพิ่มสมาชิก',
+    'vi-VN': 'Thêm thành viên',
+    'id-ID': 'Tambah anggota',
+    'es-ES': 'Añadir miembro',
+    'pt-BR': 'Adicionar membro'
+  },
+  newAccountPasswordHint: {
+    'zh-CN': '新账号才需要初始密码',
+    'en-US': 'Initial password is only needed for new accounts',
+    'zh-TW': '新帳號才需要初始密碼',
+    'ja-JP': '初期パスワードは新規アカウントのみ必要です',
+    'ko-KR': '초기 비밀번호는 새 계정에만 필요합니다',
+    'th-TH': 'รหัสผ่านเริ่มต้นใช้เฉพาะบัญชีใหม่',
+    'vi-VN': 'Mật khẩu ban đầu chỉ cần cho tài khoản mới',
+    'id-ID': 'Sandi awal hanya untuk akun baru',
+    'es-ES': 'La contraseña inicial solo aplica a cuentas nuevas',
+    'pt-BR': 'Senha inicial só para novas contas'
+  },
+  username: {
+    'zh-CN': '登录账号',
+    'en-US': 'Username',
+    'zh-TW': '登入帳號',
+    'ja-JP': 'ログインアカウント',
+    'ko-KR': '로그인 계정',
+    'th-TH': 'บัญชีเข้าสู่ระบบ',
+    'vi-VN': 'Tài khoản đăng nhập',
+    'id-ID': 'Akun masuk',
+    'es-ES': 'Usuario',
+    'pt-BR': 'Usuário'
+  },
+  displayName: {
+    'zh-CN': '显示名称',
+    'en-US': 'Display Name',
+    'zh-TW': '顯示名稱',
+    'ja-JP': '表示名',
+    'ko-KR': '표시 이름',
+    'th-TH': 'ชื่อที่แสดง',
+    'vi-VN': 'Tên hiển thị',
+    'id-ID': 'Nama tampilan',
+    'es-ES': 'Nombre visible',
+    'pt-BR': 'Nome de exibição'
+  },
+  initialPassword: {
+    'zh-CN': '初始密码',
+    'en-US': 'Initial Password',
+    'zh-TW': '初始密碼',
+    'ja-JP': '初期パスワード',
+    'ko-KR': '초기 비밀번호',
+    'th-TH': 'รหัสผ่านเริ่มต้น',
+    'vi-VN': 'Mật khẩu ban đầu',
+    'id-ID': 'Sandi awal',
+    'es-ES': 'Contraseña inicial',
+    'pt-BR': 'Senha inicial'
+  },
+  existingUserOptional: {
+    'zh-CN': '已有账号可留空',
+    'en-US': 'Optional for existing users',
+    'zh-TW': '已有帳號可留空',
+    'ja-JP': '既存ユーザーは空欄可',
+    'ko-KR': '기존 사용자는 비워둘 수 있음',
+    'th-TH': 'เว้นว่างได้สำหรับผู้ใช้เดิม',
+    'vi-VN': 'Có thể bỏ trống với người dùng cũ',
+    'id-ID': 'Opsional untuk pengguna lama',
+    'es-ES': 'Opcional para usuarios existentes',
+    'pt-BR': 'Opcional para usuários existentes'
+  },
+  memberList: {
+    'zh-CN': '成员列表',
+    'en-US': 'Members',
+    'zh-TW': '成員列表',
+    'ja-JP': 'メンバー一覧',
+    'ko-KR': '구성원 목록',
+    'th-TH': 'รายชื่อสมาชิก',
+    'vi-VN': 'Danh sách thành viên',
+    'id-ID': 'Daftar anggota',
+    'es-ES': 'Miembros',
+    'pt-BR': 'Membros'
+  },
+  makeAdmin: {
+    'zh-CN': '设为管理员',
+    'en-US': 'Make Admin',
+    'zh-TW': '設為管理員',
+    'ja-JP': '管理者にする',
+    'ko-KR': '관리자로 설정',
+    'th-TH': 'ตั้งเป็นแอดมิน',
+    'vi-VN': 'Đặt làm quản trị',
+    'id-ID': 'Jadikan admin',
+    'es-ES': 'Hacer admin',
+    'pt-BR': 'Tornar admin'
+  },
+  makeMember: {
+    'zh-CN': '降为成员',
+    'en-US': 'Make Member',
+    'zh-TW': '降為成員',
+    'ja-JP': 'メンバーに戻す',
+    'ko-KR': '구성원으로 변경',
+    'th-TH': 'ตั้งเป็นสมาชิก',
+    'vi-VN': 'Đặt làm thành viên',
+    'id-ID': 'Jadikan anggota',
+    'es-ES': 'Hacer miembro',
+    'pt-BR': 'Tornar membro'
+  },
+  remove: {
+    'zh-CN': '移除',
+    'en-US': 'Remove',
+    'zh-TW': '移除',
+    'ja-JP': '削除',
+    'ko-KR': '제거',
+    'th-TH': 'ลบออก',
+    'vi-VN': 'Xóa',
+    'id-ID': 'Hapus',
+    'es-ES': 'Eliminar',
+    'pt-BR': 'Remover'
+  },
+  removeConfirm: {
+    'zh-CN': '确认移除该成员？',
+    'en-US': 'Remove this member?',
+    'zh-TW': '確認移除該成員？',
+    'ja-JP': 'このメンバーを削除しますか？',
+    'ko-KR': '이 구성원을 제거할까요?',
+    'th-TH': 'ยืนยันลบสมาชิกนี้หรือไม่',
+    'vi-VN': 'Xóa thành viên này?',
+    'id-ID': 'Hapus anggota ini?',
+    'es-ES': '¿Eliminar este miembro?',
+    'pt-BR': 'Remover este membro?'
+  },
+  loadingMembers: {
+    'zh-CN': '正在加载成员...',
+    'en-US': 'Loading members...',
+    'zh-TW': '正在載入成員...',
+    'ja-JP': 'メンバーを読み込み中...',
+    'ko-KR': '구성원 로딩 중...',
+    'th-TH': 'กำลังโหลดสมาชิก...',
+    'vi-VN': 'Đang tải thành viên...',
+    'id-ID': 'Memuat anggota...',
+    'es-ES': 'Cargando miembros...',
+    'pt-BR': 'Carregando membros...'
+  },
+  emptyMembers: {
+    'zh-CN': '暂无成员数据。',
+    'en-US': 'No member data.',
+    'zh-TW': '暫無成員資料。',
+    'ja-JP': 'メンバー情報はありません。',
+    'ko-KR': '구성원 데이터가 없습니다.',
+    'th-TH': 'ยังไม่มีข้อมูลสมาชิก',
+    'vi-VN': 'Chưa có dữ liệu thành viên.',
+    'id-ID': 'Belum ada data anggota.',
+    'es-ES': 'Sin datos de miembros.',
+    'pt-BR': 'Sem dados de membros.'
+  },
+  selectTeam: {
+    'zh-CN': '请选择一个团队查看成员。',
+    'en-US': 'Select a team to view members.',
+    'zh-TW': '請選擇一個團隊查看成員。',
+    'ja-JP': 'メンバーを見るチームを選択してください。',
+    'ko-KR': '구성원을 볼 팀을 선택하세요.',
+    'th-TH': 'เลือกทีมเพื่อดูสมาชิก',
+    'vi-VN': 'Chọn một đội để xem thành viên.',
+    'id-ID': 'Pilih tim untuk melihat anggota.',
+    'es-ES': 'Selecciona un equipo para ver miembros.',
+    'pt-BR': 'Selecione uma equipe para ver membros.'
+  },
+  sessionExpired: {
+    'zh-CN': '登录已过期，请重新登录。',
+    'en-US': 'Your session has expired. Please sign in again.',
+    'zh-TW': '登入已過期，請重新登入。',
+    'ja-JP': 'セッションの有効期限が切れました。再度ログインしてください。',
+    'ko-KR': '세션이 만료되었습니다. 다시 로그인하세요.',
+    'th-TH': 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง',
+    'vi-VN': 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+    'id-ID': 'Sesi telah berakhir. Silakan masuk lagi.',
+    'es-ES': 'La sesión caducó. Vuelve a iniciar sesión.',
+    'pt-BR': 'A sessão expirou. Entre novamente.'
+  },
+  invalidArgument: {
+    'zh-CN': '参数不完整：如果是新账号，请填写初始密码。',
+    'en-US': 'Invalid input: enter an initial password when creating a new account.',
+    'zh-TW': '參數不完整：若為新帳號，請填寫初始密碼。',
+    'ja-JP': '入力が不完全です。新規アカウントには初期パスワードが必要です。',
+    'ko-KR': '입력이 올바르지 않습니다. 새 계정에는 초기 비밀번호가 필요합니다.',
+    'th-TH': 'ข้อมูลไม่ครบ หากเป็นบัญชีใหม่ต้องกรอกรหัสผ่านเริ่มต้น',
+    'vi-VN': 'Thông tin chưa đủ: tài khoản mới cần mật khẩu ban đầu.',
+    'id-ID': 'Input tidak lengkap: akun baru memerlukan sandi awal.',
+    'es-ES': 'Datos incompletos: una cuenta nueva requiere contraseña inicial.',
+    'pt-BR': 'Dados incompletos: uma nova conta precisa de senha inicial.'
+  },
+  forbidden: {
+    'zh-CN': '当前账号没有执行该团队操作的权限。',
+    'en-US': 'You do not have permission for this team action.',
+    'zh-TW': '目前帳號沒有執行該團隊操作的權限。',
+    'ja-JP': 'このチーム操作を行う権限がありません。',
+    'ko-KR': '이 팀 작업을 수행할 권한이 없습니다.',
+    'th-TH': 'บัญชีนี้ไม่มีสิทธิ์ดำเนินการกับทีม',
+    'vi-VN': 'Bạn không có quyền thực hiện thao tác đội này.',
+    'id-ID': 'Anda tidak memiliki izin untuk aksi tim ini.',
+    'es-ES': 'No tienes permiso para esta acción de equipo.',
+    'pt-BR': 'Você não tem permissão para esta ação de equipe.'
+  },
+  teamNotFound: {
+    'zh-CN': '团队不存在或已不可见，请刷新团队列表。',
+    'en-US': 'The team is no longer available. Refresh the list.',
+    'zh-TW': '團隊不存在或已不可見，請重新整理團隊列表。',
+    'ja-JP': 'チームは利用できません。一覧を更新してください。',
+    'ko-KR': '팀을 사용할 수 없습니다. 목록을 새로고침하세요.',
+    'th-TH': 'ไม่พบทีมแล้ว กรุณารีเฟรชรายการ',
+    'vi-VN': 'Đội không còn khả dụng. Hãy làm mới danh sách.',
+    'id-ID': 'Tim tidak tersedia. Segarkan daftar.',
+    'es-ES': 'El equipo ya no está disponible. Actualiza la lista.',
+    'pt-BR': 'A equipe não está mais disponível. Atualize a lista.'
+  },
+  teamConflict: {
+    'zh-CN': '团队或成员状态已变化，请刷新后重试。',
+    'en-US': 'The team or member state changed. Refresh and try again.',
+    'zh-TW': '團隊或成員狀態已變更，請重新整理後再試。',
+    'ja-JP': 'チームまたはメンバー状態が変わりました。更新して再試行してください。',
+    'ko-KR': '팀 또는 구성원 상태가 변경되었습니다. 새로고침 후 다시 시도하세요.',
+    'th-TH': 'สถานะทีมหรือสมาชิกเปลี่ยนแล้ว กรุณารีเฟรชแล้วลองใหม่',
+    'vi-VN': 'Trạng thái đội hoặc thành viên đã thay đổi. Hãy làm mới rồi thử lại.',
+    'id-ID': 'Status tim atau anggota berubah. Segarkan lalu coba lagi.',
+    'es-ES': 'El estado del equipo o miembro cambió. Actualiza e inténtalo de nuevo.',
+    'pt-BR': 'O estado da equipe ou membro mudou. Atualize e tente novamente.'
+  },
+  routeUnavailable: {
+    'zh-CN': '组织服务地址未配置或网关未接入组织服务，请检查 KT4_ORG_SERVICE_URL。',
+    'en-US': 'Organization service route is unavailable. Check KT4_ORG_SERVICE_URL.',
+    'zh-TW': '組織服務地址未配置或閘道未接入組織服務，請檢查 KT4_ORG_SERVICE_URL。',
+    'ja-JP': '組織サービスのルートが利用できません。KT4_ORG_SERVICE_URL を確認してください。',
+    'ko-KR': '조직 서비스 경로를 사용할 수 없습니다. KT4_ORG_SERVICE_URL을 확인하세요.',
+    'th-TH': 'เส้นทางบริการองค์กรไม่พร้อม ตรวจสอบ KT4_ORG_SERVICE_URL',
+    'vi-VN': 'Tuyến dịch vụ tổ chức chưa khả dụng. Kiểm tra KT4_ORG_SERVICE_URL.',
+    'id-ID': 'Rute layanan organisasi tidak tersedia. Periksa KT4_ORG_SERVICE_URL.',
+    'es-ES': 'La ruta del servicio de organización no está disponible. Revisa KT4_ORG_SERVICE_URL.',
+    'pt-BR': 'A rota do serviço de organização está indisponível. Verifique KT4_ORG_SERVICE_URL.'
+  },
+  authUnavailable: {
+    'zh-CN': '团队服务暂时无法使用当前登录态，已降级为只读，不影响登录。',
+    'en-US': 'Team service cannot use the current session. It is degraded to read-only and will not affect sign-in.',
+    'zh-TW': '團隊服務暫時無法使用目前登入態，已降級為唯讀，不影響登入。',
+    'ja-JP': 'チームサービスは現在のセッションを使用できません。読み取り専用に降格され、ログインには影響しません。',
+    'ko-KR': '팀 서비스가 현재 세션을 사용할 수 없어 읽기 전용으로 전환되었습니다. 로그인에는 영향이 없습니다.',
+    'th-TH': 'บริการทีมใช้เซสชันปัจจุบันไม่ได้ จึงเป็นอ่านอย่างเดียวและไม่กระทบการเข้าสู่ระบบ',
+    'vi-VN': 'Dịch vụ đội không dùng được phiên hiện tại; đã chuyển sang chỉ đọc và không ảnh hưởng đăng nhập.',
+    'id-ID': 'Layanan tim tidak dapat memakai sesi saat ini; diturunkan menjadi hanya baca tanpa memengaruhi login.',
+    'es-ES': 'El servicio de equipo no puede usar la sesión actual. Queda en solo lectura sin afectar el inicio de sesión.',
+    'pt-BR': 'O serviço de equipe não pode usar a sessão atual. Ficou somente leitura sem afetar o login.'
+  },
+  orgUnreachable: {
+    'zh-CN': '组织服务暂不可达，团队管理已降级，不影响登录和其它功能。',
+    'en-US': 'Organization service is unreachable. Team management is degraded and will not affect sign-in or other features.',
+    'zh-TW': '組織服務暫不可達，團隊管理已降級，不影響登入與其他功能。',
+    'ja-JP': '組織サービスに接続できません。チーム管理は降格され、ログインや他機能には影響しません。',
+    'ko-KR': '조직 서비스에 연결할 수 없습니다. 팀 관리는 제한되며 로그인과 다른 기능에는 영향이 없습니다.',
+    'th-TH': 'ติดต่อบริการองค์กรไม่ได้ชั่วคราว การจัดการทีมถูกลดระดับแต่ไม่กระทบการเข้าสู่ระบบหรือฟังก์ชันอื่น',
+    'vi-VN': 'Không truy cập được dịch vụ tổ chức; quản lý đội bị giảm cấp nhưng không ảnh hưởng đăng nhập hay tính năng khác.',
+    'id-ID': 'Layanan organisasi tidak dapat dijangkau. Manajemen tim diturunkan dan tidak memengaruhi login atau fitur lain.',
+    'es-ES': 'No se puede acceder al servicio de organización. La gestión de equipo se degrada sin afectar login u otras funciones.',
+    'pt-BR': 'O serviço de organização está inacessível. A gestão de equipe foi degradada sem afetar login ou outros recursos.'
+  },
+  serviceDegraded: {
+    'zh-CN': '组织服务暂不可用，当前仅展示已加载团队数据。',
+    'en-US': 'Organization service is unavailable. Showing loaded team data only.',
+    'zh-TW': '組織服務暫不可用，目前僅展示已載入的團隊資料。',
+    'ja-JP': '組織サービスは利用できません。読み込み済みのチーム情報のみ表示します。',
+    'ko-KR': '조직 서비스를 사용할 수 없습니다. 로드된 팀 데이터만 표시합니다.',
+    'th-TH': 'บริการองค์กรไม่พร้อม แสดงเฉพาะข้อมูลทีมที่โหลดแล้ว',
+    'vi-VN': 'Dịch vụ tổ chức chưa khả dụng. Chỉ hiển thị dữ liệu đội đã tải.',
+    'id-ID': 'Layanan organisasi tidak tersedia. Hanya menampilkan data tim yang sudah dimuat.',
+    'es-ES': 'Servicio de organización no disponible. Solo se muestran datos ya cargados.',
+    'pt-BR': 'Serviço de organização indisponível. Mostrando apenas dados de equipe já carregados.'
+  },
+  enterTeamName: {
+    'zh-CN': '请输入团队名称',
+    'en-US': 'Enter a team name',
+    'zh-TW': '請輸入團隊名稱',
+    'ja-JP': 'チーム名を入力してください',
+    'ko-KR': '팀 이름을 입력하세요',
+    'th-TH': 'กรุณากรอกชื่อทีม',
+    'vi-VN': 'Nhập tên đội',
+    'id-ID': 'Masukkan nama tim',
+    'es-ES': 'Introduce un nombre de equipo',
+    'pt-BR': 'Digite um nome de equipe'
+  },
+  enterMemberUsername: {
+    'zh-CN': '请输入成员账号',
+    'en-US': 'Enter a username',
+    'zh-TW': '請輸入成員帳號',
+    'ja-JP': 'メンバーアカウントを入力してください',
+    'ko-KR': '구성원 계정을 입력하세요',
+    'th-TH': 'กรุณากรอกบัญชีสมาชิก',
+    'vi-VN': 'Nhập tài khoản thành viên',
+    'id-ID': 'Masukkan akun anggota',
+    'es-ES': 'Introduce la cuenta del miembro',
+    'pt-BR': 'Digite a conta do membro'
+  }
+} satisfies Record<string, AppLocalizedText>;
+
+function teamWorkspaceText(locale: Locale, key: keyof typeof TEAM_WORKSPACE_TEXT, values?: Record<string, string | number>) {
+  let text = resolveDesktopUiLocalizedText(locale, TEAM_WORKSPACE_TEXT[key]);
+  if (values) {
+    for (const [name, value] of Object.entries(values)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return text;
+}
+
+const STATUS_QUOTA_TEXT = {
+  modeDay: {
+    'zh-CN': '按天',
+    'en-US': 'By day',
+    'zh-TW': '按天',
+    'ja-JP': '日数制',
+    'ko-KR': '일 단위',
+    'th-TH': 'ตามวัน',
+    'vi-VN': 'Theo ngày',
+    'id-ID': 'Per hari',
+    'es-ES': 'Por día',
+    'pt-BR': 'Por dia'
+  },
+  modeCharacter: {
+    'zh-CN': '按字符',
+    'en-US': 'By characters',
+    'zh-TW': '按字元',
+    'ja-JP': '文字数制',
+    'ko-KR': '문자 단위',
+    'th-TH': 'ตามอักขระ',
+    'vi-VN': 'Theo ký tự',
+    'id-ID': 'Per karakter',
+    'es-ES': 'Por caracteres',
+    'pt-BR': 'Por caracteres'
+  },
+  modePort: {
+    'zh-CN': '按端口',
+    'en-US': 'By ports',
+    'zh-TW': '按連接埠',
+    'ja-JP': 'ポート制',
+    'ko-KR': '포트 단위',
+    'th-TH': 'ตามพอร์ต',
+    'vi-VN': 'Theo cổng',
+    'id-ID': 'Per port',
+    'es-ES': 'Por puertos',
+    'pt-BR': 'Por portas'
+  },
+  lockedByInstitution: {
+    'zh-CN': '机构已锁定消费模式',
+    'en-US': 'Locked by institution',
+    'zh-TW': '機構已鎖定消費模式',
+    'ja-JP': '組織により利用方式が固定されています',
+    'ko-KR': '기관에서 소비 모드를 잠갔습니다',
+    'th-TH': 'องค์กรล็อกโหมดการใช้งานแล้ว',
+    'vi-VN': 'Tổ chức đã khóa chế độ sử dụng',
+    'id-ID': 'Mode konsumsi dikunci organisasi',
+    'es-ES': 'Modo bloqueado por la organización',
+    'pt-BR': 'Modo bloqueado pela organização'
+  },
+  singleModeOnly: {
+    'zh-CN': '当前机构只开放了 1 种消费模式',
+    'en-US': 'Single mode only',
+    'zh-TW': '目前機構僅開放 1 種消費模式',
+    'ja-JP': '現在の組織では 1 種類のみ利用できます',
+    'ko-KR': '현재 기관은 1가지 소비 모드만 제공합니다',
+    'th-TH': 'องค์กรนี้เปิดใช้เพียงโหมดเดียว',
+    'vi-VN': 'Tổ chức hiện chỉ mở một chế độ',
+    'id-ID': 'Organisasi hanya menyediakan satu mode',
+    'es-ES': 'Solo hay un modo disponible',
+    'pt-BR': 'Apenas um modo disponível'
+  },
+  switchingUnavailable: {
+    'zh-CN': '当前不可切换',
+    'en-US': 'Switching unavailable',
+    'zh-TW': '目前不可切換',
+    'ja-JP': '現在は切り替えできません',
+    'ko-KR': '현재 전환할 수 없습니다',
+    'th-TH': 'ยังเปลี่ยนไม่ได้',
+    'vi-VN': 'Hiện chưa thể chuyển',
+    'id-ID': 'Belum dapat diganti',
+    'es-ES': 'Cambio no disponible',
+    'pt-BR': 'Troca indisponível'
+  },
+  unitPort: {
+    'zh-CN': '个端口',
+    'en-US': 'ports',
+    'zh-TW': '個連接埠',
+    'ja-JP': 'ポート',
+    'ko-KR': '개 포트',
+    'th-TH': 'พอร์ต',
+    'vi-VN': 'cổng',
+    'id-ID': 'port',
+    'es-ES': 'puertos',
+    'pt-BR': 'portas'
+  },
+  unitDay: {
+    'zh-CN': '天',
+    'en-US': 'days',
+    'zh-TW': '天',
+    'ja-JP': '日',
+    'ko-KR': '일',
+    'th-TH': 'วัน',
+    'vi-VN': 'ngày',
+    'id-ID': 'hari',
+    'es-ES': 'días',
+    'pt-BR': 'dias'
+  },
+  unitCharacter: {
+    'zh-CN': '字符',
+    'en-US': 'characters',
+    'zh-TW': '字元',
+    'ja-JP': '文字',
+    'ko-KR': '자',
+    'th-TH': 'อักขระ',
+    'vi-VN': 'ký tự',
+    'id-ID': 'karakter',
+    'es-ES': 'caracteres',
+    'pt-BR': 'caracteres'
+  },
+  primaryPort: {
+    'zh-CN': '剩余端口',
+    'en-US': 'Remaining Ports',
+    'zh-TW': '剩餘連接埠',
+    'ja-JP': '残りポート',
+    'ko-KR': '남은 포트',
+    'th-TH': 'พอร์ตคงเหลือ',
+    'vi-VN': 'Cổng còn lại',
+    'id-ID': 'Port tersisa',
+    'es-ES': 'Puertos restantes',
+    'pt-BR': 'Portas restantes'
+  },
+  primaryDay: {
+    'zh-CN': '可用天数',
+    'en-US': 'Available Days',
+    'zh-TW': '可用天數',
+    'ja-JP': '利用可能日数',
+    'ko-KR': '사용 가능 일수',
+    'th-TH': 'วันที่ใช้ได้',
+    'vi-VN': 'Ngày khả dụng',
+    'id-ID': 'Hari tersedia',
+    'es-ES': 'Días disponibles',
+    'pt-BR': 'Dias disponíveis'
+  },
+  primaryCharacter: {
+    'zh-CN': '可用字符',
+    'en-US': 'Available Characters',
+    'zh-TW': '可用字元',
+    'ja-JP': '利用可能文字数',
+    'ko-KR': '사용 가능 문자',
+    'th-TH': 'อักขระที่ใช้ได้',
+    'vi-VN': 'Ký tự khả dụng',
+    'id-ID': 'Karakter tersedia',
+    'es-ES': 'Caracteres disponibles',
+    'pt-BR': 'Caracteres disponíveis'
+  },
+  primaryDefault: {
+    'zh-CN': '可用额度',
+    'en-US': 'Available Quota',
+    'zh-TW': '可用額度',
+    'ja-JP': '利用可能枠',
+    'ko-KR': '사용 가능 한도',
+    'th-TH': 'โควต้าที่ใช้ได้',
+    'vi-VN': 'Hạn mức khả dụng',
+    'id-ID': 'Kuota tersedia',
+    'es-ES': 'Cuota disponible',
+    'pt-BR': 'Cota disponível'
+  },
+  quotaUnavailable: {
+    'zh-CN': '配额状态暂不可用',
+    'en-US': 'Quota unavailable',
+    'zh-TW': '額度狀態暫不可用',
+    'ja-JP': '利用枠の状態を取得できません',
+    'ko-KR': '한도 상태를 사용할 수 없습니다',
+    'th-TH': 'สถานะโควต้าไม่พร้อม',
+    'vi-VN': 'Trạng thái hạn mức chưa khả dụng',
+    'id-ID': 'Status kuota tidak tersedia',
+    'es-ES': 'Cuota no disponible',
+    'pt-BR': 'Cota indisponível'
+  },
+  quotaInsufficient: {
+    'zh-CN': '额度不足',
+    'en-US': 'Insufficient quota',
+    'zh-TW': '額度不足',
+    'ja-JP': '利用枠が不足しています',
+    'ko-KR': '한도가 부족합니다',
+    'th-TH': 'โควต้าไม่เพียงพอ',
+    'vi-VN': 'Không đủ hạn mức',
+    'id-ID': 'Kuota tidak cukup',
+    'es-ES': 'Cuota insuficiente',
+    'pt-BR': 'Cota insuficiente'
+  },
+  quotaExpired: {
+    'zh-CN': '额度已过期',
+    'en-US': 'Quota expired',
+    'zh-TW': '額度已過期',
+    'ja-JP': '利用枠の期限が切れています',
+    'ko-KR': '한도가 만료되었습니다',
+    'th-TH': 'โควต้าหมดอายุ',
+    'vi-VN': 'Hạn mức đã hết hạn',
+    'id-ID': 'Kuota kedaluwarsa',
+    'es-ES': 'Cuota caducada',
+    'pt-BR': 'Cota expirada'
+  },
+  quotaBlocked: {
+    'zh-CN': '额度已阻断',
+    'en-US': 'Quota blocked',
+    'zh-TW': '額度已阻斷',
+    'ja-JP': '利用枠がブロックされています',
+    'ko-KR': '한도가 차단되었습니다',
+    'th-TH': 'โควต้าถูกบล็อก',
+    'vi-VN': 'Hạn mức đã bị chặn',
+    'id-ID': 'Kuota diblokir',
+    'es-ES': 'Cuota bloqueada',
+    'pt-BR': 'Cota bloqueada'
+  },
+  portAvailable: {
+    'zh-CN': '可用 {amount} {unit}',
+    'en-US': '{amount} {unit} available',
+    'zh-TW': '可用 {amount} {unit}',
+    'ja-JP': '{amount} {unit} 利用可',
+    'ko-KR': '{amount} {unit} 사용 가능',
+    'th-TH': 'ใช้ได้ {amount} {unit}',
+    'vi-VN': 'Còn {amount} {unit}',
+    'id-ID': '{amount} {unit} tersedia',
+    'es-ES': '{amount} {unit} disponibles',
+    'pt-BR': '{amount} {unit} disponíveis'
+  },
+  amountWithUnit: {
+    'zh-CN': '{amount} {unit}',
+    'en-US': '{amount} {unit}',
+    'zh-TW': '{amount} {unit}',
+    'ja-JP': '{amount} {unit}',
+    'ko-KR': '{amount} {unit}',
+    'th-TH': '{amount} {unit}',
+    'vi-VN': '{amount} {unit}',
+    'id-ID': '{amount} {unit}',
+    'es-ES': '{amount} {unit}',
+    'pt-BR': '{amount} {unit}'
+  },
+  personalQuota: {
+    'zh-CN': '个人可用额度',
+    'en-US': 'Personal available quota',
+    'zh-TW': '個人可用額度',
+    'ja-JP': '個人利用可能枠',
+    'ko-KR': '개인 사용 가능 한도',
+    'th-TH': 'โควต้าส่วนตัว',
+    'vi-VN': 'Hạn mức cá nhân',
+    'id-ID': 'Kuota pribadi',
+    'es-ES': 'Cuota personal',
+    'pt-BR': 'Cota pessoal'
+  },
+  institutionQuota: {
+    'zh-CN': '机构共享额度',
+    'en-US': 'Institution shared quota',
+    'zh-TW': '機構共享額度',
+    'ja-JP': '組織共有枠',
+    'ko-KR': '기관 공유 한도',
+    'th-TH': 'โควต้าองค์กร',
+    'vi-VN': 'Hạn mức dùng chung của tổ chức',
+    'id-ID': 'Kuota bersama organisasi',
+    'es-ES': 'Cuota compartida de la organización',
+    'pt-BR': 'Cota compartilhada da organização'
+  },
+  notSignedIn: {
+    'zh-CN': '未登录',
+    'en-US': 'Not signed in',
+    'zh-TW': '未登入',
+    'ja-JP': '未ログイン',
+    'ko-KR': '로그인 안 됨',
+    'th-TH': 'ยังไม่ได้เข้าสู่ระบบ',
+    'vi-VN': 'Chưa đăng nhập',
+    'id-ID': 'Belum masuk',
+    'es-ES': 'Sin sesión',
+    'pt-BR': 'Não conectado'
+  },
+  quota: {
+    'zh-CN': '配额',
+    'en-US': 'Quota',
+    'zh-TW': '額度',
+    'ja-JP': '利用枠',
+    'ko-KR': '한도',
+    'th-TH': 'โควต้า',
+    'vi-VN': 'Hạn mức',
+    'id-ID': 'Kuota',
+    'es-ES': 'Cuota',
+    'pt-BR': 'Cota'
+  },
+  mode: WORKSPACE_UI_TEXT['home.overview.mode'],
+  platforms: WORKSPACE_UI_TEXT['home.overview.platforms'],
+  currentMode: {
+    'zh-CN': '当前模式',
+    'en-US': 'Current mode',
+    'zh-TW': '目前模式',
+    'ja-JP': '現在のモード',
+    'ko-KR': '현재 모드',
+    'th-TH': 'โหมดปัจจุบัน',
+    'vi-VN': 'Chế độ hiện tại',
+    'id-ID': 'Mode saat ini',
+    'es-ES': 'Modo actual',
+    'pt-BR': 'Modo atual'
+  },
+  currentRegion: {
+    'zh-CN': '当前地区',
+    'en-US': 'Region',
+    'zh-TW': '目前地區',
+    'ja-JP': '現在の地域',
+    'ko-KR': '현재 지역',
+    'th-TH': 'ภูมิภาคปัจจุบัน',
+    'vi-VN': 'Khu vực hiện tại',
+    'id-ID': 'Wilayah saat ini',
+    'es-ES': 'Región actual',
+    'pt-BR': 'Região atual'
+  },
+  egressIp: {
+    'zh-CN': '出口外网 IP',
+    'en-US': 'Egress IP',
+    'zh-TW': '出口外網 IP',
+    'ja-JP': '出口 IP',
+    'ko-KR': '외부 IP',
+    'th-TH': 'IP ขาออก',
+    'vi-VN': 'IP đầu ra',
+    'id-ID': 'IP keluar',
+    'es-ES': 'IP de salida',
+    'pt-BR': 'IP de saída'
+  },
+  unchecked: {
+    'zh-CN': '未检测',
+    'en-US': 'Unchecked',
+    'zh-TW': '未檢測',
+    'ja-JP': '未確認',
+    'ko-KR': '확인 전',
+    'th-TH': 'ยังไม่ได้ตรวจ',
+    'vi-VN': 'Chưa kiểm tra',
+    'id-ID': 'Belum diperiksa',
+    'es-ES': 'Sin comprobar',
+    'pt-BR': 'Não verificado'
+  },
+  checking: {
+    'zh-CN': '检测中',
+    'en-US': 'Checking',
+    'zh-TW': '檢測中',
+    'ja-JP': '確認中',
+    'ko-KR': '확인 중',
+    'th-TH': 'กำลังตรวจ',
+    'vi-VN': 'Đang kiểm tra',
+    'id-ID': 'Memeriksa',
+    'es-ES': 'Comprobando',
+    'pt-BR': 'Verificando'
+  },
+  direct: {
+    'zh-CN': '直连',
+    'en-US': 'Direct',
+    'zh-TW': '直連',
+    'ja-JP': '直接接続',
+    'ko-KR': '직접 연결',
+    'th-TH': 'เชื่อมตรง',
+    'vi-VN': 'Trực tiếp',
+    'id-ID': 'Langsung',
+    'es-ES': 'Directo',
+    'pt-BR': 'Direto'
+  },
+  auto: {
+    'zh-CN': '自动分配',
+    'en-US': 'Auto',
+    'zh-TW': '自動分配',
+    'ja-JP': '自動',
+    'ko-KR': '자동',
+    'th-TH': 'อัตโนมัติ',
+    'vi-VN': 'Tự động',
+    'id-ID': 'Otomatis',
+    'es-ES': 'Automático',
+    'pt-BR': 'Automático'
+  },
+  pendingNextOpen: {
+    'zh-CN': '待下次打开生效',
+    'en-US': 'Pending next open',
+    'zh-TW': '待下次開啟生效',
+    'ja-JP': '次回起動時に有効',
+    'ko-KR': '다음 실행 시 적용',
+    'th-TH': 'มีผลเมื่อเปิดครั้งถัดไป',
+    'vi-VN': 'Có hiệu lực lần mở sau',
+    'id-ID': 'Berlaku saat dibuka lagi',
+    'es-ES': 'Pendiente para la próxima apertura',
+    'pt-BR': 'Pendente para a próxima abertura'
+  },
+  portSuffix: {
+    'zh-CN': '端口',
+    'en-US': 'Port',
+    'zh-TW': '連接埠',
+    'ja-JP': 'ポート',
+    'ko-KR': '포트',
+    'th-TH': 'พอร์ต',
+    'vi-VN': 'Cổng',
+    'id-ID': 'Port',
+    'es-ES': 'Puerto',
+    'pt-BR': 'Porta'
+  },
+  quotaTooltipUnavailable: {
+    'zh-CN': '配额状态暂不可用',
+    'en-US': 'Quota status is unavailable',
+    'zh-TW': '額度狀態暫不可用',
+    'ja-JP': '利用枠の状態を取得できません',
+    'ko-KR': '한도 상태를 사용할 수 없습니다',
+    'th-TH': 'สถานะโควต้าไม่พร้อม',
+    'vi-VN': 'Trạng thái hạn mức chưa khả dụng',
+    'id-ID': 'Status kuota tidak tersedia',
+    'es-ES': 'Estado de cuota no disponible',
+    'pt-BR': 'Status da cota indisponível'
+  },
+  quotaTooltipScope: {
+    'zh-CN': '口径：{value}',
+    'en-US': 'Scope: {value}',
+    'zh-TW': '口徑：{value}',
+    'ja-JP': '範囲: {value}',
+    'ko-KR': '범위: {value}',
+    'th-TH': 'ขอบเขต: {value}',
+    'vi-VN': 'Phạm vi: {value}',
+    'id-ID': 'Cakupan: {value}',
+    'es-ES': 'Alcance: {value}',
+    'pt-BR': 'Escopo: {value}'
+  },
+  quotaTooltipBalance: {
+    'zh-CN': '余额：{value}',
+    'en-US': 'Balance: {value}',
+    'zh-TW': '餘額：{value}',
+    'ja-JP': '残高: {value}',
+    'ko-KR': '잔액: {value}',
+    'th-TH': 'คงเหลือ: {value}',
+    'vi-VN': 'Số dư: {value}',
+    'id-ID': 'Saldo: {value}',
+    'es-ES': 'Saldo: {value}',
+    'pt-BR': 'Saldo: {value}'
+  },
+  quotaTooltipPolicy: {
+    'zh-CN': '策略版本：{value}',
+    'en-US': 'Policy version: {value}',
+    'zh-TW': '策略版本：{value}',
+    'ja-JP': 'ポリシー版: {value}',
+    'ko-KR': '정책 버전: {value}',
+    'th-TH': 'เวอร์ชันนโยบาย: {value}',
+    'vi-VN': 'Phiên bản chính sách: {value}',
+    'id-ID': 'Versi kebijakan: {value}',
+    'es-ES': 'Versión de política: {value}',
+    'pt-BR': 'Versão da política: {value}'
+  },
+  quotaTooltipUpdated: {
+    'zh-CN': '更新时间：{value}',
+    'en-US': 'Updated: {value}',
+    'zh-TW': '更新時間：{value}',
+    'ja-JP': '更新時刻: {value}',
+    'ko-KR': '업데이트: {value}',
+    'th-TH': 'อัปเดต: {value}',
+    'vi-VN': 'Cập nhật: {value}',
+    'id-ID': 'Diperbarui: {value}',
+    'es-ES': 'Actualizado: {value}',
+    'pt-BR': 'Atualizado: {value}'
+  },
+  quotaTooltipStatus: {
+    'zh-CN': '状态：{value}',
+    'en-US': 'Status: {value}',
+    'zh-TW': '狀態：{value}',
+    'ja-JP': '状態: {value}',
+    'ko-KR': '상태: {value}',
+    'th-TH': 'สถานะ: {value}',
+    'vi-VN': 'Trạng thái: {value}',
+    'id-ID': 'Status: {value}',
+    'es-ES': 'Estado: {value}',
+    'pt-BR': 'Status: {value}'
+  },
+  stale: {
+    'zh-CN': '状态可能已过期',
+    'en-US': 'May be stale',
+    'zh-TW': '狀態可能已過期',
+    'ja-JP': '状態が古い可能性があります',
+    'ko-KR': '상태가 오래되었을 수 있습니다',
+    'th-TH': 'สถานะอาจล้าสมัย',
+    'vi-VN': 'Trạng thái có thể đã cũ',
+    'id-ID': 'Status mungkin sudah usang',
+    'es-ES': 'Puede estar desactualizado',
+    'pt-BR': 'Pode estar desatualizado'
+  },
+  quotaTooltipAfterSignIn: {
+    'zh-CN': '登录后显示当前配额',
+    'en-US': 'Current quota is shown after sign-in',
+    'zh-TW': '登入後顯示目前額度',
+    'ja-JP': 'ログイン後に現在の利用枠を表示します',
+    'ko-KR': '로그인 후 현재 한도를 표시합니다',
+    'th-TH': 'จะแสดงโควต้าหลังเข้าสู่ระบบ',
+    'vi-VN': 'Hạn mức hiện tại hiển thị sau khi đăng nhập',
+    'id-ID': 'Kuota saat ini tampil setelah masuk',
+    'es-ES': 'La cuota actual se muestra al iniciar sesión',
+    'pt-BR': 'A cota atual aparece após entrar'
+  },
+  refreshingQuota: {
+    'zh-CN': '正在刷新配额...',
+    'en-US': 'Refreshing quota...',
+    'zh-TW': '正在重新整理額度...',
+    'ja-JP': '利用枠を更新中...',
+    'ko-KR': '한도 새로고침 중...',
+    'th-TH': 'กำลังรีเฟรชโควต้า...',
+    'vi-VN': 'Đang làm mới hạn mức...',
+    'id-ID': 'Menyegarkan kuota...',
+    'es-ES': 'Actualizando cuota...',
+    'pt-BR': 'Atualizando cota...'
+  },
+  quotaRefreshFailed: {
+    'zh-CN': '上次刷新失败：{error}\n{seconds} 秒后重试，点击立即刷新',
+    'en-US': 'Last refresh failed: {error}\nRetrying in {seconds}s; click to refresh now',
+    'zh-TW': '上次重新整理失敗：{error}\n{seconds} 秒後重試，點擊立即重新整理',
+    'ja-JP': '前回の更新に失敗: {error}\n{seconds}秒後に再試行。クリックで今すぐ更新',
+    'ko-KR': '마지막 새로고침 실패: {error}\n{seconds}초 후 재시도, 클릭하면 즉시 새로고침',
+    'th-TH': 'รีเฟรชล่าสุดล้มเหลว: {error}\nลองใหม่ใน {seconds} วินาที คลิกเพื่อรีเฟรชทันที',
+    'vi-VN': 'Làm mới lần trước thất bại: {error}\nThử lại sau {seconds}s; bấm để làm mới ngay',
+    'id-ID': 'Refresh terakhir gagal: {error}\nCoba lagi dalam {seconds}d; klik untuk refresh sekarang',
+    'es-ES': 'Falló la última actualización: {error}\nReintento en {seconds}s; haz clic para actualizar',
+    'pt-BR': 'Falha na última atualização: {error}\nNova tentativa em {seconds}s; clique para atualizar'
+  },
+  quotaAutoRefresh: {
+    'zh-CN': '{seconds} 秒后自动刷新\n点击立即刷新配额',
+    'en-US': 'Auto-refresh in {seconds}s\nClick to refresh quota now',
+    'zh-TW': '{seconds} 秒後自動重新整理\n點擊立即重新整理額度',
+    'ja-JP': '{seconds}秒後に自動更新\nクリックで今すぐ更新',
+    'ko-KR': '{seconds}초 후 자동 새로고침\n클릭하면 즉시 새로고침',
+    'th-TH': 'รีเฟรชอัตโนมัติใน {seconds} วินาที\nคลิกเพื่อรีเฟรชทันที',
+    'vi-VN': 'Tự làm mới sau {seconds}s\nBấm để làm mới hạn mức ngay',
+    'id-ID': 'Refresh otomatis dalam {seconds}d\nKlik untuk refresh sekarang',
+    'es-ES': 'Actualización automática en {seconds}s\nHaz clic para actualizar',
+    'pt-BR': 'Atualização automática em {seconds}s\nClique para atualizar'
+  },
+  quotaClickRefresh: {
+    'zh-CN': '点击刷新配额',
+    'en-US': 'Click to refresh quota',
+    'zh-TW': '點擊重新整理額度',
+    'ja-JP': 'クリックして利用枠を更新',
+    'ko-KR': '클릭하여 한도 새로고침',
+    'th-TH': 'คลิกเพื่อรีเฟรชโควต้า',
+    'vi-VN': 'Bấm để làm mới hạn mức',
+    'id-ID': 'Klik untuk refresh kuota',
+    'es-ES': 'Haz clic para actualizar la cuota',
+    'pt-BR': 'Clique para atualizar a cota'
+  },
+  network: {
+    'zh-CN': '网络',
+    'en-US': 'Network',
+    'zh-TW': '網路',
+    'ja-JP': 'ネットワーク',
+    'ko-KR': '네트워크',
+    'th-TH': 'เครือข่าย',
+    'vi-VN': 'Mạng',
+    'id-ID': 'Jaringan',
+    'es-ES': 'Red',
+    'pt-BR': 'Rede'
+  },
+  business: {
+    'zh-CN': '业务',
+    'en-US': 'Business',
+    'zh-TW': '業務',
+    'ja-JP': '業務',
+    'ko-KR': '업무',
+    'th-TH': 'ธุรกิจ',
+    'vi-VN': 'Nghiệp vụ',
+    'id-ID': 'Bisnis',
+    'es-ES': 'Negocio',
+    'pt-BR': 'Negócio'
+  },
+  networkLatency: {
+    'zh-CN': '网络延时',
+    'en-US': 'Network latency',
+    'zh-TW': '網路延遲',
+    'ja-JP': 'ネットワーク遅延',
+    'ko-KR': '네트워크 지연',
+    'th-TH': 'ความหน่วงเครือข่าย',
+    'vi-VN': 'Độ trễ mạng',
+    'id-ID': 'Latensi jaringan',
+    'es-ES': 'Latencia de red',
+    'pt-BR': 'Latência da rede'
+  },
+  businessLatency: {
+    'zh-CN': '业务延时',
+    'en-US': 'Business latency',
+    'zh-TW': '業務延遲',
+    'ja-JP': '業務遅延',
+    'ko-KR': '업무 지연',
+    'th-TH': 'ความหน่วงบริการ',
+    'vi-VN': 'Độ trễ nghiệp vụ',
+    'id-ID': 'Latensi bisnis',
+    'es-ES': 'Latencia de negocio',
+    'pt-BR': 'Latência do negócio'
+  },
+  latencyLine: {
+    'zh-CN': '{label}：{value}',
+    'en-US': '{label}: {value}',
+    'zh-TW': '{label}：{value}',
+    'ja-JP': '{label}: {value}',
+    'ko-KR': '{label}: {value}',
+    'th-TH': '{label}: {value}',
+    'vi-VN': '{label}: {value}',
+    'id-ID': '{label}: {value}',
+    'es-ES': '{label}: {value}',
+    'pt-BR': '{label}: {value}'
+  },
+  latencyTimeoutTitle: {
+    'zh-CN': '{subject}超时',
+    'en-US': '{subject} timeout',
+    'zh-TW': '{subject}逾時',
+    'ja-JP': '{subject}タイムアウト',
+    'ko-KR': '{subject} 시간 초과',
+    'th-TH': '{subject} หมดเวลา',
+    'vi-VN': '{subject} hết thời gian',
+    'id-ID': '{subject} timeout',
+    'es-ES': '{subject} agotado',
+    'pt-BR': '{subject} tempo esgotado'
+  },
+  latencyOfflineTitle: {
+    'zh-CN': '{subject}离线',
+    'en-US': '{subject} offline',
+    'zh-TW': '{subject}離線',
+    'ja-JP': '{subject}オフライン',
+    'ko-KR': '{subject} 오프라인',
+    'th-TH': '{subject} ออฟไลน์',
+    'vi-VN': '{subject} ngoại tuyến',
+    'id-ID': '{subject} offline',
+    'es-ES': '{subject} sin conexión',
+    'pt-BR': '{subject} offline'
+  },
+  latencyCheckingTitle: {
+    'zh-CN': '{subject}测速中',
+    'en-US': '{subject} check in progress',
+    'zh-TW': '{subject}測速中',
+    'ja-JP': '{subject}確認中',
+    'ko-KR': '{subject} 확인 중',
+    'th-TH': 'กำลังตรวจ {subject}',
+    'vi-VN': 'Đang kiểm tra {subject}',
+    'id-ID': 'Memeriksa {subject}',
+    'es-ES': 'Comprobando {subject}',
+    'pt-BR': 'Verificando {subject}'
+  }
+} satisfies Record<string, AppLocalizedText>;
+
+function statusQuotaText(locale: Locale, key: keyof typeof STATUS_QUOTA_TEXT, values?: Record<string, string | number>) {
+  let text = resolveDesktopUiLocalizedText(locale, STATUS_QUOTA_TEXT[key]);
+  if (values) {
+    for (const [name, value] of Object.entries(values)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return text;
+}
 
 function resolveWorkbenchCopy(locale: Locale) {
   const base = WORKBENCH_COPY[isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'];
@@ -4254,6 +7436,31 @@ function resolveSettingsNavLabel(locale: Locale, section: SettingsSection) {
   return item ? resolveDesktopUiLocalizedText(locale, item.label) : '-';
 }
 
+function resolveSettingsDescription(locale: Locale, section: SettingsSection) {
+  switch (section) {
+    case 'consumption':
+      return workspaceText(locale, 'settings.desc.consumption');
+    case 'general':
+      return workspaceText(locale, 'settings.desc.general');
+    case 'network':
+      return workspaceText(locale, 'settings.desc.network');
+    case 'translation':
+      return workspaceText(locale, 'settings.desc.translation');
+    case 'notifications':
+      return workspaceText(locale, 'settings.desc.notifications');
+    case 'shortcuts':
+      return workspaceText(locale, 'settings.desc.shortcuts');
+    case 'account':
+      return workspaceText(locale, 'settings.desc.account');
+    case 'about':
+      return workspaceText(locale, 'settings.desc.about');
+    case 'plugins':
+      return workspaceText(locale, 'settings.desc.plugins');
+    default:
+      return workspaceText(locale, 'settings.desc.engineering');
+  }
+}
+
 function resolveTeamNavLabel(locale: Locale, section: TeamSection) {
   const item = TEAM_NAV.find((entry) => entry.id === section);
   return item ? resolveDesktopUiLocalizedText(locale, item.label) : '-';
@@ -5767,11 +8974,11 @@ function resolveConsumptionModeCodeFromSnapshot(consumeMode?: number | null): Kt
 function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | undefined, locale: Locale) {
   switch (mode) {
     case 'day':
-      return isChineseDesktopUiLocale(locale) ? '按天' : 'By day';
+      return statusQuotaText(locale, 'modeDay');
     case 'character':
-      return isChineseDesktopUiLocale(locale) ? '按字符' : 'By characters';
+      return statusQuotaText(locale, 'modeCharacter');
     case 'port':
-      return isChineseDesktopUiLocale(locale) ? '按端口' : 'By ports';
+      return statusQuotaText(locale, 'modePort');
     default:
       return '-';
   }
@@ -5780,19 +8987,19 @@ function formatConsumptionModeLabel(mode: Kt4ConsumptionModeCodeV1 | null | unde
 function formatConsumptionModeLockedReason(reason: string | undefined, locale: Locale) {
   switch (reason) {
     case 'locked_by_institution':
-      return isChineseDesktopUiLocale(locale) ? '机构已锁定消费模式' : 'Locked by institution';
+      return statusQuotaText(locale, 'lockedByInstitution');
     case 'single_mode_only':
-      return isChineseDesktopUiLocale(locale) ? '当前机构只开放了 1 种消费模式' : 'Single mode only';
+      return statusQuotaText(locale, 'singleModeOnly');
     default:
-      return isChineseDesktopUiLocale(locale) ? '当前不可切换' : 'Switching unavailable';
+      return statusQuotaText(locale, 'switchingUnavailable');
   }
 }
 
-function formatQuotaStatusBarAmount(value: number | undefined) {
+function formatQuotaStatusBarAmount(value: number | undefined, locale: Locale) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return '-';
   }
-  return new Intl.NumberFormat('zh-CN').format(Math.max(0, Math.floor(value)));
+  return new Intl.NumberFormat(locale).format(Math.max(0, Math.floor(value)));
 }
 
 function formatSystemBytes(value: number | null | undefined, locale: Locale) {
@@ -5808,7 +9015,7 @@ function formatSystemBytes(value: number | null | undefined, locale: Locale) {
     unitIndex += 1;
   }
 
-  return `${new Intl.NumberFormat(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
+  return `${new Intl.NumberFormat(locale, {
     maximumFractionDigits: amount >= 10 || unitIndex === 0 ? 0 : 1
   }).format(amount)} ${units[unitIndex]}`;
 }
@@ -5941,7 +9148,7 @@ function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale)
     return value;
   }
 
-  return date.toLocaleString(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
+  return date.toLocaleString(locale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -5954,12 +9161,12 @@ function formatAuthLastLoginAt(value: string | null | undefined, locale: Locale)
 function resolveQuotaStatusBarUnit(resourceType: DesktopResourceStatusBarSnapshotV1['displayResourceType'], locale: Locale) {
   switch (resourceType) {
     case 'port':
-      return isChineseDesktopUiLocale(locale) ? '个端口' : 'ports';
+      return statusQuotaText(locale, 'unitPort');
     case 'day':
-      return isChineseDesktopUiLocale(locale) ? '天' : 'days';
+      return statusQuotaText(locale, 'unitDay');
     case 'character':
     default:
-      return isChineseDesktopUiLocale(locale) ? '字符' : 'characters';
+      return statusQuotaText(locale, 'unitCharacter');
   }
 }
 
@@ -5969,13 +9176,13 @@ function resolveQuotaPrimaryLabel(
 ) {
   switch (resourceType) {
     case 'port':
-      return isChineseDesktopUiLocale(locale) ? '剩余端口' : 'Remaining Ports';
+      return statusQuotaText(locale, 'primaryPort');
     case 'day':
-      return isChineseDesktopUiLocale(locale) ? '可用天数' : 'Available Days';
+      return statusQuotaText(locale, 'primaryDay');
     case 'character':
-      return isChineseDesktopUiLocale(locale) ? '可用字符' : 'Available Characters';
+      return statusQuotaText(locale, 'primaryCharacter');
     default:
-      return isChineseDesktopUiLocale(locale) ? '可用额度' : 'Available Quota';
+      return statusQuotaText(locale, 'primaryDefault');
   }
 }
 
@@ -6068,36 +9275,36 @@ function resolveQuotaStatusBarTextForConsumptionMode(
     return resolveQuotaStatusBarText(statusBarSnapshot, locale);
   }
 
-  const amount = formatQuotaStatusBarAmount(resolved.amount);
+  const amount = formatQuotaStatusBarAmount(resolved.amount, locale);
   const unit = resolveQuotaStatusBarUnit(resolved.resourceType, locale);
   if (resolved.resourceType === 'port') {
-    return isChineseDesktopUiLocale(locale) ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+    return statusQuotaText(locale, 'portAvailable', { amount, unit });
   }
-  return isChineseDesktopUiLocale(locale) ? `${amount} ${unit}` : `${amount} ${unit}`;
+  return statusQuotaText(locale, 'amountWithUnit', { amount, unit });
 }
 
 function resolveQuotaStatusBarText(snapshot: DesktopResourceStatusBarSnapshotV1 | null | undefined, locale: Locale) {
   if (!snapshot) {
-    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota unavailable';
+    return statusQuotaText(locale, 'quotaUnavailable');
   }
   if (snapshot.status === 'degraded' || snapshot.status === 'unavailable') {
-    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota unavailable';
+    return statusQuotaText(locale, 'quotaUnavailable');
   }
   if (snapshot.status === 'insufficient') {
-    return isChineseDesktopUiLocale(locale) ? '额度不足' : 'Insufficient quota';
+    return statusQuotaText(locale, 'quotaInsufficient');
   }
   if (snapshot.status === 'expired') {
-    return isChineseDesktopUiLocale(locale) ? '额度已过期' : 'Quota expired';
+    return statusQuotaText(locale, 'quotaExpired');
   }
   if (snapshot.status === 'blocked') {
-    return isChineseDesktopUiLocale(locale) ? '额度已阻断' : 'Quota blocked';
+    return statusQuotaText(locale, 'quotaBlocked');
   }
-  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount);
+  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount, locale);
   const unit = resolveQuotaStatusBarUnit(snapshot.displayResourceType, locale);
   if (snapshot.displayResourceType === 'port') {
-    return isChineseDesktopUiLocale(locale) ? `可用 ${amount} ${unit}` : `${amount} ${unit} available`;
+    return statusQuotaText(locale, 'portAvailable', { amount, unit });
   }
-  return isChineseDesktopUiLocale(locale) ? `${amount} ${unit}` : `${amount} ${unit}`;
+  return statusQuotaText(locale, 'amountWithUnit', { amount, unit });
 }
 
 function resolveQuotaOwnershipDisplayLabel(
@@ -6105,15 +9312,15 @@ function resolveQuotaOwnershipDisplayLabel(
   locale: Locale
 ) {
   if (snapshot?.quotaOwnershipMode === 'allocated' || snapshot?.displayScope === 'member' || snapshot?.displayScope === 'member_allocated') {
-    return isChineseDesktopUiLocale(locale) ? '个人可用额度' : 'Personal available quota';
+    return statusQuotaText(locale, 'personalQuota');
   }
   if (snapshot?.quotaOwnershipMode === 'shared' || snapshot?.displayScope === 'institution' || snapshot?.displayScope === 'institution_shared') {
-    return isChineseDesktopUiLocale(locale) ? '机构共享额度' : 'Institution shared quota';
+    return statusQuotaText(locale, 'institutionQuota');
   }
   if (snapshot?.quotaSourceMode === 'personal') {
-    return isChineseDesktopUiLocale(locale) ? '个人可用额度' : 'Personal available quota';
+    return statusQuotaText(locale, 'personalQuota');
   }
-  return isChineseDesktopUiLocale(locale) ? '机构共享额度' : 'Institution shared quota';
+  return statusQuotaText(locale, 'institutionQuota');
 }
 
 function renderQuotaAmountValue(
@@ -6132,9 +9339,9 @@ function renderQuotaAmountValue(
     return fallbackText;
   }
 
-  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount);
+  const amount = formatQuotaStatusBarAmount(snapshot.displayAmount, locale);
   const unit = resolveQuotaStatusBarUnit(snapshot.displayResourceType, locale);
-  const suffix = locale === 'en-US' && snapshot.displayResourceType === 'port' ? 'available' : '';
+  const suffix = '';
 
   return (
     <span className="quota-amount-text">
@@ -6167,9 +9374,9 @@ function renderQuotaAmountValueForConsumptionMode(
     return fallbackText;
   }
 
-  const amount = formatQuotaStatusBarAmount(resolved.amount);
+  const amount = formatQuotaStatusBarAmount(resolved.amount, locale);
   const unit = resolveQuotaStatusBarUnit(resolved.resourceType, locale);
-  const suffix = locale === 'en-US' && resolved.resourceType === 'port' ? 'available' : '';
+  const suffix = '';
 
   return (
     <span className="quota-amount-text">
@@ -6203,22 +9410,23 @@ function resolveQuotaStatusBarTooltip(
   displayValue?: string
 ) {
   if (!snapshot) {
-    return isChineseDesktopUiLocale(locale) ? '配额状态暂不可用' : 'Quota status is unavailable';
+    return statusQuotaText(locale, 'quotaTooltipUnavailable');
   }
   const source = resolveQuotaStatusBarSourceLabel(snapshot, locale);
   const value = displayValue ?? resolveQuotaStatusBarText(snapshot, locale);
   const updatedAt = snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString(locale) : '-';
   const ownershipVersion = snapshot.quotaOwnershipVersion ? `v${snapshot.quotaOwnershipVersion}` : '';
-  const parts =
-    (isChineseDesktopUiLocale(locale)
-      ? [`口径：${source}`, `余额：${value}`, ownershipVersion ? `策略版本：${ownershipVersion}` : '', `更新时间：${updatedAt}`]
-      : [`Scope: ${source}`, `Balance: ${value}`, ownershipVersion ? `Policy version: ${ownershipVersion}` : '', `Updated: ${updatedAt}`]
-    ).filter(Boolean);
+  const parts = [
+    statusQuotaText(locale, 'quotaTooltipScope', { value: source }),
+    statusQuotaText(locale, 'quotaTooltipBalance', { value }),
+    ownershipVersion ? statusQuotaText(locale, 'quotaTooltipPolicy', { value: ownershipVersion }) : '',
+    statusQuotaText(locale, 'quotaTooltipUpdated', { value: updatedAt })
+  ].filter(Boolean);
   if (snapshot.message || snapshot.stale) {
     parts.push(
-      isChineseDesktopUiLocale(locale)
-        ? `状态：${snapshot.stale ? '状态可能已过期' : snapshot.message}`
-        : `Status: ${snapshot.stale ? 'May be stale' : snapshot.message}`
+      statusQuotaText(locale, 'quotaTooltipStatus', {
+        value: snapshot.stale ? statusQuotaText(locale, 'stale') : snapshot.message ?? ''
+      })
     );
   }
   return parts.join('\n');
@@ -6245,7 +9453,7 @@ function formatNetworkGeoLabel(value: string | null | undefined, locale: Locale)
   if (legacyCountryCode) {
     const countryCode = legacyCountryCode.toUpperCase();
     try {
-      return new Intl.DisplayNames([isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'], { type: 'region' }).of(countryCode) ?? countryCode;
+      return new Intl.DisplayNames([locale], { type: 'region' }).of(countryCode) ?? countryCode;
     } catch {
       return countryCode;
     }
@@ -6565,16 +9773,34 @@ export function App() {
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copyLocale: AnnouncementLocaleV1 = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
-  const copy = LOGIN_COPY[copyLocale];
-  const loginSceneCopy = LOGIN_SCENE_COPY[copyLocale];
+  const copy = LOGIN_COPY[locale];
+  const loginSceneCopy = LOGIN_SCENE_COPY[locale];
   const loginSceneThemeToggleLabel =
     colorMode === 'light'
-      ? isChineseDesktopUiLocale(locale)
-        ? '切换暗色登录'
-        : 'Switch to dark login'
-      : isChineseDesktopUiLocale(locale)
-        ? '切换亮色登录'
-        : 'Switch to light login';
+      ? resolveDesktopUiLocalizedText(locale, {
+          'zh-CN': '切换暗色登录',
+          'en-US': 'Switch to dark login',
+          'zh-TW': '切換暗色登入',
+          'ja-JP': 'ダークログインに切り替え',
+          'ko-KR': '어두운 로그인으로 전환',
+          'th-TH': 'สลับเป็นหน้าเข้าสู่ระบบโหมดมืด',
+          'vi-VN': 'Chuyển sang đăng nhập tối',
+          'id-ID': 'Alihkan ke login gelap',
+          'es-ES': 'Cambiar a inicio oscuro',
+          'pt-BR': 'Alternar para login escuro'
+        })
+      : resolveDesktopUiLocalizedText(locale, {
+          'zh-CN': '切换亮色登录',
+          'en-US': 'Switch to light login',
+          'zh-TW': '切換亮色登入',
+          'ja-JP': 'ライトログインに切り替え',
+          'ko-KR': '밝은 로그인으로 전환',
+          'th-TH': 'สลับเป็นหน้าเข้าสู่ระบบโหมดสว่าง',
+          'vi-VN': 'Chuyển sang đăng nhập sáng',
+          'id-ID': 'Alihkan ke login terang',
+          'es-ES': 'Cambiar a inicio claro',
+          'pt-BR': 'Alternar para login claro'
+        });
   const loginSceneBackgroundSrc = colorMode === 'light' ? loginPageBgLight : loginPageBgDark;
   const loginSceneCardFrameSrc = colorMode === 'light' ? loginCardFrameLight : loginCardFrame;
   const loginSceneToolVisuals = colorMode === 'light' ? LOGIN_TOOL_VISUALS.light : LOGIN_TOOL_VISUALS.dark;
@@ -8726,9 +11952,7 @@ export function App() {
   }
 
   function authSessionExpiredMessage() {
-    return isChineseDesktopUiLocale(locale)
-      ? '登录已过期，请重新登录。'
-      : 'Your session has expired. Please sign in again.';
+    return teamWorkspaceText(locale, 'sessionExpired');
   }
 
   function isTeamServiceUnavailableError(error: unknown) {
@@ -8756,38 +11980,28 @@ export function App() {
     const message = normalizeDesktopBridgeError(error);
     const lower = message.toLowerCase();
     if (lower.includes('invalid_argument')) {
-      return isChineseDesktopUiLocale(locale)
-        ? '参数不完整：如果是新账号，请填写初始密码。'
-        : 'Invalid input: enter an initial password when creating a new account.';
+      return teamWorkspaceText(locale, 'invalidArgument');
     }
     if (lower.includes('org_forbidden') || lower.includes('forbidden')) {
-      return isChineseDesktopUiLocale(locale) ? '当前账号没有执行该团队操作的权限。' : 'You do not have permission for this team action.';
+      return teamWorkspaceText(locale, 'forbidden');
     }
     if (lower.includes('org_team_not_found')) {
-      return isChineseDesktopUiLocale(locale) ? '团队不存在或已不可见，请刷新团队列表。' : 'The team is no longer available. Refresh the list.';
+      return teamWorkspaceText(locale, 'teamNotFound');
     }
     if (lower.includes('org_team_conflict')) {
-      return isChineseDesktopUiLocale(locale) ? '团队或成员状态已变化，请刷新后重试。' : 'The team or member state changed. Refresh and try again.';
+      return teamWorkspaceText(locale, 'teamConflict');
     }
     if (lower.includes('org_service_route_not_found') || lower.includes('404 page not found')) {
-      return isChineseDesktopUiLocale(locale)
-        ? '组织服务地址未配置或网关未接入组织服务，请检查 KT4_ORG_SERVICE_URL。'
-        : 'Organization service route is unavailable. Check KT4_ORG_SERVICE_URL.';
+      return teamWorkspaceText(locale, 'routeUnavailable');
     }
     if (lower.includes('org_service_auth_unavailable') || lower.includes('org_service_auth_failed')) {
-      return isChineseDesktopUiLocale(locale)
-        ? '团队服务暂时无法使用当前登录态，已降级为只读，不影响登录。'
-        : 'Team service cannot use the current session. It is degraded to read-only and will not affect sign-in.';
+      return teamWorkspaceText(locale, 'authUnavailable');
     }
     if (lower.includes('org_service_unreachable') || lower.includes('fetch failed') || lower.includes('failed to fetch')) {
-      return isChineseDesktopUiLocale(locale)
-        ? '组织服务暂不可达，团队管理已降级，不影响登录和其它功能。'
-        : 'Organization service is unreachable. Team management is degraded and will not affect sign-in or other features.';
+      return teamWorkspaceText(locale, 'orgUnreachable');
     }
     if (isTeamServiceUnavailableError(error)) {
-      return isChineseDesktopUiLocale(locale)
-        ? '组织服务暂不可用，当前仅展示已加载团队数据。'
-        : 'Organization service is unavailable. Showing loaded team data only.';
+      return teamWorkspaceText(locale, 'serviceDegraded');
     }
     return message;
   }
@@ -8896,7 +12110,7 @@ export function App() {
 
     const name = teamCreateName.trim();
     if (!name) {
-      setTeamError(isChineseDesktopUiLocale(locale) ? '请输入团队名称' : 'Enter a team name');
+      setTeamError(teamWorkspaceText(locale, 'enterTeamName'));
       return;
     }
 
@@ -8926,7 +12140,7 @@ export function App() {
     const usernameValue = teamMemberUsername.trim();
     const passwordValue = teamMemberInitialPassword.trim();
     if (!usernameValue) {
-      setTeamError(isChineseDesktopUiLocale(locale) ? '请输入成员账号' : 'Enter a username');
+      setTeamError(teamWorkspaceText(locale, 'enterMemberUsername'));
       return;
     }
 
@@ -9736,7 +12950,7 @@ export function App() {
   const selectedPortLabel =
     selectedInstance?.cachedDisplayName ??
     selectedInstance?.displayName ??
-    `${selectedRuntimePlatformLabel}${isChineseDesktopUiLocale(locale) ? ' 端口' : ' Port'}`;
+    `${selectedRuntimePlatformLabel} ${statusQuotaText(locale, 'portSuffix')}`;
   const visibleSettingsNav = SETTINGS_NAV.filter(
     (item) =>
       (SHOW_TRANSLATION_SETTINGS || item.id !== 'translation') &&
@@ -9765,14 +12979,10 @@ export function App() {
         effectiveConsumptionMode,
         locale
       )
-    : isChineseDesktopUiLocale(locale)
-      ? '未登录'
-      : 'Not signed in';
+    : statusQuotaText(locale, 'notSignedIn');
   const quotaStatusBarScopeLabel = isAuthenticated
     ? resolveQuotaStatusBarSourceLabel(quotaStatusBarSnapshot, locale)
-    : isChineseDesktopUiLocale(locale)
-      ? '配额'
-      : 'Quota';
+    : statusQuotaText(locale, 'quota');
   const quotaStatusBarDisplayValue = renderQuotaAmountValueForConsumptionMode(
     quotaStatusBarSnapshot,
     entitlementSnapshot,
@@ -9791,9 +13001,7 @@ export function App() {
     );
   const quotaStatusBarTooltip = isAuthenticated
     ? resolveQuotaStatusBarTooltip(quotaStatusBarSnapshot, locale, quotaStatusBarText)
-    : isChineseDesktopUiLocale(locale)
-      ? '登录后显示当前配额'
-      : 'Current quota is shown after sign-in';
+    : statusQuotaText(locale, 'quotaTooltipAfterSignIn');
   const quotaStatusBarCountdownValue =
     typeof quotaStatusBarCountdownSeconds === 'number'
       ? Math.max(0, quotaStatusBarCountdownSeconds)
@@ -9803,20 +13011,15 @@ export function App() {
     : '';
   const quotaStatusBarRefreshHint = isAuthenticated
     ? quotaStatusBarRefreshState === 'refreshing'
-      ? isChineseDesktopUiLocale(locale)
-        ? '正在刷新配额...'
-        : 'Refreshing quota...'
+      ? statusQuotaText(locale, 'refreshingQuota')
       : quotaStatusBarLastRefreshError
-        ? isChineseDesktopUiLocale(locale)
-          ? `上次刷新失败：${quotaStatusBarLastRefreshError}\n${quotaStatusBarCountdownValue ?? 0} 秒后重试，点击立即刷新`
-          : `Last refresh failed: ${quotaStatusBarLastRefreshError}\nRetrying in ${quotaStatusBarCountdownValue ?? 0}s; click to refresh now`
+        ? statusQuotaText(locale, 'quotaRefreshFailed', {
+            error: quotaStatusBarLastRefreshError,
+            seconds: quotaStatusBarCountdownValue ?? 0
+          })
         : quotaStatusBarCountdownValue !== null
-          ? isChineseDesktopUiLocale(locale)
-            ? `${quotaStatusBarCountdownValue} 秒后自动刷新\n点击立即刷新配额`
-            : `Auto-refresh in ${quotaStatusBarCountdownValue}s\nClick to refresh quota now`
-      : isChineseDesktopUiLocale(locale)
-        ? '点击刷新配额'
-        : 'Click to refresh quota'
+          ? statusQuotaText(locale, 'quotaAutoRefresh', { seconds: quotaStatusBarCountdownValue })
+      : statusQuotaText(locale, 'quotaClickRefresh')
     : '';
   const quotaStatusBarInteractiveTooltip = quotaStatusBarRefreshHint
     ? `${quotaStatusBarTooltip}\n${quotaStatusBarRefreshHint}`
@@ -9901,12 +13104,12 @@ export function App() {
   const homeHeaderMetrics = [
     {
       id: 'mode',
-      label: isChineseDesktopUiLocale(locale) ? '模式' : 'Mode',
+      label: statusQuotaText(locale, 'mode'),
       value: entitlementModeLabel
     },
     {
       id: 'platforms',
-      label: isChineseDesktopUiLocale(locale) ? '平台' : 'Platforms',
+      label: statusQuotaText(locale, 'platforms'),
       value: String(registeredPlatforms.length)
     }
   ];
@@ -9994,7 +13197,7 @@ export function App() {
         showOffline: true,
         animated: false,
         text: copy.timeout,
-        title: isChineseDesktopUiLocale(locale) ? `${subject}超时` : `${subject} timeout`
+        title: statusQuotaText(locale, 'latencyTimeoutTitle', { subject })
       };
     }
 
@@ -10005,7 +13208,7 @@ export function App() {
         showOffline: true,
         animated: false,
         text: copy.offline,
-        title: isChineseDesktopUiLocale(locale) ? `${subject}离线` : `${subject} offline`
+        title: statusQuotaText(locale, 'latencyOfflineTitle', { subject })
       };
     }
 
@@ -10015,29 +13218,39 @@ export function App() {
       showOffline: false,
       animated: true,
       text: copy.measuring,
-      title: isChineseDesktopUiLocale(locale) ? `${subject}测速中` : `${subject} check in progress`
+      title: statusQuotaText(locale, 'latencyCheckingTitle', { subject })
     };
   }
 
-  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, isChineseDesktopUiLocale(locale) ? '网络' : 'Network');
-  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, isChineseDesktopUiLocale(locale) ? '业务' : 'Business');
+  const networkStatusDisplay = resolveProbeSignalDisplay(networkProbe, statusQuotaText(locale, 'network'));
+  const businessStatusDisplay = resolveProbeSignalDisplay(businessProbe, statusQuotaText(locale, 'business'));
   const visibleLatencyDisplay = businessProbe ? businessStatusDisplay : networkStatusDisplay;
   const connectionLatencyRows = [
     {
       id: 'network',
-      label: isChineseDesktopUiLocale(locale) ? '网络延时' : 'Network latency',
+      label: statusQuotaText(locale, 'networkLatency'),
       display: networkStatusDisplay
     },
     {
       id: 'business',
-      label: isChineseDesktopUiLocale(locale) ? '业务延时' : 'Business latency',
+      label: statusQuotaText(locale, 'businessLatency'),
       display: businessStatusDisplay
     }
   ];
   const networkTooltipLabel = (
     <Stack gap={2}>
-      <Text size="xs">{isChineseDesktopUiLocale(locale) ? `网络延时：${networkStatusDisplay.text}` : `Network latency: ${networkStatusDisplay.text}`}</Text>
-      <Text size="xs">{isChineseDesktopUiLocale(locale) ? `业务延时：${businessStatusDisplay.text}` : `Business latency: ${businessStatusDisplay.text}`}</Text>
+      <Text size="xs">
+        {statusQuotaText(locale, 'latencyLine', {
+          label: statusQuotaText(locale, 'networkLatency'),
+          value: networkStatusDisplay.text
+        })}
+      </Text>
+      <Text size="xs">
+        {statusQuotaText(locale, 'latencyLine', {
+          label: statusQuotaText(locale, 'businessLatency'),
+          value: businessStatusDisplay.text
+        })}
+      </Text>
     </Stack>
   );
   const visibleLatencyColor = resolveSignalToneColor(visibleLatencyDisplay.tone);
@@ -10056,33 +13269,21 @@ export function App() {
             ] ?? null
         : null;
   const proxyModeDisplay = selectedInstance?.proxyBindingPending
-    ? isChineseDesktopUiLocale(locale)
-      ? '待下次打开生效'
-      : 'Pending next open'
+    ? statusQuotaText(locale, 'pendingNextOpen')
     : selectedInstanceProxyConfig
     ? selectedInstanceProxyConfig.lastEgressIp
       ? `${selectedInstanceProxyConfig.lastEgressIp}${selectedInstanceProxyConfig.lastGeoText ? ` · ${selectedInstanceProxyConfig.lastGeoText}` : ''}`
       : selectedInstanceProxyConfig.name
     : selectedInstanceProxyMode === 'auto'
-      ? isChineseDesktopUiLocale(locale)
-        ? '自动分配'
-        : 'Auto'
-      : isChineseDesktopUiLocale(locale)
-        ? '直连'
-        : 'Direct';
+      ? statusQuotaText(locale, 'auto')
+      : statusQuotaText(locale, 'direct');
   const networkProxyModeLabel = selectedInstance?.proxyBindingPending
-    ? isChineseDesktopUiLocale(locale)
-      ? '待下次打开生效'
-      : 'Pending next open'
+    ? statusQuotaText(locale, 'pendingNextOpen')
     : selectedInstanceProxyConfig
       ? selectedInstanceProxyConfig.name
       : selectedInstanceProxyMode === 'auto'
-        ? isChineseDesktopUiLocale(locale)
-          ? '自动分配'
-          : 'Auto'
-        : isChineseDesktopUiLocale(locale)
-          ? '直连'
-          : 'Direct';
+        ? statusQuotaText(locale, 'auto')
+        : statusQuotaText(locale, 'direct');
   const currentNetworkEgressIp = selectedInstanceProxyConfig?.lastEgressIp ?? directEgressProbe?.egressIp ?? '';
   const currentNetworkGeoText =
     formatNetworkGeoLabel(
@@ -10090,9 +13291,7 @@ export function App() {
       locale
     ) ||
     (directEgressProbeState === 'probing'
-      ? isChineseDesktopUiLocale(locale)
-        ? '检测中'
-        : 'Checking'
+      ? statusQuotaText(locale, 'checking')
       : '');
   const currentNetworkEgressError =
     selectedInstanceProxyConfig?.lastCheckStatus === 'failed'
@@ -10103,34 +13302,26 @@ export function App() {
   const currentNetworkEgressRows = [
     {
       id: 'mode',
-      label: isChineseDesktopUiLocale(locale) ? '当前模式' : 'Current mode',
+      label: statusQuotaText(locale, 'currentMode'),
       value: networkProxyModeLabel
     },
     {
       id: 'geo',
-      label: isChineseDesktopUiLocale(locale) ? '当前地区' : 'Region',
+      label: statusQuotaText(locale, 'currentRegion'),
       value:
         currentNetworkGeoText ||
         (selectedInstanceProxyConfig
-          ? isChineseDesktopUiLocale(locale)
-            ? '未检测'
-            : 'Unchecked'
-          : isChineseDesktopUiLocale(locale)
-            ? '检测中'
-            : 'Checking')
+          ? statusQuotaText(locale, 'unchecked')
+          : statusQuotaText(locale, 'checking'))
     },
     {
       id: 'ip',
-      label: isChineseDesktopUiLocale(locale) ? '出口外网 IP' : 'Egress IP',
+      label: statusQuotaText(locale, 'egressIp'),
       value:
         currentNetworkEgressIp ||
         (directEgressProbeState === 'probing'
-          ? isChineseDesktopUiLocale(locale)
-            ? '检测中'
-            : 'Checking'
-          : isChineseDesktopUiLocale(locale)
-            ? '未检测'
-            : 'Unchecked')
+          ? statusQuotaText(locale, 'checking')
+          : statusQuotaText(locale, 'unchecked'))
     }
   ];
   const isNetworkEgressRefreshing = networkEgressRefreshState === 'refreshing' || directEgressProbeState === 'probing';
@@ -10762,50 +13953,32 @@ export function App() {
     selectedContactsToolEntry?.identityName ??
     selectedContactsToolInstance?.cachedDisplayName ??
     selectedContactsToolInstance?.displayName ??
-    (isChineseDesktopUiLocale(locale) ? '未选择账号' : 'No account selected');
+    workspaceText(locale, 'common.noAccountSelected');
   const selectedContactsToolUid = selectedContactsToolEntry?.identityUid ?? selectedContactsToolInstance?.cachedUid ?? '';
   const selectedContactsToolAvatarUrl = selectedContactsToolEntry?.avatarUrl ?? undefined;
   const selectedContactsToolAccountId = selectedContactsToolEntry?.accountId ?? null;
   const quickPhraseCapabilityStatus = quickPhraseCapability?.status ?? 'enabled';
   const quickPhraseCapabilityLabel =
     quickPhraseCapabilityStatus === 'read_only'
-      ? isChineseDesktopUiLocale(locale)
-        ? '只读'
-        : 'Read only'
+      ? workspaceText(locale, 'quickPhrase.status.readOnly')
       : quickPhraseCapabilityStatus === 'degraded'
-        ? isChineseDesktopUiLocale(locale)
-          ? '缓存'
-          : 'Cached'
+        ? workspaceText(locale, 'quickPhrase.status.cached')
         : quickPhraseCapabilityStatus === 'disabled'
-          ? isChineseDesktopUiLocale(locale)
-            ? '已停用'
-            : 'Disabled'
+          ? workspaceText(locale, 'quickPhrase.status.disabled')
           : quickPhraseCapabilityStatus === 'uninstalled'
-            ? isChineseDesktopUiLocale(locale)
-              ? '未安装'
-              : 'Uninstalled'
-            : isChineseDesktopUiLocale(locale)
-              ? '可用'
-              : 'Enabled';
+            ? workspaceText(locale, 'quickPhrase.status.uninstalled')
+            : workspaceText(locale, 'quickPhrase.status.enabled');
   const quickPhraseEntryVisible = isQuickPhraseVisible(quickPhraseCapability);
   const quickPhraseEntryDisabled = quickPhraseCapabilityStatus === 'uninstalled';
   const quickPhraseEntryLead = quickPhraseCapabilityError
     ? quickPhraseCapabilityError
     : quickPhraseCapabilityStatus === 'degraded'
-      ? isChineseDesktopUiLocale(locale)
-        ? '服务暂不可用，正在使用缓存视图。'
-        : 'Service unavailable; using cached view.'
+      ? workspaceText(locale, 'quickPhrase.lead.degraded')
       : quickPhraseCapabilityStatus === 'read_only'
-        ? isChineseDesktopUiLocale(locale)
-          ? '查看和导出个人话术库，写操作已禁用。'
-          : 'View and export personal phrases; writes are disabled.'
+        ? workspaceText(locale, 'quickPhrase.lead.readOnly')
         : quickPhraseCapabilityStatus === 'disabled'
-          ? isChineseDesktopUiLocale(locale)
-            ? '快捷话术能力已停用，可打开查看当前状态。'
-            : 'Quick phrases are disabled; open to view the current status.'
-          : isChineseDesktopUiLocale(locale)
-            ? '管理个人快捷话术、分类、导入导出和平台范围。'
-            : 'Manage personal phrases, categories, imports, exports, and platform scope.';
+          ? workspaceText(locale, 'quickPhrase.lead.disabled')
+          : workspaceText(locale, 'quickPhrase.lead.default');
   const homeWorkbenchCards: Array<{
     tool: WorkbenchTool;
     label: string;
@@ -10818,52 +13991,34 @@ export function App() {
     {
       tool: 'duplicate-fan' as const,
       label: workspaceCopy.tools['duplicate-fan'],
-      lead:
-        isChineseDesktopUiLocale(locale)
-          ? '批量检测手机号、邮箱和平台唯一 ID，快速分流无重粉与重粉名单。'
-          : 'Check phones, emails, and platform IDs in bulk, then split clean and duplicate lists.',
+      lead: workspaceText(locale, 'home.card.duplicate.lead'),
       accentColor: '#d49a3d',
       iconSrc: homeToolIconContacts,
-      badge: isChineseDesktopUiLocale(locale) ? '批量检测' : 'Batch check'
+      badge: workspaceText(locale, 'home.card.duplicate.badge')
     },
     {
       tool: 'teams' as const,
       label: workspaceCopy.tools.teams,
-      lead:
-        isChineseDesktopUiLocale(locale)
-          ? '管理小组、成员和团队角色，按组织服务团队概览展示。'
-          : 'Manage groups, members, and team roles from the org team overview.',
+      lead: workspaceText(locale, 'home.card.team.lead'),
       accentColor: '#228be6',
       iconSrc: homeToolIconContacts,
-      badge: isChineseDesktopUiLocale(locale) ? `${teamOverviewTotalCount} 个团队` : `${teamOverviewTotalCount} teams`
+      badge: workspaceText(locale, 'home.card.team.badge', { count: teamOverviewTotalCount })
     },
     {
       tool: 'tag-center' as const,
       label: workspaceCopy.tools['tag-center'],
-      lead:
-        isChineseDesktopUiLocale(locale)
-          ? '管理客户标签分组、标签项、选项、颜色和会话列表展示规则。'
-          : 'Manage customer tag groups, tag items, options, colors, and conversation-list display rules.',
+      lead: workspaceText(locale, 'home.card.tag.lead'),
       accentColor: '#7c3aed',
       iconSrc: homeToolIconTagCenter,
-      badge:
-        isChineseDesktopUiLocale(locale)
-          ? `${contactTagPreviewValueItems.length} 个字段`
-          : `${contactTagPreviewValueItems.length} fields`
+      badge: workspaceText(locale, 'home.card.tag.badge', { count: contactTagPreviewValueItems.length })
     },
     {
       tool: 'proxy-management' as const,
       label: workspaceCopy.tools['proxy-management'],
-      lead:
-        isChineseDesktopUiLocale(locale)
-          ? '代理配置与端口绑定。'
-          : 'Proxy configs and port binding.',
+      lead: workspaceText(locale, 'home.card.proxy.lead'),
       accentColor: '#0f9f7a',
       iconSrc: homeToolIconSettings,
-      badge:
-        isChineseDesktopUiLocale(locale)
-          ? `${socialProxyConfigs.length} 个代理`
-          : `${socialProxyConfigs.length} proxies`
+      badge: workspaceText(locale, 'home.card.proxy.badge', { count: socialProxyConfigs.length })
     },
     ...(quickPhraseEntryVisible
       ? [{
@@ -10879,34 +14034,21 @@ export function App() {
     {
       tool: 'settings' as const,
       label: workspaceCopy.tools.settings,
-      lead:
-        isChineseDesktopUiLocale(locale)
-          ? '在首页标签页中管理语言、导航、消费模式、网络、通知和账号安全。'
-          : 'Manage language, navigation, consumption mode, network, notifications, and account security in a home tab.',
+      lead: workspaceText(locale, 'home.card.settings.lead'),
       accentColor: '#475569',
       iconSrc: homeToolIconSettings,
-      badge: isChineseDesktopUiLocale(locale) ? '宝金出海' : 'BJCH'
+      badge: workspaceText(locale, 'home.card.settings.badge')
     }
   ];
   const homeWorkbenchCardMap = new Map(homeWorkbenchCards.map((card) => [card.tool, card]));
+  const homePrimaryNavLabel = workspaceText(locale, 'home.nav.label');
   const homeWorkspaceTabItems = homeWorkspaceTabs.map((tab) => {
     const card = tab.tool ? homeWorkbenchCardMap.get(tab.tool) ?? null : null;
     return {
       ...tab,
       label: tab.tool
         ? workspaceCopy.tools[tab.tool]
-        : resolveDesktopUiLocalizedText(locale, {
-            'zh-CN': '首页',
-            'en-US': 'Home',
-            'zh-TW': '首頁',
-            'ja-JP': 'ホーム',
-            'ko-KR': '홈',
-            'th-TH': 'หน้าแรก',
-            'vi-VN': 'Trang chủ',
-            'id-ID': 'Beranda',
-            'es-ES': 'Inicio',
-            'pt-BR': 'Início'
-          }),
+        : homePrimaryNavLabel,
       lead:
         card?.lead ??
         resolveDesktopUiLocalizedText(locale, {
@@ -11014,25 +14156,25 @@ export function App() {
   const homeOverviewRows = [
     {
       id: 'account',
-      label: isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account',
+      label: workspaceText(locale, 'home.overview.account'),
       value: auth?.username ?? summary?.auth?.username ?? '-',
       iconSrc: homeOverviewIconAccount
     },
     {
       id: 'team',
-      label: isChineseDesktopUiLocale(locale) ? '当前团队' : 'Current Team',
+      label: workspaceText(locale, 'home.overview.team'),
       value: selectedTeam?.name ?? '-',
       iconSrc: homeOverviewIconTeam
     },
     {
       id: 'platforms',
-      label: isChineseDesktopUiLocale(locale) ? '已开通平台' : 'Opened Platforms',
+      label: workspaceText(locale, 'home.overview.platforms'),
       value: String(registeredPlatforms.length),
       iconSrc: homeOverviewIconPlatforms
     },
     {
       id: 'mode',
-      label: isChineseDesktopUiLocale(locale) ? '消费模式' : 'Consume Mode',
+      label: workspaceText(locale, 'home.overview.mode'),
       value: entitlementModeLabel,
       iconSrc: homeOverviewIconMode
     },
@@ -11049,7 +14191,7 @@ export function App() {
     <Box className="home-aside-card home-aside-card--overview">
       <Box className="home-overview-card__primary">
         <Group justify="space-between" align="flex-start" wrap="nowrap" className="home-aside-card__header">
-          <Text className="home-aside-card__title">{isChineseDesktopUiLocale(locale) ? '今日概览' : 'Today Overview'}</Text>
+          <Text className="home-aside-card__title">{workspaceText(locale, 'home.overview.title')}</Text>
           <Box className="home-aside-card__avatar" aria-hidden="true">
             <img src={homeOverviewAvatar} alt="" />
           </Box>
@@ -11097,29 +14239,21 @@ export function App() {
   );
   const homeAnnouncementItem: ClientAnnouncementV1 | null = announcementSnapshot?.homeItem ?? null;
   const announcementUnreadCount = normalizeUnreadCount(announcementSnapshot?.unreadCount);
-  const homeAnnouncementFallbackText = isChineseDesktopUiLocale(locale) ? '暂无公告' : 'No announcements';
+  const homeAnnouncementFallbackText = workspaceText(locale, 'home.announcement.empty');
   const homeAnnouncementDisplayText = homeAnnouncementItem
     ? homeAnnouncementItem.summary || homeAnnouncementItem.title
     : announcementSnapshot
-      ? isChineseDesktopUiLocale(locale) ? '暂无公告' : 'No announcements'
+      ? workspaceText(locale, 'home.announcement.empty')
       : homeAnnouncementFallbackText;
-  const homeSceneTitle =
-    isChineseDesktopUiLocale(locale) ? `今天是不断变富有的第${wealthJourneyDay}天` : `Today is day ${wealthJourneyDay} of getting wealthier`;
-  const homeSceneRestoreHint =
-    isChineseDesktopUiLocale(locale)
-      ? '正在恢复本地平台端口与一级菜单...'
-      : 'Restoring local platform ports and primary navigation...';
+  const homeSceneTitle = workspaceText(locale, 'home.scene.title', { day: wealthJourneyDay });
+  const homeSceneRestoreHint = workspaceText(locale, 'home.scene.restoreHint');
   const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
   const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
   const statusBarInjectionTooltip = coveredPlatforms.includes(selectedPlatform)
-    ? isChineseDesktopUiLocale(locale)
-      ? '页面能力已接入，翻译和客户识别可用'
-      : 'Page capabilities are ready for translation and contact recognition'
-    : isChineseDesktopUiLocale(locale)
-      ? '当前页面能力未接入，相关辅助功能可能不可用'
-      : 'Page capabilities are not connected; assistant features may be unavailable';
+    ? workspaceText(locale, 'status.injection.readyTooltip')
+    : workspaceText(locale, 'status.injection.pendingTooltip');
 
   useLayoutEffect(() => {
     const listNode = homeWorkspaceTabsListRef.current;
@@ -14300,12 +17434,12 @@ export function App() {
     return (
       <Stack gap="sm" h="100%">
         {renderSecondaryNavIdentity({
-          title: isChineseDesktopUiLocale(locale) ? '团队' : 'Team',
-          subtitle: isChineseDesktopUiLocale(locale) ? '团队工作区' : 'Team workspace'
+          title: workspaceCopy.tools.teams,
+          subtitle: teamWorkspaceText(locale, 'title')
         })}
         <Group justify="space-between" align="center">
           <Text c="dimmed" size="xs" fw={700} tt="uppercase">
-            {isChineseDesktopUiLocale(locale) ? '团队' : 'Teams'}
+            {workspaceCopy.tools.teams}
           </Text>
           {modeToggle}
         </Group>
@@ -14336,19 +17470,17 @@ export function App() {
               <MobileSectionTitle
                 className="mobile-section-title--page"
                 icon={<IconUsersGroup size={18} stroke={1.55} />}
-                title={isChineseDesktopUiLocale(locale) ? '团队管理' : 'Team Management'}
+                title={teamWorkspaceText(locale, 'title')}
               />
               <Text c="dimmed" mt={6} size="sm">
-                {isChineseDesktopUiLocale(locale)
-                  ? '管理小组与成员，组织同步团队仅查看。'
-                  : 'Manage groups and members. Synced organization teams are read-only.'}
+                {teamWorkspaceText(locale, 'lead')}
               </Text>
             </Box>
             <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
               <Badge variant="light">
-                {teamOverviewTotalCount} {isChineseDesktopUiLocale(locale) ? '团队' : 'teams'}
+                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
               </Badge>
-              {teamReadOnly ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '只读' : 'Read only'}</Badge> : null}
+              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
             </Group>
           </Group>
 
@@ -14368,8 +17500,8 @@ export function App() {
 
           <Group mt="md" align="flex-end" className="team-workspace__create-row">
             <TextInput
-              label={isChineseDesktopUiLocale(locale) ? '小组名称' : 'Group Name'}
-              placeholder={isChineseDesktopUiLocale(locale) ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+              label={teamWorkspaceText(locale, 'groupName')}
+              placeholder={teamWorkspaceText(locale, 'groupPlaceholder')}
               value={teamCreateName}
               onChange={(event) => setTeamCreateName(event.currentTarget.value)}
               style={{ flex: 1, minWidth: 220 }}
@@ -14380,7 +17512,7 @@ export function App() {
               loading={teamLoading}
               disabled={teamReadOnly}
             >
-              {isChineseDesktopUiLocale(locale) ? '创建小组' : 'Create Group'}
+              {teamWorkspaceText(locale, 'createGroup')}
             </Button>
             <Button
               variant="default"
@@ -14388,7 +17520,7 @@ export function App() {
               onClick={() => void loadMyTeams()}
               loading={teamLoading}
             >
-              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+              {teamWorkspaceText(locale, 'refresh')}
             </Button>
           </Group>
 
@@ -14405,7 +17537,7 @@ export function App() {
               <Box>
                 <Text fw={800}>{currentTeamLabel}</Text>
                 <Text size="xs" c="dimmed">
-                  {isChineseDesktopUiLocale(locale) ? '来自团队概览' : 'From team overview'}
+                  {teamWorkspaceText(locale, 'fromOverview')}
                 </Text>
               </Box>
               <Badge variant="light">{teamItems.length}</Badge>
@@ -14431,13 +17563,13 @@ export function App() {
                           <Badge variant="light">{resolveTeamTypeLabel(team.teamType, locale)}</Badge>
                         </Group>
                         <Text size="xs" c="dimmed" truncate>
-                          {isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                          {teamWorkspaceText(locale, 'owner')}: {team.ownerUsername || team.ownerUserId}
                         </Text>
                       </Box>
                       <Box className="team-workspace__team-meta">
                         <Badge variant="light">{resolveTeamRoleLabel(team.myRole, locale)}</Badge>
                         <Text size="xs" c="dimmed">
-                          {team.memberCount} {isChineseDesktopUiLocale(locale) ? '人' : 'members'}
+                          {teamWorkspaceText(locale, 'membersUnit', { count: team.memberCount })}
                         </Text>
                       </Box>
                     </UnstyledButton>
@@ -14445,12 +17577,8 @@ export function App() {
                 ) : (
                   <Box className="team-workspace__empty">
                     {teamLoading
-                      ? isChineseDesktopUiLocale(locale)
-                        ? '正在加载团队...'
-                        : 'Loading teams...'
-                      : isChineseDesktopUiLocale(locale)
-                        ? '当前分类暂无团队。'
-                        : 'No teams in this section.'}
+                      ? teamWorkspaceText(locale, 'loadingTeams')
+                      : teamWorkspaceText(locale, 'emptyTeams')}
                   </Box>
                 )}
               </Stack>
@@ -14469,55 +17597,51 @@ export function App() {
                       <Badge variant="light">{resolveTeamTypeLabel(selectedTeam.teamType, locale)}</Badge>
                     </Group>
                     <Text size="sm" c="dimmed">
-                      {isChineseDesktopUiLocale(locale) ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
+                      {teamWorkspaceText(locale, 'currentRole')}: {selectedTeamRoleLabel}
                       {' · '}
-                      {selectedTeam.memberCount} {isChineseDesktopUiLocale(locale) ? '成员' : 'members'}
+                      {teamWorkspaceText(locale, 'membersUnit', { count: selectedTeam.memberCount })}
                     </Text>
                   </Box>
-                  {teamMemberLoading ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '同步中' : 'Syncing'}</Badge> : null}
+                  {teamMemberLoading ? <Badge variant="light">{teamWorkspaceText(locale, 'syncing')}</Badge> : null}
                 </Group>
 
                 {!selectedTeamIsWritableGroup || teamReadOnly ? (
                   <Box className="team-workspace__notice">
                     {!selectedTeamIsWritableGroup
-                      ? isChineseDesktopUiLocale(locale)
-                        ? '该团队类型由后台维护，客户端仅支持查看成员。'
-                        : 'This team type is maintained in admin and is read-only in the client.'
-                      : isChineseDesktopUiLocale(locale)
-                        ? '组织服务暂不可用，写操作已临时禁用。'
-                        : 'Organization service is unavailable, so write actions are disabled.'}
+                      ? teamWorkspaceText(locale, 'readonlyTeam')
+                      : teamWorkspaceText(locale, 'serviceUnavailable')}
                   </Box>
                 ) : null}
 
                 {canManageSelectedTeam ? (
                   <Box className="team-workspace__member-form">
                     <Group justify="space-between" align="center">
-                      <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}</Text>
+                      <Text fw={850}>{teamWorkspaceText(locale, 'addMember')}</Text>
                       <Text size="xs" c="dimmed">
-                        {isChineseDesktopUiLocale(locale) ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
+                        {teamWorkspaceText(locale, 'newAccountPasswordHint')}
                       </Text>
                     </Group>
                     <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
                       <TextInput
-                        label={isChineseDesktopUiLocale(locale) ? '登录账号' : 'Username'}
+                        label={teamWorkspaceText(locale, 'username')}
                         value={teamMemberUsername}
                         onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
                       />
                       <TextInput
-                        label={isChineseDesktopUiLocale(locale) ? '显示名称' : 'Display Name'}
+                        label={teamWorkspaceText(locale, 'displayName')}
                         value={teamMemberDisplayName}
                         onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
                       />
                       <TextInput
-                        label={isChineseDesktopUiLocale(locale) ? '初始密码' : 'Initial Password'}
-                        placeholder={isChineseDesktopUiLocale(locale) ? '已有账号可留空' : 'Optional for existing users'}
+                        label={teamWorkspaceText(locale, 'initialPassword')}
+                        placeholder={teamWorkspaceText(locale, 'existingUserOptional')}
                         value={teamMemberInitialPassword}
                         onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
                       />
                     </SimpleGrid>
                     <Group justify="flex-end">
                       <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
-                        {isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}
+                        {teamWorkspaceText(locale, 'addMember')}
                       </Button>
                     </Group>
                   </Box>
@@ -14525,7 +17649,7 @@ export function App() {
 
                 <Box className="team-workspace__members">
                   <Group justify="space-between" align="center" className="team-workspace__section-head">
-                    <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '成员列表' : 'Members'}</Text>
+                    <Text fw={850}>{teamWorkspaceText(locale, 'memberList')}</Text>
                     <Badge variant="light">{teamMembers.length}</Badge>
                   </Group>
                   <ScrollArea className="team-workspace__member-scroll" type="auto">
@@ -14553,7 +17677,7 @@ export function App() {
                                     variant="light"
                                     onClick={() => void handleSetTeamMemberRole(member, 'admin')}
                                   >
-                                    {isChineseDesktopUiLocale(locale) ? '设为管理员' : 'Make Admin'}
+                                    {teamWorkspaceText(locale, 'makeAdmin')}
                                   </Button>
                                 ) : null}
                                 {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
@@ -14562,7 +17686,7 @@ export function App() {
                                     variant="light"
                                     onClick={() => void handleSetTeamMemberRole(member, 'member')}
                                   >
-                                    {isChineseDesktopUiLocale(locale) ? '降为成员' : 'Make Member'}
+                                    {teamWorkspaceText(locale, 'makeMember')}
                                   </Button>
                                 ) : null}
                                 {member.teamRole === 'member' ? (
@@ -14572,14 +17696,14 @@ export function App() {
                                     variant="subtle"
                                     onClick={() => {
                                       const confirmed = window.confirm(
-                                        isChineseDesktopUiLocale(locale) ? '确认移除该成员？' : 'Remove this member?'
+                                        teamWorkspaceText(locale, 'removeConfirm')
                                       );
                                       if (confirmed) {
                                         void handleRemoveTeamMember(member);
                                       }
                                     }}
                                   >
-                                    {isChineseDesktopUiLocale(locale) ? '移除' : 'Remove'}
+                                    {teamWorkspaceText(locale, 'remove')}
                                   </Button>
                                 ) : null}
                               </Group>
@@ -14589,12 +17713,8 @@ export function App() {
                       ) : (
                         <Box className="team-workspace__empty">
                           {teamMemberLoading
-                            ? isChineseDesktopUiLocale(locale)
-                              ? '正在加载成员...'
-                              : 'Loading members...'
-                            : isChineseDesktopUiLocale(locale)
-                              ? '暂无成员数据。'
-                              : 'No member data.'}
+                            ? teamWorkspaceText(locale, 'loadingMembers')
+                            : teamWorkspaceText(locale, 'emptyMembers')}
                         </Box>
                       )}
                     </Stack>
@@ -14603,7 +17723,7 @@ export function App() {
               </>
             ) : (
               <Box className="team-workspace__empty team-workspace__empty--detail">
-                {isChineseDesktopUiLocale(locale) ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
+                {teamWorkspaceText(locale, 'selectTeam')}
               </Box>
             )}
           </Box>
@@ -14663,7 +17783,18 @@ export function App() {
 	                <button
 	                  type="button"
 	                  className="login-window-control login-window-control--close window-no-drag"
-	                  aria-label="Close window"
+	                  aria-label={resolveDesktopUiLocalizedText(locale, {
+                      'zh-CN': '关闭窗口',
+                      'en-US': 'Close window',
+                      'zh-TW': '關閉視窗',
+                      'ja-JP': 'ウィンドウを閉じる',
+                      'ko-KR': '창 닫기',
+                      'th-TH': 'ปิดหน้าต่าง',
+                      'vi-VN': 'Đóng cửa sổ',
+                      'id-ID': 'Tutup jendela',
+                      'es-ES': 'Cerrar ventana',
+                      'pt-BR': 'Fechar janela'
+                    })}
 	                  onClick={() => void windowBridge?.close()}
 	                >
                   <img className="login-window-control__icon" src={loginWindowClose} alt="" aria-hidden="true" />
@@ -14697,8 +17828,8 @@ export function App() {
                   <button
                     className="login-form__tool-button login-form__tool-button--language"
                     type="button"
-                    aria-label={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
-                    title={isChineseDesktopUiLocale(locale) ? '选择界面语言' : 'Select interface language'}
+                    aria-label={copy.languageMenu}
+                    title={copy.languageMenu}
                     onClick={() => void handleOpenUiLanguagePicker()}
                   >
                     <span className="login-form__tool-button-visual" aria-hidden="true">
@@ -15112,7 +18243,7 @@ export function App() {
                       />
                     ) : (
                       <PlatformGlyph
-                        label={isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}
+                        label={homePrimaryNavLabel}
                         asset={homeIcon}
                         Icon={IconHome2}
                         size={28}
@@ -15122,7 +18253,7 @@ export function App() {
                       />
                     )}
                   </span>
-                  <span className="home-primary-nav-action__label">{isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}</span>
+                  <span className="home-primary-nav-action__label">{homePrimaryNavLabel}</span>
                   {selectedSection === 'home' ? <span aria-hidden="true" className="home-primary-nav-action__highlight" /> : null}
                 </UnstyledButton>
               ) : (
@@ -15148,7 +18279,7 @@ export function App() {
                   }}
                 >
                   <PlatformGlyph
-                    label={isChineseDesktopUiLocale(locale) ? '首页' : 'Home'}
+                    label={homePrimaryNavLabel}
                     asset={homeIcon}
                     Icon={IconHome2}
                     size={40}
@@ -15717,7 +18848,7 @@ export function App() {
                             <Box
                               className="home-workspace-tabs-root"
                               role="tablist"
-                              aria-label={isChineseDesktopUiLocale(locale) ? '首页工作区页签' : 'Home workspace tabs'}
+                              aria-label={workspaceText(locale, 'home.workspace.tabs')}
                             >
                               <Box
                                 className="home-workspace-tabs"
@@ -16721,13 +19852,13 @@ export function App() {
                                   leftSection={<IconPlus size={15} stroke={2} />}
                                   onClick={() => setHomeProxyAddSignal((value) => value + 1)}
                                 >
-                                  {isChineseDesktopUiLocale(locale) ? '添加代理' : 'Add Proxy'}
+                                  {workspaceText(locale, 'proxy.add')}
                                 </Button>
-                                <Tooltip label={isChineseDesktopUiLocale(locale) ? '新端口默认策略' : 'Default strategy for new ports'}>
+                                <Tooltip label={workspaceText(locale, 'proxy.defaultStrategy')}>
                                   <ActionIcon
                                     className="home-proxy-hero__settings"
                                     variant="light"
-                                    aria-label={isChineseDesktopUiLocale(locale) ? '新端口默认策略' : 'Default strategy for new ports'}
+                                    aria-label={workspaceText(locale, 'proxy.defaultStrategy')}
                                     onClick={() => setHomeProxyStrategySignal((value) => value + 1)}
                                   >
                                     <IconSettings size={17} stroke={1.9} />
@@ -16759,11 +19890,9 @@ export function App() {
                           <Paper withBorder className="home-settings-hero">
                             <Group justify="space-between" align="flex-start" wrap="nowrap">
                               <Box>
-                                <Title order={3}>{isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences'}</Title>
+                                <Title order={3}>{workspaceText(locale, 'settings.hero.title')}</Title>
                                 <Text c="dimmed" mt={6} size="sm">
-                                  {isChineseDesktopUiLocale(locale)
-                                    ? '客户端偏好作为首页标签页管理。消费模式只按你的显式选择生效，默认不自动切换到其它可用额度。'
-                                    : 'Client preferences live as a home tab. Consumption mode follows your explicit preference and never auto-switches to another available quota by default.'}
+                                  {workspaceText(locale, 'settings.hero.lead')}
                                 </Text>
                               </Box>
                             </Group>
@@ -16810,45 +19939,7 @@ export function App() {
                                       {currentSettingsLabel}
                                     </Text>
                                     <Text c="dimmed" size="sm" mt={4}>
-                                      {effectiveSelectedSettingsSection === 'consumption'
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
-                                          : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
-                                        : effectiveSelectedSettingsSection === 'general'
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '查看当前界面语言，并调整工作区显示比例。'
-                                            : 'View the current interface language and adjust workspace zoom.'
-                                          : effectiveSelectedSettingsSection === 'network'
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
-                                              : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
-                                            : effectiveSelectedSettingsSection === 'translation'
-                                              ? isChineseDesktopUiLocale(locale)
-                                                ? '查看当前翻译通道和发送前译文预览策略。'
-                                                : 'Review translation provider and pre-send preview behavior.'
-                                              : effectiveSelectedSettingsSection === 'notifications'
-                                                ? isChineseDesktopUiLocale(locale)
-                                                  ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
-                                                  : 'Control client sound alerts; business notifications follow each social platform.'
-                                                : effectiveSelectedSettingsSection === 'shortcuts'
-                                                  ? isChineseDesktopUiLocale(locale)
-                                                    ? '查看常用输入、缩放和窗口操作快捷方式。'
-                                                    : 'Review common input, zoom, and window shortcuts.'
-                                                  : effectiveSelectedSettingsSection === 'account'
-                                                    ? isChineseDesktopUiLocale(locale)
-                                                      ? '查看当前登录状态，并执行退出登录等安全操作。'
-                                                      : 'View current sign-in status and perform account security actions.'
-                                                    : effectiveSelectedSettingsSection === 'about'
-                                                      ? isChineseDesktopUiLocale(locale)
-                                                        ? '查看客户端版本、系统和运行状态信息。'
-                                                        : 'View client version, system, and runtime information.'
-                                                      : effectiveSelectedSettingsSection === 'plugins'
-                                                        ? isChineseDesktopUiLocale(locale)
-                                                          ? '查看客户端当前插件解析、加载和平台运行情况。'
-                                                          : 'View current client plugin resolution, loading, and platform runtime status.'
-                                                      : isChineseDesktopUiLocale(locale)
-                                                        ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
-                                                        : 'Diagnostics for plugin, runtime, and network request investigation.'}
+                                      {resolveSettingsDescription(locale, effectiveSelectedSettingsSection)}
                                     </Text>
                                   </Box>
                                   <Group gap="xs" wrap="nowrap">
@@ -16860,13 +19951,13 @@ export function App() {
                                         disabled={consumptionModeActionState === 'switching'}
                                         onClick={() => void refreshQuotaStatusBar()}
                                       >
-                                        {isChineseDesktopUiLocale(locale) ? '刷新额度' : 'Refresh quota'}
+                                        {workspaceText(locale, 'settings.action.refreshQuota')}
                                       </Button>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'network' ? (
                                       <>
                                         <Button size="compact-sm" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                          {isChineseDesktopUiLocale(locale) ? '打开代理管理' : 'Open Proxy Management'}
+                                          {workspaceText(locale, 'settings.action.openProxyManagement')}
                                         </Button>
                                         <Button
                                           size="compact-sm"
@@ -16875,14 +19966,14 @@ export function App() {
                                           loading={isNetworkEgressRefreshing}
                                           onClick={() => void refreshNetworkEgressInfo()}
                                         >
-                                          {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                          {workspaceText(locale, 'settings.action.refresh')}
                                         </Button>
                                       </>
                                     ) : null}
                                     {effectiveSelectedSettingsSection === 'translation' ? (
                                       <>
                                         <Button size="compact-sm" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                          {isChineseDesktopUiLocale(locale) ? '选择语言' : 'Choose language'}
+                                          {workspaceText(locale, 'settings.action.chooseLanguage')}
                                         </Button>
                                         {defaultCustomerLanguage ? (
                                           <Button
@@ -16893,14 +19984,14 @@ export function App() {
                                               void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
                                             }}
                                           >
-                                            {isChineseDesktopUiLocale(locale) ? '清除' : 'Clear'}
+                                            {workspaceText(locale, 'settings.action.clear')}
                                           </Button>
                                         ) : null}
                                       </>
                                     ) : null}
                                     {isEngineeringModeEnabled ? (
                                       <Badge color="blue" variant="light">
-                                        {isChineseDesktopUiLocale(locale) ? '诊断模式' : 'Diagnostic'}
+                                        {workspaceText(locale, 'settings.badge.diagnostic')}
                                       </Badge>
                                     ) : null}
                                   </Group>
@@ -16911,7 +20002,7 @@ export function App() {
                                     <SimpleGrid cols={3} spacing="md">
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '当前生效' : 'Effective'}
+                                          {workspaceText(locale, 'settings.metric.effective')}
                                         </Text>
                                         <Text fw={800} mt={4}>
                                           {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
@@ -16919,19 +20010,17 @@ export function App() {
                                       </Card>
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '个人偏好' : 'Preference'}
+                                          {workspaceText(locale, 'settings.metric.preference')}
                                         </Text>
                                         <Text fw={800} mt={4}>
                                           {consumptionModePolicy?.selectedMode
                                             ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '未设置'
-                                              : 'Not set'}
+                                            : workspaceText(locale, 'settings.value.notSet')}
                                         </Text>
                                       </Card>
                                       <Card withBorder className="home-settings-metric-card">
                                         <Text size="xs" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '状态栏额度' : 'Status quota'}
+                                          {workspaceText(locale, 'settings.metric.statusQuota')}
                                         </Text>
                                         <Text fw={800} mt={4} className="quota-amount-display quota-amount-display--settings">
                                           {quotaStatusBarDisplayValue}
@@ -16943,12 +20032,10 @@ export function App() {
                                       <Stack gap="sm">
                                         <Group justify="space-between" align="center">
                                           <Box>
-                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                            <Text fw={800}>{workspaceText(locale, 'settings.consumption.title')}</Text>
                                             <Text size="sm" c="dimmed" mt={4}>
                                               {consumptionModePolicy?.editable
-                                                ? isChineseDesktopUiLocale(locale)
-                                                  ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
-                                                  : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
+                                                ? workspaceText(locale, 'settings.consumption.leadEditable')
                                                 : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                             </Text>
                                           </Box>
@@ -16977,27 +20064,19 @@ export function App() {
                                                 <Text fw={800}>{formatConsumptionModeLabel(mode, locale)}</Text>
                                                 <Text size="xs" c="dimmed">
                                                   {selected
-                                                    ? isChineseDesktopUiLocale(locale)
-                                                      ? '个人偏好'
-                                                      : 'Preference'
+                                                    ? workspaceText(locale, 'settings.consumption.preference')
                                                     : switching
-                                                      ? isChineseDesktopUiLocale(locale)
-                                                        ? '正在切换'
-                                                        : 'Switching'
+                                                      ? workspaceText(locale, 'settings.consumption.switching')
                                                     : active
-                                                      ? isChineseDesktopUiLocale(locale)
-                                                        ? '当前生效'
-                                                        : 'Effective'
-                                                      : isChineseDesktopUiLocale(locale)
-                                                        ? '可选择'
-                                                        : 'Available'}
+                                                      ? workspaceText(locale, 'settings.consumption.effective')
+                                                      : workspaceText(locale, 'settings.consumption.available')}
                                                 </Text>
                                               </UnstyledButton>
                                             );
                                           })}
                                           {!consumptionModePolicy?.availableModes?.length ? (
                                             <Text size="sm" c="dimmed">
-                                              {isChineseDesktopUiLocale(locale) ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                              {workspaceText(locale, 'settings.consumption.unavailable')}
                                             </Text>
                                           ) : null}
                                         </Group>
@@ -17007,20 +20086,20 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'general' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '界面语言' : 'Interface Language'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.general.language')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale) ? '当前：简体中文' : 'Current: English'}
+                                        {workspaceText(locale, 'settings.general.currentLanguage', { language: locale })}
                                       </Text>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.general.workspaceZoom')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {Math.round(workspaceZoomFactor * 100)}%
                                       </Text>
                                       <Group gap="xs" mt="md" className="home-settings-zoom-controls">
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor <= MIN_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(-0.1)}>-</Button>
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
-                                          {isChineseDesktopUiLocale(locale) ? '默认' : 'Reset'}
+                                          {workspaceText(locale, 'settings.general.reset')}
                                         </Button>
                                         <Button size="compact-sm" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>+</Button>
                                       </Group>
@@ -17029,7 +20108,7 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'network' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '网络出口' : 'Network Egress'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.network.egress')}</Text>
                                       <Stack gap={6} mt={8}>
                                         {currentNetworkEgressRows.map((row) => (
                                           <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
@@ -17039,13 +20118,13 @@ export function App() {
                                         ))}
                                         {currentNetworkEgressError ? (
                                           <Text size="xs" c="dimmed">
-                                            {isChineseDesktopUiLocale(locale) ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                            {workspaceText(locale, 'settings.network.checkStatus', { status: currentNetworkEgressError })}
                                           </Text>
                                         ) : null}
                                       </Stack>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '连接状态' : 'Connection Status'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.network.connectionStatus')}</Text>
                                       <Stack gap={6} mt={6}>
                                         {connectionLatencyRows.map((row) => (
                                           <Box key={row.id}>
@@ -17061,32 +20140,24 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'translation' ? (
                                   <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.translation.defaultTarget')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `当前：${defaultCustomerLanguageLabel}`
-                                          : `Current: ${defaultCustomerLanguageLabel}`}
+                                        {workspaceText(locale, 'settings.translation.current', { language: defaultCustomerLanguageLabel })}
                                       </Text>
                                       <Tooltip
-                                        label={
-                                          isChineseDesktopUiLocale(locale)
-                                            ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
-                                            : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
-                                        }
+                                        label={workspaceText(locale, 'settings.translation.unknownCustomerTooltip')}
                                         withArrow
                                         openDelay={120}
                                       >
                                         <Text size="xs" c="dimmed" mt={4} style={{ width: 'fit-content' }}>
-                                          {isChineseDesktopUiLocale(locale) ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                          {workspaceText(locale, 'settings.translation.unknownCustomerLabel')}
                                         </Text>
                                       </Tooltip>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.translation.preSendPreview')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
-                                          : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
+                                        {workspaceText(locale, 'settings.translation.preSendPreviewLead')}
                                       </Text>
                                     </Card>
                                   </SimpleGrid>
@@ -17094,15 +20165,11 @@ export function App() {
                                   <Card withBorder className="home-settings-action-card">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '声音提醒' : 'Sound Alerts'}</Text>
+                                        <Text fw={800}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
                                           {isMuted
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '当前已静音。'
-                                              : 'Muted currently.'
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '当前允许客户端声音提醒。'
-                                              : 'Client sound alerts are enabled.'}
+                                            ? workspaceText(locale, 'settings.notifications.muted')
+                                            : workspaceText(locale, 'settings.notifications.enabled')}
                                         </Text>
                                       </Box>
                                       <Switch
@@ -17115,54 +20182,48 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'shortcuts' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '输入操作' : 'Input'}</Text>
-                                      <Text size="sm" c="dimmed" mt={8}>Enter：{isChineseDesktopUiLocale(locale) ? '发送消息' : 'Send message'}</Text>
-                                      <Text size="sm" c="dimmed">Shift + Enter：{isChineseDesktopUiLocale(locale) ? '换行' : 'New line'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.shortcuts.input')}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>Enter：{workspaceText(locale, 'settings.shortcuts.sendMessage')}</Text>
+                                      <Text size="sm" c="dimmed">Shift + Enter：{workspaceText(locale, 'settings.shortcuts.newLine')}</Text>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
-                                      <Text size="sm" c="dimmed" mt={8}>⌘ / Ctrl + +：{isChineseDesktopUiLocale(locale) ? '放大' : 'Zoom in'}</Text>
-                                      <Text size="sm" c="dimmed">⌘ / Ctrl + -：{isChineseDesktopUiLocale(locale) ? '缩小' : 'Zoom out'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.general.workspaceZoom')}</Text>
+                                      <Text size="sm" c="dimmed" mt={8}>⌘ / Ctrl + +：{workspaceText(locale, 'settings.shortcuts.zoomIn')}</Text>
+                                      <Text size="sm" c="dimmed">⌘ / Ctrl + -：{workspaceText(locale, 'settings.shortcuts.zoomOut')}</Text>
                                     </Card>
                                   </SimpleGrid>
                                 ) : effectiveSelectedSettingsSection === 'account' ? (
                                   <SimpleGrid cols={2} spacing="md">
                                     <Card withBorder className="home-settings-action-card">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.account.current')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale) ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
+                                        {workspaceText(locale, 'settings.account.username', { value: currentAccountUsername })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                        {workspaceText(locale, 'settings.account.status', { value: currentAccountStatusLabel })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `最后登录时间：${currentAccountLastLoginText}`
-                                          : `Last sign-in: ${currentAccountLastLoginText}`}
+                                        {workspaceText(locale, 'settings.account.lastSignIn', { value: currentAccountLastLoginText })}
                                       </Text>
                                     </Card>
                                     <Card withBorder className="home-settings-action-card home-settings-account-security-card">
                                       <Group justify="space-between" align="flex-start" gap="md">
                                         <Box>
-                                          <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '登录密码' : 'Login Password'}</Text>
+                                          <Text fw={800}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {isChineseDesktopUiLocale(locale)
-                                              ? '定期更新密码，保护当前客户端账号。'
-                                              : 'Update your password regularly to protect this account.'}
+                                            {workspaceText(locale, 'settings.account.passwordLead')}
                                           </Text>
                                         </Box>
                                         <Button size="compact-sm" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
-                                          {isChineseDesktopUiLocale(locale) ? '修改密码' : 'Change password'}
+                                          {workspaceText(locale, 'settings.account.changePassword')}
                                         </Button>
                                       </Group>
                                       <Divider my="md" />
                                       <Group justify="space-between" align="center" gap="md">
                                         <Box>
-                                          <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '退出登录' : 'Sign out'}</Text>
+                                          <Text fw={800}>{workspaceText(locale, 'settings.account.signOut')}</Text>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {isChineseDesktopUiLocale(locale)
-                                              ? '退出前会二次确认，不会清除本机偏好设置。'
-                                              : 'Requires confirmation and keeps local preferences.'}
+                                            {workspaceText(locale, 'settings.account.signOutLead')}
                                           </Text>
                                         </Box>
                                         <Button
@@ -17179,56 +20240,44 @@ export function App() {
                                 ) : effectiveSelectedSettingsSection === 'about' ? (
                                   <Card withBorder className="home-settings-action-card">
                                     <Stack gap="sm">
-                                      <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '客户端信息' : 'Client Info'}</Text>
+                                      <Text fw={800}>{workspaceText(locale, 'settings.about.clientInfo')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale) ? `运行模式：${summary?.options.runtimeMode ?? '-'}` : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
+                                        {workspaceText(locale, 'settings.about.runtimeMode', { value: summary?.options.runtimeMode ?? '-' })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? `设备 ID：${summary?.identity.deviceId ?? '-'}` : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
+                                        {workspaceText(locale, 'settings.about.deviceId', { value: summary?.identity.deviceId ?? '-' })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
-                                          : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.system', { value: formatPlatformLabel(diagnostics?.system, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
-                                          : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.cpu', { value: formatCpuLabel(diagnostics?.system, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
-                                          : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.memory', { value: formatMemorySummary(diagnostics?.system, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
-                                          : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.network', { value: formatNetworkSummary(diagnostics?.system, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
-                                          : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.diskFree', { value: formatDiskSummary(diagnostics?.system, locale) })}
                                       </Text>
                                       <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
-                                          : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
+                                        {workspaceText(locale, 'settings.about.processMemory', { value: formatProcessMemorySummary(diagnostics?.system, locale) })}
                                       </Text>
                                       <Divider />
                                       <Group justify="space-between" align="center" wrap="nowrap">
                                         <Box>
                                           <Group gap={8} align="center">
-                                            <Text fw={800}>{isChineseDesktopUiLocale(locale) ? '版本信息' : 'Version'}</Text>
+                                            <Text fw={800}>{workspaceText(locale, 'settings.about.versionInfo')}</Text>
                                             {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
                                               <Badge size="sm" color="green" variant="light">
-                                                {isChineseDesktopUiLocale(locale) ? '有新版本' : 'New'}
+                                                {workspaceText(locale, 'settings.about.newVersion')}
                                               </Badge>
                                             ) : null}
                                           </Group>
                                           <Text size="sm" c="dimmed" mt={4}>
-                                            {isChineseDesktopUiLocale(locale) ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                            {workspaceText(locale, 'settings.about.version', { value: diagnostics?.appVersion ?? bridge.version })}
                                           </Text>
                                         </Box>
                                         <Button
@@ -17238,7 +20287,7 @@ export function App() {
                                           loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
                                           onClick={() => void handleManualAppUpdateCheck()}
                                         >
-                                          {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check update'}
+                                          {workspaceText(locale, 'settings.about.checkUpdate')}
                                         </Button>
                                       </Group>
                                     </Stack>
@@ -17408,7 +20457,7 @@ export function App() {
                                 }
                               }}
                             >
-                              <Text className="home-announcement-card__label">{isChineseDesktopUiLocale(locale) ? '公告：' : 'Notice:'}</Text>
+                              <Text className="home-announcement-card__label">{workspaceText(locale, 'home.announcement.label')}</Text>
                               <Text className="home-announcement-card__content" title={homeAnnouncementDisplayText}>
                                 {homeAnnouncementDisplayText}
                               </Text>
@@ -17503,7 +20552,7 @@ export function App() {
                                                   />
                                                 </span>
                                                 <span className="home-platform-matrix__action-label">
-                                                  {isChineseDesktopUiLocale(locale) ? '平台主页' : 'Platform'}
+                                                  {workspaceText(locale, 'home.platform.open')}
                                                 </span>
                                               </button>
                                               <button
@@ -17520,7 +20569,7 @@ export function App() {
                                                   <IconPlus size={26} stroke={2.1} />
                                                 </span>
                                                 <span className="home-platform-matrix__action-label">
-                                                  {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
+                                                  {workspaceText(locale, 'home.platform.add')}
                                                 </span>
                                               </button>
                                             </div>
@@ -17584,12 +20633,10 @@ export function App() {
                           <MobileSectionTitle
                             className="mobile-section-title--page"
                             icon={<IconSettings size={18} stroke={1.55} />}
-                            title={isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences'}
+                            title={workspaceText(locale, 'settings.hero.title')}
                           />
                           <Text c="dimmed" mt="sm">
-                            {isChineseDesktopUiLocale(locale)
-                              ? '管理客户端体验、网络、通知和账号安全。'
-                              : 'Manage client experience, network, notifications, and account security.'}
+                            {workspaceText(locale, 'settings.hero.lead')}
                           </Text>
                         </Paper>
                         <Paper withBorder p="lg" style={{ flex: 1 }}>
@@ -17609,45 +20656,7 @@ export function App() {
                                     {currentSettingsLabel}
                                   </Text>
                                   <Text c="dimmed" mt="sm">
-                                    {effectiveSelectedSettingsSection === 'consumption'
-                                      ? isChineseDesktopUiLocale(locale)
-                                        ? '选择你优先消费的额度类型。未设置时只使用组织默认消费模式，不自动改用其它可用额度。'
-                                        : 'Choose the quota type you prefer to consume. Without a preference, the organization default stays in effect.'
-                                      : effectiveSelectedSettingsSection === 'general'
-                                      ? isChineseDesktopUiLocale(locale)
-                                        ? '查看当前界面语言，并调整工作区显示比例。'
-                                        : 'View the current interface language and adjust workspace zoom.'
-                                      : effectiveSelectedSettingsSection === 'network'
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '配置代理和连接检测，确保客户端稳定访问社交平台与 KT4 服务。'
-                                          : 'Configure proxy and connectivity checks for stable social-platform and KT4 access.'
-                                        : effectiveSelectedSettingsSection === 'translation'
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '设置默认翻译目标语言和发送前译文预览策略。'
-                                            : 'Configure default translation target and pre-send preview behavior.'
-                                          : effectiveSelectedSettingsSection === 'notifications'
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '控制客户端声音提醒，业务通知仍跟随对应社交平台。'
-                                              : 'Control client sound alerts; business notifications follow each social platform.'
-                                            : effectiveSelectedSettingsSection === 'shortcuts'
-                                              ? isChineseDesktopUiLocale(locale)
-                                                ? '查看常用输入、缩放和窗口操作快捷方式。'
-                                                : 'Review common input, zoom, and window shortcuts.'
-                                              : effectiveSelectedSettingsSection === 'account'
-                                                ? isChineseDesktopUiLocale(locale)
-                                                  ? '查看当前登录状态，并执行退出登录等安全操作。'
-                                                  : 'View current sign-in status and perform account security actions.'
-                                                : effectiveSelectedSettingsSection === 'about'
-                                                  ? isChineseDesktopUiLocale(locale)
-                                                    ? '查看客户端版本、系统和运行状态信息。'
-                                                    : 'View client version, system, and runtime information.'
-                                                  : effectiveSelectedSettingsSection === 'plugins'
-                                                    ? isChineseDesktopUiLocale(locale)
-                                                      ? '查看客户端当前插件解析、加载和平台运行情况。'
-                                                      : 'View current client plugin resolution, loading, and platform runtime status.'
-                                                  : isChineseDesktopUiLocale(locale)
-                                                    ? '诊断入口，仅用于排查插件、运行时和网络请求问题。'
-                                                    : 'Diagnostics for plugin, runtime, and network request investigation.'}
+                                    {resolveSettingsDescription(locale, effectiveSelectedSettingsSection)}
                                   </Text>
                                 </Box>
                                 <Group gap="xs" wrap="nowrap">
@@ -17659,13 +20668,13 @@ export function App() {
                                       disabled={consumptionModeActionState === 'switching'}
                                       onClick={() => void refreshQuotaStatusBar()}
                                     >
-                                      {isChineseDesktopUiLocale(locale) ? '刷新额度' : 'Refresh quota'}
+                                      {workspaceText(locale, 'settings.action.refreshQuota')}
                                     </Button>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'network' ? (
                                     <>
                                       <Button size="xs" variant="light" onClick={() => openWorkbenchTool('proxy-management')}>
-                                        {isChineseDesktopUiLocale(locale) ? '打开代理管理' : 'Open Proxy Management'}
+                                        {workspaceText(locale, 'settings.action.openProxyManagement')}
                                       </Button>
                                       <Button
                                         size="xs"
@@ -17674,14 +20683,14 @@ export function App() {
                                         loading={isNetworkEgressRefreshing}
                                         onClick={() => void refreshNetworkEgressInfo()}
                                       >
-                                        {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                                        {workspaceText(locale, 'settings.action.refresh')}
                                       </Button>
                                     </>
                                   ) : null}
                                   {effectiveSelectedSettingsSection === 'translation' ? (
                                     <>
                                       <Button size="xs" variant="light" onClick={() => void handleOpenDefaultCustomerLanguagePicker()}>
-                                        {isChineseDesktopUiLocale(locale) ? '选择语言' : 'Choose Language'}
+                                        {workspaceText(locale, 'settings.action.chooseLanguage')}
                                       </Button>
                                       {defaultCustomerLanguage ? (
                                         <Button
@@ -17692,14 +20701,14 @@ export function App() {
                                             void bridge?.setDefaultCustomerLanguage(null).then(applyLocalPersistenceSnapshot);
                                           }}
                                         >
-                                          {isChineseDesktopUiLocale(locale) ? '清除' : 'Clear'}
+                                          {workspaceText(locale, 'settings.action.clear')}
                                         </Button>
                                       ) : null}
                                     </>
                                   ) : null}
                                   {isEngineeringModeEnabled ? (
                                     <Badge color="blue" variant="light">
-                                      {isChineseDesktopUiLocale(locale) ? '诊断模式' : 'Diagnostic'}
+                                      {workspaceText(locale, 'settings.badge.diagnostic')}
                                     </Badge>
                                   ) : null}
                                 </Group>
@@ -17711,7 +20720,7 @@ export function App() {
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '当前生效' : 'Effective'}
+                                        {workspaceText(locale, 'settings.metric.effective')}
                                       </Text>
                                       <Text fw={800}>
                                         {formatConsumptionModeLabel(consumptionModePolicy?.effectiveMode ?? effectiveConsumptionMode, locale)}
@@ -17721,21 +20730,19 @@ export function App() {
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '个人偏好' : 'Preference'}
+                                        {workspaceText(locale, 'settings.metric.preference')}
                                       </Text>
                                       <Text fw={800}>
                                         {consumptionModePolicy?.selectedMode
                                           ? formatConsumptionModeLabel(consumptionModePolicy.selectedMode, locale)
-                                          : isChineseDesktopUiLocale(locale)
-                                            ? '未设置'
-                                            : 'Not set'}
+                                          : workspaceText(locale, 'settings.value.notSet')}
                                       </Text>
                                     </Stack>
                                   </Card>
                                   <Card withBorder>
                                     <Stack gap={4}>
                                       <Text size="xs" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '状态栏额度' : 'Status quota'}
+                                        {workspaceText(locale, 'settings.metric.statusQuota')}
                                       </Text>
                                       <Text fw={800} className="quota-amount-display quota-amount-display--settings">
                                         {quotaStatusBarDisplayValue}
@@ -17747,12 +20754,10 @@ export function App() {
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '消费模式偏好' : 'Consumption mode preference'}</Text>
+                                        <Text fw={700}>{workspaceText(locale, 'settings.consumption.title')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
                                           {consumptionModePolicy?.editable
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '点击一种模式后，后端会按该模式解析额度；不点击则保持组织默认模式。'
-                                              : 'Click a mode to make the backend resolve quota by that mode; otherwise the organization default stays in effect.'
+                                            ? workspaceText(locale, 'settings.consumption.leadEditable')
                                             : formatConsumptionModeLockedReason(consumptionModePolicy?.lockedReason, locale)}
                                         </Text>
                                       </Box>
@@ -17776,13 +20781,13 @@ export function App() {
                                             }}
                                           >
                                             {formatConsumptionModeLabel(mode, locale)}
-                                            {selected ? (isChineseDesktopUiLocale(locale) ? ' · 偏好' : ' · Preference') : ''}
+                                            {selected ? ` · ${workspaceText(locale, 'settings.consumption.preference')}` : ''}
                                           </Button>
                                         );
                                       })}
                                       {!consumptionModePolicy?.availableModes?.length ? (
                                         <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '消费模式暂不可用。' : 'Consumption modes are unavailable.'}
+                                          {workspaceText(locale, 'settings.consumption.unavailable')}
                                         </Text>
                                       ) : null}
                                     </Group>
@@ -17794,15 +20799,15 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '界面语言' : 'Interface Language'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.general.language')}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale) ? '当前：简体中文' : 'Current: English'}
+                                      {workspaceText(locale, 'settings.general.currentLanguage', { language: locale })}
                                     </Text>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.general.workspaceZoom')}</Text>
                                     <Text size="sm" c="dimmed">
                                       {isChineseDesktopUiLocale(locale)
                                         ? `当前显示比例：${Math.round(workspaceZoomFactor * 100)}%`
@@ -17813,7 +20818,7 @@ export function App() {
                                         -
                                       </Button>
                                       <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor === DEFAULT_WORKSPACE_ZOOM_FACTOR} onClick={handleWorkspaceZoomReset}>
-                                        {isChineseDesktopUiLocale(locale) ? '恢复默认' : 'Reset'}
+                                        {workspaceText(locale, 'settings.general.reset')}
                                       </Button>
                                       <Button size="xs" variant="light" disabled={isWorkspaceZoomDisabled || workspaceZoomFactor >= MAX_WORKSPACE_ZOOM_FACTOR} onClick={() => handleWorkspaceZoomStep(0.1)}>
                                         +
@@ -17827,7 +20832,7 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '网络出口' : 'Network Egress'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.network.egress')}</Text>
                                     <Stack gap={6}>
                                       {currentNetworkEgressRows.map((row) => (
                                         <Group key={row.id} justify="space-between" align="center" wrap="nowrap">
@@ -17837,7 +20842,7 @@ export function App() {
                                       ))}
                                       {currentNetworkEgressError ? (
                                         <Text size="xs" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? `检测状态：${currentNetworkEgressError}` : `Check status: ${currentNetworkEgressError}`}
+                                          {workspaceText(locale, 'settings.network.checkStatus', { status: currentNetworkEgressError })}
                                         </Text>
                                       ) : null}
                                     </Stack>
@@ -17845,7 +20850,7 @@ export function App() {
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '连接状态' : 'Connection Status'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.network.connectionStatus')}</Text>
                                     <Stack gap={6}>
                                       {connectionLatencyRows.map((row) => (
                                         <Box key={row.id}>
@@ -17877,34 +20882,26 @@ export function App() {
                               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '默认翻译目标语言' : 'Default Translation Target'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.translation.defaultTarget')}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `当前：${defaultCustomerLanguageLabel}`
-                                        : `Current: ${defaultCustomerLanguageLabel}`}
+                                      {workspaceText(locale, 'settings.translation.current', { language: defaultCustomerLanguageLabel })}
                                     </Text>
                                     <Tooltip
-                                      label={
-                                        isChineseDesktopUiLocale(locale)
-                                          ? '客户未建档或未设置客户语言时，会用这里作为翻译目标；不会写入客户档案。'
-                                          : 'Used as the translation target when the customer is unprofiled or has no language; it is not written to the profile.'
-                                      }
+                                      label={workspaceText(locale, 'settings.translation.unknownCustomerTooltip')}
                                       withArrow
                                       openDelay={120}
                                     >
                                       <Text size="xs" c="dimmed" style={{ width: 'fit-content' }}>
-                                        {isChineseDesktopUiLocale(locale) ? '客户语言未知时使用' : 'Fallback for unknown customer language'}
+                                        {workspaceText(locale, 'settings.translation.unknownCustomerLabel')}
                                       </Text>
                                     </Tooltip>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '发送前预览' : 'Pre-send Preview'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.translation.preSendPreview')}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? '发送按钮只使用已生成的译文预览；译文未就绪时会阻止发送。'
-                                        : 'Send uses the ready preview only; sending is blocked until the translation is ready.'}
+                                      {workspaceText(locale, 'settings.translation.preSendPreviewLead')}
                                     </Text>
                                   </Stack>
                                 </Card>
@@ -17915,15 +20912,11 @@ export function App() {
                                 <Card withBorder>
                                   <Group justify="space-between" align="center">
                                     <Box>
-                                      <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '声音提醒' : 'Sound Alerts'}</Text>
+                                      <Text fw={700}>{workspaceText(locale, 'settings.notifications.soundAlerts')}</Text>
                                       <Text size="sm" c="dimmed" mt={4}>
                                         {isMuted
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '当前已静音。'
-                                            : 'Muted currently.'
-                                          : isChineseDesktopUiLocale(locale)
-                                            ? '当前允许客户端声音提醒。'
-                                            : 'Client sound alerts are enabled.'}
+                                          ? workspaceText(locale, 'settings.notifications.muted')
+                                          : workspaceText(locale, 'settings.notifications.enabled')}
                                       </Text>
                                     </Box>
                                     <Switch
@@ -17939,16 +20932,16 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '输入操作' : 'Input'}</Text>
-                                    <Text size="sm" c="dimmed">Enter：{isChineseDesktopUiLocale(locale) ? '发送消息' : 'Send message'}</Text>
-                                    <Text size="sm" c="dimmed">Shift + Enter：{isChineseDesktopUiLocale(locale) ? '换行' : 'New line'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.shortcuts.input')}</Text>
+                                    <Text size="sm" c="dimmed">Enter：{workspaceText(locale, 'settings.shortcuts.sendMessage')}</Text>
+                                    <Text size="sm" c="dimmed">Shift + Enter：{workspaceText(locale, 'settings.shortcuts.newLine')}</Text>
                                   </Stack>
                                 </Card>
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '工作区缩放' : 'Workspace Zoom'}</Text>
-                                    <Text size="sm" c="dimmed">⌘ / Ctrl + +：{isChineseDesktopUiLocale(locale) ? '放大' : 'Zoom in'}</Text>
-                                    <Text size="sm" c="dimmed">⌘ / Ctrl + -：{isChineseDesktopUiLocale(locale) ? '缩小' : 'Zoom out'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.general.workspaceZoom')}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + +：{workspaceText(locale, 'settings.shortcuts.zoomIn')}</Text>
+                                    <Text size="sm" c="dimmed">⌘ / Ctrl + -：{workspaceText(locale, 'settings.shortcuts.zoomOut')}</Text>
                                   </Stack>
                                 </Card>
                               </SimpleGrid>
@@ -17957,17 +20950,15 @@ export function App() {
                               <SimpleGrid cols={2} spacing="md">
                                 <Card withBorder>
                                   <Stack gap="xs">
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '当前账号' : 'Current Account'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.account.current')}</Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale) ? `用户名：${currentAccountUsername}` : `Username: ${currentAccountUsername}`}
+                                      {workspaceText(locale, 'settings.account.username', { value: currentAccountUsername })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale) ? `登录状态：${currentAccountStatusLabel}` : `Status: ${currentAccountStatusLabel}`}
+                                      {workspaceText(locale, 'settings.account.status', { value: currentAccountStatusLabel })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `最后登录时间：${currentAccountLastLoginText}`
-                                        : `Last sign-in: ${currentAccountLastLoginText}`}
+                                      {workspaceText(locale, 'settings.account.lastSignIn', { value: currentAccountLastLoginText })}
                                     </Text>
                                   </Stack>
                                 </Card>
@@ -17975,25 +20966,21 @@ export function App() {
                                   <Stack gap="sm">
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '登录密码' : 'Login Password'}</Text>
+                                        <Text fw={700}>{workspaceText(locale, 'settings.account.loginPassword')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '修改当前客户端账号的登录密码。'
-                                            : 'Change the login password for this client account.'}
+                                          {workspaceText(locale, 'settings.account.passwordLead')}
                                         </Text>
                                       </Box>
                                       <Button size="xs" variant="light" onClick={() => setIsChangePasswordOpen(true)}>
-                                        {isChineseDesktopUiLocale(locale) ? '修改密码' : 'Change'}
+                                        {workspaceText(locale, 'settings.account.changePassword')}
                                       </Button>
                                     </Group>
                                     <Divider />
                                     <Group justify="space-between" align="center">
                                       <Box>
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '退出登录' : 'Sign out'}</Text>
+                                        <Text fw={700}>{workspaceText(locale, 'settings.account.signOut')}</Text>
                                         <Text size="sm" c="dimmed" mt={4}>
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '退出前会弹出确认，避免误操作。'
-                                            : 'Sign-out requires confirmation to prevent accidental operation.'}
+                                          {workspaceText(locale, 'settings.account.signOutLead')}
                                         </Text>
                                       </Box>
                                       <Button
@@ -18013,61 +21000,45 @@ export function App() {
                               <Card withBorder>
                                 <Stack gap="sm">
                                   <Box>
-                                    <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '客户端信息' : 'Client Info'}</Text>
+                                    <Text fw={700}>{workspaceText(locale, 'settings.about.clientInfo')}</Text>
                                     <Text size="sm" c="dimmed" mt={4}>
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `运行模式：${summary?.options.runtimeMode ?? '-'}`
-                                        : `Runtime mode: ${summary?.options.runtimeMode ?? '-'}`}
+                                      {workspaceText(locale, 'settings.about.runtimeMode', { value: summary?.options.runtimeMode ?? '-' })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `设备 ID：${summary?.identity.deviceId ?? '-'}`
-                                        : `Device ID: ${summary?.identity.deviceId ?? '-'}`}
+                                      {workspaceText(locale, 'settings.about.deviceId', { value: summary?.identity.deviceId ?? '-' })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `系统：${formatPlatformLabel(diagnostics?.system, locale)}`
-                                        : `System: ${formatPlatformLabel(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.system', { value: formatPlatformLabel(diagnostics?.system, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `CPU：${formatCpuLabel(diagnostics?.system, locale)}`
-                                        : `CPU: ${formatCpuLabel(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.cpu', { value: formatCpuLabel(diagnostics?.system, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `内存：${formatMemorySummary(diagnostics?.system, locale)}`
-                                        : `Memory: ${formatMemorySummary(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.memory', { value: formatMemorySummary(diagnostics?.system, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `网络类型：${formatNetworkSummary(diagnostics?.system, locale)}`
-                                        : `Network: ${formatNetworkSummary(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.network', { value: formatNetworkSummary(diagnostics?.system, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `磁盘可用空间：${formatDiskSummary(diagnostics?.system, locale)}`
-                                        : `Disk free: ${formatDiskSummary(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.diskFree', { value: formatDiskSummary(diagnostics?.system, locale) })}
                                     </Text>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? `客户端进程内存：${formatProcessMemorySummary(diagnostics?.system, locale)}`
-                                        : `Client process memory: ${formatProcessMemorySummary(diagnostics?.system, locale)}`}
+                                      {workspaceText(locale, 'settings.about.processMemory', { value: formatProcessMemorySummary(diagnostics?.system, locale) })}
                                     </Text>
                                   </Box>
                                   <Divider />
                                   <Group justify="space-between" align="center" wrap="nowrap">
                                     <Box>
                                       <Group gap={8} align="center">
-                                        <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '版本信息' : 'Version'}</Text>
+                                        <Text fw={700}>{workspaceText(locale, 'settings.about.versionInfo')}</Text>
                                         {appUpdateState?.status === 'available' || appUpdateState?.status === 'ready_to_install' ? (
                                           <Badge size="sm" color="green" variant="light">
-                                            {isChineseDesktopUiLocale(locale) ? '有新版本' : 'New'}
+                                            {workspaceText(locale, 'settings.about.newVersion')}
                                           </Badge>
                                         ) : null}
                                       </Group>
                                       <Text size="sm" c="dimmed" mt={4}>
-                                        {isChineseDesktopUiLocale(locale) ? `版本：${diagnostics?.appVersion ?? bridge.version}` : `Version: ${diagnostics?.appVersion ?? bridge.version}`}
+                                        {workspaceText(locale, 'settings.about.version', { value: diagnostics?.appVersion ?? bridge.version })}
                                       </Text>
                                     </Box>
                                     <Button
@@ -18077,7 +21048,7 @@ export function App() {
                                       loading={appUpdateCheckState === 'checking' || appUpdateState?.status === 'checking'}
                                       onClick={() => void handleManualAppUpdateCheck()}
                                     >
-                                      {isChineseDesktopUiLocale(locale) ? '检查更新' : 'Check update'}
+                                      {workspaceText(locale, 'settings.about.checkUpdate')}
                                     </Button>
                                   </Group>
                                 </Stack>
@@ -19275,35 +22246,33 @@ export function App() {
                               <MobileSectionTitle
                                 className="mobile-section-title--page"
                                 icon={<IconUsersGroup size={18} stroke={1.55} />}
-                                title={isChineseDesktopUiLocale(locale) ? '团队管理' : 'Team Management'}
+                                title={teamWorkspaceText(locale, 'title')}
                               />
                               <Text c="dimmed" mt={6} size="sm">
-                                {isChineseDesktopUiLocale(locale)
-                                  ? '创建小组并管理小组成员；公司和部门仅按组织服务结果只读展示。'
-                                  : 'Create groups and manage group members. Companies and departments are read-only.'}
+                                {teamWorkspaceText(locale, 'lead')}
                               </Text>
                             </Box>
                             <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
                               <Badge variant="light">
-                                {teamOverviewTotalCount} {isChineseDesktopUiLocale(locale) ? '团队' : 'teams'}
+                                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
                               </Badge>
-                              {teamReadOnly ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '只读' : 'Read only'}</Badge> : null}
+                              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
                             </Group>
                           </Group>
 
                           <Group mt="md" align="flex-end" className="team-workspace__create-row">
                             <TextInput
-                              label={isChineseDesktopUiLocale(locale) ? '小组名称' : 'Group Name'}
-                              placeholder={isChineseDesktopUiLocale(locale) ? '例如：香港客户运营组' : 'e.g. Hong Kong Customer Ops'}
+                              label={teamWorkspaceText(locale, 'groupName')}
+                              placeholder={teamWorkspaceText(locale, 'groupPlaceholder')}
                               value={teamCreateName}
                               onChange={(event) => setTeamCreateName(event.currentTarget.value)}
                               style={{ flex: 1, minWidth: 220 }}
                             />
                             <Button onClick={() => void handleCreateTeam()} loading={teamLoading} disabled={teamReadOnly}>
-                              {isChineseDesktopUiLocale(locale) ? '创建小组' : 'Create Group'}
+                              {teamWorkspaceText(locale, 'createGroup')}
                             </Button>
                             <Button variant="default" onClick={() => void loadMyTeams()} loading={teamLoading}>
-                              {isChineseDesktopUiLocale(locale) ? '刷新' : 'Refresh'}
+                              {teamWorkspaceText(locale, 'refresh')}
                             </Button>
                           </Group>
 
@@ -19320,7 +22289,7 @@ export function App() {
                               <Box>
                                 <Text fw={800}>{currentTeamLabel}</Text>
                                 <Text size="xs" c="dimmed">
-                                  {isChineseDesktopUiLocale(locale) ? '来自团队概览' : 'From team overview'}
+                                  {teamWorkspaceText(locale, 'fromOverview')}
                                 </Text>
                               </Box>
                               <Badge variant="light">{teamItems.length}</Badge>
@@ -19346,13 +22315,13 @@ export function App() {
                                           <Badge variant="light">{resolveTeamTypeLabel(team.teamType, locale)}</Badge>
                                         </Group>
                                         <Text size="xs" c="dimmed" truncate>
-                                          {isChineseDesktopUiLocale(locale) ? '所有者' : 'Owner'}: {team.ownerUsername || team.ownerUserId}
+                                          {teamWorkspaceText(locale, 'owner')}: {team.ownerUsername || team.ownerUserId}
                                         </Text>
                                       </Box>
                                       <Box className="team-workspace__team-meta">
                                         <Badge variant="light">{resolveTeamRoleLabel(team.myRole, locale)}</Badge>
                                         <Text size="xs" c="dimmed">
-                                          {team.memberCount} {isChineseDesktopUiLocale(locale) ? '人' : 'members'}
+                                          {teamWorkspaceText(locale, 'membersUnit', { count: team.memberCount })}
                                         </Text>
                                       </Box>
                                     </UnstyledButton>
@@ -19360,12 +22329,8 @@ export function App() {
                                 ) : (
                                   <Box className="team-workspace__empty">
                                     {teamLoading
-                                      ? isChineseDesktopUiLocale(locale)
-                                        ? '正在加载团队...'
-                                        : 'Loading teams...'
-                                      : isChineseDesktopUiLocale(locale)
-                                        ? '当前分类暂无团队。'
-                                        : 'No teams in this section.'}
+                                      ? teamWorkspaceText(locale, 'loadingTeams')
+                                      : teamWorkspaceText(locale, 'emptyTeams')}
                                   </Box>
                                 )}
                               </Stack>
@@ -19384,55 +22349,51 @@ export function App() {
                                       <Badge variant="light">{resolveTeamTypeLabel(selectedTeam.teamType, locale)}</Badge>
                                     </Group>
                                     <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale) ? '当前角色' : 'Current role'}: {selectedTeamRoleLabel}
+                                      {teamWorkspaceText(locale, 'currentRole')}: {selectedTeamRoleLabel}
                                       {' · '}
-                                      {selectedTeam.memberCount} {isChineseDesktopUiLocale(locale) ? '成员' : 'members'}
+                                      {teamWorkspaceText(locale, 'membersUnit', { count: selectedTeam.memberCount })}
                                     </Text>
                                   </Box>
-                                  {teamMemberLoading ? <Badge variant="light">{isChineseDesktopUiLocale(locale) ? '同步中' : 'Syncing'}</Badge> : null}
+                                  {teamMemberLoading ? <Badge variant="light">{teamWorkspaceText(locale, 'syncing')}</Badge> : null}
                                 </Group>
 
                                 {!selectedTeamIsWritableGroup || teamReadOnly ? (
                                   <Box className="team-workspace__notice">
                                     {!selectedTeamIsWritableGroup
-                                      ? isChineseDesktopUiLocale(locale)
-                                        ? '该团队类型由后台维护，客户端仅支持查看成员。'
-                                        : 'This team type is maintained in admin and is read-only in the client.'
-                                      : isChineseDesktopUiLocale(locale)
-                                        ? '组织服务暂不可用，写操作已临时禁用。'
-                                        : 'Organization service is unavailable, so write actions are disabled.'}
+                                      ? teamWorkspaceText(locale, 'readonlyTeam')
+                                      : teamWorkspaceText(locale, 'serviceUnavailable')}
                                   </Box>
                                 ) : null}
 
                                 {canManageSelectedTeam ? (
                                   <Box className="team-workspace__member-form">
                                     <Group justify="space-between" align="center">
-                                      <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}</Text>
+                                      <Text fw={850}>{teamWorkspaceText(locale, 'addMember')}</Text>
                                       <Text size="xs" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '新账号才需要初始密码' : 'Initial password is only needed for new accounts'}
+                                        {teamWorkspaceText(locale, 'newAccountPasswordHint')}
                                       </Text>
                                     </Group>
                                     <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
                                       <TextInput
-                                        label={isChineseDesktopUiLocale(locale) ? '登录账号' : 'Username'}
+                                        label={teamWorkspaceText(locale, 'username')}
                                         value={teamMemberUsername}
                                         onChange={(event) => setTeamMemberUsername(event.currentTarget.value)}
                                       />
                                       <TextInput
-                                        label={isChineseDesktopUiLocale(locale) ? '显示名称' : 'Display Name'}
+                                        label={teamWorkspaceText(locale, 'displayName')}
                                         value={teamMemberDisplayName}
                                         onChange={(event) => setTeamMemberDisplayName(event.currentTarget.value)}
                                       />
                                       <TextInput
-                                        label={isChineseDesktopUiLocale(locale) ? '初始密码' : 'Initial Password'}
-                                        placeholder={isChineseDesktopUiLocale(locale) ? '已有账号可留空' : 'Optional for existing users'}
+                                        label={teamWorkspaceText(locale, 'initialPassword')}
+                                        placeholder={teamWorkspaceText(locale, 'existingUserOptional')}
                                         value={teamMemberInitialPassword}
                                         onChange={(event) => setTeamMemberInitialPassword(event.currentTarget.value)}
                                       />
                                     </SimpleGrid>
                                     <Group justify="flex-end">
                                       <Button onClick={() => void handleAddTeamMember()} loading={teamMemberLoading}>
-                                        {isChineseDesktopUiLocale(locale) ? '添加成员' : 'Add Member'}
+                                        {teamWorkspaceText(locale, 'addMember')}
                                       </Button>
                                     </Group>
                                   </Box>
@@ -19440,7 +22401,7 @@ export function App() {
 
                                 <Box className="team-workspace__members">
                                   <Group justify="space-between" align="center" className="team-workspace__section-head">
-                                    <Text fw={850}>{isChineseDesktopUiLocale(locale) ? '成员列表' : 'Members'}</Text>
+                                    <Text fw={850}>{teamWorkspaceText(locale, 'memberList')}</Text>
                                     <Badge variant="light">{teamMembers.length}</Badge>
                                   </Group>
                                   <ScrollArea className="team-workspace__member-scroll" type="auto">
@@ -19468,7 +22429,7 @@ export function App() {
                                                     variant="light"
                                                     onClick={() => void handleSetTeamMemberRole(member, 'admin')}
                                                   >
-                                                    {isChineseDesktopUiLocale(locale) ? '设为管理员' : 'Make Admin'}
+                                                    {teamWorkspaceText(locale, 'makeAdmin')}
                                                   </Button>
                                                 ) : null}
                                                 {canManageSelectedTeamRoles && member.teamRole === 'admin' ? (
@@ -19477,7 +22438,7 @@ export function App() {
                                                     variant="light"
                                                     onClick={() => void handleSetTeamMemberRole(member, 'member')}
                                                   >
-                                                    {isChineseDesktopUiLocale(locale) ? '降为成员' : 'Make Member'}
+                                                    {teamWorkspaceText(locale, 'makeMember')}
                                                   </Button>
                                                 ) : null}
                                                 {member.teamRole === 'member' ? (
@@ -19487,14 +22448,14 @@ export function App() {
                                                     variant="subtle"
                                                     onClick={() => {
                                                       const confirmed = window.confirm(
-                                                        isChineseDesktopUiLocale(locale) ? '确认移除该成员？' : 'Remove this member?'
+                                                        teamWorkspaceText(locale, 'removeConfirm')
                                                       );
                                                       if (confirmed) {
                                                         void handleRemoveTeamMember(member);
                                                       }
                                                     }}
                                                   >
-                                                    {isChineseDesktopUiLocale(locale) ? '移除' : 'Remove'}
+                                                    {teamWorkspaceText(locale, 'remove')}
                                                   </Button>
                                                 ) : null}
                                               </Group>
@@ -19504,12 +22465,8 @@ export function App() {
                                       ) : (
                                         <Box className="team-workspace__empty">
                                           {teamMemberLoading
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '正在加载成员...'
-                                              : 'Loading members...'
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '暂无成员数据。'
-                                              : 'No member data.'}
+                                            ? teamWorkspaceText(locale, 'loadingMembers')
+                                            : teamWorkspaceText(locale, 'emptyMembers')}
                                         </Box>
                                       )}
                                     </Stack>
@@ -19518,7 +22475,7 @@ export function App() {
                               </>
                             ) : (
                               <Box className="team-workspace__empty team-workspace__empty--detail">
-                                {isChineseDesktopUiLocale(locale) ? '请选择一个团队查看成员。' : 'Select a team to view members.'}
+                                {teamWorkspaceText(locale, 'selectTeam')}
                               </Box>
                             )}
                           </Box>

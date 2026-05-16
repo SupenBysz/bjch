@@ -1,5 +1,4 @@
 import {
-  isChineseDesktopUiLocale,
   normalizeDesktopUiLocale,
   resolveDateTimeLocale,
   resolveDesktopUiLocalizedText
@@ -335,6 +334,463 @@ const DUPLICATE_FAN_KIND_LABELS: Record<DesktopDuplicateFanWorkbenchItemV1['inpu
   }
 };
 
+type DuplicateFanLocalizedText = Parameters<typeof resolveDesktopUiLocalizedText>[1];
+type DuplicateFanTextKey =
+  | 'title'
+  | 'headerLead'
+  | 'workbenchLead'
+  | 'current'
+  | 'history'
+  | 'contact'
+  | 'platformId'
+  | 'all'
+  | 'noPending'
+  | 'authRequired'
+  | 'actionFailed'
+  | 'workbenchUnavailable'
+  | 'importUnavailable'
+  | 'selectPlatform'
+  | 'imported'
+  | 'detectionComplete'
+  | 'confirmClear'
+  | 'currentCleared'
+  | 'confirmDeleteHistory'
+  | 'confirmReplaceCurrent'
+  | 'restored'
+  | 'nothingToCopy'
+  | 'copyFailed'
+  | 'copiedCurrent'
+  | 'copiedClean'
+  | 'copiedDuplicate'
+  | 'copy'
+  | 'importData'
+  | 'run'
+  | 'clear'
+  | 'stat.current'
+  | 'stat.clean'
+  | 'stat.duplicate'
+  | 'stat.pending'
+  | 'status.local'
+  | 'empty.currentTitle'
+  | 'empty.currentLead'
+  | 'copyRows'
+  | 'table.input'
+  | 'table.type'
+  | 'table.platform'
+  | 'table.status'
+  | 'table.hits'
+  | 'table.checked'
+  | 'table.action'
+  | 'delete'
+  | 'empty.historyTitle'
+  | 'empty.historyLead'
+  | 'table.time'
+  | 'table.mode'
+  | 'table.total'
+  | 'table.clean'
+  | 'table.duplicate'
+  | 'table.failed'
+  | 'detail'
+  | 'historyDetail'
+  | 'copyClean'
+  | 'copyDuplicate'
+  | 'appendCurrent'
+  | 'replaceCurrent'
+  | 'importTitle'
+  | 'detectionType'
+  | 'selectPlatformPlaceholder'
+  | 'importPlaceholder'
+  | 'stat.total'
+  | 'stat.valid'
+  | 'stat.ignored'
+  | 'limitText'
+  | 'invalidExcluded'
+  | 'cancel'
+  | 'replaceImport'
+  | 'appendImport';
+
+const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText> = {
+  title: {
+    'zh-CN': '重粉检测',
+    'en-US': 'Duplicate fan detection',
+    'zh-TW': '重粉檢測',
+    'ja-JP': '重複顧客チェック',
+    'ko-KR': '중복 고객 검사',
+    'th-TH': 'ตรวจลูกค้าซ้ำ',
+    'vi-VN': 'Kiểm tra khách trùng',
+    'id-ID': 'Deteksi pelanggan duplikat',
+    'es-ES': 'Detección de duplicados',
+    'pt-BR': 'Detecção de duplicados'
+  },
+  headerLead: {
+    'zh-CN': '导入待检测数据，按列表查看检测状态和历史批次。',
+    'en-US': 'Import identifiers, then review status and history in lists.',
+    'zh-TW': '匯入待檢測資料，按列表查看狀態和歷史批次。',
+    'ja-JP': '識別子を取り込み、状態と履歴を一覧で確認します。',
+    'ko-KR': '식별자를 가져와 목록에서 상태와 이력을 확인합니다.',
+    'th-TH': 'นำเข้าข้อมูลแล้วดูสถานะและประวัติเป็นรายการ',
+    'vi-VN': 'Nhập dữ liệu rồi xem trạng thái và lịch sử theo danh sách.',
+    'id-ID': 'Impor identitas lalu tinjau status dan riwayat dalam daftar.',
+    'es-ES': 'Importa identificadores y revisa estado e historial en listas.',
+    'pt-BR': 'Importe identificadores e veja status e histórico em listas.'
+  },
+  workbenchLead: {
+    'zh-CN': '批量导入联系方式，按列表完成检测和历史追溯。',
+    'en-US': 'Import contacts in batches, then review results and history.',
+    'zh-TW': '批量匯入聯絡方式，按列表完成檢測和歷史追溯。',
+    'ja-JP': '連絡先を一括取り込みし、結果と履歴を確認します。',
+    'ko-KR': '연락처를 일괄 가져와 결과와 이력을 확인합니다.',
+    'th-TH': 'นำเข้ารายชื่อเป็นชุด แล้วดูผลและประวัติ',
+    'vi-VN': 'Nhập liên hệ theo lô rồi xem kết quả và lịch sử.',
+    'id-ID': 'Impor kontak massal lalu tinjau hasil dan riwayat.',
+    'es-ES': 'Importa contactos por lote y revisa resultados e historial.',
+    'pt-BR': 'Importe contatos em lote e veja resultados e histórico.'
+  },
+  current: {
+    'zh-CN': '当前检测',
+    'en-US': 'Current',
+    'zh-TW': '目前檢測',
+    'ja-JP': '現在',
+    'ko-KR': '현재',
+    'th-TH': 'ปัจจุบัน',
+    'vi-VN': 'Hiện tại',
+    'id-ID': 'Saat ini',
+    'es-ES': 'Actual',
+    'pt-BR': 'Atual'
+  },
+  history: {
+    'zh-CN': '历史检测',
+    'en-US': 'History',
+    'zh-TW': '歷史檢測',
+    'ja-JP': '履歴',
+    'ko-KR': '이력',
+    'th-TH': 'ประวัติ',
+    'vi-VN': 'Lịch sử',
+    'id-ID': 'Riwayat',
+    'es-ES': 'Historial',
+    'pt-BR': 'Histórico'
+  },
+  contact: {
+    'zh-CN': '联系方式',
+    'en-US': 'Contact',
+    'zh-TW': '聯絡方式',
+    'ja-JP': '連絡先',
+    'ko-KR': '연락처',
+    'th-TH': 'ข้อมูลติดต่อ',
+    'vi-VN': 'Liên hệ',
+    'id-ID': 'Kontak',
+    'es-ES': 'Contacto',
+    'pt-BR': 'Contato'
+  },
+  platformId: {
+    'zh-CN': '平台 ID',
+    'en-US': 'Platform ID',
+    'zh-TW': '平台 ID',
+    'ja-JP': 'プラットフォーム ID',
+    'ko-KR': '플랫폼 ID',
+    'th-TH': 'ID แพลตฟอร์ม',
+    'vi-VN': 'ID nền tảng',
+    'id-ID': 'ID platform',
+    'es-ES': 'ID de plataforma',
+    'pt-BR': 'ID da plataforma'
+  },
+  all: {
+    'zh-CN': '全部',
+    'en-US': 'All',
+    'zh-TW': '全部',
+    'ja-JP': 'すべて',
+    'ko-KR': '전체',
+    'th-TH': 'ทั้งหมด',
+    'vi-VN': 'Tất cả',
+    'id-ID': 'Semua',
+    'es-ES': 'Todo',
+    'pt-BR': 'Todos'
+  },
+  noPending: {
+    'zh-CN': '没有待检测数据',
+    'en-US': 'No pending items',
+    'zh-TW': '沒有待檢測資料',
+    'ja-JP': '未確認データがありません',
+    'ko-KR': '검사 대기 데이터가 없습니다',
+    'th-TH': 'ไม่มีรายการรอตรวจ',
+    'vi-VN': 'Không có mục chờ kiểm tra',
+    'id-ID': 'Tidak ada item menunggu',
+    'es-ES': 'No hay elementos pendientes',
+    'pt-BR': 'Nenhum item pendente'
+  },
+  authRequired: {
+    'zh-CN': '当前登录态不可用，请重新登录后再试',
+    'en-US': 'Sign in again first',
+    'zh-TW': '目前登入狀態不可用，請重新登入後再試',
+    'ja-JP': '再ログインしてからお試しください',
+    'ko-KR': '다시 로그인한 후 시도하세요',
+    'th-TH': 'กรุณาเข้าสู่ระบบใหม่ก่อน',
+    'vi-VN': 'Vui lòng đăng nhập lại trước',
+    'id-ID': 'Masuk ulang terlebih dahulu',
+    'es-ES': 'Inicia sesión de nuevo primero',
+    'pt-BR': 'Entre novamente primeiro'
+  },
+  actionFailed: {
+    'zh-CN': '操作失败，请稍后重试',
+    'en-US': 'Action failed. Try again later.',
+    'zh-TW': '操作失敗，請稍後重試',
+    'ja-JP': '操作に失敗しました。後でもう一度お試しください。',
+    'ko-KR': '작업에 실패했습니다. 잠시 후 다시 시도하세요.',
+    'th-TH': 'ดำเนินการไม่สำเร็จ โปรดลองใหม่ภายหลัง',
+    'vi-VN': 'Thao tác thất bại. Vui lòng thử lại sau.',
+    'id-ID': 'Aksi gagal. Coba lagi nanti.',
+    'es-ES': 'La acción falló. Inténtalo más tarde.',
+    'pt-BR': 'A ação falhou. Tente novamente depois.'
+  },
+  workbenchUnavailable: {
+    'zh-CN': '当前客户端未接入重粉检测工作台。',
+    'en-US': 'Duplicate-fan workbench is unavailable.',
+    'zh-TW': '目前客戶端未接入重粉檢測工作台。',
+    'ja-JP': '重複チェック機能は利用できません。',
+    'ko-KR': '중복 고객 검사 작업대를 사용할 수 없습니다.',
+    'th-TH': 'ยังไม่สามารถใช้หน้าตรวจลูกค้าซ้ำได้',
+    'vi-VN': 'Bàn làm việc kiểm tra khách trùng chưa khả dụng.',
+    'id-ID': 'Workbench deteksi duplikat belum tersedia.',
+    'es-ES': 'El panel de duplicados no está disponible.',
+    'pt-BR': 'A área de duplicados não está disponível.'
+  },
+  importUnavailable: {
+    'zh-CN': '导入能力不可用',
+    'en-US': 'Import is unavailable',
+    'zh-TW': '匯入能力不可用',
+    'ja-JP': 'インポートは利用できません',
+    'ko-KR': '가져오기를 사용할 수 없습니다',
+    'th-TH': 'ไม่สามารถนำเข้าได้',
+    'vi-VN': 'Không thể nhập',
+    'id-ID': 'Impor tidak tersedia',
+    'es-ES': 'Importación no disponible',
+    'pt-BR': 'Importação indisponível'
+  },
+  selectPlatform: {
+    'zh-CN': '请选择平台',
+    'en-US': 'Select a platform first',
+    'zh-TW': '請選擇平台',
+    'ja-JP': '平台を選択してください',
+    'ko-KR': '플랫폼을 선택하세요',
+    'th-TH': 'เลือกแพลตฟอร์มก่อน',
+    'vi-VN': 'Chọn nền tảng trước',
+    'id-ID': 'Pilih platform terlebih dahulu',
+    'es-ES': 'Selecciona una plataforma',
+    'pt-BR': 'Selecione uma plataforma'
+  },
+  imported: {
+    'zh-CN': '已导入',
+    'en-US': 'Imported',
+    'zh-TW': '已匯入',
+    'ja-JP': 'インポート済み',
+    'ko-KR': '가져왔습니다',
+    'th-TH': 'นำเข้าแล้ว',
+    'vi-VN': 'Đã nhập',
+    'id-ID': 'Diimpor',
+    'es-ES': 'Importado',
+    'pt-BR': 'Importado'
+  },
+  detectionComplete: {
+    'zh-CN': '检测完成',
+    'en-US': 'Detection complete',
+    'zh-TW': '檢測完成',
+    'ja-JP': '確認完了',
+    'ko-KR': '검사 완료',
+    'th-TH': 'ตรวจเสร็จแล้ว',
+    'vi-VN': 'Đã kiểm tra xong',
+    'id-ID': 'Deteksi selesai',
+    'es-ES': 'Detección completada',
+    'pt-BR': 'Detecção concluída'
+  },
+  confirmClear: {
+    'zh-CN': '确定清空当前检测数据？历史记录不会删除。',
+    'en-US': 'Clear current items? History will not be deleted.',
+    'zh-TW': '確定清空目前檢測資料？歷史記錄不會刪除。',
+    'ja-JP': '現在のデータを消去しますか？履歴は削除されません。',
+    'ko-KR': '현재 검사 데이터를 비울까요? 이력은 삭제되지 않습니다.',
+    'th-TH': 'ล้างข้อมูลปัจจุบันหรือไม่ ประวัติจะไม่ถูกลบ',
+    'vi-VN': 'Xóa dữ liệu hiện tại? Lịch sử sẽ không bị xóa.',
+    'id-ID': 'Hapus item saat ini? Riwayat tidak akan dihapus.',
+    'es-ES': '¿Borrar elementos actuales? El historial no se eliminará.',
+    'pt-BR': 'Limpar itens atuais? O histórico não será excluído.'
+  },
+  currentCleared: {
+    'zh-CN': '已清空当前检测',
+    'en-US': 'Current items cleared',
+    'zh-TW': '已清空目前檢測',
+    'ja-JP': '現在のデータを消去しました',
+    'ko-KR': '현재 항목을 비웠습니다',
+    'th-TH': 'ล้างรายการปัจจุบันแล้ว',
+    'vi-VN': 'Đã xóa mục hiện tại',
+    'id-ID': 'Item saat ini dibersihkan',
+    'es-ES': 'Elementos actuales borrados',
+    'pt-BR': 'Itens atuais limpos'
+  },
+  confirmDeleteHistory: {
+    'zh-CN': '确定删除这条历史检测？',
+    'en-US': 'Delete this history batch?',
+    'zh-TW': '確定刪除這條歷史檢測？',
+    'ja-JP': 'この履歴を削除しますか？',
+    'ko-KR': '이 이력 배치를 삭제할까요?',
+    'th-TH': 'ลบประวัติชุดนี้หรือไม่',
+    'vi-VN': 'Xóa lô lịch sử này?',
+    'id-ID': 'Hapus batch riwayat ini?',
+    'es-ES': '¿Eliminar este lote del historial?',
+    'pt-BR': 'Excluir este lote do histórico?'
+  },
+  confirmReplaceCurrent: {
+    'zh-CN': '覆盖会清空当前检测数据，确定继续？',
+    'en-US': 'Replace current items?',
+    'zh-TW': '覆蓋會清空目前檢測資料，確定繼續？',
+    'ja-JP': '現在のデータを置き換えますか？',
+    'ko-KR': '현재 항목을 대체할까요?',
+    'th-TH': 'แทนที่รายการปัจจุบันหรือไม่',
+    'vi-VN': 'Thay thế mục hiện tại?',
+    'id-ID': 'Ganti item saat ini?',
+    'es-ES': '¿Reemplazar elementos actuales?',
+    'pt-BR': 'Substituir itens atuais?'
+  },
+  restored: {
+    'zh-CN': '已恢复到当前检测',
+    'en-US': 'Restored to current items',
+    'zh-TW': '已恢復到目前檢測',
+    'ja-JP': '現在の一覧に復元しました',
+    'ko-KR': '현재 항목으로 복원했습니다',
+    'th-TH': 'กู้คืนไปยังรายการปัจจุบันแล้ว',
+    'vi-VN': 'Đã khôi phục vào mục hiện tại',
+    'id-ID': 'Dipulihkan ke item saat ini',
+    'es-ES': 'Restaurado a los elementos actuales',
+    'pt-BR': 'Restaurado para itens atuais'
+  },
+  nothingToCopy: {
+    'zh-CN': '暂无可复制内容',
+    'en-US': 'Nothing to copy',
+    'zh-TW': '暫無可複製內容',
+    'ja-JP': 'コピーする内容がありません',
+    'ko-KR': '복사할 내용이 없습니다',
+    'th-TH': 'ไม่มีเนื้อหาให้คัดลอก',
+    'vi-VN': 'Không có nội dung để sao chép',
+    'id-ID': 'Tidak ada yang disalin',
+    'es-ES': 'Nada para copiar',
+    'pt-BR': 'Nada para copiar'
+  },
+  copyFailed: {
+    'zh-CN': '复制失败，请手动复制',
+    'en-US': 'Copy failed. Copy manually instead.',
+    'zh-TW': '複製失敗，請手動複製',
+    'ja-JP': 'コピーに失敗しました。手動でコピーしてください。',
+    'ko-KR': '복사에 실패했습니다. 수동으로 복사하세요.',
+    'th-TH': 'คัดลอกไม่สำเร็จ โปรดคัดลอกเอง',
+    'vi-VN': 'Sao chép thất bại. Vui lòng sao chép thủ công.',
+    'id-ID': 'Gagal menyalin. Salin manual.',
+    'es-ES': 'No se pudo copiar. Copia manualmente.',
+    'pt-BR': 'Falha ao copiar. Copie manualmente.'
+  },
+  copiedCurrent: {
+    'zh-CN': '已复制当前列表',
+    'en-US': 'Current rows copied',
+    'zh-TW': '已複製目前列表',
+    'ja-JP': '現在の一覧をコピーしました',
+    'ko-KR': '현재 목록을 복사했습니다',
+    'th-TH': 'คัดลอกรายการปัจจุบันแล้ว',
+    'vi-VN': 'Đã sao chép danh sách hiện tại',
+    'id-ID': 'Baris saat ini disalin',
+    'es-ES': 'Filas actuales copiadas',
+    'pt-BR': 'Linhas atuais copiadas'
+  },
+  copiedClean: {
+    'zh-CN': '已复制无重粉',
+    'en-US': 'Clean rows copied',
+    'zh-TW': '已複製無重粉',
+    'ja-JP': '重複なしをコピーしました',
+    'ko-KR': '중복 없음 목록을 복사했습니다',
+    'th-TH': 'คัดลอกรายการไม่ซ้ำแล้ว',
+    'vi-VN': 'Đã sao chép mục không trùng',
+    'id-ID': 'Baris bersih disalin',
+    'es-ES': 'Filas sin duplicado copiadas',
+    'pt-BR': 'Linhas sem duplicidade copiadas'
+  },
+  copiedDuplicate: {
+    'zh-CN': '已复制重粉',
+    'en-US': 'Duplicate rows copied',
+    'zh-TW': '已複製重粉',
+    'ja-JP': '重複一覧をコピーしました',
+    'ko-KR': '중복 목록을 복사했습니다',
+    'th-TH': 'คัดลอกรายการซ้ำแล้ว',
+    'vi-VN': 'Đã sao chép mục trùng',
+    'id-ID': 'Baris duplikat disalin',
+    'es-ES': 'Filas duplicadas copiadas',
+    'pt-BR': 'Linhas duplicadas copiadas'
+  },
+  copy: { 'zh-CN': '复制', 'en-US': 'Copy', 'zh-TW': '複製', 'ja-JP': 'コピー', 'ko-KR': '복사', 'th-TH': 'คัดลอก', 'vi-VN': 'Sao chép', 'id-ID': 'Salin', 'es-ES': 'Copiar', 'pt-BR': 'Copiar' },
+  importData: { 'zh-CN': '导入数据', 'en-US': 'Import', 'zh-TW': '匯入資料', 'ja-JP': 'インポート', 'ko-KR': '가져오기', 'th-TH': 'นำเข้า', 'vi-VN': 'Nhập', 'id-ID': 'Impor', 'es-ES': 'Importar', 'pt-BR': 'Importar' },
+  run: { 'zh-CN': '开始检测', 'en-US': 'Run', 'zh-TW': '開始檢測', 'ja-JP': '開始', 'ko-KR': '검사 시작', 'th-TH': 'เริ่มตรวจ', 'vi-VN': 'Chạy', 'id-ID': 'Jalankan', 'es-ES': 'Ejecutar', 'pt-BR': 'Executar' },
+  clear: { 'zh-CN': '清空', 'en-US': 'Clear', 'zh-TW': '清空', 'ja-JP': 'クリア', 'ko-KR': '비우기', 'th-TH': 'ล้าง', 'vi-VN': 'Xóa', 'id-ID': 'Bersihkan', 'es-ES': 'Borrar', 'pt-BR': 'Limpar' },
+  'stat.current': { 'zh-CN': '当前 {count}', 'en-US': 'Current {count}', 'zh-TW': '目前 {count}', 'ja-JP': '現在 {count}', 'ko-KR': '현재 {count}', 'th-TH': 'ปัจจุบัน {count}', 'vi-VN': 'Hiện tại {count}', 'id-ID': 'Saat ini {count}', 'es-ES': 'Actual {count}', 'pt-BR': 'Atual {count}' },
+  'stat.clean': { 'zh-CN': '无重粉 {count}', 'en-US': 'Clean {count}', 'zh-TW': '無重粉 {count}', 'ja-JP': '重複なし {count}', 'ko-KR': '중복 없음 {count}', 'th-TH': 'ไม่ซ้ำ {count}', 'vi-VN': 'Không trùng {count}', 'id-ID': 'Bersih {count}', 'es-ES': 'Sin duplicado {count}', 'pt-BR': 'Sem duplicidade {count}' },
+  'stat.duplicate': { 'zh-CN': '重粉 {count}', 'en-US': 'Duplicate {count}', 'zh-TW': '重粉 {count}', 'ja-JP': '重複 {count}', 'ko-KR': '중복 {count}', 'th-TH': 'ซ้ำ {count}', 'vi-VN': 'Trùng {count}', 'id-ID': 'Duplikat {count}', 'es-ES': 'Duplicado {count}', 'pt-BR': 'Duplicado {count}' },
+  'stat.pending': { 'zh-CN': '待处理 {count}', 'en-US': 'Pending {count}', 'zh-TW': '待處理 {count}', 'ja-JP': '待機 {count}', 'ko-KR': '대기 {count}', 'th-TH': 'รอ {count}', 'vi-VN': 'Chờ {count}', 'id-ID': 'Menunggu {count}', 'es-ES': 'Pendiente {count}', 'pt-BR': 'Pendente {count}' },
+  'status.local': {
+    'zh-CN': '当前草稿和历史检测会保存在本机。',
+    'en-US': 'Current draft and history are saved locally.',
+    'zh-TW': '目前草稿和歷史檢測會保存在本機。',
+    'ja-JP': '現在の下書きと履歴はこの端末に保存されます。',
+    'ko-KR': '현재 초안과 이력은 이 기기에 저장됩니다.',
+    'th-TH': 'ฉบับร่างและประวัติจะเก็บไว้ในเครื่องนี้',
+    'vi-VN': 'Bản nháp và lịch sử hiện tại được lưu cục bộ.',
+    'id-ID': 'Draf dan riwayat saat ini disimpan lokal.',
+    'es-ES': 'El borrador y el historial se guardan localmente.',
+    'pt-BR': 'Rascunho e histórico são salvos localmente.'
+  },
+  'empty.currentTitle': { 'zh-CN': '暂无当前检测数据', 'en-US': 'No current items', 'zh-TW': '暫無目前檢測資料', 'ja-JP': '現在のデータはありません', 'ko-KR': '현재 항목이 없습니다', 'th-TH': 'ไม่มีรายการปัจจุบัน', 'vi-VN': 'Chưa có mục hiện tại', 'id-ID': 'Belum ada item', 'es-ES': 'Sin elementos actuales', 'pt-BR': 'Sem itens atuais' },
+  'empty.currentLead': { 'zh-CN': '点击导入数据开始批量检测。', 'en-US': 'Import data to start batch detection.', 'zh-TW': '點擊匯入資料開始批量檢測。', 'ja-JP': 'データを取り込んで一括確認を開始します。', 'ko-KR': '데이터를 가져와 일괄 검사를 시작하세요.', 'th-TH': 'นำเข้าข้อมูลเพื่อเริ่มตรวจเป็นชุด', 'vi-VN': 'Nhập dữ liệu để bắt đầu kiểm tra theo lô.', 'id-ID': 'Impor data untuk mulai deteksi massal.', 'es-ES': 'Importa datos para iniciar la detección por lote.', 'pt-BR': 'Importe dados para iniciar a detecção em lote.' },
+  copyRows: { 'zh-CN': '复制列表', 'en-US': 'Copy rows', 'zh-TW': '複製列表', 'ja-JP': '一覧をコピー', 'ko-KR': '목록 복사', 'th-TH': 'คัดลอกรายการ', 'vi-VN': 'Sao chép dòng', 'id-ID': 'Salin baris', 'es-ES': 'Copiar filas', 'pt-BR': 'Copiar linhas' },
+  'table.input': { 'zh-CN': '输入内容', 'en-US': 'Input', 'zh-TW': '輸入內容', 'ja-JP': '入力', 'ko-KR': '입력', 'th-TH': 'ข้อมูล', 'vi-VN': 'Đầu vào', 'id-ID': 'Input', 'es-ES': 'Entrada', 'pt-BR': 'Entrada' },
+  'table.type': { 'zh-CN': '类型', 'en-US': 'Type', 'zh-TW': '類型', 'ja-JP': '種類', 'ko-KR': '유형', 'th-TH': 'ประเภท', 'vi-VN': 'Loại', 'id-ID': 'Tipe', 'es-ES': 'Tipo', 'pt-BR': 'Tipo' },
+  'table.platform': { 'zh-CN': '平台', 'en-US': 'Platform', 'zh-TW': '平台', 'ja-JP': '平台', 'ko-KR': '플랫폼', 'th-TH': 'แพลตฟอร์ม', 'vi-VN': 'Nền tảng', 'id-ID': 'Platform', 'es-ES': 'Plataforma', 'pt-BR': 'Plataforma' },
+  'table.status': { 'zh-CN': '状态', 'en-US': 'Status', 'zh-TW': '狀態', 'ja-JP': '状態', 'ko-KR': '상태', 'th-TH': 'สถานะ', 'vi-VN': 'Trạng thái', 'id-ID': 'Status', 'es-ES': 'Estado', 'pt-BR': 'Status' },
+  'table.hits': { 'zh-CN': '命中', 'en-US': 'Hits', 'zh-TW': '命中', 'ja-JP': '一致', 'ko-KR': '일치', 'th-TH': 'ตรงกัน', 'vi-VN': 'Trúng', 'id-ID': 'Hit', 'es-ES': 'Coincidencias', 'pt-BR': 'Acertos' },
+  'table.checked': { 'zh-CN': '检测时间', 'en-US': 'Checked', 'zh-TW': '檢測時間', 'ja-JP': '確認日時', 'ko-KR': '검사 시간', 'th-TH': 'เวลาตรวจ', 'vi-VN': 'Đã kiểm tra', 'id-ID': 'Dicek', 'es-ES': 'Comprobado', 'pt-BR': 'Verificado' },
+  'table.action': { 'zh-CN': '操作', 'en-US': 'Action', 'zh-TW': '操作', 'ja-JP': '操作', 'ko-KR': '작업', 'th-TH': 'การทำงาน', 'vi-VN': 'Thao tác', 'id-ID': 'Aksi', 'es-ES': 'Acción', 'pt-BR': 'Ação' },
+  delete: { 'zh-CN': '删除', 'en-US': 'Delete', 'zh-TW': '刪除', 'ja-JP': '削除', 'ko-KR': '삭제', 'th-TH': 'ลบ', 'vi-VN': 'Xóa', 'id-ID': 'Hapus', 'es-ES': 'Eliminar', 'pt-BR': 'Excluir' },
+  'empty.historyTitle': { 'zh-CN': '暂无历史检测', 'en-US': 'No history', 'zh-TW': '暫無歷史檢測', 'ja-JP': '履歴はありません', 'ko-KR': '이력이 없습니다', 'th-TH': 'ไม่มีประวัติ', 'vi-VN': 'Chưa có lịch sử', 'id-ID': 'Belum ada riwayat', 'es-ES': 'Sin historial', 'pt-BR': 'Sem histórico' },
+  'empty.historyLead': { 'zh-CN': '开始检测后会自动保存历史批次。', 'en-US': 'Detection batches are saved after runs.', 'zh-TW': '開始檢測後會自動保存歷史批次。', 'ja-JP': '実行後に履歴が自動保存されます。', 'ko-KR': '검사 후 이력 배치가 자동 저장됩니다.', 'th-TH': 'ระบบจะบันทึกประวัติหลังตรวจ', 'vi-VN': 'Các lô sẽ được lưu sau khi chạy.', 'id-ID': 'Batch disimpan setelah dijalankan.', 'es-ES': 'Los lotes se guardan después de ejecutar.', 'pt-BR': 'Lotes são salvos após a execução.' },
+  'table.time': { 'zh-CN': '检测时间', 'en-US': 'Time', 'zh-TW': '檢測時間', 'ja-JP': '日時', 'ko-KR': '시간', 'th-TH': 'เวลา', 'vi-VN': 'Thời gian', 'id-ID': 'Waktu', 'es-ES': 'Hora', 'pt-BR': 'Hora' },
+  'table.mode': { 'zh-CN': '类型', 'en-US': 'Mode', 'zh-TW': '類型', 'ja-JP': 'モード', 'ko-KR': '모드', 'th-TH': 'โหมด', 'vi-VN': 'Chế độ', 'id-ID': 'Mode', 'es-ES': 'Modo', 'pt-BR': 'Modo' },
+  'table.total': { 'zh-CN': '总数', 'en-US': 'Total', 'zh-TW': '總數', 'ja-JP': '合計', 'ko-KR': '전체', 'th-TH': 'รวม', 'vi-VN': 'Tổng', 'id-ID': 'Total', 'es-ES': 'Total', 'pt-BR': 'Total' },
+  'table.clean': DUPLICATE_FAN_STATUS_LABELS.clean,
+  'table.duplicate': DUPLICATE_FAN_STATUS_LABELS.duplicate,
+  'table.failed': DUPLICATE_FAN_STATUS_LABELS.failed,
+  detail: { 'zh-CN': '详情', 'en-US': 'Detail', 'zh-TW': '詳情', 'ja-JP': '詳細', 'ko-KR': '상세', 'th-TH': 'รายละเอียด', 'vi-VN': 'Chi tiết', 'id-ID': 'Detail', 'es-ES': 'Detalle', 'pt-BR': 'Detalhe' },
+  historyDetail: { 'zh-CN': '历史详情', 'en-US': 'History detail', 'zh-TW': '歷史詳情', 'ja-JP': '履歴詳細', 'ko-KR': '이력 상세', 'th-TH': 'รายละเอียดประวัติ', 'vi-VN': 'Chi tiết lịch sử', 'id-ID': 'Detail riwayat', 'es-ES': 'Detalle del historial', 'pt-BR': 'Detalhe do histórico' },
+  copyClean: { 'zh-CN': '复制无重粉', 'en-US': 'Copy clean', 'zh-TW': '複製無重粉', 'ja-JP': '重複なしをコピー', 'ko-KR': '중복 없음 복사', 'th-TH': 'คัดลอกไม่ซ้ำ', 'vi-VN': 'Sao chép không trùng', 'id-ID': 'Salin bersih', 'es-ES': 'Copiar sin duplicado', 'pt-BR': 'Copiar sem duplicidade' },
+  copyDuplicate: { 'zh-CN': '复制重粉', 'en-US': 'Copy duplicate', 'zh-TW': '複製重粉', 'ja-JP': '重複をコピー', 'ko-KR': '중복 복사', 'th-TH': 'คัดลอกซ้ำ', 'vi-VN': 'Sao chép trùng', 'id-ID': 'Salin duplikat', 'es-ES': 'Copiar duplicados', 'pt-BR': 'Copiar duplicados' },
+  appendCurrent: { 'zh-CN': '追加到当前', 'en-US': 'Append', 'zh-TW': '追加到目前', 'ja-JP': '追加', 'ko-KR': '추가', 'th-TH': 'เพิ่ม', 'vi-VN': 'Thêm', 'id-ID': 'Tambahkan', 'es-ES': 'Añadir', 'pt-BR': 'Adicionar' },
+  replaceCurrent: { 'zh-CN': '覆盖当前', 'en-US': 'Replace', 'zh-TW': '覆蓋目前', 'ja-JP': '置換', 'ko-KR': '대체', 'th-TH': 'แทนที่', 'vi-VN': 'Thay thế', 'id-ID': 'Ganti', 'es-ES': 'Reemplazar', 'pt-BR': 'Substituir' },
+  importTitle: { 'zh-CN': '导入待检测数据', 'en-US': 'Import data', 'zh-TW': '匯入待檢測資料', 'ja-JP': 'データをインポート', 'ko-KR': '데이터 가져오기', 'th-TH': 'นำเข้าข้อมูล', 'vi-VN': 'Nhập dữ liệu', 'id-ID': 'Impor data', 'es-ES': 'Importar datos', 'pt-BR': 'Importar dados' },
+  detectionType: { 'zh-CN': '检测类型', 'en-US': 'Type', 'zh-TW': '檢測類型', 'ja-JP': '確認タイプ', 'ko-KR': '검사 유형', 'th-TH': 'ประเภทตรวจ', 'vi-VN': 'Loại kiểm tra', 'id-ID': 'Tipe deteksi', 'es-ES': 'Tipo', 'pt-BR': 'Tipo' },
+  selectPlatformPlaceholder: { 'zh-CN': '选择平台', 'en-US': 'Select platform', 'zh-TW': '選擇平台', 'ja-JP': '平台を選択', 'ko-KR': '플랫폼 선택', 'th-TH': 'เลือกแพลตฟอร์ม', 'vi-VN': 'Chọn nền tảng', 'id-ID': 'Pilih platform', 'es-ES': 'Seleccionar plataforma', 'pt-BR': 'Selecionar plataforma' },
+  importPlaceholder: { 'zh-CN': '一行一条，也支持逗号或分号分隔', 'en-US': 'One per line. Comma and semicolon separators also work.', 'zh-TW': '一行一條，也支援逗號或分號分隔', 'ja-JP': '1 行 1 件。カンマやセミコロン区切りも可。', 'ko-KR': '한 줄에 하나씩. 쉼표와 세미콜론도 지원합니다.', 'th-TH': 'บรรทัดละหนึ่งรายการ หรือคั่นด้วยจุลภาค/อัฒภาค', 'vi-VN': 'Mỗi dòng một mục, có thể dùng dấu phẩy hoặc chấm phẩy.', 'id-ID': 'Satu per baris. Koma dan titik koma juga bisa.', 'es-ES': 'Uno por línea. También admite comas o punto y coma.', 'pt-BR': 'Um por linha. Vírgulas e ponto e vírgula também funcionam.' },
+  'stat.total': { 'zh-CN': '总数 {count}', 'en-US': 'Total {count}', 'zh-TW': '總數 {count}', 'ja-JP': '合計 {count}', 'ko-KR': '전체 {count}', 'th-TH': 'รวม {count}', 'vi-VN': 'Tổng {count}', 'id-ID': 'Total {count}', 'es-ES': 'Total {count}', 'pt-BR': 'Total {count}' },
+  'stat.valid': { 'zh-CN': '有效 {count}', 'en-US': 'Valid {count}', 'zh-TW': '有效 {count}', 'ja-JP': '有効 {count}', 'ko-KR': '유효 {count}', 'th-TH': 'ใช้ได้ {count}', 'vi-VN': 'Hợp lệ {count}', 'id-ID': 'Valid {count}', 'es-ES': 'Válidos {count}', 'pt-BR': 'Válidos {count}' },
+  'stat.ignored': { 'zh-CN': '忽略 {count}', 'en-US': 'Ignored {count}', 'zh-TW': '忽略 {count}', 'ja-JP': '除外 {count}', 'ko-KR': '무시 {count}', 'th-TH': 'ละเว้น {count}', 'vi-VN': 'Bỏ qua {count}', 'id-ID': 'Diabaikan {count}', 'es-ES': 'Ignorados {count}', 'pt-BR': 'Ignorados {count}' },
+  limitText: { 'zh-CN': `单批最多 ${DUPLICATE_FAN_BATCH_LIMIT} 条有效输入。`, 'en-US': `Up to ${DUPLICATE_FAN_BATCH_LIMIT} valid inputs per batch.`, 'zh-TW': `單批最多 ${DUPLICATE_FAN_BATCH_LIMIT} 條有效輸入。`, 'ja-JP': `1 バッチ最大 ${DUPLICATE_FAN_BATCH_LIMIT} 件まで。`, 'ko-KR': `배치당 최대 ${DUPLICATE_FAN_BATCH_LIMIT}개의 유효 입력.`, 'th-TH': `สูงสุด ${DUPLICATE_FAN_BATCH_LIMIT} รายการต่อชุด`, 'vi-VN': `Tối đa ${DUPLICATE_FAN_BATCH_LIMIT} mục hợp lệ mỗi lô.`, 'id-ID': `Maksimal ${DUPLICATE_FAN_BATCH_LIMIT} input valid per batch.`, 'es-ES': `Máximo ${DUPLICATE_FAN_BATCH_LIMIT} entradas válidas por lote.`, 'pt-BR': `Até ${DUPLICATE_FAN_BATCH_LIMIT} entradas válidas por lote.` },
+  invalidExcluded: { 'zh-CN': '无效项不会进入当前检测列表。', 'en-US': 'Invalid items are excluded from the current list.', 'zh-TW': '無效項不會進入目前檢測列表。', 'ja-JP': '無効な項目は現在の一覧に入りません。', 'ko-KR': '유효하지 않은 항목은 현재 목록에서 제외됩니다.', 'th-TH': 'รายการไม่ถูกต้องจะไม่เข้าในรายการปัจจุบัน', 'vi-VN': 'Mục không hợp lệ sẽ bị loại khỏi danh sách hiện tại.', 'id-ID': 'Item tidak valid dikeluarkan dari daftar saat ini.', 'es-ES': 'Los elementos inválidos se excluyen de la lista actual.', 'pt-BR': 'Itens inválidos são excluídos da lista atual.' },
+  cancel: { 'zh-CN': '取消', 'en-US': 'Cancel', 'zh-TW': '取消', 'ja-JP': 'キャンセル', 'ko-KR': '취소', 'th-TH': 'ยกเลิก', 'vi-VN': 'Hủy', 'id-ID': 'Batal', 'es-ES': 'Cancelar', 'pt-BR': 'Cancelar' },
+  replaceImport: { 'zh-CN': '覆盖导入', 'en-US': 'Replace', 'zh-TW': '覆蓋匯入', 'ja-JP': '置換', 'ko-KR': '대체 가져오기', 'th-TH': 'แทนที่', 'vi-VN': 'Thay thế', 'id-ID': 'Ganti', 'es-ES': 'Reemplazar', 'pt-BR': 'Substituir' },
+  appendImport: { 'zh-CN': '追加导入', 'en-US': 'Append', 'zh-TW': '追加匯入', 'ja-JP': '追加', 'ko-KR': '추가 가져오기', 'th-TH': 'เพิ่ม', 'vi-VN': 'Thêm', 'id-ID': 'Tambahkan', 'es-ES': 'Añadir', 'pt-BR': 'Adicionar' }
+};
+
+function duplicateFanText(locale: Locale, key: DuplicateFanTextKey, values?: Record<string, string | number>) {
+  let text = resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_TEXT[key]);
+  if (values) {
+    for (const [name, value] of Object.entries(values)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return text;
+}
+
 function statusLabel(status: DesktopDuplicateFanWorkbenchItemStatusV1, locale: Locale) {
   return resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_STATUS_LABELS[status]);
 }
@@ -409,12 +865,12 @@ function resolveRunErrorText(error: string | null, locale: Locale) {
     return '';
   }
   if (error === 'duplicate_fan_no_pending_items') {
-    return isChineseDesktopUiLocale(locale) ? '没有待检测数据' : 'No pending items';
+    return duplicateFanText(locale, 'noPending');
   }
   if (error === 'auth_required' || error === 'duplicate_fan_auth_required') {
-    return isChineseDesktopUiLocale(locale) ? '当前登录态不可用，请重新登录后再试' : 'Sign in again first';
+    return duplicateFanText(locale, 'authRequired');
   }
-  return isChineseDesktopUiLocale(locale) ? '操作失败，请稍后重试' : 'Action failed. Try again later.';
+  return duplicateFanText(locale, 'actionFailed');
 }
 
 export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProps) {
@@ -472,15 +928,15 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   );
   const detectionModeOptions = useMemo(
     () => [
-      { value: 'contact', label: isChineseDesktopUiLocale(locale) ? '联系方式' : 'Contact' },
-      { value: 'external_uid', label: isChineseDesktopUiLocale(locale) ? '平台 ID' : 'Platform ID' },
+      { value: 'contact', label: duplicateFanText(locale, 'contact') },
+      { value: 'external_uid', label: duplicateFanText(locale, 'platformId') },
       { value: 'username', label: 'Username' }
     ],
     [locale]
   );
   const filterOptions = useMemo(
     () => [
-      { value: 'all', label: isChineseDesktopUiLocale(locale) ? '全部' : 'All' },
+      { value: 'all', label: duplicateFanText(locale, 'all') },
       { value: 'pending', label: statusLabel('pending', locale) },
       { value: 'clean', label: statusLabel('clean', locale) },
       { value: 'duplicate', label: statusLabel('duplicate', locale) },
@@ -491,7 +947,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
 
   const loadSnapshot = async () => {
     if (!bridge?.getDuplicateFanWorkbenchSnapshot) {
-      setError(isChineseDesktopUiLocale(locale) ? '当前客户端未接入重粉检测工作台。' : 'Duplicate-fan workbench is unavailable.');
+      setError(duplicateFanText(locale, 'workbenchUnavailable'));
       return;
     }
     try {
@@ -565,11 +1021,11 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const handleImport = async (mode: 'append' | 'replace') => {
     const importCurrentItems = bridge?.importDuplicateFanCurrentItems;
     if (!importCurrentItems) {
-      setError(isChineseDesktopUiLocale(locale) ? '导入能力不可用' : 'Import is unavailable');
+      setError(duplicateFanText(locale, 'importUnavailable'));
       return;
     }
     if (needsImportPlatform && !importPlatform) {
-      setError(isChineseDesktopUiLocale(locale) ? '请选择平台' : 'Select a platform first');
+      setError(duplicateFanText(locale, 'selectPlatform'));
       return;
     }
     if (importParseResult.stats.valid === 0 || importParseResult.stats.overLimit) {
@@ -585,7 +1041,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       setSnapshot(next);
       setImportOpened(false);
       setActiveTab('current');
-      setMessage(isChineseDesktopUiLocale(locale) ? '已导入' : 'Imported');
+      setMessage(duplicateFanText(locale, 'imported'));
     });
   };
 
@@ -601,7 +1057,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         currentConversationId: initialContext?.conversationId ?? undefined
       });
       setSnapshot(next);
-      setMessage(isChineseDesktopUiLocale(locale) ? '检测完成' : 'Detection complete');
+      setMessage(duplicateFanText(locale, 'detectionComplete'));
     });
   };
 
@@ -609,13 +1065,13 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     if (!bridge?.clearDuplicateFanCurrentItems || busy || snapshot.currentItems.length === 0) {
       return;
     }
-    const confirmed = window.confirm(isChineseDesktopUiLocale(locale) ? '确定清空当前检测数据？历史记录不会删除。' : 'Clear current items? History will not be deleted.');
+    const confirmed = window.confirm(duplicateFanText(locale, 'confirmClear'));
     if (!confirmed) {
       return;
     }
     await runAction(async () => {
       setSnapshot(await bridge.clearDuplicateFanCurrentItems!());
-      setMessage(isChineseDesktopUiLocale(locale) ? '已清空当前检测' : 'Current items cleared');
+      setMessage(duplicateFanText(locale, 'currentCleared'));
     });
   };
 
@@ -642,7 +1098,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
     if (!bridge?.deleteDuplicateFanBatch) {
       return;
     }
-    const confirmed = window.confirm(isChineseDesktopUiLocale(locale) ? '确定删除这条历史检测？' : 'Delete this history batch?');
+    const confirmed = window.confirm(duplicateFanText(locale, 'confirmDeleteHistory'));
     if (!confirmed) {
       return;
     }
@@ -659,7 +1115,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       return;
     }
     const confirmed = mode === 'replace'
-      ? window.confirm(isChineseDesktopUiLocale(locale) ? '覆盖会清空当前检测数据，确定继续？' : 'Replace current items?')
+      ? window.confirm(duplicateFanText(locale, 'confirmReplaceCurrent'))
       : true;
     if (!confirmed) {
       return;
@@ -670,21 +1126,21 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         mode
       }));
       setActiveTab('current');
-      setMessage(isChineseDesktopUiLocale(locale) ? '已恢复到当前检测' : 'Restored to current items');
+      setMessage(duplicateFanText(locale, 'restored'));
     });
   };
 
   const handleCopyItems = async (items: DesktopDuplicateFanWorkbenchItemV1[], copiedText: string) => {
     const text = buildCopyText(items);
     if (!text.trim()) {
-      setMessage(isChineseDesktopUiLocale(locale) ? '暂无可复制内容' : 'Nothing to copy');
+      setMessage(duplicateFanText(locale, 'nothingToCopy'));
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       setMessage(copiedText);
     } catch {
-      setError(isChineseDesktopUiLocale(locale) ? '复制失败，请手动复制' : 'Copy failed. Copy manually instead.');
+      setError(duplicateFanText(locale, 'copyFailed'));
     }
   };
 
@@ -694,7 +1150,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       data-embedded={embedded ? 'true' : 'false'}
       role="dialog"
       aria-modal={embedded ? 'false' : 'true'}
-      aria-label={isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}
+      aria-label={duplicateFanText(locale, 'title')}
     >
       <MessageToast message={message} />
       <header className={`duplicate-fan-window__header ${embedded ? '' : 'window-drag-region'}`.trim()}>
@@ -703,12 +1159,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
             <IconUsersGroup size={18} />
           </span>
           <div>
-            <h1>{isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}</h1>
-            <p>
-              {isChineseDesktopUiLocale(locale)
-                ? '导入待检测数据，按列表查看检测状态和历史批次。'
-                : 'Import identifiers, then review status and history in lists.'}
-            </p>
+            <h1>{duplicateFanText(locale, 'title')}</h1>
+            <p>{duplicateFanText(locale, 'headerLead')}</p>
           </div>
         </div>
         {onClose ? (
@@ -726,12 +1178,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       <main className="duplicate-fan-window__body window-no-drag">
         <Stack gap="sm" className="duplicate-fan-window__content">
           <div className="duplicate-fan-workbench-title">
-            <h2>{isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection'}</h2>
-            <p>
-              {isChineseDesktopUiLocale(locale)
-                ? '批量导入联系方式，按列表完成检测和历史追溯。'
-                : 'Import contacts in batches, then review results and history.'}
-            </p>
+            <h2>{duplicateFanText(locale, 'title')}</h2>
+            <p>{duplicateFanText(locale, 'workbenchLead')}</p>
           </div>
           <Tabs
             value={activeTab}
@@ -740,10 +1188,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
           >
             <Tabs.List>
               <Tabs.Tab value="current" leftSection={<IconSearch size={15} />}>
-                {isChineseDesktopUiLocale(locale) ? '当前检测' : 'Current'}
+                {duplicateFanText(locale, 'current')}
               </Tabs.Tab>
               <Tabs.Tab value="history" leftSection={<IconHistory size={15} />}>
-                {isChineseDesktopUiLocale(locale) ? '历史检测' : 'History'}
+                {duplicateFanText(locale, 'history')}
               </Tabs.Tab>
             </Tabs.List>
 
@@ -751,10 +1199,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               <Stack gap="sm">
                 <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
                   <Group gap="xs" className="duplicate-fan-window__stat-row">
-                    <Badge variant="light" color="gray">{isChineseDesktopUiLocale(locale) ? `当前 ${snapshot.currentItems.length}` : `Current ${snapshot.currentItems.length}`}</Badge>
-                    <Badge variant="light" color="green">{isChineseDesktopUiLocale(locale) ? `无重粉 ${statusCounts.clean}` : `Clean ${statusCounts.clean}`}</Badge>
-                    <Badge variant="light" color="red">{isChineseDesktopUiLocale(locale) ? `重粉 ${statusCounts.duplicate}` : `Duplicate ${statusCounts.duplicate}`}</Badge>
-                    <Badge variant="light" color="orange">{isChineseDesktopUiLocale(locale) ? `待处理 ${pendingCount}` : `Pending ${pendingCount}`}</Badge>
+                    <Badge variant="light" color="gray">{duplicateFanText(locale, 'stat.current', { count: snapshot.currentItems.length })}</Badge>
+                    <Badge variant="light" color="green">{duplicateFanText(locale, 'stat.clean', { count: statusCounts.clean })}</Badge>
+                    <Badge variant="light" color="red">{duplicateFanText(locale, 'stat.duplicate', { count: statusCounts.duplicate })}</Badge>
+                    <Badge variant="light" color="orange">{duplicateFanText(locale, 'stat.pending', { count: pendingCount })}</Badge>
                   </Group>
                   <Group gap="xs" justify="flex-end">
                     <Select
@@ -769,10 +1217,10 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                     <Button
                       variant="subtle"
                       leftSection={<IconCopy size={15} />}
-                      onClick={() => void handleCopyItems(filteredCurrentItems, isChineseDesktopUiLocale(locale) ? '已复制当前列表' : 'Current rows copied')}
+                      onClick={() => void handleCopyItems(filteredCurrentItems, duplicateFanText(locale, 'copiedCurrent'))}
                       disabled={filteredCurrentItems.length === 0}
                     >
-                      {isChineseDesktopUiLocale(locale) ? '复制' : 'Copy'}
+                      {duplicateFanText(locale, 'copy')}
                     </Button>
                     <Button
                       variant="light"
@@ -780,7 +1228,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => setImportOpened(true)}
                       disabled={busy || !serviceReady}
                     >
-                      {isChineseDesktopUiLocale(locale) ? '导入数据' : 'Import'}
+                      {duplicateFanText(locale, 'importData')}
                     </Button>
                     <Button
                       className="duplicate-fan-run-button"
@@ -789,7 +1237,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => void handleRun()}
                       disabled={!serviceReady || pendingCount === 0 || busy}
                     >
-                      {isChineseDesktopUiLocale(locale) ? '开始检测' : 'Run'}
+                      {duplicateFanText(locale, 'run')}
                     </Button>
                     <Button
                       variant="default"
@@ -797,7 +1245,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                       onClick={() => void handleClear()}
                       disabled={busy || snapshot.currentItems.length === 0}
                     >
-                      {isChineseDesktopUiLocale(locale) ? '清空' : 'Clear'}
+                      {duplicateFanText(locale, 'clear')}
                     </Button>
                   </Group>
                 </Group>
@@ -833,8 +1281,8 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                   detail={selectedBatch}
                   onRestoreAppend={() => void handleRestoreBatch('append')}
                   onRestoreReplace={() => void handleRestoreBatch('replace')}
-                  onCopyClean={(items) => void handleCopyItems(items, isChineseDesktopUiLocale(locale) ? '已复制无重粉' : 'Clean rows copied')}
-                  onCopyDuplicate={(items) => void handleCopyItems(items, isChineseDesktopUiLocale(locale) ? '已复制重粉' : 'Duplicate rows copied')}
+                  onCopyClean={(items) => void handleCopyItems(items, duplicateFanText(locale, 'copiedClean'))}
+                  onCopyDuplicate={(items) => void handleCopyItems(items, duplicateFanText(locale, 'copiedDuplicate'))}
                 />
               </Stack>
             </Tabs.Panel>
@@ -873,12 +1321,8 @@ function StatusLine(props: {
   const text = props.error
     ? props.error
     : props.serviceReady
-        ? isChineseDesktopUiLocale(props.locale)
-          ? '当前草稿和历史检测会保存在本机。'
-          : 'Current draft and history are saved locally.'
-        : isChineseDesktopUiLocale(props.locale)
-          ? '当前客户端未接入重粉检测工作台。'
-          : 'Duplicate-fan workbench is unavailable.';
+        ? duplicateFanText(props.locale, 'status.local')
+        : duplicateFanText(props.locale, 'workbenchUnavailable');
   return (
     <div className="duplicate-fan-status-line" data-tone={props.error ? 'danger' : 'muted'}>
       {text}
@@ -910,8 +1354,8 @@ function CurrentItemsTable(props: {
   if (!props.items.length) {
     return (
       <div className="duplicate-fan-empty-state">
-        <strong>{isChineseDesktopUiLocale(props.locale) ? '暂无当前检测数据' : 'No current items'}</strong>
-        <span>{isChineseDesktopUiLocale(props.locale) ? '点击导入数据开始批量检测。' : 'Import data to start batch detection.'}</span>
+        <strong>{duplicateFanText(props.locale, 'empty.currentTitle')}</strong>
+        <span>{duplicateFanText(props.locale, 'empty.currentLead')}</span>
       </div>
     );
   }
@@ -920,20 +1364,20 @@ function CurrentItemsTable(props: {
       {props.readonly && props.onCopy ? (
         <Group justify="flex-end" className="duplicate-fan-table-tools">
           <Button size="xs" variant="subtle" leftSection={<IconCopy size={14} />} onClick={() => props.onCopy?.(props.items)}>
-            {isChineseDesktopUiLocale(props.locale) ? '复制列表' : 'Copy rows'}
+            {duplicateFanText(props.locale, 'copyRows')}
           </Button>
         </Group>
       ) : null}
       <Table stickyHeader highlightOnHover className="duplicate-fan-table">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '输入内容' : 'Input'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '类型' : 'Type'}</Table.Th>
-            {props.items.some((item) => item.platform) ? <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '平台' : 'Platform'}</Table.Th> : null}
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '状态' : 'Status'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '命中' : 'Hits'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '检测时间' : 'Checked'}</Table.Th>
-            {!props.readonly ? <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '操作' : 'Action'}</Table.Th> : null}
+            <Table.Th>{duplicateFanText(props.locale, 'table.input')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.type')}</Table.Th>
+            {props.items.some((item) => item.platform) ? <Table.Th>{duplicateFanText(props.locale, 'table.platform')}</Table.Th> : null}
+            <Table.Th>{duplicateFanText(props.locale, 'table.status')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.hits')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.checked')}</Table.Th>
+            {!props.readonly ? <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th> : null}
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -974,7 +1418,7 @@ function CurrentItemsTable(props: {
                       disabled={props.busy}
                       onClick={() => props.onDelete?.(item.id)}
                     >
-                      {isChineseDesktopUiLocale(props.locale) ? '删除' : 'Delete'}
+                      {duplicateFanText(props.locale, 'delete')}
                     </Button>
                   </Table.Td>
                 ) : null}
@@ -997,8 +1441,8 @@ function HistoryTable(props: {
   if (!props.batches.length) {
     return (
       <div className="duplicate-fan-empty-state">
-        <strong>{isChineseDesktopUiLocale(props.locale) ? '暂无历史检测' : 'No history'}</strong>
-        <span>{isChineseDesktopUiLocale(props.locale) ? '开始检测后会自动保存历史批次。' : 'Detection batches are saved after runs.'}</span>
+        <strong>{duplicateFanText(props.locale, 'empty.historyTitle')}</strong>
+        <span>{duplicateFanText(props.locale, 'empty.historyLead')}</span>
       </div>
     );
   }
@@ -1007,21 +1451,21 @@ function HistoryTable(props: {
       <Table highlightOnHover className="duplicate-fan-table">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '检测时间' : 'Time'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '类型' : 'Mode'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '状态' : 'Status'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '总数' : 'Total'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '无重粉' : 'Clean'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '重粉' : 'Duplicate'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '失败' : 'Failed'}</Table.Th>
-            <Table.Th>{isChineseDesktopUiLocale(props.locale) ? '操作' : 'Action'}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.time')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.mode')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.status')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.total')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.clean')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.duplicate')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.failed')}</Table.Th>
+            <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {props.batches.map((batch) => (
             <Table.Tr key={batch.batchId} data-selected={props.selectedBatchId === batch.batchId ? 'true' : 'false'}>
               <Table.Td>{formatDateTime(batch.createdAt, props.locale)}</Table.Td>
-              <Table.Td>{batch.detectionMode === 'contact' ? (isChineseDesktopUiLocale(props.locale) ? '联系方式' : 'Contact') : batch.detectionMode}</Table.Td>
+              <Table.Td>{batch.detectionMode === 'contact' ? duplicateFanText(props.locale, 'contact') : batch.detectionMode}</Table.Td>
               <Table.Td>
                 <Badge variant="light" color={batch.status === 'completed' ? 'green' : batch.status === 'running' ? 'blue' : 'orange'}>
                   {batchStatusLabel(batch.status, props.locale)}
@@ -1034,10 +1478,10 @@ function HistoryTable(props: {
               <Table.Td>
                 <Group gap="xs" wrap="nowrap">
                   <Button size="xs" variant="light" onClick={() => props.onView(batch.batchId)}>
-                    {isChineseDesktopUiLocale(props.locale) ? '详情' : 'Detail'}
+                    {duplicateFanText(props.locale, 'detail')}
                   </Button>
                   <Button size="xs" variant="subtle" color="red" onClick={() => props.onDelete(batch.batchId)}>
-                    {isChineseDesktopUiLocale(props.locale) ? '删除' : 'Delete'}
+                    {duplicateFanText(props.locale, 'delete')}
                   </Button>
                 </Group>
               </Table.Td>
@@ -1066,21 +1510,21 @@ function BatchDetail(props: {
     <section className="duplicate-fan-detail-panel">
       <Group justify="space-between" align="center" gap="sm">
         <div>
-          <h2>{isChineseDesktopUiLocale(props.locale) ? '历史详情' : 'History detail'}</h2>
+          <h2>{duplicateFanText(props.locale, 'historyDetail')}</h2>
           <p>{formatDateTime(props.detail.createdAt, props.locale)}</p>
         </div>
         <Group gap="xs">
           <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={() => props.onCopyClean(cleanItems)}>
-            {isChineseDesktopUiLocale(props.locale) ? '复制无重粉' : 'Copy clean'}
+            {duplicateFanText(props.locale, 'copyClean')}
           </Button>
           <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={() => props.onCopyDuplicate(duplicateItems)}>
-            {isChineseDesktopUiLocale(props.locale) ? '复制重粉' : 'Copy duplicate'}
+            {duplicateFanText(props.locale, 'copyDuplicate')}
           </Button>
           <Button size="xs" variant="default" onClick={props.onRestoreAppend}>
-            {isChineseDesktopUiLocale(props.locale) ? '追加到当前' : 'Append'}
+            {duplicateFanText(props.locale, 'appendCurrent')}
           </Button>
           <Button size="xs" variant="default" onClick={props.onRestoreReplace}>
-            {isChineseDesktopUiLocale(props.locale) ? '覆盖当前' : 'Replace'}
+            {duplicateFanText(props.locale, 'replaceCurrent')}
           </Button>
         </Group>
       </Group>
@@ -1122,7 +1566,7 @@ function ImportModal(props: {
     <ThemedModal
       opened={props.opened}
       onClose={props.onClose}
-      title={isChineseDesktopUiLocale(props.locale) ? '导入待检测数据' : 'Import data'}
+      title={duplicateFanText(props.locale, 'importTitle')}
       centered
       size="lg"
       theme={props.theme}
@@ -1138,7 +1582,7 @@ function ImportModal(props: {
       <Stack gap="sm" className="duplicate-fan-import-modal__form">
         <Group grow align="flex-start">
           <Select
-            label={isChineseDesktopUiLocale(props.locale) ? '检测类型' : 'Type'}
+            label={duplicateFanText(props.locale, 'detectionType')}
             value={props.detectionMode}
             data={props.modeOptions}
             onChange={(value) => props.onDetectionModeChange((value as DesktopDuplicateFanDetectionModeV1 | null) ?? 'contact')}
@@ -1148,13 +1592,13 @@ function ImportModal(props: {
           />
           {props.needsPlatform ? (
             <Select
-              label={isChineseDesktopUiLocale(props.locale) ? '平台' : 'Platform'}
+              label={duplicateFanText(props.locale, 'table.platform')}
               value={props.platform}
               data={props.platformOptions}
               onChange={(value) => props.onPlatformChange((value as DesktopDuplicateFanPlatformV1 | null) ?? '')}
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              placeholder={isChineseDesktopUiLocale(props.locale) ? '选择平台' : 'Select platform'}
+              placeholder={duplicateFanText(props.locale, 'selectPlatformPlaceholder')}
               allowDeselect
             />
           ) : null}
@@ -1165,33 +1609,29 @@ function ImportModal(props: {
           autosize
           value={props.input}
           onChange={(event) => props.onInputChange(event.currentTarget.value)}
-          placeholder={isChineseDesktopUiLocale(props.locale) ? '一行一条，也支持逗号或分号分隔' : 'One per line. Comma and semicolon separators also work.'}
+          placeholder={duplicateFanText(props.locale, 'importPlaceholder')}
           classNames={buildInputClassNames('duplicate-fan-window__textarea-input')}
         />
         <Group gap="xs" className="duplicate-fan-window__stat-row">
-          <Badge variant="light" color="gray">{isChineseDesktopUiLocale(props.locale) ? `总数 ${props.parseResult.stats.total}` : `Total ${props.parseResult.stats.total}`}</Badge>
-          <Badge variant="light" color="green">{isChineseDesktopUiLocale(props.locale) ? `有效 ${props.parseResult.stats.valid}` : `Valid ${props.parseResult.stats.valid}`}</Badge>
-          <Badge variant="light" color="yellow">{isChineseDesktopUiLocale(props.locale) ? `重复 ${props.parseResult.stats.duplicate}` : `Duplicate ${props.parseResult.stats.duplicate}`}</Badge>
-          <Badge variant="light" color="orange">{isChineseDesktopUiLocale(props.locale) ? `忽略 ${props.parseResult.stats.invalid}` : `Ignored ${props.parseResult.stats.invalid}`}</Badge>
+          <Badge variant="light" color="gray">{duplicateFanText(props.locale, 'stat.total', { count: props.parseResult.stats.total })}</Badge>
+          <Badge variant="light" color="green">{duplicateFanText(props.locale, 'stat.valid', { count: props.parseResult.stats.valid })}</Badge>
+          <Badge variant="light" color="yellow">{duplicateFanText(props.locale, 'stat.duplicate', { count: props.parseResult.stats.duplicate })}</Badge>
+          <Badge variant="light" color="orange">{duplicateFanText(props.locale, 'stat.ignored', { count: props.parseResult.stats.invalid })}</Badge>
         </Group>
         <Text size="sm" c={props.parseResult.stats.overLimit ? 'orange' : 'dimmed'}>
           {props.parseResult.stats.overLimit
-            ? isChineseDesktopUiLocale(props.locale)
-              ? `单批最多 ${DUPLICATE_FAN_BATCH_LIMIT} 条有效输入。`
-              : `Up to ${DUPLICATE_FAN_BATCH_LIMIT} valid inputs per batch.`
-            : isChineseDesktopUiLocale(props.locale)
-              ? '无效项不会进入当前检测列表。'
-              : 'Invalid items are excluded from the current list.'}
+            ? duplicateFanText(props.locale, 'limitText')
+            : duplicateFanText(props.locale, 'invalidExcluded')}
         </Text>
         <Group justify="flex-end" className="duplicate-fan-import-modal__actions">
           <Button variant="default" onClick={props.onClose}>
-            {isChineseDesktopUiLocale(props.locale) ? '取消' : 'Cancel'}
+            {duplicateFanText(props.locale, 'cancel')}
           </Button>
           <Button variant="light" disabled={disabled} loading={props.busy} onClick={props.onReplace}>
-            {isChineseDesktopUiLocale(props.locale) ? '覆盖导入' : 'Replace'}
+            {duplicateFanText(props.locale, 'replaceImport')}
           </Button>
           <Button disabled={disabled} loading={props.busy} onClick={props.onAppend}>
-            {isChineseDesktopUiLocale(props.locale) ? '追加导入' : 'Append'}
+            {duplicateFanText(props.locale, 'appendImport')}
           </Button>
         </Group>
       </Stack>
@@ -1207,7 +1647,7 @@ export function DuplicateFanDetectionWindowApp() {
   const [theme, setTheme] = useState<DesktopWindowTheme>(() => resolveWindowThemeFromLocation());
 
   useEffect(() => {
-    document.title = isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection';
+    document.title = duplicateFanText(locale, 'title');
   }, [locale]);
 
   useEffect(() => {

@@ -1,4 +1,8 @@
-import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
+import {
+  normalizeDesktopUiLocale,
+  resolveDesktopUiLocalizedText,
+  type DesktopUiLocalizedText,
+} from './i18n/locales';
 import { useEffect, useState } from "react";
 import { IconSettings, IconX } from "@tabler/icons-react";
 import type {
@@ -89,130 +93,143 @@ const DEFAULT_SOCIAL_PROXY_DRAFT: SocialProxyDraft = {
   remark: "",
 };
 
-const PROXY_WINDOW_COPY: Record<
-  'zh-CN' | 'en-US',
-  {
-    title: string;
-    subtitle: string;
-    network: string;
-    enabled: string;
-    enabledStatus: string;
-    disabledStatus: string;
-    toggle: string;
-    connection: string;
-    protocol: string;
-    host: string;
-    port: string;
-    username: string;
-    password: string;
-    hostPlaceholder: string;
-    defaultStrategy: string;
-    directDefault: string;
-    autoDefault: string;
-    proxyName: string;
-    proxyNamePlaceholder: string;
-    addProxy: string;
-    updateProxy: string;
-    newProxy: string;
-    edit: string;
-    delete: string;
-    test: string;
-    enable: string;
-    disable: string;
-    checkStatus: string;
-    noProxy: string;
-    noProxyHint: string;
-    listName: string;
-    listEndpoint: string;
-    listStatus: string;
-    listActions: string;
-    optional: string;
-    cancel: string;
-    save: string;
-    settings: string;
-  }
-> = {
-  "zh-CN": {
-    title: "代理管理",
-    subtitle: "代理配置与端口绑定。",
-    network: "网络与代理",
-    enabled: "启用代理",
-    enabledStatus: "已启用",
-    disabledStatus: "未启用",
-    toggle: "代理开关",
-    connection: "连接配置",
-    protocol: "代理协议",
-    host: "代理地址",
-    port: "端口",
-    username: "用户名",
-    password: "密码",
-    hostPlaceholder: "请输入代理地址",
-    defaultStrategy: "新端口默认策略",
-    directDefault: "默认直连",
-    autoDefault: "默认自动分配",
-    proxyName: "配置名称",
-    proxyNamePlaceholder: "例如 香港 HTTP 01",
-    addProxy: "添加代理",
-    updateProxy: "更新代理",
-    newProxy: "新建",
-    edit: "编辑",
-    delete: "删除",
-    test: "测试",
-    enable: "启用",
-    disable: "停用",
-    checkStatus: "检测",
-    noProxy: "暂无代理配置",
-    noProxyHint: "",
-    listName: "名称",
-    listEndpoint: "代理地址",
-    listStatus: "状态",
-    listActions: "操作",
-    optional: "可选",
-    cancel: "取消",
-    save: "保存",
-    settings: "设置",
-  },
-  "en-US": {
-    title: "Proxy Management",
-    subtitle: "Proxy configs and port binding.",
-    network: "Network & Proxy",
-    enabled: "Enable Proxy",
-    enabledStatus: "Enabled",
-    disabledStatus: "Disabled",
-    toggle: "Proxy toggle",
-    connection: "Connection",
-    protocol: "Proxy Protocol",
-    host: "Proxy Host",
-    port: "Proxy Port",
-    username: "Username",
-    password: "Password",
-    hostPlaceholder: "Enter proxy host",
-    defaultStrategy: "Default strategy for new ports",
-    directDefault: "Direct by default",
-    autoDefault: "Auto assign by default",
-    proxyName: "Config name",
-    proxyNamePlaceholder: "e.g. Hong Kong HTTP 01",
-    addProxy: "Add proxy",
-    updateProxy: "Update proxy",
-    newProxy: "New",
-    edit: "Edit",
-    delete: "Delete",
-    test: "Test",
-    enable: "Enable",
-    disable: "Disable",
-    checkStatus: "Check",
-    noProxy: "No proxy config",
-    noProxyHint: "",
-    listName: "Name",
-    listEndpoint: "Endpoint",
-    listStatus: "Status",
-    listActions: "Actions",
-    optional: "Optional",
-    cancel: "Cancel",
-    save: "Save",
-    settings: "Settings",
-  },
-};
+type ProxyWindowCopyKey =
+  | "title"
+  | "subtitle"
+  | "network"
+  | "enabled"
+  | "enabledStatus"
+  | "disabledStatus"
+  | "toggle"
+  | "connection"
+  | "protocol"
+  | "host"
+  | "port"
+  | "username"
+  | "password"
+  | "hostPlaceholder"
+  | "defaultStrategy"
+  | "directDefault"
+  | "autoDefault"
+  | "proxyName"
+  | "proxyNamePlaceholder"
+  | "addProxy"
+  | "updateProxy"
+  | "newProxy"
+  | "edit"
+  | "delete"
+  | "test"
+  | "enable"
+  | "disable"
+  | "checkStatus"
+  | "noProxy"
+  | "noProxyHint"
+  | "listName"
+  | "listEndpoint"
+  | "listStatus"
+  | "listActions"
+  | "optional"
+  | "cancel"
+  | "save"
+  | "settings"
+  | "remark"
+  | "invalidProxy"
+  | "saveFailed"
+  | "deleteFailed"
+  | "testFailed"
+  | "failed"
+  | "checking"
+  | "unchecked"
+  | "ok"
+  | "closeProxySettings";
+
+type ProxyWindowCopy = Record<ProxyWindowCopyKey, string>;
+
+function proxyText(
+  zhCN: string,
+  enUS: string,
+  zhTW: string,
+  jaJP: string,
+  koKR: string,
+  thTH: string,
+  viVN: string,
+  idID: string,
+  esES: string,
+  ptBR: string,
+): DesktopUiLocalizedText {
+  return {
+    "zh-CN": zhCN,
+    "en-US": enUS,
+    "zh-TW": zhTW,
+    "ja-JP": jaJP,
+    "ko-KR": koKR,
+    "th-TH": thTH,
+    "vi-VN": viVN,
+    "id-ID": idID,
+    "es-ES": esES,
+    "pt-BR": ptBR,
+  };
+}
+
+const PROXY_WINDOW_TEXT = {
+  title: proxyText("代理管理", "Proxy Management", "代理管理", "プロキシ管理", "프록시 관리", "จัดการพร็อกซี", "Quản lý proxy", "Manajemen proksi", "Gestión de proxy", "Gerenciar proxy"),
+  subtitle: proxyText("代理配置与端口绑定。", "Proxy configs and port binding.", "代理設定與端口綁定。", "プロキシ設定とポート割り当て。", "프록시 설정과 포트 연결.", "การตั้งค่าพร็อกซีและการผูกพอร์ต", "Cấu hình proxy và gán cổng.", "Konfigurasi proksi dan pengikatan port.", "Configuración de proxy y asignación de puertos.", "Configurações de proxy e vínculo de portas."),
+  network: proxyText("网络与代理", "Network & Proxy", "網路與代理", "ネットワークとプロキシ", "네트워크 및 프록시", "เครือข่ายและพร็อกซี", "Mạng và proxy", "Jaringan & proksi", "Red y proxy", "Rede e proxy"),
+  enabled: proxyText("启用代理", "Enable Proxy", "啟用代理", "プロキシを有効化", "프록시 사용", "เปิดใช้พร็อกซี", "Bật proxy", "Aktifkan proksi", "Activar proxy", "Ativar proxy"),
+  enabledStatus: proxyText("已启用", "Enabled", "已啟用", "有効", "사용 중", "เปิดใช้แล้ว", "Đã bật", "Aktif", "Activado", "Ativado"),
+  disabledStatus: proxyText("未启用", "Disabled", "未啟用", "無効", "사용 안 함", "ปิดอยู่", "Đã tắt", "Nonaktif", "Desactivado", "Desativado"),
+  toggle: proxyText("代理开关", "Proxy toggle", "代理開關", "プロキシ切替", "프록시 전환", "สวิตช์พร็อกซี", "Công tắc proxy", "Sakelar proksi", "Interruptor de proxy", "Alternar proxy"),
+  connection: proxyText("连接配置", "Connection", "連線設定", "接続設定", "연결 설정", "การเชื่อมต่อ", "Kết nối", "Koneksi", "Conexión", "Conexão"),
+  protocol: proxyText("代理协议", "Proxy Protocol", "代理協議", "プロキシ方式", "프록시 프로토콜", "โปรโตคอลพร็อกซี", "Giao thức proxy", "Protokol proksi", "Protocolo proxy", "Protocolo do proxy"),
+  host: proxyText("代理地址", "Proxy Host", "代理地址", "プロキシホスト", "프록시 호스트", "โฮสต์พร็อกซี", "Máy chủ proxy", "Host proksi", "Host proxy", "Host do proxy"),
+  port: proxyText("端口", "Proxy Port", "端口", "ポート", "포트", "พอร์ต", "Cổng", "Port", "Puerto", "Porta"),
+  username: proxyText("用户名", "Username", "使用者名稱", "ユーザー名", "사용자 이름", "ชื่อผู้ใช้", "Tên người dùng", "Nama pengguna", "Usuario", "Usuário"),
+  password: proxyText("密码", "Password", "密碼", "パスワード", "비밀번호", "รหัสผ่าน", "Mật khẩu", "Kata sandi", "Contraseña", "Senha"),
+  hostPlaceholder: proxyText("请输入代理地址", "Enter proxy host", "請輸入代理地址", "プロキシホストを入力", "프록시 호스트 입력", "ป้อนโฮสต์พร็อกซี", "Nhập máy chủ proxy", "Masukkan host proksi", "Introduce el host proxy", "Informe o host do proxy"),
+  defaultStrategy: proxyText("新端口默认策略", "Default strategy for new ports", "新端口預設策略", "新規ポートの既定策略", "새 포트 기본 전략", "กลยุทธ์เริ่มต้นสำหรับพอร์ตใหม่", "Chiến lược mặc định cho cổng mới", "Strategi default port baru", "Estrategia predeterminada para puertos nuevos", "Estratégia padrão para novas portas"),
+  directDefault: proxyText("默认直连", "Direct by default", "預設直連", "既定で直結", "기본 직결", "เชื่อมต่อตรงเป็นค่าเริ่มต้น", "Mặc định kết nối trực tiếp", "Default langsung", "Directo por defecto", "Direto por padrão"),
+  autoDefault: proxyText("默认自动分配", "Auto assign by default", "預設自動分配", "既定で自動割り当て", "기본 자동 할당", "จัดสรรอัตโนมัติเป็นค่าเริ่มต้น", "Mặc định tự động phân bổ", "Default otomatis", "Asignar automáticamente por defecto", "Atribuição automática por padrão"),
+  proxyName: proxyText("配置名称", "Config name", "設定名稱", "設定名", "설정 이름", "ชื่อการตั้งค่า", "Tên cấu hình", "Nama konfigurasi", "Nombre de configuración", "Nome da configuração"),
+  proxyNamePlaceholder: proxyText("例如 香港 HTTP 01", "e.g. Hong Kong HTTP 01", "例如 香港 HTTP 01", "例: Hong Kong HTTP 01", "예: Hong Kong HTTP 01", "เช่น Hong Kong HTTP 01", "Ví dụ Hong Kong HTTP 01", "mis. Hong Kong HTTP 01", "p. ej. Hong Kong HTTP 01", "ex.: Hong Kong HTTP 01"),
+  addProxy: proxyText("添加代理", "Add proxy", "新增代理", "プロキシを追加", "프록시 추가", "เพิ่มพร็อกซี", "Thêm proxy", "Tambah proksi", "Añadir proxy", "Adicionar proxy"),
+  updateProxy: proxyText("更新代理", "Update proxy", "更新代理", "プロキシを更新", "프록시 업데이트", "อัปเดตพร็อกซี", "Cập nhật proxy", "Perbarui proksi", "Actualizar proxy", "Atualizar proxy"),
+  newProxy: proxyText("新建", "New", "新增", "新規", "새로 만들기", "ใหม่", "Tạo mới", "Baru", "Nuevo", "Novo"),
+  edit: proxyText("编辑", "Edit", "編輯", "編集", "편집", "แก้ไข", "Sửa", "Edit", "Editar", "Editar"),
+  delete: proxyText("删除", "Delete", "刪除", "削除", "삭제", "ลบ", "Xóa", "Hapus", "Eliminar", "Excluir"),
+  test: proxyText("测试", "Test", "測試", "テスト", "테스트", "ทดสอบ", "Kiểm tra", "Tes", "Probar", "Testar"),
+  enable: proxyText("启用", "Enable", "啟用", "有効化", "사용", "เปิดใช้", "Bật", "Aktifkan", "Activar", "Ativar"),
+  disable: proxyText("停用", "Disable", "停用", "無効化", "사용 안 함", "ปิดใช้", "Tắt", "Nonaktifkan", "Desactivar", "Desativar"),
+  checkStatus: proxyText("检测", "Checking", "檢測", "確認中", "확인 중", "กำลังตรวจสอบ", "Đang kiểm tra", "Memeriksa", "Comprobando", "Verificando"),
+  noProxy: proxyText("暂无代理配置", "No proxy config", "暫無代理設定", "プロキシ設定なし", "프록시 설정 없음", "ยังไม่มีการตั้งค่าพร็อกซี", "Chưa có cấu hình proxy", "Belum ada konfigurasi proksi", "Sin configuración de proxy", "Nenhuma configuração de proxy"),
+  noProxyHint: proxyText("", "", "", "", "", "", "", "", "", ""),
+  listName: proxyText("名称", "Name", "名稱", "名前", "이름", "ชื่อ", "Tên", "Nama", "Nombre", "Nome"),
+  listEndpoint: proxyText("代理地址", "Endpoint", "代理地址", "接続先", "엔드포인트", "ปลายทาง", "Điểm kết nối", "Endpoint", "Endpoint", "Endpoint"),
+  listStatus: proxyText("状态", "Status", "狀態", "状態", "상태", "สถานะ", "Trạng thái", "Status", "Estado", "Status"),
+  listActions: proxyText("操作", "Actions", "操作", "操作", "작업", "การทำงาน", "Thao tác", "Aksi", "Acciones", "Ações"),
+  optional: proxyText("可选", "Optional", "可選", "任意", "선택", "ไม่บังคับ", "Tùy chọn", "Opsional", "Opcional", "Opcional"),
+  cancel: proxyText("取消", "Cancel", "取消", "キャンセル", "취소", "ยกเลิก", "Hủy", "Batal", "Cancelar", "Cancelar"),
+  save: proxyText("保存", "Save", "儲存", "保存", "저장", "บันทึก", "Lưu", "Simpan", "Guardar", "Salvar"),
+  settings: proxyText("设置", "Settings", "設定", "設定", "설정", "ตั้งค่า", "Cài đặt", "Pengaturan", "Ajustes", "Configurações"),
+  remark: proxyText("备注", "Remark", "備註", "メモ", "비고", "หมายเหตุ", "Ghi chú", "Catatan", "Nota", "Observação"),
+  invalidProxy: proxyText("代理地址或端口不正确", "Invalid proxy host or port", "代理地址或端口不正確", "プロキシホストまたはポートが不正です", "프록시 호스트 또는 포트가 올바르지 않습니다", "โฮสต์หรือพอร์ตพร็อกซีไม่ถูกต้อง", "Máy chủ hoặc cổng proxy không hợp lệ", "Host atau port proksi tidak valid", "Host o puerto proxy no válido", "Host ou porta do proxy inválidos"),
+  saveFailed: proxyText("代理保存失败", "Failed to save proxy", "代理儲存失敗", "プロキシの保存に失敗しました", "프록시 저장 실패", "บันทึกพร็อกซีไม่สำเร็จ", "Lưu proxy thất bại", "Gagal menyimpan proksi", "No se pudo guardar el proxy", "Falha ao salvar o proxy"),
+  deleteFailed: proxyText("代理删除失败", "Failed to delete proxy", "代理刪除失敗", "プロキシの削除に失敗しました", "프록시 삭제 실패", "ลบพร็อกซีไม่สำเร็จ", "Xóa proxy thất bại", "Gagal menghapus proksi", "No se pudo eliminar el proxy", "Falha ao excluir o proxy"),
+  testFailed: proxyText("代理检测失败", "Failed to test proxy", "代理檢測失敗", "プロキシのテストに失敗しました", "프록시 테스트 실패", "ทดสอบพร็อกซีไม่สำเร็จ", "Kiểm tra proxy thất bại", "Gagal menguji proksi", "No se pudo probar el proxy", "Falha ao testar o proxy"),
+  failed: proxyText("连接失败", "Failed", "連線失敗", "接続失敗", "연결 실패", "เชื่อมต่อล้มเหลว", "Kết nối thất bại", "Gagal", "Falló", "Falhou"),
+  checking: proxyText("检测中", "Checking", "檢測中", "確認中", "확인 중", "กำลังตรวจสอบ", "Đang kiểm tra", "Memeriksa", "Comprobando", "Verificando"),
+  unchecked: proxyText("未检测", "Unchecked", "未檢測", "未確認", "미확인", "ยังไม่ตรวจสอบ", "Chưa kiểm tra", "Belum diperiksa", "Sin comprobar", "Não verificado"),
+  ok: proxyText("可用", "OK", "可用", "利用可能", "사용 가능", "พร้อมใช้", "Khả dụng", "OK", "OK", "OK"),
+  closeProxySettings: proxyText("关闭代理设置", "Close proxy settings", "關閉代理設定", "プロキシ設定を閉じる", "프록시 설정 닫기", "ปิดการตั้งค่าพร็อกซี", "Đóng cài đặt proxy", "Tutup pengaturan proksi", "Cerrar ajustes de proxy", "Fechar configurações de proxy"),
+} satisfies Record<ProxyWindowCopyKey, DesktopUiLocalizedText>;
+
+function resolveProxyWindowCopy(locale: ProxySettingsLocale): ProxyWindowCopy {
+  return Object.fromEntries(
+    Object.entries(PROXY_WINDOW_TEXT).map(([key, values]) => [
+      key,
+      resolveDesktopUiLocalizedText(locale, values),
+    ]),
+  ) as ProxyWindowCopy;
+}
 
 function resolveLocale(value: string | null): ProxySettingsLocale {
   return normalizeDesktopUiLocale(value) ?? 'zh-CN';
@@ -287,24 +304,20 @@ function mapSocialProxyToDraft(
 
 function formatProxyStatus(
   proxy: DesktopSocialProxyConfigV1,
-  locale: ProxySettingsLocale,
+  copy: ProxyWindowCopy,
 ) {
   if (proxy.lastCheckStatus === "ok") {
     return proxy.lastEgressIp
-      ? isChineseDesktopUiLocale(locale)
-        ? `可用 · ${proxy.lastEgressIp}${proxy.lastGeoText ? ` · ${proxy.lastGeoText}` : ""}`
-        : `OK · ${proxy.lastEgressIp}${proxy.lastGeoText ? ` · ${proxy.lastGeoText}` : ""}`
-      : isChineseDesktopUiLocale(locale)
-        ? "可用"
-        : "OK";
+      ? `${copy.ok} · ${proxy.lastEgressIp}${proxy.lastGeoText ? ` · ${proxy.lastGeoText}` : ""}`
+      : copy.ok;
   }
   if (proxy.lastCheckStatus === "failed") {
-    return proxy.lastGeoText || (isChineseDesktopUiLocale(locale) ? "连接失败" : "Failed");
+    return proxy.lastGeoText || copy.failed;
   }
   if (proxy.lastCheckStatus === "checking") {
-    return isChineseDesktopUiLocale(locale) ? "检测中" : "Checking";
+    return copy.checking;
   }
-  return isChineseDesktopUiLocale(locale) ? "未检测" : "Unchecked";
+  return copy.unchecked;
 }
 
 export function ProxyManagementPanel({
@@ -323,8 +336,7 @@ export function ProxyManagementPanel({
   openAddProxySignal?: number;
   openDefaultStrategySignal?: number;
 }) {
-  const copyLocale = isChineseDesktopUiLocale(locale) ? "zh-CN" : "en-US";
-  const copy = PROXY_WINDOW_COPY[copyLocale];
+  const copy = resolveProxyWindowCopy(locale);
   const [draft, setDraft] = useState<LoginProxyConfig>(() => loadProxyConfig());
   const [localPersistence, setLocalPersistence] =
     useState<DesktopLocalPersistenceSnapshotV1 | null>(null);
@@ -422,11 +434,7 @@ export function ProxyManagementPanel({
       port <= 0 ||
       port > 65535
     ) {
-      setSocialError(
-        isChineseDesktopUiLocale(locale)
-          ? "代理地址或端口不正确"
-          : "Invalid proxy host or port",
-      );
+      setSocialError(copy.invalidProxy);
       return;
     }
     setSavingSocial(true);
@@ -453,9 +461,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : isChineseDesktopUiLocale(locale)
-            ? "代理保存失败"
-            : "Failed to save proxy",
+          : copy.saveFailed,
       );
     } finally {
       setSavingSocial(false);
@@ -493,9 +499,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : isChineseDesktopUiLocale(locale)
-            ? "代理删除失败"
-            : "Failed to delete proxy",
+          : copy.deleteFailed,
       );
     }
   }
@@ -524,9 +528,7 @@ export function ProxyManagementPanel({
       setSocialError(
         error instanceof Error
           ? error.message
-          : isChineseDesktopUiLocale(locale)
-            ? "代理检测失败"
-            : "Failed to test proxy",
+          : copy.testFailed,
       );
     } finally {
       setTestingProxyId(null);
@@ -715,7 +717,7 @@ export function ProxyManagementPanel({
                         className="login-proxy-modal__proxy-status"
                         data-enabled={proxy.enabled ? "true" : "false"}
                       >
-                        {formatProxyStatus(proxy, locale)}
+                        {formatProxyStatus(proxy, copy)}
                       </span>
                     </td>
                     <td className="login-proxy-modal__proxy-cell login-proxy-modal__proxy-cell--actions">
@@ -894,7 +896,7 @@ export function ProxyManagementPanel({
                 </label>
               </div>
               <label className="login-proxy-modal__field login-proxy-modal__field--wide">
-                <span>{isChineseDesktopUiLocale(locale) ? "备注" : "Remark"}</span>
+                <span>{copy.remark}</span>
                 <input
                   className="login-proxy-modal__input"
                   value={socialDraft.remark}
@@ -1021,7 +1023,7 @@ export function ProxySettingsWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("locale"));
   const theme = resolveWindowThemeFromLocation();
-  const copy = PROXY_WINDOW_COPY[isChineseDesktopUiLocale(locale) ? "zh-CN" : "en-US"];
+  const copy = resolveProxyWindowCopy(locale);
 
   useEffect(() => {
     document.title = copy.title;
@@ -1059,9 +1061,7 @@ export function ProxySettingsWindowApp() {
           <button
             type="button"
             className="login-proxy-window__close window-no-drag"
-            aria-label={
-              isChineseDesktopUiLocale(locale) ? "关闭代理设置" : "Close proxy settings"
-            }
+            aria-label={copy.closeProxySettings}
             onClick={() => window.close()}
           >
             <IconX size={18} stroke={1.8} />

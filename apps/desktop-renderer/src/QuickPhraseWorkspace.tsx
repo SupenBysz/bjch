@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale } from './i18n/locales';
+import { resolveDesktopUiLocalizedText } from './i18n/locales';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -97,6 +97,832 @@ const quickPhraseModalClassNames = {
   body: 'quick-phrase-modal-shell'
 };
 
+type QuickPhraseLocalizedText = Parameters<typeof resolveDesktopUiLocalizedText>[1];
+type QuickPhraseTextKey =
+  | 'capability.enabled'
+  | 'capability.readOnly'
+  | 'capability.cached'
+  | 'capability.disabled'
+  | 'capability.uninstalled'
+  | 'hint.enabled'
+  | 'hint.readOnly'
+  | 'hint.degraded'
+  | 'hint.uninstalled'
+  | 'hint.disabled'
+  | 'uncategorized'
+  | 'unknownCategory'
+  | 'error.required'
+  | 'error.noImportRows'
+  | 'confirm.deleteCategory'
+  | 'confirm.deletePhrase'
+  | 'title'
+  | 'lead'
+  | 'searchPlaceholder'
+  | 'status.enabled'
+  | 'status.disabled'
+  | 'status.all'
+  | 'platformExample'
+  | 'platformExampleWithValue'
+  | 'expandAll'
+  | 'collapseAll'
+  | 'newCategory'
+  | 'import'
+  | 'newPhrase'
+  | 'table.nameContent'
+  | 'table.platform'
+  | 'table.tags'
+  | 'table.status'
+  | 'table.actions'
+  | 'loading'
+  | 'itemCount'
+  | 'addPhrase'
+  | 'edit'
+  | 'emptyFilter'
+  | 'emptyTitle'
+  | 'emptyLead'
+  | 'renameCategory'
+  | 'categoryName'
+  | 'cancel'
+  | 'saving'
+  | 'save'
+  | 'editPhrase'
+  | 'phraseTitle'
+  | 'content'
+  | 'category'
+  | 'platformScope'
+  | 'platformScopeDescription'
+  | 'variables'
+  | 'importPreview'
+  | 'summary.total'
+  | 'summary.valid'
+  | 'summary.duplicate'
+  | 'summary.error'
+  | 'line'
+  | 'reason'
+  | 'close'
+  | 'commitImport';
+
+const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = {
+  'capability.enabled': {
+    'zh-CN': '可用',
+    'en-US': 'Enabled',
+    'zh-TW': '可用',
+    'ja-JP': '利用可能',
+    'ko-KR': '사용 가능',
+    'th-TH': 'พร้อมใช้',
+    'vi-VN': 'Khả dụng',
+    'id-ID': 'Aktif',
+    'es-ES': 'Disponible',
+    'pt-BR': 'Disponível'
+  },
+  'capability.readOnly': {
+    'zh-CN': '只读',
+    'en-US': 'Read only',
+    'zh-TW': '唯讀',
+    'ja-JP': '読み取り専用',
+    'ko-KR': '읽기 전용',
+    'th-TH': 'อ่านอย่างเดียว',
+    'vi-VN': 'Chỉ đọc',
+    'id-ID': 'Hanya baca',
+    'es-ES': 'Solo lectura',
+    'pt-BR': 'Somente leitura'
+  },
+  'capability.cached': {
+    'zh-CN': '缓存视图',
+    'en-US': 'Cached',
+    'zh-TW': '快取視圖',
+    'ja-JP': 'キャッシュ',
+    'ko-KR': '캐시 보기',
+    'th-TH': 'แคช',
+    'vi-VN': 'Bản nhớ đệm',
+    'id-ID': 'Cache',
+    'es-ES': 'Caché',
+    'pt-BR': 'Cache'
+  },
+  'capability.disabled': {
+    'zh-CN': '已停用',
+    'en-US': 'Disabled',
+    'zh-TW': '已停用',
+    'ja-JP': '無効',
+    'ko-KR': '비활성',
+    'th-TH': 'ปิดใช้งาน',
+    'vi-VN': 'Đã tắt',
+    'id-ID': 'Nonaktif',
+    'es-ES': 'Desactivado',
+    'pt-BR': 'Desativado'
+  },
+  'capability.uninstalled': {
+    'zh-CN': '未安装',
+    'en-US': 'Uninstalled',
+    'zh-TW': '未安裝',
+    'ja-JP': '未インストール',
+    'ko-KR': '미설치',
+    'th-TH': 'ยังไม่ติดตั้ง',
+    'vi-VN': 'Chưa cài',
+    'id-ID': 'Belum terpasang',
+    'es-ES': 'No instalado',
+    'pt-BR': 'Não instalado'
+  },
+  'hint.enabled': {
+    'zh-CN': '可以管理个人快捷话术库。',
+    'en-US': 'Personal quick phrases are manageable.',
+    'zh-TW': '可以管理個人快捷話術庫。',
+    'ja-JP': '個人クイック返信を管理できます。',
+    'ko-KR': '개인 빠른 답변을 관리할 수 있습니다.',
+    'th-TH': 'จัดการคลังคำตอบด่วนส่วนตัวได้',
+    'vi-VN': 'Có thể quản lý kho câu trả lời nhanh cá nhân.',
+    'id-ID': 'Frasa cepat pribadi dapat dikelola.',
+    'es-ES': 'Puedes gestionar respuestas rápidas personales.',
+    'pt-BR': 'Você pode gerenciar respostas rápidas pessoais.'
+  },
+  'hint.readOnly': {
+    'zh-CN': '当前为只读状态，可以查询和导出，不能新增、编辑、删除、排序或导入。',
+    'en-US': 'Read-only mode. Query and export are available; writes, reorder, and import are blocked.',
+    'zh-TW': '目前為唯讀狀態，可以查詢與匯出，不能新增、編輯、刪除、排序或匯入。',
+    'ja-JP': '読み取り専用です。検索とエクスポートのみ利用できます。',
+    'ko-KR': '읽기 전용입니다. 조회와 내보내기만 사용할 수 있습니다.',
+    'th-TH': 'โหมดอ่านอย่างเดียว ค้นหาและส่งออกได้ แต่แก้ไขไม่ได้',
+    'vi-VN': 'Chế độ chỉ đọc. Có thể tra cứu và xuất, không thể ghi hoặc nhập.',
+    'id-ID': 'Mode hanya baca. Pencarian dan ekspor tersedia; perubahan diblokir.',
+    'es-ES': 'Modo solo lectura. Puedes consultar y exportar, pero no modificar.',
+    'pt-BR': 'Modo somente leitura. Consulta e exportação disponíveis; alterações bloqueadas.'
+  },
+  'hint.degraded': {
+    'zh-CN': '服务暂不可用，当前只展示会话缓存，并禁止写操作。',
+    'en-US': 'Service is unavailable. Showing session cache only and blocking writes.',
+    'zh-TW': '服務暫不可用，目前只顯示會話快取並禁止寫入。',
+    'ja-JP': 'サービスが利用できません。キャッシュ表示のみで書き込みは停止中です。',
+    'ko-KR': '서비스를 사용할 수 없어 캐시만 표시하고 쓰기는 차단됩니다.',
+    'th-TH': 'บริการไม่พร้อม ใช้ได้เฉพาะแคชและปิดการเขียน',
+    'vi-VN': 'Dịch vụ chưa khả dụng, chỉ hiển thị bộ nhớ đệm và chặn ghi.',
+    'id-ID': 'Layanan tidak tersedia. Hanya cache sesi yang ditampilkan.',
+    'es-ES': 'Servicio no disponible. Solo se muestra la caché y se bloquean cambios.',
+    'pt-BR': 'Serviço indisponível. Apenas cache da sessão é exibido.'
+  },
+  'hint.uninstalled': {
+    'zh-CN': '快捷话术能力未安装。',
+    'en-US': 'Quick phrase capability is not installed.',
+    'zh-TW': '快捷話術能力未安裝。',
+    'ja-JP': 'クイック返信機能が未インストールです。',
+    'ko-KR': '빠른 답변 기능이 설치되지 않았습니다.',
+    'th-TH': 'ยังไม่ได้ติดตั้งคำตอบด่วน',
+    'vi-VN': 'Chưa cài tính năng câu trả lời nhanh.',
+    'id-ID': 'Fitur frasa cepat belum terpasang.',
+    'es-ES': 'La función de respuestas rápidas no está instalada.',
+    'pt-BR': 'O recurso de respostas rápidas não está instalado.'
+  },
+  'hint.disabled': {
+    'zh-CN': '快捷话术能力已停用。',
+    'en-US': 'Quick phrase capability is disabled.',
+    'zh-TW': '快捷話術能力已停用。',
+    'ja-JP': 'クイック返信機能は無効です。',
+    'ko-KR': '빠른 답변 기능이 비활성화되었습니다.',
+    'th-TH': 'ปิดใช้งานคำตอบด่วนแล้ว',
+    'vi-VN': 'Tính năng câu trả lời nhanh đã tắt.',
+    'id-ID': 'Fitur frasa cepat dinonaktifkan.',
+    'es-ES': 'La función de respuestas rápidas está desactivada.',
+    'pt-BR': 'O recurso de respostas rápidas está desativado.'
+  },
+  uncategorized: {
+    'zh-CN': '未分类',
+    'en-US': 'Uncategorized',
+    'zh-TW': '未分類',
+    'ja-JP': '未分類',
+    'ko-KR': '미분류',
+    'th-TH': 'ไม่จัดหมวดหมู่',
+    'vi-VN': 'Chưa phân loại',
+    'id-ID': 'Tanpa kategori',
+    'es-ES': 'Sin categoría',
+    'pt-BR': 'Sem categoria'
+  },
+  unknownCategory: {
+    'zh-CN': '未知分类',
+    'en-US': 'Unknown Category',
+    'zh-TW': '未知分類',
+    'ja-JP': '不明な分類',
+    'ko-KR': '알 수 없는 분류',
+    'th-TH': 'หมวดหมู่ไม่ทราบ',
+    'vi-VN': 'Danh mục không rõ',
+    'id-ID': 'Kategori tidak dikenal',
+    'es-ES': 'Categoría desconocida',
+    'pt-BR': 'Categoria desconhecida'
+  },
+  'error.required': {
+    'zh-CN': '标题和内容不能为空',
+    'en-US': 'Title and content are required',
+    'zh-TW': '標題和內容不能為空',
+    'ja-JP': 'タイトルと内容は必須です',
+    'ko-KR': '제목과 내용은 필수입니다',
+    'th-TH': 'ต้องมีชื่อและเนื้อหา',
+    'vi-VN': 'Cần nhập tiêu đề và nội dung',
+    'id-ID': 'Judul dan isi wajib diisi',
+    'es-ES': 'Título y contenido son obligatorios',
+    'pt-BR': 'Título e conteúdo são obrigatórios'
+  },
+  'error.noImportRows': {
+    'zh-CN': '没有解析到可导入行',
+    'en-US': 'No import rows parsed',
+    'zh-TW': '沒有解析到可匯入行',
+    'ja-JP': 'インポート可能な行がありません',
+    'ko-KR': '가져올 행을 찾지 못했습니다',
+    'th-TH': 'ไม่พบแถวสำหรับนำเข้า',
+    'vi-VN': 'Không có dòng nhập hợp lệ',
+    'id-ID': 'Tidak ada baris impor',
+    'es-ES': 'No se encontraron filas para importar',
+    'pt-BR': 'Nenhuma linha para importar'
+  },
+  'confirm.deleteCategory': {
+    'zh-CN': '确认删除分类「{name}」？分类下的话术会转为未分类。',
+    'en-US': 'Delete category "{name}"? Its phrases will become uncategorized.',
+    'zh-TW': '確認刪除分類「{name}」？分類下的話術會轉為未分類。',
+    'ja-JP': '分類「{name}」を削除しますか？配下の返信は未分類になります。',
+    'ko-KR': '분류 "{name}"을 삭제할까요? 포함된 답변은 미분류로 이동합니다.',
+    'th-TH': 'ลบหมวดหมู่ "{name}" หรือไม่ คำตอบในนั้นจะย้ายไปไม่จัดหมวดหมู่',
+    'vi-VN': 'Xóa danh mục "{name}"? Các câu trả lời sẽ chuyển sang chưa phân loại.',
+    'id-ID': 'Hapus kategori "{name}"? Frasa di dalamnya menjadi tanpa kategori.',
+    'es-ES': '¿Eliminar la categoría "{name}"? Sus frases pasarán a sin categoría.',
+    'pt-BR': 'Excluir a categoria "{name}"? As frases ficarão sem categoria.'
+  },
+  'confirm.deletePhrase': {
+    'zh-CN': '确认删除「{name}」？',
+    'en-US': 'Delete "{name}"?',
+    'zh-TW': '確認刪除「{name}」？',
+    'ja-JP': '「{name}」を削除しますか？',
+    'ko-KR': '"{name}"을 삭제할까요?',
+    'th-TH': 'ลบ "{name}" หรือไม่',
+    'vi-VN': 'Xóa "{name}"?',
+    'id-ID': 'Hapus "{name}"?',
+    'es-ES': '¿Eliminar "{name}"?',
+    'pt-BR': 'Excluir "{name}"?'
+  },
+  title: {
+    'zh-CN': '快捷话术管理',
+    'en-US': 'Quick Phrases',
+    'zh-TW': '快捷話術管理',
+    'ja-JP': 'クイック返信',
+    'ko-KR': '빠른 답변',
+    'th-TH': 'คำตอบด่วน',
+    'vi-VN': 'Câu trả lời nhanh',
+    'id-ID': 'Frasa cepat',
+    'es-ES': 'Respuestas rápidas',
+    'pt-BR': 'Respostas rápidas'
+  },
+  lead: {
+    'zh-CN': '以树列表管理个人话术库、分类、导入导出和平台适用范围。',
+    'en-US': 'Manage personal phrases, categories, imports, exports, and platform scope in a tree list.',
+    'zh-TW': '以樹狀列表管理個人話術庫、分類、匯入匯出和平台適用範圍。',
+    'ja-JP': 'ツリー一覧で個人返信、分類、インポート、エクスポート、平台範囲を管理します。',
+    'ko-KR': '트리 목록에서 개인 답변, 분류, 가져오기, 내보내기, 플랫폼 범위를 관리합니다.',
+    'th-TH': 'จัดการคำตอบส่วนตัว หมวดหมู่ นำเข้า ส่งออก และขอบเขตแพลตฟอร์มในรายการแบบต้นไม้',
+    'vi-VN': 'Quản lý câu trả lời cá nhân, danh mục, nhập, xuất và phạm vi nền tảng trong dạng cây.',
+    'id-ID': 'Kelola frasa pribadi, kategori, impor, ekspor, dan cakupan platform dalam daftar pohon.',
+    'es-ES': 'Gestiona frases personales, categorías, importación, exportación y alcance de plataforma en árbol.',
+    'pt-BR': 'Gerencie frases pessoais, categorias, importação, exportação e escopo de plataforma em árvore.'
+  },
+  searchPlaceholder: {
+    'zh-CN': '搜索标题、内容或标签',
+    'en-US': 'Search title, content, or tags',
+    'zh-TW': '搜尋標題、內容或標籤',
+    'ja-JP': 'タイトル、内容、タグを検索',
+    'ko-KR': '제목, 내용 또는 태그 검색',
+    'th-TH': 'ค้นหาชื่อ เนื้อหา หรือแท็ก',
+    'vi-VN': 'Tìm tiêu đề, nội dung hoặc thẻ',
+    'id-ID': 'Cari judul, isi, atau tag',
+    'es-ES': 'Buscar título, contenido o etiquetas',
+    'pt-BR': 'Buscar título, conteúdo ou tags'
+  },
+  'status.enabled': {
+    'zh-CN': '启用',
+    'en-US': 'Enabled',
+    'zh-TW': '啟用',
+    'ja-JP': '有効',
+    'ko-KR': '사용',
+    'th-TH': 'เปิดใช้',
+    'vi-VN': 'Bật',
+    'id-ID': 'Aktif',
+    'es-ES': 'Activo',
+    'pt-BR': 'Ativo'
+  },
+  'status.disabled': {
+    'zh-CN': '停用',
+    'en-US': 'Disabled',
+    'zh-TW': '停用',
+    'ja-JP': '無効',
+    'ko-KR': '비활성',
+    'th-TH': 'ปิดใช้',
+    'vi-VN': 'Tắt',
+    'id-ID': 'Nonaktif',
+    'es-ES': 'Inactivo',
+    'pt-BR': 'Inativo'
+  },
+  'status.all': {
+    'zh-CN': '全部状态',
+    'en-US': 'All statuses',
+    'zh-TW': '全部狀態',
+    'ja-JP': 'すべての状態',
+    'ko-KR': '전체 상태',
+    'th-TH': 'ทุกสถานะ',
+    'vi-VN': 'Tất cả trạng thái',
+    'id-ID': 'Semua status',
+    'es-ES': 'Todos los estados',
+    'pt-BR': 'Todos os status'
+  },
+  platformExample: {
+    'zh-CN': '平台范围，例如 telegram',
+    'en-US': 'Platform, e.g. telegram',
+    'zh-TW': '平台範圍，例如 telegram',
+    'ja-JP': '平台範囲、例：telegram',
+    'ko-KR': '플랫폼 범위, 예: telegram',
+    'th-TH': 'แพลตฟอร์ม เช่น telegram',
+    'vi-VN': 'Nền tảng, ví dụ telegram',
+    'id-ID': 'Platform, mis. telegram',
+    'es-ES': 'Plataforma, p. ej. telegram',
+    'pt-BR': 'Plataforma, ex. telegram'
+  },
+  platformExampleWithValue: {
+    'zh-CN': '平台范围，例如 {platform}',
+    'en-US': 'Platform, e.g. {platform}',
+    'zh-TW': '平台範圍，例如 {platform}',
+    'ja-JP': '平台範囲、例：{platform}',
+    'ko-KR': '플랫폼 범위, 예: {platform}',
+    'th-TH': 'แพลตฟอร์ม เช่น {platform}',
+    'vi-VN': 'Nền tảng, ví dụ {platform}',
+    'id-ID': 'Platform, mis. {platform}',
+    'es-ES': 'Plataforma, p. ej. {platform}',
+    'pt-BR': 'Plataforma, ex. {platform}'
+  },
+  expandAll: {
+    'zh-CN': '展开全部',
+    'en-US': 'Expand',
+    'zh-TW': '展開全部',
+    'ja-JP': 'すべて展開',
+    'ko-KR': '전체 펼치기',
+    'th-TH': 'ขยายทั้งหมด',
+    'vi-VN': 'Mở rộng',
+    'id-ID': 'Buka semua',
+    'es-ES': 'Expandir',
+    'pt-BR': 'Expandir'
+  },
+  collapseAll: {
+    'zh-CN': '收起全部',
+    'en-US': 'Collapse',
+    'zh-TW': '收起全部',
+    'ja-JP': 'すべて折りたたむ',
+    'ko-KR': '전체 접기',
+    'th-TH': 'ย่อทั้งหมด',
+    'vi-VN': 'Thu gọn',
+    'id-ID': 'Tutup semua',
+    'es-ES': 'Contraer',
+    'pt-BR': 'Recolher'
+  },
+  newCategory: {
+    'zh-CN': '新增分类',
+    'en-US': 'New Category',
+    'zh-TW': '新增分類',
+    'ja-JP': '新規分類',
+    'ko-KR': '분류 추가',
+    'th-TH': 'เพิ่มหมวดหมู่',
+    'vi-VN': 'Danh mục mới',
+    'id-ID': 'Kategori baru',
+    'es-ES': 'Nueva categoría',
+    'pt-BR': 'Nova categoria'
+  },
+  import: {
+    'zh-CN': '导入',
+    'en-US': 'Import',
+    'zh-TW': '匯入',
+    'ja-JP': 'インポート',
+    'ko-KR': '가져오기',
+    'th-TH': 'นำเข้า',
+    'vi-VN': 'Nhập',
+    'id-ID': 'Impor',
+    'es-ES': 'Importar',
+    'pt-BR': 'Importar'
+  },
+  newPhrase: {
+    'zh-CN': '新增话术',
+    'en-US': 'New Phrase',
+    'zh-TW': '新增話術',
+    'ja-JP': '新規返信',
+    'ko-KR': '답변 추가',
+    'th-TH': 'เพิ่มคำตอบ',
+    'vi-VN': 'Câu mới',
+    'id-ID': 'Frasa baru',
+    'es-ES': 'Nueva frase',
+    'pt-BR': 'Nova frase'
+  },
+  'table.nameContent': {
+    'zh-CN': '名称 / 内容',
+    'en-US': 'Name / Content',
+    'zh-TW': '名稱 / 內容',
+    'ja-JP': '名前 / 内容',
+    'ko-KR': '이름 / 내용',
+    'th-TH': 'ชื่อ / เนื้อหา',
+    'vi-VN': 'Tên / Nội dung',
+    'id-ID': 'Nama / Isi',
+    'es-ES': 'Nombre / Contenido',
+    'pt-BR': 'Nome / Conteúdo'
+  },
+  'table.platform': {
+    'zh-CN': '平台',
+    'en-US': 'Platform',
+    'zh-TW': '平台',
+    'ja-JP': '平台',
+    'ko-KR': '플랫폼',
+    'th-TH': 'แพลตฟอร์ม',
+    'vi-VN': 'Nền tảng',
+    'id-ID': 'Platform',
+    'es-ES': 'Plataforma',
+    'pt-BR': 'Plataforma'
+  },
+  'table.tags': {
+    'zh-CN': '标签',
+    'en-US': 'Tags',
+    'zh-TW': '標籤',
+    'ja-JP': 'タグ',
+    'ko-KR': '태그',
+    'th-TH': 'แท็ก',
+    'vi-VN': 'Thẻ',
+    'id-ID': 'Tag',
+    'es-ES': 'Etiquetas',
+    'pt-BR': 'Tags'
+  },
+  'table.status': {
+    'zh-CN': '状态',
+    'en-US': 'Status',
+    'zh-TW': '狀態',
+    'ja-JP': '状態',
+    'ko-KR': '상태',
+    'th-TH': 'สถานะ',
+    'vi-VN': 'Trạng thái',
+    'id-ID': 'Status',
+    'es-ES': 'Estado',
+    'pt-BR': 'Status'
+  },
+  'table.actions': {
+    'zh-CN': '操作',
+    'en-US': 'Actions',
+    'zh-TW': '操作',
+    'ja-JP': '操作',
+    'ko-KR': '작업',
+    'th-TH': 'การทำงาน',
+    'vi-VN': 'Thao tác',
+    'id-ID': 'Aksi',
+    'es-ES': 'Acciones',
+    'pt-BR': 'Ações'
+  },
+  loading: {
+    'zh-CN': '正在加载快捷话术…',
+    'en-US': 'Loading quick phrases...',
+    'zh-TW': '正在載入快捷話術…',
+    'ja-JP': 'クイック返信を読み込み中…',
+    'ko-KR': '빠른 답변을 불러오는 중…',
+    'th-TH': 'กำลังโหลดคำตอบด่วน...',
+    'vi-VN': 'Đang tải câu trả lời nhanh...',
+    'id-ID': 'Memuat frasa cepat...',
+    'es-ES': 'Cargando respuestas rápidas...',
+    'pt-BR': 'Carregando respostas rápidas...'
+  },
+  itemCount: {
+    'zh-CN': '{count} 条',
+    'en-US': '{count} items',
+    'zh-TW': '{count} 條',
+    'ja-JP': '{count} 件',
+    'ko-KR': '{count}개',
+    'th-TH': '{count} รายการ',
+    'vi-VN': '{count} mục',
+    'id-ID': '{count} item',
+    'es-ES': '{count} elementos',
+    'pt-BR': '{count} itens'
+  },
+  addPhrase: {
+    'zh-CN': '新增话术',
+    'en-US': 'Add Phrase',
+    'zh-TW': '新增話術',
+    'ja-JP': '返信を追加',
+    'ko-KR': '답변 추가',
+    'th-TH': 'เพิ่มคำตอบ',
+    'vi-VN': 'Thêm câu',
+    'id-ID': 'Tambah frasa',
+    'es-ES': 'Añadir frase',
+    'pt-BR': 'Adicionar frase'
+  },
+  edit: {
+    'zh-CN': '编辑',
+    'en-US': 'Edit',
+    'zh-TW': '編輯',
+    'ja-JP': '編集',
+    'ko-KR': '편집',
+    'th-TH': 'แก้ไข',
+    'vi-VN': 'Sửa',
+    'id-ID': 'Edit',
+    'es-ES': 'Editar',
+    'pt-BR': 'Editar'
+  },
+  emptyFilter: {
+    'zh-CN': '当前筛选下没有话术。',
+    'en-US': 'No phrases match the current filters.',
+    'zh-TW': '目前篩選下沒有話術。',
+    'ja-JP': '現在の条件に一致する返信はありません。',
+    'ko-KR': '현재 필터에 맞는 답변이 없습니다.',
+    'th-TH': 'ไม่มีคำตอบตามตัวกรองปัจจุบัน',
+    'vi-VN': 'Không có câu nào khớp bộ lọc.',
+    'id-ID': 'Tidak ada frasa untuk filter ini.',
+    'es-ES': 'No hay frases para los filtros actuales.',
+    'pt-BR': 'Nenhuma frase corresponde aos filtros.'
+  },
+  emptyTitle: {
+    'zh-CN': '暂无话术',
+    'en-US': 'No phrases yet',
+    'zh-TW': '暫無話術',
+    'ja-JP': '返信はまだありません',
+    'ko-KR': '아직 답변이 없습니다',
+    'th-TH': 'ยังไม่มีคำตอบ',
+    'vi-VN': 'Chưa có câu trả lời',
+    'id-ID': 'Belum ada frasa',
+    'es-ES': 'Aún no hay frases',
+    'pt-BR': 'Ainda não há frases'
+  },
+  emptyLead: {
+    'zh-CN': '可以新增话术或导入 CSV/JSON。',
+    'en-US': 'Create a phrase or import CSV/JSON.',
+    'zh-TW': '可以新增話術或匯入 CSV/JSON。',
+    'ja-JP': '返信を作成するか CSV/JSON をインポートしてください。',
+    'ko-KR': '답변을 만들거나 CSV/JSON을 가져오세요.',
+    'th-TH': 'สร้างคำตอบหรือนำเข้า CSV/JSON',
+    'vi-VN': 'Tạo câu trả lời hoặc nhập CSV/JSON.',
+    'id-ID': 'Buat frasa atau impor CSV/JSON.',
+    'es-ES': 'Crea una frase o importa CSV/JSON.',
+    'pt-BR': 'Crie uma frase ou importe CSV/JSON.'
+  },
+  renameCategory: {
+    'zh-CN': '重命名分类',
+    'en-US': 'Rename Category',
+    'zh-TW': '重新命名分類',
+    'ja-JP': '分類名を変更',
+    'ko-KR': '분류 이름 변경',
+    'th-TH': 'เปลี่ยนชื่อหมวดหมู่',
+    'vi-VN': 'Đổi tên danh mục',
+    'id-ID': 'Ganti nama kategori',
+    'es-ES': 'Renombrar categoría',
+    'pt-BR': 'Renomear categoria'
+  },
+  categoryName: {
+    'zh-CN': '分类名称',
+    'en-US': 'Category name',
+    'zh-TW': '分類名稱',
+    'ja-JP': '分類名',
+    'ko-KR': '분류 이름',
+    'th-TH': 'ชื่อหมวดหมู่',
+    'vi-VN': 'Tên danh mục',
+    'id-ID': 'Nama kategori',
+    'es-ES': 'Nombre de categoría',
+    'pt-BR': 'Nome da categoria'
+  },
+  cancel: {
+    'zh-CN': '取消',
+    'en-US': 'Cancel',
+    'zh-TW': '取消',
+    'ja-JP': 'キャンセル',
+    'ko-KR': '취소',
+    'th-TH': 'ยกเลิก',
+    'vi-VN': 'Hủy',
+    'id-ID': 'Batal',
+    'es-ES': 'Cancelar',
+    'pt-BR': 'Cancelar'
+  },
+  saving: {
+    'zh-CN': '保存中…',
+    'en-US': 'Saving...',
+    'zh-TW': '儲存中…',
+    'ja-JP': '保存中…',
+    'ko-KR': '저장 중…',
+    'th-TH': 'กำลังบันทึก...',
+    'vi-VN': 'Đang lưu...',
+    'id-ID': 'Menyimpan...',
+    'es-ES': 'Guardando...',
+    'pt-BR': 'Salvando...'
+  },
+  save: {
+    'zh-CN': '保存',
+    'en-US': 'Save',
+    'zh-TW': '儲存',
+    'ja-JP': '保存',
+    'ko-KR': '저장',
+    'th-TH': 'บันทึก',
+    'vi-VN': 'Lưu',
+    'id-ID': 'Simpan',
+    'es-ES': 'Guardar',
+    'pt-BR': 'Salvar'
+  },
+  editPhrase: {
+    'zh-CN': '编辑话术',
+    'en-US': 'Edit Phrase',
+    'zh-TW': '編輯話術',
+    'ja-JP': '返信を編集',
+    'ko-KR': '답변 편집',
+    'th-TH': 'แก้ไขคำตอบ',
+    'vi-VN': 'Sửa câu trả lời',
+    'id-ID': 'Edit frasa',
+    'es-ES': 'Editar frase',
+    'pt-BR': 'Editar frase'
+  },
+  phraseTitle: {
+    'zh-CN': '标题',
+    'en-US': 'Title',
+    'zh-TW': '標題',
+    'ja-JP': 'タイトル',
+    'ko-KR': '제목',
+    'th-TH': 'ชื่อ',
+    'vi-VN': 'Tiêu đề',
+    'id-ID': 'Judul',
+    'es-ES': 'Título',
+    'pt-BR': 'Título'
+  },
+  content: {
+    'zh-CN': '内容',
+    'en-US': 'Content',
+    'zh-TW': '內容',
+    'ja-JP': '内容',
+    'ko-KR': '내용',
+    'th-TH': 'เนื้อหา',
+    'vi-VN': 'Nội dung',
+    'id-ID': 'Isi',
+    'es-ES': 'Contenido',
+    'pt-BR': 'Conteúdo'
+  },
+  category: {
+    'zh-CN': '分类',
+    'en-US': 'Category',
+    'zh-TW': '分類',
+    'ja-JP': '分類',
+    'ko-KR': '분류',
+    'th-TH': 'หมวดหมู่',
+    'vi-VN': 'Danh mục',
+    'id-ID': 'Kategori',
+    'es-ES': 'Categoría',
+    'pt-BR': 'Categoria'
+  },
+  platformScope: {
+    'zh-CN': '平台范围',
+    'en-US': 'Platform scope',
+    'zh-TW': '平台範圍',
+    'ja-JP': '平台範囲',
+    'ko-KR': '플랫폼 범위',
+    'th-TH': 'ขอบเขตแพลตฟอร์ม',
+    'vi-VN': 'Phạm vi nền tảng',
+    'id-ID': 'Cakupan platform',
+    'es-ES': 'Alcance de plataforma',
+    'pt-BR': 'Escopo da plataforma'
+  },
+  platformScopeDescription: {
+    'zh-CN': '逗号分隔，空值会归一为 all',
+    'en-US': 'Comma separated, empty value falls back to all',
+    'zh-TW': '逗號分隔，空值會歸一為 all',
+    'ja-JP': 'カンマ区切り。空の場合は all になります',
+    'ko-KR': '쉼표로 구분하며 비우면 all로 처리됩니다',
+    'th-TH': 'คั่นด้วยจุลภาค ถ้าว่างจะใช้ all',
+    'vi-VN': 'Phân tách bằng dấu phẩy, để trống sẽ là all',
+    'id-ID': 'Pisahkan dengan koma, kosong menjadi all',
+    'es-ES': 'Separado por comas; vacío usa all',
+    'pt-BR': 'Separado por vírgulas; vazio usa all'
+  },
+  variables: {
+    'zh-CN': '变量',
+    'en-US': 'Variables',
+    'zh-TW': '變數',
+    'ja-JP': '変数',
+    'ko-KR': '변수',
+    'th-TH': 'ตัวแปร',
+    'vi-VN': 'Biến',
+    'id-ID': 'Variabel',
+    'es-ES': 'Variables',
+    'pt-BR': 'Variáveis'
+  },
+  importPreview: {
+    'zh-CN': '导入预览',
+    'en-US': 'Import Preview',
+    'zh-TW': '匯入預覽',
+    'ja-JP': 'インポート確認',
+    'ko-KR': '가져오기 미리보기',
+    'th-TH': 'ตัวอย่างนำเข้า',
+    'vi-VN': 'Xem trước nhập',
+    'id-ID': 'Pratinjau impor',
+    'es-ES': 'Vista previa de importación',
+    'pt-BR': 'Prévia da importação'
+  },
+  'summary.total': {
+    'zh-CN': '总 {count}',
+    'en-US': '{count} total',
+    'zh-TW': '總 {count}',
+    'ja-JP': '合計 {count}',
+    'ko-KR': '전체 {count}',
+    'th-TH': 'รวม {count}',
+    'vi-VN': 'Tổng {count}',
+    'id-ID': 'Total {count}',
+    'es-ES': '{count} total',
+    'pt-BR': '{count} total'
+  },
+  'summary.valid': {
+    'zh-CN': '可导入 {count}',
+    'en-US': '{count} valid',
+    'zh-TW': '可匯入 {count}',
+    'ja-JP': '有効 {count}',
+    'ko-KR': '유효 {count}',
+    'th-TH': 'ใช้ได้ {count}',
+    'vi-VN': 'Hợp lệ {count}',
+    'id-ID': 'Valid {count}',
+    'es-ES': '{count} válidos',
+    'pt-BR': '{count} válidos'
+  },
+  'summary.duplicate': {
+    'zh-CN': '重复 {count}',
+    'en-US': '{count} duplicate',
+    'zh-TW': '重複 {count}',
+    'ja-JP': '重複 {count}',
+    'ko-KR': '중복 {count}',
+    'th-TH': 'ซ้ำ {count}',
+    'vi-VN': 'Trùng {count}',
+    'id-ID': 'Duplikat {count}',
+    'es-ES': '{count} duplicados',
+    'pt-BR': '{count} duplicados'
+  },
+  'summary.error': {
+    'zh-CN': '错误 {count}',
+    'en-US': '{count} error',
+    'zh-TW': '錯誤 {count}',
+    'ja-JP': 'エラー {count}',
+    'ko-KR': '오류 {count}',
+    'th-TH': 'ผิดพลาด {count}',
+    'vi-VN': 'Lỗi {count}',
+    'id-ID': 'Error {count}',
+    'es-ES': '{count} errores',
+    'pt-BR': '{count} erros'
+  },
+  line: {
+    'zh-CN': '行号',
+    'en-US': 'Line',
+    'zh-TW': '行號',
+    'ja-JP': '行',
+    'ko-KR': '행',
+    'th-TH': 'บรรทัด',
+    'vi-VN': 'Dòng',
+    'id-ID': 'Baris',
+    'es-ES': 'Línea',
+    'pt-BR': 'Linha'
+  },
+  reason: {
+    'zh-CN': '原因',
+    'en-US': 'Reason',
+    'zh-TW': '原因',
+    'ja-JP': '理由',
+    'ko-KR': '사유',
+    'th-TH': 'เหตุผล',
+    'vi-VN': 'Lý do',
+    'id-ID': 'Alasan',
+    'es-ES': 'Motivo',
+    'pt-BR': 'Motivo'
+  },
+  close: {
+    'zh-CN': '关闭',
+    'en-US': 'Close',
+    'zh-TW': '關閉',
+    'ja-JP': '閉じる',
+    'ko-KR': '닫기',
+    'th-TH': 'ปิด',
+    'vi-VN': 'Đóng',
+    'id-ID': 'Tutup',
+    'es-ES': 'Cerrar',
+    'pt-BR': 'Fechar'
+  },
+  commitImport: {
+    'zh-CN': '提交导入',
+    'en-US': 'Commit Import',
+    'zh-TW': '提交匯入',
+    'ja-JP': 'インポート確定',
+    'ko-KR': '가져오기 확정',
+    'th-TH': 'ยืนยันนำเข้า',
+    'vi-VN': 'Xác nhận nhập',
+    'id-ID': 'Terapkan impor',
+    'es-ES': 'Confirmar importación',
+    'pt-BR': 'Confirmar importação'
+  }
+};
+
+function quickPhraseText(locale: Locale, key: QuickPhraseTextKey, values?: Record<string, string | number>) {
+  let text = resolveDesktopUiLocalizedText(locale, QUICK_PHRASE_TEXT[key]);
+  if (values) {
+    for (const [name, value] of Object.entries(values)) {
+      text = text.replaceAll(`{${name}}`, String(value));
+    }
+  }
+  return text;
+}
+
+function quickPhraseStatusLabel(locale: Locale, status: QuickPhraseStatusV1) {
+  return quickPhraseText(locale, status === 'enabled' ? 'status.enabled' : 'status.disabled');
+}
+
 function buildEmptyDraft(categoryId = ''): QuickPhraseDraft {
   return {
     title: '',
@@ -150,21 +976,14 @@ function formatCapabilityLabel(
   locale: Locale
 ) {
   const status = capability?.status ?? 'disabled';
-  const zh: Record<string, string> = {
-    enabled: '可用',
-    read_only: '只读',
-    degraded: '缓存视图',
-    disabled: '已停用',
-    uninstalled: '未安装'
+  const keyByStatus: Record<string, QuickPhraseTextKey> = {
+    enabled: 'capability.enabled',
+    read_only: 'capability.readOnly',
+    degraded: 'capability.cached',
+    disabled: 'capability.disabled',
+    uninstalled: 'capability.uninstalled'
   };
-  const en: Record<string, string> = {
-    enabled: 'Enabled',
-    read_only: 'Read only',
-    degraded: 'Cached',
-    disabled: 'Disabled',
-    uninstalled: 'Uninstalled'
-  };
-  return isChineseDesktopUiLocale(locale) ? zh[status] ?? status : en[status] ?? status;
+  return quickPhraseText(locale, keyByStatus[status] ?? 'capability.disabled');
 }
 
 function formatCapabilityHint(
@@ -173,28 +992,24 @@ function formatCapabilityHint(
 ) {
   switch (capability?.status) {
     case 'enabled':
-      return isChineseDesktopUiLocale(locale) ? '可以管理个人快捷话术库。' : 'Personal quick phrases are manageable.';
+      return quickPhraseText(locale, 'hint.enabled');
     case 'read_only':
-      return isChineseDesktopUiLocale(locale)
-        ? '当前为只读状态，可以查询和导出，不能新增、编辑、删除、排序或导入。'
-        : 'Read-only mode. Query and export are available; writes, reorder, and import are blocked.';
+      return quickPhraseText(locale, 'hint.readOnly');
     case 'degraded':
-      return isChineseDesktopUiLocale(locale)
-        ? '服务暂不可用，当前只展示会话缓存，并禁止写操作。'
-        : 'Service is unavailable. Showing session cache only and blocking writes.';
+      return quickPhraseText(locale, 'hint.degraded');
     case 'uninstalled':
-      return isChineseDesktopUiLocale(locale) ? '快捷话术能力未安装。' : 'Quick phrase capability is not installed.';
+      return quickPhraseText(locale, 'hint.uninstalled');
     case 'disabled':
     default:
-      return isChineseDesktopUiLocale(locale) ? '快捷话术能力已停用。' : 'Quick phrase capability is disabled.';
+      return quickPhraseText(locale, 'hint.disabled');
   }
 }
 
 function resolveCategoryLabel(categories: QuickPhraseCategoryV1[], categoryId?: string, locale: Locale = 'zh-CN') {
   if (!categoryId) {
-    return isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized';
+    return quickPhraseText(locale, 'uncategorized');
   }
-  return categories.find((category) => category.id === categoryId)?.name ?? (isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized');
+  return categories.find((category) => category.id === categoryId)?.name ?? quickPhraseText(locale, 'uncategorized');
 }
 
 function resolveTreeKey(categoryId?: string | null) {
@@ -314,7 +1129,7 @@ function buildTreeSections(
     sections.push({
       key: UNCATEGORIZED_KEY,
       category: null,
-      label: isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized',
+      label: quickPhraseText(locale, 'uncategorized'),
       phrases: uncategorized,
       sortOrder: Number.MAX_SAFE_INTEGER
     });
@@ -327,7 +1142,7 @@ function buildTreeSections(
     sections.push({
       key,
       category: null,
-      label: items[0]?.categoryName || (isChineseDesktopUiLocale(locale) ? '未知分类' : 'Unknown Category'),
+      label: items[0]?.categoryName || quickPhraseText(locale, 'unknownCategory'),
       phrases: items,
       sortOrder: Number.MAX_SAFE_INTEGER - 1
     });
@@ -374,7 +1189,7 @@ export function QuickPhraseWorkspace({
   const treeCategoryIds = treeSections.map((section) => section.key);
   const canReorder = writable && !searchQuery && statusFilter === 'all' && !platformFilter && phrases.length > 1;
   const categoryOptions = [
-    { value: '', label: isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized' },
+    { value: '', label: quickPhraseText(locale, 'uncategorized') },
     ...categories.map((category) => ({ value: category.id, label: category.name }))
   ];
 
@@ -536,9 +1351,7 @@ export function QuickPhraseWorkspace({
       return;
     }
     const confirmed = window.confirm(
-      isChineseDesktopUiLocale(locale)
-        ? `确认删除分类「${category.name}」？分类下的话术会转为未分类。`
-        : `Delete category "${category.name}"? Its phrases will become uncategorized.`
+      quickPhraseText(locale, 'confirm.deleteCategory', { name: category.name })
     );
     if (!confirmed) {
       return;
@@ -578,7 +1391,7 @@ export function QuickPhraseWorkspace({
     }
     const payload = normalizePhrasePayload(draft);
     if (!payload.title || !payload.content) {
-      setError(isChineseDesktopUiLocale(locale) ? '标题和内容不能为空' : 'Title and content are required');
+      setError(quickPhraseText(locale, 'error.required'));
       return;
     }
     setSaving(true);
@@ -606,7 +1419,7 @@ export function QuickPhraseWorkspace({
       return;
     }
     const confirmed = window.confirm(
-      isChineseDesktopUiLocale(locale) ? `确认删除「${phrase.title}」？` : `Delete "${phrase.title}"?`
+      quickPhraseText(locale, 'confirm.deletePhrase', { name: phrase.title })
     );
     if (!confirmed) {
       return;
@@ -671,7 +1484,7 @@ export function QuickPhraseWorkspace({
       const text = await file.text();
       const rows = parseImportRows(text);
       if (!rows.length) {
-        throw new Error(isChineseDesktopUiLocale(locale) ? '没有解析到可导入行' : 'No import rows parsed');
+        throw new Error(quickPhraseText(locale, 'error.noImportRows'));
       }
       const preview = await quickPhraseClient.previewImport({ rows });
       setImportPreview(preview);
@@ -756,11 +1569,9 @@ export function QuickPhraseWorkspace({
       <Paper withBorder p="md" className="quick-phrase-hero">
         <Group justify="space-between" align="flex-start" wrap="nowrap">
           <Box>
-            <Title order={3}>{isChineseDesktopUiLocale(locale) ? '快捷话术管理' : 'Quick Phrases'}</Title>
+            <Title order={3}>{quickPhraseText(locale, 'title')}</Title>
             <Text c="dimmed" mt={6}>
-              {isChineseDesktopUiLocale(locale)
-                ? '以树列表管理个人话术库、分类、导入导出和平台适用范围。'
-                : 'Manage personal phrases, categories, imports, exports, and platform scope in a tree list.'}
+              {quickPhraseText(locale, 'lead')}
             </Text>
           </Box>
           <Stack gap={6} align="flex-end">
@@ -785,7 +1596,7 @@ export function QuickPhraseWorkspace({
                 classNames={themedFieldClassNames}
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.currentTarget.value)}
-                placeholder={isChineseDesktopUiLocale(locale) ? '搜索标题、内容或标签' : 'Search title, content, or tags'}
+                placeholder={quickPhraseText(locale, 'searchPlaceholder')}
               />
               <Select
                 classNames={themedSelectClassNames}
@@ -793,9 +1604,9 @@ export function QuickPhraseWorkspace({
                 value={statusFilter}
                 onChange={(value) => setStatusFilter((value as 'enabled' | 'disabled' | 'all') ?? 'enabled')}
                 data={[
-                  { value: 'enabled', label: isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled' },
-                  { value: 'disabled', label: isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled' },
-                  { value: 'all', label: isChineseDesktopUiLocale(locale) ? '全部状态' : 'All statuses' }
+                  { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
+                  { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') },
+                  { value: 'all', label: quickPhraseText(locale, 'status.all') }
                 ]}
               />
               <TextInput
@@ -804,18 +1615,14 @@ export function QuickPhraseWorkspace({
                 onChange={(event) => setPlatformFilter(event.currentTarget.value)}
                 placeholder={
                   platform
-                    ? isChineseDesktopUiLocale(locale)
-                      ? `平台范围，例如 ${platform}`
-                      : `Platform, e.g. ${platform}`
-                    : isChineseDesktopUiLocale(locale)
-                      ? '平台范围，例如 telegram'
-                      : 'Platform, e.g. telegram'
+                    ? quickPhraseText(locale, 'platformExampleWithValue', { platform })
+                    : quickPhraseText(locale, 'platformExample')
                 }
               />
             </SimpleGrid>
             <Group gap="xs" wrap="wrap" justify="flex-end">
-              <Button size="xs" variant="subtle" onClick={expandAll}>{isChineseDesktopUiLocale(locale) ? '展开全部' : 'Expand'}</Button>
-              <Button size="xs" variant="subtle" onClick={collapseAll}>{isChineseDesktopUiLocale(locale) ? '收起全部' : 'Collapse'}</Button>
+              <Button size="xs" variant="subtle" onClick={expandAll}>{quickPhraseText(locale, 'expandAll')}</Button>
+              <Button size="xs" variant="subtle" onClick={collapseAll}>{quickPhraseText(locale, 'collapseAll')}</Button>
               <Button size="xs" variant="light" disabled={!readable || cachedView || saving} leftSection={<IconFileExport size={14} />} onClick={() => void handleExport('json')}>
                 JSON
               </Button>
@@ -825,7 +1632,7 @@ export function QuickPhraseWorkspace({
               {writable ? (
                 <>
                   <Button size="xs" variant="light" leftSection={<IconFolderPlus size={14} />} disabled={saving} onClick={openCategoryCreateModal}>
-                    {isChineseDesktopUiLocale(locale) ? '新增分类' : 'New Category'}
+                    {quickPhraseText(locale, 'newCategory')}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -835,10 +1642,10 @@ export function QuickPhraseWorkspace({
                     onChange={(event) => void handleImportFile(event.currentTarget.files?.[0])}
                   />
                   <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={saving} onClick={() => fileInputRef.current?.click()}>
-                    {isChineseDesktopUiLocale(locale) ? '导入' : 'Import'}
+                    {quickPhraseText(locale, 'import')}
                   </Button>
                   <Button size="xs" leftSection={<IconPlus size={14} />} disabled={saving} onClick={() => beginCreatePhrase()}>
-                    {isChineseDesktopUiLocale(locale) ? '新增话术' : 'New Phrase'}
+                    {quickPhraseText(locale, 'newPhrase')}
                   </Button>
                 </>
               ) : null}
@@ -846,11 +1653,11 @@ export function QuickPhraseWorkspace({
           </Group>
 
           <Box className="quick-phrase-tree-head" role="row">
-            <Text>{isChineseDesktopUiLocale(locale) ? '名称 / 内容' : 'Name / Content'}</Text>
-            <Text>{isChineseDesktopUiLocale(locale) ? '平台' : 'Platform'}</Text>
-            <Text>{isChineseDesktopUiLocale(locale) ? '标签' : 'Tags'}</Text>
-            <Text>{isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}</Text>
-            <Text ta="right">{isChineseDesktopUiLocale(locale) ? '操作' : 'Actions'}</Text>
+            <Text>{quickPhraseText(locale, 'table.nameContent')}</Text>
+            <Text>{quickPhraseText(locale, 'table.platform')}</Text>
+            <Text>{quickPhraseText(locale, 'table.tags')}</Text>
+            <Text>{quickPhraseText(locale, 'table.status')}</Text>
+            <Text ta="right">{quickPhraseText(locale, 'table.actions')}</Text>
           </Box>
 
           <ScrollArea className="quick-phrase-tree-scroll" type="auto">
@@ -861,7 +1668,7 @@ export function QuickPhraseWorkspace({
                   <Text size="sm" c="dimmed" mt={4}>{formatCapabilityHint(capability, locale)}</Text>
                 </Paper>
               ) : loading && !phraseList ? (
-                <Text size="sm" c="dimmed">{isChineseDesktopUiLocale(locale) ? '正在加载快捷话术…' : 'Loading quick phrases...'}</Text>
+                <Text size="sm" c="dimmed">{quickPhraseText(locale, 'loading')}</Text>
               ) : treeSections.length ? (
                 treeSections.map((section) => {
                   const expanded = expandedCategoryIds.has(section.key);
@@ -876,13 +1683,13 @@ export function QuickPhraseWorkspace({
                           {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
                           <Text fw={760} truncate>{section.label}</Text>
                           <Badge variant="light" color="teal">
-                            {isChineseDesktopUiLocale(locale) ? `${section.phrases.length} 条` : `${section.phrases.length} items`}
+                            {quickPhraseText(locale, 'itemCount', { count: section.phrases.length })}
                           </Badge>
                         </UnstyledButton>
                         <Group gap={4} justify="flex-end" wrap="nowrap">
                           {writable ? (
                             <Button size="compact-xs" variant="subtle" onClick={() => beginCreatePhrase(section.key)}>
-                              {isChineseDesktopUiLocale(locale) ? '新增话术' : 'Add Phrase'}
+                              {quickPhraseText(locale, 'addPhrase')}
                             </Button>
                           ) : null}
                           {writable && section.category ? (
@@ -934,9 +1741,7 @@ export function QuickPhraseWorkspace({
                                 </Group>
                                 <Box className="quick-phrase-tree-cell">
                                   <Badge size="xs" variant="light" color={phrase.status === 'enabled' ? 'green' : 'gray'}>
-                                    {phrase.status === 'enabled'
-                                      ? isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled'
-                                      : isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled'}
+                                    {quickPhraseStatusLabel(locale, phrase.status)}
                                   </Badge>
                                 </Box>
                                 <Group gap={2} justify="flex-end" wrap="nowrap" className="quick-phrase-tree-actions">
@@ -962,7 +1767,7 @@ export function QuickPhraseWorkspace({
                                     leftSection={<IconEdit size={13} />}
                                     onClick={() => beginEditPhrase(phrase)}
                                   >
-                                    {isChineseDesktopUiLocale(locale) ? '编辑' : 'Edit'}
+                                    {quickPhraseText(locale, 'edit')}
                                   </Button>
                                   {writable ? (
                                     <ActionIcon size="sm" color="red" variant="subtle" disabled={saving} onClick={() => void handleDeletePhrase(phrase)}>
@@ -975,7 +1780,7 @@ export function QuickPhraseWorkspace({
                           ) : (
                             <Box className="quick-phrase-tree-empty-child">
                               <Text size="sm" c="dimmed">
-                                {isChineseDesktopUiLocale(locale) ? '当前筛选下没有话术。' : 'No phrases match the current filters.'}
+                                {quickPhraseText(locale, 'emptyFilter')}
                               </Text>
                             </Box>
                           )}
@@ -986,9 +1791,9 @@ export function QuickPhraseWorkspace({
                 })
               ) : (
                 <Paper withBorder p="lg" className="quick-phrase-empty">
-                  <Text fw={700}>{isChineseDesktopUiLocale(locale) ? '暂无话术' : 'No phrases yet'}</Text>
+                  <Text fw={700}>{quickPhraseText(locale, 'emptyTitle')}</Text>
                   <Text size="sm" c="dimmed" mt={4}>
-                    {isChineseDesktopUiLocale(locale) ? '可以新增话术或导入 CSV/JSON。' : 'Create a phrase or import CSV/JSON.'}
+                    {quickPhraseText(locale, 'emptyLead')}
                   </Text>
                 </Paper>
               )}
@@ -1001,24 +1806,24 @@ export function QuickPhraseWorkspace({
         theme={theme}
         opened={categoryEditorMode !== 'idle'}
         centered
-        title={categoryEditorMode === 'rename' ? isChineseDesktopUiLocale(locale) ? '重命名分类' : 'Rename Category' : isChineseDesktopUiLocale(locale) ? '新增分类' : 'New Category'}
+        title={quickPhraseText(locale, categoryEditorMode === 'rename' ? 'renameCategory' : 'newCategory')}
         onClose={() => setCategoryEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
       >
         <Stack gap="md" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '分类名称' : 'Category name'}
+            label={quickPhraseText(locale, 'categoryName')}
             value={categoryNameDraft}
             onChange={(event) => setCategoryNameDraft(event.currentTarget.value)}
             disabled={!writable || saving}
           />
           <Group justify="flex-end">
             <Button variant="subtle" onClick={() => setCategoryEditorMode('idle')}>
-              {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
+              {quickPhraseText(locale, 'cancel')}
             </Button>
             <Button disabled={!writable || saving || !categoryNameDraft.trim()} onClick={() => void handleSaveCategory()}>
-              {saving ? isChineseDesktopUiLocale(locale) ? '保存中…' : 'Saving...' : isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
+              {quickPhraseText(locale, saving ? 'saving' : 'save')}
             </Button>
           </Group>
         </Stack>
@@ -1029,25 +1834,21 @@ export function QuickPhraseWorkspace({
         opened={editorMode !== 'idle'}
         size="lg"
         centered
-        title={
-          editorMode === 'edit'
-            ? isChineseDesktopUiLocale(locale) ? '编辑话术' : 'Edit Phrase'
-            : isChineseDesktopUiLocale(locale) ? '新增话术' : 'New Phrase'
-        }
+        title={quickPhraseText(locale, editorMode === 'edit' ? 'editPhrase' : 'newPhrase')}
         onClose={() => setEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
       >
         <Stack gap="sm" className="quick-phrase-modal-body">
           <TextInput
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}
+            label={quickPhraseText(locale, 'phraseTitle')}
             value={draft.title}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
           />
           <Textarea
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '内容' : 'Content'}
+            label={quickPhraseText(locale, 'content')}
             minRows={3}
             maxRows={10}
             autosize
@@ -1059,7 +1860,7 @@ export function QuickPhraseWorkspace({
             <Select
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              label={isChineseDesktopUiLocale(locale) ? '分类' : 'Category'}
+              label={quickPhraseText(locale, 'category')}
               value={draft.categoryId}
               data={categoryOptions}
               disabled={!writable}
@@ -1068,11 +1869,11 @@ export function QuickPhraseWorkspace({
             <Select
               classNames={themedSelectClassNames}
               comboboxProps={themedComboboxProps}
-              label={isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}
+              label={quickPhraseText(locale, 'table.status')}
               value={draft.status}
               data={[
-                { value: 'enabled', label: isChineseDesktopUiLocale(locale) ? '启用' : 'Enabled' },
-                { value: 'disabled', label: isChineseDesktopUiLocale(locale) ? '停用' : 'Disabled' }
+                { value: 'enabled', label: quickPhraseText(locale, 'status.enabled') },
+                { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') }
               ]}
               disabled={!writable}
               onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
@@ -1080,32 +1881,32 @@ export function QuickPhraseWorkspace({
           </SimpleGrid>
           <TextInput
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '平台范围' : 'Platform scope'}
-            description={isChineseDesktopUiLocale(locale) ? '逗号分隔，空值会归一为 all' : 'Comma separated, empty value falls back to all'}
+            label={quickPhraseText(locale, 'platformScope')}
+            description={quickPhraseText(locale, 'platformScopeDescription')}
             value={draft.platformScopeText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, platformScopeText: event.currentTarget.value }))}
           />
           <TextInput
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '标签' : 'Tags'}
+            label={quickPhraseText(locale, 'table.tags')}
             value={draft.tagsText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, tagsText: event.currentTarget.value }))}
           />
           <TextInput
             classNames={themedFieldClassNames}
-            label={isChineseDesktopUiLocale(locale) ? '变量' : 'Variables'}
+            label={quickPhraseText(locale, 'variables')}
             value={draft.variablesText}
             disabled={!writable}
             onChange={(event) => setDraft((current) => ({ ...current, variablesText: event.currentTarget.value }))}
           />
           <Group justify="flex-end" mt="sm">
             <Button variant="subtle" onClick={() => setEditorMode('idle')}>
-              {isChineseDesktopUiLocale(locale) ? '取消' : 'Cancel'}
+              {quickPhraseText(locale, 'cancel')}
             </Button>
             <Button disabled={!writable || saving} onClick={() => void handleSavePhrase()}>
-              {saving ? isChineseDesktopUiLocale(locale) ? '保存中…' : 'Saving...' : isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
+              {quickPhraseText(locale, saving ? 'saving' : 'save')}
             </Button>
           </Group>
         </Stack>
@@ -1116,27 +1917,27 @@ export function QuickPhraseWorkspace({
         opened={Boolean(importPreview)}
         size="xl"
         centered
-        title={isChineseDesktopUiLocale(locale) ? '导入预览' : 'Import Preview'}
+        title={quickPhraseText(locale, 'importPreview')}
         onClose={() => setImportPreview(null)}
         classNames={quickPhraseModalClassNames}
       >
         {importPreview ? (
           <Stack gap="md" className="quick-phrase-modal-body">
             <Group gap="xs">
-              <Badge variant="light">{isChineseDesktopUiLocale(locale) ? `总 ${importPreview.summary.totalRows}` : `${importPreview.summary.totalRows} total`}</Badge>
-              <Badge color="green" variant="light">{isChineseDesktopUiLocale(locale) ? `可导入 ${importPreview.summary.validRows}` : `${importPreview.summary.validRows} valid`}</Badge>
-              <Badge color="yellow" variant="light">{isChineseDesktopUiLocale(locale) ? `重复 ${importPreview.summary.duplicateRows}` : `${importPreview.summary.duplicateRows} duplicate`}</Badge>
-              <Badge color="red" variant="light">{isChineseDesktopUiLocale(locale) ? `错误 ${importPreview.summary.errorRows}` : `${importPreview.summary.errorRows} error`}</Badge>
+              <Badge variant="light">{quickPhraseText(locale, 'summary.total', { count: importPreview.summary.totalRows })}</Badge>
+              <Badge color="green" variant="light">{quickPhraseText(locale, 'summary.valid', { count: importPreview.summary.validRows })}</Badge>
+              <Badge color="yellow" variant="light">{quickPhraseText(locale, 'summary.duplicate', { count: importPreview.summary.duplicateRows })}</Badge>
+              <Badge color="red" variant="light">{quickPhraseText(locale, 'summary.error', { count: importPreview.summary.errorRows })}</Badge>
             </Group>
             <Divider />
             <ScrollArea h={360} type="auto" className="quick-phrase-import-scroll">
               <Table striped highlightOnHover className="quick-phrase-import-table">
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '行号' : 'Line'}</Table.Th>
-                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '标题' : 'Title'}</Table.Th>
-                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '状态' : 'Status'}</Table.Th>
-                    <Table.Th>{isChineseDesktopUiLocale(locale) ? '原因' : 'Reason'}</Table.Th>
+                    <Table.Th>{quickPhraseText(locale, 'line')}</Table.Th>
+                    <Table.Th>{quickPhraseText(locale, 'phraseTitle')}</Table.Th>
+                    <Table.Th>{quickPhraseText(locale, 'table.status')}</Table.Th>
+                    <Table.Th>{quickPhraseText(locale, 'reason')}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
@@ -1161,11 +1962,11 @@ export function QuickPhraseWorkspace({
             </ScrollArea>
             <Group justify="flex-end">
               <Button variant="subtle" onClick={() => setImportPreview(null)}>
-                {isChineseDesktopUiLocale(locale) ? '关闭' : 'Close'}
+                {quickPhraseText(locale, 'close')}
               </Button>
               {writable && importPreview.status !== 'committed' ? (
                 <Button disabled={saving || importPreview.summary.validRows === 0} onClick={() => void handleCommitImport()}>
-                  {isChineseDesktopUiLocale(locale) ? '提交导入' : 'Commit Import'}
+                  {quickPhraseText(locale, 'commitImport')}
                 </Button>
               ) : null}
             </Group>
