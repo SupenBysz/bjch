@@ -126,6 +126,7 @@ scripts/     本地调试与构建脚本
 ```bash
 KT4_DESKTOP_UPDATE_CHANNEL=stable
 KT4_DESKTOP_UPDATE_MANIFEST_URL=https://<asset-public-host>/<bucket>/public/desktop-updates/stable/desktop-update-manifest.json
+KT4_DESKTOP_UPDATE_RELEASE_NOTES=优化更新体验；修复已知问题
 KT4_DESKTOP_UPDATE_S3_ENDPOINT=https://<minio-s3-endpoint>
 KT4_DESKTOP_UPDATE_S3_REGION=us-east-1
 KT4_DESKTOP_UPDATE_S3_BUCKET=<bucket>
@@ -136,9 +137,9 @@ KT4_DESKTOP_UPDATE_S3_ACCESS_KEY_ID=<access-key-id>
 KT4_DESKTOP_UPDATE_S3_SECRET_ACCESS_KEY=<secret-access-key>
 ```
 
-打包脚本会把 `KT4_DESKTOP_UPDATE_CHANNEL` 和 `KT4_DESKTOP_UPDATE_MANIFEST_URL` 写入安装包内置 `.env.defaults`，使 pkg/msi 安装后可直接检测版本。正式发布打包建议增加 `KT4_DESKTOP_PACKAGE_RELEASE=1`，此时缺少 `KT4_DESKTOP_UPDATE_MANIFEST_URL` 会直接失败，避免产出不可在线升级的安装包。真实域名只通过发布环境变量或未提交的本地配置注入，不写入源码。
+打包脚本会把 `KT4_DESKTOP_UPDATE_CHANNEL` 和 `KT4_DESKTOP_UPDATE_MANIFEST_URL` 写入安装包内置 `.env.defaults`，使 pkg/msi 安装后可直接检测版本。正式发布打包建议增加 `KT4_DESKTOP_PACKAGE_RELEASE=1`，此时缺少 `KT4_DESKTOP_UPDATE_MANIFEST_URL` 或更新说明会直接失败，避免产出不可在线升级、缺少版本内容的安装包。真实域名只通过发布环境变量或未提交的本地配置注入，不写入源码。
 
-发布前先 dry-run，确认文件、对象 key、manifest URL 和版本号：
+发布前先 dry-run，确认文件、对象 key、manifest URL、版本号和更新说明。正式发布必须提供 `KT4_DESKTOP_UPDATE_RELEASE_NOTES`，也可以用 `--release-notes-file` 指向多行更新说明文件：
 
 ```bash
 npm run publish:desktop-update:minio -- --dry-run
@@ -148,6 +149,12 @@ npm run publish:desktop-update:minio -- --dry-run
 
 ```bash
 npm run publish:desktop-update:minio
+```
+
+如果只需要补发或修正更新说明，可复用已上传安装包，仅刷新 manifest：
+
+```bash
+npm run publish:desktop-update:minio -- --manifest-only --release-notes-file <release-notes-file>
 ```
 
 脚本会先上传当前版本目录下的 pkg/msi，再上传版本化清单，最后覆盖 `desktop-update-manifest.json`，避免客户端读到未上传完整的安装包。

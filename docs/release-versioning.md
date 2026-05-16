@@ -67,10 +67,12 @@ KT4_DESKTOP_UPDATE_PUBLIC_BASE_URL
 KT4_DESKTOP_UPDATE_S3_ACCESS_KEY_ID
 KT4_DESKTOP_UPDATE_S3_SECRET_ACCESS_KEY
 KT4_DESKTOP_UPDATE_MANIFEST_URL
+KT4_DESKTOP_UPDATE_RELEASE_NOTES
+KT4_DESKTOP_UPDATE_RELEASE_NOTES_FILE
 KT4_DESKTOP_PACKAGE_RELEASE
 ```
 
-`KT4_DESKTOP_UPDATE_MANIFEST_URL` is a runtime client setting. The desktop packaging scripts inject `KT4_DESKTOP_UPDATE_CHANNEL` and `KT4_DESKTOP_UPDATE_MANIFEST_URL` into the packaged `.env.defaults` file for pkg/msi releases. Set `KT4_DESKTOP_PACKAGE_RELEASE=1` for formal release packaging so missing update manifest configuration fails the build. Publishing credentials are release-only settings and must never be committed.
+`KT4_DESKTOP_UPDATE_MANIFEST_URL` is a runtime client setting. The desktop packaging scripts inject `KT4_DESKTOP_UPDATE_CHANNEL` and `KT4_DESKTOP_UPDATE_MANIFEST_URL` into the packaged `.env.defaults` file for pkg/msi releases. Set `KT4_DESKTOP_PACKAGE_RELEASE=1` for formal release packaging so missing update manifest configuration or release notes fail the build. Publishing credentials are release-only settings and must never be committed. Release notes must describe user-visible changes and can be provided inline or through `--release-notes-file`.
 
 ## Installer Rules
 

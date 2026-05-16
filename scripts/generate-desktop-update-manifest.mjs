@@ -12,6 +12,7 @@ const rootPackage = require(path.join(rootDir, 'package.json'));
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || process.env.KT4_DESKTOP_UPDATE_CHANNEL || 'stable';
+const releaseNotes = resolveReleaseNotes();
 const baseUrl = normalizeBaseUrl(getArgValue('--base-url') || process.env.KT4_DESKTOP_UPDATE_BASE_URL || '');
 const releaseDir = path.join(rootDir, 'release');
 const outputPath = path.join(releaseDir, `desktop-update-manifest-${version}.json`);
@@ -36,7 +37,7 @@ const manifest = {
   channel,
   latestVersion: version,
   publishedAt: new Date().toISOString(),
-  releaseNotes: [],
+  releaseNotes,
   minSupportedVersion: null,
   packages
 };
@@ -44,6 +45,24 @@ const manifest = {
 fs.mkdirSync(releaseDir, { recursive: true });
 fs.writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Wrote desktop update manifest: ${path.relative(rootDir, outputPath)}`);
+
+
+function resolveReleaseNotes() {
+  const releaseNotesFile = getArgValue('--release-notes-file') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES_FILE');
+  const inlineReleaseNotes = getArgValue('--release-notes') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES');
+  const raw = releaseNotesFile
+    ? fs.readFileSync(path.resolve(releaseNotesFile), 'utf8')
+    : inlineReleaseNotes || '';
+  const notes = raw
+    .split(/\r?\n|[;；]/)
+    .map((item) => item.replace(/^[-*]\s+/, '').trim())
+    .filter(Boolean);
+  const uniqueNotes = Array.from(new Set(notes));
+  if (uniqueNotes.length === 0 && isTruthy(getEnv('KT4_DESKTOP_PACKAGE_RELEASE'))) {
+    throw new Error('Release notes are required for release packaging. Set KT4_DESKTOP_UPDATE_RELEASE_NOTES or pass --release-notes-file.');
+  }
+  return uniqueNotes;
+}
 
 function collectPackages() {
   const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
@@ -79,6 +98,11 @@ function sha256File(filePath) {
   return hash.digest('hex');
 }
 
+function getEnv(name) {
+  const value = process.env[name];
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 function getArgValue(name) {
   const exact = process.argv.find((arg) => arg.startsWith(`${name}=`));
   if (exact) {
@@ -102,4 +126,8 @@ function normalizeBaseUrl(value) {
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isTruthy(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? '').trim());
 }

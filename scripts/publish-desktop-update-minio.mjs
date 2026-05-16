@@ -18,7 +18,9 @@ loadEnvFiles();
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || getEnv('KT4_DESKTOP_UPDATE_CHANNEL') || 'stable';
+const releaseNotes = resolveReleaseNotes();
 const dryRun = hasArg('--dry-run');
+const manifestOnly = hasArg('--manifest-only');
 const endpoint = normalizeEndpoint(
   getArgValue('--endpoint') ||
     getEnv('KT4_DESKTOP_UPDATE_S3_ENDPOINT') ||
@@ -93,7 +95,7 @@ const manifest = {
   channel,
   latestVersion: version,
   publishedAt: new Date().toISOString(),
-  releaseNotes: [],
+  releaseNotes,
   minSupportedVersion: null,
   packages: packageUploads.map((item) => item.manifestPackage)
 };
@@ -123,17 +125,18 @@ const manifestUploads = [
     body: manifestBuffer
   }
 ];
-const uploads = [
-  ...packageUploads.map((item) => ({
-    label: item.fileName,
-    objectKey: item.objectKey,
-    contentType: item.contentType,
-    body: fs.readFileSync(item.filePath)
-  })),
-  ...manifestUploads
-];
+const packageArtifactUploads = packageUploads.map((item) => ({
+  label: item.fileName,
+  objectKey: item.objectKey,
+  contentType: item.contentType,
+  body: fs.readFileSync(item.filePath)
+}));
+const uploads = manifestOnly ? manifestUploads : [...packageArtifactUploads, ...manifestUploads];
 
 printPlan({ uploads, manifestUrl: `${publicPrefixUrl}/${currentManifestFileName}` });
+if (manifestOnly) {
+  console.log('Manifest-only mode. Installer artifacts are reused and will not be uploaded.');
+}
 
 if (dryRun) {
   console.log('Dry run only. Nothing uploaded.');
@@ -146,6 +149,24 @@ for (const upload of uploads) {
 }
 
 console.log(`Desktop update manifest URL: ${publicPrefixUrl}/${currentManifestFileName}`);
+
+
+function resolveReleaseNotes() {
+  const releaseNotesFile = getArgValue('--release-notes-file') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES_FILE');
+  const inlineReleaseNotes = getArgValue('--release-notes') || getEnv('KT4_DESKTOP_UPDATE_RELEASE_NOTES');
+  const raw = releaseNotesFile
+    ? fs.readFileSync(path.resolve(releaseNotesFile), 'utf8')
+    : inlineReleaseNotes || '';
+  const notes = raw
+    .split(/\r?\n|[;；]/)
+    .map((item) => item.replace(/^[-*]\s+/, '').trim())
+    .filter(Boolean);
+  const uniqueNotes = Array.from(new Set(notes));
+  if (uniqueNotes.length === 0 && isTruthy(getEnv('KT4_DESKTOP_PACKAGE_RELEASE'))) {
+    throw new Error('Release notes are required for release packaging. Set KT4_DESKTOP_UPDATE_RELEASE_NOTES or pass --release-notes-file.');
+  }
+  return uniqueNotes;
+}
 
 function collectInstallerUploads() {
   const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
@@ -587,4 +608,8 @@ function encodePathSegment(value) {
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isTruthy(value) {
+  return /^(1|true|yes|on)$/i.test(String(value ?? '').trim());
 }
