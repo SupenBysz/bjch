@@ -3,12 +3,12 @@ import { IconSearch, IconX } from '@tabler/icons-react';
 import {
   PORT_LANGUAGE_GROUPS,
   resolvePortLanguageFlag,
+  resolvePortLanguageGroupLabel,
   resolvePortLanguageLabel
 } from './components/shared/port-language';
 import { ThemedWindowShell, resolveWindowThemeFromLocation } from './components/shared/window-appearance';
 import {
   DESKTOP_UI_LANGUAGE_OPTIONS,
-  isChineseDesktopUiLocale,
   normalizeDesktopUiLocale,
   resolveDesktopUiGroupLabel,
   resolveDesktopUiLanguageLabel,
@@ -63,7 +63,11 @@ function resolveUiLanguageLabel(locale: Locale, value: string) {
   return resolveDesktopUiLanguageLabel(locale, value);
 }
 
-function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en: string; value: string; nativeName?: string }) {
+function matchesLabel(
+  query: string,
+  candidate: { zh: string; en: string; value: string; nativeName?: string },
+  localizedLabel: string
+) {
   if (!query) {
     return true;
   }
@@ -74,7 +78,7 @@ function matchesLabel(locale: Locale, query: string, candidate: { zh: string; en
     candidate.zh.toLowerCase().includes(normalized) ||
     candidate.en.toLowerCase().includes(normalized) ||
     (candidate.nativeName ?? '').toLowerCase().includes(normalized) ||
-    (isChineseDesktopUiLocale(locale) ? candidate.zh : candidate.en).toLowerCase().includes(normalized)
+    localizedLabel.toLowerCase().includes(normalized)
   );
 }
 
@@ -96,7 +100,7 @@ export function LanguagePickerApp() {
         id: group.id,
         title: resolveDesktopUiGroupLabel(locale, group.id),
         items: group.items
-          .filter((item) => matchesLabel(locale, query, item))
+          .filter((item) => matchesLabel(query, item, resolveUiLanguageLabel(locale, item.value)))
           .map((item) => ({
             value: item.value,
             flag: resolvePortLanguageFlag(item.value),
@@ -105,16 +109,15 @@ export function LanguagePickerApp() {
       })).filter((group) => group.items.length > 0);
     }
 
-    const languageLabelKey = isChineseDesktopUiLocale(locale) ? 'zh' : 'en';
     return PORT_LANGUAGE_GROUPS.map((group) => ({
       id: group.id,
-      title: group[languageLabelKey],
+      title: resolvePortLanguageGroupLabel(locale, group),
       items: group.items
-        .filter((item) => matchesLabel(locale, query, item))
+        .filter((item) => matchesLabel(query, item, resolvePortLanguageLabel(locale, item.value)))
         .map((item) => ({
           value: item.value,
           flag: resolvePortLanguageFlag(item.value),
-          label: item[languageLabelKey]
+          label: resolvePortLanguageLabel(locale, item.value)
         }))
     })).filter((group) => group.items.length > 0);
   }, [field, locale, query]);

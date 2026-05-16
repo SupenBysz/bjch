@@ -6,6 +6,10 @@ import type {
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
   Kt4LocalizedTextV1,
+  Kt4InvitationAcceptRequestV1,
+  Kt4InvitationAcceptResultV1,
+  Kt4InvitationVerifyRequestV1,
+  Kt4InvitationVerifyResultV1,
   Kt4LoginRequestV1,
   Kt4LoginResultV1,
   Kt4PrivateRuntimeContextV1
@@ -31,6 +35,8 @@ export interface PublicBrandProfileRequest {
 
 export interface AuthClient extends ServiceClient {
   login(request: Kt4LoginRequestV1, correlationId: string): Promise<Kt4LoginResultV1>;
+  verifyInvitation(request: Kt4InvitationVerifyRequestV1, correlationId: string): Promise<Kt4InvitationVerifyResultV1>;
+  acceptInvitationRegistration(request: Kt4InvitationAcceptRequestV1, correlationId: string): Promise<Kt4InvitationAcceptResultV1>;
   introspect(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4IntrospectionResultV1>;
   refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
   getPublicBrandProfile(correlationId: string, request?: PublicBrandProfileRequest): Promise<Kt4BrandProfileV1>;
@@ -350,6 +356,43 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
 
       if (!response.success || !response.data) {
         throw new Error(response.error ?? 'kt4_login_failed');
+      }
+      return response.data;
+    },
+    async verifyInvitation(request, correlationId) {
+      if (contractMode !== 'kt4') {
+        throw new Error('auth_invitation_verify_unsupported_contract');
+      }
+      const response = await kt4Gateway.send<Kt4InvitationVerifyRequestV1, Kt4InvitationVerifyResultV1>({
+        method: 'POST',
+        endpoint: '/api/v1/org/invitations/verify',
+        correlationId,
+        payload: {
+          inviteCode: request.inviteCode
+        }
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_invitation_verify_failed');
+      }
+      return response.data;
+    },
+    async acceptInvitationRegistration(request, correlationId) {
+      if (contractMode !== 'kt4') {
+        throw new Error('auth_invitation_accept_unsupported_contract');
+      }
+      const response = await kt4Gateway.send<Kt4InvitationAcceptRequestV1, Kt4InvitationAcceptResultV1>({
+        method: 'POST',
+        endpoint: '/api/v1/org/invitations/accept',
+        correlationId,
+        payload: {
+          inviteCode: request.inviteCode,
+          username: request.username,
+          displayName: request.displayName,
+          password: request.password
+        }
+      });
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_invitation_accept_failed');
       }
       return response.data;
     },

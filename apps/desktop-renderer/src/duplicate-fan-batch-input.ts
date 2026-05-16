@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale } from './i18n/locales';
+import { resolveDesktopUiLocalizedText, type DesktopUiLocale } from './i18n/locales';
 import type {
   DesktopDuplicateFanBatchInputItemV1,
   DesktopDuplicateFanDetectionModeV1,
@@ -39,6 +39,73 @@ export interface DuplicateFanParseResult {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_PATTERN = /^@?[a-zA-Z0-9_][a-zA-Z0-9_.-]{1,63}$/;
+
+const DUPLICATE_FAN_PARSE_MESSAGES = {
+  invalidContact: {
+    'zh-CN': '不是有效手机号或邮箱',
+    'en-US': 'Invalid phone or email',
+    'zh-TW': '不是有效手機號或信箱',
+    'ja-JP': '有効な電話番号またはメールではありません',
+    'ko-KR': '유효한 전화번호 또는 이메일이 아닙니다',
+    'th-TH': 'ไม่ใช่เบอร์โทรหรืออีเมลที่ถูกต้อง',
+    'vi-VN': 'Không phải số điện thoại hoặc email hợp lệ',
+    'id-ID': 'Bukan nomor telepon atau email yang valid',
+    'es-ES': 'Teléfono o correo no válido',
+    'pt-BR': 'Telefone ou email inválido'
+  },
+  selectPlatform: {
+    'zh-CN': '请选择平台',
+    'en-US': 'Select a platform first',
+    'zh-TW': '請選擇平台',
+    'ja-JP': '先にプラットフォームを選択してください',
+    'ko-KR': '먼저 플랫폼을 선택하세요',
+    'th-TH': 'เลือกแพลตฟอร์มก่อน',
+    'vi-VN': 'Chọn nền tảng trước',
+    'id-ID': 'Pilih platform terlebih dahulu',
+    'es-ES': 'Selecciona primero una plataforma',
+    'pt-BR': 'Selecione uma plataforma primeiro'
+  },
+  invalidUsername: {
+    'zh-CN': '不是有效 username',
+    'en-US': 'Invalid username',
+    'zh-TW': '不是有效 username',
+    'ja-JP': '有効な username ではありません',
+    'ko-KR': '유효한 username이 아닙니다',
+    'th-TH': 'username ไม่ถูกต้อง',
+    'vi-VN': 'Username không hợp lệ',
+    'id-ID': 'Username tidak valid',
+    'es-ES': 'Username no válido',
+    'pt-BR': 'Username inválido'
+  },
+  invalidExternalUid: {
+    'zh-CN': '不是有效平台唯一 ID',
+    'en-US': 'Invalid platform ID',
+    'zh-TW': '不是有效平台唯一 ID',
+    'ja-JP': '有効なプラットフォーム ID ではありません',
+    'ko-KR': '유효한 플랫폼 ID가 아닙니다',
+    'th-TH': 'ID แพลตฟอร์มไม่ถูกต้อง',
+    'vi-VN': 'ID nền tảng không hợp lệ',
+    'id-ID': 'ID platform tidak valid',
+    'es-ES': 'ID de plataforma no válido',
+    'pt-BR': 'ID da plataforma inválido'
+  },
+  duplicateInput: {
+    'zh-CN': '重复输入，已合并检测',
+    'en-US': 'Duplicate input, merged into one check',
+    'zh-TW': '重複輸入，已合併檢測',
+    'ja-JP': '重複入力のため、1 件にまとめて確認します',
+    'ko-KR': '중복 입력은 하나로 합쳐 검사합니다',
+    'th-TH': 'ข้อมูลซ้ำ รวมเป็นรายการเดียวเพื่อตรวจ',
+    'vi-VN': 'Dữ liệu trùng, đã gộp để kiểm tra',
+    'id-ID': 'Input duplikat, digabung untuk pemeriksaan',
+    'es-ES': 'Entrada duplicada, combinada en una comprobación',
+    'pt-BR': 'Entrada duplicada, mesclada em uma verificação'
+  }
+} as const;
+
+function resolveParseMessage(locale: DesktopUiLocale, key: keyof typeof DUPLICATE_FAN_PARSE_MESSAGES) {
+  return resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_PARSE_MESSAGES[key]);
+}
 
 function splitInput(value: string) {
   return value
@@ -106,7 +173,7 @@ export function parseDuplicateFanBatchInput(args: {
   value: string;
   detectionMode: DesktopDuplicateFanDetectionModeV1;
   platform?: DesktopDuplicateFanPlatformV1;
-  locale?: 'zh-CN' | 'en-US';
+  locale?: DesktopUiLocale;
 }): DuplicateFanParseResult {
   const locale = args.locale ?? 'zh-CN';
   const rawItems = splitInput(args.value);
@@ -122,18 +189,18 @@ export function parseDuplicateFanBatchInput(args: {
         inputKind = contact.inputKind;
         normalizedValue = contact.normalizedValue;
       } else {
-        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效手机号或邮箱' : 'Invalid phone or email';
+        invalidReason = resolveParseMessage(locale, 'invalidContact');
       }
     } else if (!args.platform) {
       inputKind = args.detectionMode;
-      invalidReason = isChineseDesktopUiLocale(locale) ? '请选择平台' : 'Select a platform first';
+      invalidReason = resolveParseMessage(locale, 'selectPlatform');
     } else if (args.detectionMode === 'username') {
       const username = normalizeUsername(rawInput);
       inputKind = 'username';
       if (username) {
         normalizedValue = username;
       } else {
-        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效 username' : 'Invalid username';
+        invalidReason = resolveParseMessage(locale, 'invalidUsername');
       }
     } else {
       const externalUid = normalizeExternalUid(rawInput);
@@ -141,7 +208,7 @@ export function parseDuplicateFanBatchInput(args: {
       if (externalUid) {
         normalizedValue = externalUid;
       } else {
-        invalidReason = isChineseDesktopUiLocale(locale) ? '不是有效平台唯一 ID' : 'Invalid platform ID';
+        invalidReason = resolveParseMessage(locale, 'invalidExternalUid');
       }
     }
 
@@ -164,7 +231,7 @@ export function parseDuplicateFanBatchInput(args: {
       status,
       duplicateOfInputItemId: duplicateOf?.inputItemId,
       invalidReason: status === 'duplicate'
-        ? (isChineseDesktopUiLocale(locale) ? '重复输入，已合并检测' : 'Duplicate input, merged into one check')
+        ? resolveParseMessage(locale, 'duplicateInput')
         : invalidReason || undefined
     };
     if (dedupeKey && status === 'valid') {

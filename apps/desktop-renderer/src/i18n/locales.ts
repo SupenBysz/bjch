@@ -48,3 +48,12 @@ export function resolveDesktopUiGroupLabel(locale: DesktopUiLocale, group: 'asia
 export function resolveDateTimeLocale(locale: DesktopUiLocale) {
   return locale;
 }
+
+export type DesktopUiLocalizedText = Partial<Record<DesktopUiLocale, string>> & {
+  'zh-CN': string;
+  'en-US': string;
+};
+
+export function resolveDesktopUiLocalizedText(locale: DesktopUiLocale, values: DesktopUiLocalizedText) {
+  return values[locale] ?? values['en-US'];
+}

@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
+import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Divider, Group, Progress, Stack, Text } from '@mantine/core';
 import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
@@ -61,7 +61,7 @@ function formatTime(value: string | null | undefined, locale: Locale) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US');
+  return date.toLocaleString(resolveDateTimeLocale(locale));
 }
 
 function statusLabel(state: DesktopAppUpdateStateV1 | null, locale: Locale) {

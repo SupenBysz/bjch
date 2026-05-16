@@ -121,6 +121,60 @@ export interface Kt4DeviceTokenExchangeResultV1 {
 
 export type Kt4LoginResultV1 = Kt4ExchangeResultV1;
 
+export interface Kt4InvitationVerifyRequestV1 {
+  inviteCode: string;
+}
+
+export interface Kt4InvitationVerifyResultV1 {
+  targetType?: 'institution' | 'team' | string;
+  institutionName?: string;
+  teamName?: string;
+  expiresAt?: string;
+  available: boolean;
+  unavailableReason?: string;
+}
+
+export interface Kt4InvitationAcceptRequestV1 {
+  inviteCode: string;
+  username: string;
+  displayName?: string;
+  password: string;
+}
+
+export interface Kt4InvitationAcceptResultV1 {
+  attemptId: string;
+  status: string;
+  user: {
+    userId: string;
+    username: string;
+    displayName: string;
+    status: string;
+    accountType: string;
+    allowedClientTypes: string[];
+  };
+  activeTenant: {
+    id: string;
+    name: string;
+    scopeType: string;
+    code: string;
+    roleKeys: string[];
+  };
+  invitation: {
+    inviteId: string;
+    targetType: 'institution' | 'team' | string;
+    institutionId: string;
+    institutionName?: string;
+    teamId?: string;
+    teamName?: string;
+    accountType: string;
+    allowedClientTypes: string[];
+    maxUses: number;
+    usedCount: number;
+    expiresAt?: string;
+    status: string;
+  };
+}
+
 export interface Kt4IntrospectionResultV1 {
   sessionId: string;
   userId: string;

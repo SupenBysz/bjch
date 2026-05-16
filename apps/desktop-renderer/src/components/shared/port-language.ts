@@ -104,6 +104,115 @@ export const PORT_LANGUAGE_GROUPS: PortLanguageGroup[] = [
 
 export const PORT_LANGUAGE_OPTIONS = PORT_LANGUAGE_GROUPS.flatMap((group) => group.items);
 
+const SUPPORTED_LABEL_LOCALES = [
+  'zh-CN',
+  'en-US',
+  'zh-TW',
+  'ja-JP',
+  'ko-KR',
+  'th-TH',
+  'vi-VN',
+  'id-ID',
+  'es-ES',
+  'pt-BR'
+] as const;
+
+type SupportedLabelLocale = (typeof SUPPORTED_LABEL_LOCALES)[number];
+
+const SUPPORTED_LABEL_LOCALE_SET = new Set<string>(SUPPORTED_LABEL_LOCALES);
+
+const PORT_LANGUAGE_UNSET_LABELS: Record<SupportedLabelLocale, string> = {
+  'zh-CN': '未设置',
+  'en-US': 'Not set',
+  'zh-TW': '未設定',
+  'ja-JP': '未設定',
+  'ko-KR': '설정 안 됨',
+  'th-TH': 'ยังไม่ได้ตั้งค่า',
+  'vi-VN': 'Chưa đặt',
+  'id-ID': 'Belum diatur',
+  'es-ES': 'Sin configurar',
+  'pt-BR': 'Não definido'
+};
+
+const PORT_LANGUAGE_GROUP_LABELS: Record<string, Record<SupportedLabelLocale, string>> = {
+  asia: {
+    'zh-CN': '亚洲',
+    'en-US': 'Asia',
+    'zh-TW': '亞洲',
+    'ja-JP': 'アジア',
+    'ko-KR': '아시아',
+    'th-TH': 'เอเชีย',
+    'vi-VN': 'Châu Á',
+    'id-ID': 'Asia',
+    'es-ES': 'Asia',
+    'pt-BR': 'Ásia'
+  },
+  europe: {
+    'zh-CN': '欧洲',
+    'en-US': 'Europe',
+    'zh-TW': '歐洲',
+    'ja-JP': 'ヨーロッパ',
+    'ko-KR': '유럽',
+    'th-TH': 'ยุโรป',
+    'vi-VN': 'Châu Âu',
+    'id-ID': 'Eropa',
+    'es-ES': 'Europa',
+    'pt-BR': 'Europa'
+  },
+  americas: {
+    'zh-CN': '美洲',
+    'en-US': 'Americas',
+    'zh-TW': '美洲',
+    'ja-JP': 'アメリカ',
+    'ko-KR': '아메리카',
+    'th-TH': 'อเมริกา',
+    'vi-VN': 'Châu Mỹ',
+    'id-ID': 'Amerika',
+    'es-ES': 'Américas',
+    'pt-BR': 'Américas'
+  },
+  'middle-east': {
+    'zh-CN': '中东',
+    'en-US': 'Middle East',
+    'zh-TW': '中東',
+    'ja-JP': '中東',
+    'ko-KR': '중동',
+    'th-TH': 'ตะวันออกกลาง',
+    'vi-VN': 'Trung Đông',
+    'id-ID': 'Timur Tengah',
+    'es-ES': 'Oriente Medio',
+    'pt-BR': 'Oriente Médio'
+  },
+  africa: {
+    'zh-CN': '非洲',
+    'en-US': 'Africa',
+    'zh-TW': '非洲',
+    'ja-JP': 'アフリカ',
+    'ko-KR': '아프리카',
+    'th-TH': 'แอฟริกา',
+    'vi-VN': 'Châu Phi',
+    'id-ID': 'Afrika',
+    'es-ES': 'África',
+    'pt-BR': 'África'
+  },
+  oceania: {
+    'zh-CN': '大洋洲',
+    'en-US': 'Oceania',
+    'zh-TW': '大洋洲',
+    'ja-JP': 'オセアニア',
+    'ko-KR': '오세아니아',
+    'th-TH': 'โอเชียเนีย',
+    'vi-VN': 'Châu Đại Dương',
+    'id-ID': 'Oseania',
+    'es-ES': 'Oceanía',
+    'pt-BR': 'Oceania'
+  }
+};
+
+function normalizeLabelLocale(locale: string): SupportedLabelLocale {
+  return SUPPORTED_LABEL_LOCALE_SET.has(locale) ? (locale as SupportedLabelLocale) : 'en-US';
+}
+
 function countryCodeToFlagEmoji(countryCode: string) {
   return countryCode
     .toUpperCase()
@@ -127,11 +236,43 @@ export function resolvePortLanguageFlag(value: string) {
   return countryCodeToFlagEmoji(region);
 }
 
+export function resolvePortLanguageGroupLabel(locale: string, group: Pick<PortLanguageGroup, 'id' | 'zh' | 'en'>) {
+  const normalizedLocale = normalizeLabelLocale(locale);
+
+  if (normalizedLocale === 'zh-CN') {
+    return group.zh;
+  }
+
+  if (normalizedLocale === 'en-US') {
+    return group.en;
+  }
+
+  return PORT_LANGUAGE_GROUP_LABELS[group.id]?.[normalizedLocale] ?? group.en;
+}
+
 export function resolvePortLanguageLabel(locale: string, value: string) {
+  const normalizedLocale = normalizeLabelLocale(locale);
+
   if (!value) {
-    return locale === 'zh-CN' || locale === 'zh-TW' ? '未设置' : 'Not set';
+    return PORT_LANGUAGE_UNSET_LABELS[normalizedLocale];
   }
 
   const option = PORT_LANGUAGE_OPTIONS.find((item) => item.value === value);
-  return option ? option[locale === 'zh-CN' || locale === 'zh-TW' ? 'zh' : 'en'] : value;
+  if (!option) {
+    return value;
+  }
+
+  if (normalizedLocale === 'zh-CN') {
+    return option.zh;
+  }
+
+  if (normalizedLocale === 'en-US') {
+    return option.en;
+  }
+
+  try {
+    return new Intl.DisplayNames([normalizedLocale], { type: 'language' }).of(option.value) ?? option.en;
+  } catch {
+    return option.en;
+  }
 }

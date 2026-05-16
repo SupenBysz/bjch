@@ -1,7 +1,7 @@
 {
   "name": "kt4-desktop-client",
   "productName": "宝金出海",
-  "version": "4.0.5",
+  "version": "4.1.0",
   "private": true,
   "description": "KT4 desktop client mainline migrated from the kt4-desktop baseline",
   "main": "apps/desktop-main/dist/index.js",
@@ -22,6 +22,7 @@
     "type-check:contracts": "npm run type-check -w @kt4/contracts",
     "sync:desktop-version": "node scripts/sync-desktop-app-version.mjs",
     "sync:desktop-icons": "node scripts/generate-rounded-app-icons.mjs",
+    "check:desktop-i18n": "node scripts/check-desktop-i18n.mjs",
     "build:packages": "npm run build -w @kt4/contracts && npm run build -w @kt4/plugin-host && npm run build -w @kt4/module-host && npm run build -w @kt4/debug-agent && npm run build -w @kt4/conversation-pipeline && npm run build -w @kt4/translation && npm run build -w @kt4/proxy && npm run build -w @kt4/private-mode && npm run build -w @kt4/lead-gen && npm run build -w @kt4/automation && npm run build -w @kt4/communication && npm run build -w @kt4/host-core",
     "type-check:packages": "npm run build:packages && npm run type-check -w @kt4/host-core && npm run type-check -w @kt4/communication && npm run type-check -w @kt4/plugin-host && npm run type-check -w @kt4/module-host && npm run type-check -w @kt4/debug-agent && npm run type-check -w @kt4/conversation-pipeline && npm run type-check -w @kt4/translation && npm run type-check -w @kt4/proxy && npm run type-check -w @kt4/private-mode && npm run type-check -w @kt4/lead-gen && npm run type-check -w @kt4/automation",
     "build:apps": "npm run sync:desktop-version && npm run build -w @kt4/desktop-main && npm run build -w @kt4/desktop-preload && npm run build -w @kt4/desktop-renderer",

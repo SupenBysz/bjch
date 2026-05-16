@@ -106,6 +106,10 @@ import type {
   Kt4BrandProfileV1,
   Kt4LocalizedTextV1,
   Kt4ConsumptionModeCodeV1,
+  Kt4InvitationAcceptRequestV1,
+  Kt4InvitationAcceptResultV1,
+  Kt4InvitationVerifyRequestV1,
+  Kt4InvitationVerifyResultV1,
   PluginHostApiV1,
   RegistryResolveRequestV1,
   RegistryResolveResponseV1,
@@ -17649,6 +17653,39 @@ ipcMain.handle(
     }
   ): Promise<DesktopWorkspaceRuntimeReinjectResult> => {
     return forceWorkspaceRuntimeReinject(args);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:verify-register-invitation',
+  async (_event, args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1> => {
+    const inviteCode = typeof args?.inviteCode === 'string' ? args.inviteCode.trim() : '';
+    if (!inviteCode) {
+      throw new Error('invite_code_required');
+    }
+    return authClient.verifyInvitation({ inviteCode }, 'desktop-register-invitation-verify');
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:register-account',
+  async (_event, args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1> => {
+    const inviteCode = typeof args?.inviteCode === 'string' ? args.inviteCode.trim() : '';
+    const username = typeof args?.username === 'string' ? args.username.trim() : '';
+    const displayName = typeof args?.displayName === 'string' ? args.displayName.trim() : '';
+    const password = typeof args?.password === 'string' ? args.password : '';
+    if (!inviteCode || !username || !password) {
+      throw new Error('invite_code_username_password_required');
+    }
+    return authClient.acceptInvitationRegistration(
+      {
+        inviteCode,
+        username,
+        displayName,
+        password
+      },
+      'desktop-register-invitation-accept'
+    );
   }
 );
 

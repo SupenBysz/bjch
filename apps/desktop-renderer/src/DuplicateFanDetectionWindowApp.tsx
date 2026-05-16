@@ -1,4 +1,9 @@
-import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
+import {
+  isChineseDesktopUiLocale,
+  normalizeDesktopUiLocale,
+  resolveDateTimeLocale,
+  resolveDesktopUiLocalizedText
+} from './i18n/locales';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
@@ -163,24 +168,175 @@ function buildInputClassNames(extraInputClassName?: string) {
   };
 }
 
+const DUPLICATE_FAN_STATUS_LABELS: Record<DesktopDuplicateFanWorkbenchItemStatusV1, Parameters<typeof resolveDesktopUiLocalizedText>[1]> = {
+  pending: {
+    'zh-CN': '待检测',
+    'en-US': 'Pending',
+    'zh-TW': '待檢測',
+    'ja-JP': '未確認',
+    'ko-KR': '검사 대기',
+    'th-TH': 'รอตรวจ',
+    'vi-VN': 'Chờ kiểm tra',
+    'id-ID': 'Menunggu',
+    'es-ES': 'Pendiente',
+    'pt-BR': 'Pendente'
+  },
+  running: {
+    'zh-CN': '检测中',
+    'en-US': 'Checking',
+    'zh-TW': '檢測中',
+    'ja-JP': '確認中',
+    'ko-KR': '검사 중',
+    'th-TH': 'กำลังตรวจ',
+    'vi-VN': 'Đang kiểm tra',
+    'id-ID': 'Memeriksa',
+    'es-ES': 'Comprobando',
+    'pt-BR': 'Verificando'
+  },
+  clean: {
+    'zh-CN': '无重粉',
+    'en-US': 'Clean',
+    'zh-TW': '無重粉',
+    'ja-JP': '重複なし',
+    'ko-KR': '중복 없음',
+    'th-TH': 'ไม่ซ้ำ',
+    'vi-VN': 'Không trùng',
+    'id-ID': 'Tidak duplikat',
+    'es-ES': 'Sin duplicado',
+    'pt-BR': 'Sem duplicidade'
+  },
+  duplicate: {
+    'zh-CN': '重粉',
+    'en-US': 'Duplicate',
+    'zh-TW': '重粉',
+    'ja-JP': '重複',
+    'ko-KR': '중복',
+    'th-TH': 'ซ้ำ',
+    'vi-VN': 'Trùng',
+    'id-ID': 'Duplikat',
+    'es-ES': 'Duplicado',
+    'pt-BR': 'Duplicado'
+  },
+  invalid: {
+    'zh-CN': '无效',
+    'en-US': 'Invalid',
+    'zh-TW': '無效',
+    'ja-JP': '無効',
+    'ko-KR': '잘못됨',
+    'th-TH': 'ไม่ถูกต้อง',
+    'vi-VN': 'Không hợp lệ',
+    'id-ID': 'Tidak valid',
+    'es-ES': 'No válido',
+    'pt-BR': 'Inválido'
+  },
+  failed: {
+    'zh-CN': '失败',
+    'en-US': 'Failed',
+    'zh-TW': '失敗',
+    'ja-JP': '失敗',
+    'ko-KR': '실패',
+    'th-TH': 'ล้มเหลว',
+    'vi-VN': 'Thất bại',
+    'id-ID': 'Gagal',
+    'es-ES': 'Fallido',
+    'pt-BR': 'Falhou'
+  }
+};
+
+const DUPLICATE_FAN_BATCH_STATUS_LABELS: Record<DesktopDuplicateFanWorkbenchBatchDetailV1['status'], Parameters<typeof resolveDesktopUiLocalizedText>[1]> = {
+  running: DUPLICATE_FAN_STATUS_LABELS.running,
+  completed: {
+    'zh-CN': '已完成',
+    'en-US': 'Completed',
+    'zh-TW': '已完成',
+    'ja-JP': '完了',
+    'ko-KR': '완료',
+    'th-TH': 'เสร็จแล้ว',
+    'vi-VN': 'Đã hoàn tất',
+    'id-ID': 'Selesai',
+    'es-ES': 'Completado',
+    'pt-BR': 'Concluído'
+  },
+  partial_failed: {
+    'zh-CN': '部分失败',
+    'en-US': 'Partial failed',
+    'zh-TW': '部分失敗',
+    'ja-JP': '一部失敗',
+    'ko-KR': '일부 실패',
+    'th-TH': 'ล้มเหลวบางส่วน',
+    'vi-VN': 'Lỗi một phần',
+    'id-ID': 'Sebagian gagal',
+    'es-ES': 'Fallo parcial',
+    'pt-BR': 'Falha parcial'
+  },
+  failed: DUPLICATE_FAN_STATUS_LABELS.failed,
+  interrupted: {
+    'zh-CN': '已中断',
+    'en-US': 'Interrupted',
+    'zh-TW': '已中斷',
+    'ja-JP': '中断',
+    'ko-KR': '중단됨',
+    'th-TH': 'ถูกขัดจังหวะ',
+    'vi-VN': 'Đã gián đoạn',
+    'id-ID': 'Terputus',
+    'es-ES': 'Interrumpido',
+    'pt-BR': 'Interrompido'
+  }
+};
+
+const DUPLICATE_FAN_KIND_LABELS: Record<DesktopDuplicateFanWorkbenchItemV1['inputKind'], Parameters<typeof resolveDesktopUiLocalizedText>[1]> = {
+  phone: {
+    'zh-CN': '手机号',
+    'en-US': 'Phone',
+    'zh-TW': '手機號',
+    'ja-JP': '電話番号',
+    'ko-KR': '전화번호',
+    'th-TH': 'เบอร์โทร',
+    'vi-VN': 'Số điện thoại',
+    'id-ID': 'Nomor telepon',
+    'es-ES': 'Teléfono',
+    'pt-BR': 'Telefone'
+  },
+  email: {
+    'zh-CN': '邮箱',
+    'en-US': 'Email',
+    'zh-TW': '信箱',
+    'ja-JP': 'メール',
+    'ko-KR': '이메일',
+    'th-TH': 'อีเมล',
+    'vi-VN': 'Email',
+    'id-ID': 'Email',
+    'es-ES': 'Correo',
+    'pt-BR': 'Email'
+  },
+  external_uid: {
+    'zh-CN': '平台 ID',
+    'en-US': 'Platform ID',
+    'zh-TW': '平台 ID',
+    'ja-JP': 'プラットフォーム ID',
+    'ko-KR': '플랫폼 ID',
+    'th-TH': 'ID แพลตฟอร์ม',
+    'vi-VN': 'ID nền tảng',
+    'id-ID': 'ID platform',
+    'es-ES': 'ID de plataforma',
+    'pt-BR': 'ID da plataforma'
+  },
+  username: {
+    'zh-CN': 'Username',
+    'en-US': 'Username',
+    'zh-TW': 'Username',
+    'ja-JP': 'Username',
+    'ko-KR': 'Username',
+    'th-TH': 'Username',
+    'vi-VN': 'Username',
+    'id-ID': 'Username',
+    'es-ES': 'Username',
+    'pt-BR': 'Username'
+  }
+};
+
 function statusLabel(status: DesktopDuplicateFanWorkbenchItemStatusV1, locale: Locale) {
-  const zh: Record<DesktopDuplicateFanWorkbenchItemStatusV1, string> = {
-    pending: '待检测',
-    running: '检测中',
-    clean: '无重粉',
-    duplicate: '重粉',
-    invalid: '无效',
-    failed: '失败'
-  };
-  const en: Record<DesktopDuplicateFanWorkbenchItemStatusV1, string> = {
-    pending: 'Pending',
-    running: 'Checking',
-    clean: 'Clean',
-    duplicate: 'Duplicate',
-    invalid: 'Invalid',
-    failed: 'Failed'
-  };
-  return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
+  return resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_STATUS_LABELS[status]);
 }
 
 function statusColor(status: DesktopDuplicateFanWorkbenchItemStatusV1) {
@@ -200,40 +356,14 @@ function statusColor(status: DesktopDuplicateFanWorkbenchItemStatusV1) {
 }
 
 function batchStatusLabel(status: DesktopDuplicateFanWorkbenchBatchDetailV1['status'], locale: Locale) {
-  const zh: Record<DesktopDuplicateFanWorkbenchBatchDetailV1['status'], string> = {
-    running: '检测中',
-    completed: '已完成',
-    partial_failed: '部分失败',
-    failed: '失败',
-    interrupted: '已中断'
-  };
-  const en: Record<DesktopDuplicateFanWorkbenchBatchDetailV1['status'], string> = {
-    running: 'Checking',
-    completed: 'Completed',
-    partial_failed: 'Partial failed',
-    failed: 'Failed',
-    interrupted: 'Interrupted'
-  };
-  return isChineseDesktopUiLocale(locale) ? zh[status] : en[status];
+  return resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_BATCH_STATUS_LABELS[status]);
 }
 
 function kindLabel(kind: DesktopDuplicateFanWorkbenchItemV1['inputKind'], locale: Locale) {
-  const zh: Record<DesktopDuplicateFanWorkbenchItemV1['inputKind'], string> = {
-    phone: '手机号',
-    email: '邮箱',
-    external_uid: '平台 ID',
-    username: 'Username'
-  };
-  const en: Record<DesktopDuplicateFanWorkbenchItemV1['inputKind'], string> = {
-    phone: 'Phone',
-    email: 'Email',
-    external_uid: 'Platform ID',
-    username: 'Username'
-  };
-  return isChineseDesktopUiLocale(locale) ? zh[kind] : en[kind];
+  return resolveDesktopUiLocalizedText(locale, DUPLICATE_FAN_KIND_LABELS[kind]);
 }
 
-function formatDateTime(value?: string) {
+function formatDateTime(value: string | undefined, locale: Locale) {
   if (!value) {
     return '-';
   }
@@ -241,7 +371,8 @@ function formatDateTime(value?: string) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  const dateLocale = resolveDateTimeLocale(locale);
+  return `${date.toLocaleDateString(dateLocale)} ${date.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function buildCopyText(items: DesktopDuplicateFanWorkbenchItemV1[]) {
@@ -322,15 +453,14 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   );
   const pendingCount = statusCounts.pending + statusCounts.failed;
   const needsImportPlatform = importMode === 'external_uid' || importMode === 'username';
-  const parserLocale = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
   const importParseResult = useMemo(
     () => parseDuplicateFanBatchInput({
       value: importInput,
       detectionMode: importMode,
       platform: importPlatform || undefined,
-      locale: parserLocale
+      locale
     }),
-    [importInput, importMode, importPlatform, parserLocale]
+    [importInput, importMode, importPlatform, locale]
   );
 
   const platformOptions = useMemo(
@@ -833,7 +963,7 @@ function CurrentItemsTable(props: {
                   <span className={checked ? undefined : 'duplicate-fan-muted-cell'}>{checked ? item.matchCount : '—'}</span>
                 </Table.Td>
                 <Table.Td>
-                  <span className={item.lastCheckedAt ? undefined : 'duplicate-fan-muted-cell'}>{formatDateTime(item.lastCheckedAt).replace('-', '—')}</span>
+                  <span className={item.lastCheckedAt ? undefined : 'duplicate-fan-muted-cell'}>{formatDateTime(item.lastCheckedAt, props.locale).replace('-', '—')}</span>
                 </Table.Td>
                 {!props.readonly ? (
                   <Table.Td>
@@ -890,7 +1020,7 @@ function HistoryTable(props: {
         <Table.Tbody>
           {props.batches.map((batch) => (
             <Table.Tr key={batch.batchId} data-selected={props.selectedBatchId === batch.batchId ? 'true' : 'false'}>
-              <Table.Td>{formatDateTime(batch.createdAt)}</Table.Td>
+              <Table.Td>{formatDateTime(batch.createdAt, props.locale)}</Table.Td>
               <Table.Td>{batch.detectionMode === 'contact' ? (isChineseDesktopUiLocale(props.locale) ? '联系方式' : 'Contact') : batch.detectionMode}</Table.Td>
               <Table.Td>
                 <Badge variant="light" color={batch.status === 'completed' ? 'green' : batch.status === 'running' ? 'blue' : 'orange'}>
@@ -937,7 +1067,7 @@ function BatchDetail(props: {
       <Group justify="space-between" align="center" gap="sm">
         <div>
           <h2>{isChineseDesktopUiLocale(props.locale) ? '历史详情' : 'History detail'}</h2>
-          <p>{formatDateTime(props.detail.createdAt)}</p>
+          <p>{formatDateTime(props.detail.createdAt, props.locale)}</p>
         </div>
         <Group gap="xs">
           <Button size="xs" variant="light" leftSection={<IconCopy size={14} />} onClick={() => props.onCopyClean(cleanItems)}>

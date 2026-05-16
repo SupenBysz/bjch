@@ -10,6 +10,7 @@
 
 - 提供 Electron 主进程、preload bridge 和 React renderer 工作台。
 - 承接登录、会话恢复、资源资格、个人/机构额度展示和强制下线提示。
+- 承接邀请码注册窗口，客户端只提交邀请码、账号、姓名和密码，机构归属由服务端解析。
 - 承载 WhatsApp 与 Telegram 社交工作区、客户建档、语言解析、定制输入框和翻译预览。
 - 维护本地会话归档、译文复用、风控双通道镜像、私有化同步与运行时恢复。
 - 提供 macOS/Windows 桌面端目录打包、图标、应用名和安装包边界控制。
@@ -70,6 +71,7 @@
 - 当前阶段：桌面客户端产品化主线。
 - 当前实现重点：
   - 已接入认证、组织、资源/计费、翻译、客户属性、私有化数据面、运行时控制和风控镜像主链路。
+  - 已接入客户端邀请码注册，支持邀请码校验、加入目标预览、注册提交和产品化错误提示。
   - 已完成 WhatsApp 与 Telegram 定制输入框、主题跟随、译文展示、客户默认语言和社交会话恢复等体验治理。
   - 已补齐会话归档、风险镜像 outbox、参与者身份补全和平台侧/私有化侧双通道上报。
   - 已支持 macOS Intel/ARM 与 Windows x64 目录或安装包构建，打包脚本负责应用名、图标和无关文件排除。
@@ -89,7 +91,7 @@ scripts/     本地调试与构建脚本
 > 本节按当前 `package.json` workspaces、`apps/`、`packages/` 和打包脚本维护，用于防止 README 与实现漂移。
 
 - 仓库类型：Electron + React + TypeScript 桌面客户端 monorepo。
-- 产品名：`<productName>`，应用版本：`4.0.0`。
+- 产品名：`<productName>`，应用版本：`4.0.5`。
 - 应用入口：`desktop-main`、`desktop-preload`、`desktop-renderer`。
 - 共享包：`automation`、`communication`、`contracts`、`conversation-pipeline`、`debug-agent`、`host-core`、`lead-gen`、`module-host`、`plugin-host`、`private-mode`、`proxy`、`translation`。
 - 核心脚本：`test`、`verify:desktop-shell`、`build:desktop-shell`、`start:desktop-shell`、`package:mac:x64:dir`、`package:mac:arm64:dir`、`package:win:x64:dir`、`package:win:arm64:dir`。

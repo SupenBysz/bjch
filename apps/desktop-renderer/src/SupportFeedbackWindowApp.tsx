@@ -1,4 +1,4 @@
-import { isChineseDesktopUiLocale, normalizeDesktopUiLocale } from './i18n/locales';
+import { isChineseDesktopUiLocale, normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -136,7 +136,7 @@ function formatSupportDate(value: string | null | undefined, locale: Locale) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return new Intl.DateTimeFormat(isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US', {
+  return new Intl.DateTimeFormat(resolveDateTimeLocale(locale), {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',

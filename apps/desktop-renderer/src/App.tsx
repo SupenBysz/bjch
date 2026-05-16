@@ -224,7 +224,12 @@ import { MobileSectionTitle } from './components/shared/MobileSectionTitle';
 import { NetworkSignalIcon, type NetworkSignalTone } from './components/shared/NetworkSignalIcon';
 import { QuickPhraseWorkspace } from './QuickPhraseWorkspace';
 import { PORT_LANGUAGE_OPTIONS, resolvePortLanguageLabel } from './components/shared/port-language';
-import { normalizeDesktopUiLocale, resolveDesktopUiLocale, isChineseDesktopUiLocale } from './i18n/locales';
+import {
+  normalizeDesktopUiLocale,
+  resolveDesktopUiLocale,
+  isChineseDesktopUiLocale,
+  resolveDesktopUiLocalizedText
+} from './i18n/locales';
 import {
   mapInstanceToPortDraft,
   PORT_SOURCE_URLS,
@@ -882,6 +887,7 @@ type WorkbenchTool =
   | 'proxy-management'
   | 'quick-phrase'
   | 'settings';
+type AppLocalizedText = Parameters<typeof resolveDesktopUiLocalizedText>[1];
 type HomeWorkspaceTabID = 'home-dashboard' | `tool:${WorkbenchTool}`;
 type HomeWorkspaceTab = {
   id: HomeWorkspaceTabID;
@@ -1741,6 +1747,515 @@ const WORKBENCH_COPY: Record<
     emptyLine: 'Waiting for real platform page'
   }
 };
+
+type WorkbenchCopy = typeof WORKBENCH_COPY['en-US'];
+type WorkbenchTextKey = {
+  [K in keyof WorkbenchCopy]: WorkbenchCopy[K] extends string ? K : never;
+}[keyof WorkbenchCopy];
+
+const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>> = {
+  searchPlaceholder: {
+    'zh-CN': '搜索平台、会话或联系人',
+    'en-US': 'Search platform, session, or contact',
+    'zh-TW': '搜尋平台、會話或聯絡人',
+    'ja-JP': 'プラットフォーム、セッション、連絡先を検索',
+    'ko-KR': '플랫폼, 세션 또는 연락처 검색',
+    'th-TH': 'ค้นหาแพลตฟอร์ม เซสชัน หรือผู้ติดต่อ',
+    'vi-VN': 'Tìm nền tảng, phiên hoặc liên hệ',
+    'id-ID': 'Cari platform, sesi, atau kontak',
+    'es-ES': 'Buscar plataforma, sesión o contacto',
+    'pt-BR': 'Buscar plataforma, sessão ou contato'
+  },
+  officialMode: {
+    'zh-CN': '官方模式',
+    'en-US': 'Official Mode',
+    'zh-TW': '官方模式',
+    'ja-JP': '公式モード',
+    'ko-KR': '공식 모드',
+    'th-TH': 'โหมดทางการ',
+    'vi-VN': 'Chế độ chính thức',
+    'id-ID': 'Mode resmi',
+    'es-ES': 'Modo oficial',
+    'pt-BR': 'Modo oficial'
+  },
+  privateMode: {
+    'zh-CN': '私有模式',
+    'en-US': 'Private Mode',
+    'zh-TW': '私有模式',
+    'ja-JP': 'プライベートモード',
+    'ko-KR': '프라이빗 모드',
+    'th-TH': 'โหมดส่วนตัว',
+    'vi-VN': 'Chế độ riêng tư',
+    'id-ID': 'Mode privat',
+    'es-ES': 'Modo privado',
+    'pt-BR': 'Modo privado'
+  },
+  platformLabel: {
+    'zh-CN': '平台工作区',
+    'en-US': 'Platform Workspace',
+    'zh-TW': '平台工作區',
+    'ja-JP': 'プラットフォーム作業エリア',
+    'ko-KR': '플랫폼 작업 영역',
+    'th-TH': 'พื้นที่ทำงานแพลตฟอร์ม',
+    'vi-VN': 'Không gian nền tảng',
+    'id-ID': 'Ruang kerja platform',
+    'es-ES': 'Área de plataforma',
+    'pt-BR': 'Área da plataforma'
+  },
+  toolsLabel: {
+    'zh-CN': '工具入口',
+    'en-US': 'Tools',
+    'zh-TW': '工具入口',
+    'ja-JP': 'ツール',
+    'ko-KR': '도구',
+    'th-TH': 'เครื่องมือ',
+    'vi-VN': 'Công cụ',
+    'id-ID': 'Alat',
+    'es-ES': 'Herramientas',
+    'pt-BR': 'Ferramentas'
+  },
+  workbenchTitle: {
+    'zh-CN': '聊天作业台',
+    'en-US': 'Chat Workspace',
+    'zh-TW': '聊天作業台',
+    'ja-JP': 'チャット作業台',
+    'ko-KR': '채팅 작업대',
+    'th-TH': 'พื้นที่งานแชต',
+    'vi-VN': 'Không gian trò chuyện',
+    'id-ID': 'Ruang kerja chat',
+    'es-ES': 'Área de chat',
+    'pt-BR': 'Área de chat'
+  },
+  workbenchLead: {
+    'zh-CN': '中间区域直接承载社交平台原生 Web 页面。会话列表、聊天内容和输入区保持平台原生布局，宿主只提供外层状态与辅助能力。',
+    'en-US': 'The center area hosts the native social web page. Session list, chat content, and input stay native while the host adds outer status and assistant capabilities.',
+    'zh-TW': '中間區域直接承載社交平台原生 Web 頁面。會話列表、聊天內容和輸入區保持平台原生布局，宿主只提供外層狀態與輔助能力。',
+    'ja-JP': '中央エリアにはソーシャル Web ページをそのまま表示します。会話一覧、内容、入力は原生レイアウトを保ち、ホストは外側の状態と補助機能だけを提供します。',
+    'ko-KR': '중앙 영역은 소셜 Web 페이지를 원본 그대로 표시합니다. 세션 목록, 대화 내용, 입력 영역은 플랫폼 원본 레이아웃을 유지하고, 호스트는 외부 상태와 보조 기능만 제공합니다.',
+    'th-TH': 'พื้นที่กลางแสดงหน้าเว็บโซเชียลดั้งเดิม รายการเซสชัน เนื้อหาแชต และช่องพิมพ์คงรูปแบบของแพลตฟอร์ม โฮสต์เพิ่มเฉพาะสถานะและผู้ช่วย',
+    'vi-VN': 'Khu vực giữa hiển thị trang web xã hội gốc. Danh sách phiên, nội dung trò chuyện và nhập liệu giữ bố cục nền tảng; khung ngoài chỉ thêm trạng thái và trợ lý.',
+    'id-ID': 'Area tengah menampilkan halaman web sosial asli. Daftar sesi, isi chat, dan input tetap mengikuti platform; host hanya menambahkan status luar dan bantuan.',
+    'es-ES': 'El área central aloja la web social nativa. La lista de sesiones, el chat y la entrada mantienen el diseño de la plataforma; el host solo añade estado exterior y asistencia.',
+    'pt-BR': 'A área central carrega a web social nativa. Lista de sessões, conversa e entrada mantêm o layout da plataforma; o host só adiciona status externo e assistência.'
+  },
+  nativeList: {
+    'zh-CN': '原生会话列表',
+    'en-US': 'Native Session List',
+    'zh-TW': '原生會話列表',
+    'ja-JP': '原生セッション一覧',
+    'ko-KR': '기본 세션 목록',
+    'th-TH': 'รายการเซสชันดั้งเดิม',
+    'vi-VN': 'Danh sách phiên gốc',
+    'id-ID': 'Daftar sesi native',
+    'es-ES': 'Lista de sesiones nativa',
+    'pt-BR': 'Lista de sessões nativa'
+  },
+  nativeChat: {
+    'zh-CN': '原生聊天内容区',
+    'en-US': 'Native Conversation Area',
+    'zh-TW': '原生聊天內容區',
+    'ja-JP': '原生会話エリア',
+    'ko-KR': '기본 대화 영역',
+    'th-TH': 'พื้นที่สนทนาดั้งเดิม',
+    'vi-VN': 'Vùng hội thoại gốc',
+    'id-ID': 'Area percakapan native',
+    'es-ES': 'Área de conversación nativa',
+    'pt-BR': 'Área de conversa nativa'
+  },
+  nativeInput: {
+    'zh-CN': '原生输入区',
+    'en-US': 'Native Input Area',
+    'zh-TW': '原生輸入區',
+    'ja-JP': '原生入力エリア',
+    'ko-KR': '기본 입력 영역',
+    'th-TH': 'พื้นที่พิมพ์ดั้งเดิม',
+    'vi-VN': 'Vùng nhập liệu gốc',
+    'id-ID': 'Area input native',
+    'es-ES': 'Área de entrada nativa',
+    'pt-BR': 'Área de entrada nativa'
+  },
+  logout: {
+    'zh-CN': '退出登录',
+    'en-US': 'Log Out',
+    'zh-TW': '登出',
+    'ja-JP': 'ログアウト',
+    'ko-KR': '로그아웃',
+    'th-TH': 'ออกจากระบบ',
+    'vi-VN': 'Đăng xuất',
+    'id-ID': 'Keluar',
+    'es-ES': 'Cerrar sesión',
+    'pt-BR': 'Sair'
+  },
+  logoutConfirmTitle: {
+    'zh-CN': '确认退出登录？',
+    'en-US': 'Log out?',
+    'zh-TW': '確認登出？',
+    'ja-JP': 'ログアウトしますか？',
+    'ko-KR': '로그아웃할까요?',
+    'th-TH': 'ออกจากระบบหรือไม่',
+    'vi-VN': 'Đăng xuất?',
+    'id-ID': 'Keluar?',
+    'es-ES': '¿Cerrar sesión?',
+    'pt-BR': 'Sair?'
+  },
+  logoutConfirmDetail: {
+    'zh-CN': '退出后会清理当前登录状态，并返回登录页。',
+    'en-US': 'This will clear the current session and return to the sign-in page.',
+    'zh-TW': '登出後會清理目前登入狀態，並返回登入頁。',
+    'ja-JP': '現在のログイン状態をクリアしてログイン画面に戻ります。',
+    'ko-KR': '현재 로그인 상태를 지우고 로그인 화면으로 돌아갑니다.',
+    'th-TH': 'จะล้างสถานะการเข้าสู่ระบบปัจจุบันและกลับไปหน้าเข้าสู่ระบบ',
+    'vi-VN': 'Phiên đăng nhập hiện tại sẽ được xóa và quay lại trang đăng nhập.',
+    'id-ID': 'Sesi saat ini akan dibersihkan dan kembali ke halaman masuk.',
+    'es-ES': 'Se limpiará la sesión actual y volverás a la pantalla de inicio de sesión.',
+    'pt-BR': 'A sessão atual será limpa e você voltará para a tela de login.'
+  },
+  logoutConfirmCancel: {
+    'zh-CN': '取消',
+    'en-US': 'Cancel',
+    'zh-TW': '取消',
+    'ja-JP': 'キャンセル',
+    'ko-KR': '취소',
+    'th-TH': 'ยกเลิก',
+    'vi-VN': 'Hủy',
+    'id-ID': 'Batal',
+    'es-ES': 'Cancelar',
+    'pt-BR': 'Cancelar'
+  },
+  logoutConfirmConfirm: {
+    'zh-CN': '确认退出',
+    'en-US': 'Log Out',
+    'zh-TW': '確認登出',
+    'ja-JP': 'ログアウト',
+    'ko-KR': '로그아웃',
+    'th-TH': 'ออกจากระบบ',
+    'vi-VN': 'Đăng xuất',
+    'id-ID': 'Keluar',
+    'es-ES': 'Cerrar sesión',
+    'pt-BR': 'Sair'
+  },
+  replySuggestions: {
+    'zh-CN': '推荐回复',
+    'en-US': 'Reply Suggestions',
+    'zh-TW': '推薦回覆',
+    'ja-JP': '返信候補',
+    'ko-KR': '추천 답변',
+    'th-TH': 'คำตอบแนะนำ',
+    'vi-VN': 'Gợi ý trả lời',
+    'id-ID': 'Saran balasan',
+    'es-ES': 'Sugerencias de respuesta',
+    'pt-BR': 'Sugestões de resposta'
+  },
+  contactProfile: {
+    'zh-CN': '客户画像',
+    'en-US': 'Contact Profile',
+    'zh-TW': '客戶畫像',
+    'ja-JP': '顧客プロフィール',
+    'ko-KR': '고객 프로필',
+    'th-TH': 'โปรไฟล์ลูกค้า',
+    'vi-VN': 'Hồ sơ khách hàng',
+    'id-ID': 'Profil pelanggan',
+    'es-ES': 'Perfil de cliente',
+    'pt-BR': 'Perfil do cliente'
+  },
+  quickActions: {
+    'zh-CN': '快捷动作',
+    'en-US': 'Quick Actions',
+    'zh-TW': '快速動作',
+    'ja-JP': 'クイック操作',
+    'ko-KR': '빠른 작업',
+    'th-TH': 'การทำงานด่วน',
+    'vi-VN': 'Thao tác nhanh',
+    'id-ID': 'Aksi cepat',
+    'es-ES': 'Acciones rápidas',
+    'pt-BR': 'Ações rápidas'
+  },
+  sessionStatus: {
+    'zh-CN': '会话状态',
+    'en-US': 'Session Status',
+    'zh-TW': '會話狀態',
+    'ja-JP': 'セッション状態',
+    'ko-KR': '세션 상태',
+    'th-TH': 'สถานะเซสชัน',
+    'vi-VN': 'Trạng thái phiên',
+    'id-ID': 'Status sesi',
+    'es-ES': 'Estado de sesión',
+    'pt-BR': 'Status da sessão'
+  },
+  lifecycle: {
+    'zh-CN': '生命周期',
+    'en-US': 'Lifecycle',
+    'zh-TW': '生命週期',
+    'ja-JP': 'ライフサイクル',
+    'ko-KR': '수명 주기',
+    'th-TH': 'วงจรชีวิต',
+    'vi-VN': 'Vòng đời',
+    'id-ID': 'Siklus hidup',
+    'es-ES': 'Ciclo de vida',
+    'pt-BR': 'Ciclo de vida'
+  },
+  seamReady: {
+    'zh-CN': '已就绪',
+    'en-US': 'Ready',
+    'zh-TW': '已就緒',
+    'ja-JP': '準備完了',
+    'ko-KR': '준비됨',
+    'th-TH': 'พร้อม',
+    'vi-VN': 'Sẵn sàng',
+    'id-ID': 'Siap',
+    'es-ES': 'Listo',
+    'pt-BR': 'Pronto'
+  },
+  seamPending: {
+    'zh-CN': '未接入',
+    'en-US': 'Not connected',
+    'zh-TW': '未接入',
+    'ja-JP': '未接続',
+    'ko-KR': '연결 안 됨',
+    'th-TH': 'ยังไม่เชื่อมต่อ',
+    'vi-VN': 'Chưa kết nối',
+    'id-ID': 'Belum terhubung',
+    'es-ES': 'Sin conectar',
+    'pt-BR': 'Não conectado'
+  },
+  injection: {
+    'zh-CN': '注入状态',
+    'en-US': 'Injection',
+    'zh-TW': '注入狀態',
+    'ja-JP': '注入状態',
+    'ko-KR': '주입 상태',
+    'th-TH': 'สถานะการฉีด',
+    'vi-VN': 'Trạng thái chèn',
+    'id-ID': 'Status injeksi',
+    'es-ES': 'Inyección',
+    'pt-BR': 'Injeção'
+  },
+  translationProvider: {
+    'zh-CN': '翻译',
+    'en-US': 'Translation',
+    'zh-TW': '翻譯',
+    'ja-JP': '翻訳',
+    'ko-KR': '번역',
+    'th-TH': 'การแปล',
+    'vi-VN': 'Dịch',
+    'id-ID': 'Terjemahan',
+    'es-ES': 'Traducción',
+    'pt-BR': 'Tradução'
+  },
+  proxyMode: {
+    'zh-CN': '代理',
+    'en-US': 'Proxy',
+    'zh-TW': '代理',
+    'ja-JP': 'プロキシ',
+    'ko-KR': '프록시',
+    'th-TH': 'พร็อกซี',
+    'vi-VN': 'Proxy',
+    'id-ID': 'Proxy',
+    'es-ES': 'Proxy',
+    'pt-BR': 'Proxy'
+  },
+  pipelineState: {
+    'zh-CN': '流水线',
+    'en-US': 'Pipeline',
+    'zh-TW': '流程線',
+    'ja-JP': 'パイプライン',
+    'ko-KR': '파이프라인',
+    'th-TH': 'ไปป์ไลน์',
+    'vi-VN': 'Pipeline',
+    'id-ID': 'Pipeline',
+    'es-ES': 'Pipeline',
+    'pt-BR': 'Pipeline'
+  },
+  profileSummary: {
+    'zh-CN': '当前以业务作业为核心，监管与私有化能力不作为一级导航展示。',
+    'en-US': 'The client focuses on business chat operations. Supervision and private control stay out of first-level navigation.',
+    'zh-TW': '目前以業務作業為核心，監管與私有化能力不作為一級導航展示。',
+    'ja-JP': '現在は業務チャット作業を中心にし、監査や私有化機能は第一階層ナビに出しません。',
+    'ko-KR': '현재는 업무 채팅 작업을 중심으로 하며, 감독 및 사유화 기능은 1단계 내비게이션에 표시하지 않습니다.',
+    'th-TH': 'ไคลเอนต์เน้นงานแชตธุรกิจ ส่วนการกำกับดูแลและความสามารถส่วนตัวไม่แสดงเป็นเมนูหลัก',
+    'vi-VN': 'Ứng dụng tập trung vào thao tác trò chuyện nghiệp vụ; giám sát và riêng tư hóa không nằm ở điều hướng cấp một.',
+    'id-ID': 'Klien berfokus pada operasi chat bisnis. Supervisi dan kontrol privat tidak ditampilkan di navigasi utama.',
+    'es-ES': 'El cliente se centra en operaciones de chat comercial. Supervisión y control privado no aparecen en la navegación principal.',
+    'pt-BR': 'O cliente foca em operações de chat comercial. Supervisão e controle privado ficam fora da navegação principal.'
+  },
+  profileDetail: {
+    'zh-CN': '后续会把联系人画像、分层标签和历史跟进摘要挂到这里。',
+    'en-US': 'Contact profile, tiering tags, and follow-up history will be mounted here later.',
+    'zh-TW': '後續會把聯絡人畫像、分層標籤和歷史跟進摘要掛到這裡。',
+    'ja-JP': '今後、連絡先プロフィール、階層タグ、過去のフォロー要約をここに表示します。',
+    'ko-KR': '이후 연락처 프로필, 등급 태그, 과거 후속 요약을 여기에 표시합니다.',
+    'th-TH': 'ภายหลังจะแสดงโปรไฟล์ผู้ติดต่อ แท็กระดับ และสรุปการติดตามไว้ที่นี่',
+    'vi-VN': 'Hồ sơ liên hệ, thẻ phân tầng và tóm tắt theo dõi sẽ được gắn tại đây.',
+    'id-ID': 'Profil kontak, tag tingkatan, dan ringkasan tindak lanjut akan ditampilkan di sini.',
+    'es-ES': 'Aquí se mostrará después el perfil de contacto, etiquetas por nivel e historial de seguimiento.',
+    'pt-BR': 'Perfil do contato, etiquetas de camada e histórico de acompanhamento aparecerão aqui.'
+  },
+  emptyLine: {
+    'zh-CN': '待接真实平台页面',
+    'en-US': 'Waiting for real platform page',
+    'zh-TW': '等待接入真實平台頁面',
+    'ja-JP': '実際の平台ページを待機中',
+    'ko-KR': '실제 플랫폼 페이지 대기 중',
+    'th-TH': 'รอหน้าแพลตฟอร์มจริง',
+    'vi-VN': 'Đang chờ trang nền tảng thật',
+    'id-ID': 'Menunggu halaman platform asli',
+    'es-ES': 'Esperando página real de la plataforma',
+    'pt-BR': 'Aguardando página real da plataforma'
+  }
+};
+
+const WORKBENCH_SUGGESTION_ITEMS: Record<Locale, string[]> = {
+  'zh-CN': ['标准欢迎语', '报价跟进回复', '催促确认话术'],
+  'en-US': ['Welcome opener', 'Pricing follow-up', 'Confirmation prompt'],
+  'zh-TW': ['標準歡迎語', '報價跟進回覆', '催促確認話術'],
+  'ja-JP': ['標準の歓迎文', '見積もりフォロー', '確認催促文'],
+  'ko-KR': ['표준 환영 문구', '견적 후속 답변', '확인 요청 문구'],
+  'th-TH': ['คำทักทายมาตรฐาน', 'ติดตามใบเสนอราคา', 'กระตุ้นให้ยืนยัน'],
+  'vi-VN': ['Lời chào chuẩn', 'Phản hồi báo giá', 'Nhắc xác nhận'],
+  'id-ID': ['Sapaan standar', 'Tindak lanjut harga', 'Pengingat konfirmasi'],
+  'es-ES': ['Bienvenida estándar', 'Seguimiento de precio', 'Solicitud de confirmación'],
+  'pt-BR': ['Boas-vindas padrão', 'Acompanhamento de preço', 'Pedido de confirmação']
+};
+
+const WORKBENCH_QUICK_ACTION_ITEMS: Record<Locale, string[]> = {
+  'zh-CN': ['重新注入', '打开调试摘要', '独立窗口预览'],
+  'en-US': ['Re-inject runtime', 'Open debug summary', 'Preview in window'],
+  'zh-TW': ['重新注入', '開啟除錯摘要', '獨立視窗預覽'],
+  'ja-JP': ['再注入', 'デバッグ概要を開く', '別ウィンドウでプレビュー'],
+  'ko-KR': ['다시 주입', '디버그 요약 열기', '별도 창 미리보기'],
+  'th-TH': ['ฉีดใหม่', 'เปิดสรุปดีบัก', 'ดูตัวอย่างในหน้าต่าง'],
+  'vi-VN': ['Chèn lại', 'Mở tóm tắt gỡ lỗi', 'Xem trước trong cửa sổ'],
+  'id-ID': ['Suntik ulang', 'Buka ringkasan debug', 'Pratinjau di jendela'],
+  'es-ES': ['Reinyectar runtime', 'Abrir resumen de depuración', 'Previsualizar en ventana'],
+  'pt-BR': ['Reinjetar runtime', 'Abrir resumo de depuração', 'Pré-visualizar em janela']
+};
+
+const WORKBENCH_TOOL_LABELS: Record<WorkbenchTool, AppLocalizedText> = {
+  'lead-gen': {
+    'zh-CN': '接粉获客',
+    'en-US': 'Lead Gen',
+    'zh-TW': '接粉獲客',
+    'ja-JP': 'リード獲得',
+    'ko-KR': '리드 확보',
+    'th-TH': 'หาลีด',
+    'vi-VN': 'Tạo khách hàng',
+    'id-ID': 'Lead gen',
+    'es-ES': 'Captación',
+    'pt-BR': 'Geração de leads'
+  },
+  automation: {
+    'zh-CN': '自动化',
+    'en-US': 'Automation',
+    'zh-TW': '自動化',
+    'ja-JP': '自動化',
+    'ko-KR': '자동화',
+    'th-TH': 'อัตโนมัติ',
+    'vi-VN': 'Tự động hóa',
+    'id-ID': 'Otomasi',
+    'es-ES': 'Automatización',
+    'pt-BR': 'Automação'
+  },
+  contacts: {
+    'zh-CN': '客户管理',
+    'en-US': 'Contacts',
+    'zh-TW': '客戶管理',
+    'ja-JP': '顧客管理',
+    'ko-KR': '고객 관리',
+    'th-TH': 'จัดการลูกค้า',
+    'vi-VN': 'Quản lý khách',
+    'id-ID': 'Kontak',
+    'es-ES': 'Contactos',
+    'pt-BR': 'Contatos'
+  },
+  teams: {
+    'zh-CN': '团队管理',
+    'en-US': 'Team Management',
+    'zh-TW': '團隊管理',
+    'ja-JP': 'チーム管理',
+    'ko-KR': '팀 관리',
+    'th-TH': 'จัดการทีม',
+    'vi-VN': 'Quản lý đội nhóm',
+    'id-ID': 'Manajemen tim',
+    'es-ES': 'Gestión de equipo',
+    'pt-BR': 'Gestão de equipe'
+  },
+  'tag-center': {
+    'zh-CN': '客户属性',
+    'en-US': 'Customer Attributes',
+    'zh-TW': '客戶屬性',
+    'ja-JP': '顧客属性',
+    'ko-KR': '고객 속성',
+    'th-TH': 'คุณสมบัติลูกค้า',
+    'vi-VN': 'Thuộc tính khách',
+    'id-ID': 'Atribut pelanggan',
+    'es-ES': 'Atributos de cliente',
+    'pt-BR': 'Atributos do cliente'
+  },
+  'duplicate-fan': {
+    'zh-CN': '重粉检测',
+    'en-US': 'Duplicate Detection',
+    'zh-TW': '重粉檢測',
+    'ja-JP': '重複検出',
+    'ko-KR': '중복 팬 감지',
+    'th-TH': 'ตรวจซ้ำ',
+    'vi-VN': 'Kiểm tra trùng',
+    'id-ID': 'Deteksi duplikat',
+    'es-ES': 'Detección duplicada',
+    'pt-BR': 'Detecção duplicada'
+  },
+  'proxy-management': {
+    'zh-CN': '代理管理',
+    'en-US': 'Proxy Management',
+    'zh-TW': '代理管理',
+    'ja-JP': 'プロキシ管理',
+    'ko-KR': '프록시 관리',
+    'th-TH': 'จัดการพร็อกซี',
+    'vi-VN': 'Quản lý proxy',
+    'id-ID': 'Manajemen proxy',
+    'es-ES': 'Gestión de proxy',
+    'pt-BR': 'Gestão de proxy'
+  },
+  'quick-phrase': {
+    'zh-CN': '快捷话术',
+    'en-US': 'Quick Phrases',
+    'zh-TW': '快捷話術',
+    'ja-JP': 'クイック返信',
+    'ko-KR': '빠른 답변',
+    'th-TH': 'คำตอบด่วน',
+    'vi-VN': 'Câu trả lời nhanh',
+    'id-ID': 'Frasa cepat',
+    'es-ES': 'Respuestas rápidas',
+    'pt-BR': 'Respostas rápidas'
+  },
+  settings: {
+    'zh-CN': '设置',
+    'en-US': 'Settings',
+    'zh-TW': '設定',
+    'ja-JP': '設定',
+    'ko-KR': '설정',
+    'th-TH': 'ตั้งค่า',
+    'vi-VN': 'Cài đặt',
+    'id-ID': 'Pengaturan',
+    'es-ES': 'Ajustes',
+    'pt-BR': 'Configurações'
+  }
+};
+
+function resolveWorkbenchCopy(locale: Locale) {
+  const base = WORKBENCH_COPY[isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US'];
+  const textOverrides = Object.fromEntries(
+    Object.entries(WORKBENCH_TEXT_LABELS).map(([key, value]) => [key, resolveDesktopUiLocalizedText(locale, value)])
+  ) as Partial<typeof base>;
+  return {
+    ...base,
+    ...textOverrides,
+    tools: Object.fromEntries(
+      Object.entries(WORKBENCH_TOOL_LABELS).map(([key, value]) => [key, resolveDesktopUiLocalizedText(locale, value)])
+    ) as Record<WorkbenchTool, string>,
+    suggestionItems: WORKBENCH_SUGGESTION_ITEMS[locale] ?? WORKBENCH_SUGGESTION_ITEMS['en-US'],
+    quickActionsItems: WORKBENCH_QUICK_ACTION_ITEMS[locale] ?? WORKBENCH_QUICK_ACTION_ITEMS['en-US']
+  };
+}
 
 type ContactTagPreviewSection = {
   id: string;
@@ -3433,22 +3948,191 @@ function PlatformGlyph({
 
 const SHOW_TRANSLATION_SETTINGS = true;
 
-const SETTINGS_NAV: Array<{ id: SettingsSection; zh: string; en: string; engineeringOnly?: boolean }> = [
-  { id: 'general', zh: '通用设置', en: 'General' },
-  { id: 'consumption', zh: '消费偏好', en: 'Consumption' },
-  { id: 'network', zh: '网络与代理', en: 'Network & Proxy' },
-  { id: 'translation', zh: '翻译设置', en: 'Translation' },
-  { id: 'notifications', zh: '通知与声音', en: 'Notifications & Audio' },
-  { id: 'shortcuts', zh: '快捷键', en: 'Shortcuts' },
-  { id: 'account', zh: '账号与安全', en: 'Account & Security' },
-  { id: 'plugins', zh: '插件列表', en: 'Plugins', engineeringOnly: true },
-  { id: 'about', zh: '关于宝金出海', en: 'About' }
+const SETTINGS_NAV: Array<{ id: SettingsSection; label: AppLocalizedText; engineeringOnly?: boolean }> = [
+  {
+    id: 'general',
+    label: {
+      'zh-CN': '通用设置',
+      'en-US': 'General',
+      'zh-TW': '通用設定',
+      'ja-JP': '一般設定',
+      'ko-KR': '일반 설정',
+      'th-TH': 'ตั้งค่าทั่วไป',
+      'vi-VN': 'Cài đặt chung',
+      'id-ID': 'Umum',
+      'es-ES': 'General',
+      'pt-BR': 'Geral'
+    }
+  },
+  {
+    id: 'consumption',
+    label: {
+      'zh-CN': '消费偏好',
+      'en-US': 'Consumption',
+      'zh-TW': '消費偏好',
+      'ja-JP': '利用設定',
+      'ko-KR': '사용량 설정',
+      'th-TH': 'การใช้งาน',
+      'vi-VN': 'Mức sử dụng',
+      'id-ID': 'Konsumsi',
+      'es-ES': 'Consumo',
+      'pt-BR': 'Consumo'
+    }
+  },
+  {
+    id: 'network',
+    label: {
+      'zh-CN': '网络与代理',
+      'en-US': 'Network & Proxy',
+      'zh-TW': '網路與代理',
+      'ja-JP': 'ネットワークとプロキシ',
+      'ko-KR': '네트워크 및 프록시',
+      'th-TH': 'เครือข่ายและพร็อกซี',
+      'vi-VN': 'Mạng và proxy',
+      'id-ID': 'Jaringan & proxy',
+      'es-ES': 'Red y proxy',
+      'pt-BR': 'Rede e proxy'
+    }
+  },
+  {
+    id: 'translation',
+    label: {
+      'zh-CN': '翻译设置',
+      'en-US': 'Translation',
+      'zh-TW': '翻譯設定',
+      'ja-JP': '翻訳設定',
+      'ko-KR': '번역 설정',
+      'th-TH': 'ตั้งค่าการแปล',
+      'vi-VN': 'Cài đặt dịch',
+      'id-ID': 'Terjemahan',
+      'es-ES': 'Traducción',
+      'pt-BR': 'Tradução'
+    }
+  },
+  {
+    id: 'notifications',
+    label: {
+      'zh-CN': '通知与声音',
+      'en-US': 'Notifications & Audio',
+      'zh-TW': '通知與聲音',
+      'ja-JP': '通知と音声',
+      'ko-KR': '알림 및 소리',
+      'th-TH': 'การแจ้งเตือนและเสียง',
+      'vi-VN': 'Thông báo và âm thanh',
+      'id-ID': 'Notifikasi & audio',
+      'es-ES': 'Notificaciones y sonido',
+      'pt-BR': 'Notificações e áudio'
+    }
+  },
+  {
+    id: 'shortcuts',
+    label: {
+      'zh-CN': '快捷键',
+      'en-US': 'Shortcuts',
+      'zh-TW': '快捷鍵',
+      'ja-JP': 'ショートカット',
+      'ko-KR': '단축키',
+      'th-TH': 'ปุ่มลัด',
+      'vi-VN': 'Phím tắt',
+      'id-ID': 'Pintasan',
+      'es-ES': 'Atajos',
+      'pt-BR': 'Atalhos'
+    }
+  },
+  {
+    id: 'account',
+    label: {
+      'zh-CN': '账号与安全',
+      'en-US': 'Account & Security',
+      'zh-TW': '帳號與安全',
+      'ja-JP': 'アカウントと安全',
+      'ko-KR': '계정 및 보안',
+      'th-TH': 'บัญชีและความปลอดภัย',
+      'vi-VN': 'Tài khoản và bảo mật',
+      'id-ID': 'Akun & keamanan',
+      'es-ES': 'Cuenta y seguridad',
+      'pt-BR': 'Conta e segurança'
+    }
+  },
+  {
+    id: 'plugins',
+    label: {
+      'zh-CN': '插件列表',
+      'en-US': 'Plugins',
+      'zh-TW': '外掛列表',
+      'ja-JP': 'プラグイン',
+      'ko-KR': '플러그인',
+      'th-TH': 'ปลั๊กอิน',
+      'vi-VN': 'Plugin',
+      'id-ID': 'Plugin',
+      'es-ES': 'Plugins',
+      'pt-BR': 'Plugins'
+    },
+    engineeringOnly: true
+  },
+  {
+    id: 'about',
+    label: {
+      'zh-CN': '关于宝金出海',
+      'en-US': 'About',
+      'zh-TW': '關於寶金出海',
+      'ja-JP': 'アプリについて',
+      'ko-KR': '앱 정보',
+      'th-TH': 'เกี่ยวกับแอป',
+      'vi-VN': 'Giới thiệu',
+      'id-ID': 'Tentang',
+      'es-ES': 'Acerca de',
+      'pt-BR': 'Sobre'
+    }
+  }
 ];
 
-const TEAM_NAV: Array<{ id: TeamSection; zh: string; en: string }> = [
-  { id: 'joined', zh: '我所在团队', en: 'Teams I belong to' },
-  { id: 'created', zh: '我创建的团队', en: 'Teams I created' },
-  { id: 'manageable', zh: '我负责的团队', en: 'Teams I lead' }
+const TEAM_NAV: Array<{ id: TeamSection; label: AppLocalizedText }> = [
+  {
+    id: 'joined',
+    label: {
+      'zh-CN': '我所在团队',
+      'en-US': 'Teams I belong to',
+      'zh-TW': '我所在團隊',
+      'ja-JP': '所属チーム',
+      'ko-KR': '내가 속한 팀',
+      'th-TH': 'ทีมของฉัน',
+      'vi-VN': 'Đội của tôi',
+      'id-ID': 'Tim saya',
+      'es-ES': 'Mis equipos',
+      'pt-BR': 'Minhas equipes'
+    }
+  },
+  {
+    id: 'created',
+    label: {
+      'zh-CN': '我创建的团队',
+      'en-US': 'Teams I created',
+      'zh-TW': '我建立的團隊',
+      'ja-JP': '作成したチーム',
+      'ko-KR': '내가 만든 팀',
+      'th-TH': 'ทีมที่สร้าง',
+      'vi-VN': 'Đội đã tạo',
+      'id-ID': 'Tim yang dibuat',
+      'es-ES': 'Equipos creados',
+      'pt-BR': 'Equipes criadas'
+    }
+  },
+  {
+    id: 'manageable',
+    label: {
+      'zh-CN': '我负责的团队',
+      'en-US': 'Teams I lead',
+      'zh-TW': '我負責的團隊',
+      'ja-JP': '管理中のチーム',
+      'ko-KR': '내가 담당한 팀',
+      'th-TH': 'ทีมที่ดูแล',
+      'vi-VN': 'Đội phụ trách',
+      'id-ID': 'Tim yang dikelola',
+      'es-ES': 'Equipos a cargo',
+      'pt-BR': 'Equipes sob minha gestão'
+    }
+  }
 ];
 
 function createEmptyTeamOverview(): DesktopTeamOverviewV1 {
@@ -3517,11 +4201,68 @@ function resolveTeamRoleLabel(role: DesktopTeamRoleV1 | undefined, locale: Local
   return isChineseDesktopUiLocale(locale) ? '成员' : 'Member';
 }
 
-const USER_NAV: Array<{ id: UserSection; zh: string; en: string }> = [
-  { id: 'profile', zh: '基本信息', en: 'Profile' },
-  { id: 'workspace', zh: '作业信息', en: 'Workspace' },
-  { id: 'session', zh: '会话信息', en: 'Session' }
+const USER_NAV: Array<{ id: UserSection; label: AppLocalizedText }> = [
+  {
+    id: 'profile',
+    label: {
+      'zh-CN': '基本信息',
+      'en-US': 'Profile',
+      'zh-TW': '基本資訊',
+      'ja-JP': 'プロフィール',
+      'ko-KR': '기본 정보',
+      'th-TH': 'โปรไฟล์',
+      'vi-VN': 'Hồ sơ',
+      'id-ID': 'Profil',
+      'es-ES': 'Perfil',
+      'pt-BR': 'Perfil'
+    }
+  },
+  {
+    id: 'workspace',
+    label: {
+      'zh-CN': '作业信息',
+      'en-US': 'Workspace',
+      'zh-TW': '作業資訊',
+      'ja-JP': '作業情報',
+      'ko-KR': '작업 정보',
+      'th-TH': 'พื้นที่ทำงาน',
+      'vi-VN': 'Không gian làm việc',
+      'id-ID': 'Ruang kerja',
+      'es-ES': 'Espacio de trabajo',
+      'pt-BR': 'Área de trabalho'
+    }
+  },
+  {
+    id: 'session',
+    label: {
+      'zh-CN': '会话信息',
+      'en-US': 'Session',
+      'zh-TW': '會話資訊',
+      'ja-JP': 'セッション情報',
+      'ko-KR': '세션 정보',
+      'th-TH': 'ข้อมูลเซสชัน',
+      'vi-VN': 'Thông tin phiên',
+      'id-ID': 'Sesi',
+      'es-ES': 'Sesión',
+      'pt-BR': 'Sessão'
+    }
+  }
 ];
+
+function resolveSettingsNavLabel(locale: Locale, section: SettingsSection) {
+  const item = SETTINGS_NAV.find((entry) => entry.id === section);
+  return item ? resolveDesktopUiLocalizedText(locale, item.label) : '-';
+}
+
+function resolveTeamNavLabel(locale: Locale, section: TeamSection) {
+  const item = TEAM_NAV.find((entry) => entry.id === section);
+  return item ? resolveDesktopUiLocalizedText(locale, item.label) : '-';
+}
+
+function resolveUserNavLabel(locale: Locale, section: UserSection) {
+  const item = USER_NAV.find((entry) => entry.id === section);
+  return item ? resolveDesktopUiLocalizedText(locale, item.label) : '-';
+}
 
 function readLocalStorageWithLegacyFallback(primaryKey: string, legacyKey?: string) {
   if (typeof window === 'undefined') {
@@ -5837,7 +6578,7 @@ export function App() {
   const loginSceneBackgroundSrc = colorMode === 'light' ? loginPageBgLight : loginPageBgDark;
   const loginSceneCardFrameSrc = colorMode === 'light' ? loginCardFrameLight : loginCardFrame;
   const loginSceneToolVisuals = colorMode === 'light' ? LOGIN_TOOL_VISUALS.light : LOGIN_TOOL_VISUALS.dark;
-  const workspaceCopy = WORKBENCH_COPY[copyLocale];
+  const workspaceCopy = resolveWorkbenchCopy(locale);
   const effectiveBrand = resolveDesktopBrandProfile(auth);
   const effectiveApplicationTitle = resolveBrandApplicationTitle(effectiveBrand, locale);
   const effectiveClientTitle = resolveBrandClientTitle(effectiveBrand, locale);
@@ -9001,12 +9742,9 @@ export function App() {
       (SHOW_TRANSLATION_SETTINGS || item.id !== 'translation') &&
       (!item.engineeringOnly || isEngineeringModeEnabled)
   );
-  const currentSettingsLabel =
-    SETTINGS_NAV.find((item) => item.id === effectiveSelectedSettingsSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
-  const currentUserLabel =
-    USER_NAV.find((item) => item.id === selectedUserSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
-  const currentTeamLabel =
-    TEAM_NAV.find((item) => item.id === selectedTeamSection)?.[isChineseDesktopUiLocale(locale) ? 'zh' : 'en'] ?? '-';
+  const currentSettingsLabel = resolveSettingsNavLabel(locale, effectiveSelectedSettingsSection);
+  const currentUserLabel = resolveUserNavLabel(locale, selectedUserSection);
+  const currentTeamLabel = resolveTeamNavLabel(locale, selectedTeamSection);
   const teamItems = resolveTeamSectionItems(teamOverview, selectedTeamSection);
   const teamOverviewTotalCount = resolveUniqueTeamCount(teamOverview);
   const selectedTeam = teamItems.find((item) => item.id === selectedTeamId) ?? teamItems[0] ?? null;
@@ -10155,20 +10893,59 @@ export function App() {
     const card = tab.tool ? homeWorkbenchCardMap.get(tab.tool) ?? null : null;
     return {
       ...tab,
-      label: tab.tool ? workspaceCopy.tools[tab.tool] : isChineseDesktopUiLocale(locale) ? '首页' : 'Home',
+      label: tab.tool
+        ? workspaceCopy.tools[tab.tool]
+        : resolveDesktopUiLocalizedText(locale, {
+            'zh-CN': '首页',
+            'en-US': 'Home',
+            'zh-TW': '首頁',
+            'ja-JP': 'ホーム',
+            'ko-KR': '홈',
+            'th-TH': 'หน้าแรก',
+            'vi-VN': 'Trang chủ',
+            'id-ID': 'Beranda',
+            'es-ES': 'Inicio',
+            'pt-BR': 'Início'
+          }),
       lead:
         card?.lead ??
-        (isChineseDesktopUiLocale(locale)
-          ? '平台入口、工具入口和快捷操作会固定留在这个默认页签里。'
-          : 'Platform entries, tool entries, and quick actions stay pinned in this default tab.'),
+        resolveDesktopUiLocalizedText(locale, {
+          'zh-CN': '平台入口、工具入口和快捷操作会固定留在这个默认页签里。',
+          'en-US': 'Platform entries, tool entries, and quick actions stay pinned in this default tab.',
+          'zh-TW': '平台入口、工具入口與快捷操作會固定保留在這個預設頁籤。',
+          'ja-JP': 'プラットフォーム入口、ツール入口、クイック操作はこの既定タブに固定されます。',
+          'ko-KR': '플랫폼入口, 도구入口, 빠른 작업은 이 기본 탭에 고정됩니다.',
+          'th-TH': 'ทางเข้าแพลตฟอร์ม เครื่องมือ และการทำงานด่วนจะอยู่ในแท็บเริ่มต้นนี้',
+          'vi-VN': 'Lối vào nền tảng, công cụ và thao tác nhanh được ghim trong tab mặc định này.',
+          'id-ID': 'Akses platform, alat, dan tindakan cepat disematkan di tab default ini.',
+          'es-ES': 'Los accesos de plataforma, herramientas y acciones rápidas quedan fijados en esta pestaña predeterminada.',
+          'pt-BR': 'Entradas de plataforma, ferramentas e ações rápidas ficam fixadas nesta aba padrão.'
+        }),
       accentColor: card?.accentColor ?? '#2563eb'
     };
+  });
+  const duplicateFanNavLabel = workspaceCopy.tools['duplicate-fan'];
+  const quickPhraseNavLabel = workspaceCopy.tools['quick-phrase'];
+  const teamsNavLabel = workspaceCopy.tools.teams;
+  const proxyManagementNavLabel = workspaceCopy.tools['proxy-management'];
+  const preferencesNavLabel = workspaceCopy.tools.settings;
+  const proxyManagementNavTitle = resolveDesktopUiLocalizedText(locale, {
+    'zh-CN': '代理配置、检测与端口绑定',
+    'en-US': 'Proxy configs, checks, and port binding',
+    'zh-TW': '代理設定、檢測與端口綁定',
+    'ja-JP': 'プロキシ設定、検査、ポート紐付け',
+    'ko-KR': '프록시 설정, 검사 및 포트 연결',
+    'th-TH': 'ตั้งค่าพร็อกซี ตรวจสอบ และผูกพอร์ต',
+    'vi-VN': 'Cấu hình proxy, kiểm tra và gắn cổng',
+    'id-ID': 'Konfigurasi proxy, pemeriksaan, dan pengikatan port',
+    'es-ES': 'Configuración de proxy, comprobaciones y vinculación de puertos',
+    'pt-BR': 'Configuração de proxy, verificações e vínculo de portas'
   });
   const primaryBottomNavItems = [
     {
       id: 'duplicate-fan',
-      label: isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate',
-      title: isChineseDesktopUiLocale(locale) ? '重粉检测' : 'Duplicate fan detection',
+      label: duplicateFanNavLabel,
+      title: duplicateFanNavLabel,
       Icon: IconUsersGroup,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'duplicate-fan',
       onClick: () => {
@@ -10178,7 +10955,7 @@ export function App() {
     ...(quickPhraseEntryVisible
       ? [{
           id: 'quick-phrase',
-          label: isChineseDesktopUiLocale(locale) ? '话术设置' : 'Phrases',
+          label: quickPhraseNavLabel,
           title: quickPhraseEntryLead,
           Icon: IconSparkles,
           active: selectedSection === 'home' && selectedWorkbenchTool === 'quick-phrase',
@@ -10190,7 +10967,7 @@ export function App() {
       : []),
     {
       id: 'teams',
-      label: isChineseDesktopUiLocale(locale) ? '团队管理' : 'Teams',
+      label: teamsNavLabel,
       title: currentTeamLabel,
       Icon: IconUserCircle,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'teams',
@@ -10200,8 +10977,8 @@ export function App() {
     },
     {
       id: 'proxy-management',
-      label: isChineseDesktopUiLocale(locale) ? '代理管理' : 'Proxy',
-      title: isChineseDesktopUiLocale(locale) ? '代理配置、检测与端口绑定' : 'Proxy configs, checks, and port binding',
+      label: proxyManagementNavLabel,
+      title: proxyManagementNavTitle,
       Icon: IconCloudNetwork,
       active: selectedSection === 'home' && selectedWorkbenchTool === 'proxy-management',
       onClick: () => {
@@ -10210,7 +10987,7 @@ export function App() {
     },
     {
       id: 'preferences',
-      label: isChineseDesktopUiLocale(locale) ? '偏好设置' : 'Preferences',
+      label: preferencesNavLabel,
       title: currentSettingsLabel,
       Icon: IconSettings,
       active: (selectedSection === 'home' && selectedWorkbenchTool === 'settings') || selectedSection === 'settings',
@@ -13457,7 +14234,7 @@ export function App() {
               <NavLink
                 key={item.id}
                 active={selectedUserSection === item.id}
-                label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+                label={resolveUserNavLabel(locale, item.id)}
                 onClick={() => {
                   openUserWorkspace();
                   setSelectedUserSection(item.id);
@@ -13504,7 +14281,7 @@ export function App() {
               <NavLink
                 key={item.id}
                 active={effectiveSelectedSettingsSection === item.id}
-                label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+                label={resolveSettingsNavLabel(locale, item.id)}
                 onClick={() => {
                   openSettingsWorkspace();
                   if (item.id === 'about') {
@@ -13537,7 +14314,7 @@ export function App() {
             <NavLink
               key={item.id}
               active={selectedTeamSection === item.id}
-              label={item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+              label={resolveTeamNavLabel(locale, item.id)}
               onClick={() => {
                 openTeamsWorkspace();
                 setSelectedTeamSection(item.id);
@@ -13584,7 +14361,7 @@ export function App() {
                 data-active={selectedTeamSection === item.id ? 'true' : 'false'}
                 onClick={() => setSelectedTeamSection(item.id)}
               >
-                {item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+                {resolveTeamNavLabel(locale, item.id)}
               </UnstyledButton>
             ))}
           </Box>
@@ -16010,7 +16787,7 @@ export function App() {
                                         setSelectedSettingsSection(item.id);
                                       }}
                                     >
-                                      {item[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}
+                                      {resolveSettingsNavLabel(locale, item.id)}
                                     </UnstyledButton>
                                   );
                                 })}

@@ -47,6 +47,10 @@ import type {
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
   DesktopSupportAttachmentPreviewV1,
+  Kt4InvitationAcceptRequestV1,
+  Kt4InvitationAcceptResultV1,
+  Kt4InvitationVerifyRequestV1,
+  Kt4InvitationVerifyResultV1,
   DesktopSupportCreateFeedbackInputV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopSupportTicketDetailV1,
@@ -611,6 +615,8 @@ export interface DesktopBridgeApi {
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
   login(args: { username: string; password: string }): Promise<DesktopAuthSnapshotV1>;
+  verifyRegisterInvitation(args: Kt4InvitationVerifyRequestV1): Promise<Kt4InvitationVerifyResultV1>;
+  registerAccount(args: Kt4InvitationAcceptRequestV1): Promise<Kt4InvitationAcceptResultV1>;
   changePassword(args: { currentPassword: string; newPassword: string }): Promise<void>;
   logout(): Promise<DesktopAuthSnapshotV1>;
   getMyConsumptionModePolicy(): Promise<DesktopConsumptionModePolicyV1 | null>;
@@ -1483,6 +1489,12 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async cancelRegisterAccountWindow() {
     await invokeDesktopChannel('cancel-register-account-window');
+  },
+  async verifyRegisterInvitation(args) {
+    return invokeDesktopChannel('verify-register-invitation', args);
+  },
+  async registerAccount(args) {
+    return invokeDesktopChannel('register-account', args);
   },
   async createPlatformInstance(args) {
     return invokeDesktopChannel('create-platform-instance', args);

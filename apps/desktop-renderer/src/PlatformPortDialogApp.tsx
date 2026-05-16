@@ -6,7 +6,7 @@ import type {
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogSubmitArgsV1
 } from '@kt4/contracts';
-import { resolvePortLanguageLabel } from './components/shared/port-language';
+import { resolvePortLanguageGroupLabel, resolvePortLanguageLabel } from './components/shared/port-language';
 import {
   pickRandomUserAgent,
   PORT_PROXY_ASSIGNMENT_OPTIONS,
@@ -407,7 +407,7 @@ export function PlatformPortDialogApp() {
                     >
                       <option value="system">{isChineseDesktopUiLocale(locale) ? '系统默认' : 'System default'}</option>
                       {PORT_TIMEZONE_GROUPS.map((group) => (
-                        <optgroup key={group.id} label={group[isChineseDesktopUiLocale(locale) ? 'zh' : 'en']}>
+                        <optgroup key={group.id} label={resolvePortLanguageGroupLabel(locale, group)}>
                           {group.options.map((option) => (
                             <option key={option} value={option}>
                               {option}
