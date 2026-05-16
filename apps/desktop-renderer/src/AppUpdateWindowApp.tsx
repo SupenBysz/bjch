@@ -176,11 +176,15 @@ export function AppUpdateWindowApp() {
               </Badge>
             </Group>
 
-            {state?.status === 'available' || state?.status === 'ready_to_install' || state?.status === 'downloading' || state?.status === 'verifying' ? (
+            {state?.latestVersion ? (
               <div className="app-update-window__release">
                 <Group justify="space-between" align="flex-start" wrap="nowrap">
                   <div>
-                    <Text size="sm" c="dimmed">{locale === 'zh-CN' ? '新版本' : 'New version'}</Text>
+                    <Text size="sm" c="dimmed">
+                      {state.status === 'not_available'
+                        ? (locale === 'zh-CN' ? '当前版本内容' : 'Current version notes')
+                        : (locale === 'zh-CN' ? '新版本' : 'New version')}
+                    </Text>
                     <Text fw={900} size="xl">{state.latestVersion}</Text>
                   </div>
                   <div className="app-update-window__meta">
