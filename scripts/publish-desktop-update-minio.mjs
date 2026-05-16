@@ -10,6 +10,8 @@ const rootDir = process.cwd();
 const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
 const releaseDir = path.join(rootDir, 'release');
+const MULTIPART_UPLOAD_THRESHOLD_BYTES = 80 * 1024 * 1024;
+const MULTIPART_PART_SIZE_BYTES = 64 * 1024 * 1024;
 
 loadEnvFiles();
 
@@ -139,7 +141,7 @@ if (dryRun) {
 }
 
 for (const upload of uploads) {
-  await putS3Object(upload);
+  await uploadS3Object(upload);
   console.log(`Uploaded ${upload.label} -> s3://${bucket}/${upload.objectKey}`);
 }
 
@@ -179,6 +181,14 @@ function collectInstallerUploads() {
     })
     .filter(Boolean)
     .sort((left, right) => `${left.manifestPackage.platform}:${left.manifestPackage.arch}`.localeCompare(`${right.manifestPackage.platform}:${right.manifestPackage.arch}`));
+}
+
+async function uploadS3Object(upload) {
+  if (upload.body.length > MULTIPART_UPLOAD_THRESHOLD_BYTES) {
+    await putS3ObjectMultipart(upload);
+    return;
+  }
+  await putS3Object(upload);
 }
 
 async function putS3Object(upload) {
@@ -238,6 +248,175 @@ async function putS3Object(upload) {
     const responseText = await response.text().catch(() => '');
     throw new Error(`Upload failed for ${upload.label}: ${response.status} ${response.statusText} ${responseText.slice(0, 500)}`);
   }
+}
+
+
+async function putS3ObjectMultipart(upload) {
+  const targetUrl = buildS3ObjectUrl(upload.objectKey);
+  const uploadId = await createMultipartUpload(targetUrl, upload.contentType);
+  const completedParts = [];
+
+  try {
+    for (let offset = 0, partNumber = 1; offset < upload.body.length; offset += MULTIPART_PART_SIZE_BYTES, partNumber += 1) {
+      const partBody = upload.body.subarray(offset, Math.min(offset + MULTIPART_PART_SIZE_BYTES, upload.body.length));
+      const partUrl = new URL(targetUrl);
+      partUrl.searchParams.set('partNumber', String(partNumber));
+      partUrl.searchParams.set('uploadId', uploadId);
+      const response = await signedS3Fetch(partUrl.toString(), {
+        method: 'PUT',
+        body: partBody,
+        contentType: 'application/octet-stream'
+      });
+      if (!response.ok) {
+        throw new Error(`multipart part ${partNumber} failed: ${response.status} ${response.statusText} ${await limitedResponseText(response)}`);
+      }
+      const etag = response.headers.get('etag');
+      if (!etag) {
+        throw new Error(`multipart part ${partNumber} did not return ETag`);
+      }
+      completedParts.push({ partNumber, etag });
+      console.log(`Uploaded multipart ${upload.label} part ${partNumber}/${Math.ceil(upload.body.length / MULTIPART_PART_SIZE_BYTES)}`);
+    }
+
+    await completeMultipartUpload(targetUrl, uploadId, completedParts);
+  } catch (error) {
+    await abortMultipartUpload(targetUrl, uploadId).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function createMultipartUpload(targetUrl, contentType) {
+  const url = new URL(targetUrl);
+  url.searchParams.set('uploads', '');
+  const response = await signedS3Fetch(url.toString(), {
+    method: 'POST',
+    body: Buffer.alloc(0),
+    contentType
+  });
+  const responseText = await response.text().catch(() => '');
+  if (!response.ok) {
+    throw new Error(`Create multipart upload failed: ${response.status} ${response.statusText} ${responseText.slice(0, 500)}`);
+  }
+  const uploadId = responseText.match(/<UploadId>([^<]+)<\/UploadId>/)?.[1];
+  if (!uploadId) {
+    throw new Error('Create multipart upload response did not include UploadId');
+  }
+  return unescapeXml(uploadId);
+}
+
+async function completeMultipartUpload(targetUrl, uploadId, completedParts) {
+  const url = new URL(targetUrl);
+  url.searchParams.set('uploadId', uploadId);
+  const body = Buffer.from([
+    '<CompleteMultipartUpload>',
+    ...completedParts.map((part) => `<Part><PartNumber>${part.partNumber}</PartNumber><ETag>${escapeXml(part.etag)}</ETag></Part>`),
+    '</CompleteMultipartUpload>'
+  ].join(''), 'utf8');
+  const response = await signedS3Fetch(url.toString(), {
+    method: 'POST',
+    body,
+    contentType: 'application/xml; charset=utf-8'
+  });
+  if (!response.ok) {
+    throw new Error(`Complete multipart upload failed: ${response.status} ${response.statusText} ${await limitedResponseText(response)}`);
+  }
+}
+
+async function abortMultipartUpload(targetUrl, uploadId) {
+  const url = new URL(targetUrl);
+  url.searchParams.set('uploadId', uploadId);
+  await signedS3Fetch(url.toString(), {
+    method: 'DELETE',
+    body: Buffer.alloc(0),
+    contentType: 'application/octet-stream'
+  });
+}
+
+async function signedS3Fetch(targetUrl, { method, body, contentType }) {
+  const bodyHash = sha256(body, 'hex');
+  const now = new Date();
+  const amzDate = formatAmzDate(now);
+  const dateStamp = amzDate.slice(0, 8);
+  const target = new URL(targetUrl);
+  const host = target.host;
+  const headersForSignature = {
+    'content-type': contentType,
+    host,
+    'x-amz-content-sha256': bodyHash,
+    'x-amz-date': amzDate
+  };
+  const signedHeaders = Object.keys(headersForSignature).sort().join(';');
+  const canonicalHeaders = Object.keys(headersForSignature)
+    .sort()
+    .map((key) => `${key}:${String(headersForSignature[key]).trim().replace(/\s+/g, ' ')}\n`)
+    .join('');
+  const canonicalRequest = [
+    method,
+    target.pathname,
+    canonicalQueryString(target),
+    canonicalHeaders,
+    signedHeaders,
+    bodyHash
+  ].join('\n');
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256(Buffer.from(canonicalRequest, 'utf8'), 'hex')
+  ].join('\n');
+  const signingKey = getSignatureKey(secretAccessKey, dateStamp, region, 's3');
+  const signature = hmac(signingKey, stringToSign, 'hex');
+  const authorization = [
+    `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}`,
+    `SignedHeaders=${signedHeaders}`,
+    `Signature=${signature}`
+  ].join(', ');
+
+  return fetch(targetUrl, {
+    method,
+    headers: {
+      Authorization: authorization,
+      'Content-Type': contentType,
+      'X-Amz-Content-Sha256': bodyHash,
+      'X-Amz-Date': amzDate
+    },
+    body: method === 'GET' || method === 'HEAD' ? undefined : body
+  });
+}
+
+function canonicalQueryString(target) {
+  return Array.from(target.searchParams.entries())
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) => leftKey === rightKey ? leftValue.localeCompare(rightValue) : leftKey.localeCompare(rightKey))
+    .map(([key, value]) => `${encodeRfc3986(key)}=${encodeRfc3986(value)}`)
+    .join('&');
+}
+
+function encodeRfc3986(value) {
+  return encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+async function limitedResponseText(response) {
+  const responseText = await response.text().catch(() => '');
+  return responseText.slice(0, 500);
+}
+
+function escapeXml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function unescapeXml(value) {
+  return String(value)
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
 }
 
 function buildS3ObjectUrl(objectKey) {
