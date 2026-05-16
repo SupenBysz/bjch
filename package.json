@@ -35,7 +35,9 @@
     "package:win:arm64:dir": "npm run sync:desktop-icons && npm run verify:desktop-shell && npm run build:desktop-shell && node scripts/package-windows-dir.mjs arm64",
     "package:win:x64:msi": "npm run package:win:x64:dir && node scripts/package-windows-msi.mjs x64",
     "package:win:arm64:msi": "npm run package:win:arm64:dir && node scripts/package-windows-msi.mjs arm64",
-    "package:win:msi": "npm run package:win:x64:msi && npm run package:win:arm64:msi"
+    "package:win:msi": "npm run package:win:x64:msi && npm run package:win:arm64:msi",
+    "generate:desktop-update-manifest": "node scripts/generate-desktop-update-manifest.mjs",
+    "publish:desktop-update:minio": "node scripts/publish-desktop-update-minio.mjs"
   },
   "dependencies": {
     "@mantine/core": "^8.3.18",
