@@ -11,10 +11,10 @@ const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
 const releaseDir = path.join(rootDir, 'release');
 const MULTIPART_UPLOAD_THRESHOLD_BYTES = 80 * 1024 * 1024;
-const MULTIPART_PART_SIZE_BYTES = 64 * 1024 * 1024;
 
 loadEnvFiles();
 
+const MULTIPART_PART_SIZE_BYTES = resolveMultipartPartSizeBytes();
 const version = String(rootPackage.version ?? '').trim();
 const productName = String(rootPackage.productName ?? rootPackage.name ?? '').trim();
 const channel = getArgValue('--channel') || getEnv('KT4_DESKTOP_UPDATE_CHANNEL') || 'stable';
@@ -648,6 +648,18 @@ function hasArg(name) {
 
 function parseBoolean(value) {
   return !['0', 'false', 'no', 'off'].includes(String(value ?? '').trim().toLowerCase());
+}
+
+function resolveMultipartPartSizeBytes() {
+  const raw =
+    getArgValue('--multipart-part-size-mb') ||
+    getEnv('KT4_DESKTOP_UPDATE_MULTIPART_PART_SIZE_MB') ||
+    '16';
+  const value = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(value) || value < 5 || value > 128) {
+    throw new Error('KT4_DESKTOP_UPDATE_MULTIPART_PART_SIZE_MB must be an integer between 5 and 128');
+  }
+  return value * 1024 * 1024;
 }
 
 function normalizeEndpoint(value) {
