@@ -712,9 +712,10 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
   assert.doesNotMatch(runtimeSnippet, /setElementDatasetValue\(element, 'kt4Owned', 'true'\)/);
-  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, mountHost\)/);
+  assert.match(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'edit'\)/);
+  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, editHost\)/);
   assert.match(runtimeSnippet, /clearAllWhatsAppConversationEditButtons\(\);/);
-  assert.match(runtimeSnippet, /anchor\.insertAdjacentElement\('afterend', button\)/);
+  assert.match(runtimeSnippet, /editHost\.appendChild\(button\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
@@ -742,7 +743,9 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowTagSlots\(rowHost, slot\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationTagSafeLeft\(rowHost, contentHost\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppVisibleElementRightOffset\(rowHost, selectors\)/);
-  assert.match(runtimeSnippet, /slot\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.match(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'tags'\)/);
+  assert.match(runtimeSnippet, /tagHost\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.doesNotMatch(runtimeSnippet, /setProperty\('--kt4-contact-list-row-height'/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4RowId', rowId\)/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4RowId', rowId\)/);
   assert.match(runtimeSnippet, /kt4-whatsapp-conversation-tag-strip/);
@@ -766,6 +769,9 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(source, /window\.__kt4ApplyContactProfileConversationListDecoration = \(payload\) => \{/);
   assert.match(source, /collectVisibleWhatsAppConversationRows\(80\)\.forEach\(\(row\) => \{/);
   assert.match(source, /conversationListDecorationLocallyPatchedKeys\.set\(key, expiresAt\)/);
+  assert.match(source, /\.kt4-conversation-row-decoration-layer \{/);
+  assert.match(source, /\.kt4-conversation-row-decoration-tags \{/);
+  assert.doesNotMatch(source, /\.kt4-whatsapp-conversation-decoration-row\s*\{[^}]*position:\s*relative/i);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
   assert.match(source, /left:\s*var\(--kt4-contact-list-tags-left, 76px\);/);
   assert.doesNotMatch(source, /\.kt4-whatsapp-conversation-tag-row\s*\{\s*position:\s*relative !important;/);

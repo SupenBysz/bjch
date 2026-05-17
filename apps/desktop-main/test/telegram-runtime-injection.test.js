@@ -1681,9 +1681,11 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.notEqual(renderTagEnd, -1);
   const renderTagSnippet = source.slice(renderTagStart, renderTagEnd);
   assert.match(renderTagSnippet, /inlineMode:\s*'floating-list'/);
-  assert.match(renderTagSnippet, /scope\.classList\.add\('kt4-telegram-conversation-tag-row'\)/);
-  assert.match(renderTagSnippet, /resolveConversationTagSafeLeft\(scope, host\)/);
-  assert.match(renderTagSnippet, /strip\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.match(renderTagSnippet, /ensureTelegramConversationDecorationPart\(conversationRow, null, 'tags'\)/);
+  assert.match(renderTagSnippet, /scope\.classList\.add\('kt4-telegram-conversation-tag-layer'\)/);
+  assert.match(renderTagSnippet, /conversationRow instanceof HTMLElement \? conversationRow : scope/);
+  assert.match(renderTagSnippet, /scope\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.doesNotMatch(renderTagSnippet, /setProperty\('--kt4-contact-list-row-height'/);
   assert.match(renderTagSnippet, /const conversationScroller = null;/);
   assert.match(source, /function resolveConversationTagSafeLeft\(row, host\)/);
   assert.match(source, /function resolveVisibleElementRightOffset\(row, selectors\)/);

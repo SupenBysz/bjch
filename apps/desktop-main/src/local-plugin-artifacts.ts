@@ -3708,6 +3708,12 @@ ${contactProfileInjectedPanelRuntime}
       if (!(node instanceof HTMLElement)) {
         return 'row:unknown';
       }
+      const identity =
+        extractConversationPeerId(node) ||
+        extractConversationIdentity(node, extractTitleFromNode(node));
+      if (identity) {
+        return 'tg-row:' + identity;
+      }
       let existing = conversationListRowNodeIds.get(node);
       if (typeof existing === 'number' && Number.isFinite(existing)) {
         return 'row:' + existing;
@@ -3715,6 +3721,48 @@ ${contactProfileInjectedPanelRuntime}
       existing = conversationListRowNodeSeq++;
       conversationListRowNodeIds.set(node, existing);
       return 'row:' + existing;
+    }
+
+    function ensureTelegramConversationDecorationLayer(rowHost, row) {
+      const normalizedRow = normalizeConversationRowNode(rowHost);
+      if (!(normalizedRow instanceof HTMLElement)) {
+        return null;
+      }
+      normalizedRow.classList.add('kt4-telegram-conversation-decoration-row');
+      const rowId = getConversationListRowNodeId(normalizedRow);
+      let layer = Array.from(
+        normalizedRow.querySelectorAll(':scope > .kt4-conversation-row-decoration-layer[data-kt4-owned="true"]')
+      ).find((node) => node instanceof HTMLElement);
+      if (!(layer instanceof HTMLElement)) {
+        layer = document.createElement('div');
+        layer.className = 'kt4-conversation-row-decoration-layer kt4-telegram-conversation-decoration-layer';
+        setElementDatasetValue(layer, 'kt4Owned', 'true');
+        layer.setAttribute('aria-hidden', 'true');
+        normalizedRow.appendChild(layer);
+      }
+      setElementDatasetValue(layer, 'kt4RowId', rowId);
+      setElementDatasetValue(
+        layer,
+        'kt4ConversationId',
+        normalizeWhitespace((row && row.conversationId) || extractConversationIdentity(normalizedRow, extractTitleFromNode(normalizedRow)))
+      );
+      return layer;
+    }
+
+    function ensureTelegramConversationDecorationPart(rowHost, row, partName) {
+      const layer = ensureTelegramConversationDecorationLayer(rowHost, row);
+      if (!(layer instanceof HTMLElement)) {
+        return null;
+      }
+      const partClass = 'kt4-conversation-row-decoration-' + partName;
+      let part = layer.querySelector(':scope > .' + partClass);
+      if (!(part instanceof HTMLElement)) {
+        part = document.createElement('div');
+        part.className = 'kt4-conversation-row-decoration-part ' + partClass + ' kt4-telegram-conversation-decoration-' + partName;
+        setElementDatasetValue(part, 'kt4Owned', 'true');
+        layer.appendChild(part);
+      }
+      return part;
     }
 
     function buildConversationListRefreshFingerprint(rows, activeConversation) {
@@ -4886,15 +4934,18 @@ ${contactProfileInjectedPanelRuntime}
       const isConversationStrip = stripClassName === 'kt4-telegram-conversation-tags';
       const selector = '.' + stripClassName + '[data-kt4-owned="true"], .' + stripClassName + '[data-kt4-owned="true"]';
       const conversationRow = isConversationStrip ? findConversationTagStripRow(host) : null;
+      const conversationTagsPart = isConversationStrip && conversationRow instanceof HTMLElement
+        ? ensureTelegramConversationDecorationPart(conversationRow, null, 'tags')
+        : null;
       const mount = isConversationStrip
         ? (
-            conversationRow instanceof HTMLElement
+            conversationTagsPart instanceof HTMLElement
               ? {
-                  parent: conversationRow,
+                  parent: conversationTagsPart,
                   anchor: null,
                   inline: false,
                   inlineMode: 'floating-list',
-                  nativeTagTemplateClassName: resolveNativeConversationTagTemplate(host).tagClassName
+                  nativeTagTemplateClassName: ''
                 }
               : null
           )
@@ -4963,20 +5014,23 @@ ${contactProfileInjectedPanelRuntime}
       setElementDatasetValue(strip, 'kt4Owned', 'true');
       updateConversationTagStripLayout(host, true, stripClassName);
       if (isConversationStrip && scope instanceof HTMLElement) {
-        scope.classList.add('kt4-telegram-conversation-tag-row');
+        if (conversationRow instanceof HTMLElement) {
+          conversationRow.classList.add('kt4-telegram-conversation-decoration-row');
+        }
+        scope.classList.add('kt4-telegram-conversation-tag-layer');
         scope.classList.remove('kt4-telegram-native-chat-tag-row-active');
         scope.classList.remove('kt4-telegram-inline-tag-row');
-        const rowHeight = Math.max(0, Math.round(scope.getBoundingClientRect().height || 0));
-        if (rowHeight > 0) {
-          scope.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
-          strip.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
-        } else {
-          strip.style.removeProperty('--kt4-contact-list-row-height');
-        }
-        const safeLeft = resolveConversationTagSafeLeft(scope, host);
+        scope.style.removeProperty('--kt4-contact-list-row-height');
+        strip.style.removeProperty('--kt4-contact-list-row-height');
+        const safeLeft = resolveConversationTagSafeLeft(
+          conversationRow instanceof HTMLElement ? conversationRow : scope,
+          host
+        );
         if (safeLeft > 0) {
-          strip.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+          scope.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+          strip.style.setProperty('--kt4-contact-list-tags-left', '0px');
         } else {
+          scope.style.removeProperty('--kt4-contact-list-tags-left');
           strip.style.removeProperty('--kt4-contact-list-tags-left');
         }
       }
@@ -5289,6 +5343,7 @@ ${contactProfileInjectedPanelRuntime}
       const maxRows = Math.max(1, Math.floor((options && options.maxRows) || 32));
       const overscan = Math.max(0, Math.floor((options && options.overscan) || 0));
       const selector = [
+        '#LeftColumn-main .chat-list .ListItem',
         '.ListItem.Chat',
         'a.ListItem-button[href^="#"]',
         'a.chatlist-chat',
@@ -17271,7 +17326,7 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   width: auto;
   min-width: 0;
   max-width: none;
-  max-height: var(--kt4-contact-list-row-height, 100%);
+  max-height: 100%;
   overflow: hidden;
   white-space: normal;
   pointer-events: none;
@@ -24267,6 +24322,16 @@ ${contactProfileInjectedPanelRuntime}
       if (!(node instanceof HTMLElement)) {
         return 'wa-row:unknown';
       }
+      const listItem =
+        (node.matches('[data-testid^="list-item-"]') ? node : null) ||
+        node.querySelector('[data-testid^="list-item-"]') ||
+        node.closest('[data-testid^="list-item-"]');
+      if (listItem instanceof HTMLElement) {
+        const testId = normalizeText(listItem.getAttribute('data-testid') || '');
+        if (/^list-item-\d+$/i.test(testId)) {
+          return 'wa-row:' + testId;
+        }
+      }
       let existing = conversationEditRowNodeIds.get(node);
       if (typeof existing === 'number' && Number.isFinite(existing)) {
         return 'wa-row:' + existing;
@@ -24274,6 +24339,44 @@ ${contactProfileInjectedPanelRuntime}
       existing = conversationEditRowSeq++;
       conversationEditRowNodeIds.set(node, existing);
       return 'wa-row:' + existing;
+    }
+
+    function ensureWhatsAppConversationDecorationLayer(rowHost, row) {
+      const normalizedRow = normalizeWhatsAppConversationRowNode(rowHost);
+      if (!(normalizedRow instanceof HTMLElement)) {
+        return null;
+      }
+      normalizedRow.classList.add('kt4-whatsapp-conversation-decoration-row');
+      const rowId = getWhatsAppConversationRowNodeId(normalizedRow);
+      let layer = Array.from(
+        normalizedRow.querySelectorAll(':scope > .kt4-conversation-row-decoration-layer[data-kt4-owned="true"]')
+      ).find((node) => node instanceof HTMLElement);
+      if (!(layer instanceof HTMLElement)) {
+        layer = document.createElement('div');
+        layer.className = 'kt4-conversation-row-decoration-layer kt4-whatsapp-conversation-decoration-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        normalizedRow.appendChild(layer);
+      }
+      markWhatsAppOwnedElement(layer, rowId);
+      layer.dataset.kt4ConversationId = normalizeText((row && row.conversationId) || '');
+      layer.dataset.kt4ChatId = normalizeText((row && row.chatId) || '');
+      return layer;
+    }
+
+    function ensureWhatsAppConversationDecorationPart(rowHost, row, partName) {
+      const layer = ensureWhatsAppConversationDecorationLayer(rowHost, row);
+      if (!(layer instanceof HTMLElement)) {
+        return null;
+      }
+      const partClass = 'kt4-conversation-row-decoration-' + partName;
+      let part = layer.querySelector(':scope > .' + partClass);
+      if (!(part instanceof HTMLElement)) {
+        part = document.createElement('div');
+        part.className = 'kt4-conversation-row-decoration-part ' + partClass + ' kt4-whatsapp-conversation-decoration-' + partName;
+        layer.appendChild(part);
+      }
+      markWhatsAppOwnedElement(part, getWhatsAppConversationRowNodeId(normalizeWhatsAppConversationRowNode(rowHost) || rowHost));
+      return part;
     }
 
     function normalizeWhatsAppConversationRowNode(node) {
@@ -24285,6 +24388,8 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const candidates = [
+        node.matches('#pane-side div[role="grid"] div[role="row"]') ? node : null,
+        node.closest('#pane-side div[role="grid"] div[role="row"]'),
         node.matches('[role="row"]') ? node : null,
         node.closest('[role="row"]'),
         node.matches('[data-testid="cell-frame-container"]') ? node : null,
@@ -24986,6 +25091,7 @@ ${contactProfileInjectedPanelRuntime}
       const rows = [];
       const seen = new Set();
       const selectors = [
+        '#pane-side div[role="grid"] div[role="row"]',
         '#pane-side [role="row"]',
         '#pane-side [data-testid="cell-frame-container"]',
         '#pane-side [data-id]',
@@ -25268,8 +25374,8 @@ ${contactProfileInjectedPanelRuntime}
       if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const mountHost = resolveWhatsAppConversationEditButtonMountHost(rowHost);
-      if (!(mountHost instanceof HTMLElement)) {
+      const editHost = ensureWhatsAppConversationDecorationPart(rowHost, row, 'edit');
+      if (!(editHost instanceof HTMLElement)) {
         return;
       }
       const rowRect = rowHost.getBoundingClientRect();
@@ -25278,7 +25384,6 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
 
-      mountHost.classList.add('kt4-whatsapp-conversation-edit-button-host');
       const rowId = getWhatsAppConversationRowNodeId(rowHost);
       const existingButtons = getOwnedWhatsAppConversationEditButtons(rowHost, rowId)
         .filter((button) => button instanceof HTMLButtonElement);
@@ -25348,15 +25453,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       markWhatsAppOwnedElement(button, rowId);
 
-      const anchor = resolveWhatsAppConversationEditButtonAnchor(mountHost);
-      if (anchor instanceof HTMLElement && anchor.parentElement === mountHost) {
-        if (button.parentElement !== mountHost || button.previousElementSibling !== anchor) {
-          anchor.insertAdjacentElement('afterend', button);
-        }
-      } else if (button.parentElement !== mountHost) {
-        mountHost.appendChild(button);
+      if (button.parentElement !== editHost) {
+        editHost.appendChild(button);
       }
-      cleanupWhatsAppConversationRowOwnedButtons(rowHost, button, mountHost);
+      cleanupWhatsAppConversationRowOwnedButtons(rowHost, button, editHost);
 
       const signature = JSON.stringify([
         row.conversationId,
@@ -25457,7 +25557,8 @@ ${contactProfileInjectedPanelRuntime}
         return null;
       }
       const contentHost = resolveWhatsAppConversationTagLineHost(rowHost);
-      if (!(contentHost instanceof HTMLElement)) {
+      const tagHost = ensureWhatsAppConversationDecorationPart(rowHost, row, 'tags');
+      if (!(tagHost instanceof HTMLElement)) {
         return null;
       }
       const rowId = getWhatsAppConversationRowNodeId(rowHost);
@@ -25465,29 +25566,25 @@ ${contactProfileInjectedPanelRuntime}
         .find((candidate) => candidate instanceof HTMLElement);
       if (!(slot instanceof HTMLElement)) {
         slot = document.createElement('div');
-        slot.className =
-          resolveWhatsAppConversationTagSlotTemplateClassName(contentHost) + ' kt4-whatsapp-conversation-tag-slot';
+        slot.className = 'kt4-whatsapp-conversation-tag-slot';
         slot.setAttribute('role', 'gridcell');
         slot.setAttribute('aria-colindex', '2');
         slot.setAttribute('aria-hidden', 'true');
       }
       markWhatsAppOwnedElement(slot, rowId);
       rowHost.classList.add('kt4-whatsapp-conversation-tag-row');
-      const rowHeight = Math.max(0, Math.round(rowHost.getBoundingClientRect().height || 0));
-      if (rowHeight > 0) {
-        rowHost.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
-        slot.style.setProperty('--kt4-contact-list-row-height', rowHeight + 'px');
-      } else {
-        slot.style.removeProperty('--kt4-contact-list-row-height');
-      }
+      rowHost.style.removeProperty('--kt4-contact-list-row-height');
+      slot.style.removeProperty('--kt4-contact-list-row-height');
       const safeLeft = resolveWhatsAppConversationTagSafeLeft(rowHost, contentHost);
       if (safeLeft > 0) {
-        slot.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+        tagHost.style.setProperty('--kt4-contact-list-tags-left', safeLeft + 'px');
+        slot.style.setProperty('--kt4-contact-list-tags-left', '0px');
       } else {
+        tagHost.style.removeProperty('--kt4-contact-list-tags-left');
         slot.style.removeProperty('--kt4-contact-list-tags-left');
       }
-      if (slot.parentElement !== rowHost) {
-        rowHost.appendChild(slot);
+      if (slot.parentElement !== tagHost) {
+        tagHost.appendChild(slot);
       }
       cleanupWhatsAppConversationRowTagSlots(rowHost, slot);
       const signature = JSON.stringify([
@@ -25520,6 +25617,7 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const rowId = getWhatsAppConversationRowNodeId(rowHost);
+      const duplicateHost = ensureWhatsAppConversationDecorationPart(rowHost, row, 'duplicate');
       if (!hasWhatsAppDuplicateFanDecoration(decoration)) {
         getOwnedWhatsAppConversationDuplicateFanBadges(rowHost, rowId).forEach((badge) => {
           if (badge instanceof HTMLElement) {
@@ -25570,8 +25668,8 @@ ${contactProfileInjectedPanelRuntime}
           requestWhatsAppDuplicateFanDetailWindow(decoration, row);
         }
       };
-      if (badge.parentElement !== rowHost) {
-        rowHost.appendChild(badge);
+      if (duplicateHost instanceof HTMLElement && badge.parentElement !== duplicateHost) {
+        duplicateHost.appendChild(badge);
       }
       cleanupWhatsAppConversationRowDuplicateFanBadges(rowHost, badge);
     }
@@ -30073,6 +30171,50 @@ const whatsappAdapterStyles = String.raw`
   }
 }
 
+.kt4-telegram-conversation-decoration-row {
+  position: relative !important;
+}
+
+.kt4-conversation-row-decoration-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 9;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.kt4-conversation-row-decoration-part {
+  position: absolute !important;
+  min-width: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.kt4-conversation-row-decoration-tags {
+  left: var(--kt4-contact-list-tags-left, 76px);
+  right: var(--kt4-contact-list-tags-right, 54px);
+  top: 0;
+  bottom: 4px;
+  max-height: calc(100% - 6px);
+  overflow: hidden;
+}
+
+.kt4-conversation-row-decoration-duplicate,
+.kt4-conversation-row-decoration-edit {
+  inset: 0;
+}
+
+.kt4-conversation-row-decoration-tags > .kt4-telegram-conversation-tags,
+.kt4-conversation-row-decoration-tags > .kt4-whatsapp-conversation-tag-slot {
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  max-height: 100% !important;
+}
+
 .kt4-whatsapp-conversation-edit-button-host {
   position: relative;
 }
@@ -30148,6 +30290,26 @@ const whatsappAdapterStyles = String.raw`
   box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 4px 10px rgba(245, 199, 126, 0.24);
 }
 
+.kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button {
+  position: absolute !important;
+  top: 50%;
+  right: 34px;
+  transform: translateY(-50%);
+  z-index: 12;
+}
+
+.kt4-whatsapp-conversation-edit-row:hover .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
+.kt4-whatsapp-conversation-edit-row:focus-within .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
+.kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button:focus-visible {
+  width: auto;
+  max-width: 64px;
+  margin: 0;
+  padding: 2px 8px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+}
+
 .kt4-whatsapp-conversation-tag-slot {
   position: absolute !important;
   left: var(--kt4-contact-list-tags-left, 76px);
@@ -30155,7 +30317,7 @@ const whatsappAdapterStyles = String.raw`
   bottom: 4px;
   z-index: 4;
   display: block;
-  max-height: var(--kt4-contact-list-row-height, 100%);
+  max-height: 100%;
   min-width: 0;
   overflow: hidden;
   pointer-events: none;
@@ -30320,7 +30482,7 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
   gap: 3px 4px;
   min-width: 0;
   max-width: 100%;
-  max-height: var(--kt4-contact-list-row-height, 100%);
+  max-height: 100%;
   overflow: hidden;
   white-space: normal;
   pointer-events: none;
