@@ -792,6 +792,13 @@ type DesktopBridgeApi = {
     method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
     error?: string;
   }>;
+  openWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -2334,7 +2341,7 @@ const WORKBENCH_COPY: Record<
     seamReady: '已就绪',
     seamPending: '未接入',
     replySuggestions: '推荐回复',
-    contactProfile: '客户画像',
+    contactProfile: '客户资料',
     quickActions: '快捷动作',
     sessionStatus: '会话状态',
     lifecycle: '生命周期',
@@ -2379,7 +2386,7 @@ const WORKBENCH_COPY: Record<
     seamReady: 'Ready',
     seamPending: 'Not connected',
     replySuggestions: 'Reply Suggestions',
-    contactProfile: 'Contact Profile',
+    contactProfile: 'Contact Data',
     quickActions: 'Quick Actions',
     sessionStatus: 'Session Status',
     lifecycle: 'Lifecycle',
@@ -2610,16 +2617,16 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'pt-BR': 'Sugestões de resposta'
   },
   contactProfile: {
-    'zh-CN': '客户画像',
-    'en-US': 'Contact Profile',
-    'zh-TW': '客戶畫像',
-    'ja-JP': '顧客プロフィール',
-    'ko-KR': '고객 프로필',
-    'th-TH': 'โปรไฟล์ลูกค้า',
-    'vi-VN': 'Hồ sơ khách hàng',
-    'id-ID': 'Profil pelanggan',
-    'es-ES': 'Perfil de cliente',
-    'pt-BR': 'Perfil do cliente'
+    'zh-CN': '客户资料',
+    'en-US': 'Contact Data',
+    'zh-TW': '客戶資料',
+    'ja-JP': '顧客データ',
+    'ko-KR': '고객 자료',
+    'th-TH': 'ข้อมูลลูกค้า',
+    'vi-VN': 'Dữ liệu khách hàng',
+    'id-ID': 'Data pelanggan',
+    'es-ES': 'Datos del cliente',
+    'pt-BR': 'Dados do cliente'
   },
   quickActions: {
     'zh-CN': '快捷动作',
@@ -12651,6 +12658,10 @@ export function App() {
     selectedSection === 'platform' &&
     Boolean(selectedInstance) &&
     socialQuickPhrasePlatformActive;
+  const canUseCustomerPortraitTool =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive;
   const canUseSocialQuickPhraseDock =
     selectedSection === 'platform' &&
     Boolean(selectedInstance) &&
@@ -15991,6 +16002,27 @@ export function App() {
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
     void persistWorkspaceSection('platform');
+  };
+
+  const handleOpenCustomerPortraitFromToolRail = () => {
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    setSocialQuickPhraseDockOpen(false);
+    void bridge
+      .openWorkspaceCustomerPortraitPanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok) {
+          console.warn('customer_portrait_panel_open_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        console.warn('customer_portrait_panel_open_failed', error);
+      });
   };
 
   const handleOpenContactProfileFromToolRail = () => {
@@ -19509,13 +19541,13 @@ export function App() {
                           >
                             <Tooltip
                               label={
-                                canUseContactProfileTool
+                                canUseCustomerPortraitTool
                                   ? isChineseDesktopUiLocale(locale)
-                                    ? '用户画像'
-                                    : 'Customer profile'
+                                    ? '客户画像'
+                                    : 'Customer portrait'
                                   : isChineseDesktopUiLocale(locale)
-                                    ? '用户画像不可用'
-                                    : 'Customer profile unavailable'
+                                    ? '客户画像不可用'
+                                    : 'Customer portrait unavailable'
                               }
                               position="left"
                               withArrow
@@ -19526,16 +19558,10 @@ export function App() {
                                   radius={8}
                                   variant="subtle"
                                   className="platform-tool-rail__button"
-                                  data-active={
-                                    canUseContactProfileTool &&
-                                    isPlatformAsideExpanded &&
-                                    selectedPlatformAsideTab === 'contactTags'
-                                      ? 'true'
-                                      : 'false'
-                                  }
-                                  disabled={!canUseContactProfileTool}
-                                  aria-label={isChineseDesktopUiLocale(locale) ? '用户画像' : 'Customer profile'}
-                                  onClick={handleOpenContactProfileFromToolRail}
+                                  data-active="false"
+                                  disabled={!canUseCustomerPortraitTool}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '客户画像' : 'Customer portrait'}
+                                  onClick={handleOpenCustomerPortraitFromToolRail}
                                 >
                                   <SocialCustomerPortraitToolIcon size={23} />
                                 </ActionIcon>

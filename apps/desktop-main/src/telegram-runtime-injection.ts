@@ -18,6 +18,7 @@ import type {
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import { buildRiskParticipantSnapshot } from './risk-participant-identity';
+import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface TelegramRuntimeInjectionControllerOptions {
   accountId: string;
@@ -490,9 +491,19 @@ function buildTelegramFallbackInjectionScript(target: {
   viewId: string;
   accountId: string;
 }) {
-  return `(() => {${buildTelegramFixtureBootstrapBody(
+  return appendCustomerPortraitToolbarInjectionScript(`(() => {${buildTelegramFixtureBootstrapBody(
     JSON.stringify(target)
-  )}\n})();`;
+  )}\n})();`);
+}
+
+function appendCustomerPortraitToolbarInjectionScript(script: string) {
+  return `${script}
+(() => {
+  const bridge = window.kt4RuntimeBridge;
+  window.__kt4SocialQuickToolbarFeatures = { quickPhrase: false, portrait: true, rail: false };
+  ${buildSocialQuickToolbarInjectionScript()}
+})();
+`;
 }
 
 function buildTelegramArtifactInjectionScript(
@@ -512,7 +523,7 @@ function buildTelegramArtifactInjectionScript(
   const stylesSourceJson = JSON.stringify(selection.preparedArtifacts?.styles ?? '');
   const targetJson = JSON.stringify(target);
 
-  return `(() => {
+  return appendCustomerPortraitToolbarInjectionScript(`(() => {
   const fallback = () => {${fallbackBody}
   };
   const bridge = window.kt4RuntimeBridge;
@@ -616,6 +627,11 @@ ${selection.preparedArtifacts?.runtime ?? ''}
       requestAIMessageDisplayRetranslate: (args) => bridge.requestAIMessageDisplayRetranslate(args),
       requestAIComposerAssist: (args) => bridge.requestAIComposerAssist(args),
       requestAIComposerAssistAvailability: (args) => bridge.requestAIComposerAssistAvailability(args),
+      generateCustomerPortrait: (args) => bridge.generateCustomerPortrait(args),
+      listCustomerPortraits: (args) => bridge.listCustomerPortraits(args),
+      refreshCustomerPortrait: (args) => bridge.refreshCustomerPortrait(args),
+      updateCustomerPortrait: (args) => bridge.updateCustomerPortrait(args),
+      deleteCustomerPortrait: (args) => bridge.deleteCustomerPortrait(args),
       getQuickPhraseCapability: (args) => bridge.getQuickPhraseCapability(args),
       listQuickPhraseCategories: () => bridge.listQuickPhraseCategories(),
       listQuickPhrases: (args) => bridge.listQuickPhrases(args),
@@ -635,7 +651,7 @@ ${selection.preparedArtifacts?.runtime ?? ''}
     });
     fallback();
   });
-})();`;
+})();`);
 }
 
 export function createTelegramRuntimeInjectionController(

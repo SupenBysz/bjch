@@ -10,6 +10,10 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const toolbarWidth = 48;
     const composerReserveWidth = toolbarWidth + 4;
     const outgoingMessagePaddingRight = 86;
+    const featureConfig = window.__kt4SocialQuickToolbarFeatures || {};
+    const enableQuickPhrase = featureConfig.quickPhrase !== false;
+    const enablePortrait = featureConfig.portrait !== false;
+    const showRail = featureConfig.rail !== false;
     const previousState = window[stateKey];
     if (previousState && typeof previousState.destroy === 'function') {
       previousState.destroy();
@@ -38,7 +42,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       style.textContent = [
         '.kt4-social-quick-toolbar-root{position:fixed;top:0;right:0;bottom:0;width:48px;height:100vh;z-index:2147483645;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"]{color-scheme:light;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"]{width:0;}',
         '.kt4-social-quick-toolbar{position:relative;width:48px;height:100%;display:flex;flex-direction:column;align-items:stretch;pointer-events:none;}',
+        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar{width:0;}',
         '.kt4-social-quick-toolbar__rail{width:48px;height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px 2px;background:#111;border-left:1px solid rgba(255,212,125,.16);box-shadow:-12px 0 30px rgba(0,0,0,.18);pointer-events:auto;}',
         '.kt4-social-quick-toolbar__button{width:42px;height:42px;box-sizing:border-box;padding:0;border:1px solid transparent;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;color:rgba(255,255,255,.78);background:rgba(255,255,255,.03);cursor:pointer;transition:background 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease,opacity 140ms ease;}',
         '.kt4-social-quick-toolbar__button:hover:not(:disabled),.kt4-social-quick-toolbar__button:focus-visible{background:rgba(255,212,125,.12);border-color:rgba(255,212,125,.16);transform:translateY(-1px);outline:0;}',
@@ -46,6 +52,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__button:disabled{opacity:.42;cursor:not-allowed;}',
         '.kt4-social-quick-toolbar__button svg{width:24px;height:24px;display:block;fill:currentColor;stroke:none;}',
         '.kt4-social-quick-toolbar__panel{position:absolute;right:48px;top:0;bottom:0;width:min(342px,calc(100vw - 48px));height:100%;display:flex;flex-direction:column;box-sizing:border-box;pointer-events:auto;overflow:hidden;border-radius:0;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);animation:kt4SocialQuickPanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
+        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar__panel{right:0;width:min(342px,100vw);}',
         '.kt4-social-quick-toolbar__panel[data-capture-hidden="true"]{visibility:hidden!important;pointer-events:none!important;}',
         '.kt4-social-quick-toolbar__panel[hidden]{display:none;}',
         '@keyframes kt4SocialQuickPanelIn{from{opacity:.2;transform:translateX(22px);}to{opacity:1;transform:translateX(0);}}',
@@ -80,6 +87,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__phrase-content{margin-top:4px;font-size:12px;line-height:1.42;color:rgba(226,232,240,.66);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}',
         '.kt4-social-quick-toolbar__feedback{padding:0 14px 12px;font-size:12px;line-height:1.4;color:#bdf7d8;}',
         '.kt4-social-quick-toolbar__panel--portrait{width:min(420px,calc(100vw - 48px));}',
+        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar__panel--portrait{width:min(420px,100vw);}',
         '.kt4-social-quick-toolbar__intent{width:100%;min-height:58px;box-sizing:border-box;margin-top:12px;border-radius:13px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:#fff;outline:0;padding:9px 11px;font:inherit;font-size:13px;line-height:1.45;resize:none;}',
         '.kt4-social-quick-toolbar__intent::placeholder{color:rgba(226,232,240,.48);}',
         '.kt4-social-quick-toolbar__intent:focus{border-color:rgba(213,168,79,.38);box-shadow:0 0 0 3px rgba(213,168,79,.11);}',
@@ -1317,6 +1325,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       const nextRoot = document.createElement('div');
       nextRoot.id = rootId;
       nextRoot.className = 'kt4-social-quick-toolbar-root';
+      nextRoot.dataset.kt4Rail = showRail ? 'true' : 'false';
       return nextRoot;
     }
 
@@ -1341,7 +1350,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     quickButton.title = '快捷话术';
     quickButton.setAttribute('aria-label', '快捷话术');
     quickButton.innerHTML = createIconMarkup();
-    rail.appendChild(quickButton);
+    if (enableQuickPhrase) {
+      rail.appendChild(quickButton);
+    }
 
     const portraitButton = document.createElement('button');
     portraitButton.type = 'button';
@@ -1349,7 +1360,9 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     portraitButton.title = '客户画像';
     portraitButton.setAttribute('aria-label', '客户画像');
     portraitButton.innerHTML = createPortraitIconMarkup();
-    rail.appendChild(portraitButton);
+    if (enablePortrait) {
+      rail.appendChild(portraitButton);
+    }
 
     const panel = document.createElement('section');
     panel.className = 'kt4-social-quick-toolbar__panel';
@@ -1530,9 +1543,15 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     supportPanel.appendChild(supportBody);
     supportPanel.appendChild(supportFeedback);
 
-    shell.appendChild(rail);
-    shell.appendChild(panel);
-    shell.appendChild(portraitPanel);
+    if (showRail) {
+      shell.appendChild(rail);
+    }
+    if (enableQuickPhrase) {
+      shell.appendChild(panel);
+    }
+    if (enablePortrait) {
+      shell.appendChild(portraitPanel);
+    }
     root.appendChild(shell);
 
     const state = {
@@ -2232,14 +2251,23 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     function render() {
       ensureRootMounted();
       applyTheme();
-      panel.hidden = !state.open;
-      quickButton.dataset.active = state.open ? 'true' : 'false';
-      clearBeforeSwitch.dataset.checked = state.clearComposerBeforeInsert ? 'true' : 'false';
-      clearBeforeSwitch.setAttribute('aria-checked', state.clearComposerBeforeInsert ? 'true' : 'false');
-      renderCategories();
-      renderPhrases();
-      feedback.textContent = state.insertedTitle ? '已写入：' + state.insertedTitle : '';
-      renderPortrait();
+      if (enableQuickPhrase) {
+        panel.hidden = !state.open;
+        quickButton.dataset.active = state.open ? 'true' : 'false';
+        clearBeforeSwitch.dataset.checked = state.clearComposerBeforeInsert ? 'true' : 'false';
+        clearBeforeSwitch.setAttribute('aria-checked', state.clearComposerBeforeInsert ? 'true' : 'false');
+        renderCategories();
+        renderPhrases();
+        feedback.textContent = state.insertedTitle ? '已写入：' + state.insertedTitle : '';
+      } else {
+        state.open = false;
+      }
+      if (enablePortrait) {
+        renderPortrait();
+      } else {
+        portraitState.open = false;
+        portraitState.moreOpen = false;
+      }
     }
 
     async function loadPhrases() {
@@ -2704,6 +2732,30 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       }
       render();
     };
+    const openCustomerPortraitPanel = function() {
+      if (!enablePortrait) {
+        return false;
+      }
+      state.open = false;
+      supportState.open = false;
+      portraitState.open = true;
+      portraitState.boundaryMessage = '';
+      void loadRemotePortraitTabs();
+      render();
+      window.setTimeout(function() {
+        portraitIntent.focus();
+      }, 0);
+      return true;
+    };
+    const closeCustomerPortraitPanel = function() {
+      if (!enablePortrait) {
+        return false;
+      }
+      portraitState.open = false;
+      portraitState.moreOpen = false;
+      render();
+      return true;
+    };
     const openSupportDrawer = function() {
       supportState.open = true;
       supportState.tab = supportState.tab || 'create';
@@ -2779,14 +2831,20 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       }
     };
 
-    search.addEventListener('input', onSearchInput);
-    quickButton.addEventListener('click', onQuickButtonClick);
-    portraitButton.addEventListener('click', onPortraitButtonClick);
+    if (enableQuickPhrase) {
+      search.addEventListener('input', onSearchInput);
+      quickButton.addEventListener('click', onQuickButtonClick);
+      clearBeforeSwitch.addEventListener('click', onClearBeforeSwitchClick);
+    }
+    if (enablePortrait) {
+      if (showRail) {
+        portraitButton.addEventListener('click', onPortraitButtonClick);
+      }
+      portraitIntent.addEventListener('input', onPortraitIntentInput);
+      generatePortraitButton.addEventListener('click', onGeneratePortraitClick);
+      portraitMoreButton.addEventListener('click', onPortraitMoreClick);
+    }
     document.addEventListener('pointerdown', onDocumentPointerDown, true);
-    clearBeforeSwitch.addEventListener('click', onClearBeforeSwitchClick);
-    portraitIntent.addEventListener('input', onPortraitIntentInput);
-    generatePortraitButton.addEventListener('click', onGeneratePortraitClick);
-    portraitMoreButton.addEventListener('click', onPortraitMoreClick);
     document.addEventListener('kt4-desktop-theme-change', onThemeChange);
     window.addEventListener('kt4-desktop-theme-change', onThemeChange);
     const hostObserver = new MutationObserver(function() {
@@ -2816,6 +2874,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     } catch (_error) {
       window.__kt4OpenSupportFeedbackDrawer = null;
     }
+    window.__kt4OpenCustomerPortraitPanel = openCustomerPortraitPanel;
+    window.__kt4CloseCustomerPortraitPanel = closeCustomerPortraitPanel;
 
     window[stateKey] = {
       destroy: function() {
@@ -2824,14 +2884,20 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         }
         window.clearInterval(hostPollTimer);
         hostObserver.disconnect();
-        search.removeEventListener('input', onSearchInput);
-        quickButton.removeEventListener('click', onQuickButtonClick);
-        portraitButton.removeEventListener('click', onPortraitButtonClick);
+        if (enableQuickPhrase) {
+          search.removeEventListener('input', onSearchInput);
+          quickButton.removeEventListener('click', onQuickButtonClick);
+          clearBeforeSwitch.removeEventListener('click', onClearBeforeSwitchClick);
+        }
+        if (enablePortrait) {
+          if (showRail) {
+            portraitButton.removeEventListener('click', onPortraitButtonClick);
+          }
+          portraitIntent.removeEventListener('input', onPortraitIntentInput);
+          generatePortraitButton.removeEventListener('click', onGeneratePortraitClick);
+          portraitMoreButton.removeEventListener('click', onPortraitMoreClick);
+        }
         document.removeEventListener('pointerdown', onDocumentPointerDown, true);
-        clearBeforeSwitch.removeEventListener('click', onClearBeforeSwitchClick);
-        portraitIntent.removeEventListener('input', onPortraitIntentInput);
-        generatePortraitButton.removeEventListener('click', onGeneratePortraitClick);
-        portraitMoreButton.removeEventListener('click', onPortraitMoreClick);
         document.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         window.removeEventListener('kt4-desktop-theme-change', onThemeChange);
         if (root.parentElement) {
@@ -2845,6 +2911,13 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
           delete window.__kt4OpenSupportFeedbackDrawer;
         } catch (_error) {
           window.__kt4OpenSupportFeedbackDrawer = null;
+        }
+        try {
+          delete window.__kt4OpenCustomerPortraitPanel;
+          delete window.__kt4CloseCustomerPortraitPanel;
+        } catch (_error) {
+          window.__kt4OpenCustomerPortraitPanel = null;
+          window.__kt4CloseCustomerPortraitPanel = null;
         }
       }
     };

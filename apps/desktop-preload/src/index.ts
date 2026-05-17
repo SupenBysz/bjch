@@ -949,6 +949,13 @@ export interface DesktopBridgeApi {
     method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
     error?: string;
   }>;
+  openWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -1683,6 +1690,17 @@ const bridgeApi: DesktopBridgeApi = {
       viewId: `${platform}-workspace-${instanceId}`,
       text: '',
       replaceExisting: true,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async openWorkspaceCustomerPortraitPanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-open-customer-portrait-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
       occurredAt: new Date().toISOString()
     });
   },
