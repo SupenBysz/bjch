@@ -1282,7 +1282,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(fixtureObserveStart, -1);
   assert.notEqual(mutationStart, -1);
 
-  const collectSnippet = source.slice(collectStart, collectStart + 3600);
+  const collectSnippet = source.slice(collectStart, collectStart + 4400);
   const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 1400);
   const messageContentWrapperSnippet = source.slice(messageContentWrapperStart, messageContentWrapperStart + 1200);
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
@@ -1322,8 +1322,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
-  assert.doesNotMatch(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
-  assert.match(collectSnippet, /slot: existingSlot instanceof HTMLElement \? existingSlot : null/);
+  assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
+  assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(pendingSlot, 'pending', '翻译中…'/);
+  assert.match(collectSnippet, /reasonCode: .*'translation_pending'/s);
+  assert.match(collectSnippet, /slot: pendingSlot instanceof HTMLElement \? pendingSlot : null/);
   assert.match(source, /function resolveMessageDisplayTranslationRecordSlot\(record\) \{/);
   assert.match(source, /ensureMessageDisplayTranslationSlot\(record\.node\)/);
   assert.match(source, /function normalizeMessageDisplayText\(value\) \{/);
@@ -1345,6 +1347,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /same_language_or_same_text/);
   assert.match(sameLanguageSnippet, /normalizeMessageDisplayLanguageFamily\(targetLang\)/);
   assert.match(sameLanguageSnippet, /normalizeMessageDisplayLanguageFamily\(sourceLang\)/);
+  assert.match(source, /Script=Hiragana/);
+  assert.match(sameLanguageSnippet, /targetFamily === 'zh'/);
   assert.match(sameLanguageSnippet, /isLikelyChineseMessageDisplayText\(text\)/);
   assert.match(bubbleContentSnippet, /node\.closest\('\.bubble-content'\)/);
   assert.match(bubbleContentSnippet, /node\.closest\('\.message-content-wrapper'\)/);
@@ -1398,6 +1402,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.doesNotMatch(ensureSnippet, /createElementNS/);
   assert.doesNotMatch(ensureSnippet, /createElement\('svg'\)/);
   assert.match(renderSnippet, /ensureMessageDisplayTextNode\(slot\)/);
+  assert.match(renderSnippet, /renderMessageDisplayTranslationSlot\(slot, 'pending', '翻译中…', metadata\)/);
   assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt4Direction', metadata\.direction\)/);
   assert.match(renderSnippet, /setElementTextContent\(textNode, displayText\)/);
   assert.match(renderSnippet, /removeMessageDisplayTranslationSlot\(slot, 'empty_ready'\)/);
@@ -1433,6 +1438,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(applySnippet, /item\.status === 'ready'/);
   assert.match(applySnippet, /item\.status === 'failed'/);
   assert.match(applySnippet, /const slot = resolveMessageDisplayTranslationRecordSlot\(record\)/);
+  assert.match(source, /function normalizeMessageDisplayTranslationTargetLangForCompare\(value\) \{/);
+  assert.match(source, /const currentTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare\(currentTargetLang\)/);
+  assert.match(source, /const requestedTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare\(itemTargetLang \|\| record\.targetLang \|\| ''\)/);
+  assert.doesNotMatch(source, /requestedTargetLang && requestedTargetLang !== currentTargetLang/);
   assert.match(applySnippet, /renderMessageDisplayTranslationSlot\(slot, 'skipped', ''/);
   assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400, 'pending_retry'\)/);
   assert.match(shouldRequestSnippet, /currentState === 'ready'/);

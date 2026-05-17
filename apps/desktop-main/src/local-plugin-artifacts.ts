@@ -2387,6 +2387,105 @@ KT4Runtime.define({
       }
     });
     window.__kt4TelegramMessageDisplayTranslationState = messageDisplayTranslationState;
+
+    function normalizeMessageDisplayTranslationTargetLang(value) {
+      return normalizeWhitespace(value || '');
+    }
+
+    function normalizeMessageDisplayTranslationTargetLangForCompare(value) {
+      return normalizeMessageDisplayTranslationTargetLang(value).replace(/_/g, '-').toLowerCase();
+    }
+
+    function resolveMessageDisplayTranslationTargetLang() {
+      return normalizeMessageDisplayTranslationTargetLang(
+        messageDisplayTranslationState.targetLang || window.__kt4MessageDisplayTranslationTargetLang || 'zh-CN'
+      ) || 'zh-CN';
+    }
+
+    function resolveMessageDisplayTranslationLocaleGeneration() {
+      const value = Number(messageDisplayTranslationState.localeGeneration || 0);
+      return Number.isFinite(value) && value >= 0 ? value : 0;
+    }
+
+    function readMessageDisplayTranslationSlotLocaleGeneration(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return -1;
+      }
+      const value = Number(slot.dataset.kt4LocaleGeneration || -1);
+      return Number.isFinite(value) ? value : -1;
+    }
+
+    function readMessageDisplayTranslationSlotText(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return '';
+      }
+      const textNode = slot.querySelector(':scope > [data-kt4-message-display-text="true"]');
+      return normalizeMessageDisplayText(textNode instanceof HTMLElement ? textNode.textContent : slot.textContent);
+    }
+
+    function markMessageDisplayTranslationSlotLocaleRefreshPending(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return false;
+      }
+      const currentText = readMessageDisplayTranslationSlotText(slot);
+      if (currentText && !slot.dataset.kt4LocaleRefreshPreviousText) {
+        slot.dataset.kt4LocaleRefreshPreviousText = currentText;
+      }
+      slot.dataset.kt4LocaleRefreshPending = 'true';
+      slot.dataset.kt4State = 'retranslate-pending';
+      slot.dataset.kt4ReasonCode = 'ui_locale_changed';
+      slot.dataset.kt4TargetLang = resolveMessageDisplayTranslationTargetLang();
+      slot.dataset.kt4LocaleGeneration = String(resolveMessageDisplayTranslationLocaleGeneration());
+      slot.setAttribute('aria-busy', 'true');
+      return true;
+    }
+
+    function markMessageDisplayTranslationSlotsForLocaleRefresh() {
+      let preservedCount = 0;
+      document.querySelectorAll('.kt4-telegram-message-display-translation[data-kt4-message-display-translation="true"]').forEach((slot) => {
+        if (markMessageDisplayTranslationSlotLocaleRefreshPending(slot)) {
+          preservedCount += 1;
+        }
+      });
+      messageDisplayTranslationState.localeRefreshPreservedCount = preservedCount;
+      messageDisplayTranslationState.lastLocaleRefreshPreservedAt = new Date().toISOString();
+      return preservedCount;
+    }
+
+    function applyMessageDisplayTranslationLocale(payload) {
+      const previousTargetLang = resolveMessageDisplayTranslationTargetLang();
+      const nextLocale = normalizeWhitespace(payload && payload.locale);
+      const nextTargetLang = normalizeMessageDisplayTranslationTargetLang(
+        payload && payload.targetLang || window.__kt4MessageDisplayTranslationTargetLang || previousTargetLang
+      ) || previousTargetLang;
+      if (nextLocale) {
+        messageDisplayTranslationState.uiLocale = nextLocale;
+        window.__kt4DesktopUiLocale = nextLocale;
+      }
+      messageDisplayTranslationState.targetLang = nextTargetLang;
+      window.__kt4MessageDisplayTranslationTargetLang = nextTargetLang;
+      if (previousTargetLang !== nextTargetLang) {
+        messageDisplayTranslationState.localeGeneration = (messageDisplayTranslationState.localeGeneration || 0) + 1;
+        messageDisplayTranslationState.lastLocaleChangedAt = new Date().toISOString();
+        messageDisplayTranslationSuppressedFingerprints.clear();
+        markMessageDisplayTranslationSlotsForLocaleRefresh();
+        scheduleMessageDisplayTranslationOverlay(0, 'ui_locale_changed');
+      }
+      return messageDisplayTranslationState;
+    }
+
+    window.__kt4SetMessageDisplayTranslationLocale = applyMessageDisplayTranslationLocale;
+    if (!window.__kt4MessageDisplayTranslationLocaleListenerInstalled) {
+      window.__kt4MessageDisplayTranslationLocaleListenerInstalled = true;
+      window.addEventListener('kt4-desktop-ui-locale-change', (event) => {
+        applyMessageDisplayTranslationLocale(event && event.detail);
+      });
+    }
+    applyMessageDisplayTranslationLocale({
+      locale: window.__kt4DesktopUiLocale,
+      targetLang: window.__kt4MessageDisplayTranslationTargetLang || 'zh-CN'
+    });
+
     let aiMessageDisplayRetranslateAvailability = null;
     let aiMessageDisplayRetranslateAvailabilityPromise = null;
     let aiComposerAssistAvailability = null;
@@ -14290,7 +14389,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!payload || !normalizeWhitespace(payload.conversationId || '')) {
         return;
       }
-      const fingerprint = buildMessageDisplayTranslationFingerprint(payload, 'zh-CN');
+      const targetLang = resolveMessageDisplayTranslationTargetLang();
+      const localeGeneration = resolveMessageDisplayTranslationLocaleGeneration();
+      const fingerprint = buildMessageDisplayTranslationFingerprint(payload, targetLang);
       const badge = slot.querySelector(':scope > [data-kt4-message-display-provider="true"]');
       setTelegramMessageDisplayRetranslatePending(slot, true);
       if (badge instanceof HTMLElement) {
@@ -14301,7 +14402,7 @@ ${contactProfileInjectedPanelRuntime}
       try {
         const result = await bridge.resolveMessageDisplayTranslations({
           conversationId: payload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate',
           items: [{
             messageId: payload.messageId,
@@ -14317,6 +14418,8 @@ ${contactProfileInjectedPanelRuntime}
           slot,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -14331,7 +14434,8 @@ ${contactProfileInjectedPanelRuntime}
           fingerprint,
           requestedAt: Date.now(),
           reasonCode: 'request_failed',
-          targetLang: 'zh-CN',
+          targetLang,
+          localeGeneration,
           direction: payload.direction,
           provider: normalizeWhitespace(slot.dataset.kt4Provider || '') || undefined
         });
@@ -14486,6 +14590,8 @@ ${contactProfileInjectedPanelRuntime}
       let root = null;
       let payload = null;
       let fingerprint = '';
+      let targetLang = resolveMessageDisplayTranslationTargetLang();
+      let localeGeneration = resolveMessageDisplayTranslationLocaleGeneration();
       try {
         root = resolveTelegramMessageDisplayRootNode(slot);
         if (!(root instanceof HTMLElement)) {
@@ -14502,10 +14608,12 @@ ${contactProfileInjectedPanelRuntime}
           showTelegramMessageDisplayActionNotice(slot, '当前会话暂不可重翻');
           return;
         }
-        fingerprint = buildMessageDisplayTranslationFingerprint(payload, 'zh-CN');
+        targetLang = resolveMessageDisplayTranslationTargetLang();
+        localeGeneration = resolveMessageDisplayTranslationLocaleGeneration();
+        fingerprint = buildMessageDisplayTranslationFingerprint(payload, targetLang);
         const result = await bridge.requestAIMessageDisplayRetranslate({
           conversationId: payload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate_with_context',
           contextMode: normalizedContextMode,
           contextMessageLimit: normalizedContextMode === 'expanded_context' ? 8 : 3,
@@ -14557,6 +14665,8 @@ ${contactProfileInjectedPanelRuntime}
           slot,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -14578,7 +14688,8 @@ ${contactProfileInjectedPanelRuntime}
             fingerprint,
             requestedAt: Date.now(),
             reasonCode: 'request_failed',
-            targetLang: 'zh-CN',
+            targetLang,
+            localeGeneration,
             direction: payload.direction,
             provider: normalizeWhitespace(slot.dataset.kt4Provider || '') || undefined
           });
@@ -14680,6 +14791,83 @@ ${contactProfileInjectedPanelRuntime}
       return slot;
     }
 
+    function preserveMessageDisplayTranslationPendingSlot(slot, metadata) {
+      const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
+        ? metadata.localeGeneration
+        : resolveMessageDisplayTranslationLocaleGeneration();
+      const slotGeneration = readMessageDisplayTranslationSlotLocaleGeneration(slot);
+      const hasRefreshHold = slot instanceof HTMLElement && (
+        slot.dataset.kt4LocaleRefreshPending === 'true' ||
+        slotGeneration === metadataGeneration ||
+        hasEffectiveMessageDisplayText(readMessageDisplayTranslationSlotText(slot))
+      );
+      if (!hasRefreshHold) {
+        return false;
+      }
+      setElementDatasetValue(slot, 'kt4State', 'pending');
+      setElementDatasetValue(slot, 'kt4LocaleRefreshPending', 'true');
+      setElementDatasetValue(slot, 'kt4LocaleGeneration', String(metadataGeneration));
+      slot.setAttribute('aria-busy', 'true');
+      const textNode = ensureMessageDisplayTextNode(slot);
+      if (textNode instanceof HTMLElement) {
+        setElementTextContent(textNode, '翻译中…');
+      }
+      if (metadata && typeof metadata.fingerprint === 'string') {
+        setElementDatasetValue(slot, 'kt4DisplayFingerprint', metadata.fingerprint);
+      }
+      if (metadata && typeof metadata.requestedAt === 'number') {
+        setElementDatasetValue(slot, 'kt4RequestedAt', String(metadata.requestedAt));
+      }
+      if (metadata && typeof metadata.reasonCode === 'string') {
+        setElementDatasetValue(slot, 'kt4ReasonCode', metadata.reasonCode);
+      }
+      if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+        setElementDatasetValue(slot, 'kt4TargetLang', metadata.targetLang);
+      }
+      if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+        setElementDatasetValue(slot, 'kt4Direction', metadata.direction);
+      }
+      setMessageDisplayBubbleActive(slot, true);
+      syncMessageDisplaySlotWidthFromCurrentBubble(slot);
+      updateMessageDisplayTranslationDiagnostics();
+      return true;
+    }
+
+    function suppressMessageDisplayTranslationSlotInPlace(slot, state, metadata, reasonCode) {
+      if (!(slot instanceof HTMLElement)) {
+        return false;
+      }
+      const nextState = state || 'skipped';
+      const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
+        ? metadata.localeGeneration
+        : resolveMessageDisplayTranslationLocaleGeneration();
+      setElementDatasetValue(slot, 'kt4State', nextState);
+      setElementDatasetValue(slot, 'kt4LocaleGeneration', String(metadataGeneration));
+      deleteElementDatasetValue(slot, 'kt4LocaleRefreshPending');
+      deleteElementDatasetValue(slot, 'kt4LocaleRefreshPreviousText');
+      slot.removeAttribute('aria-busy');
+      const textNode = ensureMessageDisplayTextNode(slot);
+      if (textNode instanceof HTMLElement) {
+        setElementTextContent(textNode, '');
+      }
+      if (metadata && typeof metadata.fingerprint === 'string') {
+        setElementDatasetValue(slot, 'kt4DisplayFingerprint', metadata.fingerprint);
+      }
+      if (metadata && typeof metadata.requestedAt === 'number') {
+        setElementDatasetValue(slot, 'kt4RequestedAt', String(metadata.requestedAt));
+      }
+      setElementDatasetValue(slot, 'kt4ReasonCode', reasonCode || (metadata && metadata.reasonCode) || nextState);
+      if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+        setElementDatasetValue(slot, 'kt4TargetLang', metadata.targetLang);
+      }
+      if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+        setElementDatasetValue(slot, 'kt4Direction', metadata.direction);
+      }
+      setMessageDisplayBubbleActive(slot, false);
+      updateMessageDisplayTranslationDiagnostics();
+      return true;
+    }
+
     function renderMessageDisplayTranslationSlot(slot, state, text, metadata) {
       if (!(slot instanceof HTMLElement)) {
         return;
@@ -14688,9 +14876,14 @@ ${contactProfileInjectedPanelRuntime}
       const displayText = normalizeMessageDisplayText(text);
       const reasonCode = metadata && typeof metadata.reasonCode === 'string' ? metadata.reasonCode : '';
       const fingerprint = metadata && typeof metadata.fingerprint === 'string' ? metadata.fingerprint : '';
+      const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
+        ? metadata.localeGeneration
+        : resolveMessageDisplayTranslationLocaleGeneration();
       if (nextState === 'ready' && !hasEffectiveMessageDisplayText(displayText)) {
         rememberMessageDisplayTranslationSuppressed(fingerprint, 'no_effective_translation', Date.now());
-        removeMessageDisplayTranslationSlot(slot, 'empty_ready');
+        if (!suppressMessageDisplayTranslationSlotInPlace(slot, 'skipped', metadata, 'empty_ready')) {
+          removeMessageDisplayTranslationSlot(slot, 'empty_ready');
+        }
         updateMessageDisplayTranslationDiagnostics();
         return;
       }
@@ -14698,16 +14891,26 @@ ${contactProfileInjectedPanelRuntime}
         if (reasonCode !== 'stale_fingerprint') {
           rememberMessageDisplayTranslationSuppressed(fingerprint, reasonCode || 'skipped', Date.now());
         }
-        removeMessageDisplayTranslationSlot(slot, 'skipped');
+        if (!suppressMessageDisplayTranslationSlotInPlace(slot, 'skipped', metadata, reasonCode || 'skipped')) {
+          removeMessageDisplayTranslationSlot(slot, 'skipped');
+        }
         updateMessageDisplayTranslationDiagnostics();
         return;
       }
       if (nextState === 'pending' && !hasEffectiveMessageDisplayText(displayText)) {
-        removeMessageDisplayTranslationSlot(slot, 'pending_empty');
-        updateMessageDisplayTranslationDiagnostics();
+        if (preserveMessageDisplayTranslationPendingSlot(slot, metadata)) {
+          return;
+        }
+        renderMessageDisplayTranslationSlot(slot, 'pending', '翻译中…', metadata);
         return;
       }
       setElementDatasetValue(slot, 'kt4State', nextState);
+      setElementDatasetValue(slot, 'kt4LocaleGeneration', String(metadataGeneration));
+      if (nextState !== 'pending') {
+        deleteElementDatasetValue(slot, 'kt4LocaleRefreshPending');
+        deleteElementDatasetValue(slot, 'kt4LocaleRefreshPreviousText');
+        slot.removeAttribute('aria-busy');
+      }
       if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
         setElementDatasetValue(slot, 'kt4Direction', metadata.direction);
       }
@@ -14788,7 +14991,7 @@ ${contactProfileInjectedPanelRuntime}
         payload.clientMessageId || '',
         payload.direction,
         hashString(payload.text || ''),
-        targetLang || 'zh-CN'
+        targetLang || resolveMessageDisplayTranslationTargetLang()
       ].join(':');
     }
 
@@ -14815,6 +15018,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!normalized) {
         return false;
       }
+      if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(normalized)) {
+        return false;
+      }
       return /\p{Script=Han}/u.test(normalized);
     }
 
@@ -14822,6 +15028,9 @@ ${contactProfileInjectedPanelRuntime}
       const targetFamily = normalizeMessageDisplayLanguageFamily(targetLang);
       const sourceFamily = normalizeMessageDisplayLanguageFamily(sourceLang);
       if (sourceFamily && sourceFamily === targetFamily) {
+        if (targetFamily === 'zh') {
+          return isLikelyChineseMessageDisplayText(text);
+        }
         return true;
       }
       return targetFamily === 'zh' && !sourceFamily && isLikelyChineseMessageDisplayText(text);
@@ -14837,7 +15046,8 @@ ${contactProfileInjectedPanelRuntime}
     function collectMessageDisplayTranslationCandidates(sessionSnapshot) {
       const resolvedSessionSnapshot =
         sessionSnapshot || buildRuntimeSessionSnapshot() || buildSessionSnapshot(findActiveConversationCandidate());
-      const targetLang = 'zh-CN';
+      const targetLang = resolveMessageDisplayTranslationTargetLang();
+      const localeGeneration = resolveMessageDisplayTranslationLocaleGeneration();
       const nowMs = Date.now();
       const records = [];
       const seen = new Set();
@@ -14884,6 +15094,7 @@ ${contactProfileInjectedPanelRuntime}
               fingerprint,
               requestedAt: nowMs,
               targetLang,
+              localeGeneration,
               reasonCode: 'same_language_or_same_text',
               direction: payload.direction
             });
@@ -14896,20 +15107,28 @@ ${contactProfileInjectedPanelRuntime}
         ) {
           continue;
         }
-        if (existingSlot instanceof HTMLElement && existingSlot.dataset.kt4DisplayFingerprint !== fingerprint) {
-          renderMessageDisplayTranslationSlot(existingSlot, 'skipped', '', {
+        const pendingSlot = existingSlot instanceof HTMLElement
+          ? existingSlot
+          : ensureMessageDisplayTranslationSlot(node);
+        if (pendingSlot instanceof HTMLElement) {
+          renderMessageDisplayTranslationSlot(pendingSlot, 'pending', '翻译中…', {
             fingerprint,
             requestedAt: nowMs,
             targetLang,
-            reasonCode: 'stale_fingerprint',
+            localeGeneration,
+            reasonCode: existingSlot instanceof HTMLElement && existingSlot.dataset.kt4DisplayFingerprint !== fingerprint
+              ? 'ui_locale_changed'
+              : 'translation_pending',
             direction: payload.direction
           });
         }
         records.push({
           node,
-          slot: existingSlot instanceof HTMLElement ? existingSlot : null,
+          slot: pendingSlot instanceof HTMLElement ? pendingSlot : null,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -14947,6 +15166,26 @@ ${contactProfileInjectedPanelRuntime}
       return null;
     }
 
+    function isMessageDisplayTranslationRecordCurrent(record, itemTargetLang) {
+      if (!record) {
+        return false;
+      }
+      const currentTargetLang = resolveMessageDisplayTranslationTargetLang();
+      const currentTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare(currentTargetLang);
+      const requestedTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare(itemTargetLang || record.targetLang || '');
+      if (requestedTargetLangKey && requestedTargetLangKey !== currentTargetLangKey) {
+        messageDisplayTranslationState.staleTargetIgnoredCount =
+          (messageDisplayTranslationState.staleTargetIgnoredCount || 0) + 1;
+        return false;
+      }
+      if (record.localeGeneration !== resolveMessageDisplayTranslationLocaleGeneration()) {
+        messageDisplayTranslationState.staleGenerationIgnoredCount =
+          (messageDisplayTranslationState.staleGenerationIgnoredCount || 0) + 1;
+        return false;
+      }
+      return true;
+    }
+
     function applyMessageDisplayTranslationResults(records, result) {
       const recordsByKey = new Map();
       for (const record of records) {
@@ -14968,6 +15207,9 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
+        if (!isMessageDisplayTranslationRecordCurrent(record, item.targetLang)) {
+          continue;
+        }
         if (item.status === 'ready') {
           const displayText = normalizeMessageDisplayText(item.displayText);
           if (!displayText) {
@@ -14978,6 +15220,7 @@ ${contactProfileInjectedPanelRuntime}
                 requestedAt: Date.now(),
                 reasonCode: item.reasonCode || 'no_effective_translation',
                 targetLang: item.targetLang,
+                localeGeneration: record.localeGeneration,
                 direction: record.payload && record.payload.direction
               });
             } else {
@@ -15001,6 +15244,7 @@ ${contactProfileInjectedPanelRuntime}
             reasonCode: item.reasonCode || 'ready',
             provider: item.provider,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             translationId: item.translationId,
             direction: record.payload && record.payload.direction
           });
@@ -15018,6 +15262,7 @@ ${contactProfileInjectedPanelRuntime}
             reasonCode: item.reasonCode || 'failed',
             provider: item.provider,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload && record.payload.direction
           });
           failedCount += 1;
@@ -15031,19 +15276,22 @@ ${contactProfileInjectedPanelRuntime}
               requestedAt: Date.now(),
               reasonCode: item.reasonCode || 'skipped',
               targetLang: item.targetLang,
+              localeGeneration: record.localeGeneration,
               direction: record.payload && record.payload.direction
             });
           }
           skippedCount += 1;
           continue;
         }
-        if (record.slot instanceof HTMLElement) {
-          renderMessageDisplayTranslationSlot(record.slot, 'pending', '', {
+        const slot = resolveMessageDisplayTranslationRecordSlot(record);
+        if (slot instanceof HTMLElement) {
+          renderMessageDisplayTranslationSlot(slot, 'pending', '', {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: item.reasonCode || 'pending',
             provider: item.provider,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload && record.payload.direction
           });
         }
@@ -15092,11 +15340,12 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.requestCount = (messageDisplayTranslationState.requestCount || 0) + 1;
       messageDisplayTranslationState.lastRequestedAt = new Date().toISOString();
       messageDisplayTranslationState.lastError = undefined;
+      const targetLang = records[0].targetLang || resolveMessageDisplayTranslationTargetLang();
       try {
         const firstPayload = records[0].payload;
         const result = await bridge.resolveMessageDisplayTranslations({
           conversationId: firstPayload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate',
           items: records.map((record) => record.item)
         });
@@ -15113,11 +15362,19 @@ ${contactProfileInjectedPanelRuntime}
         messageDisplayTranslationState.failedCount = records.length;
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
         for (const record of records) {
-          renderMessageDisplayTranslationSlot(record.slot, 'failed', '翻译失败', {
+          if (!isMessageDisplayTranslationRecordCurrent(record, targetLang)) {
+            continue;
+          }
+          const slot = resolveMessageDisplayTranslationRecordSlot(record);
+          if (!(slot instanceof HTMLElement)) {
+            continue;
+          }
+          renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: 'request_failed',
-            targetLang: 'zh-CN',
+            targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload && record.payload.direction
           });
         }
@@ -16931,6 +17188,26 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   }
 }
 
+@keyframes kt4-telegram-message-display-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kt4-telegram-message-display-refresh-sweep {
+  0% {
+    transform: translateX(-88%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(88%);
+    opacity: 0;
+  }
+}
+
 @keyframes kt4-telegram-ai-composer-button-breathe {
   0%, 100% {
     filter: brightness(1);
@@ -17062,6 +17339,53 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;
   word-break: break-word !important;
+}
+
+.kt4-telegram-message-display-translation[data-kt4-state="pending"],
+.kt4-telegram-message-display-translation[data-kt4-state="retranslate-pending"],
+.kt4-telegram-message-display-translation[data-kt4-locale-refresh-pending="true"] {
+  color: rgba(255, 255, 255, 0.9) !important;
+  background: rgb(0, 190, 88) !important;
+  animation: kt4-telegram-ai-retranslate-pulse 920ms ease-in-out infinite alternate !important;
+}
+
+.kt4-telegram-message-display-translation[data-kt4-state="pending"]::before,
+.kt4-telegram-message-display-translation[data-kt4-state="retranslate-pending"]::before,
+.kt4-telegram-message-display-translation[data-kt4-locale-refresh-pending="true"]::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent) !important;
+  pointer-events: none !important;
+  animation: kt4-telegram-message-display-refresh-sweep 1280ms ease-in-out infinite !important;
+  z-index: 0 !important;
+}
+
+.kt4-telegram-message-display-translation[data-kt4-state="pending"]::after,
+.kt4-telegram-message-display-translation[data-kt4-state="retranslate-pending"]::after,
+.kt4-telegram-message-display-translation[data-kt4-locale-refresh-pending="true"]::after {
+  content: "" !important;
+  position: absolute !important;
+  right: 34px !important;
+  bottom: 9px !important;
+  width: 12px !important;
+  height: 12px !important;
+  border: 2px solid rgba(255, 255, 255, 0.76) !important;
+  border-top-color: transparent !important;
+  border-radius: 999px !important;
+  box-sizing: border-box !important;
+  pointer-events: none !important;
+  animation: kt4-telegram-message-display-spin 720ms linear infinite !important;
+  z-index: 3 !important;
+}
+
+.kt4-telegram-message-display-translation[data-kt4-state="pending"] [data-kt4-message-display-text="true"],
+.kt4-telegram-message-display-translation[data-kt4-state="retranslate-pending"] [data-kt4-message-display-text="true"],
+.kt4-telegram-message-display-translation[data-kt4-locale-refresh-pending="true"] [data-kt4-message-display-text="true"] {
+  position: relative !important;
+  opacity: 0.92 !important;
+  z-index: 1 !important;
 }
 
 .kt4-telegram-message-display-translation [data-kt4-message-display-provider="true"] {
@@ -17250,10 +17574,6 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 .message-content-wrapper[data-kt4-message-display-active="true"] > [data-kt4-message-display-tail="true"] .corner {
   fill: rgb(0, 204, 94) !important;
   color: rgb(0, 204, 94) !important;
-}
-
-.kt4-telegram-message-display-translation[data-kt4-state="pending"] {
-  color: rgba(255, 255, 255, 0.72) !important;
 }
 
 .kt4-telegram-message-display-translation[data-kt4-state="failed"] {
@@ -17665,6 +17985,110 @@ KT4Runtime.define({
         : {};
     window.__kt4WhatsAppMessageDisplayTranslationState = messageDisplayTranslationState;
     const whatsAppMessageDisplayTranslationSuppressedFingerprints = new Map();
+
+    function normalizeWhatsAppMessageDisplayTranslationTargetLang(value) {
+      return String(value == null ? '' : value).trim().replace(/\s+/g, ' ');
+    }
+
+    function normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare(value) {
+      return normalizeWhatsAppMessageDisplayTranslationTargetLang(value).replace(/_/g, '-').toLowerCase();
+    }
+
+    function resolveWhatsAppMessageDisplayTranslationTargetLang() {
+      return normalizeWhatsAppMessageDisplayTranslationTargetLang(
+        messageDisplayTranslationState.targetLang || window.__kt4MessageDisplayTranslationTargetLang || 'zh-CN'
+      ) || 'zh-CN';
+    }
+
+    function resolveWhatsAppMessageDisplayTranslationLocaleGeneration() {
+      const value = Number(messageDisplayTranslationState.localeGeneration || 0);
+      return Number.isFinite(value) && value >= 0 ? value : 0;
+    }
+
+    function readWhatsAppMessageDisplaySlotLocaleGeneration(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return -1;
+      }
+      const value = Number(readWhatsAppCompatDatasetValue(slot, 'kt4LocaleGeneration', 'kt4LocaleGeneration') || -1);
+      return Number.isFinite(value) ? value : -1;
+    }
+
+    function readWhatsAppMessageDisplayTranslationSlotText(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return '';
+      }
+      const textNode = slot.querySelector('[data-kt4-message-display-text="true"], [data-kt4-message-display-text="true"]');
+      return normalizeWhatsAppMessageDisplayText(textNode instanceof HTMLElement ? textNode.textContent : slot.textContent);
+    }
+
+    function markWhatsAppMessageDisplayTranslationSlotLocaleRefreshPending(slot) {
+      if (!(slot instanceof HTMLElement)) {
+        return false;
+      }
+      const currentText = readWhatsAppMessageDisplayTranslationSlotText(slot);
+      if (currentText && !slot.dataset.kt4LocaleRefreshPreviousText) {
+        slot.dataset.kt4LocaleRefreshPreviousText = currentText;
+      }
+      writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending', 'true');
+      writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', 'retranslate-pending');
+      writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', 'ui_locale_changed');
+      writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', resolveWhatsAppMessageDisplayTranslationTargetLang());
+      writeWhatsAppCompatDatasetValue(
+        slot,
+        'kt4LocaleGeneration',
+        'kt4LocaleGeneration',
+        String(resolveWhatsAppMessageDisplayTranslationLocaleGeneration())
+      );
+      slot.setAttribute('aria-busy', 'true');
+      return true;
+    }
+
+    function markWhatsAppMessageDisplayTranslationSlotsForLocaleRefresh() {
+      let preservedCount = 0;
+      document.querySelectorAll('.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"]').forEach((slot) => {
+        if (markWhatsAppMessageDisplayTranslationSlotLocaleRefreshPending(slot)) {
+          preservedCount += 1;
+        }
+      });
+      messageDisplayTranslationState.localeRefreshPreservedCount = preservedCount;
+      messageDisplayTranslationState.lastLocaleRefreshPreservedAt = new Date().toISOString();
+      return preservedCount;
+    }
+
+    function applyWhatsAppMessageDisplayTranslationLocale(payload) {
+      const previousTargetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+      const nextLocale = normalizeWhatsAppMessageDisplayTranslationTargetLang(payload && payload.locale);
+      const nextTargetLang = normalizeWhatsAppMessageDisplayTranslationTargetLang(
+        payload && payload.targetLang || window.__kt4MessageDisplayTranslationTargetLang || previousTargetLang
+      ) || previousTargetLang;
+      if (nextLocale) {
+        messageDisplayTranslationState.uiLocale = nextLocale;
+        window.__kt4DesktopUiLocale = nextLocale;
+      }
+      messageDisplayTranslationState.targetLang = nextTargetLang;
+      window.__kt4MessageDisplayTranslationTargetLang = nextTargetLang;
+      if (previousTargetLang !== nextTargetLang) {
+        messageDisplayTranslationState.localeGeneration = (messageDisplayTranslationState.localeGeneration || 0) + 1;
+        messageDisplayTranslationState.lastLocaleChangedAt = new Date().toISOString();
+        whatsAppMessageDisplayTranslationSuppressedFingerprints.clear();
+        markWhatsAppMessageDisplayTranslationSlotsForLocaleRefresh();
+        scheduleWhatsAppMessageDisplayTranslationOverlay(0, 'ui_locale_changed');
+      }
+      return messageDisplayTranslationState;
+    }
+
+    window.__kt4SetMessageDisplayTranslationLocale = applyWhatsAppMessageDisplayTranslationLocale;
+    if (!window.__kt4MessageDisplayTranslationLocaleListenerInstalled) {
+      window.__kt4MessageDisplayTranslationLocaleListenerInstalled = true;
+      window.addEventListener('kt4-desktop-ui-locale-change', (event) => {
+        applyWhatsAppMessageDisplayTranslationLocale(event && event.detail);
+      });
+    }
+    applyWhatsAppMessageDisplayTranslationLocale({
+      locale: window.__kt4DesktopUiLocale,
+      targetLang: window.__kt4MessageDisplayTranslationTargetLang || 'zh-CN'
+    });
+
     let messageDisplayTranslationInFlight = false;
     let messageDisplayTranslationRerunRequested = false;
     let translationPreviewMode = 'forward';
@@ -18194,7 +18618,7 @@ KT4Runtime.define({
         normalizeText(payload && payload.conversationId),
         stableIdentity,
         normalizeText(payload && payload.direction),
-        normalizeText(targetLang || 'zh-CN'),
+        normalizeText(targetLang || resolveWhatsAppMessageDisplayTranslationTargetLang()),
         normalizeText(payload && payload.text).slice(0, 240)
       ].join(':');
     }
@@ -18212,13 +18636,22 @@ KT4Runtime.define({
 
     function isLikelyChineseWhatsAppMessageDisplayText(text) {
       const normalized = normalizeText(text || '');
-      return !!normalized && /\p{Script=Han}/u.test(normalized);
+      if (!normalized) {
+        return false;
+      }
+      if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(normalized)) {
+        return false;
+      }
+      return /\p{Script=Han}/u.test(normalized);
     }
 
     function shouldSkipWhatsAppMessageDisplayTranslationForText(text, targetLang, sourceLang) {
       const targetFamily = normalizeWhatsAppMessageDisplayLanguageFamily(targetLang);
       const sourceFamily = normalizeWhatsAppMessageDisplayLanguageFamily(sourceLang);
       if (sourceFamily && sourceFamily === targetFamily) {
+        if (targetFamily === 'zh') {
+          return isLikelyChineseWhatsAppMessageDisplayText(text);
+        }
         return true;
       }
       return targetFamily === 'zh' && !sourceFamily && isLikelyChineseWhatsAppMessageDisplayText(text);
@@ -28896,6 +29329,7 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function clearStaleWhatsAppMessageDisplaySlots() {
+      const currentGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       document.querySelectorAll(
         '.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"], ' +
           '.kt4-whatsapp-message-display-translation[data-kt4-message-display-translation="true"]'
@@ -28911,6 +29345,12 @@ ${contactProfileInjectedPanelRuntime}
         const root = parent.closest('[data-id], [data-testid="msg-container"], [data-testid="msg-in"], [data-testid="msg-out"]');
         if (!(root instanceof HTMLElement) || !document.contains(root)) {
           node.remove();
+          return;
+        }
+        const refreshPending = readWhatsAppCompatDatasetValue(node, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending') === 'true';
+        const nodeGeneration = readWhatsAppMessageDisplaySlotLocaleGeneration(node);
+        if (refreshPending || nodeGeneration === currentGeneration) {
+          return;
         }
       });
     }
@@ -29141,7 +29581,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!payload || !normalizeText(payload.conversationId)) {
         return;
       }
-      const fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, 'zh-CN');
+      const targetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+      const localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
+      const fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, targetLang);
       const badge = slot.querySelector(':scope [data-kt4-message-display-provider="true"]');
       slot.dataset.kt4RetranslatePending = 'true';
       setWhatsAppMessageDisplayRetranslatePending(slot, true);
@@ -29153,7 +29595,7 @@ ${contactProfileInjectedPanelRuntime}
       try {
         const result = await bridge.resolveMessageDisplayTranslations({
           conversationId: payload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate',
           items: [{
             messageId: payload.messageId,
@@ -29168,6 +29610,8 @@ ${contactProfileInjectedPanelRuntime}
           root,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -29183,7 +29627,8 @@ ${contactProfileInjectedPanelRuntime}
           requestedAt: Date.now(),
           reasonCode: 'request_failed',
           clientMessageId: payload.clientMessageId,
-          targetLang: 'zh-CN',
+          targetLang,
+          localeGeneration,
           direction: payload.direction,
           provider: normalizeText(slot.dataset.kt4Provider || '') || undefined
         });
@@ -29447,6 +29892,8 @@ ${contactProfileInjectedPanelRuntime}
       let root = null;
       let payload = null;
       let fingerprint = '';
+      let targetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+      let localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       try {
         root = slot.closest('[data-id], [data-testid="msg-container"], [data-testid="msg-in"], [data-testid="msg-out"]');
         if (!(root instanceof HTMLElement)) {
@@ -29459,10 +29906,12 @@ ${contactProfileInjectedPanelRuntime}
           showWhatsAppMessageDisplayActionNotice(slot, '当前会话暂不可重翻');
           return;
         }
-        fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, 'zh-CN');
+        targetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+        localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
+        fingerprint = buildWhatsAppMessageDisplayFingerprint(payload, targetLang);
         const result = await bridge.requestAIMessageDisplayRetranslate({
           conversationId: payload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate_with_context',
           contextMode: normalizedContextMode,
           contextMessageLimit: normalizedContextMode === 'expanded_context' ? 8 : 3,
@@ -29515,6 +29964,8 @@ ${contactProfileInjectedPanelRuntime}
           root,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -29537,7 +29988,8 @@ ${contactProfileInjectedPanelRuntime}
             requestedAt: Date.now(),
             reasonCode: 'request_failed',
             clientMessageId: payload.clientMessageId,
-            targetLang: 'zh-CN',
+            targetLang,
+            localeGeneration,
             direction: payload.direction,
             provider: normalizeText(readWhatsAppCompatDatasetValue(slot, 'kt4Provider', 'kt4Provider') || '') || undefined
           });
@@ -29669,6 +30121,46 @@ ${contactProfileInjectedPanelRuntime}
       }
     }
 
+    function suppressWhatsAppMessageDisplayTranslationSlotInPlace(root, state, metadata, reasonCode) {
+      if (!(root instanceof HTMLElement)) {
+        return false;
+      }
+      const slot = findWhatsAppMessageDisplaySlot(root);
+      if (!(slot instanceof HTMLElement)) {
+        return false;
+      }
+      const nextState = state || 'skipped';
+      const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
+        ? metadata.localeGeneration
+        : resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
+      writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', nextState);
+      writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleGeneration', 'kt4LocaleGeneration', String(metadataGeneration));
+      writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending', '');
+      delete slot.dataset.kt4LocaleRefreshPreviousText;
+      slot.removeAttribute('aria-busy');
+      const textNode = ensureWhatsAppMessageDisplayTextNode(slot, findWhatsAppNativeMessageTextBlock(root));
+      if (textNode instanceof HTMLElement) {
+        textNode.textContent = '';
+      }
+      if (metadata && typeof metadata.fingerprint === 'string') {
+        writeWhatsAppCompatDatasetValue(slot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
+      }
+      if (metadata && typeof metadata.requestedAt === 'number') {
+        writeWhatsAppCompatDatasetValue(slot, 'kt4RequestedAt', 'kt4RequestedAt', String(metadata.requestedAt));
+      }
+      writeWhatsAppCompatDatasetValue(slot, 'kt4ReasonCode', 'kt4ReasonCode', reasonCode || (metadata && metadata.reasonCode) || nextState);
+      if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+        writeWhatsAppCompatDatasetValue(slot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
+      }
+      if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+        writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
+      }
+      slot.hidden = true;
+      slot.style.display = 'none';
+      updateWhatsAppMessageDisplayTranslationDiagnostics();
+      return true;
+    }
+
     function renderWhatsAppMessageDisplayTranslationSlot(root, state, text, metadata) {
       if (!(root instanceof HTMLElement)) {
         return;
@@ -29677,9 +30169,14 @@ ${contactProfileInjectedPanelRuntime}
       const displayText = normalizeWhatsAppMessageDisplayText(text);
       const reasonCode = metadata && typeof metadata.reasonCode === 'string' ? metadata.reasonCode : '';
       const fingerprint = metadata && typeof metadata.fingerprint === 'string' ? metadata.fingerprint : '';
+      const metadataGeneration = metadata && typeof metadata.localeGeneration === 'number'
+        ? metadata.localeGeneration
+        : resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       if (nextState === 'ready' && !hasEffectiveWhatsAppMessageDisplayText(displayText)) {
         rememberWhatsAppMessageDisplayTranslationSuppressed(fingerprint, 'no_effective_translation', Date.now());
-        removeWhatsAppMessageDisplayTranslationSlot(root, 'empty_ready');
+        if (!suppressWhatsAppMessageDisplayTranslationSlotInPlace(root, 'skipped', metadata, 'empty_ready')) {
+          removeWhatsAppMessageDisplayTranslationSlot(root, 'empty_ready');
+        }
         updateWhatsAppMessageDisplayTranslationDiagnostics();
         return;
       }
@@ -29687,24 +30184,60 @@ ${contactProfileInjectedPanelRuntime}
         if (reasonCode !== 'stale_fingerprint') {
           rememberWhatsAppMessageDisplayTranslationSuppressed(fingerprint, reasonCode || 'skipped', Date.now());
         }
-        removeWhatsAppMessageDisplayTranslationSlot(root, 'skipped');
+        if (!suppressWhatsAppMessageDisplayTranslationSlotInPlace(root, 'skipped', metadata, reasonCode || 'skipped')) {
+          removeWhatsAppMessageDisplayTranslationSlot(root, 'skipped');
+        }
         return;
       }
       if (nextState === 'pending' && !hasEffectiveWhatsAppMessageDisplayText(displayText)) {
-        removeWhatsAppMessageDisplayTranslationSlot(root, 'pending_empty');
+        const existingSlot = findWhatsAppMessageDisplaySlot(root);
+        if (
+          existingSlot instanceof HTMLElement &&
+          (
+            readWhatsAppCompatDatasetValue(existingSlot, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending') === 'true' ||
+            readWhatsAppMessageDisplaySlotLocaleGeneration(existingSlot) === metadataGeneration ||
+            hasEffectiveWhatsAppMessageDisplayText(readWhatsAppMessageDisplayTranslationSlotText(existingSlot))
+          )
+        ) {
+          writeWhatsAppCompatDatasetValue(existingSlot, 'kt4State', 'kt4State', 'pending');
+          writeWhatsAppCompatDatasetValue(existingSlot, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending', 'true');
+          writeWhatsAppCompatDatasetValue(existingSlot, 'kt4LocaleGeneration', 'kt4LocaleGeneration', String(metadataGeneration));
+          existingSlot.setAttribute('aria-busy', 'true');
+          if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
+            writeWhatsAppCompatDatasetValue(existingSlot, 'kt4Direction', 'kt4Direction', metadata.direction);
+          }
+          if (metadata && typeof metadata.fingerprint === 'string') {
+            writeWhatsAppCompatDatasetValue(existingSlot, 'kt4DisplayFingerprint', 'kt4DisplayFingerprint', metadata.fingerprint);
+          }
+          if (metadata && typeof metadata.requestedAt === 'number') {
+            writeWhatsAppCompatDatasetValue(existingSlot, 'kt4RequestedAt', 'kt4RequestedAt', String(metadata.requestedAt));
+          }
+          if (metadata && typeof metadata.reasonCode === 'string') {
+            writeWhatsAppCompatDatasetValue(existingSlot, 'kt4ReasonCode', 'kt4ReasonCode', metadata.reasonCode);
+          }
+          if (metadata && typeof metadata.targetLang === 'string' && metadata.targetLang) {
+            writeWhatsAppCompatDatasetValue(existingSlot, 'kt4TargetLang', 'kt4TargetLang', metadata.targetLang);
+          }
+          const textNode = ensureWhatsAppMessageDisplayTextNode(existingSlot, findWhatsAppNativeMessageTextBlock(root));
+          if (textNode instanceof HTMLElement) {
+            textNode.textContent = '翻译中…';
+          }
+          existingSlot.hidden = false;
+          existingSlot.style.removeProperty('display');
+          updateWhatsAppMessageDisplayTranslationDiagnostics();
+          return;
+        }
+        renderWhatsAppMessageDisplayTranslationSlot(root, 'pending', '翻译中…', metadata);
         return;
       }
       if (nextState === 'pending') {
         let slot = findWhatsAppMessageDisplaySlot(root);
-        if (slot instanceof HTMLElement && slot.dataset.kt4DisplayFingerprint !== (metadata && metadata.fingerprint)) {
-          slot.remove();
-          slot = null;
-        }
         if (!(slot instanceof HTMLElement)) {
           slot = ensureWhatsAppMessageDisplayTranslationSlot(root);
         }
         if (slot instanceof HTMLElement) {
           writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', 'pending');
+          writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleGeneration', 'kt4LocaleGeneration', String(metadataGeneration));
           if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
             writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
           }
@@ -29741,6 +30274,12 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       writeWhatsAppCompatDatasetValue(slot, 'kt4State', 'kt4State', nextState);
+      writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleGeneration', 'kt4LocaleGeneration', String(metadataGeneration));
+      if (nextState !== 'pending') {
+        writeWhatsAppCompatDatasetValue(slot, 'kt4LocaleRefreshPending', 'kt4LocaleRefreshPending', '');
+        delete slot.dataset.kt4LocaleRefreshPreviousText;
+        slot.removeAttribute('aria-busy');
+      }
       if (metadata && (metadata.direction === 'incoming' || metadata.direction === 'outgoing')) {
         writeWhatsAppCompatDatasetValue(slot, 'kt4Direction', 'kt4Direction', metadata.direction);
       }
@@ -29836,6 +30375,7 @@ ${contactProfileInjectedPanelRuntime}
       if (!(root instanceof HTMLElement) || !payload || payload.direction !== 'outgoing') {
         return false;
       }
+      const localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       const sourceText = normalizeWhatsAppMessageDisplayText(payload.sourceText || '');
       const observedText = normalizeWhatsAppMessageDisplayText(payload.text || '');
       const deliveredText = normalizeWhatsAppMessageDisplayText(payload.deliveredText || payload.translatedText || '');
@@ -29858,6 +30398,7 @@ ${contactProfileInjectedPanelRuntime}
         clientMessageId: payload.clientMessageId,
         provider: 'archive-source',
         targetLang,
+        localeGeneration,
         translationId: payload.translationId,
         direction: 'outgoing'
       });
@@ -29870,7 +30411,8 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function collectWhatsAppMessageDisplayTranslationCandidates(sessionSnapshot) {
-      const targetLang = 'zh-CN';
+      const targetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+      const localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       const nowMs = Date.now();
       const records = [];
       const seen = new Set();
@@ -29943,6 +30485,7 @@ ${contactProfileInjectedPanelRuntime}
             fingerprint,
             requestedAt: nowMs,
             targetLang,
+            localeGeneration,
             reasonCode: 'same_language_or_same_text',
             direction
           });
@@ -29951,10 +30494,20 @@ ${contactProfileInjectedPanelRuntime}
         if (!shouldRequestWhatsAppMessageDisplayTranslation(root, fingerprint, nowMs)) {
           continue;
         }
+        renderWhatsAppMessageDisplayTranslationSlot(root, 'pending', '翻译中…', {
+          fingerprint,
+          requestedAt: nowMs,
+          targetLang,
+          localeGeneration,
+          reasonCode: 'translation_pending',
+          direction: payload.direction
+        });
         records.push({
           root,
           payload,
           fingerprint,
+          targetLang,
+          localeGeneration,
           item: {
             messageId: payload.messageId,
             clientMessageId: payload.clientMessageId,
@@ -29975,6 +30528,26 @@ ${contactProfileInjectedPanelRuntime}
         });
       }
       return records;
+    }
+
+    function isWhatsAppMessageDisplayTranslationRecordCurrent(record, itemTargetLang) {
+      if (!record) {
+        return false;
+      }
+      const currentTargetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
+      const currentTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare(currentTargetLang);
+      const requestedTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare(itemTargetLang || record.targetLang || '');
+      if (requestedTargetLangKey && requestedTargetLangKey !== currentTargetLangKey) {
+        messageDisplayTranslationState.staleTargetIgnoredCount =
+          (messageDisplayTranslationState.staleTargetIgnoredCount || 0) + 1;
+        return false;
+      }
+      if (record.localeGeneration !== resolveWhatsAppMessageDisplayTranslationLocaleGeneration()) {
+        messageDisplayTranslationState.staleGenerationIgnoredCount =
+          (messageDisplayTranslationState.staleGenerationIgnoredCount || 0) + 1;
+        return false;
+      }
+      return true;
     }
 
     function applyWhatsAppMessageDisplayTranslationResults(records, result) {
@@ -30007,6 +30580,9 @@ ${contactProfileInjectedPanelRuntime}
         if (!record) {
           continue;
         }
+        if (!isWhatsAppMessageDisplayTranslationRecordCurrent(record, item.targetLang)) {
+          continue;
+        }
         if (item.status === 'ready') {
           const displayText = normalizeWhatsAppMessageDisplayText(item.displayText);
           if (!displayText) {
@@ -30016,6 +30592,7 @@ ${contactProfileInjectedPanelRuntime}
               reasonCode: item.reasonCode || 'no_effective_translation',
               clientMessageId: record.payload.clientMessageId,
               targetLang: item.targetLang,
+              localeGeneration: record.localeGeneration,
               direction: record.payload.direction
             });
             skippedCount += 1;
@@ -30027,6 +30604,7 @@ ${contactProfileInjectedPanelRuntime}
             clientMessageId: record.payload.clientMessageId,
             provider: item.provider,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             translationId: item.translationId,
             direction: record.payload.direction
           });
@@ -30041,6 +30619,7 @@ ${contactProfileInjectedPanelRuntime}
             clientMessageId: record.payload.clientMessageId,
             provider: item.provider,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload.direction
           });
           failedCount += 1;
@@ -30053,6 +30632,7 @@ ${contactProfileInjectedPanelRuntime}
             reasonCode: item.reasonCode || 'skipped',
             clientMessageId: record.payload.clientMessageId,
             targetLang: item.targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload.direction
           });
           skippedCount += 1;
@@ -30065,6 +30645,7 @@ ${contactProfileInjectedPanelRuntime}
           clientMessageId: record.payload.clientMessageId,
           provider: item.provider,
           targetLang: item.targetLang,
+          localeGeneration: record.localeGeneration,
           direction: record.payload.direction
         });
         pendingCount += 1;
@@ -30112,11 +30693,12 @@ ${contactProfileInjectedPanelRuntime}
       messageDisplayTranslationState.requestCount = (messageDisplayTranslationState.requestCount || 0) + 1;
       messageDisplayTranslationState.lastRequestedAt = new Date().toISOString();
       messageDisplayTranslationState.lastError = undefined;
+      const targetLang = records[0].targetLang || resolveWhatsAppMessageDisplayTranslationTargetLang();
       try {
         const firstPayload = records[0].payload;
         const result = await bridge.resolveMessageDisplayTranslations({
           conversationId: firstPayload.conversationId,
-          targetLang: 'zh-CN',
+          targetLang,
           mode: 'translate',
           items: records.map((record) => record.item)
         });
@@ -30133,11 +30715,15 @@ ${contactProfileInjectedPanelRuntime}
         messageDisplayTranslationState.failedCount = records.length;
         messageDisplayTranslationState.lastError = error instanceof Error ? error.message : String(error);
         records.forEach((record) => {
+          if (!isWhatsAppMessageDisplayTranslationRecordCurrent(record, targetLang)) {
+            return;
+          }
           renderWhatsAppMessageDisplayTranslationSlot(record.root, 'failed', '翻译失败', {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
             reasonCode: 'request_failed',
-            targetLang: 'zh-CN',
+            targetLang,
+            localeGeneration: record.localeGeneration,
             direction: record.payload.direction
           });
         });
@@ -30712,6 +31298,29 @@ const whatsappAdapterStyles = String.raw`
   animation: kt4-whatsapp-ai-retranslate-pulse 900ms ease-in-out infinite alternate !important;
 }
 
+.kt4-whatsapp-message-display-translation[data-kt4-state="pending"] > [data-kt4-message-display-host="true"],
+.kt4-whatsapp-message-display-translation[data-kt4-state="retranslate-pending"] > [data-kt4-message-display-host="true"],
+.kt4-whatsapp-message-display-translation[data-kt4-locale-refresh-pending="true"] > [data-kt4-message-display-host="true"] {
+  background: rgba(0, 190, 88, 0.94) !important;
+  animation: kt4-whatsapp-ai-retranslate-pulse 920ms ease-in-out infinite alternate !important;
+}
+
+.kt4-whatsapp-message-display-translation[data-kt4-state="pending"] > [data-kt4-message-display-host="true"]::before,
+.kt4-whatsapp-message-display-translation[data-kt4-state="retranslate-pending"] > [data-kt4-message-display-host="true"]::before,
+.kt4-whatsapp-message-display-translation[data-kt4-locale-refresh-pending="true"] > [data-kt4-message-display-host="true"]::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 !important;
+  border-radius: inherit !important;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent) !important;
+  pointer-events: none !important;
+  animation: kt4-whatsapp-message-display-refresh-sweep 1280ms ease-in-out infinite !important;
+  z-index: 0 !important;
+}
+
+.kt4-whatsapp-message-display-translation[data-kt4-state="pending"] > [data-kt4-message-display-host="true"]::after,
+.kt4-whatsapp-message-display-translation[data-kt4-state="retranslate-pending"] > [data-kt4-message-display-host="true"]::after,
+.kt4-whatsapp-message-display-translation[data-kt4-locale-refresh-pending="true"] > [data-kt4-message-display-host="true"]::after,
 .kt4-whatsapp-message-display-translation[data-kt4-retranslate-pending="true"] > [data-kt4-message-display-host="true"]::after {
   content: "" !important;
   position: absolute !important;
@@ -30729,6 +31338,14 @@ const whatsappAdapterStyles = String.raw`
 
 .kt4-whatsapp-message-display-translation[data-kt4-retranslate-pending="true"] [data-kt4-message-display-text="true"] {
   opacity: 0.98 !important;
+}
+
+.kt4-whatsapp-message-display-translation[data-kt4-state="pending"] [data-kt4-message-display-text="true"],
+.kt4-whatsapp-message-display-translation[data-kt4-state="retranslate-pending"] [data-kt4-message-display-text="true"],
+.kt4-whatsapp-message-display-translation[data-kt4-locale-refresh-pending="true"] [data-kt4-message-display-text="true"] {
+  position: relative !important;
+  opacity: 0.92 !important;
+  z-index: 1 !important;
 }
 
 .kt4-whatsapp-message-display-translation [data-kt4-message-display-text="true"] {
@@ -30905,6 +31522,20 @@ const whatsappAdapterStyles = String.raw`
   }
   to {
     filter: brightness(1.12);
+  }
+}
+
+@keyframes kt4-whatsapp-message-display-refresh-sweep {
+  0% {
+    transform: translateX(-88%);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(88%);
+    opacity: 0;
   }
 }
 

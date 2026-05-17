@@ -70,3 +70,28 @@ export function isChineseDesktopUiLocale(locale: DesktopUiLocale | string | null
 export function resolveDesktopUiLanguageOption(locale: DesktopUiLocale) {
   return DESKTOP_UI_LANGUAGE_OPTIONS.find((option) => option.value === locale) ?? DESKTOP_UI_LANGUAGE_OPTIONS[0];
 }
+
+const DESKTOP_UI_DISPLAY_TRANSLATION_TARGET_LANG: Record<DesktopUiLocale, string> = {
+  'zh-CN': 'zh-CN',
+  'en-US': 'en-US',
+  'zh-TW': 'zh-TW',
+  'ja-JP': 'ja-JP',
+  'ko-KR': 'ko-KR',
+  'th-TH': 'th-TH',
+  'vi-VN': 'vi-VN',
+  'id-ID': 'id-ID',
+  'es-ES': 'es-ES',
+  'pt-BR': 'pt-BR'
+};
+
+export function resolveDisplayTranslationTargetLanguage(locale: DesktopUiLocale | string | null | undefined): string {
+  const normalized = normalizeDesktopUiLocale(locale);
+  if (!normalized) {
+    throw new Error('desktop_ui_locale_display_translation_target_missing');
+  }
+  const targetLang = DESKTOP_UI_DISPLAY_TRANSLATION_TARGET_LANG[normalized];
+  if (!targetLang) {
+    throw new Error(`desktop_ui_locale_display_translation_target_unmapped:${normalized}`);
+  }
+  return targetLang;
+}

@@ -176,7 +176,14 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1
 } from '@kt4/contracts';
-import { buildWhatsAppDirectChatUrl, isChineseDesktopUiLocale, normalizeDesktopUiLocale, normalizeWhatsAppPhoneInput, resolveDesktopUiLocale } from '@kt4/contracts';
+import {
+  buildWhatsAppDirectChatUrl,
+  isChineseDesktopUiLocale,
+  normalizeDesktopUiLocale,
+  normalizeWhatsAppPhoneInput,
+  resolveDesktopUiLocale,
+  resolveDisplayTranslationTargetLanguage
+} from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -4111,6 +4118,90 @@ function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
       return false;
     }
   })()`;
+}
+
+function buildWorkspaceRuntimeUiLocaleScript(locale: DesktopUiLocale) {
+  const targetLang = resolveDisplayTranslationTargetLanguage(locale);
+  const serializedPayload = JSON.stringify({ locale, targetLang });
+  return `(() => {
+    try {
+      const payload = ${serializedPayload};
+      const applyLocale = () => {
+        window.__kt4DesktopUiLocale = payload.locale;
+        window.__kt4WorkspaceUiLocale = payload.locale;
+        window.__kt4MessageDisplayTranslationTargetLang = payload.targetLang;
+        if (document && document.documentElement) {
+          document.documentElement.setAttribute('data-kt4-desktop-ui-locale', payload.locale);
+          document.documentElement.setAttribute('data-kt4-message-display-target-lang', payload.targetLang);
+        }
+        if (document && document.body) {
+          document.body.setAttribute('data-kt4-desktop-ui-locale', payload.locale);
+          document.body.setAttribute('data-kt4-message-display-target-lang', payload.targetLang);
+        }
+        if (typeof window.__kt4SetMessageDisplayTranslationLocale === 'function') {
+          window.__kt4SetMessageDisplayTranslationLocale(payload);
+        }
+        if (typeof CustomEvent === 'function') {
+          const event = new CustomEvent('kt4-desktop-ui-locale-change', { detail: payload });
+          document.dispatchEvent(event);
+          window.dispatchEvent(new CustomEvent('kt4-desktop-ui-locale-change', { detail: payload }));
+        }
+      };
+      applyLocale();
+      if (document && document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyLocale, { once: true });
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  })()`;
+}
+
+async function applyWorkspaceRuntimeUiLocaleToWebContents(
+  targetWebContents: WebContents,
+  locale: DesktopUiLocale = resolveDesktopBrandLocale()
+) {
+  if (targetWebContents.isDestroyed()) {
+    return;
+  }
+  await targetWebContents.executeJavaScript(buildWorkspaceRuntimeUiLocaleScript(locale), true);
+}
+
+async function applyWorkspaceRuntimeUiLocaleToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  locale: DesktopUiLocale = resolveDesktopBrandLocale()
+) {
+  if (handle.view.webContents.isDestroyed()) {
+    return;
+  }
+  try {
+    await applyWorkspaceRuntimeUiLocaleToWebContents(handle.view.webContents, locale);
+  } catch (error) {
+    console.warn('[workspace-browser] apply runtime ui locale failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      locale,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function applyWorkspaceRuntimeUiLocaleToAll(locale: DesktopUiLocale = resolveDesktopBrandLocale()) {
+  await Promise.all([
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => applyWorkspaceRuntimeUiLocaleToHandle(handle, locale)),
+    ...Array.from(runtimeWindowHandles.values()).map(async (handle) => {
+      try {
+        await applyWorkspaceRuntimeUiLocaleToWebContents(handle.window.webContents, locale);
+      } catch (error) {
+        console.warn('[runtime-window] apply runtime ui locale failed', {
+          platform: handle.binding.platform,
+          locale,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  ]);
 }
 
 async function applyWorkspaceRuntimeThemeToHandle(
@@ -12217,6 +12308,12 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
 
   await runtimeWindow.loadURL(createFixtureUrl(controller.fixtureHtml));
   await runtimeWindow.webContents.executeJavaScript(controller.buildInjectionScript(), true);
+  await applyWorkspaceRuntimeUiLocaleToWebContents(runtimeWindow.webContents).catch((error) => {
+    console.warn('[runtime-window] initial runtime ui locale apply failed', {
+      platform: binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
 
   runtimeWindowHandles.set(binding.platform, {
     binding,
@@ -13309,6 +13406,7 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
         lastError: ''
       });
       scheduleWorkspacePageRuntimeValidation(handle);
+      void applyWorkspaceRuntimeUiLocaleToHandle(handle);
       console.info('[workspace-runtime] injected', {
         instanceId: handle.binding.instanceId,
         platform: handle.binding.platform,
@@ -18025,6 +18123,7 @@ ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: stri
   const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
   if (locale) {
     setDesktopBrandLocale(locale);
+    void applyWorkspaceRuntimeUiLocaleToAll(locale);
   }
   return {
     locale: resolveDesktopBrandLocale(),

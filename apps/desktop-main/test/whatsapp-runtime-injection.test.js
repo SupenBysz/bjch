@@ -822,6 +822,7 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
   assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart);
   assert.match(source, /const messageDisplayTranslationState =/);
   assert.match(source, /function ensureWhatsAppMessageDisplayTranslationSlot/);
   assert.match(source, /slot = nativeBlock\.cloneNode\(false\)/);
@@ -840,6 +841,13 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /setWhatsAppDatasetValue\(slot, 'kt4MessageDisplayTranslation', 'true'\)/);
   assert.match(source, /function normalizeWhatsAppMessageDisplayText\(value\) \{/);
+  assert.match(source, /function isLikelyChineseWhatsAppMessageDisplayText\(text\) \{/);
+  assert.match(source, /Script=Hiragana/);
+  assert.match(source, /targetFamily === 'zh'/);
+  assert.match(runtimeSnippet, /function normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(value\) \{/);
+  assert.match(runtimeSnippet, /const currentTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(currentTargetLang\)/);
+  assert.match(runtimeSnippet, /const requestedTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare\(itemTargetLang \|\| record\.targetLang \|\| ''\)/);
+  assert.doesNotMatch(runtimeSnippet, /requestedTargetLang && requestedTargetLang !== currentTargetLang/);
   assert.match(source, /function hasEffectiveWhatsAppMessageDisplayText\(value\) \{/);
   assert.match(source, /function rememberWhatsAppMessageDisplayTranslationSuppressed\(fingerprint, reasonCode, nowMs\) \{/);
   assert.match(source, /function isWhatsAppMessageDisplayTranslationSuppressed\(fingerprint, nowMs\) \{/);
@@ -851,6 +859,8 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /skippedRemovedCount/);
   assert.match(source, /if \(nextState === 'pending'\) \{/);
   assert.match(source, /writeWhatsAppCompatDatasetValue\(slot, 'kt4State', 'kt4State', 'pending'\)/);
+  assert.match(source, /renderWhatsAppMessageDisplayTranslationSlot\(root, 'pending', '翻译中…'/);
+  assert.match(source, /textNode\.textContent = '翻译中…'/);
   assert.match(source, /slot\.hidden = false;/);
   assert.match(source, /slot\.style\.removeProperty\('display'\)/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation \{/);

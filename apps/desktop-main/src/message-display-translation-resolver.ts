@@ -89,6 +89,9 @@ function isLikelyChineseText(input: unknown) {
   if (!text) {
     return false;
   }
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)) {
+    return false;
+  }
   return /\p{Script=Han}/u.test(text);
 }
 
@@ -100,12 +103,30 @@ function shouldSkipDisplayTranslationForTarget(input: {
   const targetFamily = normalizeLanguageFamily(input.targetLang);
   const sourceFamily = normalizeLanguageFamily(input.sourceLang);
   if (sourceFamily && sourceFamily === targetFamily) {
+    if (targetFamily === 'zh') {
+      return isLikelyChineseText(input.sourceText);
+    }
     return true;
   }
   if (targetFamily === 'zh' && !sourceFamily && isLikelyChineseText(input.sourceText)) {
     return true;
   }
   return false;
+}
+
+function normalizeTrustedSourceLangForText(input: {
+  sourceText: string;
+  sourceLang?: string;
+}) {
+  const sourceLang = normalizeText(input.sourceLang);
+  if (!sourceLang) {
+    return undefined;
+  }
+  const sourceFamily = normalizeLanguageFamily(sourceLang);
+  if (sourceFamily === 'zh' && !isLikelyChineseText(input.sourceText)) {
+    return undefined;
+  }
+  return sourceLang;
 }
 
 function normalizeMode(input?: string | null): TranslationModeV1 {
@@ -228,11 +249,26 @@ function resolveDisplaySource(input: {
   const clientMessageId = normalizeText(archivedMessage?.clientMessageId || item.clientMessageId) || undefined;
   const observedText = normalizeText(item.observedText);
   const archivedSourceText = normalizeText(archivedMessage?.sourceText);
-  const archivedDeliveredText = normalizeText(archivedMessage?.deliveredText);
   const itemSourceText = normalizeText(item.sourceText);
-  const itemDeliveredText = normalizeText(item.deliveredText || item.translatedText);
   const direction = normalizeDirection(item, archivedMessage);
-  const sourceLang = normalizeText(archivedMessage?.sourceLangDetected || item.detectedSourceLang || item.sourceLang) || undefined;
+  const archivedSourceLang = normalizeText(archivedMessage?.sourceLangDetected) || undefined;
+  const runtimeSourceLang = normalizeText(item.detectedSourceLang || item.sourceLang) || undefined;
+  const incomingSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: observedText || archivedSourceText || itemSourceText,
+    sourceLang: archivedSourceLang || runtimeSourceLang
+  });
+  const outgoingArchivedSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: archivedSourceText || observedText || itemSourceText,
+    sourceLang: archivedSourceLang || runtimeSourceLang
+  });
+  const outgoingRuntimeSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: itemSourceText || observedText || archivedSourceText,
+    sourceLang: runtimeSourceLang || archivedSourceLang
+  });
+  const outgoingObservedSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: observedText || archivedSourceText || itemSourceText,
+    sourceLang: normalizeText(archivedMessage?.deliveredLang || item.deliveredLang) || undefined
+  });
 
   if (!messageId) {
     return null;
@@ -247,7 +283,7 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: archivedSourceText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingArchivedSourceLang,
         directDisplayText: canReuseArchivedSourceAsDisplay ? archivedSourceText : undefined,
         directProvider: canReuseArchivedSourceAsDisplay ? 'archive-source' : undefined,
         reasonCode: canReuseArchivedSourceAsDisplay
@@ -263,32 +299,12 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: itemSourceText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingRuntimeSourceLang,
         directDisplayText: canReuseRuntimeSourceAsDisplay ? itemSourceText : undefined,
         directProvider: canReuseRuntimeSourceAsDisplay ? 'runtime-source' : undefined,
         reasonCode: canReuseRuntimeSourceAsDisplay
           ? 'runtime_outgoing_source'
           : 'runtime_outgoing_source_needs_translation'
-      };
-    }
-    if (archivedDeliveredText) {
-      return {
-        messageId,
-        clientMessageId,
-        sourceText: archivedDeliveredText,
-        visibleText: observedText,
-        sourceLang,
-        reasonCode: 'archived_outgoing_delivered'
-      };
-    }
-    if (itemDeliveredText) {
-      return {
-        messageId,
-        clientMessageId,
-        sourceText: itemDeliveredText,
-        visibleText: observedText,
-        sourceLang,
-        reasonCode: 'runtime_outgoing_delivered'
       };
     }
     if (observedText) {
@@ -297,7 +313,7 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: observedText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingObservedSourceLang,
         reasonCode: 'observed_outgoing_text'
       };
     }
@@ -310,7 +326,7 @@ function resolveDisplaySource(input: {
       clientMessageId,
       sourceText: archivedSourceText,
       visibleText: observedText,
-      sourceLang,
+      sourceLang: incomingSourceLang,
       reasonCode: 'archived_incoming_source'
     };
   }
@@ -320,7 +336,7 @@ function resolveDisplaySource(input: {
       clientMessageId,
       sourceText: observedText,
       visibleText: observedText,
-      sourceLang,
+      sourceLang: incomingSourceLang,
       reasonCode: 'observed_incoming_text'
     };
   }

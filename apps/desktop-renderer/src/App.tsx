@@ -180,6 +180,7 @@ import {
   normalizeWhatsAppPhoneInput,
   sanitizeWhatsAppDirectChatPhoneInput
 } from '../../../packages/contracts/src/whatsapp-direct-chat';
+import { resolveDisplayTranslationTargetLanguage } from '../../../packages/contracts/src/desktop-ui-locale';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
@@ -10797,7 +10798,7 @@ export function App() {
       return;
     }
 
-    const targetLang = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
+    const targetLang = resolveDisplayTranslationTargetLanguage(locale);
     const mode = 'translate';
     const requestedAt = new Date().toISOString();
     setConversationArchiveReadback({
@@ -14836,7 +14837,7 @@ export function App() {
         messageLimit: 1000,
         translatedMessageLimit: 0,
         attachmentLimit: 0,
-        targetLang: isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US',
+        targetLang: resolveDisplayTranslationTargetLanguage(locale),
         mode: 'translate'
       });
       const messageDates = contextResult.messages
