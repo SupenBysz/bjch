@@ -128,6 +128,9 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -166,6 +169,7 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
+  RuntimeComposerTextInjectionResultV1,
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -493,6 +497,28 @@ function WhatsAppDuplicateFanIcon({ size = 16 }: { size?: number }) {
   );
 }
 
+function SocialQuickPhraseToolIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 1128 1024" width={size} height={size} aria-hidden="true" focusable="false">
+      <path
+        d="M1076.570636 879.73348h-145.853242a12.672906 12.672906 0 0 0-12.965197 14.029971l1.398821 83.887537c1.858136 23.800844 1.294432 31.066365-16.86937 16.535323l-132.553999-105.183028h0.083512a47.559932 47.559932 0 0 0-26.36883-9.269803H450.858972c-19.437356 0.125268-35.283707 2.735009-35.408975-16.723225V853.093237c0-19.520868 15.449671-17.07815 35.7639-17.078149h309.891165c7.557812 0 17.955023 3.925051 24.448061 9.749994l58.437335 52.821172c17.600098 16.013375 30.00159 9.541216 27.642384-13.549779l-3.570127-16.514445c-0.772484-7.035864 4.279976-31.650947 11.336718-32.423431a12.109201 12.109201 0 0 1 1.503211-0.083511h189.884805c7.850103 0 14.259629-7.140253 14.259628-14.468408l0.855996-489.98422a14.906844 14.906844 0 0 0-14.176117-14.614553h-2.004282a28.665403 28.665403 0 0 1-28.602769-27.099557 27.537994 27.537994 0 0 1 27.976431-26.619366h22.360267c15.574938-0.020878 36.097947 12.485004 36.327604 28.059943v546.04147c-0.271413 23.696454-27.517116 42.674496-51.213571 42.403083z m-35.701266-591.075173c0 0.417559 0.229657 0.772484 0.250535 1.190043-0.020878 0.480192-0.250535 0.897751-0.250535 1.377943v-2.567986z m-182.055579 423.655025l-491.675332 0.271413a38.937346 38.937346 0 0 0-23.884356 9.979652l-151.907843 168.359655c-15.888107 17.391319-23.654699 12.338859-23.654699-11.461985v-153.536322h-0.062634a13.94646 13.94646 0 0 0-14.259628-13.612413H65.285298c-38.478031 0-64.679838-31.734459-64.679838-73.928762V90.42233c0-42.319571 26.139173-90.526719 64.76335-90.52672h793.444981c38.540665 0 59.522988 48.269782 59.522988 90.464086v547.96224c0 42.256937-20.898811 73.991396-59.522988 73.991396z m18.748384-640.242706a28.477501 28.477501 0 0 0-29.187351-27.788529H81.02726c-16.096887 0-39.647196 12.046568-39.647196 27.788529v582.473464c0 7.850103 16.848492 14.259629 24.698595 14.259629H189.780415c16.034253 0 29.062083 12.902563 29.062083 27.934675v77.519767c0 15.407915 8.622586 18.456093 19.165943 6.931473l81.319551-102.13485c6.430403-6.26338 14.969478-9.89614 23.926111-10.188431h505.809693c15.741962 0 28.498379-12.109201 28.498379-27.851163V72.070626zM175.374641 211.305564h600.052684v38.874712H175.374641v-38.874712zM595.438661 439.835423H175.374641v-44.094195h420.06402v44.094195z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function SocialCustomerPortraitToolIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
+      <path
+        d="M12 2.4l8.4 4.8v9.6L12 21.6l-8.4-4.8V7.2L12 2.4zm0 2.5L6 8.3v6.9l6 3.4 6-3.4V8.3l-6-3.4zm0 1.9l4.4 7.7H7.6L12 6.8zm0 4.1l-1.4 2.4h2.8L12 10.9zM7.2 8.8l3.1 5.4H7.2V8.8zm9.6 0v5.4h-3.1l3.1-5.4z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 interface DesktopContactProfileFocusRequest {
   platform: 'telegram' | 'whatsapp';
   instanceId: string;
@@ -745,6 +771,26 @@ type DesktopBridgeApi = {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  listQuickPhraseCustomerSendStates(
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
+  upsertQuickPhraseCustomerSendState(
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1>;
+  injectWorkspaceComposerText(args: {
+    platform: string;
+    instanceId: string;
+    text: string;
+    replaceExisting?: boolean;
+  }): Promise<RuntimeComposerTextInjectionResultV1>;
+  sendWorkspaceQuickPhrase(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -9660,6 +9706,21 @@ export function App() {
   const [contactsToolImportError, setContactsToolImportError] = useState<string | null>(null);
   const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
+  const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
+  const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
+  const [socialQuickPhraseCategoryId, setSocialQuickPhraseCategoryId] = useState('');
+  const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
+  const [socialQuickPhraseItems, setSocialQuickPhraseItems] = useState<QuickPhraseV1[]>([]);
+  const [socialQuickPhraseLoading, setSocialQuickPhraseLoading] = useState(false);
+  const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
+  const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
+  const [socialQuickPhraseSendingId, setSocialQuickPhraseSendingId] = useState<string | null>(null);
+  const [socialQuickPhraseSentStates, setSocialQuickPhraseSentStates] = useState<
+    Record<string, DesktopQuickPhraseCustomerSendStateV1>
+  >({});
+  const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
+  const [socialQuickPhraseReplaceExisting, setSocialQuickPhraseReplaceExisting] = useState(false);
+  const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
   const [contactsToolViewport, setContactsToolViewport] = useState({
     start: 0,
     count: CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT
@@ -12583,6 +12644,381 @@ export function App() {
   const selectedInstance =
     selectedPlatformVisibleInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
     null;
+  const socialQuickPhrasePlatformActive =
+    selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp';
+  const canUseContactProfileTool =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive;
+  const canUseSocialQuickPhraseDock =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive &&
+    isQuickPhraseVisible(quickPhraseCapability);
+  const socialQuickPhraseObservedPlatformState =
+    selectedSection === 'platform'
+      ? summary?.pluginObserved?.platforms.find(
+          (platformState) =>
+            platformState.targetPlatform === selectedPlatform &&
+            (!selectedInstance || !platformState.accountId || platformState.accountId === selectedInstance.instanceId)
+        ) ?? null
+      : null;
+  const socialQuickPhraseConversationKey = useMemo(() => {
+    if (!selectedInstance || !socialQuickPhrasePlatformActive) {
+      return '';
+    }
+    const currentConversation = (socialQuickPhraseObservedPlatformState?.currentConversation ?? null) as {
+      conversationId?: unknown;
+      peerId?: unknown;
+      chatId?: unknown;
+      uid?: unknown;
+      id?: unknown;
+      title?: unknown;
+    } | null;
+    const candidates = [
+      currentConversation?.peerId,
+      currentConversation?.chatId,
+      currentConversation?.conversationId,
+      socialQuickPhraseObservedPlatformState?.activeConversationId,
+      socialQuickPhraseObservedPlatformState?.conversationId,
+      currentConversation?.uid,
+      currentConversation?.id
+    ];
+    for (const candidate of candidates) {
+      const normalized = `${candidate ?? ''}`.trim();
+      if (normalized) {
+        return normalized;
+      }
+    }
+    return '';
+  }, [
+    selectedInstance,
+    socialQuickPhraseObservedPlatformState,
+    socialQuickPhrasePlatformActive
+  ]);
+
+  useEffect(() => {
+    if (canUseSocialQuickPhraseDock) {
+      return;
+    }
+    setSocialQuickPhraseDockOpen(false);
+    setSocialQuickPhraseFeedback('');
+    setSocialQuickPhraseError(null);
+    setSocialQuickPhraseSentStates({});
+  }, [canUseSocialQuickPhraseDock]);
+
+  useEffect(() => {
+    if (!socialQuickPhraseDockOpen || !canUseSocialQuickPhraseDock) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSocialQuickPhraseLoading(true);
+      setSocialQuickPhraseError(null);
+      void Promise.all([
+        quickPhraseClient.listCategories(),
+        quickPhraseClient.listPhrases({
+          q: socialQuickPhraseQuery.trim() || undefined,
+          categoryId: socialQuickPhraseCategoryId || undefined,
+          status: 'enabled',
+          platform: selectedPlatform,
+          limit: 80,
+          offset: 0
+        })
+      ])
+        .then(([categoryResult, phraseResult]) => {
+          if (cancelled) {
+            return;
+          }
+          setSocialQuickPhraseCategories(Array.isArray(categoryResult.items) ? categoryResult.items : []);
+          setSocialQuickPhraseItems(Array.isArray(phraseResult.items) ? phraseResult.items : []);
+        })
+        .catch((error) => {
+          if (cancelled) {
+            return;
+          }
+          setSocialQuickPhraseItems([]);
+          setSocialQuickPhraseError(normalizeDesktopBridgeError(error));
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setSocialQuickPhraseLoading(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    canUseSocialQuickPhraseDock,
+    selectedPlatform,
+    socialQuickPhraseCategoryId,
+    socialQuickPhraseDockOpen,
+    socialQuickPhraseQuery
+  ]);
+
+  useEffect(() => {
+    if (
+      !bridge ||
+      !socialQuickPhraseDockOpen ||
+      !canUseSocialQuickPhraseDock ||
+      !selectedInstance ||
+      !socialQuickPhraseConversationKey ||
+      !socialQuickPhraseItems.length
+    ) {
+      setSocialQuickPhraseSentStates({});
+      return;
+    }
+
+    let cancelled = false;
+    void bridge
+      .listQuickPhraseCustomerSendStates({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId,
+        conversationKey: socialQuickPhraseConversationKey,
+        phraseIds: socialQuickPhraseItems.map((phrase) => phrase.id).filter(Boolean)
+      })
+      .then((states) => {
+        if (cancelled) {
+          return;
+        }
+        const nextStates: Record<string, DesktopQuickPhraseCustomerSendStateV1> = {};
+        states.forEach((state) => {
+          if (state.phraseId) {
+            nextStates[state.phraseId] = state;
+          }
+        });
+        setSocialQuickPhraseSentStates(nextStates);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSocialQuickPhraseSentStates({});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bridge,
+    canUseSocialQuickPhraseDock,
+    selectedInstance,
+    selectedPlatform,
+    socialQuickPhraseConversationKey,
+    socialQuickPhraseDockOpen,
+    socialQuickPhraseItems
+  ]);
+
+  useEffect(() => {
+    setSocialQuickPhraseCategoryId('');
+    setSocialQuickPhraseQuery('');
+    setSocialQuickPhraseFeedback('');
+    setSocialQuickPhraseSentStates({});
+  }, [selectedPlatform, selectedInstance?.instanceId, socialQuickPhraseConversationKey]);
+
+  useEffect(() => {
+    return () => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+        socialQuickPhraseClickTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const resolveSocialQuickPhraseCategoryName = useCallback(
+    (categoryId?: string | null) => {
+      if (!categoryId) {
+        return isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized';
+      }
+      return (
+        socialQuickPhraseCategories.find((category) => category.id === categoryId)?.name ??
+        (isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized')
+      );
+    },
+    [locale, socialQuickPhraseCategories]
+  );
+
+  const writeSocialQuickPhraseSendState = useCallback(
+    async (args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1) => {
+      if (!bridge) {
+        return null;
+      }
+      const state = await bridge.upsertQuickPhraseCustomerSendState(args);
+      setSocialQuickPhraseSentStates((current) => ({
+        ...current,
+        [state.phraseId]: state
+      }));
+      return state;
+    },
+    [bridge]
+  );
+
+  const handleInsertSocialQuickPhrase = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (!bridge || !selectedInstance || !phrase.id || !phrase.content) {
+        return;
+      }
+      setSocialQuickPhraseInsertingId(phrase.id);
+      setSocialQuickPhraseFeedback('');
+      setSocialQuickPhraseError(null);
+      try {
+        const result = await bridge.injectWorkspaceComposerText({
+          platform: selectedPlatform,
+          instanceId: selectedInstance.instanceId,
+          text: phrase.content,
+          replaceExisting: socialQuickPhraseReplaceExisting
+        });
+        if (!result.ok) {
+          throw new Error(result.error || 'composer_not_ready');
+        }
+        try {
+          await bridge.markQuickPhraseUsage({ phraseId: phrase.id });
+        } catch {
+          // Usage metrics must not block phrase insertion.
+        }
+        setSocialQuickPhraseFeedback(
+          isChineseDesktopUiLocale(locale)
+            ? `已写入：${phrase.title || '快捷话术'}`
+            : `Inserted: ${phrase.title || 'Quick phrase'}`
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      } finally {
+        setSocialQuickPhraseInsertingId(null);
+      }
+    },
+    [
+      bridge,
+      locale,
+      selectedInstance,
+      selectedPlatform,
+      showAppMessage,
+      socialQuickPhraseReplaceExisting
+    ]
+  );
+
+  const handleSendSocialQuickPhrase = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (
+        !bridge ||
+        !selectedInstance ||
+        !phrase.id ||
+        !phrase.content
+      ) {
+        return;
+      }
+      if (!socialQuickPhraseConversationKey) {
+        const message = isChineseDesktopUiLocale(locale)
+          ? '请先打开具体客户对话后再直接发送。'
+          : 'Open a customer conversation before direct send.';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'info');
+        return;
+      }
+      setSocialQuickPhraseSendingId(phrase.id);
+      setSocialQuickPhraseFeedback('');
+      setSocialQuickPhraseError(null);
+      const stateBase = {
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId,
+        conversationKey: socialQuickPhraseConversationKey,
+        phraseId: phrase.id,
+        phraseTitleSnapshot: phrase.title || null
+      };
+      try {
+        await writeSocialQuickPhraseSendState({
+          ...stateBase,
+          status: 'sending',
+          occurredAt: new Date().toISOString()
+        });
+        const injectResult = await bridge.injectWorkspaceComposerText({
+          platform: selectedPlatform,
+          instanceId: selectedInstance.instanceId,
+          text: phrase.content,
+          replaceExisting: true
+        });
+        if (!injectResult.ok) {
+          throw new Error(injectResult.error || 'composer_not_ready');
+        }
+        const sendResult = await bridge.sendWorkspaceQuickPhrase({
+          platform: selectedPlatform,
+          instanceId: selectedInstance.instanceId
+        });
+        if (!sendResult.ok) {
+          throw new Error(sendResult.error || 'composer_send_failed');
+        }
+        await writeSocialQuickPhraseSendState({
+          ...stateBase,
+          status: 'sent',
+          occurredAt: new Date().toISOString()
+        });
+        try {
+          await bridge.markQuickPhraseUsage({ phraseId: phrase.id });
+        } catch {
+          // Usage metrics must not block direct send.
+        }
+        setSocialQuickPhraseFeedback(
+          isChineseDesktopUiLocale(locale)
+            ? `已发送：${phrase.title || '快捷话术'}`
+            : `Sent: ${phrase.title || 'Quick phrase'}`
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        try {
+          await writeSocialQuickPhraseSendState({
+            ...stateBase,
+            status: 'failed',
+            error: message,
+            occurredAt: new Date().toISOString()
+          });
+        } catch {
+          // Keep the visible error as the source of truth if local persistence also fails.
+        }
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      } finally {
+        setSocialQuickPhraseSendingId(null);
+      }
+    },
+    [
+      bridge,
+      locale,
+      selectedInstance,
+      selectedPlatform,
+      showAppMessage,
+      socialQuickPhraseConversationKey,
+      writeSocialQuickPhraseSendState
+    ]
+  );
+
+  const handleSocialQuickPhraseClick = useCallback(
+    (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+      }
+      socialQuickPhraseClickTimerRef.current = window.setTimeout(() => {
+        socialQuickPhraseClickTimerRef.current = null;
+        void handleInsertSocialQuickPhrase(phrase);
+      }, 220);
+    },
+    [handleInsertSocialQuickPhrase]
+  );
+
+  const handleSocialQuickPhraseDoubleClick = useCallback(
+    (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+        socialQuickPhraseClickTimerRef.current = null;
+      }
+      void handleSendSocialQuickPhrase(phrase);
+    },
+    [handleSendSocialQuickPhrase]
+  );
 
   useEffect(() => {
     let active = true;
@@ -15554,6 +15990,73 @@ export function App() {
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
     void persistWorkspaceSection('platform');
+  };
+
+  const handleOpenContactProfileFromToolRail = () => {
+    if (!selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    const observedConversation = selectedObservedPlatformState?.currentConversation as
+      | (Partial<DesktopContactProfileObservedConversation> & { chatId?: string })
+      | undefined;
+    const conversationId = String(observedConversation?.conversationId ?? '').trim();
+    const peerId = String(observedConversation?.peerId ?? observedConversation?.chatId ?? conversationId).trim();
+    const title = String(observedConversation?.title ?? '').trim();
+
+    if (!conversationId || !title) {
+      setSelectedPlatformAsideTab('contactTags');
+      setIsPlatformAsideExpanded(true);
+      setContactProfilePendingContextSwitch(null);
+      setContactProfileFocusRequest(null);
+      resetContactProfilePanelForContextSwitch(null);
+      return;
+    }
+
+    const rawKind = String(observedConversation?.kind ?? 'user').trim();
+    const kind: DesktopContactProfileObservedConversation['kind'] =
+      rawKind === 'group' ||
+      rawKind === 'channel' ||
+      rawKind === 'bot' ||
+      rawKind === 'community' ||
+      rawKind === 'broadcast'
+        ? rawKind
+        : 'user';
+    const conversation: DesktopContactProfileObservedConversation = {
+      conversationId,
+      peerId: peerId || conversationId,
+      title,
+      kind,
+      avatarUrl: typeof observedConversation?.avatarUrl === 'string' ? observedConversation.avatarUrl : undefined,
+      avatarInitials:
+        typeof observedConversation?.avatarInitials === 'string' ? observedConversation.avatarInitials : undefined,
+      avatarColor: typeof observedConversation?.avatarColor === 'string' ? observedConversation.avatarColor : undefined,
+      firstVisibleMessageDate:
+        typeof observedConversation?.firstVisibleMessageDate === 'string'
+          ? observedConversation.firstVisibleMessageDate
+          : undefined,
+      unreadCount: typeof observedConversation?.unreadCount === 'number' ? observedConversation.unreadCount : undefined,
+      pinned: typeof observedConversation?.pinned === 'boolean' ? observedConversation.pinned : undefined
+    };
+    const request: DesktopContactProfileFocusRequest = {
+      platform: selectedPlatform,
+      instanceId: selectedInstance.instanceId,
+      matchedContactId: null,
+      source: 'conversation-list-edit-button',
+      conversation
+    };
+    const nextConversationSignature = buildObservedConversationSignature(conversation);
+    if (contactProfileDraftDirtyRef.current && nextConversationSignature !== contactProfileObservedConversationSignature) {
+      setContactProfilePendingContextSwitch({
+        kind: 'focus',
+        request,
+        targetConversation: conversation
+      });
+      return;
+    }
+
+    setContactProfilePendingContextSwitch(null);
+    applyContactProfileFocusContext(request);
   };
 
   const platformAsideTabs: Array<{
@@ -18828,13 +19331,246 @@ export function App() {
                         </Box>
                       ) : null}
                       {selectedInstance ? (
-                        <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--fill">
-                          <Box className="native-stage__placeholder">
-                            <Text size="sm" c="dimmed">
-                              {isChineseDesktopUiLocale(locale)
-                                ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
-                                : `Opening ${selectedRuntimePlatformLabel} homepage...`}
-                            </Text>
+                        <Box
+                          className="platform-browser-dock-layout"
+                          data-quick-phrase-open={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                        >
+                          <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--dock">
+                            <Box className="native-stage__placeholder">
+                              <Text size="sm" c="dimmed">
+                                {isChineseDesktopUiLocale(locale)
+                                  ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
+                                  : `Opening ${selectedRuntimePlatformLabel} homepage...`}
+                              </Text>
+                            </Box>
+                          </Box>
+                          <Box
+                            component="aside"
+                            className="platform-quick-phrase-dock"
+                            aria-label={isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                            aria-hidden={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'false' : 'true'}
+                          >
+                            <Box className="platform-quick-phrase-dock__header">
+                              <Box>
+                                <Text className="platform-quick-phrase-dock__title">
+                                  {isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                                </Text>
+                                <Text className="platform-quick-phrase-dock__subtitle">
+                                  {isChineseDesktopUiLocale(locale) ? '点击后写入当前聊天输入框' : 'Click to insert into the current chat'}
+                                </Text>
+                              </Box>
+                              <ActionIcon
+                                size={28}
+                                radius={6}
+                                variant="subtle"
+                                color="gray"
+                                aria-label={isChineseDesktopUiLocale(locale) ? '关闭快捷输入' : 'Close quick input'}
+                                onClick={() => setSocialQuickPhraseDockOpen(false)}
+                              >
+                                <IconX size={16} stroke={1.8} />
+                              </ActionIcon>
+                            </Box>
+                            <Box className="platform-quick-phrase-dock__controls">
+                              <TextInput
+                                size="xs"
+                                value={socialQuickPhraseQuery}
+                                placeholder={isChineseDesktopUiLocale(locale) ? '搜索话术' : 'Search phrases'}
+                                classNames={themedFieldClassNames}
+                                onChange={(event) => setSocialQuickPhraseQuery(event.currentTarget.value)}
+                              />
+                              <Group justify="space-between" gap="xs" wrap="nowrap" className="platform-quick-phrase-dock__switch-row">
+                                <Box>
+                                  <Text className="platform-quick-phrase-dock__switch-title">
+                                    {isChineseDesktopUiLocale(locale) ? '插入前清空' : 'Replace draft'}
+                                  </Text>
+                                  <Text className="platform-quick-phrase-dock__switch-hint">
+                                    {isChineseDesktopUiLocale(locale) ? '开启后替换当前输入内容' : 'Replace current composer text'}
+                                  </Text>
+                                </Box>
+                                <Switch
+                                  size="xs"
+                                  checked={socialQuickPhraseReplaceExisting}
+                                  onChange={(event) => setSocialQuickPhraseReplaceExisting(event.currentTarget.checked)}
+                                />
+                              </Group>
+                            </Box>
+                            <ScrollArea type="never" className="platform-quick-phrase-dock__categories">
+                              <Group gap={6} wrap="nowrap">
+                                <UnstyledButton
+                                  type="button"
+                                  className="platform-quick-phrase-dock__category"
+                                  data-active={socialQuickPhraseCategoryId ? 'false' : 'true'}
+                                  onClick={() => setSocialQuickPhraseCategoryId('')}
+                                >
+                                  {isChineseDesktopUiLocale(locale) ? '全部' : 'All'}
+                                </UnstyledButton>
+                                {socialQuickPhraseCategories.map((category) => (
+                                  <UnstyledButton
+                                    key={category.id}
+                                    type="button"
+                                    className="platform-quick-phrase-dock__category"
+                                    data-active={socialQuickPhraseCategoryId === category.id ? 'true' : 'false'}
+                                    title={category.name}
+                                    onClick={() =>
+                                      setSocialQuickPhraseCategoryId((current) => (current === category.id ? '' : category.id))
+                                    }
+                                  >
+                                    {category.name || (isChineseDesktopUiLocale(locale) ? '未命名' : 'Untitled')}
+                                  </UnstyledButton>
+                                ))}
+                              </Group>
+                            </ScrollArea>
+                            <ScrollArea className="platform-quick-phrase-dock__body">
+                              <Stack gap={4} className="platform-quick-phrase-dock__list">
+                                {socialQuickPhraseLoading ? (
+                                  <Text className="platform-quick-phrase-dock__state">
+                                    {isChineseDesktopUiLocale(locale) ? '正在加载快捷话术...' : 'Loading quick phrases...'}
+                                  </Text>
+                                ) : socialQuickPhraseError ? (
+                                  <Text className="platform-quick-phrase-dock__state" data-tone="error">
+                                    {socialQuickPhraseError}
+                                  </Text>
+                                ) : socialQuickPhraseItems.length ? (
+                                  socialQuickPhraseItems.map((phrase) => {
+                                    const inserting = socialQuickPhraseInsertingId === phrase.id;
+                                    const sending = socialQuickPhraseSendingId === phrase.id;
+                                    const sendState = phrase.id ? socialQuickPhraseSentStates[phrase.id] : undefined;
+                                    const sent = sendState?.status === 'sent';
+                                    return (
+                                      <UnstyledButton
+                                        key={phrase.id}
+                                        type="button"
+                                        className="platform-quick-phrase-dock__item"
+                                        disabled={Boolean(socialQuickPhraseInsertingId || socialQuickPhraseSendingId)}
+                                        data-sent={sent ? 'true' : 'false'}
+                                        title={phrase.content || phrase.title}
+                                        onClick={() => {
+                                          handleSocialQuickPhraseClick(phrase);
+                                        }}
+                                        onDoubleClick={() => {
+                                          handleSocialQuickPhraseDoubleClick(phrase);
+                                        }}
+                                      >
+                                        <Group justify="space-between" gap={8} wrap="nowrap">
+                                          <Text className="platform-quick-phrase-dock__item-title">
+                                            {phrase.title || (isChineseDesktopUiLocale(locale) ? '未命名话术' : 'Untitled phrase')}
+                                          </Text>
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__item-tags">
+                                            {sent ? (
+                                              <Text
+                                                component="span"
+                                                className="platform-quick-phrase-dock__item-sent"
+                                                title={
+                                                  sendState?.sentAt
+                                                    ? isChineseDesktopUiLocale(locale)
+                                                      ? `当前客户已发送：${sendState.sentAt}`
+                                                      : `Sent to this customer: ${sendState.sentAt}`
+                                                    : undefined
+                                                }
+                                              >
+                                                {isChineseDesktopUiLocale(locale) ? '已发送' : 'Sent'}
+                                              </Text>
+                                            ) : null}
+                                            <Text className="platform-quick-phrase-dock__item-category">
+                                              {resolveSocialQuickPhraseCategoryName(phrase.categoryId)}
+                                            </Text>
+                                          </Group>
+                                        </Group>
+                                        <Text className="platform-quick-phrase-dock__item-content">
+                                          {inserting
+                                            ? isChineseDesktopUiLocale(locale)
+                                              ? '写入中...'
+                                              : 'Inserting...'
+                                            : sending
+                                              ? isChineseDesktopUiLocale(locale)
+                                                ? '发送中...'
+                                                : 'Sending...'
+                                            : phrase.content}
+                                        </Text>
+                                      </UnstyledButton>
+                                    );
+                                  })
+                                ) : (
+                                  <Text className="platform-quick-phrase-dock__state">
+                                    {isChineseDesktopUiLocale(locale) ? '暂无可用快捷话术' : 'No quick phrases available'}
+                                  </Text>
+                                )}
+                              </Stack>
+                            </ScrollArea>
+                            {socialQuickPhraseFeedback ? (
+                              <Text className="platform-quick-phrase-dock__feedback">{socialQuickPhraseFeedback}</Text>
+                            ) : null}
+                          </Box>
+                          <Box
+                            component="nav"
+                            className="platform-tool-rail"
+                            aria-label={isChineseDesktopUiLocale(locale) ? '社交工具栏' : 'Social tools'}
+                          >
+                            <Tooltip
+                              label={
+                                canUseContactProfileTool
+                                  ? isChineseDesktopUiLocale(locale)
+                                    ? '用户画像'
+                                    : 'Customer profile'
+                                  : isChineseDesktopUiLocale(locale)
+                                    ? '用户画像不可用'
+                                    : 'Customer profile unavailable'
+                              }
+                              position="left"
+                              withArrow
+                            >
+                              <span>
+                                <ActionIcon
+                                  size={40}
+                                  radius={8}
+                                  variant="subtle"
+                                  className="platform-tool-rail__button"
+                                  data-active={
+                                    canUseContactProfileTool &&
+                                    isPlatformAsideExpanded &&
+                                    selectedPlatformAsideTab === 'contactTags'
+                                      ? 'true'
+                                      : 'false'
+                                  }
+                                  disabled={!canUseContactProfileTool}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '用户画像' : 'Customer profile'}
+                                  onClick={handleOpenContactProfileFromToolRail}
+                                >
+                                  <SocialCustomerPortraitToolIcon size={23} />
+                                </ActionIcon>
+                              </span>
+                            </Tooltip>
+                            <Tooltip
+                              label={
+                                canUseSocialQuickPhraseDock
+                                  ? isChineseDesktopUiLocale(locale)
+                                    ? '快捷输入'
+                                    : 'Quick input'
+                                  : quickPhraseCapabilityError || (isChineseDesktopUiLocale(locale) ? '快捷话术不可用' : 'Quick phrases unavailable')
+                              }
+                              position="left"
+                              withArrow
+                            >
+                              <span>
+                                <ActionIcon
+                                  size={40}
+                                  radius={8}
+                                  variant="subtle"
+                                  className="platform-tool-rail__button"
+                                  data-active={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                                  disabled={!canUseSocialQuickPhraseDock}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                                  onClick={() => {
+                                    if (!canUseSocialQuickPhraseDock) {
+                                      return;
+                                    }
+                                    setSocialQuickPhraseDockOpen((current) => !current);
+                                  }}
+                                >
+                                  <SocialQuickPhraseToolIcon size={23} />
+                                </ActionIcon>
+                              </span>
+                            </Tooltip>
                           </Box>
                         </Box>
                       ) : null}

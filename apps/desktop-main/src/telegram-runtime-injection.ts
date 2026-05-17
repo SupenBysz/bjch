@@ -18,7 +18,6 @@ import type {
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import { buildRiskParticipantSnapshot } from './risk-participant-identity';
-import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface TelegramRuntimeInjectionControllerOptions {
   accountId: string;
@@ -493,7 +492,7 @@ function buildTelegramFallbackInjectionScript(target: {
 }) {
   return `(() => {${buildTelegramFixtureBootstrapBody(
     JSON.stringify(target)
-  )}\n${buildSocialQuickToolbarInjectionScript()}\n})();`;
+  )}\n})();`;
 }
 
 function buildTelegramArtifactInjectionScript(
@@ -524,8 +523,6 @@ function buildTelegramArtifactInjectionScript(
   if (!bridge || !bridge.target) {
     return;
   }
-
-${buildSocialQuickToolbarInjectionScript()}
 
   const plugin = ${pluginJson};
   const source = ${sourceJson};

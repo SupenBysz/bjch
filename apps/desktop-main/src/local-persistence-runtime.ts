@@ -13,10 +13,14 @@ import type {
   DesktopSocialProxyCheckStatusV1,
   DesktopSocialProxyConfigV1,
   DesktopSocialProxyProtocolV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
+  DesktopQuickPhraseCustomerSendStatusV1,
   ComposerTranslationChannelV1
 } from '@kt4/contracts';
 
-const STORAGE_VERSION = 5;
+const STORAGE_VERSION = 6;
 const REGISTRY_RELATIVE_PATH = path.join('state', 'desktop-registry.sqlite');
 const PARTITION_PATTERN = 'persist:kt4.<userId>.<platform>.<instanceId>';
 const DEFAULT_SECONDARY_NAV_WIDTH = 150;
@@ -152,6 +156,14 @@ interface UpdateSocialProxyCheckResultArgs {
   checkedAt?: string | null;
 }
 
+type QuickPhraseCustomerSendStateListArgs = DesktopQuickPhraseCustomerSendStateListRequestV1 & {
+  userId: string;
+};
+
+type QuickPhraseCustomerSendStateUpsertArgs = DesktopQuickPhraseCustomerSendStateUpsertRequestV1 & {
+  userId: string;
+};
+
 interface ArchivePlatformInstanceArgs {
   userId: string;
   instanceId: string;
@@ -222,6 +234,22 @@ interface SocialProxyConfigRow {
   updated_at: string;
 }
 
+interface QuickPhraseCustomerSendStateRow {
+  id: string;
+  user_id: string;
+  platform: string;
+  instance_id: string;
+  conversation_key: string;
+  phrase_id: string;
+  phrase_title_snapshot?: string | null;
+  status: string;
+  sent_at?: string | null;
+  failed_at?: string | null;
+  last_error?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LocalPersistenceRuntime {
   snapshot(): DesktopLocalPersistenceSnapshotV1;
   restore(args?: RestoreArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -234,6 +262,8 @@ export interface LocalPersistenceRuntime {
   deleteSocialProxyConfig(args: DeleteSocialProxyConfigArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   setSocialProxyEnabled(args: SetSocialProxyEnabledArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   updateSocialProxyCheckResult(args: UpdateSocialProxyCheckResultArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
+  listQuickPhraseCustomerSendStates(args: QuickPhraseCustomerSendStateListArgs): DesktopQuickPhraseCustomerSendStateV1[];
+  upsertQuickPhraseCustomerSendState(args: QuickPhraseCustomerSendStateUpsertArgs): DesktopQuickPhraseCustomerSendStateV1;
   activatePlatformInstance(args: ActivatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
   createPlatformInstance(args: CreatePlatformInstanceArgs): Promise<DesktopPlatformInstanceV1>;
   updatePlatformInstance(args: UpdatePlatformInstanceArgs): Promise<DesktopLocalPersistenceSnapshotV1>;
@@ -271,6 +301,31 @@ function normalizeDefaultProxyAssignmentMode(value: unknown): Exclude<DesktopSoc
 function normalizeProxyPort(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 0;
+}
+
+function normalizeQuickPhraseCustomerSendKey(value: unknown): string {
+  return `${value ?? ''}`.trim();
+}
+
+function normalizeQuickPhraseCustomerSendStatus(value: unknown): DesktopQuickPhraseCustomerSendStatusV1 {
+  return value === 'sent' || value === 'failed' ? value : 'sending';
+}
+
+function mapQuickPhraseCustomerSendState(row: QuickPhraseCustomerSendStateRow): DesktopQuickPhraseCustomerSendStateV1 {
+  return {
+    id: row.id,
+    platform: row.platform,
+    instanceId: row.instance_id,
+    conversationKey: row.conversation_key,
+    phraseId: row.phrase_id,
+    phraseTitleSnapshot: row.phrase_title_snapshot ?? null,
+    status: normalizeQuickPhraseCustomerSendStatus(row.status),
+    sentAt: row.sent_at ?? null,
+    failedAt: row.failed_at ?? null,
+    lastError: row.last_error ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
 }
 
 function mapSocialProxyConfig(row: SocialProxyConfigRow): DesktopSocialProxyConfigV1 {
@@ -540,6 +595,26 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
 
       CREATE INDEX IF NOT EXISTS idx_social_proxy_config_user_sort
       ON social_proxy_config (user_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS quick_phrase_customer_send_state (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        instance_id TEXT NOT NULL,
+        conversation_key TEXT NOT NULL,
+        phrase_id TEXT NOT NULL,
+        phrase_title_snapshot TEXT,
+        status TEXT NOT NULL,
+        sent_at TEXT,
+        failed_at TEXT,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, platform, instance_id, conversation_key, phrase_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_quick_phrase_customer_send_state_lookup
+      ON quick_phrase_customer_send_state (user_id, platform, instance_id, conversation_key, phrase_id);
     `);
 
     const workspacePreferenceColumns = new Set(
@@ -1137,6 +1212,156 @@ export function createLocalPersistenceRuntime(options: LocalPersistenceRuntimeOp
         args.id
       );
       return refreshSnapshot(args.userId);
+    },
+    listQuickPhraseCustomerSendStates(args) {
+      const userId = normalizeQuickPhraseCustomerSendKey(args.userId);
+      const platform = normalizeQuickPhraseCustomerSendKey(args.platform);
+      const instanceId = normalizeQuickPhraseCustomerSendKey(args.instanceId);
+      const conversationKey = normalizeQuickPhraseCustomerSendKey(args.conversationKey);
+      if (!userId || !platform || !instanceId || !conversationKey) {
+        return [];
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const phraseIds: string[] = Array.from(
+        new Set((Array.isArray(args.phraseIds) ? args.phraseIds : []).map(normalizeQuickPhraseCustomerSendKey).filter(Boolean))
+      );
+      const phraseFilter = phraseIds.length
+        ? `AND phrase_id IN (${phraseIds.map(() => '?').join(', ')})`
+        : '';
+      const queryArgs = [userId, platform, instanceId, conversationKey, ...phraseIds];
+      const rows = db
+        .prepare(`
+          SELECT
+            id,
+            user_id,
+            platform,
+            instance_id,
+            conversation_key,
+            phrase_id,
+            phrase_title_snapshot,
+            status,
+            sent_at,
+            failed_at,
+            last_error,
+            created_at,
+            updated_at
+          FROM quick_phrase_customer_send_state
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND conversation_key = ?
+            ${phraseFilter}
+          ORDER BY updated_at DESC
+        `)
+        .all(...queryArgs) as unknown as QuickPhraseCustomerSendStateRow[];
+      return rows.map(mapQuickPhraseCustomerSendState);
+    },
+    upsertQuickPhraseCustomerSendState(args) {
+      const userId = normalizeQuickPhraseCustomerSendKey(args.userId);
+      const platform = normalizeQuickPhraseCustomerSendKey(args.platform);
+      const instanceId = normalizeQuickPhraseCustomerSendKey(args.instanceId);
+      const conversationKey = normalizeQuickPhraseCustomerSendKey(args.conversationKey);
+      const phraseId = normalizeQuickPhraseCustomerSendKey(args.phraseId);
+      if (!userId || !platform || !instanceId || !conversationKey || !phraseId) {
+        throw new Error('quick_phrase_customer_send_state_key_required');
+      }
+      const db = getDatabase();
+      ensureSchema(db);
+      const now = new Date().toISOString();
+      const occurredAt = normalizeQuickPhraseCustomerSendKey(args.occurredAt) || now;
+      const status = normalizeQuickPhraseCustomerSendStatus(args.status);
+      const existing = db
+        .prepare(`
+          SELECT id, created_at
+          FROM quick_phrase_customer_send_state
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND conversation_key = ?
+            AND phrase_id = ?
+        `)
+        .get(userId, platform, instanceId, conversationKey, phraseId) as { id?: string; created_at?: string } | undefined;
+      const id = existing?.id ?? randomUUID();
+      const createdAt = existing?.created_at ?? now;
+      db.prepare(`
+        INSERT INTO quick_phrase_customer_send_state (
+          id,
+          user_id,
+          platform,
+          instance_id,
+          conversation_key,
+          phrase_id,
+          phrase_title_snapshot,
+          status,
+          sent_at,
+          failed_at,
+          last_error,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, platform, instance_id, conversation_key, phrase_id) DO UPDATE SET
+          phrase_title_snapshot = COALESCE(excluded.phrase_title_snapshot, quick_phrase_customer_send_state.phrase_title_snapshot),
+          status = excluded.status,
+          sent_at = CASE
+            WHEN excluded.status = 'sent' THEN excluded.sent_at
+            ELSE quick_phrase_customer_send_state.sent_at
+          END,
+          failed_at = CASE
+            WHEN excluded.status = 'failed' THEN excluded.failed_at
+            WHEN excluded.status = 'sent' THEN NULL
+            ELSE quick_phrase_customer_send_state.failed_at
+          END,
+          last_error = CASE
+            WHEN excluded.status = 'failed' THEN excluded.last_error
+            WHEN excluded.status = 'sent' THEN NULL
+            ELSE quick_phrase_customer_send_state.last_error
+          END,
+          updated_at = excluded.updated_at
+      `).run(
+        id,
+        userId,
+        platform,
+        instanceId,
+        conversationKey,
+        phraseId,
+        normalizeQuickPhraseCustomerSendKey(args.phraseTitleSnapshot) || null,
+        status,
+        status === 'sent' ? occurredAt : null,
+        status === 'failed' ? occurredAt : null,
+        status === 'failed' ? normalizeQuickPhraseCustomerSendKey(args.error) || 'send_failed' : null,
+        createdAt,
+        now
+      );
+      const row = db
+        .prepare(`
+          SELECT
+            id,
+            user_id,
+            platform,
+            instance_id,
+            conversation_key,
+            phrase_id,
+            phrase_title_snapshot,
+            status,
+            sent_at,
+            failed_at,
+            last_error,
+            created_at,
+            updated_at
+          FROM quick_phrase_customer_send_state
+          WHERE user_id = ?
+            AND platform = ?
+            AND instance_id = ?
+            AND conversation_key = ?
+            AND phrase_id = ?
+        `)
+        .get(userId, platform, instanceId, conversationKey, phraseId) as QuickPhraseCustomerSendStateRow | undefined;
+      if (!row) {
+        throw new Error('quick_phrase_customer_send_state_upsert_failed');
+      }
+      return mapQuickPhraseCustomerSendState(row);
     },
     async activatePlatformInstance(args) {
       await ensureStorageRoot();

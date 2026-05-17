@@ -19,7 +19,6 @@ import type {
 } from '@kt4/contracts';
 import type { PluginLoadSource, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import { buildRiskParticipantSnapshot } from './risk-participant-identity';
-import { buildSocialQuickToolbarInjectionScript } from './social-quick-toolbar-injection';
 
 interface WhatsAppRuntimeInjectionControllerOptions {
   accountId: string;
@@ -535,7 +534,7 @@ function buildWhatsAppFallbackInjectionScript(target: {
 }) {
   return `(() => {${buildWhatsAppFixtureBootstrapBody(
     JSON.stringify(target)
-  )}\n${buildSocialQuickToolbarInjectionScript()}\n})();`;
+  )}\n})();`;
 }
 
 function buildWhatsAppQuotePanelAlignmentInjectionScript() {
@@ -809,7 +808,6 @@ function buildWhatsAppArtifactInjectionScript(
     return;
   }
 
-${buildSocialQuickToolbarInjectionScript()}
 ${buildWhatsAppQuotePanelAlignmentInjectionScript()}
 
   const plugin = ${pluginJson};

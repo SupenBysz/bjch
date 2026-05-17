@@ -92,6 +92,9 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopPlatformInstanceStatusV1,
   DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
@@ -926,6 +929,26 @@ export interface DesktopBridgeApi {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  listQuickPhraseCustomerSendStates(
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
+  upsertQuickPhraseCustomerSendState(
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1>;
+  injectWorkspaceComposerText(args: {
+    platform: string;
+    instanceId: string;
+    text: string;
+    replaceExisting?: boolean;
+  }): Promise<RuntimeComposerTextInjectionResultV1>;
+  sendWorkspaceQuickPhrase(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -1630,6 +1653,38 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async markQuickPhraseUsage(args) {
     return invokeDesktopChannel('quick-phrase-mark-usage', args);
+  },
+  async listQuickPhraseCustomerSendStates(args) {
+    return invokeDesktopChannel('quick-phrase-customer-send-state-list', args);
+  },
+  async upsertQuickPhraseCustomerSendState(args) {
+    return invokeDesktopChannel('quick-phrase-customer-send-state-upsert', args);
+  },
+  async injectWorkspaceComposerText(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-inject-composer-text', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      text: String(args?.text ?? ''),
+      replaceExisting: args?.replaceExisting !== false,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async sendWorkspaceQuickPhrase(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-send-quick-phrase', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      text: '',
+      replaceExisting: true,
+      occurredAt: new Date().toISOString()
+    });
   },
   async previewQuickPhraseImport(args) {
     return invokeDesktopChannel('quick-phrase-import-preview', args);

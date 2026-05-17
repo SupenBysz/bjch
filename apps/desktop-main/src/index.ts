@@ -89,6 +89,9 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopSystemInfoV1,
   DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
@@ -14097,19 +14100,23 @@ async function injectRuntimeComposerText(
             }
           }
         }
-        const candidates = [];
-        if (document.activeElement) {
-          candidates.push(document.activeElement);
-        }
         const fallbackSelectors = [
+          '#editable-message-text',
           '#editable-message-text[contenteditable="true"][role="textbox"]',
           '#editable-message-text[contenteditable="plaintext-only"][role="textbox"]',
+          '#editable-message-text[aria-label="Message"]',
           '#message-input-text [contenteditable="true"][role="textbox"]',
           '#message-input-text [contenteditable="plaintext-only"][role="textbox"]',
           '.Composer [contenteditable="true"][role="textbox"]',
           '.Composer [contenteditable="plaintext-only"][role="textbox"]',
+          '.input-message-input[contenteditable="true"]',
+          '.input-message-input[contenteditable="plaintext-only"]',
           '.input-message-input [contenteditable="true"][role="textbox"]',
           '.input-message-input [contenteditable="plaintext-only"][role="textbox"]',
+          '[aria-label="Message"][contenteditable="true"]',
+          '[aria-label="Message"][contenteditable="plaintext-only"]',
+          '[contenteditable="true"][role="textbox"]',
+          '[contenteditable="plaintext-only"][role="textbox"]',
           '#main footer [contenteditable="true"][role="textbox"]',
           '#main footer textarea',
           '#main footer input[type="text"]',
@@ -14117,22 +14124,40 @@ async function injectRuntimeComposerText(
           'footer textarea',
           'footer input[type="text"]'
         ];
-        for (const selector of fallbackSelectors) {
-          const match = document.querySelector(selector);
-          if (match) {
-            candidates.push(match);
+        const resolveEditable = () => {
+          const candidates = [];
+          if (document.activeElement) {
+            candidates.push(document.activeElement);
+          }
+          for (const selector of fallbackSelectors) {
+            const matches = Array.from(document.querySelectorAll(selector));
+            for (const match of matches) {
+              candidates.push(match);
+            }
+          }
+          return candidates.find((candidate) => {
+            if (!(candidate instanceof HTMLElement)) {
+              return false;
+            }
+            const rect = candidate.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) {
+              return false;
+            }
+            return (
+              candidate.isContentEditable ||
+              candidate instanceof HTMLTextAreaElement ||
+              candidate instanceof HTMLInputElement
+            );
+          });
+        };
+        let editable = resolveEditable();
+        if (!(editable instanceof HTMLElement) && platform === 'telegram') {
+          const startedAt = Date.now();
+          while (!(editable instanceof HTMLElement) && Date.now() - startedAt < 1600) {
+            await new Promise((resolve) => window.setTimeout(resolve, 80));
+            editable = resolveEditable();
           }
         }
-        const editable = candidates.find((candidate) => {
-          if (!(candidate instanceof HTMLElement)) {
-            return false;
-          }
-          return (
-            candidate.isContentEditable ||
-            candidate instanceof HTMLTextAreaElement ||
-            candidate instanceof HTMLInputElement
-          );
-        });
         if (!(editable instanceof HTMLElement)) {
           return {
             ok: false,
@@ -14263,6 +14288,215 @@ async function injectRuntimeComposerText(
       ok: false,
       method: 'host_insert_text',
       replaceExisting,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function triggerRuntimeQuickPhraseSend(request: RuntimeComposerTextInjectionRequestV1): Promise<{
+  ok: boolean;
+  method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+  error?: string;
+}> {
+  const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+  if (!handle) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_send',
+      error: 'workspace_browser_handle_not_found'
+    };
+  }
+
+  try {
+    if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
+      primaryWindow.setTopBrowserView(handle.view);
+    }
+    handle.view.webContents.focus();
+
+    const platform = handle.binding.platform;
+    const result = await handle.view.webContents.executeJavaScript(
+      `(async () => {
+        const platform = ${JSON.stringify(platform)};
+        const managedInputSelector =
+          platform === 'telegram'
+            ? 'textarea[data-kt4-telegram-managed-composer-input="true"]'
+            : platform === 'whatsapp'
+              ? 'textarea[data-kt4-managed-composer-input="true"]'
+              : '';
+        const managedButtonSelector =
+          platform === 'telegram'
+            ? 'button[data-kt4-telegram-managed-composer-send="true"]'
+            : platform === 'whatsapp'
+              ? 'button[data-kt4-managed-composer-send="true"]'
+              : '';
+        const managedInput = managedInputSelector ? document.querySelector(managedInputSelector) : null;
+        if (managedInput instanceof HTMLTextAreaElement && String(managedInput.value || '').trim()) {
+          managedInput.focus();
+          const waitForManagedInputCleared = () =>
+            new Promise((resolve) => {
+              const startedAt = Date.now();
+              const poll = () => {
+                if (!document.contains(managedInput)) {
+                  resolve({ ok: true, method: 'managed_enter' });
+                  return;
+                }
+                if (!String(managedInput.value || '').trim()) {
+                  resolve({ ok: true, method: 'managed_enter' });
+                  return;
+                }
+                if (Date.now() - startedAt >= 4500) {
+                  resolve({
+                    ok: false,
+                    method: 'managed_enter',
+                    error: 'managed_composer_not_cleared_after_send'
+                  });
+                  return;
+                }
+                window.setTimeout(poll, 120);
+              };
+              poll();
+            });
+          const event = new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            keyCode: 13,
+            which: 13,
+            bubbles: true,
+            cancelable: true
+          });
+          managedInput.dispatchEvent(event);
+          return await waitForManagedInputCleared();
+        }
+        const managedButton = managedButtonSelector ? document.querySelector(managedButtonSelector) : null;
+        if (
+          managedButton instanceof HTMLButtonElement &&
+          !managedButton.hidden &&
+          !managedButton.disabled
+        ) {
+          managedButton.click();
+          return { ok: true, method: 'managed_button' };
+        }
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement)) {
+            return false;
+          }
+          if (element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+        const hasNonEmptyNativeComposer = () => {
+          const composerSelectors = platform === 'telegram'
+            ? [
+                '#editable-message-text[contenteditable="true"][role="textbox"]',
+                '#editable-message-text[contenteditable="plaintext-only"][role="textbox"]',
+                '#message-input-text [contenteditable="true"][role="textbox"]',
+                '#message-input-text [contenteditable="plaintext-only"][role="textbox"]',
+                '.Composer [contenteditable="true"][role="textbox"]',
+                '.Composer [contenteditable="plaintext-only"][role="textbox"]',
+                '.input-message-input [contenteditable="true"][role="textbox"]',
+                '.input-message-input [contenteditable="plaintext-only"][role="textbox"]'
+              ]
+            : [
+                '#main footer [contenteditable="true"][role="textbox"]',
+                '#main footer [contenteditable="plaintext-only"][role="textbox"]',
+                '#main footer [data-testid="conversation-compose-box-input"]',
+                'footer [contenteditable="true"][role="textbox"]',
+                'footer [contenteditable="plaintext-only"][role="textbox"]',
+                'footer [data-testid="conversation-compose-box-input"]'
+              ];
+          return composerSelectors
+            .map((selector) => document.querySelector(selector))
+            .some((composer) => {
+              if (!isVisibleElement(composer)) {
+                return false;
+              }
+              if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) {
+                return String(composer.value || '').trim().length > 0;
+              }
+              return String(composer.textContent || '').trim().length > 0;
+            });
+        };
+        const waitForNativeComposerCleared = () =>
+          new Promise((resolve) => {
+            const startedAt = Date.now();
+            const poll = () => {
+              if (!hasNonEmptyNativeComposer()) {
+                resolve({ ok: true, method: 'native_button' });
+                return;
+              }
+              if (Date.now() - startedAt >= 4500) {
+                resolve({
+                  ok: false,
+                  method: 'native_button',
+                  error: 'native_composer_not_cleared_after_send'
+                });
+                return;
+              }
+              window.setTimeout(poll, 120);
+            };
+            poll();
+          });
+        const nativeButtonSelectors = platform === 'telegram'
+          ? [
+              'button[aria-label="Send Message"]',
+              'button[aria-label="Send"]',
+              'button[aria-label="发送"]',
+              '.btn-send',
+              'button[title="Send"]',
+              'button[title="发送"]',
+              'button:has([data-icon*="send" i])',
+              'button:has(.icon-send)',
+              '.Button:has(.icon-send)'
+            ]
+          : [
+              '#main footer button[aria-label="Send"]',
+              '#main footer button[aria-label="发送"]',
+              '#main footer button:has(span[data-icon="wds-ic-send-filled"])',
+              '#main footer button:has(span[data-icon*="send" i])',
+              '#main footer [role="button"][aria-label="Send"]',
+              '#main footer [role="button"][aria-label="发送"]',
+              'footer button[aria-label="Send"]',
+              'footer button[aria-label="发送"]',
+              'footer button:has(span[data-icon="wds-ic-send-filled"])',
+              'footer button:has(span[data-icon*="send" i])'
+            ];
+        for (const selector of nativeButtonSelectors) {
+          const button = document.querySelector(selector);
+          if (
+            button instanceof HTMLButtonElement &&
+            !button.disabled &&
+            isVisibleElement(button) &&
+            hasNonEmptyNativeComposer()
+          ) {
+            button.click();
+            return await waitForNativeComposerCleared();
+          }
+          if (
+            button instanceof HTMLElement &&
+            !(button instanceof HTMLButtonElement) &&
+            isVisibleElement(button) &&
+            hasNonEmptyNativeComposer()
+          ) {
+            button.click();
+            return await waitForNativeComposerCleared();
+          }
+        }
+        return { ok: false, method: 'host_quick_phrase_send', error: 'composer_send_target_not_found' };
+      })()`,
+      true
+    ) as { ok?: boolean; method?: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send'; error?: string } | null;
+
+    return {
+      ok: result?.ok === true,
+      method: result?.method ?? 'host_quick_phrase_send',
+      ...(result?.error ? { error: result.error } : {})
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_send',
       error: error instanceof Error ? error.message : String(error)
     };
   }
@@ -17338,6 +17572,34 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'kt4-desktop:runtime-send-quick-phrase',
+  async (
+    _event,
+    request: RuntimeComposerTextInjectionRequestV1
+  ): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale quick phrase send request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        ok: false,
+        method: 'host_quick_phrase_send',
+        error: 'runtime_controller_not_found'
+      };
+    }
+
+    return triggerRuntimeQuickPhraseSend(request);
+  }
+);
+
+ipcMain.handle(
   'kt4-desktop:runtime-resolve-message-display-translations',
   async (
     _event,
@@ -17804,6 +18066,40 @@ ipcMain.handle(
 ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
   return localPersistenceRuntime.snapshot();
 });
+
+ipcMain.handle(
+  'kt4-desktop:quick-phrase-customer-send-state-list',
+  async (
+    _event,
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+    return localPersistenceRuntime.listQuickPhraseCustomerSendStates({
+      userId: authSnapshot.userId,
+      ...args
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:quick-phrase-customer-send-state-upsert',
+  async (
+    _event,
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+    return localPersistenceRuntime.upsertQuickPhraseCustomerSendState({
+      userId: authSnapshot.userId,
+      ...args
+    });
+  }
+);
 
 ipcMain.handle('kt4-desktop:set-default-proxy-assignment-mode', async (_event, mode: 'direct' | 'auto') => {
   return localPersistenceRuntime.setWorkspacePreference({
