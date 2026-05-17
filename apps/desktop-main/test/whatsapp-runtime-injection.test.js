@@ -394,6 +394,20 @@ test('local whatsapp live runtime gates native sends and replays translated text
   assert.doesNotMatch(liveSnippet, /requestSendGate/);
 });
 
+test('local whatsapp translation preview specified source follows desktop UI locale', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  const runtimeSnippet = source.slice(runtimeStart);
+
+  assert.match(runtimeSnippet, /WHATSAPP_TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES/);
+  assert.match(runtimeSnippet, /'ja-JP': \{ lang: 'ja-JP', label: '日本語' \}/);
+  assert.match(runtimeSnippet, /window\.__kt4DesktopUiLocale \|\|/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /return resolveWhatsAppTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /__kt4WhatsAppTranslationPreviewSourceLocaleListenerInstalled/);
+  assert.doesNotMatch(runtimeSnippet, /data-kt4-preview-source-mode="specified">简体中文<\/button>/);
+});
 
 test('local whatsapp live observer keeps outgoing source metadata across preview and archive paths', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');

@@ -715,6 +715,23 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
 });
 
+test('local telegram translation preview specified source follows desktop UI locale', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES/);
+  assert.match(runtimeSnippet, /'ko-KR': \{ lang: 'ko-KR', label: '한국어' \}/);
+  assert.match(runtimeSnippet, /window\.__kt4DesktopUiLocale \|\|/);
+  assert.match(runtimeSnippet, /function resolveTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /return resolveTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /__kt4TranslationPreviewSourceLocaleListenerInstalled/);
+  assert.doesNotMatch(runtimeSnippet, /data-kt4-preview-source-mode="specified">简体中文<\/button>/);
+});
+
 test('main process opens customer language picker before deciding contact persistence', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8');
   const selectStart = source.indexOf('async function selectConversationTranslationPreviewLanguage');
@@ -1698,15 +1715,26 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(renderTagSnippet, /const conversationScroller = null;/);
   assert.match(source, /function resolveConversationTagSafeLeft\(row, host\)/);
   assert.match(source, /function resolveVisibleElementRightOffset\(row, selectors\)/);
+  assert.match(source, /const fallbackLeft = 76;/);
+  assert.match(source, /const minLeft = 76;/);
+  assert.match(source, /Math\.max\(avatarRight \+ 10, minLeft\)/);
+  assert.doesNotMatch(source, /findConversationTitleNode\(row\)[\s\S]*safeLeft = Math\.max/);
+  assert.doesNotMatch(source, /resolveVisibleElementRightOffset\(row, \[\s*'img',\s*'canvas'/);
   const tagStyleStart = source.indexOf('.kt4-telegram-conversation-tags {');
   const tagStyleEnd = source.indexOf('.kt4-telegram-native-chat-tag-row > .kt4-telegram-conversation-tags,');
   assert.notEqual(tagStyleStart, -1);
   assert.notEqual(tagStyleEnd, -1);
   const tagStyle = source.slice(tagStyleStart, tagStyleEnd);
   assert.match(tagStyle, /position:\s*absolute !important;/);
-  assert.match(tagStyle, /left:\s*var\(--kt4-contact-list-tags-left, 72px\);/);
+  assert.match(tagStyle, /left:\s*var\(--kt4-contact-list-tags-left, 76px\);/);
   assert.match(tagStyle, /flex-wrap:\s*wrap;/);
   assert.match(tagStyle, /pointer-events:\s*none;/);
+  assert.doesNotMatch(source, /\.kt4-telegram-conversation-decoration-row \{\s*position:/);
+  assert.match(source, /\.kt4-telegram-conversation-decoration-layer \{[\s\S]*inset:\s*0 !important;/);
+  assert.match(source, /\.kt4-telegram-conversation-tag-layer \{[\s\S]*right:\s*var\(--kt4-contact-list-tags-right, 54px\) !important;/);
+  assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*height:\s*18px !important;/);
+  assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*font-size:\s*12px !important;/);
+  assert.match(source, /\.kt4-telegram-conversation-tag-chip \{[\s\S]*border-radius:\s*4px;/);
   assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-tag-row\s*\{\s*position:\s*relative !important;/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);

@@ -3260,34 +3260,19 @@ ${contactProfileInjectedPanelRuntime}
       if (!rowRect || rowRect.width <= 0) {
         return 0;
       }
+      const fallbackLeft = 76;
+      const minLeft = 76;
+      const maxLeft = Math.max(minLeft, Math.round(rowRect.width - 72));
       const avatarRight = resolveVisibleElementRightOffset(row, [
-        'img',
-        'canvas',
+        '.avatar-wrapper',
         '.Avatar',
         '[class*="avatar"]',
         '[class*="Avatar"]'
       ]);
       if (avatarRight > 0) {
-        return Math.max(avatarRight + 6, 72);
+        return Math.min(Math.max(avatarRight + 10, minLeft), maxLeft);
       }
-      let safeLeft = 0;
-      const titleNode = findConversationTitleNode(row);
-      if (titleNode instanceof HTMLElement && !isKt4OwnedInjectedNode(titleNode)) {
-        const titleRect = titleNode.getBoundingClientRect();
-        if (titleRect && titleRect.width > 0 && titleRect.left > rowRect.left && titleRect.left < rowRect.right) {
-          safeLeft = Math.max(safeLeft, Math.round(titleRect.left - rowRect.left));
-        }
-      }
-      if (host instanceof HTMLElement && !isKt4OwnedInjectedNode(host)) {
-        const hostRect = host.getBoundingClientRect();
-        if (hostRect && hostRect.width > 0 && hostRect.left > rowRect.left && hostRect.left < rowRect.right) {
-          safeLeft = Math.max(safeLeft, Math.round(hostRect.left - rowRect.left));
-        }
-      }
-      const fallbackLeft = 72;
-      const minLeft = 72;
-      const maxLeft = Math.max(minLeft, Math.round(rowRect.width - 72));
-      return Math.min(Math.max(safeLeft || fallbackLeft, minLeft), maxLeft);
+      return Math.min(fallbackLeft, maxLeft);
     }
 
     function findConversationHeaderWrapperNode(host) {
@@ -9496,7 +9481,7 @@ ${contactProfileInjectedPanelRuntime}
         ? resolveTranslationPreviewRequestSourceLang(context)
         : sourceMode === 'auto'
           ? 'auto'
-          : 'zh-Hans-CN';
+          : resolveTranslationPreviewSpecifiedSourceLang(null);
       let targetLang = context && typeof context.targetLang === 'string'
         ? context.targetLang
         : undefined;
@@ -10329,7 +10314,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!bridge || typeof bridge.requestLocalTranslationPreview !== 'function' || !prepareRequest) {
         return null;
       }
-      const requestSourceLang = prepareRequest.requestedSourceLang || (prepareRequest.sourceMode === 'auto' ? 'auto' : 'zh-Hans-CN');
+      const requestSourceLang = prepareRequest.requestedSourceLang || (
+        prepareRequest.sourceMode === 'auto' ? 'auto' : resolveTranslationPreviewSpecifiedSourceLang(context)
+      );
       const composerChannel = resolveTranslationPreviewComposerChannel(context);
       if (composerChannel === 'source-original') {
         return {
@@ -11046,7 +11033,7 @@ ${contactProfileInjectedPanelRuntime}
           '<button type="button" class="kt4-telegram-translation-preview-tab" data-kt4-preview-mode="backward">回译</button>',
           '<div class="kt4-telegram-translation-preview-source-toggle" data-kt4-preview-role="source-mode" role="group" aria-label="原文语言">',
           '<button type="button" class="kt4-telegram-translation-preview-source-option is-active" data-kt4-preview-source-mode="auto">自动检测</button>',
-          '<button type="button" class="kt4-telegram-translation-preview-source-option" data-kt4-preview-source-mode="specified">简体中文</button>',
+          '<button type="button" class="kt4-telegram-translation-preview-source-option" data-kt4-preview-source-mode="specified">指定语言</button>',
           '</div>',
           '<button type="button" class="kt4-telegram-translation-preview-pill is-disabled" data-kt4-preview-role="language" tabindex="-1">未配置语言</button>',
           '<div class="kt4-telegram-translation-preview-provider-menu" data-kt4-preview-role="provider-menu" hidden></div>',
@@ -11283,7 +11270,72 @@ ${contactProfileInjectedPanelRuntime}
       pill.classList.remove('is-disabled');
     }
 
+    const TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES = {
+      'zh-CN': { lang: 'zh-Hans-CN', label: '简体中文' },
+      'zh-TW': { lang: 'zh-Hant-TW', label: '繁體中文' },
+      'en-US': { lang: 'en-US', label: 'English' },
+      'ja-JP': { lang: 'ja-JP', label: '日本語' },
+      'ko-KR': { lang: 'ko-KR', label: '한국어' },
+      'th-TH': { lang: 'th-TH', label: 'ไทย' },
+      'vi-VN': { lang: 'vi-VN', label: 'Tiếng Việt' },
+      'id-ID': { lang: 'id-ID', label: 'Bahasa Indonesia' },
+      'es-ES': { lang: 'es-ES', label: 'Español' },
+      'pt-BR': { lang: 'pt-BR', label: 'Português' }
+    };
+
+    function normalizeTranslationPreviewDesktopUiLocale(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (!normalized) {
+        return '';
+      }
+      if (normalized === 'zh' || normalized === 'zh-cn' || normalized === 'zh-hans' || normalized === 'zh-hans-cn') {
+        return 'zh-CN';
+      }
+      if (normalized === 'zh-tw' || normalized === 'zh-hant' || normalized === 'zh-hant-tw' || normalized === 'zh-hk') {
+        return 'zh-TW';
+      }
+      if (normalized === 'en' || normalized === 'en-us' || normalized === 'en-gb') {
+        return 'en-US';
+      }
+      if (normalized === 'ja' || normalized === 'ja-jp') {
+        return 'ja-JP';
+      }
+      if (normalized === 'ko' || normalized === 'ko-kr') {
+        return 'ko-KR';
+      }
+      if (normalized === 'th' || normalized === 'th-th') {
+        return 'th-TH';
+      }
+      if (normalized === 'vi' || normalized === 'vi-vn') {
+        return 'vi-VN';
+      }
+      if (normalized === 'id' || normalized === 'id-id') {
+        return 'id-ID';
+      }
+      if (normalized === 'es' || normalized === 'es-es') {
+        return 'es-ES';
+      }
+      if (normalized === 'pt' || normalized === 'pt-br') {
+        return 'pt-BR';
+      }
+      return '';
+    }
+
+    function resolveTranslationPreviewDesktopUiSourceLanguage() {
+      const locale = normalizeTranslationPreviewDesktopUiLocale(
+        window.__kt4DesktopUiLocale ||
+          window.__kt4MessageDisplayTranslationTargetLang ||
+          document.documentElement.lang ||
+          window.navigator.language
+      );
+      return TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES[locale] || TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES['zh-CN'];
+    }
+
     function resolveTranslationPreviewSpecifiedSourceLabel(context) {
+      const descriptor = resolveTranslationPreviewDesktopUiSourceLanguage();
+      if (descriptor && descriptor.label) {
+        return descriptor.label;
+      }
       if (context && typeof context.sourceLangLabel === 'string' && context.sourceLangLabel.trim()) {
         return context.sourceLangLabel.trim();
       }
@@ -11291,6 +11343,16 @@ ${contactProfileInjectedPanelRuntime}
         return context.sourceLang.trim();
       }
       return '简体中文';
+    }
+
+    function resolveTranslationPreviewSpecifiedSourceLang(context) {
+      const descriptor = resolveTranslationPreviewDesktopUiSourceLanguage();
+      if (descriptor && descriptor.lang) {
+        return descriptor.lang;
+      }
+      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
+        ? context.sourceLang.trim()
+        : 'zh-Hans-CN';
     }
 
     function syncTranslationPreviewSourceModeToggle(shell, context) {
@@ -11324,9 +11386,7 @@ ${contactProfileInjectedPanelRuntime}
       if (translationPreviewSourceMode === 'auto') {
         return 'auto';
       }
-      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
-        ? context.sourceLang.trim()
-        : 'zh-Hans-CN';
+      return resolveTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function resolveTranslationPreviewUsableDetectedSourceLang(value) {
@@ -11346,9 +11406,7 @@ ${contactProfileInjectedPanelRuntime}
           return detected;
         }
       }
-      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
-        ? context.sourceLang.trim()
-        : 'zh-Hans-CN';
+      return resolveTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function resolveTranslationPreviewSourceModeMeta(context) {
@@ -11692,11 +11750,11 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveTelegramAIComposerAssistWorkingLang(context) {
-      if (translationPreviewSourceMode === 'specified' && context && typeof context.sourceLang === 'string' && context.sourceLang.trim()) {
-        return context.sourceLang.trim();
+      if (translationPreviewSourceMode === 'specified') {
+        return resolveTranslationPreviewSpecifiedSourceLang(context);
       }
       const sourceLang = context && typeof context.sourceLang === 'string' ? context.sourceLang.trim() : '';
-      return sourceLang && sourceLang !== 'auto' ? sourceLang : 'zh-Hans-CN';
+      return sourceLang && sourceLang !== 'auto' ? sourceLang : resolveTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function buildTelegramAIComposerAssistFingerprint(input) {
@@ -12694,6 +12752,18 @@ ${contactProfileInjectedPanelRuntime}
         }
         void renderTranslationPreview(shell, inputNode);
       }, typeof delay === 'number' ? delay : 180);
+    }
+
+    if (!window.__kt4TranslationPreviewSourceLocaleListenerInstalled) {
+      window.__kt4TranslationPreviewSourceLocaleListenerInstalled = true;
+      window.addEventListener('kt4-desktop-ui-locale-change', () => {
+        const shell = document.querySelector('.kt4-telegram-translation-preview-shell[data-kt4-owned="true"]');
+        if (shell instanceof HTMLElement) {
+          translationPreviewInFlightToken += 1;
+          syncTranslationPreviewSourceModeToggle(shell, translationPreviewContext);
+          scheduleTranslationPreviewRender(0);
+        }
+      });
     }
 
     function bindTranslationPreviewInput(inputNode) {
@@ -17632,17 +17702,45 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   min-width: 0 !important;
 }
 
+.kt4-telegram-conversation-decoration-layer {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 9 !important;
+  display: block !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  box-sizing: border-box !important;
+}
+
+.kt4-telegram-conversation-tag-layer {
+  position: absolute !important;
+  left: var(--kt4-contact-list-tags-left, 76px) !important;
+  right: var(--kt4-contact-list-tags-right, 54px) !important;
+  top: 0 !important;
+  bottom: 4px !important;
+  max-height: calc(100% - 6px) !important;
+  overflow: hidden !important;
+}
+
+.kt4-telegram-conversation-tag-layer > .kt4-telegram-conversation-tags {
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  max-height: 100% !important;
+}
+
 .kt4-telegram-conversation-tags {
   position: absolute !important;
-  left: var(--kt4-contact-list-tags-left, 72px);
-  right: var(--kt4-contact-list-tags-right, 52px);
+  left: var(--kt4-contact-list-tags-left, 76px);
+  right: var(--kt4-contact-list-tags-right, 54px);
   bottom: 4px;
   z-index: 4;
   display: flex;
   align-items: flex-end;
   align-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px 4px;
   width: auto;
   min-width: 0;
   max-width: none;
@@ -17695,17 +17793,26 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 }
 
 .kt4-telegram-native-chat-tag {
-  flex: 0 0 auto;
+  display: inline-flex !important;
+  align-items: center !important;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 88px;
+  max-width: 84px;
+  height: 18px !important;
+  padding: 0 6px !important;
+  border-radius: 4px !important;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 18px !important;
   align-self: center;
   pointer-events: none !important;
   color: var(--kt4-chat-tag-fg, inherit) !important;
   background: var(--kt4-chat-tag-bg, transparent) !important;
   box-shadow: none !important;
+  box-sizing: border-box !important;
 }
 
 .kt4-telegram-conversation-tags-scroll {
@@ -17742,21 +17849,21 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 .kt4-telegram-conversation-tag-chip {
   display: inline-flex;
   align-items: center;
-  flex: 0 0 auto;
-  max-width: 72px;
+  flex: 0 1 auto;
+  max-width: 84px;
   min-width: 0;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 999px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
   background: rgba(255, 255, 255, 0.16);
   color: rgba(255, 255, 255, 0.92);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: none;
   pointer-events: none;
 }
 
@@ -23340,7 +23447,72 @@ ${contactProfileInjectedPanelRuntime}
       scheduleWhatsAppTranslationPreviewToolbarOverflowSync(shell);
     }
 
+    const WHATSAPP_TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES = {
+      'zh-CN': { lang: 'zh-Hans-CN', label: '简体中文' },
+      'zh-TW': { lang: 'zh-Hant-TW', label: '繁體中文' },
+      'en-US': { lang: 'en-US', label: 'English' },
+      'ja-JP': { lang: 'ja-JP', label: '日本語' },
+      'ko-KR': { lang: 'ko-KR', label: '한국어' },
+      'th-TH': { lang: 'th-TH', label: 'ไทย' },
+      'vi-VN': { lang: 'vi-VN', label: 'Tiếng Việt' },
+      'id-ID': { lang: 'id-ID', label: 'Bahasa Indonesia' },
+      'es-ES': { lang: 'es-ES', label: 'Español' },
+      'pt-BR': { lang: 'pt-BR', label: 'Português' }
+    };
+
+    function normalizeWhatsAppTranslationPreviewDesktopUiLocale(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (!normalized) {
+        return '';
+      }
+      if (normalized === 'zh' || normalized === 'zh-cn' || normalized === 'zh-hans' || normalized === 'zh-hans-cn') {
+        return 'zh-CN';
+      }
+      if (normalized === 'zh-tw' || normalized === 'zh-hant' || normalized === 'zh-hant-tw' || normalized === 'zh-hk') {
+        return 'zh-TW';
+      }
+      if (normalized === 'en' || normalized === 'en-us' || normalized === 'en-gb') {
+        return 'en-US';
+      }
+      if (normalized === 'ja' || normalized === 'ja-jp') {
+        return 'ja-JP';
+      }
+      if (normalized === 'ko' || normalized === 'ko-kr') {
+        return 'ko-KR';
+      }
+      if (normalized === 'th' || normalized === 'th-th') {
+        return 'th-TH';
+      }
+      if (normalized === 'vi' || normalized === 'vi-vn') {
+        return 'vi-VN';
+      }
+      if (normalized === 'id' || normalized === 'id-id') {
+        return 'id-ID';
+      }
+      if (normalized === 'es' || normalized === 'es-es') {
+        return 'es-ES';
+      }
+      if (normalized === 'pt' || normalized === 'pt-br') {
+        return 'pt-BR';
+      }
+      return '';
+    }
+
+    function resolveWhatsAppTranslationPreviewDesktopUiSourceLanguage() {
+      const locale = normalizeWhatsAppTranslationPreviewDesktopUiLocale(
+        window.__kt4DesktopUiLocale ||
+          window.__kt4MessageDisplayTranslationTargetLang ||
+          document.documentElement.lang ||
+          window.navigator.language
+      );
+      return WHATSAPP_TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES[locale] || WHATSAPP_TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES['zh-CN'];
+    }
+
     function resolveWhatsAppTranslationPreviewSpecifiedSourceLabel(context) {
+      const descriptor = resolveWhatsAppTranslationPreviewDesktopUiSourceLanguage();
+      if (descriptor && descriptor.label) {
+        return descriptor.label;
+      }
       if (context && typeof context.sourceLangLabel === 'string' && context.sourceLangLabel.trim()) {
         return context.sourceLangLabel.trim();
       }
@@ -23348,6 +23520,16 @@ ${contactProfileInjectedPanelRuntime}
         return context.sourceLang.trim();
       }
       return '简体中文';
+    }
+
+    function resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context) {
+      const descriptor = resolveWhatsAppTranslationPreviewDesktopUiSourceLanguage();
+      if (descriptor && descriptor.lang) {
+        return descriptor.lang;
+      }
+      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
+        ? context.sourceLang.trim()
+        : 'zh-Hans-CN';
     }
 
     function syncWhatsAppTranslationPreviewSourceModeToggle(shell, context) {
@@ -23697,11 +23879,11 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveWhatsAppAIComposerAssistWorkingLang(context) {
-      if (translationPreviewSourceMode === 'specified' && context && typeof context.sourceLang === 'string' && context.sourceLang.trim()) {
-        return context.sourceLang.trim();
+      if (translationPreviewSourceMode === 'specified') {
+        return resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context);
       }
       const sourceLang = context && typeof context.sourceLang === 'string' ? context.sourceLang.trim() : '';
-      return sourceLang && sourceLang !== 'auto' ? sourceLang : 'zh-Hans-CN';
+      return sourceLang && sourceLang !== 'auto' ? sourceLang : resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function buildWhatsAppAIComposerAssistFingerprint(input) {
@@ -23944,9 +24126,7 @@ ${contactProfileInjectedPanelRuntime}
       if (translationPreviewSourceMode === 'auto') {
         return 'auto';
       }
-      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
-        ? context.sourceLang.trim()
-        : 'zh-Hans-CN';
+      return resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function resolveWhatsAppTranslationPreviewUsableDetectedSourceLang(value) {
@@ -23966,9 +24146,7 @@ ${contactProfileInjectedPanelRuntime}
           return detected;
         }
       }
-      return context && typeof context.sourceLang === 'string' && context.sourceLang.trim()
-        ? context.sourceLang.trim()
-        : 'zh-Hans-CN';
+      return resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context);
     }
 
     function resolveWhatsAppTranslationPreviewSourceModeMeta(context) {
@@ -24250,7 +24428,7 @@ ${contactProfileInjectedPanelRuntime}
           '<button type="button" class="kt4-whatsapp-translation-preview-tab" data-kt4-preview-mode="backward">回译</button>',
           '<div class="kt4-whatsapp-translation-preview-source-toggle" data-kt4-preview-role="source-mode" role="group" aria-label="原文语言">',
           '<button type="button" class="kt4-whatsapp-translation-preview-source-option is-active" data-kt4-preview-source-mode="auto">自动检测</button>',
-          '<button type="button" class="kt4-whatsapp-translation-preview-source-option" data-kt4-preview-source-mode="specified">简体中文</button>',
+          '<button type="button" class="kt4-whatsapp-translation-preview-source-option" data-kt4-preview-source-mode="specified">指定语言</button>',
           '</div>',
           '<button type="button" class="kt4-whatsapp-translation-preview-pill is-disabled" data-kt4-preview-role="language" tabindex="-1">未配置语言</button>',
           '<button type="button" class="kt4-whatsapp-translation-preview-overflow-trigger" data-kt4-preview-role="overflow-trigger" aria-label="更多操作" aria-expanded="false" hidden>...</button>',
@@ -25325,6 +25503,18 @@ ${contactProfileInjectedPanelRuntime}
         translationPreviewDebounceTimer = 0;
         refreshWhatsAppTranslationPreviewShell();
       }, typeof delay === 'number' ? delay : 180);
+    }
+
+    if (!window.__kt4WhatsAppTranslationPreviewSourceLocaleListenerInstalled) {
+      window.__kt4WhatsAppTranslationPreviewSourceLocaleListenerInstalled = true;
+      window.addEventListener('kt4-desktop-ui-locale-change', () => {
+        const shell = document.querySelector('.kt4-whatsapp-translation-preview-shell[data-kt4-owned="true"]');
+        if (shell instanceof HTMLElement) {
+          translationPreviewInFlightToken += 1;
+          syncWhatsAppTranslationPreviewSourceModeToggle(shell, translationPreviewContext);
+          scheduleWhatsAppTranslationPreviewRender(0);
+        }
+      });
     }
 
     window.__kt4ResetTranslationPreviewContext = () => {
@@ -28337,7 +28527,7 @@ ${contactProfileInjectedPanelRuntime}
         ? resolveWhatsAppTranslationPreviewRequestSourceLang(context)
         : sourceMode === 'auto'
           ? 'auto'
-          : 'zh-Hans-CN';
+          : resolveWhatsAppTranslationPreviewSpecifiedSourceLang(null);
       const conversationId =
         (sessionSnapshot && sessionSnapshot.conversationId) ||
         'whatsapp:active-conversation';
@@ -28496,7 +28686,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!bridge || typeof bridge.requestLocalTranslationPreview !== 'function' || !prepareRequest) {
         return null;
       }
-      const requestSourceLang = prepareRequest.requestedSourceLang || (prepareRequest.sourceMode === 'auto' ? 'auto' : 'zh-Hans-CN');
+      const requestSourceLang = prepareRequest.requestedSourceLang || (
+        prepareRequest.sourceMode === 'auto' ? 'auto' : resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context)
+      );
       const composerChannel = resolveWhatsAppTranslationPreviewComposerChannel(context);
       if (composerChannel === 'source-original') {
         return {
@@ -31594,10 +31786,6 @@ const whatsappAdapterStyles = String.raw`
   50% {
     opacity: 1;
   }
-}
-
-.kt4-telegram-conversation-decoration-row {
-  position: relative !important;
 }
 
 .kt4-conversation-row-decoration-layer {
