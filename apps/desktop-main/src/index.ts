@@ -14438,6 +14438,79 @@ async function triggerRuntimeQuickPhraseSend(request: RuntimeComposerTextInjecti
             };
             poll();
           });
+        const normalizeNativeButtonSource = (button) => [
+          button && button.getAttribute ? button.getAttribute('aria-label') || '' : '',
+          button && button.getAttribute ? button.getAttribute('title') || '' : '',
+          button && button.getAttribute ? button.getAttribute('data-testid') || '' : '',
+          button && button.getAttribute ? button.getAttribute('id') || '' : '',
+          button instanceof HTMLElement ? String(button.getAttribute('class') || '') : '',
+          button instanceof HTMLElement ? String(button.textContent || '').replace(/\\s+/g, ' ').trim() : ''
+        ].join(' ').toLowerCase();
+        const hasVisibleSendIcon = (button) => {
+          if (!(button instanceof HTMLElement)) {
+            return false;
+          }
+          const iconSelector = platform === 'telegram'
+            ? '.icon-send, [class*="icon-send"]'
+            : 'span[data-icon*="send" i], [class*="send" i]';
+          return Array.from(button.querySelectorAll(iconSelector)).some((icon) => {
+            if (!(icon instanceof HTMLElement)) {
+              return false;
+            }
+            const rect = icon.getBoundingClientRect();
+            const style = window.getComputedStyle(icon);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.5;
+          });
+        };
+        const isDisallowedNativeButtonSource = (source) =>
+          /search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source);
+        const hasExplicitSendSource = (source) =>
+          /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
+        const isSafeNativeSendButton = (button) => {
+          if (!(button instanceof HTMLElement) || !isVisibleElement(button)) {
+            return false;
+          }
+          if (button instanceof HTMLButtonElement && button.disabled) {
+            return false;
+          }
+          const source = normalizeNativeButtonSource(button);
+          if (isDisallowedNativeButtonSource(source)) {
+            return false;
+          }
+          if (hasExplicitSendSource(source)) {
+            return true;
+          }
+          return platform !== 'telegram' && hasVisibleSendIcon(button);
+        };
+        const waitForSafeNativeSendButton = () =>
+          new Promise((resolve) => {
+            const startedAt = Date.now();
+            const poll = () => {
+              if (!hasNonEmptyNativeComposer()) {
+                resolve(null);
+                return;
+              }
+              for (const selector of nativeButtonSelectors) {
+                const button = document.querySelector(selector);
+                if (isSafeNativeSendButton(button)) {
+                  resolve(button);
+                  return;
+                }
+              }
+              if (Date.now() - startedAt >= 1600) {
+                resolve(null);
+                return;
+              }
+              window.setTimeout(poll, 80);
+            };
+            poll();
+          });
         const nativeButtonSelectors = platform === 'telegram'
           ? [
               'button[aria-label="Send Message"]',
@@ -14462,26 +14535,10 @@ async function triggerRuntimeQuickPhraseSend(request: RuntimeComposerTextInjecti
               'footer button:has(span[data-icon="wds-ic-send-filled"])',
               'footer button:has(span[data-icon*="send" i])'
             ];
-        for (const selector of nativeButtonSelectors) {
-          const button = document.querySelector(selector);
-          if (
-            button instanceof HTMLButtonElement &&
-            !button.disabled &&
-            isVisibleElement(button) &&
-            hasNonEmptyNativeComposer()
-          ) {
-            button.click();
-            return await waitForNativeComposerCleared();
-          }
-          if (
-            button instanceof HTMLElement &&
-            !(button instanceof HTMLButtonElement) &&
-            isVisibleElement(button) &&
-            hasNonEmptyNativeComposer()
-          ) {
-            button.click();
-            return await waitForNativeComposerCleared();
-          }
+        const nativeButton = await waitForSafeNativeSendButton();
+        if (nativeButton instanceof HTMLElement) {
+          nativeButton.click();
+          return await waitForNativeComposerCleared();
         }
         return { ok: false, method: 'host_quick_phrase_send', error: 'composer_send_target_not_found' };
       })()`,

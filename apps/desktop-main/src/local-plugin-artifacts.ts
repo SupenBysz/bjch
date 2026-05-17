@@ -8249,6 +8249,14 @@ ${contactProfileInjectedPanelRuntime}
       if (!(node instanceof HTMLElement) || isKt4InjectedNode(node) || !isElementVisible(node)) {
         return false;
       }
+      const className = typeof node.className === 'string' ? node.className : '';
+      const isActionElement =
+        node instanceof HTMLButtonElement ||
+        node.getAttribute('role') === 'button' ||
+        /\bButton\b/.test(className);
+      if (!isActionElement) {
+        return false;
+      }
       const disabled =
         node.hasAttribute('disabled') ||
         node.getAttribute('aria-disabled') === 'true' ||
@@ -8272,20 +8280,27 @@ ${contactProfileInjectedPanelRuntime}
         node.getAttribute('title') || '',
         node.getAttribute('data-testid') || '',
         node.getAttribute('id') || '',
-        typeof node.className === 'string' ? node.className : '',
+        className,
         normalizeWhitespace(node.textContent || '')
       ].join(' ').toLowerCase();
       const hasVisibleSendIcon = isVisibleTelegramNativeSendIcon(node);
-      if (isDisallowedTelegramNativeActionButtonSource(source) && !hasVisibleSendIcon) {
+      if (isDisallowedTelegramNativeActionButtonSource(source)) {
         return false;
       }
-      return hasVisibleSendIcon ||
-        /\bsend\b|发送|send-message|btn-send|paper-?plane|submit/.test(source) ||
-        (node instanceof HTMLButtonElement && node.type === 'submit');
+      if (hasExplicitTelegramNativeSendButtonSource(source)) {
+        return true;
+      }
+      return hasVisibleSendIcon && /\bmain-button\b|btn-send|send-button/.test(source);
     }
 
     function isDisallowedTelegramNativeActionButtonSource(source) {
       return /search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit/.test(
+        normalizeWhitespace(source || '').toLowerCase()
+      );
+    }
+
+    function hasExplicitTelegramNativeSendButtonSource(source) {
+      return /\bsend\b|发送|send-message|btn-send|paper-?plane/.test(
         normalizeWhitespace(source || '').toLowerCase()
       );
     }
@@ -8312,8 +8327,9 @@ ${contactProfileInjectedPanelRuntime}
         '[role="button"][title*="发送"]',
         '.btn-send',
         '[class*="btn-send"]',
-        '[class*="send" i]',
-        'button[type="submit"]'
+        'button[class*="send" i]',
+        '[role="button"][class*="send" i]',
+        '.Button.send'
       ];
 
       for (const scope of containers) {
@@ -8445,10 +8461,10 @@ ${contactProfileInjectedPanelRuntime}
           normalizeWhitespace(candidate.textContent || '')
         ].join(' ').toLowerCase();
         const hasVisibleSendIcon = isVisibleTelegramNativeSendIcon(candidate);
-        if (isDisallowedTelegramNativeActionButtonSource(source) && !hasVisibleSendIcon) {
+        if (isDisallowedTelegramNativeActionButtonSource(source)) {
           continue;
         }
-        if (!hasVisibleSendIcon && !/\bsend\b|发送|send-message|btn-send|paper-?plane|submit/.test(source)) {
+        if (!hasExplicitTelegramNativeSendButtonSource(source) && !(hasVisibleSendIcon && /\bmain-button\b|btn-send|send-button/.test(source))) {
           continue;
         }
         const rect = candidate.getBoundingClientRect();

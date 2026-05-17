@@ -1152,8 +1152,14 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(source, /opacity > 0\.5/);
   assert.match(source, /function isDisallowedTelegramNativeActionButtonSource\(source\) \{/);
   assert.match(source, /voice\|record\|microphone\|mic\|audio\|camera/);
-  assert.match(source, /isDisallowedTelegramNativeActionButtonSource\(source\) && !hasVisibleSendIcon/);
-  assert.match(source, /!hasVisibleSendIcon && !\/\\bsend\\b\|发送\|send-message\|btn-send\|paper-\?plane\|submit\/\.test\(source\)/);
+  assert.match(source, /if \(isDisallowedTelegramNativeActionButtonSource\(source\)\) \{[\s\S]*return false;/);
+  assert.match(source, /function hasExplicitTelegramNativeSendButtonSource\(source\) \{/);
+  assert.match(source, /hasExplicitTelegramNativeSendButtonSource\(source\)/);
+  assert.match(source, /const isActionElement =[\s\S]*node instanceof HTMLButtonElement[\s\S]*node\.getAttribute\('role'\) === 'button'[\s\S]*\/\\bButton\\b\/\.test\(className\)/);
+  assert.doesNotMatch(source, /isDisallowedTelegramNativeActionButtonSource\(source\) && !hasVisibleSendIcon/);
+  assert.doesNotMatch(source, /node instanceof HTMLButtonElement && node\.type === 'submit'/);
+  assert.match(source, /'button\[class\*="send" i\]'/);
+  assert.doesNotMatch(source, /paper-\?plane\|submit/);
   assert.match(source, /isLikelyTelegramSendButton\(telegramManagedComposerNativeSendButton, inputNode\)/);
   assert.match(source, /isLikelyTelegramSendButton\(sendButton, nativeInput\)/);
   assert.doesNotMatch(source, /const isNativeMainActionButton = \/\\bmain-button\\b\/\.test\(source\);/);
@@ -1168,6 +1174,10 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
   assert.match(mainSource, /typeof window\.__kt4ForceTranslationPreviewProbe === 'function'/);
   assert.match(mainSource, /typeof window\.__kt4ForceOutgoingSendProbe === 'function'/);
+  assert.match(mainSource, /const isSafeNativeSendButton = \(button\) => \{/);
+  assert.match(mainSource, /isDisallowedNativeButtonSource\(source\)/);
+  assert.match(mainSource, /const waitForSafeNativeSendButton = \(\) =>/);
+  assert.doesNotMatch(mainSource, /button\.click\(\);\n\s*return await waitForNativeComposerCleared\(\);\n\s*}\n\s*if \(\n\s*button instanceof HTMLElement/);
 });
 
 test('local telegram live composer extraction ignores placeholder and clone nodes', () => {
