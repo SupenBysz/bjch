@@ -754,7 +754,29 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.notEqual(listTagStart, -1);
   assert.notEqual(listTagEnd, -1);
   const listTagSnippet = runtimeSnippet.slice(listTagStart, listTagEnd);
-  assert.match(runtimeSnippet, /rowHost\.classList\.add\('kt4-whatsapp-conversation-tag-row'\)/);
+  assert.match(runtimeSnippet, /function installWhatsAppConversationRowAnchorPatch\(reason\)/);
+  assert.match(runtimeSnippet, /requireWhatsAppRuntimeModule\('WAWebListItem\.react'\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationRowFromListItemData\(data\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationReactTagSlot\(React, row, decoration\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationReactDuplicateFanBadge\(React, row, decoration\)/);
+  assert.match(runtimeSnippet, /function buildWhatsAppConversationReactEditButton\(React, row\)/);
+  assert.match(runtimeSnippet, /function notifyWhatsAppConversationDecorationReactSubscribers\(reason\)/);
+  assert.match(runtimeSnippet, /function scheduleWhatsAppConversationDecorationImmediateRender\(reason\)/);
+  assert.match(runtimeSnippet, /function getWhatsAppConversationRowDecorationComponent\(React\)/);
+  assert.match(runtimeSnippet, /whatsAppConversationDecorationReactSubscribers\.add\(this\.handleDecorationChange\)/);
+  assert.match(runtimeSnippet, /React\.createElement\(RowDecoration,\s*\{/);
+  assert.match(runtimeSnippet, /notifyWhatsAppConversationDecorationReactSubscribers\('cache'\)/);
+  assert.match(runtimeSnippet, /notifyWhatsAppConversationDecorationReactSubscribers\('contact-profile-patch'\)/);
+  assert.match(runtimeSnippet, /__kt4WhatsAppConversationDecorationViewportHandlersInstalled/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppConversationDecorationImmediateRender\('scroll'\)/);
+  assert.match(runtimeSnippet, /const decoration = getCachedWhatsAppConversationDecoration\(row\)/);
+  assert.match(runtimeSnippet, /function ensureWhatsAppConversationDecorationAnchor\(rowHost, row\)/);
+  assert.match(runtimeSnippet, /readWhatsAppConversationRowReactListItemData\(node\)/);
+  assert.match(runtimeSnippet, /'data-kt4-wa-row-anchor': 'true'/);
+  assert.match(runtimeSnippet, /'data-kt4-decoration-signature': signature \|\| undefined/);
+  assert.doesNotMatch(runtimeSnippet, /rowHost\.classList\.add\('kt4-whatsapp-conversation-tag-row'\)/);
+  assert.doesNotMatch(runtimeSnippet, /rowHost\.classList\.add\('kt4-whatsapp-conversation-edit-row'\)/);
+  assert.doesNotMatch(runtimeSnippet, /rowHost\.classList\.add\('kt4-whatsapp-conversation-duplicate-fan-row'\)/);
   assert.doesNotMatch(listTagSnippet, /\.slice\(0,\s*4\)/);
   assert.doesNotMatch(listTagSnippet, /overflowEl\.textContent = '\+'/);
   assert.match(source, /window\.__kt4ForceConversationListDecorationRefresh = \(\) => \{/);
@@ -770,6 +792,7 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(source, /collectVisibleWhatsAppConversationRows\(80\)\.forEach\(\(row\) => \{/);
   assert.match(source, /conversationListDecorationLocallyPatchedKeys\.set\(key, expiresAt\)/);
   assert.match(source, /\.kt4-conversation-row-decoration-layer \{/);
+  assert.match(source, /\.kt4-conversation-row-decoration-anchor \{/);
   assert.match(source, /\.kt4-conversation-row-decoration-tags \{/);
   assert.doesNotMatch(source, /\.kt4-whatsapp-conversation-decoration-row\s*\{[^}]*position:\s*relative/i);
   assert.match(source, /\.kt4-whatsapp-conversation-tag-slot \{/);
@@ -944,6 +967,9 @@ test('local whatsapp runtime supports persisted side panel resizing', () => {
 
   assert.match(runtimeSnippet, /WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY = 'kt4_whatsapp_side_panel_width_px'/);
   assert.match(runtimeSnippet, /function getWhatsAppSidePanelShell\(\)/);
+  assert.match(runtimeSnippet, /function syncWhatsAppPassiveEmptyDrawerBoundary\(\)/);
+  assert.match(runtimeSnippet, /isWhatsAppPassiveEmptyDrawer\(leftDrawer\)/);
+  assert.match(runtimeSnippet, /document\.documentElement\.classList\.toggle\('kt4-whatsapp-empty-passive-drawer-boundary'/);
   assert.match(runtimeSnippet, /function clampWhatsAppSidePanelWidth\(width\)/);
   assert.match(runtimeSnippet, /window\.localStorage\.setItem\(WHATSAPP_SIDE_PANEL_WIDTH_STORAGE_KEY/);
   assert.match(runtimeSnippet, /shell\.style\.setProperty\('flex', '0 0 ' \+ nextWidth \+ 'px', 'important'\)/);
@@ -951,10 +977,13 @@ test('local whatsapp runtime supports persisted side panel resizing', () => {
   assert.match(runtimeSnippet, /handle\.addEventListener\('pointerdown'/);
   assert.match(runtimeSnippet, /window\.addEventListener\('pointermove', handleWhatsAppSidePanelPointerMove, true\)/);
   assert.match(runtimeSnippet, /window\.addEventListener\('pointerup', finishWhatsAppSidePanelResize, true\)/);
+  assert.match(runtimeSnippet, /syncWhatsAppPassiveEmptyDrawerBoundary\(\);\s*ensureWhatsAppSidePanelResizer\(\)/);
   assert.match(runtimeSnippet, /ensureWhatsAppSidePanelResizer\(\);\s*renderWhatsAppConversationEditButtons\(\)/);
   assert.match(stylesSnippet, /\.kt4-whatsapp-side-panel-resizer \{/);
   assert.match(stylesSnippet, /cursor: col-resize !important;/);
   assert.match(stylesSnippet, /background: #F5C77E !important;/);
+  assert.match(stylesSnippet, /\.kt4-whatsapp-empty-passive-drawer-boundary \[data-testid="drawer-middle"\]/);
+  assert.match(stylesSnippet, /border-left-color: transparent !important;/);
 });
 
 test('local whatsapp runtime mounts translation preview overlay as footer child kt4-actions host', () => {
