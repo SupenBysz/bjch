@@ -147,6 +147,155 @@ test('message display resolver queues incoming translations and reuses persisted
   }
 });
 
+test('message display resolver stops queued batch after auth session expires', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    for (let index = 0; index < 3; index += 1) {
+      await runtime.append({
+        eventId: `incoming-display-auth-expired-${index}`,
+        conversationId: 'conversation-display-auth-expired',
+        platform: 'telegram',
+        accountId: 'instance-display-resolver',
+        eventType: 'message.incoming',
+        direction: 'incoming',
+        messageId: `incoming-message-auth-expired-${index}`,
+        seq: index + 1,
+        occurredAt: '2026-04-15T14:00:00.000Z',
+        payload: {
+          text: `auth expired source ${index}`,
+          sourceLangDetected: 'en'
+        }
+      });
+    }
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      maxConcurrency: 1,
+      translate: async (request) => {
+        translateCalls.push(request);
+        throw new Error('auth_session_expired');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T14:00:01.000Z',
+      conversationId: 'conversation-display-auth-expired',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: Array.from({ length: 3 }, (_, index) => ({
+        messageId: `incoming-message-auth-expired-${index}`,
+        direction: 'incoming',
+        observedText: `auth expired source ${index}`
+      }))
+    }, { awaitQueued: true });
+
+    assert.equal(translateCalls.length, 1);
+    assert.equal(result.summary.failedCount, 3);
+    assert.deepEqual(result.items.map((item) => item.reasonCode), [
+      'auth_session_expired',
+      'auth_session_expired',
+      'auth_session_expired'
+    ]);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('message display resolver keeps unlimited concurrency for non-auth pending batches', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const messageCount = 6;
+  const translateCalls = [];
+  let activeCount = 0;
+  let peakActiveCount = 0;
+  let releaseTranslation = () => {};
+  const translationGate = new Promise((resolve) => {
+    releaseTranslation = resolve;
+  });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    for (let index = 0; index < messageCount; index += 1) {
+      await runtime.append({
+        eventId: `incoming-display-auth-circuit-unlimited-${index}`,
+        conversationId: 'conversation-display-auth-circuit-unlimited',
+        platform: 'telegram',
+        accountId: 'instance-display-resolver',
+        eventType: 'message.incoming',
+        direction: 'incoming',
+        messageId: `incoming-message-auth-circuit-unlimited-${index}`,
+        seq: index + 1,
+        occurredAt: '2026-04-15T14:05:00.000Z',
+        payload: {
+          text: `unlimited auth circuit source ${index}`,
+          sourceLangDetected: 'en'
+        }
+      });
+    }
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      maxConcurrency: 0,
+      translate: async (request) => {
+        translateCalls.push(request);
+        activeCount += 1;
+        peakActiveCount = Math.max(peakActiveCount, activeCount);
+        try {
+          await translationGate;
+          return createTranslationResult(request, `译文 ${request.text}`);
+        } finally {
+          activeCount -= 1;
+        }
+      }
+    });
+
+    const resolvePromise = resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T14:05:01.000Z',
+      conversationId: 'conversation-display-auth-circuit-unlimited',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: Array.from({ length: messageCount }, (_, index) => ({
+        messageId: `incoming-message-auth-circuit-unlimited-${index}`,
+        direction: 'incoming',
+        observedText: `unlimited auth circuit source ${index}`
+      }))
+    }, { awaitQueued: true });
+
+    const deadline = Date.now() + 1000;
+    while (translateCalls.length < messageCount && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(translateCalls.length, messageCount);
+    assert.equal(peakActiveCount, messageCount);
+
+    releaseTranslation();
+    const result = await resolvePromise;
+    assert.equal(result.summary.readyCount, messageCount);
+    assert.equal(activeCount, 0);
+  } finally {
+    releaseTranslation();
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver can run display translations without a concurrency cap', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';

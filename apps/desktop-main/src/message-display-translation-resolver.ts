@@ -133,6 +133,40 @@ function normalizeMode(input?: string | null): TranslationModeV1 {
   return input === 'translate_with_context' || input === 'reply_suggest' ? input : 'translate';
 }
 
+function isAuthSessionExpiredTranslationError(error: unknown) {
+  const message = normalizeText(error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    message.includes('auth_session_expired') ||
+    message.includes('gateway_auth_invalid') ||
+    message.includes('auth_invalid_token') ||
+    message.includes('authorization token is invalid') ||
+    message.includes('invalid token') ||
+    message.includes('token is invalid') ||
+    message.includes('unauthorized')
+  );
+}
+
+function isAuthSessionExpiredResult(item: RuntimeMessageDisplayTranslationResultItemV1 | null | undefined) {
+  return item?.status === 'failed' && item.reasonCode === 'auth_session_expired';
+}
+
+function buildAuthSessionExpiredResult(
+  item: RuntimeMessageDisplayTranslationRequestItemV1,
+  targetLang: string
+): RuntimeMessageDisplayTranslationResultItemV1 {
+  const messageId = normalizeText(item.messageId);
+  const clientMessageId = normalizeText(item.clientMessageId);
+  const sourceText = normalizeText(item.sourceText) || normalizeText(item.observedText) || undefined;
+  return {
+    messageId: messageId || undefined,
+    clientMessageId: clientMessageId || undefined,
+    status: 'failed',
+    sourceText,
+    targetLang,
+    reasonCode: 'auth_session_expired'
+  };
+}
+
 function normalizeMaxConcurrency(input?: number | null) {
   if (input == null) {
     return 3;
@@ -144,6 +178,16 @@ function normalizeMaxConcurrency(input?: number | null) {
     return 3;
   }
   return Math.max(1, Math.floor(input));
+}
+
+function normalizeCircuitBreakerWorkerCount(maxConcurrency: number, itemCount: number) {
+  if (itemCount <= 0) {
+    return 0;
+  }
+  if (maxConcurrency === Number.POSITIVE_INFINITY) {
+    return itemCount;
+  }
+  return Math.max(1, Math.min(itemCount, Math.floor(maxConcurrency)));
 }
 
 function normalizeDirection(
@@ -530,7 +574,7 @@ export function createMessageDisplayTranslationResolver(
         sourceText: input.source.sourceText,
         targetLang: input.targetLang,
         provider: input.provider,
-        reasonCode: 'translation_failed'
+        reasonCode: isAuthSessionExpiredTranslationError(error) ? 'auth_session_expired' : 'translation_failed'
       };
     }
   }
@@ -744,15 +788,67 @@ export function createMessageDisplayTranslationResolver(
     };
   }
 
+  async function resolveItemsWithAuthExpiredCircuitBreaker(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    items: RuntimeMessageDisplayTranslationRequestItemV1[],
+    targetLang: string,
+    mode: TranslationModeV1,
+    awaitQueued: boolean
+  ) {
+    if (items.length === 0) {
+      return [];
+    }
+
+    const resolvedItems = new Array<RuntimeMessageDisplayTranslationResultItemV1>(items.length);
+    const workerCount = normalizeCircuitBreakerWorkerCount(maxConcurrency, items.length);
+    let nextIndex = 0;
+    let authSessionExpired = false;
+
+    async function runWorker() {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const item = items[index];
+        if (!item) {
+          continue;
+        }
+        if (authSessionExpired) {
+          resolvedItems[index] = buildAuthSessionExpiredResult(item, targetLang);
+          continue;
+        }
+        const result = await resolveItem(request, item, targetLang, mode, awaitQueued);
+        resolvedItems[index] = result;
+        if (isAuthSessionExpiredResult(result)) {
+          authSessionExpired = true;
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    return resolvedItems.map((item, index): RuntimeMessageDisplayTranslationResultItemV1 => {
+      if (item) {
+        return item;
+      }
+      const sourceItem = items[index];
+      return sourceItem
+        ? buildAuthSessionExpiredResult(sourceItem, targetLang)
+        : {
+            status: 'failed',
+            targetLang,
+            reasonCode: 'auth_session_expired'
+          };
+    });
+  }
+
   return {
     async resolve(request, resolveOptions) {
       const targetLang = normalizeText(request.targetLang) || defaultTargetLang;
       const mode = normalizeMode(request.mode ?? defaultMode);
       const items = Array.isArray(request.items) ? request.items : [];
       const awaitQueued = Boolean(resolveOptions?.awaitQueued);
-      const resolvedItems = await Promise.all(
-        items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued))
-      );
+      const resolvedItems = awaitQueued
+        ? await resolveItemsWithAuthExpiredCircuitBreaker(request, items, targetLang, mode, awaitQueued)
+        : await Promise.all(items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued)));
 
       return {
         platform: request.platform,

@@ -1244,6 +1244,107 @@ function isTeamGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<un
   );
 }
 
+interface DesktopAuthSessionExpiredPayload {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+}
+
+const AUTH_SESSION_EXPIRED_SINGLEFLIGHT_COOLDOWN_MS = 30_000;
+let authSessionExpiredSingleflightState: {
+  prompted: boolean;
+  userId: string | null;
+  notifiedAt: number;
+  reason: string;
+  source: string;
+} = {
+  prompted: false,
+  userId: null,
+  notifiedAt: 0,
+  reason: '',
+  source: ''
+};
+
+function resetAuthSessionExpiredSingleflight() {
+  authSessionExpiredSingleflightState = {
+    prompted: false,
+    userId: null,
+    notifiedAt: 0,
+    reason: '',
+    source: ''
+  };
+}
+
+function broadcastAuthSessionExpiredOnce(reason: string, source: string, message?: string) {
+  const now = Date.now();
+  const authSnapshot = authRuntime.snapshot();
+  const userId = authSnapshot.userId ?? null;
+  const last = authSessionExpiredSingleflightState;
+  if (
+    last.prompted &&
+    last.userId === userId &&
+    last.reason === reason &&
+    now - last.notifiedAt < AUTH_SESSION_EXPIRED_SINGLEFLIGHT_COOLDOWN_MS
+  ) {
+    return false;
+  }
+
+  authSessionExpiredSingleflightState = {
+    prompted: true,
+    userId,
+    notifiedAt: now,
+    reason,
+    source
+  };
+
+  const payload: DesktopAuthSessionExpiredPayload = {
+    reason,
+    source,
+    occurredAt: new Date(now).toISOString(),
+    userId,
+    message
+  };
+
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:auth-session-expired', payload);
+    }
+  }
+  return true;
+}
+
+function isTranslationGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
+  const code = `${payload.code ?? ''}`.trim().toLowerCase();
+  const message = `${payload.message ?? ''}`.trim().toLowerCase();
+  const source = `${code} ${message}`;
+  return (
+    response.status === 401 ||
+    code.includes('gateway_auth_invalid') ||
+    code.includes('auth_invalid_token') ||
+    code.includes('invalid_token') ||
+    code.includes('unauthorized') ||
+    message.includes('authorization token is invalid') ||
+    message.includes('invalid token') ||
+    message.includes('token is invalid') ||
+    message.includes('unauthorized') ||
+    (response.status === 403 && (source.includes('auth') || source.includes('token') || source.includes('authorization')))
+  );
+}
+
+async function refreshTranslationGatewayAccessToken(reason: string) {
+  try {
+    return normalizeRuntimeText(await authRuntime.refreshAccessToken());
+  } catch (error) {
+    console.warn('[translation] gateway access token refresh failed', {
+      reason,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return '';
+  }
+}
+
 async function sendTeamGatewayRequest<T>(args: {
   method?: 'GET' | 'POST' | 'PUT';
   endpoint: string;
@@ -1314,33 +1415,73 @@ async function sendTranslationGatewayRequest<T>(args: {
   payload?: unknown;
   tracePrefix?: string;
 }): Promise<T> {
-  const accessToken = authRuntime.getAccessToken();
+  const initialAccessToken = authRuntime.getAccessToken();
   const authSnapshot = authRuntime.snapshot();
-  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
-    throw new Error('translation_client_execution_auth_unavailable');
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !initialAccessToken) {
+    broadcastAuthSessionExpiredOnce(
+      'translation_gateway_auth_unavailable',
+      args.tracePrefix ?? 'desktop-translation',
+      'translation_client_execution_auth_unavailable'
+    );
+    throw new Error('auth_session_expired');
   }
+  const authUserId = authSnapshot.userId;
   const correlationId = buildCorrelationId(args.tracePrefix ?? 'desktop-translation');
-  const headers: Record<string, string> = sanitizeHttpHeaders({
+  const buildHeaders = (accessToken: string): Record<string, string> => sanitizeHttpHeaders({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${accessToken}`,
     'X-Trace-ID': correlationId,
     'X-Correlation-Id': correlationId,
     'X-KTC-Device-Id': authSnapshot.deviceId,
-    'X-KT4-Actor-User-Id': authSnapshot.userId,
+    'X-KT4-Actor-User-Id': authUserId,
     ...(authSnapshot.username ? { 'X-KT4-Actor-Username': authSnapshot.username } : {})
   });
-  const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
-    method: args.method ?? 'POST',
-    headers,
-    body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
-  });
-  const text = await response.text();
-  let payload: Kt4ApiEnvelope<T>;
-  try {
-    payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
-  } catch {
-    payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+
+  const perform = async (accessToken: string) => {
+    const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+      method: args.method ?? 'POST',
+      headers: buildHeaders(accessToken),
+      body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+    });
+    const text = await response.text();
+    let payload: Kt4ApiEnvelope<T>;
+    try {
+      payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+    } catch {
+      payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+    }
+    return { response, payload };
+  };
+
+  let result = await perform(initialAccessToken);
+  let retriedAfterAuthFailure = false;
+  if (
+    (!result.response.ok || (result.payload.code && result.payload.code !== 'OK')) &&
+    isTranslationGatewayAuthFailure(result.response, result.payload as Kt4ApiEnvelope<unknown>)
+  ) {
+    const refreshedAccessToken = await refreshTranslationGatewayAccessToken(args.tracePrefix ?? 'desktop-translation');
+    if (refreshedAccessToken) {
+      result = await perform(refreshedAccessToken);
+      retriedAfterAuthFailure = true;
+    }
+
+    if (
+      !refreshedAccessToken ||
+      ((!result.response.ok || (result.payload.code && result.payload.code !== 'OK')) &&
+        isTranslationGatewayAuthFailure(result.response, result.payload as Kt4ApiEnvelope<unknown>))
+    ) {
+      const code = `${result.payload.code ?? ''}`.trim();
+      const message = result.payload.message || code || `${result.response.status} ${result.response.statusText}`;
+      broadcastAuthSessionExpiredOnce(
+        'translation_gateway_auth_expired',
+        args.tracePrefix ?? 'desktop-translation',
+        code ? `${code}:${message}` : message
+      );
+      throw new Error('auth_session_expired');
+    }
   }
+
+  const { response, payload } = result;
   if (!response.ok || (payload.code && payload.code !== 'OK')) {
     const code = `${payload.code ?? ''}`.trim();
     const message = payload.message || code || `${response.status} ${response.statusText}`;
@@ -1348,6 +1489,9 @@ async function sendTranslationGatewayRequest<T>(args: {
   }
   if (payload.data === undefined) {
     throw new Error('translation_client_execution_empty_response');
+  }
+  if (retriedAfterAuthFailure) {
+    resetAuthSessionExpiredSingleflight();
   }
   return payload.data;
 }
@@ -3533,7 +3677,10 @@ const googleLocalTranslationProvider: TranslationProvider = {
 const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
-  refreshAccessToken: () => authRuntime.refreshAccessToken()
+  refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+  }
 });
 
 const REMOTE_RUNTIME_CAPABILITIES_PATH = '/api/v1/translations/capabilities';
@@ -3542,6 +3689,9 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+  },
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
   supportsContext: true,
@@ -19601,6 +19751,7 @@ ipcMain.handle(
     const snapshot = await authRuntime.login(args);
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
+      resetAuthSessionExpiredSingleflight();
       entitlementRuntime.clear();
       broadcastEntitlementStatusBarChanged('desktop-entitlement-login-reset', entitlementRuntime.snapshot());
       await hydrateAuthenticatedDesktopState(snapshot, 'login');

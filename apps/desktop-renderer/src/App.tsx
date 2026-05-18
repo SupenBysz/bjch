@@ -552,10 +552,19 @@ type DesktopConsumptionModeSwitchResult = {
   error?: string;
 };
 
+type DesktopAuthSessionExpiredPayload = {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+};
+
 type DesktopBridgeApi = {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  onAuthSessionExpired?(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
@@ -9615,6 +9624,8 @@ export function App() {
   const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
+  const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
+  const [isAuthSessionExpiredSubmitting, setIsAuthSessionExpiredSubmitting] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [changePasswordCurrent, setChangePasswordCurrent] = useState('');
   const [changePasswordNext, setChangePasswordNext] = useState('');
@@ -9793,6 +9804,7 @@ export function App() {
   const workspaceBrowserRestoreKickKeyRef = useRef<string | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
   const workspaceBrowserStateRequestIdRef = useRef(0);
+  const authSessionExpiredPromptedRef = useRef(false);
   const tagCenterLivePreviewTimerRef = useRef<number | null>(null);
   const tagCenterSaveFeedbackTimerRef = useRef<number | null>(null);
   const [workspaceBrowserStateRefreshNonce, setWorkspaceBrowserStateRefreshNonce] = useState(0);
@@ -10003,6 +10015,17 @@ export function App() {
     setError(null);
     clearAppMessageTimer();
     setAppMessage(null);
+  };
+
+  const openAuthSessionExpiredPrompt = () => {
+    if (authSessionExpiredPromptedRef.current) {
+      return;
+    }
+    authSessionExpiredPromptedRef.current = true;
+    clearAppMessageTimer();
+    setAppMessage(null);
+    setError(null);
+    setIsAuthSessionExpiredOpen(true);
   };
 
   const supportTicketTypeOptions = useMemo(
@@ -10435,6 +10458,24 @@ export function App() {
       unsubscribe?.();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge?.onAuthSessionExpired) {
+      return undefined;
+    }
+    return bridge.onAuthSessionExpired(() => {
+      openAuthSessionExpiredPrompt();
+    });
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    authSessionExpiredPromptedRef.current = false;
+    setIsAuthSessionExpiredOpen(false);
+    setIsAuthSessionExpiredSubmitting(false);
+  }, [isAuthenticated, auth?.userId]);
 
   useEffect(() => {
     return () => {
@@ -11410,6 +11451,19 @@ export function App() {
     }
   }
 
+  async function handleConfirmAuthSessionExpired() {
+    if (isAuthSessionExpiredSubmitting) {
+      return;
+    }
+    setIsAuthSessionExpiredSubmitting(true);
+    try {
+      await handleLogout();
+      setIsAuthSessionExpiredOpen(false);
+    } finally {
+      setIsAuthSessionExpiredSubmitting(false);
+    }
+  }
+
   function resetChangePasswordForm() {
     setChangePasswordCurrent('');
     setChangePasswordNext('');
@@ -12090,20 +12144,7 @@ export function App() {
     setPluginActionError(null);
     setPluginActionResult(null);
 
-    if (bridge) {
-      try {
-        const snapshot = await bridge.getAuthSnapshot();
-        if (snapshot.status === 'authenticated') {
-          await handleLogout();
-        } else {
-          commitAuth(snapshot);
-        }
-      } catch {
-        await handleLogout();
-      }
-    }
-
-    showAppError(authSessionExpiredMessage());
+    openAuthSessionExpiredPrompt();
     return true;
   }
 
@@ -24780,6 +24821,29 @@ export function App() {
             </Button>
             <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
               {isChineseDesktopUiLocale(locale) ? '保存新密码' : 'Save password'}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal
+        opened={isAuthSessionExpiredOpen}
+        onClose={() => undefined}
+        title={isChineseDesktopUiLocale(locale) ? '登录状态已过期' : 'Session expired'}
+        centered
+        withCloseButton={false}
+        closeOnClickOutside={false}
+        closeOnEscape={false}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {authSessionExpiredMessage()}
+          </Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              loading={isAuthSessionExpiredSubmitting}
+              onClick={() => void handleConfirmAuthSessionExpired()}
+            >
+              {isChineseDesktopUiLocale(locale) ? '重新登录' : 'Sign in again'}
             </Button>
           </Group>
         </Stack>

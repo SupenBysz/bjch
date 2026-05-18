@@ -139,6 +139,14 @@ type DesktopConsumptionModeSwitchResult = {
 
 type DesktopWindowTheme = 'light' | 'dark';
 
+export interface DesktopAuthSessionExpiredPayload {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+}
+
 export type DesktopStartupPhase =
   | 'starting'
   | 'restoring-auth'
@@ -614,6 +622,7 @@ export interface DesktopBridgeApi {
   retryStartup(): Promise<void>;
   exitStartup(): Promise<void>;
   onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
+  onAuthSessionExpired(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
@@ -1267,6 +1276,12 @@ const bridgeApi: DesktopBridgeApi = {
       listener(status);
     };
     return onDesktopChannel('startup-status-changed', handler);
+  },
+  onAuthSessionExpired(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, payload: DesktopAuthSessionExpiredPayload) => {
+      listener(payload);
+    };
+    return onDesktopChannel('auth-session-expired', handler);
   },
   async getAuthSnapshot() {
     return invokeDesktopChannel('get-auth-snapshot');

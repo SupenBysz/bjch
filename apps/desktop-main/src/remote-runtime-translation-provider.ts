@@ -93,6 +93,11 @@ export interface RemoteRuntimeTranslationProviderOptions {
   fetchImpl?: RemoteRuntimeFetch;
   getAccessToken?: () => string | undefined;
   refreshAccessToken?: () => Promise<string | undefined>;
+  onAuthSessionExpired?: (event: {
+    reason: string;
+    source: string;
+    message?: string;
+  }) => void;
   providerHint?: RemoteRuntimeDispatchRequest['providerHint'];
   modes?: TranslationModeV1[];
   supportsContext?: boolean;
@@ -443,9 +448,11 @@ export function createRemoteRuntimeTranslationProvider(
 
       const accessToken = options.getAccessToken?.();
       let dispatchResult = await dispatch(accessToken);
-      if (
+      const initialAuthFailure =
         !dispatchResult.response.ok &&
-        isRetryableGatewayAuthFailure(dispatchResult.response.status, dispatchResult.envelope) &&
+        isRetryableGatewayAuthFailure(dispatchResult.response.status, dispatchResult.envelope);
+      if (
+        initialAuthFailure &&
         options.refreshAccessToken
       ) {
         const refreshedAccessToken = `${await options.refreshAccessToken().catch(() => undefined) ?? ''}`.trim();
@@ -454,6 +461,21 @@ export function createRemoteRuntimeTranslationProvider(
         }
       }
       const { response, envelope } = dispatchResult;
+
+      if (
+        initialAuthFailure &&
+        !response.ok &&
+        isRetryableGatewayAuthFailure(response.status, envelope)
+      ) {
+        const code = `${envelope.code ?? ''}`.trim();
+        const message = asErrorMessage(envelope.message, `gateway returned http ${response.status}`);
+        options.onAuthSessionExpired?.({
+          reason: 'translation_gateway_auth_expired',
+          source: `remote-runtime:${providerHint}`,
+          message: code ? `${code}:${message}` : message
+        });
+        throw new Error('auth_session_expired');
+      }
 
       if (!response.ok) {
         throw new Error(

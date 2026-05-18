@@ -14375,6 +14375,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!message) {
         return 'AI 重翻失败';
       }
+      if (isTelegramAuthSessionExpiredError(message)) {
+        return '登录已过期，请重新登录';
+      }
       if (message.includes('runtime_controller_not_found')) {
         return '运行时桥接不可用';
       }
@@ -14391,6 +14394,44 @@ ${contactProfileInjectedPanelRuntime}
         return 'AI 服务仍是占位实现';
       }
       return 'AI 重翻失败';
+    }
+
+    function resolveTelegramFailureSource(error) {
+      if (error instanceof Error) {
+        return error.message;
+      }
+      if (error && typeof error === 'object') {
+        return [
+          error.reasonCode,
+          error.errorCode,
+          error.message,
+          error.errorMessage,
+          error.status,
+          error.provider
+        ].filter(Boolean).join(' ');
+      }
+      return String(error || '');
+    }
+
+    function isTelegramAuthSessionExpiredError(error) {
+      const message = normalizeWhitespace(resolveTelegramFailureSource(error)).toLowerCase();
+      return (
+        message.includes('auth_session_expired') ||
+        message.includes('gateway_auth_invalid') ||
+        message.includes('auth_invalid_token') ||
+        message.includes('authorization token is invalid') ||
+        message.includes('invalid token') ||
+        message.includes('token is invalid') ||
+        message.includes('unauthorized')
+      );
+    }
+
+    function resolveTelegramMessageDisplayFailureText(error) {
+      return isTelegramAuthSessionExpiredError(error) ? '登录已过期，请重新登录' : '翻译失败';
+    }
+
+    function resolveTelegramMessageDisplayFailureReason(error, fallback) {
+      return isTelegramAuthSessionExpiredError(error) ? 'auth_session_expired' : (fallback || 'request_failed');
     }
 
     function ensureTelegramMessageDisplayProviderBadge(slot, provider) {
@@ -14500,10 +14541,10 @@ ${contactProfileInjectedPanelRuntime}
           }
         }], result);
       } catch (error) {
-        renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
+        renderMessageDisplayTranslationSlot(slot, 'failed', resolveTelegramMessageDisplayFailureText(error), {
           fingerprint,
           requestedAt: Date.now(),
-          reasonCode: 'request_failed',
+          reasonCode: resolveTelegramMessageDisplayFailureReason(error, 'request_failed'),
           targetLang,
           localeGeneration,
           direction: payload.direction,
@@ -15326,10 +15367,10 @@ ${contactProfileInjectedPanelRuntime}
           if (!(slot instanceof HTMLElement)) {
             continue;
           }
-          renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
+          renderMessageDisplayTranslationSlot(slot, 'failed', resolveTelegramMessageDisplayFailureText(item), {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
-            reasonCode: item.reasonCode || 'failed',
+            reasonCode: resolveTelegramMessageDisplayFailureReason(item, item.reasonCode || 'failed'),
             provider: item.provider,
             targetLang: item.targetLang,
             localeGeneration: record.localeGeneration,
@@ -15439,10 +15480,10 @@ ${contactProfileInjectedPanelRuntime}
           if (!(slot instanceof HTMLElement)) {
             continue;
           }
-          renderMessageDisplayTranslationSlot(slot, 'failed', '翻译失败', {
+          renderMessageDisplayTranslationSlot(slot, 'failed', resolveTelegramMessageDisplayFailureText(error), {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
-            reasonCode: 'request_failed',
+            reasonCode: resolveTelegramMessageDisplayFailureReason(error, 'request_failed'),
             targetLang,
             localeGeneration: record.localeGeneration,
             direction: record.payload && record.payload.direction
@@ -29814,10 +29855,10 @@ ${contactProfileInjectedPanelRuntime}
           }
         }], result);
       } catch (error) {
-        renderWhatsAppMessageDisplayTranslationSlot(root, 'failed', '翻译失败', {
+        renderWhatsAppMessageDisplayTranslationSlot(root, 'failed', resolveWhatsAppMessageDisplayFailureText(error), {
           fingerprint,
           requestedAt: Date.now(),
-          reasonCode: 'request_failed',
+          reasonCode: resolveWhatsAppMessageDisplayFailureReason(error, 'request_failed'),
           clientMessageId: payload.clientMessageId,
           targetLang,
           localeGeneration,
@@ -29914,6 +29955,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!message) {
         return 'AI 重翻失败';
       }
+      if (isWhatsAppAuthSessionExpiredError(message)) {
+        return '登录已过期，请重新登录';
+      }
       if (message.includes('runtime_controller_not_found')) {
         return '运行时桥接不可用';
       }
@@ -29932,11 +29976,42 @@ ${contactProfileInjectedPanelRuntime}
       return 'AI 重翻失败';
     }
 
-    function resolveWhatsAppMessageDisplayFailureText(item) {
-      const reason = normalizeText(
-        (item && (item.reasonCode || item.errorCode || item.message || item.errorMessage)) || ''
+    function resolveWhatsAppFailureSource(error) {
+      if (error instanceof Error) {
+        return error.message;
+      }
+      if (error && typeof error === 'object') {
+        return [
+          error.reasonCode,
+          error.errorCode,
+          error.message,
+          error.errorMessage,
+          error.status,
+          error.provider
+        ].filter(Boolean).join(' ');
+      }
+      return String(error || '');
+    }
+
+    function isWhatsAppAuthSessionExpiredError(error) {
+      const message = normalizeText(resolveWhatsAppFailureSource(error)).toLowerCase();
+      return (
+        message.includes('auth_session_expired') ||
+        message.includes('gateway_auth_invalid') ||
+        message.includes('auth_invalid_token') ||
+        message.includes('authorization token is invalid') ||
+        message.includes('invalid token') ||
+        message.includes('token is invalid') ||
+        message.includes('unauthorized')
       );
+    }
+
+    function resolveWhatsAppMessageDisplayFailureText(item) {
+      const reason = normalizeText(resolveWhatsAppFailureSource(item));
       const provider = normalizeText(item && item.provider);
+      if (isWhatsAppAuthSessionExpiredError(reason)) {
+        return '登录已过期，请重新登录';
+      }
       if (
         provider === 'ai-context' ||
         reason.includes('translation_ai_context') ||
@@ -29945,6 +30020,10 @@ ${contactProfileInjectedPanelRuntime}
         return resolveWhatsAppAIRetranslateFailureText(reason);
       }
       return '翻译失败';
+    }
+
+    function resolveWhatsAppMessageDisplayFailureReason(error, fallback) {
+      return isWhatsAppAuthSessionExpiredError(error) ? 'auth_session_expired' : (fallback || 'request_failed');
     }
 
     function setWhatsAppMessageDisplayRetranslatePending(slot, pending) {
@@ -30910,10 +30989,10 @@ ${contactProfileInjectedPanelRuntime}
           if (!isWhatsAppMessageDisplayTranslationRecordCurrent(record, targetLang)) {
             return;
           }
-          renderWhatsAppMessageDisplayTranslationSlot(record.root, 'failed', '翻译失败', {
+          renderWhatsAppMessageDisplayTranslationSlot(record.root, 'failed', resolveWhatsAppMessageDisplayFailureText(error), {
             fingerprint: record.fingerprint,
             requestedAt: Date.now(),
-            reasonCode: 'request_failed',
+            reasonCode: resolveWhatsAppMessageDisplayFailureReason(error, 'request_failed'),
             targetLang,
             localeGeneration: record.localeGeneration,
             direction: record.payload.direction
