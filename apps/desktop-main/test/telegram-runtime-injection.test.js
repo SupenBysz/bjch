@@ -1718,7 +1718,12 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(source, /const fallbackLeft = 76;/);
   assert.match(source, /const minLeft = 76;/);
   assert.match(source, /Math\.max\(avatarRight \+ 10, minLeft\)/);
-  assert.doesNotMatch(source, /findConversationTitleNode\(row\)[\s\S]*safeLeft = Math\.max/);
+  const safeLeftStart = source.indexOf('function resolveConversationTagSafeLeft(row, host)');
+  const safeLeftEnd = source.indexOf('function resolveConversationTagSafeTop(row)', safeLeftStart);
+  assert.notEqual(safeLeftStart, -1);
+  assert.notEqual(safeLeftEnd, -1);
+  const safeLeftSnippet = source.slice(safeLeftStart, safeLeftEnd);
+  assert.doesNotMatch(safeLeftSnippet, /findConversationTitleNode\(row\)/);
   assert.doesNotMatch(source, /resolveVisibleElementRightOffset\(row, \[\s*'img',\s*'canvas'/);
   const tagStyleStart = source.indexOf('.kt4-telegram-conversation-tags {');
   const tagStyleEnd = source.indexOf('.kt4-telegram-native-chat-tag-row > .kt4-telegram-conversation-tags,');

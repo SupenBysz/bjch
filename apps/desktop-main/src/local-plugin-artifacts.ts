@@ -3275,6 +3275,31 @@ ${contactProfileInjectedPanelRuntime}
       return Math.min(fallbackLeft, maxLeft);
     }
 
+    function resolveConversationTagSafeTop(row) {
+      if (!(row instanceof HTMLElement)) {
+        return 28;
+      }
+      const rowRect = row.getBoundingClientRect();
+      if (!rowRect || rowRect.height <= 0) {
+        return 28;
+      }
+      const titleNode = findConversationTitleNode(row);
+      if (titleNode instanceof HTMLElement && isElementVisible(titleNode)) {
+        const titleRect = titleNode.getBoundingClientRect();
+        if (
+          titleRect
+          && titleRect.height > 0
+          && titleRect.bottom > rowRect.top
+          && titleRect.bottom < rowRect.bottom
+        ) {
+          const candidate = Math.round(titleRect.bottom - rowRect.top + 3);
+          const maxTop = Math.max(4, Math.round(rowRect.height - 20));
+          return Math.min(Math.max(candidate, 4), maxTop);
+        }
+      }
+      return Math.min(28, Math.max(4, Math.round(rowRect.height - 20)));
+    }
+
     function findConversationHeaderWrapperNode(host) {
       if (!(host instanceof HTMLElement)) {
         return null;
@@ -5116,6 +5141,16 @@ ${contactProfileInjectedPanelRuntime}
         } else {
           scope.style.removeProperty('--kt4-contact-list-tags-left');
           strip.style.removeProperty('--kt4-contact-list-tags-left');
+        }
+        const safeTop = resolveConversationTagSafeTop(
+          conversationRow instanceof HTMLElement ? conversationRow : scope
+        );
+        if (safeTop > 0) {
+          scope.style.setProperty('--kt4-contact-list-tags-top', safeTop + 'px');
+          strip.style.setProperty('--kt4-contact-list-tags-top', '0px');
+        } else {
+          scope.style.removeProperty('--kt4-contact-list-tags-top');
+          strip.style.removeProperty('--kt4-contact-list-tags-top');
         }
       }
 
@@ -17758,16 +17793,18 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   position: absolute !important;
   left: var(--kt4-contact-list-tags-left, 76px) !important;
   right: var(--kt4-contact-list-tags-right, 54px) !important;
-  top: 0 !important;
-  bottom: 4px !important;
-  max-height: calc(100% - 6px) !important;
+  top: var(--kt4-contact-list-tags-top, 28px) !important;
+  bottom: auto !important;
+  height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px) !important;
+  max-height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px) !important;
   overflow: hidden !important;
 }
 
 .kt4-telegram-conversation-tag-layer > .kt4-telegram-conversation-tags {
   left: 0 !important;
   right: 0 !important;
-  bottom: 0 !important;
+  top: 0 !important;
+  bottom: auto !important;
   max-height: 100% !important;
 }
 
@@ -17775,11 +17812,12 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
   position: absolute !important;
   left: var(--kt4-contact-list-tags-left, 76px);
   right: var(--kt4-contact-list-tags-right, 54px);
-  bottom: 4px;
+  top: var(--kt4-contact-list-tags-top, 28px);
+  bottom: auto;
   z-index: 4;
   display: flex;
-  align-items: flex-end;
-  align-content: flex-end;
+  align-items: flex-start;
+  align-content: flex-start;
   flex-wrap: wrap;
   gap: 3px 4px;
   width: auto;
@@ -17825,8 +17863,8 @@ body[data-kt4-desktop-theme="dark"] .kt4-telegram-translation-preview-shell[data
 
 .kt4-telegram-conversation-tags-track {
   display: flex;
-  align-items: flex-end;
-  align-content: flex-end;
+  align-items: flex-start;
+  align-content: flex-start;
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
@@ -26968,6 +27006,31 @@ ${contactProfileInjectedPanelRuntime}
       return Math.min(Math.max(safeLeft || fallbackLeft, minLeft), maxLeft);
     }
 
+    function resolveWhatsAppConversationTagSafeTop(rowHost) {
+      if (!(rowHost instanceof HTMLElement)) {
+        return 28;
+      }
+      const rowRect = rowHost.getBoundingClientRect();
+      if (!rowRect || rowRect.height <= 0) {
+        return 28;
+      }
+      const titleNode = findWhatsAppConversationRowTitleNode(rowHost);
+      if (titleNode instanceof HTMLElement && isElementVisible(titleNode)) {
+        const titleRect = titleNode.getBoundingClientRect();
+        if (
+          titleRect
+          && titleRect.height > 0
+          && titleRect.bottom > rowRect.top
+          && titleRect.bottom < rowRect.bottom
+        ) {
+          const candidate = Math.round(titleRect.bottom - rowRect.top + 3);
+          const maxTop = Math.max(4, Math.round(rowRect.height - 20));
+          return Math.min(Math.max(candidate, 4), maxTop);
+        }
+      }
+      return Math.min(28, Math.max(4, Math.round(rowRect.height - 20)));
+    }
+
     function renderWhatsAppConversationTagSlot(node, row) {
       if (!(node instanceof HTMLElement) || !row) {
         return null;
@@ -27001,6 +27064,14 @@ ${contactProfileInjectedPanelRuntime}
       } else {
         tagHost.style.removeProperty('--kt4-contact-list-tags-left');
         slot.style.removeProperty('--kt4-contact-list-tags-left');
+      }
+      const safeTop = resolveWhatsAppConversationTagSafeTop(rowHost);
+      if (safeTop > 0) {
+        tagHost.style.setProperty('--kt4-contact-list-tags-top', safeTop + 'px');
+        slot.style.setProperty('--kt4-contact-list-tags-top', '0px');
+      } else {
+        tagHost.style.removeProperty('--kt4-contact-list-tags-top');
+        slot.style.removeProperty('--kt4-contact-list-tags-top');
       }
       if (slot.parentElement !== tagHost) {
         tagHost.appendChild(slot);
@@ -31899,9 +31970,10 @@ const whatsappAdapterStyles = String.raw`
 .kt4-conversation-row-decoration-tags {
   left: var(--kt4-contact-list-tags-left, 76px);
   right: var(--kt4-contact-list-tags-right, 54px);
-  top: 0;
-  bottom: 4px;
-  max-height: calc(100% - 6px);
+  top: var(--kt4-contact-list-tags-top, 28px);
+  bottom: auto;
+  height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px);
+  max-height: calc(100% - var(--kt4-contact-list-tags-top, 28px) - 4px);
   overflow: hidden;
 }
 
@@ -31914,7 +31986,8 @@ const whatsappAdapterStyles = String.raw`
 .kt4-conversation-row-decoration-tags > .kt4-whatsapp-conversation-tag-slot {
   left: 0 !important;
   right: 0 !important;
-  bottom: 0 !important;
+  top: 0 !important;
+  bottom: auto !important;
   max-height: 100% !important;
 }
 
@@ -32021,7 +32094,8 @@ const whatsappAdapterStyles = String.raw`
   position: absolute !important;
   left: var(--kt4-contact-list-tags-left, 76px);
   right: var(--kt4-contact-list-tags-right, 54px);
-  bottom: 4px;
+  top: var(--kt4-contact-list-tags-top, 4px);
+  bottom: auto;
   z-index: 4;
   display: block;
   max-height: 100%;
@@ -32184,8 +32258,8 @@ body[data-kt4-desktop-theme="light"] .kt4-whatsapp-duplicate-fan-detail__row--he
 
 .kt4-whatsapp-conversation-tag-strip {
   display: flex;
-  align-items: flex-end;
-  align-content: flex-end;
+  align-items: flex-start;
+  align-content: flex-start;
   flex-wrap: wrap;
   gap: 3px 4px;
   min-width: 0;

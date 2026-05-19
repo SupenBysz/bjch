@@ -9,10 +9,12 @@ import type {
   ContactProfileImportSnapshotResponseV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
+  ContactProfileSummaryVisibilityPreferenceV1,
   ContactProfileSyncStatusV1,
   ContactTagsResponseV1,
   ContactTagSchemaV1,
   PatchContactProfileRequestV1,
+  PatchContactProfileSummaryVisibilityPreferenceRequestV1,
   PatchContactTagsRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
@@ -115,6 +117,15 @@ export interface ContactProfileClient extends ServiceClient {
     auth: ContactProfileAuthContext,
     correlationId: string
   ): Promise<ContactProfileSyncStatusV1>;
+  getSummaryVisibilityPreference(
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileSummaryVisibilityPreferenceV1>;
+  upsertSummaryVisibilityPreference(
+    payload: PatchContactProfileSummaryVisibilityPreferenceRequestV1,
+    auth: ContactProfileAuthContext,
+    correlationId: string
+  ): Promise<ContactProfileSummaryVisibilityPreferenceV1>;
 }
 
 export interface ContactProfileClientOptions extends ServiceClientFactoryOptions {
@@ -132,9 +143,18 @@ function buildKt4AuthHeaders(auth: ContactProfileAuthContext) {
   }
   if (auth.userId) {
     headers['X-Debug-User-Id'] = auth.userId;
+    headers['X-KT4-Actor-Id'] = auth.userId;
+    headers['X-KT4-Actor-User-Id'] = auth.userId;
+    headers['X-KT4-User-Id'] = auth.userId;
+  }
+  if (auth.username) {
+    headers['X-KT4-Actor-Username'] = auth.username;
   }
   if (auth.tenantId) {
     headers['X-Debug-Tenant-Id'] = auth.tenantId;
+    headers['X-KT4-Tenant-Id'] = auth.tenantId;
+    headers['X-KT4-Actor-Org-Id'] = auth.tenantId;
+    headers['X-KT4-Institution-Id'] = auth.tenantId;
   }
 
   return headers;
@@ -379,6 +399,32 @@ export function createContactProfileClient(options: ContactProfileClientOptions)
           correlationId
         },
         'contact_profile_get_sync_status_failed'
+      );
+    },
+    async getSummaryVisibilityPreference(auth, correlationId) {
+      return sendKt4Request<never, ContactProfileSummaryVisibilityPreferenceV1>(
+        {
+          method: 'GET',
+          endpoint: '/api/v1/contact-profile/preferences/summary-visibility',
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_get_summary_visibility_preference_failed'
+      );
+    },
+    async upsertSummaryVisibilityPreference(payload, auth, correlationId) {
+      return sendKt4Request<
+        PatchContactProfileSummaryVisibilityPreferenceRequestV1,
+        ContactProfileSummaryVisibilityPreferenceV1
+      >(
+        {
+          method: 'PUT',
+          endpoint: '/api/v1/contact-profile/preferences/summary-visibility',
+          payload,
+          headers: buildKt4AuthHeaders(auth),
+          correlationId
+        },
+        'contact_profile_upsert_summary_visibility_preference_failed'
       );
     }
   };

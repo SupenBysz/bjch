@@ -296,6 +296,7 @@ interface DuplicateFanWindowContextPayload {
   username?: string | null;
   phone?: string | null;
   externalUid?: string | null;
+  avatarUrl?: string | null;
 }
 
 type WhatsAppDuplicateFanBadgeState = {
@@ -10188,10 +10189,65 @@ export function App() {
             externalUid:
               typeof selectedObservedIdentity?.uid === 'string'
                 ? selectedObservedIdentity.uid
-                : contactProfileObservedConversation?.peerId ?? null
+                : contactProfileObservedConversation?.peerId ?? null,
+            avatarUrl:
+              typeof selectedObservedIdentity?.avatarUrl === 'string'
+                ? selectedObservedIdentity.avatarUrl
+                : selectedInstance.cachedAvatarUrl ?? null
           }
         : undefined;
-    return duplicateFanContextPayload ?? null;
+    if (duplicateFanContextPayload) {
+      return duplicateFanContextPayload;
+    }
+
+    const lastPreference = summary?.localPersistence?.workspacePreference;
+    const lastWhatsAppInstanceId =
+      lastPreference?.lastPlatform === 'whatsapp' ? lastPreference.lastInstanceId ?? null : null;
+    const fallbackInstance =
+      summary?.localPersistence?.instances?.find(
+        (instance) => instance.platform === 'whatsapp' && instance.instanceId === lastWhatsAppInstanceId
+      ) ??
+      summary?.localPersistence?.instances?.find(
+        (instance) => instance.platform === 'whatsapp' && instance.status === 'authenticated'
+      ) ??
+      null;
+    if (!fallbackInstance) {
+      return null;
+    }
+    const fallbackObservedState =
+      summary?.pluginObserved?.platforms.find(
+        (platformState) =>
+          platformState.targetPlatform === 'whatsapp' &&
+          (!platformState.accountId || platformState.accountId === fallbackInstance.instanceId)
+      ) ?? null;
+    const fallbackIdentity = fallbackObservedState?.identity;
+    const fallbackUid =
+      fallbackIdentity?.uid ??
+      fallbackIdentity?.phone ??
+      fallbackIdentity?.username ??
+      fallbackInstance.cachedUid ??
+      null;
+    return {
+      platform: 'whatsapp',
+      instanceId: fallbackInstance.instanceId,
+      accountDisplayName:
+        fallbackIdentity?.displayName ??
+        fallbackIdentity?.username ??
+        fallbackInstance.cachedDisplayName ??
+        fallbackInstance.displayName ??
+        null,
+      accountUid: fallbackUid,
+      conversationId: null,
+      peerId: null,
+      conversationTitle: null,
+      username: typeof fallbackIdentity?.username === 'string' ? fallbackIdentity.username : null,
+      phone: typeof fallbackIdentity?.phone === 'string' ? fallbackIdentity.phone : fallbackUid,
+      externalUid: typeof fallbackIdentity?.uid === 'string' ? fallbackIdentity.uid : fallbackUid,
+      avatarUrl:
+        typeof fallbackIdentity?.avatarUrl === 'string'
+          ? fallbackIdentity.avatarUrl
+          : fallbackInstance.cachedAvatarUrl ?? null
+    };
   };
 
   const openDuplicateFanDetectionEntry = () => {

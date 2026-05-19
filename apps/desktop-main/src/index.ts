@@ -85,6 +85,12 @@ import type {
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
@@ -5709,6 +5715,26 @@ function resolveContactProfileSummaryVisibilityOverrides() {
   );
 }
 
+async function syncContactProfileSummaryVisibilityPreferenceFromServer(source: string) {
+  if (authRuntime.snapshot().status !== 'authenticated') {
+    return;
+  }
+  try {
+    const preference = await contactProfileRuntime.getSummaryVisibilityPreference();
+    await localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId,
+      contactProfileSummaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(
+        preference.summaryVisibilityOverrides
+      )
+    });
+  } catch (error) {
+    console.warn('[contact-profile-preference] server summary visibility sync failed', {
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
 async function patchRuntimeConversationLanguageDecoration(
   platform: RuntimePlatform,
   instanceId: string | null | undefined,
@@ -7204,6 +7230,7 @@ async function hydrateAuthenticatedDesktopState(
   await localPersistenceRuntime.restore({
     userId: snapshot.userId
   });
+  await syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`);
 
   if (snapshot.userId) {
     await conversationArchiveRuntime.open(snapshot.userId);
@@ -18872,6 +18899,32 @@ ipcMain.handle(
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1> => duplicateFanRuntime.applyDecision(args)
 );
 
+
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-list-bindable-tickets',
+  async (
+    _event,
+    args: DesktopValidContactBindableTicketListRequestV1
+  ): Promise<DesktopValidContactBindableTicketListResponseV1> => duplicateFanRuntime.listBindableValidContactTickets(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-list-platform-account-candidates',
+  async (
+    _event,
+    args: DesktopValidContactPlatformAccountCandidateListRequestV1
+  ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1> => duplicateFanRuntime.listValidContactPlatformAccountCandidates(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-bind-selected-platform-account-to-ticket',
+  async (
+    _event,
+    args: DesktopValidContactBindSelectedPlatformAccountRequestV1
+  ): Promise<DesktopValidContactAccountBindingListResponseV1> => duplicateFanRuntime.bindSelectedPlatformAccountToTicket(args)
+);
+
 ipcMain.handle(
   'kt4-desktop:duplicate-fan-workbench-snapshot',
   async (): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.getSnapshot()
@@ -19021,9 +19074,13 @@ ipcMain.handle('kt4-desktop:set-default-customer-language', async (_event, langu
 ipcMain.handle(
   'kt4-desktop:set-contact-profile-summary-visibility-overrides',
   async (_event, overrides: Record<string, boolean> | null) => {
+    const normalizedOverrides = normalizeContactProfileSummaryVisibilityOverrides(overrides);
+    await contactProfileRuntime.upsertSummaryVisibilityPreference({
+      summaryVisibilityOverrides: normalizedOverrides
+    });
     const snapshot = await localPersistenceRuntime.setWorkspacePreference({
       userId: authRuntime.snapshot().userId,
-      contactProfileSummaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(overrides)
+      contactProfileSummaryVisibilityOverrides: normalizedOverrides
     });
     await refreshWorkspaceConversationDecorations().catch((error) => {
       console.warn('[workspace-preference] contact profile summary refresh failed', {

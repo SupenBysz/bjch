@@ -11,7 +11,13 @@ import type {
   DesktopDuplicateFanPlatformV1,
   DesktopDuplicateFanScopeTypeV1,
   DesktopDuplicateFanSourceModeV1,
-  DesktopDuplicateFanTargetRefV1
+  DesktopDuplicateFanTargetRefV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1
 } from '@kt4/contracts';
 import type { DuplicateFanAuthContext, DuplicateFanClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
@@ -20,6 +26,9 @@ export interface DuplicateFanRuntime {
   check(input: DesktopDuplicateFanCheckRequestV1): Promise<DesktopDuplicateFanCheckResponseV1>;
   checkBatch(input: DesktopDuplicateFanBatchCheckRequestV1): Promise<DesktopDuplicateFanBatchCheckResponseV1>;
   applyDecision(input: DesktopDuplicateFanApplyDecisionRequestV1): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
+  listBindableValidContactTickets(input: DesktopValidContactBindableTicketListRequestV1): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  listValidContactPlatformAccountCandidates(input: DesktopValidContactPlatformAccountCandidateListRequestV1): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  bindSelectedPlatformAccountToTicket(input: DesktopValidContactBindSelectedPlatformAccountRequestV1): Promise<DesktopValidContactAccountBindingListResponseV1>;
 }
 
 interface DuplicateFanRuntimeOptions {
@@ -239,6 +248,46 @@ function normalizeDecisionInput(input: DesktopDuplicateFanApplyDecisionRequestV1
   };
 }
 
+
+function normalizeBindableTicketListInput(
+  input: DesktopValidContactBindableTicketListRequestV1
+): DesktopValidContactBindableTicketListRequestV1 {
+  return {
+    platform: 'whatsapp',
+    page: Number.isFinite(input.page) ? Number(input.page) : 1,
+    pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 20
+  };
+}
+
+function normalizePlatformAccountCandidateListInput(
+  input: DesktopValidContactPlatformAccountCandidateListRequestV1
+): DesktopValidContactPlatformAccountCandidateListRequestV1 {
+  return {
+    platform: 'whatsapp',
+    ticketId: trimString(input.ticketId) || undefined,
+    keyword: trimString(input.keyword) || undefined,
+    onlineOnly: input.onlineOnly ?? true,
+    addableOnly: input.addableOnly ?? false,
+    page: Number.isFinite(input.page) ? Number(input.page) : 1,
+    pageSize: Number.isFinite(input.pageSize) ? Number(input.pageSize) : 50
+  };
+}
+
+function normalizeTicketBindingInput(
+  input: DesktopValidContactBindSelectedPlatformAccountRequestV1
+): DesktopValidContactBindSelectedPlatformAccountRequestV1 {
+  const ticketId = trimString(input.ticketId);
+  const platformAccountId = trimString(input.platformAccountId);
+  if (!ticketId || !platformAccountId) {
+    throw new Error('valid_contact_bind_target_required');
+  }
+  return {
+    ticketId,
+    platform: 'whatsapp',
+    platformAccountId
+  };
+}
+
 export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): DuplicateFanRuntime {
   return {
     async check(input) {
@@ -266,6 +315,33 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('duplicate-fan-decision')
+      );
+    },
+    async listBindableValidContactTickets(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeBindableTicketListInput(input);
+      return options.client.listBindableValidContactTickets(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-bindable-tickets')
+      );
+    },
+    async listValidContactPlatformAccountCandidates(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizePlatformAccountCandidateListInput(input);
+      return options.client.listValidContactPlatformAccountCandidates(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-account-candidates')
+      );
+    },
+    async bindSelectedPlatformAccountToTicket(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeTicketBindingInput(input);
+      return options.client.bindSelectedPlatformAccountToTicket(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-bind-ticket-account')
       );
     }
   };

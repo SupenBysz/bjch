@@ -13,10 +13,12 @@ import type {
   ContactProfileListItemV1,
   ContactProfileListRequestV1,
   ContactProfileListResponseV1,
+  ContactProfileSummaryVisibilityPreferenceV1,
   ContactProfileSyncStatusV1,
   ContactTagSchemaV1,
   ContactTagsResponseV1,
   PatchContactProfileRequestV1,
+  PatchContactProfileSummaryVisibilityPreferenceRequestV1,
   PatchContactTagsRequestV1,
   UpdateContactProfileResponseV1
 } from '@kt4/contracts';
@@ -136,6 +138,10 @@ export interface ContactProfileRuntime {
     row: ContactConversationListLookupV1
   ): ConversationListMatchedContactContext | null;
   getSyncStatus(accountId: string): Promise<ContactProfileSyncStatusV1>;
+  getSummaryVisibilityPreference(): Promise<ContactProfileSummaryVisibilityPreferenceV1>;
+  upsertSummaryVisibilityPreference(
+    payload: PatchContactProfileSummaryVisibilityPreferenceRequestV1
+  ): Promise<ContactProfileSummaryVisibilityPreferenceV1>;
   findCachedMatch(args: ContactProfileCachedMatchRequest): Promise<ContactProfileCachedMatchResponse>;
   resolveObservedConversation(
     args: ContactProfileObservedConversationResolveRequest
@@ -253,6 +259,20 @@ function shouldUseContactProfileCacheFallback(error: unknown) {
   }
 
   return true;
+}
+
+function isContactProfileNotFoundError(error: unknown) {
+  const message = (error instanceof Error ? error.message : String(error)).trim().toLowerCase();
+  if (!message) {
+    return false;
+  }
+  return (
+    message.includes('not_found') ||
+    message.includes('not found') ||
+    message.includes('"code":"not_found"') ||
+    message.includes('"message":"not found"') ||
+    message.includes('404')
+  );
 }
 
 function didSyncStatusChange(left: ContactProfileSyncStatusV1 | undefined, right: ContactProfileSyncStatusV1) {
@@ -1098,8 +1118,43 @@ export function createContactProfileRuntime(options: ContactProfileRuntimeOption
       deviceId: authSnapshot.deviceId,
       userId: authSnapshot.userId,
       username: authSnapshot.username,
-      tenantId: authSnapshot.userId
+      tenantId: authSnapshot.privateRuntime?.tenantId || authSnapshot.privateRuntime?.customerId
     };
+  }
+
+  function enqueueCachedDetailBackfill(accountId: string, detail: ContactProfileDetailV1, source: string) {
+    const normalizedAccountId = accountId.trim();
+    const targetUid = detail.contact.targetUid?.trim();
+    if (!normalizedAccountId || !targetUid) {
+      return;
+    }
+    void options.client.createContactProfile(
+      normalizedAccountId,
+      {
+        targetUid,
+        displayName: detail.contact.displayName?.trim() || targetUid,
+        avatarUrl: detail.contact.avatarUrl,
+        avatarAssetId: detail.contact.avatarAssetId,
+        profileData: detail.profileData ?? {},
+        tagValues: detail.tagValues ?? []
+      },
+      buildAuthContext(),
+      buildCorrelationId('contact-profile-cache-backfill')
+    ).then(async (result) => {
+      const hydrated: UpdateContactProfileResponseV1 = {
+        ...result,
+        profile: await options.avatarCacheRuntime.resolveContactProfileDetail(result.profile)
+      };
+      contactDetailCache.set(`${normalizedAccountId}|${hydrated.profile.contact.id}`, hydrated.profile);
+      await options.cacheRuntime.cacheDetail(normalizedAccountId, hydrated.profile);
+    }).catch((error) => {
+      console.warn('[contact-profile-cache] cached detail backfill failed', {
+        source,
+        accountId: normalizedAccountId,
+        contactId: detail.contact.id,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    });
   }
 
   function invalidateAccountScopedCache(accountId: string) {
@@ -1923,6 +1978,14 @@ async function resolveConversationListMatchedContactContext(
         });
         return hydrated;
       } catch (error) {
+        if (cached && isContactProfileNotFoundError(error)) {
+          enqueueCachedDetailBackfill(normalizedAccountId, cached, 'get-contact-profile');
+          console.warn('[contact-profile-runtime] detail restored from local cache and queued for backfill', {
+            accountId: normalizedAccountId,
+            contactId: normalizedContactId
+          });
+          return cached;
+        }
         if (!cached || !shouldUseContactProfileCacheFallback(error)) {
           evictContactFromAccountScopedCache(normalizedAccountId, normalizedContactId);
           try {
@@ -2217,6 +2280,23 @@ async function resolveConversationListMatchedContactContext(
       syncStatusCache.set(normalizedAccountId, result);
       return result;
     },
+    async getSummaryVisibilityPreference() {
+      return options.client.getSummaryVisibilityPreference(
+        buildAuthContext(),
+        buildCorrelationId('contact-profile-summary-visibility')
+      );
+    },
+    async upsertSummaryVisibilityPreference(payload) {
+      const result = await options.client.upsertSummaryVisibilityPreference(
+        {
+          summaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(payload.summaryVisibilityOverrides)
+        },
+        buildAuthContext(),
+        buildCorrelationId('contact-profile-summary-visibility-upsert')
+      );
+      conversationListDecorationCache.clear();
+      return result;
+    },
     async findCachedMatch(args) {
       const normalizedAccountId = args.accountId.trim();
       const cached = await options.cacheRuntime.findCachedMatch(args);
@@ -2282,6 +2362,27 @@ async function resolveConversationListMatchedContactContext(
           detail
         };
       } catch (error) {
+        if (isContactProfileNotFoundError(error) && cached.detail) {
+          const detail = await options.avatarCacheRuntime.resolveContactProfileDetail(cached.detail);
+          const matched =
+            (
+              await options.avatarCacheRuntime.resolveContactProfileListItems([detail.contact], {
+                start: 0,
+                limit: 1
+              })
+            )[0] ?? detail.contact;
+          contactDetailCache.set(`${normalizedAccountId}|${detail.contact.id}`, detail);
+          enqueueCachedDetailBackfill(normalizedAccountId, detail, 'cached-match');
+          console.warn('[contact-profile-runtime] cached match queued for server backfill', {
+            accountId: normalizedAccountId,
+            contactId: detail.contact.id
+          });
+          return {
+            ...cached,
+            matched,
+            detail
+          };
+        }
         if (!shouldUseContactProfileCacheFallback(error)) {
           evictContactFromAccountScopedCache(normalizedAccountId, cachedContactId);
           try {

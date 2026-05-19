@@ -46,6 +46,12 @@ import type {
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
   DesktopSupportAttachmentPreviewV1,
   Kt4InvitationAcceptRequestV1,
   Kt4InvitationAcceptResultV1,
@@ -769,6 +775,15 @@ export interface DesktopBridgeApi {
   applyDuplicateFanDecision(
     args: DesktopDuplicateFanApplyDecisionRequestV1
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
+  listBindableValidContactTickets(
+    args: DesktopValidContactBindableTicketListRequestV1
+  ): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  listValidContactPlatformAccountCandidates(
+    args: DesktopValidContactPlatformAccountCandidateListRequestV1
+  ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  bindSelectedValidContactPlatformAccountToTicket(
+    args: DesktopValidContactBindSelectedPlatformAccountRequestV1
+  ): Promise<DesktopValidContactAccountBindingListResponseV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -1480,6 +1495,15 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async applyDuplicateFanDecision(args) {
     return invokeDesktopChannel('duplicate-fan-apply-decision', args);
+  },
+  async listBindableValidContactTickets(args) {
+    return invokeDesktopChannel('valid-contact-list-bindable-tickets', args);
+  },
+  async listValidContactPlatformAccountCandidates(args) {
+    return invokeDesktopChannel('valid-contact-list-platform-account-candidates', args);
+  },
+  async bindSelectedValidContactPlatformAccountToTicket(args) {
+    return invokeDesktopChannel('valid-contact-bind-selected-platform-account-to-ticket', args);
   },
   async getDuplicateFanWorkbenchSnapshot() {
     return invokeDesktopChannel('duplicate-fan-workbench-snapshot');
