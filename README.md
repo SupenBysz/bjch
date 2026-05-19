@@ -163,6 +163,7 @@ npm run publish:desktop-update:minio -- --manifest-only --release-notes-file <re
 
 更多说明见：
 
+- [docs/wiki/Home.md](docs/wiki/Home.md)
 - [docs/local-development.md](docs/local-development.md)
 - [docs/development-plan.md](docs/development-plan.md)
 - [docs/device-runtime-env-init.md](docs/device-runtime-env-init.md)
