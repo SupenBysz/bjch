@@ -2274,6 +2274,7 @@ KT4Runtime.define({
     let conversationEditButtonOverlayButton = null;
     let conversationEditButtonOverlayBound = false;
     let conversationEditButtonHoveredRow = null;
+    let telegramTopicListCloseFallbackInstalled = false;
     let translationPreviewScheduled = false;
     let translationPreviewBoundInput = null;
     let translationPreviewBoundInputHandler = null;
@@ -4274,6 +4275,9 @@ ${contactProfileInjectedPanelRuntime}
             if (!(row instanceof HTMLElement) || seen.has(row) || !isElementVisible(row)) {
               return false;
             }
+            if (isInsideTelegramTopicListPanel(row)) {
+              return false;
+            }
             seen.add(row);
             const rect = row.getBoundingClientRect();
             if (rect.bottom < 0 || rect.top > window.innerHeight) {
@@ -5345,6 +5349,7 @@ ${contactProfileInjectedPanelRuntime}
     function rowHasConversationTagDecoration(rowHost) {
       return !!(
         rowHost instanceof HTMLElement &&
+        !isInsideTelegramTopicListPanel(rowHost) &&
         (
           rowHost.classList.contains('kt4-telegram-conversation-decoration-row') ||
           rowHost.querySelector('.kt4-telegram-conversation-tags[data-kt4-owned="true"]') ||
@@ -5391,6 +5396,9 @@ ${contactProfileInjectedPanelRuntime}
     function resolveConversationEditButtonRowData(node) {
       const rowHost = normalizeConversationRowNode(node);
       if (!(rowHost instanceof HTMLElement) || !isElementVisible(rowHost)) {
+        return null;
+      }
+      if (isInsideTelegramTopicListPanel(rowHost)) {
         return null;
       }
       const rowRect = rowHost.getBoundingClientRect();
@@ -6411,6 +6419,9 @@ ${contactProfileInjectedPanelRuntime}
         if (!(row instanceof HTMLElement) || seen.has(row)) {
           continue;
         }
+        if (isInsideTelegramTopicListPanel(row)) {
+          continue;
+        }
         if (!isElementVisible(row)) {
           continue;
         }
@@ -6475,7 +6486,64 @@ ${contactProfileInjectedPanelRuntime}
       );
     }
 
+    function isInsideTelegramTopicListPanel(node) {
+      if (!(node instanceof Node)) {
+        return false;
+      }
+      const panel = findTelegramTopicListPanel();
+      return panel instanceof HTMLElement && panel.contains(node);
+    }
+
+    function clearTelegramTopicListPanelConversationDecorations() {
+      const panel = findTelegramTopicListPanel();
+      if (!(panel instanceof HTMLElement)) {
+        return false;
+      }
+      let changed = false;
+      panel
+        .querySelectorAll(
+          '.kt4-telegram-conversation-tags[data-kt4-owned="true"], ' +
+          '.kt4-telegram-header-tags[data-kt4-owned="true"], ' +
+          '.kt4-conversation-row-decoration-layer[data-kt4-owned="true"], ' +
+          '.kt4-telegram-conversation-edit-button[data-kt4-owned="true"]'
+        )
+        .forEach((node) => {
+          if (node instanceof HTMLElement) {
+            node.remove();
+            changed = true;
+          }
+        });
+      panel
+        .querySelectorAll(
+          '.kt4-telegram-conversation-decoration-row, ' +
+          '.kt4-telegram-conversation-edit-row, ' +
+          '.kt4-telegram-conversation-edit-row-hover, ' +
+          '.kt4-telegram-row-with-tags, ' +
+          '.kt4-telegram-conversation-tag-row, ' +
+          '.kt4-telegram-native-chat-tag-row-active'
+        )
+        .forEach((node) => {
+          if (!(node instanceof HTMLElement)) {
+            return;
+          }
+          restoreConversationTitleForTagRow(node);
+          restoreConversationLastMessagePrefixForTagRow(node);
+          node.classList.remove('kt4-telegram-conversation-decoration-row');
+          node.classList.remove('kt4-telegram-conversation-edit-row');
+          node.classList.remove('kt4-telegram-conversation-edit-row-hover');
+          node.classList.remove('kt4-telegram-row-with-tags');
+          node.classList.remove('kt4-telegram-conversation-tag-row');
+          node.classList.remove('kt4-telegram-native-chat-tag-row-active');
+          changed = true;
+        });
+      return changed;
+    }
+
     function renderConversationTagStrip(node, decoration) {
+      if (isInsideTelegramTopicListPanel(node)) {
+        clearTelegramTopicListPanelConversationDecorations();
+        return;
+      }
       const host = findConversationTagStripHost(node);
       renderOwnedTagStrip(host, 'kt4-telegram-conversation-tags', decoration);
     }
@@ -16516,6 +16584,8 @@ ${contactProfileInjectedPanelRuntime}
 
     function runLiveDomProbe() {
       domProbeScheduled = false;
+      installTelegramTopicListCloseFallback();
+      clearTelegramTopicListPanelConversationDecorations();
       probeTelegramRuntimeState();
       void probeTelegramPersistentIdentity();
 
@@ -16541,6 +16611,198 @@ ${contactProfileInjectedPanelRuntime}
       }
       domProbeScheduled = true;
       window.setTimeout(runLiveDomProbe, 80);
+    }
+
+    function findTelegramTopicListPanelCloseButton() {
+      const header = document.querySelector('#TopicListHeader');
+      if (!(header instanceof HTMLElement)) {
+        return null;
+      }
+      const candidates = Array.from(
+        header.querySelectorAll('button[aria-label="Close"], button[title="Close"], button')
+      );
+      for (const candidate of candidates) {
+        if (!(candidate instanceof HTMLElement) || !isElementVisible(candidate)) {
+          continue;
+        }
+        const label = [
+          candidate.getAttribute('aria-label') || '',
+          candidate.getAttribute('title') || '',
+          candidate.textContent || ''
+        ].join(' ').trim().toLowerCase();
+        if (!label || label.includes('close') || label.includes('关闭')) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+
+    function findTelegramTopicListPanel() {
+      const header = document.querySelector('#TopicListHeader');
+      if (!(header instanceof HTMLElement)) {
+        return null;
+      }
+      const panel = header.parentElement;
+      return panel instanceof HTMLElement ? panel : null;
+    }
+
+    function findTelegramTopicListPanelFromCloseButton(button) {
+      const header = button instanceof HTMLElement ? button.closest('#TopicListHeader') : null;
+      if (!(header instanceof HTMLElement)) {
+        return null;
+      }
+      const panel = header.parentElement;
+      return panel instanceof HTMLElement ? panel : null;
+    }
+
+    function restoreTelegramTopicListPanelFallbackStyles(reason) {
+      const panel = findTelegramTopicListPanel();
+      if (!(panel instanceof HTMLElement)) {
+        return false;
+      }
+      const hadFallback = panel.dataset.kt4TopicListCloseFallback;
+      const hadHiddenStyle =
+        panel.style.display === 'none' ||
+        panel.style.visibility === 'hidden' ||
+        panel.style.pointerEvents === 'none';
+      if (!hadFallback && !hadHiddenStyle) {
+        return false;
+      }
+      delete panel.dataset.kt4TopicListCloseFallback;
+      panel.dataset.kt4TopicListCloseFallbackRestored = reason || 'forum_open';
+      panel.style.display = '';
+      panel.style.visibility = '';
+      panel.style.pointerEvents = '';
+      return true;
+    }
+
+    function isTelegramForumRowClickTarget(target) {
+      if (!(target instanceof Node)) {
+        return false;
+      }
+      const row = target instanceof Element
+        ? target.closest('#LeftColumn-main .ListItem.forum, #LeftColumn-main .ListItem[class*="forum"]')
+        : null;
+      return row instanceof HTMLElement;
+    }
+
+    function recoverTelegramTopicListPanelIfForumOpen(reason) {
+      const forumOpen = document.querySelector(
+        '#LeftColumn-main .chat-list.forum-panel-open, #LeftColumn-main .chat-list[class*="forum-panel-open"]'
+      );
+      if (!(forumOpen instanceof HTMLElement)) {
+        return false;
+      }
+      const panel = findTelegramTopicListPanel();
+      if (!(panel instanceof HTMLElement) || isElementVisible(panel)) {
+        return false;
+      }
+      return restoreTelegramTopicListPanelFallbackStyles(reason || 'forum_open_recover');
+    }
+
+    function scheduleTelegramTopicListPanelRestore(reason) {
+      restoreTelegramTopicListPanelFallbackStyles(reason || 'forum_open');
+      window.setTimeout(() => {
+        restoreTelegramTopicListPanelFallbackStyles(reason || 'forum_open_delay');
+        recoverTelegramTopicListPanelIfForumOpen(reason || 'forum_open_recover');
+        clearTelegramTopicListPanelConversationDecorations();
+      }, 80);
+      window.setTimeout(() => {
+        recoverTelegramTopicListPanelIfForumOpen(reason || 'forum_open_recover_late');
+        clearTelegramTopicListPanelConversationDecorations();
+      }, 220);
+    }
+
+    function hideTelegramTopicListPanelFallback(panel, reason) {
+      if (!(panel instanceof HTMLElement) || !isElementVisible(panel)) {
+        return false;
+      }
+      panel.dataset.kt4TopicListCloseFallback = reason || 'close';
+      panel.style.display = 'none';
+      panel.style.visibility = 'hidden';
+      panel.style.pointerEvents = 'none';
+      document
+        .querySelectorAll('#LeftColumn-main .chat-list.forum-panel-open, #LeftColumn-main .chat-list[class*="forum-panel-open"]')
+        .forEach((node) => {
+          if (node instanceof HTMLElement) {
+            node.classList.remove('forum-panel-open');
+          }
+        });
+      document
+        .querySelectorAll(
+          '#LeftColumn-main .ListItem.selected-forum, #LeftColumn-main .ListItem[class*="selected-forum"]'
+        )
+        .forEach((node) => {
+          if (node instanceof HTMLElement) {
+            node.classList.remove('selected-forum');
+          }
+        });
+      scheduleConversationListDecorationUpdate();
+      scheduleConversationEditButtonUpdate();
+      return true;
+    }
+
+    function maybeHideTelegramTopicListPanelAfterNativeClose(button, reason) {
+      if (!(button instanceof HTMLElement)) {
+        return;
+      }
+      window.setTimeout(() => {
+        const panel = findTelegramTopicListPanelFromCloseButton(button);
+        if (!(panel instanceof HTMLElement) || !isElementVisible(panel)) {
+          return;
+        }
+        hideTelegramTopicListPanelFallback(panel, reason || 'native_close_noop');
+      }, 120);
+    }
+
+    function maybeClearTelegramStaleMainMenuBackdrop() {
+      const menu = document.querySelector('.Menu.compact.in-portal.main-menu');
+      if (!(menu instanceof HTMLElement)) {
+        return;
+      }
+      const menuRect = menu.getBoundingClientRect();
+      const backdrop = menu.querySelector('.backdrop');
+      if (!(backdrop instanceof HTMLElement)) {
+        return;
+      }
+      const backdropRect = backdrop.getBoundingClientRect();
+      const isStaleZeroMenu = menuRect.width < 1 && menuRect.height < 1 && backdropRect.width > window.innerWidth * 0.5;
+      if (isStaleZeroMenu) {
+        backdrop.dataset.kt4StaleMainMenuBackdrop = 'true';
+        backdrop.style.pointerEvents = 'none';
+        return;
+      }
+      if (backdrop.dataset.kt4StaleMainMenuBackdrop === 'true') {
+        delete backdrop.dataset.kt4StaleMainMenuBackdrop;
+        backdrop.style.pointerEvents = '';
+      }
+    }
+
+    function installTelegramTopicListCloseFallback() {
+      if (telegramTopicListCloseFallbackInstalled) {
+        maybeClearTelegramStaleMainMenuBackdrop();
+        recoverTelegramTopicListPanelIfForumOpen('probe_recover');
+        return;
+      }
+      telegramTopicListCloseFallbackInstalled = true;
+      window.addEventListener('click', (event) => {
+        if (isTelegramForumRowClickTarget(event.target)) {
+          scheduleTelegramTopicListPanelRestore('forum_row_click');
+        }
+        const closeButton = findTelegramTopicListPanelCloseButton();
+        if (!(closeButton instanceof HTMLElement)) {
+          return;
+        }
+        const rect = closeButton.getBoundingClientRect();
+        const x = typeof event.clientX === 'number' ? event.clientX : -1;
+        const y = typeof event.clientY === 'number' ? event.clientY : -1;
+        const clickedCloseArea = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+        if (!clickedCloseArea && event.target !== closeButton && !(event.target instanceof Node && closeButton.contains(event.target))) {
+          return;
+        }
+        maybeHideTelegramTopicListPanelAfterNativeClose(closeButton, 'topic_close_click');
+      }, true);
+      maybeClearTelegramStaleMainMenuBackdrop();
     }
 
     function mirrorTransport(input) {
