@@ -3567,12 +3567,21 @@ ${contactProfileInjectedPanelRuntime}
       }
 
       const isHeaderStrip = stripClassName === 'kt4-telegram-header-tags';
-      const headerWrapper = isHeaderStrip ? findConversationHeaderWrapperNode(host) : null;
-      host.classList.toggle('kt4-telegram-tag-host', Boolean(enabled));
-      host.classList.toggle('kt4-telegram-header-host', Boolean(enabled && isHeaderStrip));
-      if (headerWrapper) {
-        headerWrapper.classList.toggle('kt4-telegram-header-wrapper-with-tags', Boolean(enabled));
+      if (isHeaderStrip) {
+        host.classList.toggle('kt4-telegram-tag-host', Boolean(enabled));
+        host.classList.toggle('kt4-telegram-header-tag-anchor', Boolean(enabled));
+        host.classList.remove('kt4-telegram-header-host');
+        document
+          .querySelectorAll('.kt4-telegram-header-wrapper-with-tags')
+          .forEach((node) => {
+            if (node instanceof HTMLElement) {
+              node.classList.remove('kt4-telegram-header-wrapper-with-tags');
+            }
+          });
+        return;
       }
+
+      host.classList.toggle('kt4-telegram-tag-host', Boolean(enabled));
     }
 
     function clearConversationRowLayoutAdjustments() {
@@ -6557,12 +6566,13 @@ ${contactProfileInjectedPanelRuntime}
         }
       });
       document
-        .querySelectorAll('.kt4-telegram-header-host, .kt4-telegram-header-wrapper-with-tags')
+        .querySelectorAll('.kt4-telegram-header-host, .kt4-telegram-header-tag-anchor, .kt4-telegram-header-wrapper-with-tags')
         .forEach((node) => {
           if (!(node instanceof HTMLElement)) {
             return;
           }
           node.classList.remove('kt4-telegram-header-host');
+          node.classList.remove('kt4-telegram-header-tag-anchor');
           node.classList.remove('kt4-telegram-header-wrapper-with-tags');
       });
       updateConversationHeaderStickyDateSpacing(false);
@@ -17412,6 +17422,11 @@ ${contactProfileInjectedPanelRuntime}
 const telegramAdapterStyles = String.raw`
 .kt4-telegram-tag-host {
   min-width: 0;
+}
+
+.kt4-telegram-header-tag-anchor {
+  position: relative !important;
+  overflow: visible !important;
 }
 
 .kt4-telegram-header-host.kt4-telegram-tag-host,
