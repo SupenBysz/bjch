@@ -127,6 +127,40 @@ const contactProfileInjectedPanelRuntime = String.raw`
       ];
       let state = null;
 
+      function resolvePanelBridgeMethod(name) {
+        const candidates = [];
+        if (window && window.kt4RuntimeBridge) {
+          candidates.push(window.kt4RuntimeBridge);
+        }
+        if (bridge) {
+          candidates.push(bridge);
+        }
+        for (const candidate of candidates) {
+          if (candidate && typeof candidate[name] === 'function') {
+            return {
+              owner: candidate,
+              method: candidate[name]
+            };
+          }
+        }
+        return null;
+      }
+
+      function hasPanelBridgeMethod(name) {
+        return !!resolvePanelBridgeMethod(name);
+      }
+
+      async function callPanelBridgeMethod(name, payload) {
+        const resolved = resolvePanelBridgeMethod(name);
+        if (!resolved) {
+          throw new Error('bridge.' + name + ' unavailable');
+        }
+        return Promise.race([
+          Promise.resolve(resolved.method.call(resolved.owner, payload)),
+          new Promise((_, reject) => window.setTimeout(() => reject(new Error('bridge.' + name + ' timeout')), 8000))
+        ]);
+      }
+
       function normalizePanelText(value) {
         if (typeof value === 'string') {
           return value.replace(/\u200e/g, '').replace(/\s+/g, ' ').trim();
@@ -528,6 +562,10 @@ const contactProfileInjectedPanelRuntime = String.raw`
       function isPanelSummaryVisibilityField(field) {
         const fieldKey = normalizePanelText(field && field.fieldKey);
         return Boolean(fieldKey && !panelSummaryProtectedFieldKeys.has(fieldKey));
+      }
+
+      function isTagValueItem(itemType) {
+        return normalizePanelText(itemType || 'text') !== 'divider';
       }
 
       function isPanelSummaryVisibilityTagItem(item) {
@@ -1515,7 +1553,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (!state || state.summaryVisibilitySaving) {
           return;
         }
-        if (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function') {
+        if (!hasPanelBridgeMethod('setContactProfileSummaryVisibilityOverrides')) {
           showPanelMessage('error', 'bridge.setContactProfileSummaryVisibilityOverrides unavailable');
           return;
         }
@@ -1526,7 +1564,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         state.summaryVisibilitySaving = true;
         setPanelSummaryVisibilitySaving(root, true);
         try {
-          await bridge.setContactProfileSummaryVisibilityOverrides(state.summaryVisibilityOverrides);
+          await callPanelBridgeMethod('setContactProfileSummaryVisibilityOverrides', state.summaryVisibilityOverrides);
           const immediateApplied = applyImmediateConversationDecorationFromPanelState() || optimisticApplied;
           void refreshCurrentConversationDecorationNow()
             .then((applied) => {
@@ -1950,11 +1988,11 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }
         const contentDirty = isContentDirty();
         const summaryDirty = isSummaryVisibilityDirty();
-        if (contentDirty && (!bridge || typeof bridge.saveContactProfilePanel !== 'function')) {
+        if (contentDirty && !hasPanelBridgeMethod('saveContactProfilePanel')) {
           showPanelMessage('error', 'bridge.saveContactProfilePanel unavailable');
           return;
         }
-        if (summaryDirty && (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function')) {
+        if (summaryDirty && !hasPanelBridgeMethod('setContactProfileSummaryVisibilityOverrides')) {
           showPanelMessage('error', 'bridge.setContactProfileSummaryVisibilityOverrides unavailable');
           return;
         }
@@ -1970,7 +2008,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         renderPanel();
         try {
           if (contentDirty) {
-            const result = await bridge.saveContactProfilePanel({
+            const result = await callPanelBridgeMethod('saveContactProfilePanel', {
               conversation: state.conversation,
               contactId: state.detail && state.detail.contact ? state.detail.contact.id : undefined,
               profileData: state.profileDraft,
@@ -1981,7 +2019,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
             immediateApplied = applyCurrentConversationDecorationPatch(optimisticDecoration);
           }
           if (summaryDirty) {
-            await bridge.setContactProfileSummaryVisibilityOverrides(nextSummaryVisibilityOverrides);
+            await callPanelBridgeMethod('setContactProfileSummaryVisibilityOverrides', nextSummaryVisibilityOverrides);
             if (state) {
               state.summaryVisibilityOverrides = nextSummaryVisibilityOverrides;
               state.initialSummaryVisibilityOverrides = { ...nextSummaryVisibilityOverrides };
@@ -2049,7 +2087,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           initialSignature: ''
         };
         renderPanel();
-        if (!bridge || typeof bridge.loadContactProfilePanel !== 'function') {
+        if (!hasPanelBridgeMethod('loadContactProfilePanel')) {
           state.loading = false;
           state.error = 'bridge.loadContactProfilePanel unavailable';
           renderPanel();
@@ -2059,7 +2097,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
           return;
         }
         try {
-          const result = await bridge.loadContactProfilePanel({
+          const result = await callPanelBridgeMethod('loadContactProfilePanel', {
             conversation,
             matchedContactId
           });
@@ -2079,7 +2117,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (isPanelFocusInside(root)) {
           return false;
         }
-        if (!bridge || typeof bridge.loadContactProfilePanel !== 'function') {
+        if (!hasPanelBridgeMethod('loadContactProfilePanel')) {
           return false;
         }
         const conversation = state.conversation;
@@ -2093,7 +2131,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         );
         try {
           const statusMessage = state.statusMessage || '';
-          const result = await bridge.loadContactProfilePanel({
+          const result = await callPanelBridgeMethod('loadContactProfilePanel', {
             conversation,
             matchedContactId
           });
@@ -5486,7 +5524,7 @@ ${contactProfileInjectedPanelRuntime}
           activeSnapshot &&
           activeSnapshot.conversationId === conversationId
         );
-        void emitRuntimeSignal('contact_profile_focus', {
+        void contactProfileInjectedPanel.open({
           conversationId,
           peerId,
           title,
@@ -20552,7 +20590,7 @@ ${contactProfileInjectedPanelRuntime}
         activeSnapshot &&
         activeSnapshot.conversationId === conversationId
       );
-      void emit('contact_profile_focus', {
+      void contactProfileInjectedPanel.open({
         conversationId,
         peerId: chatId,
         chatId,
@@ -27973,7 +28011,7 @@ ${contactProfileInjectedPanelRuntime}
             activeSnapshot &&
             activeSnapshot.conversationId === conversationId
           );
-          void emit('contact_profile_focus', {
+          void contactProfileInjectedPanel.open({
             conversationId,
             peerId: chatId,
             chatId,

@@ -587,6 +587,9 @@ type DesktopBridgeApi = {
   onAuthSessionExpired?(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setContactProfileSummaryVisibilityOverrides?(
+    overrides: Record<string, boolean> | null
+  ): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   openConversationArchiveConversation(
     args: ConversationArchiveOpenConversationQueryInputV1
@@ -6997,6 +7000,24 @@ function buildTagCenterSaveFeedback(
 
   return null;
 }
+
+type SupportedPlatform = {
+  id: string;
+  label: string;
+  icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
+  brandAsset?: string;
+  brandAssetFit?: PlatformIconAssetFit;
+  brandColor?: string;
+};
+
+type PlatformIconAssetFit = {
+  offsetX?: number;
+  offsetY?: number;
+  radius?: number;
+  scale?: number;
+};
+
+const TAG_CENTER_LIVE_PREVIEW_TRANSITION_MS = 340;
 
 const PLATFORM_ICON_DESIGN_SIZE = 54;
 
