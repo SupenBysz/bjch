@@ -6840,7 +6840,8 @@ ${contactProfileInjectedPanelRuntime}
         const forceRefresh = conversationListDecorationForceRefresh;
         const response = await bridge.requestConversationListDecorations({
           rows: forceRefresh ? requestRows : rowsNeedingPrefetch,
-          force: forceRefresh
+          force: forceRefresh,
+          decorationMode: 'contact_only'
         });
         const responseStale = Boolean(response && response.stale);
         cacheConversationDecorations(response && response.decorations);
@@ -19120,6 +19121,14 @@ KT4Runtime.define({
       : new Map();
     window.__kt4WhatsAppManagedComposerDrafts = managedComposerDrafts;
     const conversationListDecorationRenderCache = new Map();
+    let whatsAppDuplicateFanDecorationScheduled = false;
+    let whatsAppDuplicateFanDecorationInFlight = false;
+    let whatsAppDuplicateFanDecorationRerunRequested = false;
+    let whatsAppDuplicateFanDecorationPendingRows = [];
+    let whatsAppDuplicateFanDecorationPendingForce = false;
+    let whatsAppDuplicateFanDecorationLastFingerprint = '';
+    let whatsAppDuplicateFanDecorationLastRequestedAt = 0;
+    const WHATSAPP_DUPLICATE_FAN_DECORATION_MIN_INTERVAL_MS = 30000;
     const whatsAppConversationPreviewTranslationCache =
       window.__kt4WhatsAppConversationPreviewTranslationCache instanceof Map
         ? window.__kt4WhatsAppConversationPreviewTranslationCache
@@ -27005,6 +27014,33 @@ ${contactProfileInjectedPanelRuntime}
       return true;
     }
 
+    function mergeWhatsAppConversationDecorationForCache(previousDecoration, nextDecoration) {
+      if (!previousDecoration || typeof previousDecoration !== 'object') {
+        return nextDecoration;
+      }
+      if (!nextDecoration || typeof nextDecoration !== 'object') {
+        return previousDecoration;
+      }
+      const merged = {
+        ...previousDecoration,
+        ...nextDecoration
+      };
+      if (
+        (!Array.isArray(nextDecoration.chips) || nextDecoration.chips.length === 0) &&
+        Array.isArray(previousDecoration.chips) &&
+        previousDecoration.chips.length > 0
+      ) {
+        merged.chips = previousDecoration.chips;
+      }
+      const hasDuplicateFanField = Object.prototype.hasOwnProperty.call(nextDecoration, 'duplicateFan');
+      if (!hasDuplicateFanField && previousDecoration.duplicateFan) {
+        merged.duplicateFan = previousDecoration.duplicateFan;
+      } else if (hasDuplicateFanField && !nextDecoration.duplicateFan) {
+        delete merged.duplicateFan;
+      }
+      return merged;
+    }
+
     function cacheWhatsAppConversationDecorations(decorations) {
       if (!Array.isArray(decorations)) {
         return;
@@ -27023,8 +27059,9 @@ ${contactProfileInjectedPanelRuntime}
           }
           const previousDecoration = conversationListDecorationRenderCache.get(primaryKey);
           const previousSignature = buildWhatsAppConversationDecorationSignature(previousDecoration);
-          const nextSignature = buildWhatsAppConversationDecorationSignature(decoration);
-          conversationListDecorationRenderCache.set(primaryKey, decoration);
+          const nextDecoration = mergeWhatsAppConversationDecorationForCache(previousDecoration, decoration);
+          const nextSignature = buildWhatsAppConversationDecorationSignature(nextDecoration);
+          conversationListDecorationRenderCache.set(primaryKey, nextDecoration);
           if (previousSignature !== nextSignature) {
             changed = true;
           }
@@ -29108,6 +29145,104 @@ ${contactProfileInjectedPanelRuntime}
       applyWhatsAppConversationDecorationsFromCache(rows, activeConversation);
     }
 
+    function buildWhatsAppDuplicateFanDecorationRequestFingerprint(requestRows) {
+      return Array.isArray(requestRows)
+        ? requestRows
+            .map((row) => [
+              normalizeText(row && row.conversationId),
+              normalizeText(row && row.peerId),
+              normalizeText(row && row.title)
+            ].join('|'))
+            .join('###')
+        : '';
+    }
+
+    function scheduleWhatsAppDuplicateFanDecorationUpdate(requestRows, force) {
+      if (!Array.isArray(requestRows) || requestRows.length === 0) {
+        return;
+      }
+      const fingerprint = buildWhatsAppDuplicateFanDecorationRequestFingerprint(requestRows);
+      const nowMs = Date.now();
+      if (
+        !force &&
+        fingerprint &&
+        fingerprint === whatsAppDuplicateFanDecorationLastFingerprint &&
+        nowMs - whatsAppDuplicateFanDecorationLastRequestedAt >= 0 &&
+        nowMs - whatsAppDuplicateFanDecorationLastRequestedAt < WHATSAPP_DUPLICATE_FAN_DECORATION_MIN_INTERVAL_MS
+      ) {
+        return;
+      }
+      whatsAppDuplicateFanDecorationPendingRows = requestRows.slice(0, 80);
+      whatsAppDuplicateFanDecorationPendingForce = Boolean(force);
+      if (whatsAppDuplicateFanDecorationScheduled) {
+        return;
+      }
+      whatsAppDuplicateFanDecorationScheduled = true;
+      window.setTimeout(refreshWhatsAppDuplicateFanDecorations, 280);
+    }
+
+    async function refreshWhatsAppDuplicateFanDecorations() {
+      whatsAppDuplicateFanDecorationScheduled = false;
+      if (whatsAppDuplicateFanDecorationInFlight) {
+        whatsAppDuplicateFanDecorationRerunRequested = true;
+        return;
+      }
+      if (!bridge || typeof bridge.requestConversationListDecorations !== 'function') {
+        return;
+      }
+      const requestRows = Array.isArray(whatsAppDuplicateFanDecorationPendingRows)
+        ? whatsAppDuplicateFanDecorationPendingRows.slice(0, 80)
+        : [];
+      const forceRefresh = Boolean(whatsAppDuplicateFanDecorationPendingForce);
+      whatsAppDuplicateFanDecorationPendingRows = [];
+      whatsAppDuplicateFanDecorationPendingForce = false;
+      if (!requestRows.length) {
+        return;
+      }
+      const fingerprint = buildWhatsAppDuplicateFanDecorationRequestFingerprint(requestRows);
+      const nowMs = Date.now();
+      if (
+        !forceRefresh &&
+        fingerprint &&
+        fingerprint === whatsAppDuplicateFanDecorationLastFingerprint &&
+        nowMs - whatsAppDuplicateFanDecorationLastRequestedAt >= 0 &&
+        nowMs - whatsAppDuplicateFanDecorationLastRequestedAt < WHATSAPP_DUPLICATE_FAN_DECORATION_MIN_INTERVAL_MS
+      ) {
+        return;
+      }
+      whatsAppDuplicateFanDecorationInFlight = true;
+      whatsAppDuplicateFanDecorationLastFingerprint = fingerprint;
+      whatsAppDuplicateFanDecorationLastRequestedAt = nowMs;
+      try {
+        const accountSnapshot = typeof readWhatsAppAccountSnapshot === 'function'
+          ? readWhatsAppAccountSnapshot(false)
+          : null;
+        const response = await bridge.requestConversationListDecorations({
+          currentAccountDisplayName: normalizeText((accountSnapshot && (accountSnapshot.displayName || accountSnapshot.businessName)) || ''),
+          currentAccountUid: normalizeText((accountSnapshot && (accountSnapshot.phone || accountSnapshot.accountId)) || ''),
+          currentAccountPhone: normalizeText((accountSnapshot && accountSnapshot.phone) || ''),
+          rows: requestRows,
+          force: forceRefresh,
+          decorationMode: 'duplicate_only'
+        });
+        cacheWhatsAppConversationDecorations(response && response.decorations);
+        applyWhatsAppConversationDecorationsFromCache(
+          collectVisibleWhatsAppConversationRows(80),
+          readConversationSnapshot()
+        );
+      } catch (error) {
+        await bridge.log('debug', 'whatsapp duplicate fan decoration refresh failed', {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      } finally {
+        whatsAppDuplicateFanDecorationInFlight = false;
+        if (whatsAppDuplicateFanDecorationRerunRequested) {
+          whatsAppDuplicateFanDecorationRerunRequested = false;
+          scheduleWhatsAppDuplicateFanDecorationUpdate(whatsAppDuplicateFanDecorationPendingRows, true);
+        }
+      }
+    }
+
     function parseWhatsAppConversationDecorationSignature(signature) {
       if (typeof signature !== 'string' || !signature.trim()) {
         return null;
@@ -29350,6 +29485,7 @@ ${contactProfileInjectedPanelRuntime}
         clearWhatsAppConversationHeaderTagStrip();
         return;
       }
+      scheduleWhatsAppDuplicateFanDecorationUpdate(requestRows, conversationListDecorationForceRefresh);
       const requestFingerprint = buildWhatsAppConversationRefreshFingerprint(rows, activeConversation);
       const rowsNeedingPrefetch = requestRows.filter((row) => (
         conversationListDecorationForceRefresh ||

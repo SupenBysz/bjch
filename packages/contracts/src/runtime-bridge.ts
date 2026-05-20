@@ -527,6 +527,7 @@ export interface RuntimeConversationListDecorationsRequestV1 extends RuntimeBrid
   currentAccountUid?: string;
   currentAccountPhone?: string;
   force?: boolean;
+  decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
 }
 
 export type RuntimeConversationListDecorationsResultV1 = ContactConversationListDecorationsResponseV1;

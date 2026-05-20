@@ -12357,6 +12357,21 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
   return hits;
 }
 
+function buildRuntimeWhatsAppDuplicateFanOnlyBaselineResult(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeConversationListDecorationsResultV1 {
+  return {
+    decorations: (Array.isArray(request.rows) ? request.rows : [])
+      .map((row) => normalizeRuntimeContactProfilePanelText(row.conversationId))
+      .filter(Boolean)
+      .map((conversationId) => ({
+        conversationId,
+        chips: [],
+        duplicateFan: null
+      } as unknown as RuntimeConversationListDecorationsResultV1['decorations'][number]))
+  };
+}
+
 async function enrichRuntimeWhatsAppDuplicateFanDecorations(
   request: RuntimeConversationListDecorationsRequestV1,
   result: RuntimeConversationListDecorationsResultV1
@@ -12513,9 +12528,19 @@ async function saveRuntimeContactProfilePanel(
 
   const tagChanges = Array.isArray(request.tagChanges) ? request.tagChanges : [];
   if (tagChanges.length > 0) {
-    await contactProfileRuntime.patchContactTags(accountId, savedDetail.contact.id, {
+    const savedTags = await contactProfileRuntime.patchContactTags(accountId, savedDetail.contact.id, {
       changes: tagChanges
     });
+    const latestTagValues = Array.isArray(savedTags.values) ? savedTags.values : [];
+    savedDetail = {
+      ...savedDetail,
+      contact: {
+        ...savedDetail.contact,
+        tagSummary: latestTagValues
+      },
+      tagSchemaVersion: savedTags.version ?? savedDetail.tagSchemaVersion,
+      tagValues: latestTagValues
+    };
   }
 
   await persistRuntimeContactProfilePanelFieldColors(request.fieldColorChanges);
@@ -17753,19 +17778,26 @@ ipcMain.handle(
     }
 
     try {
+      const decorationMode = request.decorationMode ?? 'all';
       const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
       const preferences = {
         summaryVisibilityOverrides: resolveContactProfileSummaryVisibilityOverrides()
       };
       const refreshOptions = request.force === true ? { bypassCache: true } : undefined;
-      const result = await contactProfileRuntime.resolveConversationListDecorations(
-        accountId,
-        request.rows,
-        preferences,
-        refreshOptions
-      );
-      const enrichedResult = await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
-      scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
+      const result = decorationMode === 'duplicate_only'
+        ? buildRuntimeWhatsAppDuplicateFanOnlyBaselineResult(request)
+        : await contactProfileRuntime.resolveConversationListDecorations(
+            accountId,
+            request.rows,
+            preferences,
+            refreshOptions
+          );
+      const enrichedResult = decorationMode === 'contact_only'
+        ? result
+        : await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
+      if (decorationMode !== 'duplicate_only') {
+        scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
+      }
       return enrichedResult;
     } catch (error) {
       console.warn('[runtime-bridge] conversation decoration request failed', {

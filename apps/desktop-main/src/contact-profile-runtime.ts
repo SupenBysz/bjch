@@ -890,23 +890,21 @@ function resolveContactProfileSummaryTagVisibility(
   return defaultVisible;
 }
 
+function resolveConversationProfileData(
+  detail: ContactProfileDetailV1 | null | undefined,
+  fallback?: Record<string, unknown> | null
+) {
+  return detail?.profileData ?? fallback ?? {};
+}
+
 function resolveConversationProjectedName(
   detail: ContactProfileDetailV1 | null | undefined,
-  conversationTitle?: string
+  profileDataFallback?: Record<string, unknown> | null
 ) {
-  const profileData = detail?.profileData ?? {};
-  const name = readConversationProfileDataValue(profileData, ['name']);
-  if (!name) {
-    return '';
-  }
-
-  const normalizedName = normalizeConversationListLabel(name);
-  const normalizedTitle = normalizeConversationListLabel(conversationTitle);
-  if (normalizedName && normalizedTitle && normalizedName === normalizedTitle) {
-    return '';
-  }
-  return name;
+  const profileData = resolveConversationProfileData(detail, profileDataFallback);
+  return readConversationProfileDataValue(profileData, ['name']);
 }
+
 
 function appendAdditionalConversationProfileDataChips(
   chips: ContactConversationListChipV1[],
@@ -960,9 +958,10 @@ function appendConversationProfileDataChips(
   conversationTitle: string | undefined,
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
   fieldSchemaColorMap: Map<string, string>,
-  preferences?: ConversationListDecorationPreferences
+  preferences?: ConversationListDecorationPreferences,
+  profileDataFallback?: Record<string, unknown> | null
 ) {
-  const profileData = detail?.profileData ?? {};
+  const profileData = resolveConversationProfileData(detail, profileDataFallback);
   const fieldSchemaMap = buildConversationFieldSchemaMap(fieldSchemas);
   const handledProfileFieldKeys = new Set<string>();
   const appendProfileChip = (
@@ -985,7 +984,7 @@ function appendConversationProfileDataChips(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, conversationTitle), '#22c55e', '姓名');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, profileDataFallback), '#22c55e', '姓名');
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
@@ -1473,14 +1472,15 @@ function buildConversationListDecoration(
   values: ContactTagsResponseV1,
   fieldSchemas: ContactProfileFieldSchemaSetV1 | null | undefined,
   fieldSchemaColorMap: Map<string, string>,
-  preferences?: ConversationListDecorationPreferences
+  preferences?: ConversationListDecorationPreferences,
+  profileDataFallback?: Record<string, unknown> | null
 ): ContactConversationListDecorationsResponseV1['decorations'][number] {
   const valuesByItemId = new Map(values.values.map((entry) => [entry.itemId.trim(), entry]));
   const chips: ContactConversationListChipV1[] = [];
   const consumedItemIds = new Set<string>();
   const handledProfileFieldKeys = new Set<string>();
   const fieldSchemaMap = buildConversationFieldSchemaMap(fieldSchemas);
-  const profileData = detail?.profileData ?? {};
+  const profileData = resolveConversationProfileData(detail, profileDataFallback);
 
   const appendProfileChip = (
     profileKeys: string[],
@@ -1529,7 +1529,7 @@ function buildConversationListDecoration(
   };
 
   appendProfileChip(['language'], resolveConversationLanguageLabel(profileData.language), '#2563eb', '语种');
-  appendProfileChip(['name'], resolveConversationProjectedName(detail, rowTitle), '#22c55e', '姓名');
+  appendProfileChip(['name'], resolveConversationProjectedName(detail, profileDataFallback), '#22c55e', '姓名');
   appendProfileChip(['age'], readConversationProfileDataValue(profileData, ['age']), '#84cc16', '年龄');
   appendProfileChip(['income'], readConversationProfileDataValue(profileData, ['income']), '#f97316', '收入');
   appendProfileChip(['profession'], readConversationProfileDataValue(profileData, ['profession']), '#64748b', '职业');
@@ -1643,7 +1643,15 @@ function buildCachedConversationListDecoration(
   preferences?: ConversationListDecorationPreferences
 ): ContactConversationListDecorationsResponseV1['decorations'][number] {
   const chips: ContactConversationListChipV1[] = [];
-  appendConversationProfileDataChips(chips, match.detail, rowTitle, fieldSchemas, fieldSchemaColorMap, preferences);
+  appendConversationProfileDataChips(
+    chips,
+    match.detail,
+    rowTitle,
+    fieldSchemas,
+    fieldSchemaColorMap,
+    preferences,
+    match.matched?.profileSummary
+  );
 
   return {
     conversationId,
@@ -1674,6 +1682,14 @@ async function resolveConversationListMatchedContactContext(
   let matchedContact = match.matched;
   let matchedDetail = match.detail;
   let matchSource: ConversationListMatchedContactContext['matchSource'] = matchedContact ? 'cache' : 'none';
+
+  if (!matchedContact && preferCachedDetail) {
+    return {
+      matched: null,
+      detail: null,
+      matchSource: 'none'
+    };
+  }
 
   if (!matchedContact) {
     const targetUidCandidates = buildConversationListTargetUidCandidates(row);
@@ -1748,7 +1764,21 @@ async function resolveConversationListMatchedContactContext(
       pendingDetail = runtime.getContactProfile(accountId, matchedContact.id).catch(() => null);
       context.detailCache.set(matchedContact.id, pendingDetail);
     }
-    matchedDetail = await pendingDetail;
+    const hasSummaryFallback = Boolean(
+      matchedContact.profileSummary && Object.keys(matchedContact.profileSummary).length > 0
+    ) || (Array.isArray(matchedContact.tagSummary) && matchedContact.tagSummary.length > 0);
+    if (preferCachedDetail && hasSummaryFallback) {
+      void pendingDetail.catch((error) => {
+        console.warn('[contact-profile-runtime] conversation detail background refresh failed', {
+          accountId,
+          contactId: matchedContact.id,
+          conversationId: row.conversationId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    } else {
+      matchedDetail = await pendingDetail;
+    }
   }
 
   return {
@@ -1809,7 +1839,8 @@ async function resolveConversationListMatchedContactContext(
         { values: [] },
         fieldSchemas,
         fieldSchemaColorMap,
-        preferences
+        preferences,
+        matchedContact.profileSummary
       );
       conversationListDecorationCache.set(cacheKey, {
         decoration,
@@ -1844,7 +1875,8 @@ async function resolveConversationListMatchedContactContext(
         cachedValues,
         fieldSchemas,
         fieldSchemaColorMap,
-        preferences
+        preferences,
+        matchedContact.profileSummary
       );
       if (cachedMemoryValues) {
         conversationListDecorationCache.set(cacheKey, {
@@ -1884,7 +1916,8 @@ async function resolveConversationListMatchedContactContext(
       values,
       fieldSchemas,
       fieldSchemaColorMap,
-      preferences
+      preferences,
+      matchedContact.profileSummary
     );
     conversationListDecorationCache.set(cacheKey, {
       decoration,
@@ -2170,9 +2203,7 @@ async function resolveConversationListMatchedContactContext(
         throw error;
       });
       markContactTagServiceCapabilitiesReady(result);
-      if (cacheKey !== '__default__') {
-        tagSchemaCache.set(cacheKey, result);
-      }
+      tagSchemaCache.set(cacheKey, result);
       return result;
     },
     async upsertTagSchema(payload) {
@@ -2228,20 +2259,41 @@ async function resolveConversationListMatchedContactContext(
       });
       markContactTagServiceCapabilitiesReady();
       contactTagValuesCache.set(cacheKey, result);
-      contactDetailCache.delete(cacheKey);
+      const cachedDetail = contactDetailCache.get(cacheKey);
+      if (cachedDetail) {
+        const nextValues = Array.isArray(result.values) ? result.values : [];
+        const nextDetail: ContactProfileDetailV1 = {
+          ...cachedDetail,
+          contact: {
+            ...cachedDetail.contact,
+            tagSummary: nextValues
+          },
+          tagSchemaVersion: result.version ?? cachedDetail.tagSchemaVersion,
+          tagValues: nextValues
+        };
+        contactDetailCache.set(cacheKey, nextDetail);
+        void options.cacheRuntime.cacheDetail(normalizedAccountId, nextDetail).catch((error) => {
+          console.warn('[contact-profile-cache] cache updated tags detail failed', {
+            accountId: normalizedAccountId,
+            contactId: normalizedContactId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        });
+      } else {
+        try {
+          await options.cacheRuntime.deleteContact(normalizedAccountId, normalizedContactId);
+        } catch (error) {
+          console.warn('[contact-profile-cache] delete stale detail after tag patch failed', {
+            accountId: normalizedAccountId,
+            contactId: normalizedContactId,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+      }
       for (const key of conversationListDecorationCache.keys()) {
         if (key.startsWith(`${normalizedAccountId}|`)) {
           conversationListDecorationCache.delete(key);
         }
-      }
-      try {
-        await options.cacheRuntime.deleteContact(normalizedAccountId, normalizedContactId);
-      } catch (error) {
-        console.warn('[contact-profile-cache] delete stale detail after tag patch failed', {
-          accountId: normalizedAccountId,
-          contactId: normalizedContactId,
-          error: error instanceof Error ? error.message : String(error)
-        });
       }
       return result;
     },

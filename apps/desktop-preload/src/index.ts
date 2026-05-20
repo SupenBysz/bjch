@@ -1109,6 +1109,7 @@ export interface RuntimeBridgeApi {
     currentAccountUid?: string;
     currentAccountPhone?: string;
     force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
   }): Promise<RuntimeConversationListDecorationsResultV1>;
   loadContactProfilePanel(
     args: Omit<RuntimeContactProfilePanelLoadRequestV1, 'platform' | 'viewId' | 'accountId' | 'occurredAt'> & {
@@ -2010,7 +2011,11 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       currentAccountUid: typeof args?.currentAccountUid === 'string' ? args.currentAccountUid : undefined,
       currentAccountPhone: typeof args?.currentAccountPhone === 'string' ? args.currentAccountPhone : undefined,
       rows: Array.isArray(args?.rows) ? args.rows : [],
-      force: args?.force === true
+      force: args?.force === true,
+      decorationMode:
+        args?.decorationMode === 'contact_only' || args?.decorationMode === 'duplicate_only'
+          ? args.decorationMode
+          : 'all'
     });
   },
   async loadContactProfilePanel(args) {
