@@ -477,14 +477,36 @@ const contactProfileInjectedPanelRuntime = String.raw`
           });
       }
 
+
+      function normalizePanelSummaryVisibilityKey(rawKey) {
+        const normalizedKey = normalizePanelText(rawKey);
+        if (!normalizedKey) {
+          return '';
+        }
+        if (normalizedKey.startsWith('profile:') || normalizedKey.startsWith('tag:')) {
+          return normalizedKey;
+        }
+        return 'profile:' + normalizedKey;
+      }
+
+      function buildPanelSummaryProfileKey(fieldKey) {
+        const normalizedFieldKey = normalizePanelText(fieldKey);
+        return normalizedFieldKey ? 'profile:' + normalizedFieldKey : '';
+      }
+
+      function buildPanelSummaryTagKey(itemId) {
+        const normalizedItemId = normalizePanelText(itemId);
+        return normalizedItemId ? 'tag:' + normalizedItemId : '';
+      }
+
       function normalizePanelSummaryVisibilityOverrides(value) {
         if (!value || typeof value !== 'object' || Array.isArray(value)) {
           return {};
         }
         return Object.keys(value).reduce((memo, key) => {
-          const fieldKey = normalizePanelText(key);
-          if (fieldKey) {
-            memo[fieldKey] = value[key] !== false;
+          const summaryKey = normalizePanelSummaryVisibilityKey(key);
+          if (summaryKey) {
+            memo[summaryKey] = value[key] !== false;
           }
           return memo;
         }, {});
@@ -496,8 +518,9 @@ const contactProfileInjectedPanelRuntime = String.raw`
           return false;
         }
         const overrides = state && state.summaryVisibilityOverrides ? state.summaryVisibilityOverrides : {};
-        if (Object.prototype.hasOwnProperty.call(overrides, fieldKey)) {
-          return overrides[fieldKey] !== false;
+        const summaryKey = buildPanelSummaryProfileKey(fieldKey);
+        if (summaryKey && Object.prototype.hasOwnProperty.call(overrides, summaryKey)) {
+          return overrides[summaryKey] !== false;
         }
         return field && field.isEnabled !== false;
       }
@@ -505,6 +528,24 @@ const contactProfileInjectedPanelRuntime = String.raw`
       function isPanelSummaryVisibilityField(field) {
         const fieldKey = normalizePanelText(field && field.fieldKey);
         return Boolean(fieldKey && !panelSummaryProtectedFieldKeys.has(fieldKey));
+      }
+
+      function isPanelSummaryVisibilityTagItem(item) {
+        const itemId = normalizePanelText(item && item.id);
+        return Boolean(itemId && item && item.isEnabled !== false && isTagValueItem(item.itemType));
+      }
+
+      function resolvePanelSummaryTagVisibility(item) {
+        const itemId = normalizePanelText(item && item.id);
+        if (!itemId) {
+          return false;
+        }
+        const overrides = state && state.summaryVisibilityOverrides ? state.summaryVisibilityOverrides : {};
+        const summaryKey = buildPanelSummaryTagKey(itemId);
+        if (summaryKey && Object.prototype.hasOwnProperty.call(overrides, summaryKey)) {
+          return overrides[summaryKey] !== false;
+        }
+        return item && item.isEnabled !== false;
       }
 
       function getProfileSectionOrder(position) {
@@ -1096,7 +1137,8 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const fieldKey = normalizePanelText(field && field.fieldKey);
         const saving = Boolean(state && state.summaryVisibilitySaving);
         const checked = resolvePanelSummaryFieldVisibility(field);
-        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(fieldKey) + '" data-summary-visibility-checked="' + (checked ? 'true' : 'false') + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
+        const summaryKey = buildPanelSummaryProfileKey(fieldKey);
+        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(summaryKey) + '" data-summary-visibility-checked="' + (checked ? 'true' : 'false') + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
       }
 
       function renderProfileFieldRow(field, label, controlHtml, colorControl, layout) {
@@ -1108,13 +1150,13 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return '<div class="kt4-contact-profile-panel__field" data-field-layout="inline"><div class="kt4-contact-profile-panel__field-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityControl + '</div></div>';
       }
 
-      function renderPanelFieldRow(label, controlHtml, colorControl, layout) {
+      function renderPanelFieldRow(label, controlHtml, colorControl, layout, visibilityControl) {
         const layoutKind = layout === 'textarea' ? 'textarea' : layout === 'multi-select' ? 'multi-select' : 'inline';
-        const visibilityPlaceholder = '<span class="kt4-contact-profile-panel__summary-placeholder" aria-hidden="true"></span>';
+        const summaryControl = visibilityControl || '<span class="kt4-contact-profile-panel__summary-placeholder" aria-hidden="true"></span>';
         if (layoutKind !== 'inline') {
-          return '<div class="kt4-contact-profile-panel__field" data-field-layout="complex" data-field-kind="' + layoutKind + '"><div class="kt4-contact-profile-panel__field-heading"><div class="kt4-contact-profile-panel__field-heading-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityPlaceholder + '</div></div><div class="kt4-contact-profile-panel__field-content"><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div></div></div>';
+          return '<div class="kt4-contact-profile-panel__field" data-field-layout="complex" data-field-kind="' + layoutKind + '"><div class="kt4-contact-profile-panel__field-heading"><div class="kt4-contact-profile-panel__field-heading-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + summaryControl + '</div></div><div class="kt4-contact-profile-panel__field-content"><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div></div></div>';
         }
-        return '<div class="kt4-contact-profile-panel__field" data-field-layout="inline"><div class="kt4-contact-profile-panel__field-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + visibilityPlaceholder + '</div></div>';
+        return '<div class="kt4-contact-profile-panel__field" data-field-layout="inline"><div class="kt4-contact-profile-panel__field-main"><div class="kt4-contact-profile-panel__label">' + escapePanelHtml(label) + '</div><div class="kt4-contact-profile-panel__field-control">' + controlHtml + '</div>' + colorControl + '</div><div class="kt4-contact-profile-panel__field-visibility">' + summaryControl + '</div></div>';
       }
 
       function renderProfileFieldColumnHeader() {
@@ -1173,10 +1215,21 @@ const contactProfileInjectedPanelRuntime = String.raw`
         }).join('');
       }
 
+      function renderTagSummaryVisibilityControl(item, label) {
+        if (!isPanelSummaryVisibilityTagItem(item)) {
+          return '<span class="kt4-contact-profile-panel__summary-placeholder" aria-hidden="true"></span>';
+        }
+        const summaryKey = buildPanelSummaryTagKey(item.id);
+        const saving = Boolean(state && state.summaryVisibilitySaving);
+        const checked = resolvePanelSummaryTagVisibility(item);
+        return '<label class="kt4-contact-profile-panel__summary-toggle" title="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '"><input type="checkbox" data-summary-visibility-field="' + escapePanelHtml(summaryKey) + '" data-summary-visibility-checked="' + (checked ? 'true' : 'false') + '"' + (checked ? ' checked' : '') + (saving ? ' disabled' : '') + ' aria-label="' + escapePanelHtml(label + ' ' + labels.summaryDisplay) + '" /></label>';
+      }
+
       function renderTagItem(item) {
         const draft = state.tagDraft[item.id] || { itemId: item.id, value: '', values: [] };
         const common = 'data-tag-field="' + escapePanelHtml(item.id) + '"';
         const label = normalizePanelText(item.label) || item.key || item.id;
+        const visibilityControl = renderTagSummaryVisibilityControl(item, label);
         const implicitValueColor = resolveImplicitTagValueColor(item, draft);
         const explicitValueColor = normalizePanelColor(draft.color);
         const resolvedValueColor = explicitValueColor || implicitValueColor;
@@ -1189,16 +1242,16 @@ const contactProfileInjectedPanelRuntime = String.raw`
           const options = getEnabledTagOptions(item);
           const selectedValue = normalizePanelText(draft.value);
           const valueStyle = selectedValue ? ' style="color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
-          return renderPanelFieldRow(label, '<select class="kt4-contact-profile-panel__select" ' + common + valueStyle + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select>', valueColorControl, 'inline');
+          return renderPanelFieldRow(label, '<select class="kt4-contact-profile-panel__select" ' + common + valueStyle + (options.length <= 0 ? ' disabled' : '') + '><option value="">' + escapePanelHtml(options.length <= 0 ? labels.noOptions : labels.select) + '</option>' + options.map((option) => '<option value="' + escapePanelHtml(option.value) + '"' + (option.value === selectedValue ? ' selected' : '') + '>' + escapePanelHtml(option.label || option.value) + '</option>').join('') + '</select>', valueColorControl, 'inline', visibilityControl);
         }
         if (item.itemType === 'multi_select') {
           const selected = new Set(Array.isArray(draft.values) ? draft.values : []);
           const options = getEnabledTagOptions(item);
-          return renderPanelFieldRow(label, '<div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div>', valueColorControl, 'multi-select');
+          return renderPanelFieldRow(label, '<div class="kt4-contact-profile-panel__tag-options" data-tag-multi="' + escapePanelHtml(item.id) + '">' + (options.length <= 0 ? '<span class="kt4-contact-profile-panel__muted">' + escapePanelHtml(labels.noOptions) + '</span>' : options.map((option) => '<label class="kt4-contact-profile-panel__tag-option"><input type="checkbox" value="' + escapePanelHtml(option.value) + '"' + (selected.has(option.value) ? ' checked' : '') + ' />' + escapePanelHtml(option.label || option.value) + '</label>').join('')) + '</div>', valueColorControl, 'multi-select', visibilityControl);
         }
         const value = normalizePanelText(draft.value);
         const valueStyle = value ? ' style="color:' + escapePanelHtml(resolvedValueColor) + ';caret-color:' + escapePanelHtml(resolvedValueColor) + '"' : '';
-        return renderPanelFieldRow(label, '<input class="kt4-contact-profile-panel__input" type="' + (item.itemType === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + valueStyle + ' />', valueColorControl, 'inline');
+        return renderPanelFieldRow(label, '<input class="kt4-contact-profile-panel__input" type="' + (item.itemType === 'date' ? 'date' : 'text') + '" value="' + escapePanelHtml(value) + '" ' + common + valueStyle + ' />', valueColorControl, 'inline', visibilityControl);
       }
 
       function renderTagSections() {
@@ -1558,7 +1611,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
             if (!state || state.summaryVisibilitySaving) {
               return;
             }
-            const fieldKey = normalizePanelText(input.getAttribute('data-summary-visibility-field'));
+            const fieldKey = normalizePanelSummaryVisibilityKey(normalizePanelText(input.getAttribute('data-summary-visibility-field')));
             if (!fieldKey) {
               return;
             }
@@ -5433,7 +5486,7 @@ ${contactProfileInjectedPanelRuntime}
           activeSnapshot &&
           activeSnapshot.conversationId === conversationId
         );
-        void contactProfileInjectedPanel.open({
+        void emitRuntimeSignal('contact_profile_focus', {
           conversationId,
           peerId,
           title,
@@ -17245,7 +17298,7 @@ const telegramAdapterStyles = String.raw`
   border-color: #F5C77E;
   background: #F5C77E;
   color: #201403;
-  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 4px 10px rgba(245, 199, 126, 0.24);
+  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 5px 12px rgba(245, 199, 126, 0.28);
 }
 
 .middle-column-footer {
@@ -20499,7 +20552,7 @@ ${contactProfileInjectedPanelRuntime}
         activeSnapshot &&
         activeSnapshot.conversationId === conversationId
       );
-      void contactProfileInjectedPanel.open({
+      void emit('contact_profile_focus', {
         conversationId,
         peerId: chatId,
         chatId,
@@ -27920,7 +27973,7 @@ ${contactProfileInjectedPanelRuntime}
             activeSnapshot &&
             activeSnapshot.conversationId === conversationId
           );
-          void contactProfileInjectedPanel.open({
+          void emit('contact_profile_focus', {
             conversationId,
             peerId: chatId,
             chatId,
@@ -33630,62 +33683,77 @@ const whatsappAdapterStyles = String.raw`
   width: 0;
   min-width: 0;
   max-width: 0;
-  height: auto;
-  padding: 2px 0;
-  border: 1px solid rgba(245, 199, 126, 0.58);
+  height: 18px;
+  padding: 0;
+  border: 0 solid transparent;
   border-radius: 999px;
-  background: rgba(245, 199, 126, 0.18);
+  background: transparent;
   color: #F5C77E;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.2;
-  box-shadow: 0 1px 2px rgba(17, 27, 33, 0.08);
+  line-height: 18px;
+  box-shadow: none;
   white-space: nowrap;
   cursor: pointer;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
   flex: 0 0 0;
-  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, max-width 120ms ease;
+  visibility: hidden;
+  transition: opacity 120ms ease, visibility 120ms ease, width 120ms ease, margin-left 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 #pane-side div[role="grid"] div[role="row"]:hover .kt4-whatsapp-conversation-edit-button,
 #pane-side div[role="grid"] div[role="row"]:focus-within .kt4-whatsapp-conversation-edit-button,
 #pane-side [data-testid^="list-item-"]:hover .kt4-whatsapp-conversation-edit-button,
 #pane-side [data-testid^="list-item-"]:focus-within .kt4-whatsapp-conversation-edit-button {
-  width: auto;
-  max-width: 64px;
-  margin-left: 10px;
-  margin-top: 3px;
-  padding: 2px 8px;
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  margin-left: 6px;
+  margin-top: 0;
+  padding: 1px 6px;
+  border-width: 1px;
+  border-color: #F5C77E;
+  background: rgba(245, 199, 126, 0.34);
+  color: #6B4200;
+  box-shadow: 0 0 0 1px rgba(245, 199, 126, 0.18), 0 2px 6px rgba(15, 23, 42, 0.12);
   opacity: 1;
+  visibility: visible;
   overflow: visible;
   pointer-events: auto;
-  flex: 0 0 auto;
+  flex: 0 0 38px;
 }
 
 .kt4-whatsapp-conversation-edit-button:hover {
   border-color: #F5C77E;
   background: #F5C77E;
   color: #201403;
-  box-shadow: 0 4px 10px rgba(245, 199, 126, 0.24);
+  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 5px 12px rgba(245, 199, 126, 0.28);
 }
 
 .kt4-whatsapp-conversation-edit-button:focus-visible {
   outline: none;
-  width: auto;
-  max-width: 64px;
-  margin-left: 10px;
-  margin-top: 3px;
-  padding: 2px 8px;
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  margin-left: 6px;
+  margin-top: 0;
+  padding: 1px 6px;
+  border-width: 1px;
+  border-color: #F5C77E;
+  background: rgba(245, 199, 126, 0.34);
+  color: #6B4200;
+  box-shadow: 0 0 0 1px rgba(245, 199, 126, 0.18), 0 2px 6px rgba(15, 23, 42, 0.12);
   opacity: 1;
+  visibility: visible;
   overflow: visible;
   pointer-events: auto;
-  flex: 0 0 auto;
+  flex: 0 0 38px;
   border-color: #F5C77E;
   background: #F5C77E;
   color: #201403;
-  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 4px 10px rgba(245, 199, 126, 0.24);
+  box-shadow: 0 0 0 2px rgba(245, 199, 126, 0.28), 0 5px 12px rgba(245, 199, 126, 0.28);
 }
 
 .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button {
@@ -33701,13 +33769,21 @@ const whatsappAdapterStyles = String.raw`
 #pane-side [data-testid^="list-item-"]:hover .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
 #pane-side [data-testid^="list-item-"]:focus-within .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button,
 .kt4-conversation-row-decoration-edit .kt4-whatsapp-conversation-edit-button:focus-visible {
-  width: auto;
-  max-width: 64px;
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
   margin: 0;
-  padding: 2px 8px;
+  padding: 1px 6px;
+  border-width: 1px;
+  border-color: #F5C77E;
+  background: rgba(245, 199, 126, 0.34);
+  color: #6B4200;
+  box-shadow: 0 0 0 1px rgba(245, 199, 126, 0.18), 0 2px 6px rgba(15, 23, 42, 0.12);
   opacity: 1;
+  visibility: visible;
   overflow: visible;
   pointer-events: auto;
+  flex: 0 0 38px;
 }
 
 .kt4-whatsapp-conversation-tag-slot {

@@ -5803,16 +5803,29 @@ async function refreshWorkspaceConversationDecorations(
   );
 }
 
+
+function normalizeContactProfileSummaryVisibilityKey(rawKey: string) {
+  const normalizedKey = rawKey.trim();
+  if (!normalizedKey) {
+    return '';
+  }
+  if (normalizedKey.startsWith('profile:') || normalizedKey.startsWith('tag:')) {
+    return normalizedKey;
+  }
+  return `profile:${normalizedKey}`;
+}
+
 function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {};
   }
   const normalized: Record<string, boolean> = {};
   for (const [key, visible] of Object.entries(value as Record<string, unknown>)) {
-    const fieldKey = `${key}`.trim();
-    if (fieldKey) {
-      normalized[fieldKey] = visible !== false;
+    const summaryKey = normalizeContactProfileSummaryVisibilityKey(`${key}`);
+    if (!summaryKey) {
+      continue;
     }
+    normalized[summaryKey] = visible !== false;
   }
   return normalized;
 }

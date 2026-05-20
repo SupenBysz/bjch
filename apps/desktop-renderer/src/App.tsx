@@ -5539,6 +5539,7 @@ type ContactTagDraftValues = Record<string, ContactTagDraftValue>;
 type ContactTagDraftColors = Record<string, string>;
 type ContactTagSchemaGovernanceOrigin = 'system' | 'custom' | 'unknown';
 type ContactTagSchemaLockLevel = 'readonly' | 'extendable' | 'editable' | 'unknown';
+const TAG_CENTER_DEFAULT_COLOR = '#64748b';
 type GovernedContactTagItem = ContactTagItemV1 & {
   origin?: string;
   definedScope?: string;
@@ -6182,6 +6183,21 @@ function normalizeContactTagDraftColor(color: string | undefined) {
   return (color ?? '').trim();
 }
 
+function normalizeContactTagColorInputValue(color: string | undefined, fallbackColor = TAG_CENTER_DEFAULT_COLOR) {
+  const normalized = normalizeContactTagDraftColor(color);
+  const fallback = normalizeContactTagDraftColor(fallbackColor) || TAG_CENTER_DEFAULT_COLOR;
+  const expandShortHex = (value: string) =>
+    /^#[0-9a-f]{3}$/i.test(value)
+      ? `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`
+      : value;
+  const expanded = expandShortHex(normalized);
+  if (/^#[0-9a-f]{6}$/i.test(expanded)) {
+    return expanded;
+  }
+  const expandedFallback = expandShortHex(fallback);
+  return /^#[0-9a-f]{6}$/i.test(expandedFallback) ? expandedFallback : TAG_CENTER_DEFAULT_COLOR;
+}
+
 function contactTagDraftColorEquals(left: string | undefined, right: string | undefined) {
   return normalizeContactTagDraftColor(left) === normalizeContactTagDraftColor(right);
 }
@@ -6533,6 +6549,9 @@ type ContactTagSectionListProps = {
   draftValues: ContactTagDraftValues;
   draftColors: ContactTagDraftColors;
   preview?: boolean;
+  summaryVisibilitySavingKey?: string | null;
+  resolveSummaryVisible?: (summaryKey: string) => boolean;
+  onSummaryVisibilityChange?: (summaryKey: string, checked: boolean) => void;
   onValueChange?: (item: ContactTagItemV1, value: ContactTagDraftValue) => void;
   onValueColorChange?: (item: ContactTagItemV1, color: string, implicitColor: string) => void;
   onMultiToggle?: (item: ContactTagItemV1, optionValue: string, checked: boolean) => void;
@@ -6545,6 +6564,9 @@ function ContactTagSectionList({
   draftValues,
   draftColors,
   preview = false,
+  summaryVisibilitySavingKey,
+  resolveSummaryVisible,
+  onSummaryVisibilityChange,
   onValueChange,
   onValueColorChange,
   onMultiToggle,
@@ -6558,8 +6580,37 @@ function ContactTagSectionList({
             {section.label}
           </Text>
           <Stack gap={8}>
-            {section.items.map((item) =>
-              item.itemType === 'divider' ? (
+            {section.items.map((item) => {
+              const canToggleSummaryVisibility = !preview && isContactProfileSummaryVisibilityTagItem(item);
+              const summaryKey = canToggleSummaryVisibility ? buildContactProfileSummaryTagKey(item.id) : '';
+              const summaryVisibilitySaving = Boolean(
+                summaryKey && (summaryVisibilitySavingKey === summaryKey || summaryVisibilitySavingKey === '__all__')
+              );
+              const visibilityControl = (
+                <Box className="workspace-contact-profile-inline-visibility">
+                  {canToggleSummaryVisibility && summaryKey ? (
+                    <label
+                      className="workspace-contact-profile-summary-toggle"
+                      title={
+                        isChineseDesktopUiLocale(locale)
+                          ? `${item.label} 是否显示`
+                          : `${item.label} show in summary`
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={resolveSummaryVisible ? resolveSummaryVisible(summaryKey) : true}
+                        disabled={summaryVisibilitySaving}
+                        onChange={(event) => onSummaryVisibilityChange?.(summaryKey, event.currentTarget.checked)}
+                      />
+                    </label>
+                  ) : (
+                    <span className="workspace-contact-profile-summary-placeholder" aria-hidden="true" />
+                  )}
+                </Box>
+              );
+
+              return item.itemType === 'divider' ? (
                 <Box
                   key={item.id}
                   className={preview ? 'tag-center-divider-preview workspace-contact-tag-divider' : 'workspace-contact-tag-divider'}
@@ -6575,6 +6626,7 @@ function ContactTagSectionList({
                   data-multiline={item.itemType === 'multi_select' ? 'true' : 'false'}
                   data-tone={item.color?.trim() ? 'accent' : 'default'}
                   data-preview={preview ? 'true' : 'false'}
+                  data-has-summary-visibility={canToggleSummaryVisibility ? 'true' : 'false'}
                   style={
                     item.color?.trim()
                       ? ({
@@ -6585,41 +6637,43 @@ function ContactTagSectionList({
                 >
                   <Text className="workspace-contact-profile-inline-label">{item.label}</Text>
                   {item.itemType === 'multi_select' ? (
-                    <Stack
-                      gap={6}
-                      className={`workspace-contact-tag-option-list${preview ? ' workspace-contact-tag-option-list--preview' : ''}`}
-                    >
-                      {getEnabledContactTagOptions(item).map((option) => {
-                        const selectedValues = normalizeContactTagMultiDraftValue(draftValues[item.id], item);
-                        const isSelected = selectedValues.includes(option.value);
-                        return (
-                          <label
-                            key={option.id}
-                            className="workspace-contact-tag-option"
-                            data-selected={isSelected ? 'true' : 'false'}
-                            style={
-                              {
-                                '--workspace-contact-tag-option-accent': resolveContactTagOptionColor(option, item)
-                              } as CSSProperties
-                            }
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(event) =>
-                                onMultiToggle?.(item, option.value, event.currentTarget.checked)
+                    <Box className="workspace-contact-profile-inline-control workspace-contact-profile-inline-control--stacked">
+                      <Stack
+                        gap={6}
+                        className={`workspace-contact-tag-option-list${preview ? ' workspace-contact-tag-option-list--preview' : ''}`}
+                      >
+                        {getEnabledContactTagOptions(item).map((option) => {
+                          const selectedValues = normalizeContactTagMultiDraftValue(draftValues[item.id], item);
+                          const isSelected = selectedValues.includes(option.value);
+                          return (
+                            <label
+                              key={option.id}
+                              className="workspace-contact-tag-option"
+                              data-selected={isSelected ? 'true' : 'false'}
+                              style={
+                                {
+                                  '--workspace-contact-tag-option-accent': resolveContactTagOptionColor(option, item)
+                                } as CSSProperties
                               }
-                            />
-                            <span>{option.label}</span>
-                          </label>
-                        );
-                      })}
-                      {item.placeholderText ? (
-                        <Text size="xs" c="dimmed">
-                          {item.placeholderText}
-                        </Text>
-                      ) : null}
-                    </Stack>
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(event) =>
+                                  onMultiToggle?.(item, option.value, event.currentTarget.checked)
+                                }
+                              />
+                              <span>{option.label}</span>
+                            </label>
+                          );
+                        })}
+                        {item.placeholderText ? (
+                          <Text size="xs" c="dimmed">
+                            {item.placeholderText}
+                          </Text>
+                        ) : null}
+                      </Stack>
+                    </Box>
                   ) : item.itemType === 'single_select' ? (
                     (() => {
                       const selectedValue = normalizeContactTagScalarDraftValue(draftValues[item.id]);
@@ -6628,39 +6682,41 @@ function ContactTagSectionList({
                       const resolvedValueColor = resolveContactTagValueColor(item, draftValues, draftColors);
                       const hasSelectedValue = selectedValue !== '';
                       return (
-                        <Box className="workspace-contact-tag-value-control">
-                          <select
-                            className="workspace-contact-profile-inline-input"
-                            value={selectedValue}
-                            onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
-                            style={
-                              hasSelectedValue
-                                ? ({
-                                    color: resolvedValueColor,
-                                    '--workspace-contact-tag-accent': resolvedValueColor
-                                  } as CSSProperties)
-                                : undefined
-                            }
-                          >
-                            <option value="">
-                              {item.placeholderText || (isChineseDesktopUiLocale(locale) ? '请选择' : 'Select one')}
-                            </option>
-                            {getEnabledContactTagOptions(item).map((option) => (
-                              <option key={option.id} value={option.value}>
-                                {option.label}
+                        <Box className="workspace-contact-profile-inline-control">
+                          <Box className="workspace-contact-tag-value-control">
+                            <select
+                              className="workspace-contact-profile-inline-input"
+                              value={selectedValue}
+                              onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
+                              style={
+                                hasSelectedValue
+                                  ? ({
+                                      color: resolvedValueColor,
+                                      '--workspace-contact-tag-accent': resolvedValueColor
+                                    } as CSSProperties)
+                                  : undefined
+                              }
+                            >
+                              <option value="">
+                                {item.placeholderText || (isChineseDesktopUiLocale(locale) ? '请选择' : 'Select one')}
                               </option>
-                            ))}
-                          </select>
-                          <input
-                            className="workspace-contact-tag-value-swatch"
-                            type="color"
-                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
-                            value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
-                            disabled={!hasSelectedValue}
-                            onChange={(event) =>
-                              onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
-                            }
-                          />
+                              {getEnabledContactTagOptions(item).map((option) => (
+                                <option key={option.id} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              className="workspace-contact-tag-value-swatch"
+                              type="color"
+                              aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
+                              value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
+                              disabled={!hasSelectedValue}
+                              onChange={(event) =>
+                                onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
+                              }
+                            />
+                          </Box>
                         </Box>
                       );
                     })()
@@ -6672,82 +6728,53 @@ function ContactTagSectionList({
                       const hasScalarValue = scalarValue !== '';
                       const resolvedValueColor = explicitValueColor || implicitValueColor;
                       return (
-                        <Box className="workspace-contact-tag-value-control">
-                          <input
-                            className="workspace-contact-profile-inline-input"
-                            type={item.itemType === 'date' ? 'date' : 'text'}
-                            value={scalarValue}
-                            readOnly={preview}
-                            onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
-                            onFocus={
-                              item.itemType === 'text'
-                                ? (event) => onTextInputFocus?.(event.currentTarget)
-                                : undefined
-                            }
-                            placeholder={item.itemType === 'date' ? undefined : item.placeholderText}
-                            style={
-                              hasScalarValue
-                                ? ({
-                                    color: resolvedValueColor,
-                                    caretColor: resolvedValueColor
-                                  } as CSSProperties)
-                                : undefined
-                            }
-                          />
-                          <input
-                            className="workspace-contact-tag-value-swatch"
-                            type="color"
-                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
-                            value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
-                            disabled={!hasScalarValue}
-                            onChange={(event) =>
-                              onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
-                            }
-                          />
+                        <Box className="workspace-contact-profile-inline-control">
+                          <Box className="workspace-contact-tag-value-control">
+                            <input
+                              className="workspace-contact-profile-inline-input"
+                              type={item.itemType === 'date' ? 'date' : 'text'}
+                              value={scalarValue}
+                              readOnly={preview}
+                              onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
+                              onFocus={
+                                item.itemType === 'text'
+                                  ? (event) => onTextInputFocus?.(event.currentTarget)
+                                  : undefined
+                              }
+                              placeholder={item.itemType === 'date' ? undefined : item.placeholderText}
+                              style={
+                                hasScalarValue
+                                  ? ({
+                                      color: resolvedValueColor,
+                                      caretColor: resolvedValueColor
+                                    } as CSSProperties)
+                                  : undefined
+                              }
+                            />
+                            <input
+                              className="workspace-contact-tag-value-swatch"
+                              type="color"
+                              aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
+                              value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
+                              disabled={!hasScalarValue}
+                              onChange={(event) =>
+                                onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
+                              }
+                            />
+                          </Box>
                         </Box>
                       );
                     })()
                   )}
+                  {visibilityControl}
                 </Box>
-              )
-            )}
+              );
+            })}
           </Stack>
         </Stack>
       ))}
     </Stack>
   );
-}
-
-type SupportedPlatform = {
-  id: string;
-  label: string;
-  icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
-  brandAsset?: string;
-  brandAssetFit?: PlatformIconAssetFit;
-  brandColor?: string;
-};
-
-type PlatformIconAssetFit = {
-  offsetX?: number;
-  offsetY?: number;
-  radius?: number;
-  scale?: number;
-};
-
-const TAG_CENTER_DEFAULT_COLOR = '#94a3b8';
-const TAG_CENTER_LIVE_PREVIEW_TRANSITION_MS = 340;
-const CONTACT_TAG_COLOR_INPUT_PATTERN = /^#[0-9a-f]{6}$/i;
-
-function normalizeContactTagColorInputValue(color: string | undefined, fallback = TAG_CENTER_DEFAULT_COLOR) {
-  const normalizedColor = normalizeContactTagDraftColor(color);
-  if (CONTACT_TAG_COLOR_INPUT_PATTERN.test(normalizedColor)) {
-    return normalizedColor.toLowerCase();
-  }
-  const fallbackColor = normalizeContactTagDraftColor(fallback);
-  if (CONTACT_TAG_COLOR_INPUT_PATTERN.test(fallbackColor)) {
-    return fallbackColor.toLowerCase();
-  }
-  return TAG_CENTER_DEFAULT_COLOR;
 }
 
 function resolveImplicitContactTagValueColor(
@@ -6757,11 +6784,9 @@ function resolveImplicitContactTagValueColor(
   if (item.itemType === 'single_select') {
     const selectedValue = normalizeContactTagScalarDraftValue(draftValues[item.id]);
     const selectedOption = getEnabledContactTagOptions(item).find((option) => option.value === selectedValue);
-    if (selectedOption) {
-      return resolveContactTagOptionColor(selectedOption, item);
-    }
+    return resolveContactTagOptionColor(selectedOption ?? {}, item);
   }
-  return item.color?.trim() || TAG_CENTER_DEFAULT_COLOR;
+  return normalizeContactTagDraftColor(item.color) || TAG_CENTER_DEFAULT_COLOR;
 }
 
 function resolveContactTagValueColor(
@@ -8183,8 +8208,15 @@ type ContactProfileFormEntry = {
   color?: string;
   schemaEditable?: boolean;
   multiline?: boolean;
-  inputType: 'text' | 'date' | 'select';
-  options?: Array<{ value: string; label: string }>;
+  inputType: 'text' | 'date' | 'select' | 'multi_select';
+  options?: ContactProfileFieldOption[];
+};
+
+type ContactProfileFieldOption = {
+  value: string;
+  label: string;
+  sortOrder: number;
+  isEnabled: boolean;
 };
 
 type ContactProfileFormSection = {
@@ -8305,12 +8337,88 @@ function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   return normalized;
 }
 
+function normalizeContactProfileMultiDraftValue(value: string | undefined) {
+  return (value ?? '')
+    .split(/\s*(?:\/|,|;|，|；)\s*/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function serializeContactProfileMultiDraftValue(values: string[]) {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean))).join(' / ');
+}
+
+function readContactProfileFieldOptions(validationRule: unknown): ContactProfileFieldOption[] {
+  if (!validationRule || typeof validationRule !== 'object') {
+    return [];
+  }
+  const rawOptions = (validationRule as { options?: unknown }).options;
+  if (!Array.isArray(rawOptions)) {
+    return [];
+  }
+  return rawOptions
+    .map((option, index): ContactProfileFieldOption | null => {
+      if (typeof option === 'string' || typeof option === 'number') {
+        const value = String(option).trim();
+        return value
+          ? {
+              value,
+              label: value,
+              sortOrder: (index + 1) * 10,
+              isEnabled: true
+            }
+          : null;
+      }
+      if (!option || typeof option !== 'object') {
+        return null;
+      }
+      const optionRecord = option as {
+        value?: unknown;
+        label?: unknown;
+        sortOrder?: unknown;
+        isEnabled?: unknown;
+      };
+      const value = formatProfileValue(optionRecord.value);
+      const label = formatProfileValue(optionRecord.label) || value;
+      if (!value || !label) {
+        return null;
+      }
+      const sortOrder =
+        typeof optionRecord.sortOrder === 'number' && Number.isFinite(optionRecord.sortOrder)
+          ? optionRecord.sortOrder
+          : (index + 1) * 10;
+      return {
+        value,
+        label,
+        sortOrder,
+        isEnabled: optionRecord.isEnabled !== false
+      };
+    })
+    .filter((option): option is ContactProfileFieldOption => Boolean(option?.isEnabled))
+    .sort((left, right) => {
+      if (left.sortOrder === right.sortOrder) {
+        return left.value.localeCompare(right.value);
+      }
+      return left.sortOrder - right.sortOrder;
+    });
+}
+
 function resolveContactProfileFieldMeta(
-  field: Pick<ContactProfileFieldSchemaSetV1['fields'][number], 'fieldKey' | 'type'>
+  field: Pick<ContactProfileFieldSchemaSetV1['fields'][number], 'fieldKey' | 'type' | 'validationRule'>
 ): Pick<ContactProfileFormEntry, 'inputType' | 'multiline' | 'options'> {
   const type = field.type.trim().toLowerCase();
+  const options = readContactProfileFieldOptions(field.validationRule);
   if (type === 'date') {
     return { inputType: 'date' };
+  }
+  if (type === 'datetime' || type === 'datetime-local') {
+    return { inputType: 'date' };
+  }
+  if ((type === 'single_select' || type === 'select') && options.length) {
+    return { inputType: 'select', options };
+  }
+  if ((type === 'multi_select' || type === 'multi-select') && options.length) {
+    return { inputType: 'multi_select', options };
   }
   if (type === 'textarea' || type === 'long_text' || type === 'multiline') {
     return { inputType: 'text', multiline: true };
@@ -8395,6 +8503,63 @@ function buildContactProfileFormSections(
   }
 
   return [...sections.values()].filter((section) => section.entries.length > 0);
+}
+
+const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
+  'avatarUrl',
+  'avatarAssetId',
+  'targetUid',
+  'peerId',
+  'conversationId',
+  'kind'
+]);
+
+const CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX = 'profile:';
+const CONTACT_PROFILE_SUMMARY_TAG_PREFIX = 'tag:';
+
+function buildContactProfileSummaryProfileKey(fieldKey: string) {
+  const normalizedFieldKey = fieldKey.trim();
+  return normalizedFieldKey ? `${CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX}${normalizedFieldKey}` : '';
+}
+
+function buildContactProfileSummaryTagKey(itemId: string) {
+  const normalizedItemId = itemId.trim();
+  return normalizedItemId ? `${CONTACT_PROFILE_SUMMARY_TAG_PREFIX}${normalizedItemId}` : '';
+}
+
+function normalizeContactProfileSummaryVisibilityKey(rawKey: string) {
+  const normalizedKey = rawKey.trim();
+  if (!normalizedKey) {
+    return '';
+  }
+  if (
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX) ||
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_TAG_PREFIX)
+  ) {
+    return normalizedKey;
+  }
+  return buildContactProfileSummaryProfileKey(normalizedKey);
+}
+
+function normalizeContactProfileSummaryVisibilityOverrides(value: Record<string, boolean> | null | undefined) {
+  if (!value || typeof value !== 'object') {
+    return {};
+  }
+  return Object.entries(value).reduce<Record<string, boolean>>((memo, [rawKey, rawValue]) => {
+    const summaryKey = normalizeContactProfileSummaryVisibilityKey(rawKey);
+    if (summaryKey) {
+      memo[summaryKey] = rawValue !== false;
+    }
+    return memo;
+  }, {});
+}
+
+function isContactProfileSummaryVisibilityField(fieldKey: string) {
+  return Boolean(fieldKey.trim() && !CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS.has(fieldKey.trim()));
+}
+
+function isContactProfileSummaryVisibilityTagItem(item: ContactTagItemV1) {
+  return Boolean(item.id.trim() && item.isEnabled !== false && isContactTagValueItemType(item.itemType));
 }
 
 function stableSerialize(value: unknown): string {
@@ -9720,6 +9885,8 @@ export function App() {
   const [contactProfileDraftTagValues, setContactProfileDraftTagValues] = useState<ContactTagDraftValues>({});
   const [contactProfileDraftTagValueColors, setContactProfileDraftTagValueColors] = useState<ContactTagDraftColors>({});
   const [contactProfileDraftDirty, setContactProfileDraftDirty] = useState(false);
+  const [contactProfileSummaryVisibilitySavingFieldKey, setContactProfileSummaryVisibilitySavingFieldKey] = useState<string | null>(null);
+  const [contactProfileSummaryVisibilitySaveError, setContactProfileSummaryVisibilitySaveError] = useState<string | null>(null);
   const [contactProfileSaving, setContactProfileSaving] = useState(false);
   const [contactProfileSaveError, setContactProfileSaveError] = useState<string | null>(null);
   const [contactProfileImporting, setContactProfileImporting] = useState(false);
@@ -9746,6 +9913,7 @@ export function App() {
   const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
   const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
+  const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
   const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
   const [socialQuickPhraseCategoryId, setSocialQuickPhraseCategoryId] = useState('');
   const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
@@ -9919,6 +10087,9 @@ export function App() {
   const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
+  const contactProfileSummaryVisibilityOverrides = normalizeContactProfileSummaryVisibilityOverrides(
+    effectiveWorkspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}
+  );
   const defaultCustomerLanguage = effectiveWorkspacePreference?.defaultCustomerLanguage ?? '';
   const defaultCustomerLanguageLabel = resolvePortLanguageLabel(locale, defaultCustomerLanguage);
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -14322,6 +14493,11 @@ export function App() {
       ? contactProfileFocusRequest
       : null;
   const contactProfileObservedConversation = effectiveContactProfileFocusRequest?.conversation ?? null;
+  const isContactProfilePanelActive = Boolean(
+    selectedSection === 'platform' &&
+      selectedContactProfileAccountId &&
+      ((isPlatformAsideExpanded && selectedPlatformAsideTab === 'contactTags') || socialContactProfileDockOpen)
+  );
   const whatsappCurrentConversationDuplicateFanLookup = useMemo(() => {
     if (
       selectedSection !== 'platform' ||
@@ -16008,6 +16184,7 @@ export function App() {
     contactProfileFieldSchemas,
     contactProfileDraftDirty,
     contactProfileSaving,
+    isContactProfilePanelActive,
     resolveObservedConversationFirstContactDate,
     selectedContactProfileAccountId,
     selectedInstance?.instanceId,
@@ -16087,10 +16264,7 @@ export function App() {
     setContactProfileLoading(
       Boolean(
         bridge &&
-          selectedSection === 'platform' &&
-          isPlatformAsideExpanded &&
-          selectedPlatformAsideTab === 'contactTags' &&
-          selectedContactProfileAccountId &&
+          isContactProfilePanelActive &&
           conversation
       )
     );
@@ -16110,7 +16284,9 @@ export function App() {
     setSelectedPlatform(request.platform);
     setSelectedInstanceId(request.instanceId);
     setSelectedPlatformAsideTab('contactTags');
-    setIsPlatformAsideExpanded(true);
+    setIsPlatformAsideExpanded(false);
+    setSocialContactProfileDockOpen(true);
+    setSocialQuickPhraseDockOpen(false);
     setFloatingNav(null);
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
@@ -16123,6 +16299,7 @@ export function App() {
     }
 
     setSocialQuickPhraseDockOpen(false);
+    setSocialContactProfileDockOpen(false);
     void bridge
       .openWorkspaceCustomerPortraitPanel({
         platform: selectedPlatform,
@@ -16152,7 +16329,9 @@ export function App() {
 
     if (!conversationId || !title) {
       setSelectedPlatformAsideTab('contactTags');
-      setIsPlatformAsideExpanded(true);
+      setIsPlatformAsideExpanded(false);
+      setSocialContactProfileDockOpen(true);
+      setSocialQuickPhraseDockOpen(false);
       setContactProfilePendingContextSwitch(null);
       setContactProfileFocusRequest(null);
       resetContactProfilePanelForContextSwitch(null);
@@ -16264,9 +16443,7 @@ export function App() {
 
   useEffect(() => {
     if (
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp') ||
       !selectedInstance?.instanceId ||
       contactProfileDraftDirty ||
@@ -16351,7 +16528,7 @@ export function App() {
       if (!request || selectedPlatform !== request.platform || selectedInstance?.instanceId !== request.instanceId) {
         return;
       }
-      if (selectedSection !== 'platform' || !isPlatformAsideExpanded || selectedPlatformAsideTab !== 'contactTags') {
+      if (!isContactProfilePanelActive) {
         return;
       }
 
@@ -16383,6 +16560,7 @@ export function App() {
     contactProfileFocusedMatchedContactId,
     contactProfileMatchedContact?.id,
     contactProfileObservedConversationSignature,
+    isContactProfilePanelActive,
     isPlatformAsideExpanded,
     selectedInstance?.instanceId,
     selectedPlatform,
@@ -16433,6 +16611,72 @@ export function App() {
       setSelectedPlatformAsideTab('platformInfo');
     }
   }, [effectiveContactProfileFocusRequest, selectedPlatformAsideTab]);
+
+  const resolveContactProfileSummaryItemVisible = (summaryKey: string) => {
+    const normalizedSummaryKey = normalizeContactProfileSummaryVisibilityKey(summaryKey);
+    if (!normalizedSummaryKey) {
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(contactProfileSummaryVisibilityOverrides, normalizedSummaryKey)) {
+      return contactProfileSummaryVisibilityOverrides[normalizedSummaryKey] !== false;
+    }
+    return true;
+  };
+
+  const persistContactProfileSummaryVisibilityOverrides = async (
+    nextOverrides: Record<string, boolean>,
+    savingSummaryKey: string
+  ) => {
+    if (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function') {
+      setContactProfileSummaryVisibilitySaveError(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端缺少显示设置保存能力。'
+          : 'The current client cannot save display settings.'
+      );
+      return;
+    }
+
+    setContactProfileSummaryVisibilitySavingFieldKey(savingSummaryKey);
+    setContactProfileSummaryVisibilitySaveError(null);
+    try {
+      const localPersistence = await bridge.setContactProfileSummaryVisibilityOverrides(
+        normalizeContactProfileSummaryVisibilityOverrides(nextOverrides)
+      );
+      applyLocalPersistenceSnapshot(localPersistence);
+      if ((selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') && selectedInstance?.instanceId) {
+        await bridge
+          .refreshContactProfileConversationDecorations({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId
+          })
+          .catch((error) => {
+            console.warn('contact_profile_summary_visibility_refresh_failed', error);
+          });
+      }
+    } catch (error) {
+      setContactProfileSummaryVisibilitySaveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setContactProfileSummaryVisibilitySavingFieldKey(null);
+    }
+  };
+
+  const handleContactProfileSummaryVisibilityChange = (summaryKey: string, checked: boolean) => {
+    const normalizedSummaryKey = normalizeContactProfileSummaryVisibilityKey(summaryKey);
+    if (!normalizedSummaryKey) {
+      return;
+    }
+    void persistContactProfileSummaryVisibilityOverrides(
+      {
+        ...contactProfileSummaryVisibilityOverrides,
+        [normalizedSummaryKey]: checked
+      },
+      normalizedSummaryKey
+    );
+  };
+
+  const handleContactProfileSummaryVisibilityReset = () => {
+    void persistContactProfileSummaryVisibilityOverrides({}, '__all__');
+  };
 
   const handleContactProfileFieldChange = (fieldKey: string, value: string) => {
     setContactProfileDraftCore((current) => ({
@@ -16994,9 +17238,7 @@ export function App() {
 
       if (
         !bridge ||
-        selectedSection !== 'platform' ||
-        !isPlatformAsideExpanded ||
-        selectedPlatformAsideTab !== 'contactTags' ||
+        !isContactProfilePanelActive ||
         !selectedContactProfileAccountId
       ) {
         if (active) {
@@ -17311,9 +17553,7 @@ export function App() {
     void loadContactProfile();
     if (
       bridge &&
-      selectedSection === 'platform' &&
-      isPlatformAsideExpanded &&
-      selectedPlatformAsideTab === 'contactTags' &&
+      isContactProfilePanelActive &&
       selectedContactProfileAccountId
     ) {
       timer = window.setInterval(() => {
@@ -17334,6 +17574,7 @@ export function App() {
     isPlatformAsideExpanded,
     selectedPlatformAsideTab,
     contactProfileExternalRefreshNonce,
+    isContactProfilePanelActive,
     selectedContactProfileAccountId,
     selectedEffectiveInstanceStatus,
     selectedInstanceIdentityName,
@@ -17354,9 +17595,7 @@ export function App() {
   useEffect(() => {
     if (
       !bridge ||
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       !selectedContactProfileAccountId ||
       !contactProfileDetail?.contact.id
     ) {
@@ -17409,6 +17648,7 @@ export function App() {
     bridge,
     contactProfileDetail?.contact.id,
     contactTagPreviewSchema.version,
+    isContactProfilePanelActive,
     isPlatformAsideExpanded,
     selectedContactProfileAccountId,
     selectedPlatformAsideTab,
@@ -17418,9 +17658,7 @@ export function App() {
   useEffect(() => {
     if (
       !bridge ||
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       !selectedContactProfileAccountId ||
       !contactProfileSyncStatus ||
       contactProfileImporting ||
@@ -17445,6 +17683,7 @@ export function App() {
     selectedPlatformAsideTab,
     selectedContactProfileAccountId,
     contactProfileSyncStatus,
+    isContactProfilePanelActive,
     contactProfileImporting,
     isEffectiveContactProfileServiceUnavailable,
     contactProfileHasPendingTasks,
@@ -18605,6 +18844,504 @@ export function App() {
     );
   }
 
+  const handleCloseSocialContactProfileDock = () => {
+    if (contactProfileDraftDirty) {
+      const confirmed = window.confirm(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户附加信息还没保存，关闭后会丢弃本次修改。确定关闭？'
+          : 'Customer extra info has unsaved changes. Closing will discard them. Close anyway?'
+      );
+      if (!confirmed) {
+        return;
+      }
+      setContactProfileDraftDirty(false);
+    }
+    setSocialContactProfileDockOpen(false);
+  };
+
+  const renderContactProfilePanelContent = () => (
+                          <Stack gap="sm">
+                            {selectedInstance ? (
+                              <Box className="workspace-contact-profile-shell">
+                                <Stack gap="sm">
+                                  {contactProfileMatchedContact || contactProfileObservedConversation ? (
+                                    <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
+                                      <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
+                                        <Box
+                                          className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}
+                                        >
+                                          {renderPlatformInstanceAvatarContent({
+                                            platformId: selectedPlatform,
+                                            platformLabel: selectedRuntimePlatformLabel,
+                                            avatarUrl: contactPanelAvatarUrl,
+                                            fallbackLetters: contactPanelAvatarLetters,
+                                            fallbackColor: contactPanelAvatarColor,
+                                            identityName: contactPanelIdentityName,
+                                            identityUid: contactPanelIdentityUid,
+                                            accountId: contactProfileMatchedContact?.id ?? contactPanelIdentityUid,
+                                            loggedIn: true,
+                                            size: 28
+                                          })}
+                                        </Box>
+                                        <Box className="workspace-aside-identity-copy">
+                                          <Text className="workspace-aside-identity-title">
+                                            {contactPanelIdentityName}
+                                          </Text>
+                                          <Text className="workspace-aside-identity-subtitle">
+                                            {contactPanelIdentityUid}
+                                          </Text>
+                                        </Box>
+	                                      </Group>
+	                                      <Stack gap={6} align="flex-end">
+	                                        {contactPanelDayLabel ? (
+	                                          <Badge color="violet" variant="light">
+	                                            {contactPanelDayLabel}
+	                                          </Badge>
+	                                        ) : null}
+	                                        {contactProfileSyncBadge ? (
+	                                          <Badge
+                                            className="workspace-contact-profile-sync-badge"
+                                            color={contactProfileSyncBadge.color}
+                                            variant="light"
+                                          >
+                                            {contactProfileSyncBadge.label}
+                                          </Badge>
+                                        ) : null}
+                                        {contactProfileCanTriggerLegacyImport && (!contactProfileHasImported || contactProfileHasFailedTasks) ? (
+                                          <Button
+                                            size="compact-xs"
+                                            variant="subtle"
+                                            onClick={() => {
+                                              void handleTriggerContactProfileLegacyImport('manual');
+                                            }}
+                                          >
+                                            {contactProfileImportActionLabel}
+                                          </Button>
+                                        ) : null}
+                                      </Stack>
+                                    </Group>
+                                  ) : null}
+
+                                  {contactProfileServiceGuardMessage ? (
+                                    <Text size="sm" c="red">
+                                      {contactProfileServiceGuardMessage}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
+                                    <Text size="sm" c="dimmed">
+                                      {contactProfileObservedConversation
+                                        ? isChineseDesktopUiLocale(locale)
+                                          ? '正在识别并加载当前客户资料…'
+                                          : 'Resolving and loading the current customer profile...'
+                                        : isChineseDesktopUiLocale(locale)
+                                          ? '正在加载当前客户资料…'
+                                          : 'Loading current customer profile...'}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileError && !isEffectiveContactProfileServiceUnavailable ? (
+                                    <Text size="sm" c="red">
+                                      {contactProfileError}
+                                    </Text>
+                                  ) : null}
+
+                                  {!contactProfileError && contactProfileSyncErrorMessage && !isEffectiveContactProfileServiceUnavailable ? (
+                                    <Text size="sm" c="red">
+                                      {contactProfileSyncErrorMessage}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileRefreshFeedback ? (
+                                    <Group
+                                      justify="space-between"
+                                      align="flex-start"
+                                      wrap="nowrap"
+                                      className="workspace-contact-profile-refresh-note"
+                                      data-tone={contactProfileRefreshFeedback.tone}
+                                    >
+                                      <Text size="sm" c={contactProfileRefreshFeedback.color}>
+                                        {contactProfileRefreshFeedback.label}
+                                      </Text>
+                                      {contactProfileRefreshStatus === 'updates-available' ? (
+                                        <Button
+                                          size="compact-xs"
+                                          variant="light"
+                                          onClick={resetContactProfileDraft}
+                                          disabled={contactProfileSaving}
+                                        >
+                                          {isChineseDesktopUiLocale(locale) ? '载入最新' : 'Load latest'}
+                                        </Button>
+                                      ) : null}
+                                    </Group>
+                                  ) : null}
+
+                                  {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
+                                    <Text size="sm" c="dimmed">
+                                      {isChineseDesktopUiLocale(locale)
+                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
+                                        : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
+                                    </Text>
+                                  ) : null}
+
+                                  {!contactProfileLoading &&
+                                  !contactProfileError &&
+                                  contactProfileObservedConversation &&
+                                  !contactProfileMatchedContact ? (
+                                    <Text size="sm" c="dimmed">
+                                      {isEffectiveContactProfileServiceUnavailable
+                                        ? isChineseDesktopUiLocale(locale)
+                                          ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
+                                          : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
+                                        : contactProfileHasPendingTasks
+                                        ? isChineseDesktopUiLocale(locale)
+                                          ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
+                                          : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
+                                        : contactProfileHasFailedTasks
+                                          ? isChineseDesktopUiLocale(locale)
+                                            ? '联系人同步失败，稍后再尝试匹配当前客户。'
+                                            : 'Contact sync failed. Retry before matching the current conversation again.'
+                                          : !contactProfileHasImported
+                                            ? isChineseDesktopUiLocale(locale)
+                                              ? '当前账号还没完成联系人快照同步。'
+                                              : 'This account has not completed contact snapshot sync yet.'
+                                            : isChineseDesktopUiLocale(locale)
+                                              ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
+                                              : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
+                                    </Text>
+                                  ) : null}
+
+                                  {contactProfileMatchedContact && !contactProfileError && !isResolvedContactProfileDetailReady ? (
+                                    <Stack gap={8} className="workspace-contact-profile-loading-shell">
+                                      <Text size="sm" c="dimmed">
+                                        {isChineseDesktopUiLocale(locale)
+                                          ? '已命中当前客户，正在同步最新资料…'
+                                          : 'Matched the current customer and syncing the latest profile...'}
+                                      </Text>
+                                      <Box className="workspace-contact-profile-loading-card">
+                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--short" />
+                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
+                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
+                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--medium" />
+                                      </Box>
+                                    </Stack>
+                                  ) : null}
+
+                                  {shouldRenderContactProfileForm ? (
+                                    <Stack gap={10}>
+                                      {canCreateContactProfileForCurrentConversation ? (
+                                        <Text size="sm" c="dimmed">
+                                          {isChineseDesktopUiLocale(locale)
+                                            ? '当前会话还没建档。补充标签或资料后点保存，会自动为这个 UID 新建客户档案。'
+                                            : 'The current conversation has not been added yet. Fill in tags or profile fields and save to create a contact profile for this UID.'}
+                                        </Text>
+                                      ) : null}
+
+                                      <Stack gap={8}>
+                                        <Group justify="flex-end" align="center" wrap="nowrap">
+                                          <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
+                                            {isContactTagSchemaFromService
+                                              ? isChineseDesktopUiLocale(locale)
+                                                ? '服务端 schema'
+                                                : 'Service schema'
+                                              : isChineseDesktopUiLocale(locale)
+                                                ? '本地 fallback'
+                                                : 'Local fallback'}
+                                          </Badge>
+                                        </Group>
+                                        {contactProfileTagValuesLoading && contactProfileDetail ? (
+                                          <Text size="sm" c="dimmed">
+                                            {isChineseDesktopUiLocale(locale)
+                                              ? '正在加载这个客户的标签值…'
+                                              : 'Loading customer tag values...'}
+                                          </Text>
+                                        ) : null}
+                                        {contactProfileTagValuesError ? (
+                                          <Text size="sm" c="red">
+                                            {contactProfileTagValuesError}
+                                          </Text>
+                                        ) : null}
+                                        {contactTagServiceGuardMessage ? (
+                                          <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'}>
+                                            {contactTagServiceGuardMessage}
+                                          </Text>
+                                        ) : null}
+                                        {contactProfileFieldSchemaSaveError ? (
+                                          <Text size="sm" c="red">
+                                            {contactProfileFieldSchemaSaveError}
+                                          </Text>
+                                        ) : null}
+                                        {contactProfileSummaryVisibilitySaveError ? (
+                                          <Text size="sm" c="red">
+                                            {contactProfileSummaryVisibilitySaveError}
+                                          </Text>
+                                        ) : null}
+                                      </Stack>
+
+                                      {contactPanelFormSections.map((section, sectionIndex) => (
+                                        <Stack key={section.id} gap={8}>
+                                          <Group justify="space-between" align="center" wrap="nowrap" className="workspace-contact-profile-section-head">
+                                            <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
+                                              {section.label}
+                                            </Text>
+                                            {sectionIndex === 0 ? (
+                                              <button
+                                                type="button"
+                                                className="workspace-contact-profile-summary-reset"
+                                                disabled={Boolean(contactProfileSummaryVisibilitySavingFieldKey)}
+                                                onClick={handleContactProfileSummaryVisibilityReset}
+                                              >
+                                                {isChineseDesktopUiLocale(locale) ? '恢复默认' : 'Restore defaults'}
+                                              </button>
+                                            ) : null}
+                                          </Group>
+                                          <Box className="workspace-contact-profile-field-columns" aria-hidden="true">
+                                            <span>{isChineseDesktopUiLocale(locale) ? '资料' : 'Field'}</span>
+                                            <span>{isChineseDesktopUiLocale(locale) ? '显示' : 'Show'}</span>
+                                          </Box>
+                                          <Stack gap={8}>
+                                            {section.entries.map((entry) => {
+                                              const canToggleSummaryVisibility = isContactProfileSummaryVisibilityField(entry.fieldKey);
+                                              const summaryVisibilityKey = buildContactProfileSummaryProfileKey(entry.fieldKey);
+                                              const summaryVisibilitySaving =
+                                                contactProfileSummaryVisibilitySavingFieldKey === summaryVisibilityKey ||
+                                                contactProfileSummaryVisibilitySavingFieldKey === '__all__';
+                                              return (
+                                                <Box
+                                                  key={entry.fieldKey}
+                                                  className="workspace-contact-profile-inline-field"
+                                                  data-multiline={entry.multiline ? 'true' : 'false'}
+                                                  data-option-row={entry.inputType === 'multi_select' ? 'true' : 'false'}
+                                                  data-has-summary-visibility={canToggleSummaryVisibility ? 'true' : 'false'}
+                                                >
+                                                  <Text className="workspace-contact-profile-inline-label">
+                                                    {entry.label}
+                                                  </Text>
+                                                  <Box className="workspace-contact-profile-inline-control">
+                                                    {entry.inputType === 'multi_select' ? (
+                                                      <span className="workspace-contact-profile-inline-control-spacer" aria-hidden="true" />
+                                                    ) : entry.multiline ? (
+                                                      <textarea
+                                                        className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
+                                                        value={entry.value}
+                                                        onChange={(event) =>
+                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                        }
+                                                        onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
+                                                        rows={3}
+                                                      />
+                                                    ) : entry.inputType === 'select' ? (
+                                                      <select
+                                                        className="workspace-contact-profile-inline-input"
+                                                        value={entry.value}
+                                                        onChange={(event) =>
+                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                        }
+                                                      >
+                                                        <option value="">
+                                                          {isChineseDesktopUiLocale(locale) ? '请选择' : 'Select'}
+                                                        </option>
+                                                        {(entry.options ?? []).map((option) => (
+                                                          <option key={option.value} value={option.value}>
+                                                            {option.label}
+                                                          </option>
+                                                        ))}
+                                                      </select>
+                                                    ) : entry.fieldKey === 'language' ? (
+                                                      <button
+                                                        type="button"
+                                                        className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
+                                                        onClick={() => {
+                                                          void handleOpenContactProfileLanguagePicker();
+                                                        }}
+                                                        title={isChineseDesktopUiLocale(locale) ? '选择语种' : 'Select language'}
+                                                      >
+                                                        {entry.value
+                                                          ? resolvePortLanguageLabel(locale, entry.value)
+                                                          : isChineseDesktopUiLocale(locale)
+                                                            ? '请选择'
+                                                            : 'Select'}
+                                                      </button>
+                                                    ) : (
+                                                      <input
+                                                        className="workspace-contact-profile-inline-input"
+                                                        type={entry.inputType === 'date' ? 'date' : 'text'}
+                                                        value={entry.value}
+                                                        onChange={(event) =>
+                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
+                                                        }
+                                                        onFocus={(event) => {
+                                                          if (event.currentTarget.type === 'text') {
+                                                            handleInlineTextFieldFocus(event.currentTarget);
+                                                          }
+                                                        }}
+                                                      />
+                                                    )}
+                                                  </Box>
+                                                  <Box
+                                                    className="workspace-contact-profile-inline-swatch-shell"
+                                                  >
+                                                    <input
+                                                      className="workspace-contact-profile-inline-swatch"
+                                                      type="color"
+                                                      aria-label={
+                                                        isChineseDesktopUiLocale(locale)
+                                                          ? `${entry.label}字段颜色`
+                                                          : `${entry.label} field color`
+                                                      }
+                                                      value={normalizeContactTagColorInputValue(
+                                                        entry.color,
+                                                        TAG_CENTER_DEFAULT_COLOR
+                                                      )}
+                                                      disabled={
+                                                        !entry.schemaEditable ||
+                                                        contactProfileFieldSchemaSavingFieldKey === entry.fieldKey
+                                                      }
+                                                      onInput={(event) => {
+                                                        void handleContactProfileFieldColorChange(
+                                                          entry.fieldKey,
+                                                          event.currentTarget.value
+                                                        );
+                                                      }}
+                                                      onChange={(event) => {
+                                                        void handleContactProfileFieldColorChange(
+                                                          entry.fieldKey,
+                                                          event.currentTarget.value
+                                                        );
+                                                      }}
+                                                    />
+                                                  </Box>
+                                                  <Box className="workspace-contact-profile-inline-visibility">
+                                                    {canToggleSummaryVisibility ? (
+                                                      <label
+                                                        className="workspace-contact-profile-summary-toggle"
+                                                        title={
+                                                          isChineseDesktopUiLocale(locale)
+                                                            ? `${entry.label} 是否显示`
+                                                            : `${entry.label} show in summary`
+                                                        }
+                                                      >
+                                                        <input
+                                                          type="checkbox"
+                                                          checked={resolveContactProfileSummaryItemVisible(summaryVisibilityKey)}
+                                                          disabled={Boolean(summaryVisibilitySaving)}
+                                                          onChange={(event) =>
+                                                            handleContactProfileSummaryVisibilityChange(
+                                                              summaryVisibilityKey,
+                                                              event.currentTarget.checked
+                                                            )
+                                                          }
+                                                        />
+                                                      </label>
+                                                    ) : (
+                                                      <span className="workspace-contact-profile-summary-placeholder" aria-hidden="true" />
+                                                    )}
+                                                  </Box>
+                                                  {entry.inputType === 'multi_select' ? (
+                                                    <Box className="workspace-contact-profile-inline-option-row">
+                                                      <Stack
+                                                        gap={6}
+                                                        className="workspace-contact-tag-option-list workspace-contact-profile-option-list"
+                                                      >
+                                                        {(entry.options ?? []).map((option) => {
+                                                          const selectedValues = normalizeContactProfileMultiDraftValue(entry.value);
+                                                          const isSelected = selectedValues.includes(option.value);
+                                                          return (
+                                                            <label
+                                                              key={option.value}
+                                                              className="workspace-contact-tag-option"
+                                                              data-selected={isSelected ? 'true' : 'false'}
+                                                              style={
+                                                                {
+                                                                  '--workspace-contact-tag-option-accent':
+                                                                    entry.color?.trim() || TAG_CENTER_DEFAULT_COLOR
+                                                                } as CSSProperties
+                                                              }
+                                                            >
+                                                              <input
+                                                                type="checkbox"
+                                                                checked={isSelected}
+                                                                onChange={(event) => {
+                                                                  const nextValues = event.currentTarget.checked
+                                                                    ? [...selectedValues, option.value]
+                                                                    : selectedValues.filter((value) => value !== option.value);
+                                                                  handleContactProfileFieldChange(
+                                                                    entry.fieldKey,
+                                                                    serializeContactProfileMultiDraftValue(nextValues)
+                                                                  );
+                                                                }}
+                                                              />
+                                                              <span>{option.label}</span>
+                                                            </label>
+                                                          );
+                                                        })}
+                                                      </Stack>
+                                                    </Box>
+                                                  ) : null}
+                                                </Box>
+                                              );
+                                            })}
+                                          </Stack>
+                                        </Stack>
+                                      ))}
+
+                                      <ContactTagSectionList
+                                        sections={contactPanelTagSections}
+                                        locale={locale}
+                                        draftValues={contactProfileDraftTagValues}
+                                        draftColors={contactProfileDraftTagValueColors}
+                                        summaryVisibilitySavingKey={contactProfileSummaryVisibilitySavingFieldKey}
+                                        resolveSummaryVisible={resolveContactProfileSummaryItemVisible}
+                                        onSummaryVisibilityChange={handleContactProfileSummaryVisibilityChange}
+                                        onValueChange={handleContactTagValueChange}
+                                        onValueColorChange={handleContactTagValueColorChange}
+                                        onMultiToggle={handleContactTagMultiSelectToggle}
+                                        onTextInputFocus={handleInlineTextFieldFocus}
+                                      />
+
+                                      {!contactPanelHasTagValues &&
+                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
+                                        <Text size="sm" c="dimmed">
+                                          {isChineseDesktopUiLocale(locale) ? '暂无标签或资料' : 'No tags or profile data yet'}
+                                        </Text>
+                                      ) : null}
+
+                                      {contactProfileSaveError ? (
+                                        <Text size="sm" c="red">
+                                          {contactProfileSaveError}
+                                        </Text>
+                                      ) : null}
+
+                                      <Group justify="flex-end">
+                                        <Button
+                                          variant="default"
+                                          onClick={resetContactProfileDraft}
+                                          disabled={!contactProfileDraftDirty || contactProfileSaving}
+                                        >
+                                          {contactProfileResetActionLabel}
+                                        </Button>
+                                        <Button
+                                          onClick={handleContactProfileSave}
+                                          loading={contactProfileSaving}
+                                          disabled={!contactProfileDraftDirty || shouldBlockIncompatibleContactTagSave}
+                                        >
+                                          {isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
+                                        </Button>
+                                      </Group>
+                                    </Stack>
+                                  ) : null}
+                                </Stack>
+                              </Box>
+                            ) : (
+                              <Text size="sm" c="dimmed">
+                                {isChineseDesktopUiLocale(locale)
+                                  ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
+                                  : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
+                              </Text>
+                            )}
+                          </Stack>
+  );
+
   return (
     <main className="screen-shell workspace-screen-shell">
       <Box
@@ -19480,6 +20217,7 @@ export function App() {
                         <Box
                           className="platform-browser-dock-layout"
                           data-quick-phrase-open={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                          data-contact-profile-open={socialContactProfileDockOpen ? 'true' : 'false'}
                         >
                           <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--dock">
                             <Box className="native-stage__placeholder">
@@ -19490,9 +20228,10 @@ export function App() {
                               </Text>
                             </Box>
                           </Box>
-                          <Box
-                            component="aside"
-                            className="platform-quick-phrase-dock"
+                          <Box className="platform-side-dock-slot">
+                            <Box
+                              component="aside"
+                              className="platform-quick-phrase-dock"
                             aria-label={isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
                             aria-hidden={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'false' : 'true'}
                           >
@@ -19647,6 +20386,30 @@ export function App() {
                               <Text className="platform-quick-phrase-dock__feedback">{socialQuickPhraseFeedback}</Text>
                             ) : null}
                           </Box>
+                            <Box
+                              component="aside"
+                              className="platform-contact-profile-dock"
+                              aria-label={isChineseDesktopUiLocale(locale) ? '客户附加信息' : 'Customer extra info'}
+                              aria-hidden={socialContactProfileDockOpen ? 'false' : 'true'}
+                            >
+                              <ActionIcon
+                                size={28}
+                                radius={6}
+                                variant="subtle"
+                                color="gray"
+                                className="platform-contact-profile-dock__close"
+                                aria-label={isChineseDesktopUiLocale(locale) ? '关闭客户附加信息' : 'Close customer extra info'}
+                                onClick={handleCloseSocialContactProfileDock}
+                              >
+                                <IconX size={16} stroke={1.8} />
+                              </ActionIcon>
+                              <ScrollArea className="platform-contact-profile-dock__body">
+                                <Box className="workspace-aside-panel-box platform-contact-profile-dock__panel">
+                                  {renderContactProfilePanelContent()}
+                                </Box>
+                              </ScrollArea>
+                            </Box>
+                          </Box>
                           <Box
                             component="nav"
                             className="platform-tool-rail"
@@ -19704,7 +20467,13 @@ export function App() {
                                     if (!canUseSocialQuickPhraseDock) {
                                       return;
                                     }
-                                    setSocialQuickPhraseDockOpen((current) => !current);
+                                    setSocialQuickPhraseDockOpen((current) => {
+                                      const nextOpen = !current;
+                                      if (nextOpen) {
+                                        setSocialContactProfileDockOpen(false);
+                                      }
+                                      return nextOpen;
+                                    });
                                   }}
                                 >
                                   <SocialQuickPhraseToolIcon size={23} />
@@ -23400,386 +24169,7 @@ export function App() {
                   <Box className="workspace-aside-tab-panel" style={{ display: isPlatformAsideExpanded ? 'block' : 'none' }}>
                     <ScrollArea h="100%">
                       <Box className="workspace-aside-panel-box">
-                        {selectedPlatformAsideTab === 'contactTags' ? (
-                          <Stack gap="sm">
-                            {selectedInstance ? (
-                              <Box className="workspace-contact-profile-shell">
-                                <Stack gap="sm">
-                                  {contactProfileMatchedContact || contactProfileObservedConversation ? (
-                                    <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
-                                      <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
-                                        <Box
-                                          className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}
-                                        >
-                                          {renderPlatformInstanceAvatarContent({
-                                            platformId: selectedPlatform,
-                                            platformLabel: selectedRuntimePlatformLabel,
-                                            avatarUrl: contactPanelAvatarUrl,
-                                            fallbackLetters: contactPanelAvatarLetters,
-                                            fallbackColor: contactPanelAvatarColor,
-                                            identityName: contactPanelIdentityName,
-                                            identityUid: contactPanelIdentityUid,
-                                            accountId: contactProfileMatchedContact?.id ?? contactPanelIdentityUid,
-                                            loggedIn: true,
-                                            size: 28
-                                          })}
-                                        </Box>
-                                        <Box className="workspace-aside-identity-copy">
-                                          <Text className="workspace-aside-identity-title">
-                                            {contactPanelIdentityName}
-                                          </Text>
-                                          <Text className="workspace-aside-identity-subtitle">
-                                            {contactPanelIdentityUid}
-                                          </Text>
-                                        </Box>
-	                                      </Group>
-	                                      <Stack gap={6} align="flex-end">
-	                                        {contactPanelDayLabel ? (
-	                                          <Badge color="violet" variant="light">
-	                                            {contactPanelDayLabel}
-	                                          </Badge>
-	                                        ) : null}
-	                                        {contactProfileSyncBadge ? (
-	                                          <Badge
-                                            className="workspace-contact-profile-sync-badge"
-                                            color={contactProfileSyncBadge.color}
-                                            variant="light"
-                                          >
-                                            {contactProfileSyncBadge.label}
-                                          </Badge>
-                                        ) : null}
-                                        {contactProfileCanTriggerLegacyImport && (!contactProfileHasImported || contactProfileHasFailedTasks) ? (
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            onClick={() => {
-                                              void handleTriggerContactProfileLegacyImport('manual');
-                                            }}
-                                          >
-                                            {contactProfileImportActionLabel}
-                                          </Button>
-                                        ) : null}
-                                      </Stack>
-                                    </Group>
-                                  ) : null}
-
-                                  {contactProfileServiceGuardMessage ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileServiceGuardMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="dimmed">
-                                      {contactProfileObservedConversation
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '正在识别并加载当前客户资料…'
-                                          : 'Resolving and loading the current customer profile...'
-                                        : isChineseDesktopUiLocale(locale)
-                                          ? '正在加载当前客户资料…'
-                                          : 'Loading current customer profile...'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileError && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileError}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileError && contactProfileSyncErrorMessage && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileSyncErrorMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileRefreshFeedback ? (
-                                    <Group
-                                      justify="space-between"
-                                      align="flex-start"
-                                      wrap="nowrap"
-                                      className="workspace-contact-profile-refresh-note"
-                                      data-tone={contactProfileRefreshFeedback.tone}
-                                    >
-                                      <Text size="sm" c={contactProfileRefreshFeedback.color}>
-                                        {contactProfileRefreshFeedback.label}
-                                      </Text>
-                                      {contactProfileRefreshStatus === 'updates-available' ? (
-                                        <Button
-                                          size="compact-xs"
-                                          variant="light"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={contactProfileSaving}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '载入最新' : 'Load latest'}
-                                        </Button>
-                                      ) : null}
-                                    </Group>
-                                  ) : null}
-
-                                  {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
-                                        : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileLoading &&
-                                  !contactProfileError &&
-                                  contactProfileObservedConversation &&
-                                  !contactProfileMatchedContact ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isEffectiveContactProfileServiceUnavailable
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
-                                          : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
-                                        : contactProfileHasPendingTasks
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
-                                          : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
-                                        : contactProfileHasFailedTasks
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '联系人同步失败，稍后再尝试匹配当前客户。'
-                                            : 'Contact sync failed. Retry before matching the current conversation again.'
-                                          : !contactProfileHasImported
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '当前账号还没完成联系人快照同步。'
-                                              : 'This account has not completed contact snapshot sync yet.'
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
-                                              : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileMatchedContact && !contactProfileError && !isResolvedContactProfileDetailReady ? (
-                                    <Stack gap={8} className="workspace-contact-profile-loading-shell">
-                                      <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? '已命中当前客户，正在同步最新资料…'
-                                          : 'Matched the current customer and syncing the latest profile...'}
-                                      </Text>
-                                      <Box className="workspace-contact-profile-loading-card">
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--short" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--medium" />
-                                      </Box>
-                                    </Stack>
-                                  ) : null}
-
-                                  {shouldRenderContactProfileForm ? (
-                                    <Stack gap={10}>
-                                      {canCreateContactProfileForCurrentConversation ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '当前会话还没建档。补充标签或资料后点保存，会自动为这个 UID 新建客户档案。'
-                                            : 'The current conversation has not been added yet. Fill in tags or profile fields and save to create a contact profile for this UID.'}
-                                        </Text>
-                                      ) : null}
-
-                                      <Stack gap={8}>
-                                        <Group justify="flex-end" align="center" wrap="nowrap">
-                                          <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
-                                            {isContactTagSchemaFromService
-                                              ? isChineseDesktopUiLocale(locale)
-                                                ? '服务端 schema'
-                                                : 'Service schema'
-                                              : isChineseDesktopUiLocale(locale)
-                                                ? '本地 fallback'
-                                                : 'Local fallback'}
-                                          </Badge>
-                                        </Group>
-                                        {contactProfileTagValuesLoading && contactProfileDetail ? (
-                                          <Text size="sm" c="dimmed">
-                                            {isChineseDesktopUiLocale(locale)
-                                              ? '正在加载这个客户的标签值…'
-                                              : 'Loading customer tag values...'}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileTagValuesError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileTagValuesError}
-                                          </Text>
-                                        ) : null}
-                                        {contactTagServiceGuardMessage ? (
-                                          <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'}>
-                                            {contactTagServiceGuardMessage}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileFieldSchemaSaveError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileFieldSchemaSaveError}
-                                          </Text>
-                                        ) : null}
-                                      </Stack>
-
-                                      {contactPanelFormSections.map((section) => (
-                                        <Stack key={section.id} gap={8}>
-                                          <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
-                                            {section.label}
-                                          </Text>
-                                          <Stack gap={8}>
-                                            {section.entries.map((entry) => (
-                                              <Box
-                                                key={entry.fieldKey}
-                                                className="workspace-contact-profile-inline-field"
-                                                data-multiline={entry.multiline ? 'true' : 'false'}
-                                              >
-                                                <Text className="workspace-contact-profile-inline-label">
-                                                  {entry.label}
-                                                </Text>
-                                                <Box className="workspace-contact-profile-inline-control">
-                                                  {entry.multiline ? (
-                                                    <textarea
-                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                      onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
-                                                      rows={3}
-                                                    />
-                                                  ) : entry.inputType === 'select' ? (
-                                                    <select
-                                                      className="workspace-contact-profile-inline-input"
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                    >
-                                                      <option value="">
-                                                        {isChineseDesktopUiLocale(locale) ? '请选择' : 'Select'}
-                                                      </option>
-                                                      {(entry.options ?? []).map((option) => (
-                                                        <option key={option.value} value={option.value}>
-                                                          {option.label}
-                                                        </option>
-                                                      ))}
-                                                    </select>
-                                                  ) : entry.fieldKey === 'language' ? (
-                                                    <button
-                                                      type="button"
-                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
-                                                      onClick={() => {
-                                                        void handleOpenContactProfileLanguagePicker();
-                                                      }}
-                                                      title={isChineseDesktopUiLocale(locale) ? '选择语种' : 'Select language'}
-                                                    >
-                                                      {entry.value
-                                                        ? resolvePortLanguageLabel(locale, entry.value)
-                                                        : isChineseDesktopUiLocale(locale)
-                                                          ? '请选择'
-                                                          : 'Select'}
-                                                    </button>
-                                                  ) : (
-                                                    <input
-                                                      className="workspace-contact-profile-inline-input"
-                                                      type={entry.inputType === 'date' ? 'date' : 'text'}
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                      onFocus={(event) => {
-                                                        if (event.currentTarget.type === 'text') {
-                                                          handleInlineTextFieldFocus(event.currentTarget);
-                                                        }
-                                                      }}
-                                                    />
-                                                  )}
-                                                </Box>
-                                                <Box
-                                                  className="workspace-contact-profile-inline-swatch-shell"
-                                                >
-                                                  <input
-                                                    className="workspace-contact-profile-inline-swatch"
-                                                    type="color"
-                                                    aria-label={
-                                                      isChineseDesktopUiLocale(locale)
-                                                        ? `${entry.label}字段颜色`
-                                                        : `${entry.label} field color`
-                                                    }
-                                                    value={normalizeContactTagColorInputValue(
-                                                      entry.color,
-                                                      TAG_CENTER_DEFAULT_COLOR
-                                                    )}
-                                                    disabled={
-                                                      !entry.schemaEditable ||
-                                                      contactProfileFieldSchemaSavingFieldKey === entry.fieldKey
-                                                    }
-                                                    onInput={(event) => {
-                                                      void handleContactProfileFieldColorChange(
-                                                        entry.fieldKey,
-                                                        event.currentTarget.value
-                                                      );
-                                                    }}
-                                                    onChange={(event) => {
-                                                      void handleContactProfileFieldColorChange(
-                                                        entry.fieldKey,
-                                                        event.currentTarget.value
-                                                      );
-                                                    }}
-                                                  />
-                                                </Box>
-                                              </Box>
-                                            ))}
-                                          </Stack>
-                                        </Stack>
-                                      ))}
-
-                                      <ContactTagSectionList
-                                        sections={contactPanelTagSections}
-                                        locale={locale}
-                                        draftValues={contactProfileDraftTagValues}
-                                        draftColors={contactProfileDraftTagValueColors}
-                                        onValueChange={handleContactTagValueChange}
-                                        onValueColorChange={handleContactTagValueColorChange}
-                                        onMultiToggle={handleContactTagMultiSelectToggle}
-                                        onTextInputFocus={handleInlineTextFieldFocus}
-                                      />
-
-                                      {!contactPanelHasTagValues &&
-                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '暂无标签或资料' : 'No tags or profile data yet'}
-                                        </Text>
-                                      ) : null}
-
-                                      {contactProfileSaveError ? (
-                                        <Text size="sm" c="red">
-                                          {contactProfileSaveError}
-                                        </Text>
-                                      ) : null}
-
-                                      <Group justify="flex-end">
-                                        <Button
-                                          variant="default"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={!contactProfileDraftDirty || contactProfileSaving}
-                                        >
-                                          {contactProfileResetActionLabel}
-                                        </Button>
-                                        <Button
-                                          onClick={handleContactProfileSave}
-                                          loading={contactProfileSaving}
-                                          disabled={!contactProfileDraftDirty || shouldBlockIncompatibleContactTagSave}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
-                                        </Button>
-                                      </Group>
-                                    </Stack>
-                                  ) : null}
-                                </Stack>
-                              </Box>
-                            ) : (
-                              <Text size="sm" c="dimmed">
-                                {isChineseDesktopUiLocale(locale)
-                                  ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
-                                  : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
-                              </Text>
-                            )}
-                          </Stack>
-                        ) : null}
+                        {/* Customer extra info is rendered by the social side dock; avoid mounting a hidden duplicate form here. */}
 
                         {selectedPlatformAsideTab === 'platformInfo' ? (
                           <Stack gap="sm">

@@ -669,7 +669,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowOwnedButtons/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
   assert.match(source, /createKt4ContactProfileInjectedPanel/);
-  assert.match(source, /contactProfileInjectedPanel\.open\(\{/);
+  assert.match(runtimeSnippet, /function openWhatsAppConversationContactProfile\(row, source\)/);
+  assert.match(runtimeSnippet, /emit\('contact_profile_focus'/);
   assert.match(source, /saveContactProfilePanel/);
   assert.match(source, /kt4-contact-profile-panel__rail/);
   assert.match(source, /kt4-contact-profile-panel-message/);
@@ -736,8 +737,9 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
-  assert.match(source, /border: 1px solid rgba\(245, 199, 126, 0\.58\)/);
-  assert.match(source, /background: rgba\(245, 199, 126, 0\.18\)/);
+  assert.match(source, /border-width: 1px/);
+  assert.match(source, /border-color: #F5C77E/);
+  assert.match(source, /background: rgba\(245, 199, 126, 0\.34\)/);
   assert.match(source, /color: #F5C77E/);
   assert.match(source, /font-weight: 600;/);
   assert.match(source, /background: #F5C77E/);

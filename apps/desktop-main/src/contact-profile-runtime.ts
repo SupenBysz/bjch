@@ -59,6 +59,33 @@ interface ConversationListDecorationResolveResult {
 
 export type ContactProfileSummaryVisibilityOverrides = Record<string, boolean>;
 
+const CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX = 'profile:';
+const CONTACT_PROFILE_SUMMARY_TAG_PREFIX = 'tag:';
+
+function buildContactProfileSummaryProfileKey(fieldKey: string) {
+  const normalizedFieldKey = fieldKey.trim();
+  return normalizedFieldKey ? `${CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX}${normalizedFieldKey}` : '';
+}
+
+function buildContactProfileSummaryTagKey(itemId: string) {
+  const normalizedItemId = itemId.trim();
+  return normalizedItemId ? `${CONTACT_PROFILE_SUMMARY_TAG_PREFIX}${normalizedItemId}` : '';
+}
+
+function normalizeContactProfileSummaryVisibilityKey(rawKey: string) {
+  const normalizedKey = rawKey.trim();
+  if (!normalizedKey) {
+    return '';
+  }
+  if (
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX) ||
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_TAG_PREFIX)
+  ) {
+    return normalizedKey;
+  }
+  return buildContactProfileSummaryProfileKey(normalizedKey);
+}
+
 interface ConversationListDecorationPreferences {
   summaryVisibilityOverrides?: ContactProfileSummaryVisibilityOverrides | null;
 }
@@ -690,9 +717,9 @@ function normalizeContactProfileSummaryVisibilityOverrides(
     return normalized;
   }
   for (const [key, visible] of Object.entries(value)) {
-    const fieldKey = key.trim();
-    if (fieldKey) {
-      normalized[fieldKey] = visible !== false;
+    const summaryKey = normalizeContactProfileSummaryVisibilityKey(key);
+    if (summaryKey) {
+      normalized[summaryKey] = visible !== false;
     }
   }
   return normalized;
@@ -738,8 +765,9 @@ function resolveContactProfileSummaryFieldVisibility(
   }
 
   for (const fieldKey of normalizedFieldKeys) {
-    if (Object.prototype.hasOwnProperty.call(overrides, fieldKey)) {
-      return overrides[fieldKey] !== false;
+    const summaryKey = buildContactProfileSummaryProfileKey(fieldKey);
+    if (summaryKey && Object.prototype.hasOwnProperty.call(overrides, summaryKey)) {
+      return overrides[summaryKey] !== false;
     }
   }
 
@@ -843,6 +871,23 @@ function appendRenderedConversationListChips(
   for (const chip of renderedChips) {
     appendConversationListChip(chips, chip.text, chip.color, chip.label);
   }
+}
+
+function resolveContactProfileSummaryTagVisibility(
+  preferences: ConversationListDecorationPreferences | undefined,
+  item: ContactTagSchemaV1['items'][number],
+  defaultVisible = true
+) {
+  const itemId = item.id.trim();
+  if (!itemId || item.isEnabled === false || item.itemType === 'divider') {
+    return false;
+  }
+  const overrides = normalizeContactProfileSummaryVisibilityOverrides(preferences?.summaryVisibilityOverrides);
+  const summaryKey = buildContactProfileSummaryTagKey(itemId);
+  if (summaryKey && Object.prototype.hasOwnProperty.call(overrides, summaryKey)) {
+    return overrides[summaryKey] !== false;
+  }
+  return defaultVisible;
 }
 
 function resolveConversationProjectedName(
@@ -1465,13 +1510,20 @@ function buildConversationListDecoration(
     profileKeys.forEach((fieldKey) => handledProfileFieldKeys.add(fieldKey.trim()));
     const matchedItem = displayItems.find((item) => item.key.trim() === tagKey);
     const valueEntry = matchedItem ? valuesByItemId.get(matchedItem.id.trim()) : undefined;
-    if (matchedItem && valueEntry) {
-      const renderedChips = buildConversationListItemValueChips(matchedItem, valueEntry);
-      if (renderedChips.length > 0) {
-        appendRenderedConversationListChips(chips, renderedChips);
+    if (matchedItem) {
+      if (!resolveContactProfileSummaryTagVisibility(preferences, matchedItem, true)) {
         consumedItemIds.add(matchedItem.id.trim());
         return;
       }
+      if (valueEntry) {
+        const renderedChips = buildConversationListItemValueChips(matchedItem, valueEntry);
+        if (renderedChips.length > 0) {
+          appendRenderedConversationListChips(chips, renderedChips);
+          consumedItemIds.add(matchedItem.id.trim());
+          return;
+        }
+      }
+      return;
     }
     appendProfileChip(profileKeys, readConversationProfileDataValue(profileData, profileKeys), color, label);
   };
@@ -1542,6 +1594,9 @@ function buildConversationListDecoration(
 
   for (const item of displayItems) {
     if (consumedItemIds.has(item.id.trim())) {
+      continue;
+    }
+    if (!resolveContactProfileSummaryTagVisibility(preferences, item, true)) {
       continue;
     }
     const valueEntry = valuesByItemId.get(item.id.trim());
