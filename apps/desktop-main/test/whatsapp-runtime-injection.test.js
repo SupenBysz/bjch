@@ -663,6 +663,8 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
 
   assert.match(runtimeSnippet, /function collectVisibleWhatsAppConversationRows/);
   assert.match(runtimeSnippet, /function renderWhatsAppConversationEditButton/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonMountHost\(rowHost\)/);
+  assert.match(runtimeSnippet, /normalizedRow\.querySelector\('\[data-testid="cell-frame-primary-detail"\]'\)/);
   assert.match(runtimeSnippet, /function clearStaleWhatsAppConversationEditButtons/);
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowOwnedButtons/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationEditButtonAnchor/);
@@ -726,10 +728,11 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
   assert.match(runtimeSnippet, /setWhatsAppDatasetValue\(element, 'kt4Owned', 'true'\)/);
   assert.doesNotMatch(runtimeSnippet, /setElementDatasetValue\(element, 'kt4Owned', 'true'\)/);
-  assert.match(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'edit'\)/);
-  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, editHost\)/);
+  assert.doesNotMatch(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'edit'\)/);
+  assert.match(runtimeSnippet, /const editMountHost = resolveWhatsAppConversationEditButtonMountHost\(rowHost\)/);
+  assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowOwnedButtons\(rowHost, button, editMountHost\)/);
   assert.match(runtimeSnippet, /clearAllWhatsAppConversationEditButtons\(\);/);
-  assert.match(runtimeSnippet, /editHost\.appendChild\(button\)/);
+  assert.match(runtimeSnippet, /editMountHost\.appendChild\(button\)/);
   assert.match(source, /renderWhatsAppConversationEditButtons\(\);/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button-host/);
   assert.match(source, /\.kt4-whatsapp-conversation-edit-button \{/);
@@ -756,6 +759,11 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(runtimeSnippet, /function cleanupWhatsAppConversationRowTagSlots/);
   assert.match(runtimeSnippet, /cleanupWhatsAppConversationRowTagSlots\(rowHost, slot\)/);
   assert.match(runtimeSnippet, /function resolveWhatsAppConversationTagSafeLeft\(rowHost, contentHost\)/);
+  assert.match(runtimeSnippet, /function resolveWhatsAppConversationTagSafeTop\(rowHost\) \{\s*return 4;/);
+  assert.match(runtimeSnippet, /function hideWhatsAppConversationTitleForTagRow\(rowHost\)/);
+  assert.match(runtimeSnippet, /data-testid="cell-frame-title"\] \[data-kt4-title-hidden-for-tags="true"\]\[data-kt4-title-role="customer-name"\]/);
+  assert.match(runtimeSnippet, /titleNode\.dataset\.kt4TitleRole = 'customer-name'/);
+  assert.doesNotMatch(runtimeSnippet, /const selectors = \[\s*'\[data-testid="cell-frame-title"\] span\[title\]'[\s\S]*'span\[title\]'[\s\S]*'span\[dir="auto"\]'\s*\];/);
   assert.match(runtimeSnippet, /function resolveWhatsAppVisibleElementRightOffset\(rowHost, selectors\)/);
   assert.match(runtimeSnippet, /ensureWhatsAppConversationDecorationPart\(rowHost, row, 'tags'\)/);
   assert.match(runtimeSnippet, /tagHost\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
@@ -803,6 +811,8 @@ test('local whatsapp runtime requests conversation decorations and paints all ch
   assert.match(source, /const optimisticApplied = applyCurrentConversationDecorationPatch\(optimisticDecoration\)/);
   assert.match(source, /bridge\.requestConversationListDecorations\(\{\s*rows: \[row\],\s*force: true\s*\}\)/);
   assert.match(source, /window\.__kt4ApplyContactProfileConversationListDecoration = \(payload\) => \{/);
+  assert.match(source, /hideWhatsAppConversationTitleForTagRow\(rowHost\)/);
+  assert.match(source, /restoreWhatsAppConversationTitleForTagRow\(rowHost\)/);
   assert.match(source, /collectVisibleWhatsAppConversationRows\(80\)\.forEach\(\(row\) => \{/);
   assert.match(source, /conversationListDecorationLocallyPatchedKeys\.set\(key, expiresAt\)/);
   assert.match(source, /\.kt4-conversation-row-decoration-layer \{/);
@@ -881,6 +891,30 @@ test('local whatsapp runtime reuses message_display bridge and mounts sibling tr
   assert.match(source, /\.kt4-whatsapp-message-display-translation\[hidden\]/);
   assert.match(source, /\.kt4-whatsapp-message-display-translation\[data-kt4-state="skipped"\]/);
   assert.match(source, /min-width: 200px !important;/);
+  assert.match(runtimeSnippet, /function findWhatsAppConversationRowPreviewStatusNode\(rowHost\)/);
+  assert.match(runtimeSnippet, /\[data-testid="cell-frame-secondary"\] \[data-testid="last-msg-status"\]/);
+  assert.match(runtimeSnippet, /const WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT = '翻译中…'/);
+  assert.match(runtimeSnippet, /currentText === WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
+  assert.match(runtimeSnippet, /textNode\.nodeValue = WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT/);
+  assert.match(runtimeSnippet, /statusNode\.setAttribute\('aria-busy', 'true'\)/);
+  assert.match(runtimeSnippet, /statusNode\.removeAttribute\('aria-busy'\)/);
+  assert.match(runtimeSnippet, /function restoreStaleWhatsAppConversationPreviewPendingNodes\(maxAgeMs\)/);
+  assert.match(runtimeSnippet, /restoreStaleWhatsAppConversationPreviewPendingNodes\(8000\)/);
+  assert.match(runtimeSnippet, /function applyWhatsAppConversationPreviewTranslationsFromCache\(rows\)/);
+  assert.match(runtimeSnippet, /typeof window\.__kt4WhatsAppConversationPreviewTranslationState === 'object'/);
+  assert.match(runtimeSnippet, /function collectWhatsAppConversationPreviewTranslationCandidates\(rows\)/);
+  assert.match(runtimeSnippet, /const hasFreshPendingPreview =/);
+  assert.match(runtimeSnippet, /cached && cached.status === 'skipped'/);
+  assert.match(runtimeSnippet, /const resolvedRecords = new Set\(\)/);
+  assert.match(runtimeSnippet, /reasonCode: 'missing_result'/);
+  assert.match(runtimeSnippet, /conversation preview translation skipped: conversation id unavailable/);
+  assert.match(runtimeSnippet, /buildWhatsAppConversationPreviewMessageId\(row, sourceText\)/);
+  assert.match(runtimeSnippet, /direction: 'incoming',[\s\S]*observedText: sourceText/);
+  assert.match(runtimeSnippet, /bridge\.resolveMessageDisplayTranslations\(\{[\s\S]*conversationId,[\s\S]*targetLang,[\s\S]*mode: 'translate'/);
+  assert.match(runtimeSnippet, /applyWhatsAppConversationPreviewTranslationsFromCache\(rows\)/);
+  assert.match(runtimeSnippet, /localeRefreshCount/);
+  assert.match(runtimeSnippet, /renderVisibleWhatsAppConversationDecorationsFromCache\(\);[\s\S]*scheduleWhatsAppConversationPreviewTranslationUpdate\('ui_locale_changed', 0\)/);
+  assert.match(runtimeSnippet, /scheduleWhatsAppConversationPreviewTranslationUpdate\('conversation_rows_rendered', 220\)/);
 });
 
 test('local whatsapp runtime skips quoted media nodes when resolving WhatsApp message display text', () => {

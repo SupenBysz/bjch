@@ -31,14 +31,33 @@ function normalizeText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function maskAccountDisplay(value: unknown) {
+  const text = normalizeText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const digitCount = (text.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return text;
+  }
+  const maskStart = Math.max(0, Math.floor((digitCount - 4) / 2));
+  let digitIndex = 0;
+  return text.replace(/\d/g, (digit) => {
+    const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+    digitIndex += 1;
+    return shouldMask ? '*' : digit;
+  });
+}
+
 function normalizeRecord(record: WhatsAppDuplicateFanDetailRecordV1, index: number): Required<WhatsAppDuplicateFanDetailRecordV1> {
-  const businessAccount = normalizeText(record.businessAccount) || '-';
+  const rawBusinessAccount = normalizeText(record.businessAccount) || '-';
+  const businessAccount = maskAccountDisplay(rawBusinessAccount) || '-';
   const customerName = normalizeText(record.customerName) || normalizeText(record.phone) || '-';
   const phone = normalizeText(record.phone) || '-';
   const lastContactedAt = normalizeText(record.lastContactedAt) || normalizeText(record.rawTime);
   const lastContactedAtText = normalizeText(record.lastContactedAtText) || normalizeText(record.recent) || '-';
   return {
-    key: normalizeText(record.key) || `${businessAccount}|${phone}|${index}`,
+    key: normalizeText(record.key) || `${rawBusinessAccount}|${phone}|${index}`,
     businessAccount,
     customerName,
     phone,

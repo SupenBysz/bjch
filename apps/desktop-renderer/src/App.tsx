@@ -369,6 +369,24 @@ function normalizeWhatsAppDuplicateFanDetailPhone(value: unknown) {
   return digits.length >= 5 ? digits : '';
 }
 
+function maskWhatsAppDuplicateFanAccountDisplay(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const digitCount = (text.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return text;
+  }
+  const maskStart = Math.max(0, Math.floor((digitCount - 4) / 2));
+  let digitIndex = 0;
+  return text.replace(/\d/g, (digit) => {
+    const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+    digitIndex += 1;
+    return shouldMask ? '*' : digit;
+  });
+}
+
 function buildWhatsAppDuplicateFanSelfSets(selfContext: WhatsAppDuplicateFanSelfContext) {
   const ids = new Set<string>();
   const phones = new Set<string>();
@@ -469,7 +487,8 @@ function buildWhatsAppDuplicateFanDetailRecords(
   selfContext: WhatsAppDuplicateFanSelfContext
 ): WhatsAppDuplicateFanDetailRecord[] {
   return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match) => {
-    const businessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
+    const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
+    const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
     const customerName =
       normalizeWhatsAppDuplicateFanDetailText(match.customerName) ||
       normalizeWhatsAppDuplicateFanDetailText(match.socialAccountName) ||
@@ -481,7 +500,7 @@ function buildWhatsAppDuplicateFanDetailRecords(
       '-';
     const lastContactedAt = normalizeWhatsAppDuplicateFanDetailText(match.lastContactedAt);
     return {
-      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || businessAccount + '|' + phone,
+      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || rawBusinessAccount + '|' + phone,
       businessAccount,
       customerName,
       phone,
@@ -12708,19 +12727,16 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (!primaryNavPlatformIds.length) {
-      return;
-    }
-    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform) || !primaryNavPlatformIdSet.has(selectedPlatform)) {
+    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform) && primaryNavPlatformIds.length > 0) {
       setSelectedPlatform(primaryNavPlatformIds[0]);
     }
-  }, [primaryNavPlatformIdSet, primaryNavPlatformIds, selectedPlatform]);
+  }, [primaryNavPlatformIds, selectedPlatform]);
 
   useEffect(() => {
     if (selectedSection !== 'platform') {
       return;
     }
-    if (selectedPlatform && primaryNavPlatformIdSet.has(selectedPlatform)) {
+    if (selectedPlatform && SUPPORTED_PLATFORM_IDS.has(selectedPlatform)) {
       return;
     }
     if (primaryNavPlatformIds.length > 0) {

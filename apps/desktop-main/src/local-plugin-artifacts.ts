@@ -26783,21 +26783,21 @@ ${contactProfileInjectedPanelRuntime}
     }
 
     function resolveWhatsAppConversationEditButtonMountHost(rowHost) {
-      const cardHost = resolveWhatsAppConversationCardHost(rowHost);
-      if (!(cardHost instanceof HTMLElement)) {
+      const normalizedRow = normalizeWhatsAppConversationRowNode(rowHost);
+      if (!(normalizedRow instanceof HTMLElement)) {
         return null;
       }
       const candidates = [
-        cardHost.querySelector('div._ak8l > div._ak8o'),
-        cardHost.querySelector('div._ak8l > [role="gridcell"][aria-colindex="2"]'),
-        cardHost.querySelector('div._ak8l > :first-child')
+        normalizedRow.querySelector('[data-testid="cell-frame-primary-detail"]'),
+        normalizedRow.querySelector('div._ak8i'),
+        normalizedRow.querySelector('[data-testid="cell-frame-container"] [data-testid="cell-frame-primary-detail"]')
       ];
       for (const candidate of candidates) {
-        if (candidate instanceof HTMLElement && cardHost.contains(candidate) && isElementVisible(candidate)) {
+        if (candidate instanceof HTMLElement && normalizedRow.contains(candidate) && isElementVisible(candidate)) {
           return candidate;
         }
       }
-      return cardHost;
+      return resolveWhatsAppConversationCardHost(normalizedRow);
     }
 
     function resolveWhatsAppConversationEditButtonAnchor(mountHost) {
@@ -27152,8 +27152,27 @@ ${contactProfileInjectedPanelRuntime}
         .replace(/'/g, '&#39;');
     }
 
+    function maskWhatsAppDuplicateFanAccountDisplay(value) {
+      const text = normalizeText(value);
+      if (!text || /[*＊•]/.test(text)) {
+        return text;
+      }
+      const digits = text.match(/\d/g) || [];
+      if (digits.length < 7) {
+        return text;
+      }
+      const maskStart = Math.max(0, Math.floor((digits.length - 4) / 2));
+      let digitIndex = 0;
+      return text.replace(/\d/g, (digit) => {
+        const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+        digitIndex += 1;
+        return shouldMask ? '*' : digit;
+      });
+    }
+
     function normalizeWhatsAppDuplicateFanDetailRecord(match) {
-      const businessAccount = normalizeText(match && match.businessAccountDisplayName) || '-';
+      const rawBusinessAccount = normalizeText(match && match.businessAccountDisplayName) || '-';
+      const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
       const customerName =
         normalizeText(match && match.customerName) ||
         normalizeText(match && match.socialAccountName) ||
@@ -27172,7 +27191,7 @@ ${contactProfileInjectedPanelRuntime}
           : rawTime;
       }
       return {
-        key: normalizeText(match && match.matchId) || businessAccount + '|' + phone,
+        key: normalizeText(match && match.matchId) || rawBusinessAccount + '|' + phone,
         businessAccount,
         customerName,
         phone,
@@ -27271,10 +27290,10 @@ ${contactProfileInjectedPanelRuntime}
           '<div class="kt4-whatsapp-duplicate-fan-detail__phone">手机号 ' + escapeWhatsAppDuplicateFanDetailHtml(phone) + '</div></div>' +
           '<button type="button" class="kt4-whatsapp-duplicate-fan-detail__close" aria-label="关闭">×</button>' +
         '</div>' +
-        '<div class="kt4-whatsapp-duplicate-fan-detail__summary">命中 ' + records.length + ' 个其他业务账号</div>' +
+        '<div class="kt4-whatsapp-duplicate-fan-detail__summary">命中 ' + records.length + ' 个其他账号</div>' +
         '<div class="kt4-whatsapp-duplicate-fan-detail__table" role="table">' +
           '<div class="kt4-whatsapp-duplicate-fan-detail__row kt4-whatsapp-duplicate-fan-detail__row--head" role="row">' +
-            '<span role="columnheader">业务账号</span><span role="columnheader">客户名称</span><span role="columnheader">手机号</span><span role="columnheader">最近记录</span>' +
+            '<span role="columnheader">账号</span><span role="columnheader">客户名称</span><span role="columnheader">手机号</span><span role="columnheader">最近记录</span>' +
           '</div>' + rowsHtml +
         '</div>';
       document.documentElement.appendChild(popover);
@@ -27849,8 +27868,8 @@ ${contactProfileInjectedPanelRuntime}
       if (!(rowHost instanceof HTMLElement)) {
         return;
       }
-      const editHost = ensureWhatsAppConversationDecorationPart(rowHost, row, 'edit');
-      if (!(editHost instanceof HTMLElement)) {
+      const editMountHost = resolveWhatsAppConversationEditButtonMountHost(rowHost);
+      if (!(editMountHost instanceof HTMLElement)) {
         return;
       }
       const rowRect = rowHost.getBoundingClientRect();
@@ -27928,10 +27947,10 @@ ${contactProfileInjectedPanelRuntime}
       }
       markWhatsAppOwnedElement(button, rowId);
 
-      if (button.parentElement !== editHost) {
-        editHost.appendChild(button);
+      if (button.parentElement !== editMountHost) {
+        editMountHost.appendChild(button);
       }
-      cleanupWhatsAppConversationRowOwnedButtons(rowHost, button, editHost);
+      cleanupWhatsAppConversationRowOwnedButtons(rowHost, button, editMountHost);
 
       const signature = JSON.stringify([
         row.conversationId,
@@ -28541,6 +28560,55 @@ ${contactProfileInjectedPanelRuntime}
       statusNode.removeAttribute('aria-busy');
     }
 
+    function restoreStaleWhatsAppConversationPreviewPendingNodes(maxAgeMs) {
+      const statusNodes = Array.from(document.querySelectorAll(
+        '#pane-side [data-testid="cell-frame-secondary"] [data-testid="last-msg-status"]'
+      ));
+      const targetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare(
+        resolveWhatsAppMessageDisplayTranslationTargetLang()
+      );
+      const staleAfterMs = Math.max(0, Number(maxAgeMs || 0));
+      const nowMs = Date.now();
+      let restoredCount = 0;
+      for (const statusNode of statusNodes) {
+        if (!(statusNode instanceof HTMLElement)) {
+          continue;
+        }
+        const currentText = normalizeWhatsAppConversationPreviewText(statusNode.textContent || '');
+        const isPending =
+          statusNode.dataset.kt4PreviewState === 'pending' ||
+          statusNode.getAttribute('aria-busy') === 'true' ||
+          currentText === WHATSAPP_CONVERSATION_PREVIEW_PENDING_TEXT;
+        if (!isPending) {
+          continue;
+        }
+        const rowHost = normalizeWhatsAppConversationRowNode(statusNode);
+        if (!(rowHost instanceof HTMLElement)) {
+          continue;
+        }
+        const requestedAt = Number.parseInt(statusNode.dataset.kt4PreviewRequestedAt || '0', 10);
+        const ageMs = requestedAt > 0 ? nowMs - requestedAt : Number.POSITIVE_INFINITY;
+        const nodeTargetLangKey = normalizeWhatsAppMessageDisplayTranslationTargetLangForCompare(
+          statusNode.dataset.kt4PreviewTargetLang || ''
+        );
+        if (nodeTargetLangKey && nodeTargetLangKey !== targetLangKey) {
+          restoreWhatsAppConversationPreviewText(rowHost);
+          restoredCount += 1;
+          continue;
+        }
+        if (ageMs >= staleAfterMs) {
+          restoreWhatsAppConversationPreviewText(rowHost);
+          restoredCount += 1;
+        }
+      }
+      if (restoredCount > 0) {
+        whatsAppConversationPreviewTranslationState.restoredStaleCount =
+          (whatsAppConversationPreviewTranslationState.restoredStaleCount || 0) + restoredCount;
+        whatsAppConversationPreviewTranslationState.lastStaleRestoredAt = new Date().toISOString();
+      }
+      return restoredCount;
+    }
+
     function renderWhatsAppConversationPreviewTranslation(row, state, displayText, metadata) {
       if (!row || !(row.node instanceof HTMLElement)) {
         return false;
@@ -28596,6 +28664,7 @@ ${contactProfileInjectedPanelRuntime}
 
     function applyWhatsAppConversationPreviewTranslationsFromCache(rows) {
       let needsRequest = false;
+      restoreStaleWhatsAppConversationPreviewPendingNodes(8000);
       const targetLang = resolveWhatsAppMessageDisplayTranslationTargetLang();
       const localeGeneration = resolveWhatsAppMessageDisplayTranslationLocaleGeneration();
       const nowMs = Date.now();
@@ -28624,8 +28693,18 @@ ${contactProfileInjectedPanelRuntime}
           });
           continue;
         }
+        if (cached && cached.status === 'skipped') {
+          restoreWhatsAppConversationPreviewText(row.node);
+          continue;
+        }
         if (cached && cached.status === 'failed' && nowMs - Number(cached.requestedAt || 0) < 10000) {
           restoreWhatsAppConversationPreviewText(row.node);
+          continue;
+        }
+        const statusNode = findWhatsAppConversationRowPreviewStatusNode(row.node);
+        const currentFingerprint = statusNode instanceof HTMLElement ? normalizeText(statusNode.dataset.kt4PreviewFingerprint || '') : '';
+        if (currentFingerprint === fingerprint && statusNode && statusNode.dataset.kt4PreviewState === 'pending') {
+          needsRequest = true;
           continue;
         }
         renderWhatsAppConversationPreviewTranslation(row, 'pending', '', {
@@ -28677,15 +28756,19 @@ ${contactProfileInjectedPanelRuntime}
         const currentFingerprint = statusNode instanceof HTMLElement ? normalizeText(statusNode.dataset.kt4PreviewFingerprint || '') : '';
         const requestedAt = statusNode instanceof HTMLElement ? Number.parseInt(statusNode.dataset.kt4PreviewRequestedAt || '0', 10) : 0;
         const fingerprint = cacheKey + '|' + localeGeneration;
-        if (currentFingerprint === fingerprint && statusNode && statusNode.dataset.kt4PreviewState === 'pending' && nowMs - requestedAt < 1200) {
-          continue;
+        const hasFreshPendingPreview =
+          currentFingerprint === fingerprint &&
+          statusNode &&
+          statusNode.dataset.kt4PreviewState === 'pending' &&
+          nowMs - requestedAt < 1200;
+        if (!hasFreshPendingPreview) {
+          renderWhatsAppConversationPreviewTranslation(row, 'pending', '', {
+            sourceText,
+            fingerprint,
+            targetLang,
+            requestedAt: nowMs
+          });
         }
-        renderWhatsAppConversationPreviewTranslation(row, 'pending', '', {
-          sourceText,
-          fingerprint,
-          targetLang,
-          requestedAt: nowMs
-        });
         const messageId = buildWhatsAppConversationPreviewMessageId(row, sourceText);
         records.push({
           row,
@@ -28732,6 +28815,7 @@ ${contactProfileInjectedPanelRuntime}
       let pendingCount = 0;
       let failedCount = 0;
       let skippedCount = 0;
+      const resolvedRecords = new Set();
       const items = result && Array.isArray(result.items) ? result.items : [];
       for (const item of items) {
         const record =
@@ -28741,6 +28825,7 @@ ${contactProfileInjectedPanelRuntime}
         if (!record || !isWhatsAppConversationPreviewRecordCurrent(record, item.targetLang)) {
           continue;
         }
+        resolvedRecords.add(record);
         if (item.status === 'ready') {
           const displayText = normalizeWhatsAppConversationPreviewText(item.displayText);
           if (displayText) {
@@ -28782,6 +28867,20 @@ ${contactProfileInjectedPanelRuntime}
         restoreWhatsAppConversationPreviewText(record.row.node);
         failedCount += 1;
       }
+      for (const record of Array.isArray(records) ? records : []) {
+        if (!record || resolvedRecords.has(record)) {
+          continue;
+        }
+        whatsAppConversationPreviewTranslationCache.set(record.cacheKey, {
+          status: 'failed',
+          requestedAt: Date.now(),
+          reasonCode: 'missing_result'
+        });
+        if (record.row && record.row.node instanceof HTMLElement) {
+          restoreWhatsAppConversationPreviewText(record.row.node);
+        }
+        failedCount += 1;
+      }
       pruneWhatsAppConversationPreviewTranslationCache();
       whatsAppConversationPreviewTranslationState.readyCount = readyCount;
       whatsAppConversationPreviewTranslationState.pendingCount = pendingCount;
@@ -28810,6 +28909,7 @@ ${contactProfileInjectedPanelRuntime}
       const records = collectWhatsAppConversationPreviewTranslationCandidates(rows);
       whatsAppConversationPreviewTranslationState.lastCandidateCount = records.length;
       if (!records.length) {
+        restoreStaleWhatsAppConversationPreviewPendingNodes(8000);
         return;
       }
       const groups = new Map();
@@ -28824,6 +28924,12 @@ ${contactProfileInjectedPanelRuntime}
         groups.get(conversationId).push(record);
       });
       if (!groups.size) {
+        records.forEach((record) => {
+          if (record && record.row && record.row.node instanceof HTMLElement) {
+            restoreWhatsAppConversationPreviewText(record.row.node);
+          }
+        });
+        whatsAppConversationPreviewTranslationState.lastError = 'conversation preview translation skipped: conversation id unavailable';
         return;
       }
       whatsAppConversationPreviewTranslationInFlight = true;

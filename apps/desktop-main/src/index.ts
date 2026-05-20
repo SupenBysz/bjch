@@ -1,4 +1,4 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
@@ -4220,7 +4220,11 @@ const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>(
 let workspaceBrowserGenerationCounter = 0;
 const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
 const workspaceBrowserPhoneDirectNavigationExpiries = new Map<string, number>();
+const workspaceManagedBrowserRequestHeaderHookKeys = new Set<string>();
+const workspaceManagedBrowserRequestHeaderUserAgents = new Map<string, string>();
+const workspaceWhatsAppLoginRedirectRecoveryAttempts = new Map<string, number>();
 const WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS = 45_000;
+const WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS = 15_000;
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
@@ -4617,6 +4621,86 @@ function isWorkspaceMainFrameNavigationAllowed(url: string, binding: WorkspaceBr
   return isSameOriginWorkspaceNavigation(rawUrl, binding.sourceUrl);
 }
 
+function isSuppressedWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowserBinding) {
+  if (binding.platform !== 'whatsapp') {
+    return false;
+  }
+  const normalizedUrl = normalizeWorkspaceWebLink(url);
+  if (!normalizedUrl) {
+    return false;
+  }
+  try {
+    const parsed = new URL(normalizedUrl);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const nextUrl = parsed.searchParams.get('next') || '';
+    return (
+      host === 'facebook.com' &&
+      parsed.pathname === '/login.php' &&
+      /^https:\/\/web\.whatsapp\.com(?:\/|$)/i.test(nextUrl)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function scheduleWhatsAppWorkspaceReloadAfterCookieRecovery(binding: WorkspaceBrowserBinding) {
+  setTimeout(() => {
+    const desiredState = latestWorkspaceBrowserDesiredState;
+    if (!desiredState || !desiredState.visible || desiredState.instanceId !== binding.instanceId) {
+      return;
+    }
+    const handle = workspaceBrowserViewHandles.get(binding.instanceId);
+    if (!handle || handle.view.webContents.isDestroyed()) {
+      return;
+    }
+    handle.navigationPromise = null;
+    handle.navigationTargetUrl = null;
+    navigateWorkspaceBrowserView(handle, handle.binding);
+  }, 260).unref?.();
+}
+
+async function recoverSuppressedWhatsAppLoginRedirect(binding: WorkspaceBrowserBinding, redirectUrl: string, reason: string) {
+  const now = Date.now();
+  const lastAttemptAt = workspaceWhatsAppLoginRedirectRecoveryAttempts.get(binding.instanceId) ?? 0;
+  if (now - lastAttemptAt < WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS) {
+    console.warn('[workspace-browser] whatsapp login redirect recovery skipped', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      skippedReason: 'cooldown',
+      redirectUrl
+    });
+    return;
+  }
+
+  workspaceWhatsAppLoginRedirectRecoveryAttempts.set(binding.instanceId, now);
+  const handle = workspaceBrowserViewHandles.get(binding.instanceId);
+  const targetSession =
+    handle && !handle.view.webContents.isDestroyed()
+      ? handle.view.webContents.session
+      : session.fromPartition(binding.partitionKey);
+
+  try {
+    await targetSession.cookies.remove('https://web.whatsapp.com', 'wa_web_access_token');
+    console.warn('[workspace-browser] whatsapp stale access cookie cleared after login redirect', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      redirectUrl
+    });
+  } catch (error) {
+    console.warn('[workspace-browser] whatsapp stale access cookie cleanup failed', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      redirectUrl,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  scheduleWhatsAppWorkspaceReloadAfterCookieRecovery(binding);
+}
+
 function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBinding, ownerWindow?: BrowserWindow | null) {
   const normalizedUrl = normalizeWorkspaceWebLink(url);
   if (!normalizedUrl) {
@@ -4706,6 +4790,16 @@ function handleWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowse
     });
     return;
   }
+  if (isSuppressedWorkspaceExternalNavigation(normalizedUrl, binding)) {
+    console.warn('[workspace-browser] suppressed workspace external navigation', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      url: normalizedUrl
+    });
+    void recoverSuppressedWhatsAppLoginRedirect(binding, normalizedUrl, reason);
+    return;
+  }
   console.info('[workspace-browser] opening external link in popup', {
     instanceId: binding.instanceId,
     platform: binding.platform,
@@ -4770,6 +4864,20 @@ function configureDevRemoteDebugging() {
     port: DESKTOP_REMOTE_DEBUGGING_PORT,
     inspectListUrl: `http://127.0.0.1:${DESKTOP_REMOTE_DEBUGGING_PORT}/json/list`
   });
+}
+
+function configureManagedBrowserUserAgentFallback() {
+  const userAgent = normalizeManagedBrowserUserAgent(null);
+  try {
+    app.userAgentFallback = userAgent;
+    console.info('[managed-browser] user-agent fallback configured', {
+      userAgent
+    });
+  } catch (error) {
+    console.warn('[managed-browser] user-agent fallback configuration failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
 }
 
 function clearWorkspaceBrowserRetryTimers() {
@@ -10785,6 +10893,96 @@ function normalizeManagedBrowserUserAgent(configuredUserAgent?: string | null) {
   return trimmed;
 }
 
+function applyManagedBrowserUserAgentToWebContents(targetWebContents: WebContents, configuredUserAgent?: string | null) {
+  const userAgent = normalizeManagedBrowserUserAgent(configuredUserAgent);
+  try {
+    targetWebContents.session.setUserAgent(userAgent);
+  } catch (error) {
+    console.warn('[managed-browser] session user-agent configuration failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  targetWebContents.setUserAgent(userAgent);
+  return userAgent;
+}
+
+function resolveManagedBrowserChromeMajorFromUserAgent(userAgent: string) {
+  const matched = userAgent.match(/\bChrome\/(\d+)/i);
+  const parsed = Number.parseInt(matched?.[1] ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : resolveManagedBrowserChromeMajorVersion();
+}
+
+function buildManagedBrowserClientHintHeaders(userAgent: string) {
+  const chromeMajor = resolveManagedBrowserChromeMajorFromUserAgent(userAgent);
+  const platformName =
+    process.platform === 'darwin'
+      ? 'macOS'
+      : process.platform === 'win32'
+        ? 'Windows'
+        : 'Linux';
+  return {
+    'sec-ch-ua': `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not=A?Brand";v="24"`,
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': `"${platformName}"`
+  };
+}
+
+function mergeWorkspaceWhatsAppMainFrameRequestHeaders(
+  inputHeaders: Record<string, string>,
+  userAgent: string
+) {
+  const headers: Record<string, string> = {
+    ...inputHeaders
+  };
+  const clientHints = buildManagedBrowserClientHintHeaders(userAgent);
+  headers['User-Agent'] = userAgent;
+  headers.Accept =
+    typeof headers.Accept === 'string' && headers.Accept.trim()
+      ? headers.Accept
+      : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
+  headers['Accept-Language'] =
+    typeof headers['Accept-Language'] === 'string' && headers['Accept-Language'].trim()
+      ? headers['Accept-Language']
+      : 'zh-CN,zh;q=0.9,en;q=0.8';
+  headers['Upgrade-Insecure-Requests'] = '1';
+  headers['Sec-Fetch-Site'] = 'none';
+  headers['Sec-Fetch-Mode'] = 'navigate';
+  headers['Sec-Fetch-User'] = '?1';
+  headers['Sec-Fetch-Dest'] = 'document';
+  headers['sec-ch-ua'] = clientHints['sec-ch-ua'];
+  headers['sec-ch-ua-mobile'] = clientHints['sec-ch-ua-mobile'];
+  headers['sec-ch-ua-platform'] = clientHints['sec-ch-ua-platform'];
+  return headers;
+}
+
+function ensureWorkspaceManagedBrowserRequestHeaderHook(targetSession: Session, binding: WorkspaceBrowserBinding) {
+  if (binding.platform !== 'whatsapp') {
+    return;
+  }
+  const hookKey = binding.partitionKey || binding.instanceId;
+  const normalizedUserAgent = normalizeManagedBrowserUserAgent(binding.userAgent);
+  workspaceManagedBrowserRequestHeaderUserAgents.set(hookKey, normalizedUserAgent);
+  if (workspaceManagedBrowserRequestHeaderHookKeys.has(hookKey)) {
+    return;
+  }
+  workspaceManagedBrowserRequestHeaderHookKeys.add(hookKey);
+  targetSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: ['https://web.whatsapp.com/*']
+    },
+    (details, callback) => {
+      if (details.resourceType !== 'mainFrame') {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      const userAgent = workspaceManagedBrowserRequestHeaderUserAgents.get(hookKey) ?? normalizedUserAgent;
+      callback({
+        requestHeaders: mergeWorkspaceWhatsAppMainFrameRequestHeaders(details.requestHeaders, userAgent)
+      });
+    }
+  );
+}
+
 function isRuntimePlatform(platform: string): platform is RuntimePlatform {
   return platform === 'telegram' || platform === 'whatsapp';
 }
@@ -12514,9 +12712,7 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
     runtimeInjectionControllers.delete(buildRuntimeControllerKey(binding));
   });
 
-  if (binding.userAgent) {
-    runtimeWindow.webContents.setUserAgent(binding.userAgent);
-  }
+  applyManagedBrowserUserAgentToWebContents(runtimeWindow.webContents, binding.userAgent);
 
   await runtimeWindow.loadURL(createFixtureUrl(controller.fixtureHtml));
   await runtimeWindow.webContents.executeJavaScript(controller.buildInjectionScript(), true);
@@ -13871,6 +14067,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
         : binding;
     existingHandle.binding = preservedBinding;
     syncWorkspaceRuntimeController(existingHandle);
+    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, preservedBinding.userAgent);
+    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, preservedBinding);
     existingHandle.lastActivatedAt = Date.now();
     void applyWorkspaceRuntimeThemeToHandle(existingHandle);
     return existingHandle;
@@ -13913,9 +14111,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     }
   });
 
-  if (binding.userAgent) {
-    view.webContents.setUserAgent(binding.userAgent);
-  }
+  applyManagedBrowserUserAgentToWebContents(view.webContents, binding.userAgent);
+  ensureWorkspaceManagedBrowserRequestHeaderHook(view.webContents.session, binding);
   applyZoomFactorToWebContents(view.webContents, getCurrentWorkspaceZoomFactor());
   registerWorkspaceZoomShortcutHandler(view.webContents);
 
@@ -16044,11 +16241,30 @@ function normalizeWhatsAppDuplicateFanDetailWindowText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function maskWhatsAppDuplicateFanDetailWindowAccount(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailWindowText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const digitCount = (text.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return text;
+  }
+  const maskStart = Math.max(0, Math.floor((digitCount - 4) / 2));
+  let digitIndex = 0;
+  return text.replace(/\d/g, (digit) => {
+    const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+    digitIndex += 1;
+    return shouldMask ? '*' : digit;
+  });
+}
+
 function normalizeWhatsAppDuplicateFanDetailWindowRecord(
   record: WhatsAppDuplicateFanDetailRecordV1,
   index: number
 ): WhatsAppDuplicateFanDetailRecordV1 {
-  const businessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
+  const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
+  const businessAccount = maskWhatsAppDuplicateFanDetailWindowAccount(rawBusinessAccount) || '-';
   const customerName =
     normalizeWhatsAppDuplicateFanDetailWindowText(record.customerName) ||
     normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) ||
@@ -16062,7 +16278,7 @@ function normalizeWhatsAppDuplicateFanDetailWindowRecord(
     normalizeWhatsAppDuplicateFanDetailWindowText(record.recent) ||
     '-';
   return {
-    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${businessAccount}|${phone}|${index}`,
+    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${rawBusinessAccount}|${phone}|${index}`,
     businessAccount,
     customerName,
     phone,
@@ -20094,6 +20310,7 @@ if (!hasSingleInstanceLock) {
   });
 
   configureDevRemoteDebugging();
+  configureManagedBrowserUserAgentFallback();
   registerAppActivateHandlerOnce();
 
   app.whenReady().then(() => {
