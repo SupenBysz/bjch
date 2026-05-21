@@ -335,6 +335,7 @@ test('resolveConversationListDecorations renders cached profileData first and re
     result.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
     [
       { text: '英语 🇺🇸', label: '语种' },
+      { text: 'Alice', label: '姓名' },
       { text: '第2天', label: '对接天数' }
     ]
   );
@@ -350,6 +351,7 @@ test('resolveConversationListDecorations renders cached profileData first and re
     refreshedResult.decorations[0].chips.map((chip) => ({ text: chip.text, label: chip.label })),
     [
       { text: '英语 🇺🇸', label: '语种' },
+      { text: 'Alice', label: '姓名' },
       { text: '第2天', label: '对接天数' },
       { text: '已询价', label: '意向判断' }
     ]
@@ -528,6 +530,7 @@ test('resolveConversationListDecorations applies operator summary visibility ove
     {
       summaryVisibilityOverrides: {
         language: false,
+        name: false,
         beginTime: false,
         customScore: true
       }

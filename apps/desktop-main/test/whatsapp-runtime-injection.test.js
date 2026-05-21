@@ -701,7 +701,10 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /function requestConversationDecorationRefresh/);
   assert.match(source, /data-summary-visibility-checked/);
   assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
-  assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
+  assert.match(
+    source,
+    /await callPanelBridgeMethod\('setContactProfileSummaryVisibilityOverrides', nextSummaryVisibilityOverrides\)/
+  );
   assert.match(source, /requestConversationDecorationRefresh\(\);/);
   assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
   assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
@@ -713,7 +716,10 @@ test('local whatsapp runtime injects right-side contact edit buttons for support
   assert.match(source, /kt4-contact-profile-panel__field-columns/);
   assert.match(source, /kt4-contact-profile-panel-root\{position:fixed;inset:0;z-index:2147483644;/);
   assert.match(source, /--kt4-contact-profile-panel-toolbar-offset:0px/);
-  assert.match(source, /right:var\(--kt4-contact-profile-panel-toolbar-offset,0px\);bottom:0;width:min\(342px,calc\(100vw - var\(--kt4-contact-profile-panel-toolbar-offset,0px\) - 58px\)\);/);
+  assert.match(
+    source,
+    /right:var\(--kt4-contact-profile-panel-toolbar-offset,0px\);bottom:0;width:var\(--kt4-contact-profile-panel-width,min\(342px,calc\(100vw - var\(--kt4-contact-profile-panel-toolbar-offset,0px\) - 58px\)\)\);/
+  );
   assert.match(source, /function getContactProfilePanelToolbarOffset/);
   assert.match(source, /applyContactProfilePanelToolbarOffset\(root\)/);
   assert.match(source, /data-field-layout="complex"/);

@@ -1683,14 +1683,6 @@ async function resolveConversationListMatchedContactContext(
   let matchedDetail = match.detail;
   let matchSource: ConversationListMatchedContactContext['matchSource'] = matchedContact ? 'cache' : 'none';
 
-  if (!matchedContact && preferCachedDetail) {
-    return {
-      matched: null,
-      detail: null,
-      matchSource: 'none'
-    };
-  }
-
   if (!matchedContact) {
     const targetUidCandidates = buildConversationListTargetUidCandidates(row);
     const candidateItems = new Map<string, ContactProfileListItemV1>();

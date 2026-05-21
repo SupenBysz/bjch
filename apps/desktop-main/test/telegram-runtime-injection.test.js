@@ -627,7 +627,10 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /kt4-contact-profile-panel__textarea:focus/);
   assert.match(source, /data-summary-visibility-checked/);
   assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
-  assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
+  assert.match(
+    source,
+    /await callPanelBridgeMethod\('setContactProfileSummaryVisibilityOverrides', nextSummaryVisibilityOverrides\)/
+  );
   assert.match(source, /requestConversationDecorationRefresh\(\);/);
   assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
   assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
