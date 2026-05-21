@@ -17,7 +17,12 @@ import type {
   DesktopValidContactBindableTicketListResponseV1,
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
-  DesktopValidContactBindSelectedPlatformAccountRequestV1
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactResolveCurrentPlatformAccountResponseV1,
+  DesktopValidContactRuntimeContactEventTypeV1,
+  DesktopValidContactRuntimeContactSyncEventsRequestV1,
+  DesktopValidContactRuntimeContactSyncEventsResponseV1,
+  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
 } from '@kt4/contracts';
 import type { DuplicateFanAuthContext, DuplicateFanClient } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
@@ -29,6 +34,8 @@ export interface DuplicateFanRuntime {
   listBindableValidContactTickets(input: DesktopValidContactBindableTicketListRequestV1): Promise<DesktopValidContactBindableTicketListResponseV1>;
   listValidContactPlatformAccountCandidates(input: DesktopValidContactPlatformAccountCandidateListRequestV1): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
   bindSelectedPlatformAccountToTicket(input: DesktopValidContactBindSelectedPlatformAccountRequestV1): Promise<DesktopValidContactAccountBindingListResponseV1>;
+  upsertCurrentPlatformAccount(input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1): Promise<DesktopValidContactResolveCurrentPlatformAccountResponseV1>;
+  syncValidContactRuntimeContactEvents(input: DesktopValidContactRuntimeContactSyncEventsRequestV1): Promise<DesktopValidContactRuntimeContactSyncEventsResponseV1>;
 }
 
 interface DuplicateFanRuntimeOptions {
@@ -288,6 +295,76 @@ function normalizeTicketBindingInput(
   };
 }
 
+function normalizeRuntimeContactEventType(value: unknown): DesktopValidContactRuntimeContactEventTypeV1 {
+  return value === 'new_contact_observed' ? 'new_contact_observed' : 'snapshot_contact_seen';
+}
+
+function normalizePlatformAccountSnapshotInput(
+  input: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1
+): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 {
+  const accountUid = trimString(input.accountUid);
+  const phone = trimString(input.phone);
+  if (!accountUid && !phone) {
+    throw new Error('valid_contact_runtime_account_identity_required');
+  }
+  return {
+    eventId: trimString(input.eventId) || undefined,
+    platform: 'whatsapp',
+    instanceId: trimString(input.instanceId) || undefined,
+    accountUid: accountUid || undefined,
+    phone: phone || undefined,
+    displayName: trimString(input.displayName) || undefined,
+    username: trimString(input.username) || undefined,
+    avatarUrl: trimString(input.avatarUrl) || undefined,
+    onlineStatus: input.onlineStatus === 'offline' || input.onlineStatus === 'unknown' ? input.onlineStatus : 'online',
+    capturedAt: trimString(input.capturedAt) || new Date().toISOString()
+  };
+}
+
+function normalizeRuntimeContactSyncEventsInput(
+  input: DesktopValidContactRuntimeContactSyncEventsRequestV1
+): DesktopValidContactRuntimeContactSyncEventsRequestV1 {
+  const eventId = trimString(input.eventId);
+  const platformAccountId = trimString(input.platformAccountId);
+  const eventType = normalizeRuntimeContactEventType(input.eventType);
+  if (!eventId || !platformAccountId) {
+    throw new Error('valid_contact_runtime_contact_sync_target_required');
+  }
+  const contacts = (Array.isArray(input.contacts) ? input.contacts : [])
+    .map((contact) => ({
+      eventType: normalizeRuntimeContactEventType(contact.eventType ?? eventType),
+      contactUid: trimString(contact.contactUid),
+      contactId: trimString(contact.contactId) || undefined,
+      phone: trimString(contact.phone) || undefined,
+      displayName: trimString(contact.displayName) || undefined,
+      remarkName: trimString(contact.remarkName) || undefined,
+      avatarUrl: trimString(contact.avatarUrl) || undefined,
+      isDeleted: contact.isDeleted === true,
+      payloadHash: trimString(contact.payloadHash) || undefined,
+      institutionId: trimString(contact.institutionId) || undefined,
+      teamId: trimString(contact.teamId) || undefined,
+      memberId: trimString(contact.memberId) || undefined,
+      firstSeenAt: trimString(contact.firstSeenAt) || undefined,
+      occurredAt: trimString(contact.occurredAt) || undefined,
+      lastSeenAt: trimString(contact.lastSeenAt) || new Date().toISOString(),
+      timeSource: (contact.timeSource === 'client_first_seen' || contact.timeSource === 'server_received_fallback'
+        ? contact.timeSource
+        : 'client_observed') as DesktopValidContactRuntimeContactSyncEventsRequestV1['contacts'][number]['timeSource']
+    }))
+    .filter((contact) => Boolean(contact.contactUid))
+    .slice(0, 100);
+  if (!contacts.length) {
+    throw new Error('valid_contact_runtime_contact_sync_contacts_required');
+  }
+  return {
+    eventId,
+    eventType,
+    platform: 'whatsapp',
+    platformAccountId,
+    contacts
+  };
+}
+
 export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): DuplicateFanRuntime {
   return {
     async check(input) {
@@ -342,6 +419,24 @@ export function createDuplicateFanRuntime(options: DuplicateFanRuntimeOptions): 
         normalized,
         auth,
         options.correlationIdFactory('valid-contact-bind-ticket-account')
+      );
+    },
+    async upsertCurrentPlatformAccount(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizePlatformAccountSnapshotInput(input);
+      return options.client.upsertCurrentPlatformAccount(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-runtime-account-upsert')
+      );
+    },
+    async syncValidContactRuntimeContactEvents(input) {
+      const auth = buildAuthContext(options);
+      const normalized = normalizeRuntimeContactSyncEventsInput(input);
+      return options.client.syncValidContactRuntimeContactEvents(
+        normalized,
+        auth,
+        options.correlationIdFactory('valid-contact-runtime-contact-sync')
       );
     }
   };

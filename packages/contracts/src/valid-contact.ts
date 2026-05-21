@@ -62,6 +62,42 @@ export interface DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 {
   capturedAt?: string;
 }
 
+export type DesktopValidContactRuntimeContactEventTypeV1 =
+  | 'snapshot_contact_seen'
+  | 'new_contact_observed';
+
+export interface DesktopValidContactRuntimeContactSyncRecordV1 {
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+  contactUid: string;
+  contactId?: string;
+  phone?: string;
+  displayName?: string;
+  remarkName?: string;
+  avatarUrl?: string;
+  isDeleted?: boolean;
+  payloadHash?: string;
+  institutionId?: string;
+  teamId?: string;
+  memberId?: string;
+  firstSeenAt?: string;
+  occurredAt?: string;
+  lastSeenAt: string;
+  timeSource?: 'client_first_seen' | 'client_observed' | 'server_received_fallback';
+}
+
+export interface DesktopValidContactRuntimeContactSyncEventsRequestV1 {
+  eventId: string;
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId: string;
+  contacts: DesktopValidContactRuntimeContactSyncRecordV1[];
+}
+
+export interface DesktopValidContactRuntimeContactSyncEventsResponseV1 {
+  processed: boolean;
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+}
+
 export interface DesktopValidContactBindableTicketV1 {
   id: string;
   ticketNo: string;

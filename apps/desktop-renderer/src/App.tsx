@@ -72,6 +72,7 @@ import {
   IconPaperclip,
   IconPlugConnected,
   IconRefresh,
+  IconSearch,
   IconSettings,
   IconSparkles,
   IconPlus,
@@ -9967,6 +9968,10 @@ export function App() {
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [platformHomeQuery, setPlatformHomeQuery] = useState('');
+  const [platformHomeStatusFilter, setPlatformHomeStatusFilter] = useState<
+    'all' | 'logged-in' | 'not-logged-in' | 'expired'
+  >('all');
   const [expandedPrimaryPlatformMap, setExpandedPrimaryPlatformMap] = useState<Record<string, boolean>>({});
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
@@ -10341,19 +10346,7 @@ export function App() {
     }
   };
 
-  const openAppUpdateEntry = async () => {
-    if (!bridge) {
-      showAppMessage('preload bridge unavailable', 'error');
-      return;
-    }
-    try {
-      await bridge.openAppUpdateWindow({ locale, theme: colorMode });
-    } catch (error) {
-      showAppMessage(normalizeDesktopBridgeError(error), 'error');
-    }
-  };
-
-  const handleManualAppUpdateCheck = async () => {
+  const runManualAppUpdateCheck = async () => {
     if (!bridge?.checkForAppUpdate) {
       showAppMessage('preload bridge unavailable', 'error');
       return;
@@ -10362,12 +10355,30 @@ export function App() {
     try {
       const nextState = await bridge.checkForAppUpdate({ manual: true });
       setAppUpdateState(nextState);
-      await openAppUpdateEntry();
     } catch (error) {
       showAppMessage(normalizeDesktopBridgeError(error), 'error');
     } finally {
       setAppUpdateCheckState('idle');
     }
+  };
+
+  const openAppUpdateEntry = async (options?: { checkForUpdates?: boolean }) => {
+    if (!bridge) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    try {
+      await bridge.openAppUpdateWindow({ locale, theme: colorMode });
+      if (options?.checkForUpdates) {
+        await runManualAppUpdateCheck();
+      }
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
+  const handleManualAppUpdateCheck = async () => {
+    await openAppUpdateEntry({ checkForUpdates: true });
   };
 
   const handleToggleMainWindowAlwaysOnTop = async () => {
@@ -14255,6 +14266,46 @@ export function App() {
   const selectedPlatformExpiredInstances = selectedPlatformAllInstances.filter(
     (instance) => isExpiredPlatformInstance(withEffectivePlatformInstanceStatus(instance))
   );
+  const platformHomeSearchTerm = platformHomeQuery.trim().toLowerCase();
+  const matchesPlatformHomeSearch = (instance: DesktopPlatformInstanceV1) => {
+    if (!platformHomeSearchTerm) {
+      return true;
+    }
+    const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+    const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+    const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+    const searchable = [
+      identityDisplay.title,
+      identityDisplay.subtitle,
+      identityDisplay.socialName,
+      identityDisplay.socialUserId,
+      instance.displayName,
+      instance.cachedDisplayName,
+      instance.cachedUid,
+      instance.instanceId,
+      resolveInstanceStatusLabel(effectiveStatus)
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return searchable.includes(platformHomeSearchTerm);
+  };
+  const selectedPlatformHomeGroups = ([
+    ['logged-in', selectedPlatformLoggedInInstances],
+    ['not-logged-in', selectedPlatformNotLoggedInInstances],
+    ['expired', selectedPlatformExpiredInstances]
+  ] as const)
+    .filter(([groupId]) => platformHomeStatusFilter === 'all' || platformHomeStatusFilter === groupId)
+    .map(([groupId, instances]) => ({
+      groupId,
+      instances: instances.filter(matchesPlatformHomeSearch)
+    }))
+    .filter(({ instances }) => instances.length > 0);
+  const selectedPlatformHomeFilteredCount = selectedPlatformHomeGroups.reduce(
+    (total, group) => total + group.instances.length,
+    0
+  );
+  const platformHomeIsFiltering = platformHomeSearchTerm.length > 0 || platformHomeStatusFilter !== 'all';
   const selectedObservedPlatformState =
     selectedSection === 'platform'
       ? summary?.pluginObserved?.platforms.find(
@@ -15006,6 +15057,8 @@ export function App() {
   const homeSceneTitle = workspaceText(locale, 'home.scene.title', { day: wealthJourneyDay });
   const homeSceneRestoreHint = workspaceText(locale, 'home.scene.restoreHint');
   const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
+  const suppressStatusBarNonNetworkTooltips =
+    selectedSection === 'platform' && Boolean(selectedInstance) && !TOOL_PLATFORM_IDS.has(selectedPlatform);
   const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
@@ -18865,504 +18918,6 @@ export function App() {
     );
   }
 
-  const handleCloseSocialContactProfileDock = () => {
-    if (contactProfileDraftDirty) {
-      const confirmed = window.confirm(
-        isChineseDesktopUiLocale(locale)
-          ? '当前客户附加信息还没保存，关闭后会丢弃本次修改。确定关闭？'
-          : 'Customer extra info has unsaved changes. Closing will discard them. Close anyway?'
-      );
-      if (!confirmed) {
-        return;
-      }
-      setContactProfileDraftDirty(false);
-    }
-    setSocialContactProfileDockOpen(false);
-  };
-
-  const renderContactProfilePanelContent = () => (
-                          <Stack gap="sm">
-                            {selectedInstance ? (
-                              <Box className="workspace-contact-profile-shell">
-                                <Stack gap="sm">
-                                  {contactProfileMatchedContact || contactProfileObservedConversation ? (
-                                    <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
-                                      <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
-                                        <Box
-                                          className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}
-                                        >
-                                          {renderPlatformInstanceAvatarContent({
-                                            platformId: selectedPlatform,
-                                            platformLabel: selectedRuntimePlatformLabel,
-                                            avatarUrl: contactPanelAvatarUrl,
-                                            fallbackLetters: contactPanelAvatarLetters,
-                                            fallbackColor: contactPanelAvatarColor,
-                                            identityName: contactPanelIdentityName,
-                                            identityUid: contactPanelIdentityUid,
-                                            accountId: contactProfileMatchedContact?.id ?? contactPanelIdentityUid,
-                                            loggedIn: true,
-                                            size: 28
-                                          })}
-                                        </Box>
-                                        <Box className="workspace-aside-identity-copy">
-                                          <Text className="workspace-aside-identity-title">
-                                            {contactPanelIdentityName}
-                                          </Text>
-                                          <Text className="workspace-aside-identity-subtitle">
-                                            {contactPanelIdentityUid}
-                                          </Text>
-                                        </Box>
-	                                      </Group>
-	                                      <Stack gap={6} align="flex-end">
-	                                        {contactPanelDayLabel ? (
-	                                          <Badge color="violet" variant="light">
-	                                            {contactPanelDayLabel}
-	                                          </Badge>
-	                                        ) : null}
-	                                        {contactProfileSyncBadge ? (
-	                                          <Badge
-                                            className="workspace-contact-profile-sync-badge"
-                                            color={contactProfileSyncBadge.color}
-                                            variant="light"
-                                          >
-                                            {contactProfileSyncBadge.label}
-                                          </Badge>
-                                        ) : null}
-                                        {contactProfileCanTriggerLegacyImport && (!contactProfileHasImported || contactProfileHasFailedTasks) ? (
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            onClick={() => {
-                                              void handleTriggerContactProfileLegacyImport('manual');
-                                            }}
-                                          >
-                                            {contactProfileImportActionLabel}
-                                          </Button>
-                                        ) : null}
-                                      </Stack>
-                                    </Group>
-                                  ) : null}
-
-                                  {contactProfileServiceGuardMessage ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileServiceGuardMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="dimmed">
-                                      {contactProfileObservedConversation
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '正在识别并加载当前客户资料…'
-                                          : 'Resolving and loading the current customer profile...'
-                                        : isChineseDesktopUiLocale(locale)
-                                          ? '正在加载当前客户资料…'
-                                          : 'Loading current customer profile...'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileError && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileError}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileError && contactProfileSyncErrorMessage && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileSyncErrorMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileRefreshFeedback ? (
-                                    <Group
-                                      justify="space-between"
-                                      align="flex-start"
-                                      wrap="nowrap"
-                                      className="workspace-contact-profile-refresh-note"
-                                      data-tone={contactProfileRefreshFeedback.tone}
-                                    >
-                                      <Text size="sm" c={contactProfileRefreshFeedback.color}>
-                                        {contactProfileRefreshFeedback.label}
-                                      </Text>
-                                      {contactProfileRefreshStatus === 'updates-available' ? (
-                                        <Button
-                                          size="compact-xs"
-                                          variant="light"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={contactProfileSaving}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '载入最新' : 'Load latest'}
-                                        </Button>
-                                      ) : null}
-                                    </Group>
-                                  ) : null}
-
-                                  {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
-                                        : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileLoading &&
-                                  !contactProfileError &&
-                                  contactProfileObservedConversation &&
-                                  !contactProfileMatchedContact ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isEffectiveContactProfileServiceUnavailable
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
-                                          : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
-                                        : contactProfileHasPendingTasks
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
-                                          : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
-                                        : contactProfileHasFailedTasks
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '联系人同步失败，稍后再尝试匹配当前客户。'
-                                            : 'Contact sync failed. Retry before matching the current conversation again.'
-                                          : !contactProfileHasImported
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '当前账号还没完成联系人快照同步。'
-                                              : 'This account has not completed contact snapshot sync yet.'
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
-                                              : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileMatchedContact && !contactProfileError && !isResolvedContactProfileDetailReady ? (
-                                    <Stack gap={8} className="workspace-contact-profile-loading-shell">
-                                      <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? '已命中当前客户，正在同步最新资料…'
-                                          : 'Matched the current customer and syncing the latest profile...'}
-                                      </Text>
-                                      <Box className="workspace-contact-profile-loading-card">
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--short" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--medium" />
-                                      </Box>
-                                    </Stack>
-                                  ) : null}
-
-                                  {shouldRenderContactProfileForm ? (
-                                    <Stack gap={10}>
-                                      {canCreateContactProfileForCurrentConversation ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '当前会话还没建档。补充标签或资料后点保存，会自动为这个 UID 新建客户档案。'
-                                            : 'The current conversation has not been added yet. Fill in tags or profile fields and save to create a contact profile for this UID.'}
-                                        </Text>
-                                      ) : null}
-
-                                      <Stack gap={8}>
-                                        <Group justify="flex-end" align="center" wrap="nowrap">
-                                          <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
-                                            {isContactTagSchemaFromService
-                                              ? isChineseDesktopUiLocale(locale)
-                                                ? '服务端 schema'
-                                                : 'Service schema'
-                                              : isChineseDesktopUiLocale(locale)
-                                                ? '本地 fallback'
-                                                : 'Local fallback'}
-                                          </Badge>
-                                        </Group>
-                                        {contactProfileTagValuesLoading && contactProfileDetail ? (
-                                          <Text size="sm" c="dimmed">
-                                            {isChineseDesktopUiLocale(locale)
-                                              ? '正在加载这个客户的标签值…'
-                                              : 'Loading customer tag values...'}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileTagValuesError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileTagValuesError}
-                                          </Text>
-                                        ) : null}
-                                        {contactTagServiceGuardMessage ? (
-                                          <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'}>
-                                            {contactTagServiceGuardMessage}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileFieldSchemaSaveError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileFieldSchemaSaveError}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileSummaryVisibilitySaveError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileSummaryVisibilitySaveError}
-                                          </Text>
-                                        ) : null}
-                                      </Stack>
-
-                                      {contactPanelFormSections.map((section, sectionIndex) => (
-                                        <Stack key={section.id} gap={8}>
-                                          <Group justify="space-between" align="center" wrap="nowrap" className="workspace-contact-profile-section-head">
-                                            <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
-                                              {section.label}
-                                            </Text>
-                                            {sectionIndex === 0 ? (
-                                              <button
-                                                type="button"
-                                                className="workspace-contact-profile-summary-reset"
-                                                disabled={Boolean(contactProfileSummaryVisibilitySavingFieldKey)}
-                                                onClick={handleContactProfileSummaryVisibilityReset}
-                                              >
-                                                {isChineseDesktopUiLocale(locale) ? '恢复默认' : 'Restore defaults'}
-                                              </button>
-                                            ) : null}
-                                          </Group>
-                                          <Box className="workspace-contact-profile-field-columns" aria-hidden="true">
-                                            <span>{isChineseDesktopUiLocale(locale) ? '资料' : 'Field'}</span>
-                                            <span>{isChineseDesktopUiLocale(locale) ? '显示' : 'Show'}</span>
-                                          </Box>
-                                          <Stack gap={8}>
-                                            {section.entries.map((entry) => {
-                                              const canToggleSummaryVisibility = isContactProfileSummaryVisibilityField(entry.fieldKey);
-                                              const summaryVisibilityKey = buildContactProfileSummaryProfileKey(entry.fieldKey);
-                                              const summaryVisibilitySaving =
-                                                contactProfileSummaryVisibilitySavingFieldKey === summaryVisibilityKey ||
-                                                contactProfileSummaryVisibilitySavingFieldKey === '__all__';
-                                              return (
-                                                <Box
-                                                  key={entry.fieldKey}
-                                                  className="workspace-contact-profile-inline-field"
-                                                  data-multiline={entry.multiline ? 'true' : 'false'}
-                                                  data-option-row={entry.inputType === 'multi_select' ? 'true' : 'false'}
-                                                  data-has-summary-visibility={canToggleSummaryVisibility ? 'true' : 'false'}
-                                                >
-                                                  <Text className="workspace-contact-profile-inline-label">
-                                                    {entry.label}
-                                                  </Text>
-                                                  <Box className="workspace-contact-profile-inline-control">
-                                                    {entry.inputType === 'multi_select' ? (
-                                                      <span className="workspace-contact-profile-inline-control-spacer" aria-hidden="true" />
-                                                    ) : entry.multiline ? (
-                                                      <textarea
-                                                        className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
-                                                        value={entry.value}
-                                                        onChange={(event) =>
-                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                        }
-                                                        onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
-                                                        rows={3}
-                                                      />
-                                                    ) : entry.inputType === 'select' ? (
-                                                      <select
-                                                        className="workspace-contact-profile-inline-input"
-                                                        value={entry.value}
-                                                        onChange={(event) =>
-                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                        }
-                                                      >
-                                                        <option value="">
-                                                          {isChineseDesktopUiLocale(locale) ? '请选择' : 'Select'}
-                                                        </option>
-                                                        {(entry.options ?? []).map((option) => (
-                                                          <option key={option.value} value={option.value}>
-                                                            {option.label}
-                                                          </option>
-                                                        ))}
-                                                      </select>
-                                                    ) : entry.fieldKey === 'language' ? (
-                                                      <button
-                                                        type="button"
-                                                        className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
-                                                        onClick={() => {
-                                                          void handleOpenContactProfileLanguagePicker();
-                                                        }}
-                                                        title={isChineseDesktopUiLocale(locale) ? '选择语种' : 'Select language'}
-                                                      >
-                                                        {entry.value
-                                                          ? resolvePortLanguageLabel(locale, entry.value)
-                                                          : isChineseDesktopUiLocale(locale)
-                                                            ? '请选择'
-                                                            : 'Select'}
-                                                      </button>
-                                                    ) : (
-                                                      <input
-                                                        className="workspace-contact-profile-inline-input"
-                                                        type={entry.inputType === 'date' ? 'date' : 'text'}
-                                                        value={entry.value}
-                                                        onChange={(event) =>
-                                                          handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                        }
-                                                        onFocus={(event) => {
-                                                          if (event.currentTarget.type === 'text') {
-                                                            handleInlineTextFieldFocus(event.currentTarget);
-                                                          }
-                                                        }}
-                                                      />
-                                                    )}
-                                                  </Box>
-                                                  <Box
-                                                    className="workspace-contact-profile-inline-swatch-shell"
-                                                  >
-                                                    <input
-                                                      className="workspace-contact-profile-inline-swatch"
-                                                      type="color"
-                                                      aria-label={
-                                                        isChineseDesktopUiLocale(locale)
-                                                          ? `${entry.label}字段颜色`
-                                                          : `${entry.label} field color`
-                                                      }
-                                                      value={normalizeContactTagColorInputValue(
-                                                        entry.color,
-                                                        TAG_CENTER_DEFAULT_COLOR
-                                                      )}
-                                                      disabled={
-                                                        !entry.schemaEditable ||
-                                                        contactProfileFieldSchemaSavingFieldKey === entry.fieldKey
-                                                      }
-                                                      onInput={(event) => {
-                                                        void handleContactProfileFieldColorChange(
-                                                          entry.fieldKey,
-                                                          event.currentTarget.value
-                                                        );
-                                                      }}
-                                                      onChange={(event) => {
-                                                        void handleContactProfileFieldColorChange(
-                                                          entry.fieldKey,
-                                                          event.currentTarget.value
-                                                        );
-                                                      }}
-                                                    />
-                                                  </Box>
-                                                  <Box className="workspace-contact-profile-inline-visibility">
-                                                    {canToggleSummaryVisibility ? (
-                                                      <label
-                                                        className="workspace-contact-profile-summary-toggle"
-                                                        title={
-                                                          isChineseDesktopUiLocale(locale)
-                                                            ? `${entry.label} 是否显示`
-                                                            : `${entry.label} show in summary`
-                                                        }
-                                                      >
-                                                        <input
-                                                          type="checkbox"
-                                                          checked={resolveContactProfileSummaryItemVisible(summaryVisibilityKey)}
-                                                          disabled={Boolean(summaryVisibilitySaving)}
-                                                          onChange={(event) =>
-                                                            handleContactProfileSummaryVisibilityChange(
-                                                              summaryVisibilityKey,
-                                                              event.currentTarget.checked
-                                                            )
-                                                          }
-                                                        />
-                                                      </label>
-                                                    ) : (
-                                                      <span className="workspace-contact-profile-summary-placeholder" aria-hidden="true" />
-                                                    )}
-                                                  </Box>
-                                                  {entry.inputType === 'multi_select' ? (
-                                                    <Box className="workspace-contact-profile-inline-option-row">
-                                                      <Stack
-                                                        gap={6}
-                                                        className="workspace-contact-tag-option-list workspace-contact-profile-option-list"
-                                                      >
-                                                        {(entry.options ?? []).map((option) => {
-                                                          const selectedValues = normalizeContactProfileMultiDraftValue(entry.value);
-                                                          const isSelected = selectedValues.includes(option.value);
-                                                          return (
-                                                            <label
-                                                              key={option.value}
-                                                              className="workspace-contact-tag-option"
-                                                              data-selected={isSelected ? 'true' : 'false'}
-                                                              style={
-                                                                {
-                                                                  '--workspace-contact-tag-option-accent':
-                                                                    entry.color?.trim() || TAG_CENTER_DEFAULT_COLOR
-                                                                } as CSSProperties
-                                                              }
-                                                            >
-                                                              <input
-                                                                type="checkbox"
-                                                                checked={isSelected}
-                                                                onChange={(event) => {
-                                                                  const nextValues = event.currentTarget.checked
-                                                                    ? [...selectedValues, option.value]
-                                                                    : selectedValues.filter((value) => value !== option.value);
-                                                                  handleContactProfileFieldChange(
-                                                                    entry.fieldKey,
-                                                                    serializeContactProfileMultiDraftValue(nextValues)
-                                                                  );
-                                                                }}
-                                                              />
-                                                              <span>{option.label}</span>
-                                                            </label>
-                                                          );
-                                                        })}
-                                                      </Stack>
-                                                    </Box>
-                                                  ) : null}
-                                                </Box>
-                                              );
-                                            })}
-                                          </Stack>
-                                        </Stack>
-                                      ))}
-
-                                      <ContactTagSectionList
-                                        sections={contactPanelTagSections}
-                                        locale={locale}
-                                        draftValues={contactProfileDraftTagValues}
-                                        draftColors={contactProfileDraftTagValueColors}
-                                        summaryVisibilitySavingKey={contactProfileSummaryVisibilitySavingFieldKey}
-                                        resolveSummaryVisible={resolveContactProfileSummaryItemVisible}
-                                        onSummaryVisibilityChange={handleContactProfileSummaryVisibilityChange}
-                                        onValueChange={handleContactTagValueChange}
-                                        onValueColorChange={handleContactTagValueColorChange}
-                                        onMultiToggle={handleContactTagMultiSelectToggle}
-                                        onTextInputFocus={handleInlineTextFieldFocus}
-                                      />
-
-                                      {!contactPanelHasTagValues &&
-                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '暂无标签或资料' : 'No tags or profile data yet'}
-                                        </Text>
-                                      ) : null}
-
-                                      {contactProfileSaveError ? (
-                                        <Text size="sm" c="red">
-                                          {contactProfileSaveError}
-                                        </Text>
-                                      ) : null}
-
-                                      <Group justify="flex-end">
-                                        <Button
-                                          variant="default"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={!contactProfileDraftDirty || contactProfileSaving}
-                                        >
-                                          {contactProfileResetActionLabel}
-                                        </Button>
-                                        <Button
-                                          onClick={handleContactProfileSave}
-                                          loading={contactProfileSaving}
-                                          disabled={!contactProfileDraftDirty || shouldBlockIncompatibleContactTagSave}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
-                                        </Button>
-                                      </Group>
-                                    </Stack>
-                                  ) : null}
-                                </Stack>
-                              </Box>
-                            ) : (
-                              <Text size="sm" c="dimmed">
-                                {isChineseDesktopUiLocale(locale)
-                                  ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
-                                  : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
-                              </Text>
-                            )}
-                          </Stack>
-  );
-
   return (
     <main className="screen-shell workspace-screen-shell">
       <Box
@@ -20065,8 +19620,8 @@ export function App() {
                     >
                       {!selectedInstance ? (
                         <Box p="md" className="platform-home">
-                          <Group justify="space-between" align="center" className="platform-home__header">
-                            <Box>
+                          <Group justify="space-between" align="flex-start" className="platform-home__header">
+                            <Box className="platform-home__heading">
                               <Text className="platform-home__title">
                                 {isChineseDesktopUiLocale(locale) ? `${selectedRuntimePlatformLabel} 平台主页` : `${selectedRuntimePlatformLabel} Home`}
                               </Text>
@@ -20076,13 +19631,59 @@ export function App() {
                                   : 'Double-click not-signed-in or expired ports to add them into secondary navigation and open the login page.'}
                               </Text>
                             </Box>
-                            <button
-                              className="primary-button"
-                              type="button"
-                              onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
-                            >
-                              {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
-                            </button>
+                            <Box className="platform-home__header-actions">
+                              <Box className="platform-home__header-control-column">
+                                <TextInput
+                                  size="xs"
+                                  value={platformHomeQuery}
+                                  placeholder={isChineseDesktopUiLocale(locale) ? '搜索账号、端口、UID' : 'Search account, port, UID'}
+                                  leftSection={<IconSearch size={14} stroke={1.8} />}
+                                  rightSection={
+                                    platformHomeQuery ? (
+                                      <ActionIcon
+                                        size={20}
+                                        radius="xl"
+                                        variant="subtle"
+                                        color="gray"
+                                        aria-label={isChineseDesktopUiLocale(locale) ? '清空搜索' : 'Clear search'}
+                                        onClick={() => setPlatformHomeQuery('')}
+                                      >
+                                        <IconX size={13} stroke={1.8} />
+                                      </ActionIcon>
+                                    ) : null
+                                  }
+                                  className="platform-home__search"
+                                  classNames={themedFieldClassNames}
+                                  onChange={(event) => setPlatformHomeQuery(event.currentTarget.value)}
+                                />
+                                <Group gap={6} wrap="nowrap" className="platform-home__filters">
+                                  {([
+                                    ['all', isChineseDesktopUiLocale(locale) ? '全部' : 'All', selectedPlatformAllInstances.length],
+                                    ['logged-in', resolvePortGroupLabel('logged-in'), selectedPlatformLoggedInInstances.length],
+                                    ['not-logged-in', resolvePortGroupLabel('not-logged-in'), selectedPlatformNotLoggedInInstances.length],
+                                    ['expired', resolvePortGroupLabel('expired'), selectedPlatformExpiredInstances.length]
+                                  ] as const).map(([filterId, label, count]) => (
+                                    <UnstyledButton
+                                      key={filterId}
+                                      type="button"
+                                      className="platform-home__filter-chip"
+                                      data-active={platformHomeStatusFilter === filterId ? 'true' : 'false'}
+                                      onClick={() => setPlatformHomeStatusFilter(filterId)}
+                                    >
+                                      <span>{label}</span>
+                                      <strong>{count}</strong>
+                                    </UnstyledButton>
+                                  ))}
+                                </Group>
+                              </Box>
+                              <button
+                                className="primary-button"
+                                type="button"
+                                onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
+                              >
+                                {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
+                              </button>
+                            </Box>
                           </Group>
 
                           {!selectedPlatformAllInstances.length ? (
@@ -20101,21 +19702,15 @@ export function App() {
                               </Card>
                             </Box>
                           ) : (
-                            <Stack gap="md" className="platform-home__groups">
-                              {([
-                                ['logged-in', selectedPlatformLoggedInInstances],
-                                ['not-logged-in', selectedPlatformNotLoggedInInstances],
-                                ['expired', selectedPlatformExpiredInstances]
-                              ] as const).map(([groupId, instances]) => (
-                                <Box key={groupId} className="platform-home__group">
-                                  <Group justify="space-between" align="center" className="platform-home__group-header">
-                                    <Text className="platform-home__group-title">
-                                      {resolvePortGroupLabel(groupId)}
-                                    </Text>
-                                    <Badge variant="light">{instances.length}</Badge>
-                                  </Group>
-                                  {instances.length ? (
-                                    <SimpleGrid cols={3} spacing="sm" className="platform-home__card-grid">
+                            <Stack gap="sm" className="platform-home__groups">
+                              {selectedPlatformHomeFilteredCount > 0 ? (
+                                selectedPlatformHomeGroups.map(({ groupId, instances }) => (
+                                  <Box key={groupId} className="platform-home__group">
+                                    <Group justify="flex-start" align="center" className="platform-home__group-header">
+                                      <Text className="platform-home__group-title">{resolvePortGroupLabel(groupId)}</Text>
+                                      <Badge variant="light">{instances.length}</Badge>
+                                    </Group>
+                                    <Box className="platform-home__compact-grid">
                                       {instances.map((instance) => {
                                         const observedState = resolveObservedPlatformInstanceState(
                                           instance.platform,
@@ -20133,7 +19728,7 @@ export function App() {
                                         const identityName = identityDisplay.title;
                                         const identityUid =
                                           identityDisplay.socialUserId ?? (isChineseDesktopUiLocale(locale) ? '暂无 UID' : 'UID unavailable');
-                                        const cardActionHint = isLoggedIn
+                                        const itemActionHint = isLoggedIn
                                           ? isChineseDesktopUiLocale(locale)
                                             ? '点击打开'
                                             : 'Click to open'
@@ -20142,11 +19737,12 @@ export function App() {
                                             : 'Double-click to add and sign in';
 
                                         return (
-                                          <Card
+                                          <UnstyledButton
                                             key={instance.instanceId}
-                                            withBorder
-                                            className={`platform-home__card${!isLoggedIn ? ' is-dimmed' : ''}${isExpired ? ' is-expired' : ''}`}
-                                            title={cardActionHint}
+                                            type="button"
+                                            className="platform-home__instance-row"
+                                            data-status={isLoggedIn ? 'logged-in' : isExpired ? 'expired' : 'not-logged-in'}
+                                            title={itemActionHint}
                                             onClick={() => {
                                               if (!isLoggedIn) {
                                                 return;
@@ -20163,73 +19759,73 @@ export function App() {
                                               void promotePlatformInstanceToNav(instance);
                                             }}
                                           >
-                                            <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                              <Group gap="sm" wrap="nowrap" align="flex-start">
-                                                <Box className={`platform-home__card-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
-                                                  {renderPlatformInstanceAvatarContent({
-                                                    platformId: instance.platform,
-                                                    platformLabel: selectedRuntimePlatformLabel,
-                                                    avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
-                                                    fallbackLetters: identityDisplay.avatarLetters,
-                                                    identityName,
-                                                    identityUid,
-                                                    accountId: instance.instanceId,
-                                                    loggedIn: isLoggedIn,
-                                                    size: 70
-                                                  })}
-                                                </Box>
-                                                <Box className="platform-home__card-copy">
-                                                  <Text className="platform-home__card-title">{identityName}</Text>
-                                                  <Text className="platform-home__card-subtitle">{instance.displayName}</Text>
-                                                  <Text className="platform-home__card-meta">{identityUid}</Text>
-                                                </Box>
-                                              </Group>
-                                              <Box className="platform-home__card-side">
-                                                <Group gap={4} wrap="nowrap" className="platform-home__card-actions">
-                                                  <ActionIcon
-                                                    size={22}
-                                                    radius={3}
-                                                    variant="subtle"
-                                                    color="gray"
-                                                    title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                                                    aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                                                    onClick={(event) => {
-                                                      event.stopPropagation();
-                                                      openEditPlatformPortDialog(instance);
-                                                    }}
-                                                  >
-                                                    <IconSettings size={14} stroke={1.7} />
-                                                  </ActionIcon>
-                                                  <ActionIcon
-                                                    size={22}
-                                                    radius={3}
-                                                    variant="subtle"
-                                                    color="red"
-                                                    title={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
-                                                    aria-label={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
-                                                    onClick={(event) => {
-                                                      event.stopPropagation();
-                                                      void archivePlatformInstanceFromHomepage(instance);
-                                                    }}
-                                                  >
-                                                    <IconTrash size={14} stroke={1.7} />
-                                                  </ActionIcon>
-                                                </Group>
-                                              </Box>
-                                            </Group>
-                                          </Card>
+                                            <Box className={`platform-home__instance-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
+                                              {renderPlatformInstanceAvatarContent({
+                                                platformId: instance.platform,
+                                                platformLabel: selectedRuntimePlatformLabel,
+                                                avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                                fallbackLetters: identityDisplay.avatarLetters,
+                                                identityName,
+                                                identityUid,
+                                                accountId: instance.instanceId,
+                                                loggedIn: isLoggedIn,
+                                                size: 42
+                                              })}
+                                            </Box>
+                                            <Box className="platform-home__instance-copy">
+                                              <Text className="platform-home__instance-title">{identityName}</Text>
+                                              <Text className="platform-home__instance-subtitle">{instance.displayName}</Text>
+                                              <Text className="platform-home__instance-meta">{identityUid}</Text>
+                                            </Box>
+                                            <Box className="platform-home__instance-actions">
+                                              <ActionIcon
+                                                size={22}
+                                                radius={3}
+                                                variant="subtle"
+                                                color="gray"
+                                                title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  openEditPlatformPortDialog(instance);
+                                                }}
+                                              >
+                                                <IconSettings size={14} stroke={1.7} />
+                                              </ActionIcon>
+                                              <ActionIcon
+                                                size={22}
+                                                radius={3}
+                                                variant="subtle"
+                                                color="red"
+                                                title={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  void archivePlatformInstanceFromHomepage(instance);
+                                                }}
+                                              >
+                                                <IconTrash size={14} stroke={1.7} />
+                                              </ActionIcon>
+                                            </Box>
+                                          </UnstyledButton>
                                         );
                                       })}
-                                    </SimpleGrid>
-                                  ) : (
-                                    <Box className="platform-home__group-empty">
-                                      <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '暂无端口' : 'No ports'}
-                                      </Text>
                                     </Box>
-                                  )}
+                                  </Box>
+                                ))
+                              ) : (
+                                <Box className="platform-home__group-empty" data-filtered={platformHomeIsFiltering ? 'true' : 'false'}>
+                                  <Text size="sm" c="dimmed">
+                                    {platformHomeIsFiltering
+                                      ? isChineseDesktopUiLocale(locale)
+                                        ? '没有匹配的端口实例'
+                                        : 'No matching ports'
+                                      : isChineseDesktopUiLocale(locale)
+                                        ? '暂无端口'
+                                        : 'No ports'}
+                                  </Text>
                                 </Box>
-                              ))}
+                              )}
                             </Stack>
                           )}
                         </Box>
@@ -20238,7 +19834,6 @@ export function App() {
                         <Box
                           className="platform-browser-dock-layout"
                           data-quick-phrase-open={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
-                          data-contact-profile-open={socialContactProfileDockOpen ? 'true' : 'false'}
                         >
                           <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--dock">
                             <Box className="native-stage__placeholder">
@@ -20407,29 +20002,6 @@ export function App() {
                               <Text className="platform-quick-phrase-dock__feedback">{socialQuickPhraseFeedback}</Text>
                             ) : null}
                           </Box>
-                            <Box
-                              component="aside"
-                              className="platform-contact-profile-dock"
-                              aria-label={isChineseDesktopUiLocale(locale) ? '客户附加信息' : 'Customer extra info'}
-                              aria-hidden={socialContactProfileDockOpen ? 'false' : 'true'}
-                            >
-                              <ActionIcon
-                                size={28}
-                                radius={6}
-                                variant="subtle"
-                                color="gray"
-                                className="platform-contact-profile-dock__close"
-                                aria-label={isChineseDesktopUiLocale(locale) ? '关闭客户附加信息' : 'Close customer extra info'}
-                                onClick={handleCloseSocialContactProfileDock}
-                              >
-                                <IconX size={16} stroke={1.8} />
-                              </ActionIcon>
-                              <ScrollArea className="platform-contact-profile-dock__body">
-                                <Box className="workspace-aside-panel-box platform-contact-profile-dock__panel">
-                                  {renderContactProfilePanelContent()}
-                                </Box>
-                              </ScrollArea>
-                            </Box>
                           </Box>
                           <Box
                             component="nav"
@@ -24528,7 +24100,7 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Tooltip label={currentStatusBarUserTooltip} withArrow openDelay={120}>
+                  <Tooltip label={currentStatusBarUserTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
                     <Box
                       className="workspace-statusbar__account"
                       data-authenticated={isAuthenticated ? 'true' : 'false'}
@@ -24543,34 +24115,60 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Tooltip label={isChineseDesktopUiLocale(locale) ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
+                  <Tooltip
+                    label={isChineseDesktopUiLocale(locale) ? '点击配置代理' : 'Click to configure proxy'}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
+                  >
                     <button
                       type="button"
                       className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__proxy"
                       aria-label={isChineseDesktopUiLocale(locale) ? '打开代理设置' : 'Open proxy settings'}
                       onClick={() => openWorkbenchTool('proxy-management')}
                     >
-                      <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={isChineseDesktopUiLocale(locale) ? '代理' : 'Proxy'}>
+                      <span
+                        className="workspace-statusbar__meta-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : (isChineseDesktopUiLocale(locale) ? '代理' : 'Proxy')}
+                      >
                         <IconCloudNetwork size={16} stroke={1.85} />
                       </span>
                       <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
                     </button>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Text
-                    className="workspace-statusbar__item workspace-statusbar__version"
-                    size="sm"
-                    aria-label={`${copy.version} ${diagnostics?.appVersion ?? bridge.version}`}
+                  <Tooltip
+                    label={isChineseDesktopUiLocale(locale) ? '点击查看版本信息' : 'Click to view version information'}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
                   >
-                    <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={copy.version}>
-                      <IconPackage size={16} stroke={1.85} />
-                    </span>
-                    <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
-                  </Text>
+                    <button
+                      type="button"
+                      className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__version"
+                      aria-label={`${copy.version} ${diagnostics?.appVersion ?? bridge.version}`}
+                      onClick={() => void openAppUpdateEntry({ checkForUpdates: true })}
+                    >
+                      <span
+                        className="workspace-statusbar__meta-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : copy.version}
+                      >
+                        <IconPackage size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
+                    </button>
+                  </Tooltip>
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
-                  <Tooltip label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>} withArrow openDelay={120}>
+                  <Tooltip
+                    label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
+                  >
                     <button
                       type="button"
                       className="workspace-statusbar__quota"
@@ -24583,7 +24181,11 @@ export function App() {
                         void refreshQuotaStatusBar('manual');
                       }}
                     >
-                      <span className="workspace-statusbar__quota-scope-icon" aria-hidden="true" title={quotaStatusBarScopeLabel}>
+                      <span
+                        className="workspace-statusbar__quota-scope-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : quotaStatusBarScopeLabel}
+                      >
                         {quotaStatusBarScopeIcon}
                       </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
@@ -24599,7 +24201,12 @@ export function App() {
                   {whatsappCurrentConversationDuplicateFanVisibleCount > 0 ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                      <Tooltip label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`} withArrow openDelay={120}>
+                      <Tooltip
+                        label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                        withArrow
+                        openDelay={120}
+                        disabled={suppressStatusBarNonNetworkTooltips}
+                      >
                         <button
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
@@ -24622,13 +24229,17 @@ export function App() {
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   {showStatusBarInjection ? (
                     <>
-                      <Tooltip label={statusBarInjectionTooltip} withArrow openDelay={120}>
+                      <Tooltip label={statusBarInjectionTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
                         <Text
                           className="workspace-statusbar__item workspace-statusbar__injection"
                           size="sm"
                           aria-label={`${workspaceCopy.injection} ${statusBarInjectionValue}: ${statusBarInjectionTooltip}`}
                         >
-                          <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={workspaceCopy.injection}>
+                          <span
+                            className="workspace-statusbar__meta-icon"
+                            aria-hidden="true"
+                            title={suppressStatusBarNonNetworkTooltips ? undefined : workspaceCopy.injection}
+                          >
                             <IconPlugConnected size={16} stroke={1.85} />
                           </span>
                           <Text span className="workspace-statusbar__value">

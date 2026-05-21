@@ -598,11 +598,15 @@ function normalizeUpdateHistoryEntry(value: unknown): DesktopAppUpdateHistoryEnt
     throw createUpdateError('invalid_manifest', 'history entry must be an object');
   }
   const source = value as Record<string, unknown>;
+  const packages = Array.isArray(source.packages)
+    ? source.packages.map((item) => normalizePackage(item))
+    : undefined;
   return {
     version: normalizeRequiredString(source.version, 'history.version'),
     publishedAt: normalizeRequiredString(source.publishedAt, 'history.publishedAt'),
     releaseNotes: normalizeReleaseNotes(source.releaseNotes),
-    minSupportedVersion: normalizeOptionalString(source.minSupportedVersion)
+    minSupportedVersion: normalizeOptionalString(source.minSupportedVersion),
+    ...(packages ? { packages } : {})
   };
 }
 

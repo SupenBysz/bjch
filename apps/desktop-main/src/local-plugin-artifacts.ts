@@ -682,6 +682,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
       }
 
       let panelThemeListenerInstalled = false;
+      let panelDockResizeListenerInstalled = false;
       let panelMessageTimer = 0;
 
       function normalizePanelTheme(value) {
@@ -744,8 +745,10 @@ const contactProfileInjectedPanelRuntime = String.raw`
         const style = document.createElement('style');
         style.id = styleId;
         style.textContent = [
-          '.kt4-contact-profile-panel-root{position:fixed;inset:0;z-index:2147483644;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--kt4-contact-profile-panel-toolbar-offset:0px;}',
-          '.kt4-contact-profile-panel{position:absolute;top:0;right:var(--kt4-contact-profile-panel-toolbar-offset,0px);bottom:0;width:min(342px,calc(100vw - var(--kt4-contact-profile-panel-toolbar-offset,0px) - 58px));box-sizing:border-box;padding:0!important;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
+          '.kt4-contact-profile-panel-root{position:fixed;inset:0;z-index:2147483644;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--kt4-contact-profile-panel-toolbar-offset:0px;--kt4-contact-profile-panel-width:342px;--kt4-contact-profile-panel-dock-reserve:342px;}',
+          'html.kt4-contact-profile-dock-active,html.kt4-contact-profile-dock-active body{overflow-x:hidden!important;}',
+          'html.kt4-contact-profile-dock-active #app,html.kt4-contact-profile-dock-active #root{box-sizing:border-box!important;right:var(--kt4-contact-profile-panel-dock-reserve,342px)!important;width:calc(100vw - var(--kt4-contact-profile-panel-dock-reserve,342px))!important;max-width:calc(100vw - var(--kt4-contact-profile-panel-dock-reserve,342px))!important;min-width:0!important;transition:right 180ms cubic-bezier(.2,.8,.2,1),width 180ms cubic-bezier(.2,.8,.2,1),max-width 180ms cubic-bezier(.2,.8,.2,1);}',
+          '.kt4-contact-profile-panel{position:absolute;top:0;right:var(--kt4-contact-profile-panel-toolbar-offset,0px);bottom:0;width:var(--kt4-contact-profile-panel-width,min(342px,calc(100vw - var(--kt4-contact-profile-panel-toolbar-offset,0px) - 58px)));box-sizing:border-box;padding:0!important;pointer-events:auto;color:#eef2f7;color-scheme:dark;background:linear-gradient(180deg,rgba(25,29,36,.96),rgba(12,14,18,.94));border-left:1px solid rgba(255,255,255,.13);box-shadow:-22px 0 48px rgba(0,0,0,.36);backdrop-filter:blur(18px);transform:translateX(0);animation:kt4ContactProfilePanelIn 180ms cubic-bezier(.2,.8,.2,1);}',
           '.kt4-contact-profile-panel[data-repaint="true"]{animation:none;}',
           '@keyframes kt4ContactProfilePanelIn{from{transform:translateX(104%);}to{transform:translateX(0);}}',
           '@keyframes kt4ContactProfileSavingSpin{to{transform:rotate(360deg);}}',
@@ -875,15 +878,59 @@ const contactProfileInjectedPanelRuntime = String.raw`
         return Math.max(0, Math.min(96, Math.round(rect.width)));
       }
 
+      function getContactProfilePanelWidth(offset) {
+        const viewportWidth = window && typeof window.innerWidth === 'number' ? window.innerWidth : 0;
+        const availableWidth = viewportWidth > 0 ? viewportWidth - offset - 58 : 342;
+        return Math.max(280, Math.min(342, Math.round(availableWidth)));
+      }
+
+      function clearContactProfilePanelDockMode() {
+        const target = document && document.documentElement;
+        if (!target) {
+          return;
+        }
+        target.classList.remove('kt4-contact-profile-dock-active');
+        target.style.removeProperty('--kt4-contact-profile-panel-toolbar-offset');
+        target.style.removeProperty('--kt4-contact-profile-panel-width');
+        target.style.removeProperty('--kt4-contact-profile-panel-dock-reserve');
+      }
+
       function applyContactProfilePanelToolbarOffset(root) {
         const offset = getContactProfilePanelToolbarOffset();
+        const panelWidth = getContactProfilePanelWidth(offset);
+        const reserveWidth = Math.max(0, offset + panelWidth);
         root.style.setProperty('--kt4-contact-profile-panel-toolbar-offset', offset + 'px');
+        root.style.setProperty('--kt4-contact-profile-panel-width', panelWidth + 'px');
+        root.style.setProperty('--kt4-contact-profile-panel-dock-reserve', reserveWidth + 'px');
         root.dataset.toolbarOffset = String(offset);
+        root.dataset.dockWidth = String(panelWidth);
+        root.dataset.dockReserve = String(reserveWidth);
+        const target = document && document.documentElement;
+        if (target) {
+          target.classList.add('kt4-contact-profile-dock-active');
+          target.style.setProperty('--kt4-contact-profile-panel-toolbar-offset', offset + 'px');
+          target.style.setProperty('--kt4-contact-profile-panel-width', panelWidth + 'px');
+          target.style.setProperty('--kt4-contact-profile-panel-dock-reserve', reserveWidth + 'px');
+        }
         return offset;
+      }
+
+      function installContactProfilePanelDockResizeListener() {
+        if (panelDockResizeListenerInstalled || !window) {
+          return;
+        }
+        panelDockResizeListenerInstalled = true;
+        window.addEventListener('resize', function() {
+          const root = document && document.getElementById(panelId);
+          if (root) {
+            applyContactProfilePanelToolbarOffset(root);
+          }
+        });
       }
 
       function ensurePanelRoot() {
         installPanelThemeListener();
+        installContactProfilePanelDockResizeListener();
         ensurePanelStyle();
         let root = document.getElementById(panelId);
         if (!root) {
@@ -906,6 +953,7 @@ const contactProfileInjectedPanelRuntime = String.raw`
         if (root) {
           root.remove();
         }
+        clearContactProfilePanelDockMode();
         state = null;
       }
 

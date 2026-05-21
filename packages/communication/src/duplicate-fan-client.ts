@@ -26,6 +26,8 @@ import type {
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactPlatformAccountCandidateV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactRuntimeContactSyncEventsRequestV1,
+  DesktopValidContactRuntimeContactSyncEventsResponseV1,
   DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopValidContactResolveCurrentPlatformAccountRequestV1,
   DesktopValidContactResolveCurrentPlatformAccountResponseV1
@@ -90,6 +92,11 @@ export interface DuplicateFanClient extends ServiceClient {
     auth: DuplicateFanAuthContext,
     correlationId: string
   ): Promise<DesktopValidContactResolveCurrentPlatformAccountResponseV1>;
+  syncValidContactRuntimeContactEvents(
+    payload: DesktopValidContactRuntimeContactSyncEventsRequestV1,
+    auth: DuplicateFanAuthContext,
+    correlationId: string
+  ): Promise<DesktopValidContactRuntimeContactSyncEventsResponseV1>;
   listBindableValidContactTickets(
     payload: DesktopValidContactBindableTicketListRequestV1,
     auth: DuplicateFanAuthContext,
@@ -549,6 +556,18 @@ function normalizeValidContactPlatformAccountCandidateList(value: unknown): Desk
   };
 }
 
+function normalizeValidContactRuntimeContactSyncEventsResponse(
+  value: unknown
+): DesktopValidContactRuntimeContactSyncEventsResponseV1 {
+  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  return {
+    processed: record.processed === undefined ? true : Boolean(record.processed),
+    eventType: normalizeOptionalString(record.eventType ?? record.event_type) as
+      | DesktopValidContactRuntimeContactSyncEventsResponseV1['eventType']
+      | undefined
+  };
+}
+
 function normalizeValidContactAccountBindingList(value: unknown): DesktopValidContactAccountBindingListResponseV1 {
   const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   const itemsValue = record.items;
@@ -680,6 +699,24 @@ export function createDuplicateFanClient(options: DuplicateFanClientOptions): Du
         timeoutMs: 10_000
       });
       return ensureData(response, 'valid_contact_runtime_account_upsert_failed', normalizeValidContactResolvedAccount);
+    },
+    async syncValidContactRuntimeContactEvents(payload, auth, correlationId) {
+      const response = await send<
+        DesktopValidContactRuntimeContactSyncEventsRequestV1,
+        DesktopValidContactRuntimeContactSyncEventsResponseV1
+      >({
+        method: 'POST',
+        endpoint: VALID_CONTACT_API_PREFIX + '/runtime/contact-sync-events',
+        payload,
+        auth,
+        correlationId,
+        timeoutMs: 15_000
+      });
+      return ensureData(
+        response,
+        'valid_contact_runtime_contact_sync_failed',
+        normalizeValidContactRuntimeContactSyncEventsResponse
+      );
     },
     async listBindableValidContactTickets(payload, auth, correlationId) {
       const response = await send<undefined, DesktopValidContactBindableTicketListResponseV1>({

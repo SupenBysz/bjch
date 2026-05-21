@@ -1,8 +1,8 @@
 import { normalizeDesktopUiLocale, resolveDateTimeLocale } from './i18n/locales';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Group, Progress, Stack, Text } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Progress, Stack, Text, Tooltip } from '@mantine/core';
 import { IconDownload, IconRefresh, IconShieldCheck, IconX } from '@tabler/icons-react';
-import type { DesktopAppUpdateStateV1 } from '@kt4/contracts';
+import type { DesktopAppUpdatePackageV1, DesktopAppUpdateStateV1 } from '@kt4/contracts';
 import {
   ThemedWindowShell,
   resolveWindowTheme,
@@ -19,6 +19,7 @@ interface AppUpdateBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
+  openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
   openDownloadedAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreAppUpdateVersion(args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1>;
@@ -64,6 +65,16 @@ function formatTime(value: string | null | undefined, locale: Locale) {
   return date.toLocaleString(resolveDateTimeLocale(locale));
 }
 
+function selectMatchingHistoryPackage(
+  packages: DesktopAppUpdatePackageV1[] | undefined,
+  state: DesktopAppUpdateStateV1 | null
+) {
+  if (!packages?.length || !state?.platform || !state?.arch) {
+    return null;
+  }
+  return packages.find((item) => item.platform === state.platform && item.arch === state.arch) ?? null;
+}
+
 export function AppUpdateWindowApp() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get('locale'));
@@ -71,7 +82,8 @@ export function AppUpdateWindowApp() {
   const [state, setState] = useState<DesktopAppUpdateStateV1 | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_VISIBLE_COUNT);
-  const historyListRef = useRef<HTMLDivElement | null>(null);
+  const [openingHistoryDownloadVersion, setOpeningHistoryDownloadVersion] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLElement | null>(null);
   const bridge = (window as unknown as { kt4Desktop?: AppUpdateBridgeApi }).kt4Desktop;
   const busy = state?.status === 'checking' || state?.status === 'downloading' || state?.status === 'verifying';
   const packageInfo = state?.package ?? null;
@@ -96,6 +108,11 @@ export function AppUpdateWindowApp() {
     [historyItems, visibleHistoryCount]
   );
   const hasMoreHistory = visibleHistoryCount < historyItems.length;
+  const isHistoryLoading = !state ||
+    (!state.updateHistoryLoadedAt &&
+      !state.updateHistoryErrorMessage &&
+      state.status !== 'failed' &&
+      (state.status === 'checking' || !state.checkedAt));
   const isCurrentVersionNotes = state?.status === 'not_available';
   const showInstallReminder = state?.status === 'available' ||
     state?.status === 'downloading' ||
@@ -134,11 +151,11 @@ export function AppUpdateWindowApp() {
   }, [state?.latestVersion, state?.updateHistory]);
 
   const handleHistoryScroll = useCallback(() => {
-    const list = historyListRef.current;
-    if (!list || !hasMoreHistory) {
+    const body = bodyRef.current;
+    if (!body || !hasMoreHistory) {
       return;
     }
-    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24) {
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 24) {
       setVisibleHistoryCount((count) => Math.min(count + HISTORY_PAGE_SIZE, historyItems.length));
     }
   }, [hasMoreHistory, historyItems.length]);
@@ -150,6 +167,26 @@ export function AppUpdateWindowApp() {
     } catch (actionError) {
       setError(normalizeDesktopBridgeError(actionError));
     }
+  };
+
+  const openHistoryPackageDownload = async (version: string, packageInfo: DesktopAppUpdatePackageV1) => {
+    if (!bridge?.openAppUpdatePackageDownload) {
+      setError('preload bridge unavailable');
+      return;
+    }
+    setError(null);
+    setOpeningHistoryDownloadVersion(version);
+    try {
+      await bridge.openAppUpdatePackageDownload({ package: packageInfo });
+    } catch (downloadError) {
+      setError(normalizeDesktopBridgeError(downloadError));
+    } finally {
+      setOpeningHistoryDownloadVersion(null);
+    }
+  };
+
+  const showHistoryPackageDownloadUnavailable = () => {
+    setError(t(locale, 'appUpdate.historyDownloadUnavailable'));
   };
 
   const actions = (
@@ -213,7 +250,7 @@ export function AppUpdateWindowApp() {
           </button>
         </header>
 
-        <main className="app-update-window__body window-no-drag">
+        <main ref={bodyRef} className="app-update-window__body window-no-drag" onScroll={handleHistoryScroll}>
           <Stack gap="md">
             <Group justify="space-between" align="center" wrap="wrap" className="app-update-window__summary-row">
               <div>
@@ -290,19 +327,53 @@ export function AppUpdateWindowApp() {
                     {t(locale, 'appUpdate.historyLoadFailed')}
                   </Text>
                 ) : null}
-                {historyItems.length ? (
-                  <div
-                    ref={historyListRef}
-                    className="app-update-window__history-list"
-                    onScroll={handleHistoryScroll}
-                  >
+                {isHistoryLoading ? (
+                  <Stack gap={8} className="app-update-window__history-loading">
+                    <Text size="sm" c="dimmed">{t(locale, 'appUpdate.historyLoading')}</Text>
+                    <Progress value={100} animated radius="xl" />
+                  </Stack>
+                ) : historyItems.length ? (
+                  <div className="app-update-window__history-list">
                     {visibleHistoryItems.map((item) => {
                       const itemNotes = item.releaseNotes.filter((note) => note.trim());
+                      const itemPackage = selectMatchingHistoryPackage(item.packages, state);
                       return (
                         <article key={item.version} className="app-update-window__history-item">
                           <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
-                            <Text fw={800} className="app-update-window__history-version">{item.version}</Text>
-                            <Text size="xs" c="dimmed" ta="right">{formatTime(item.publishedAt, locale)}</Text>
+                            <Group gap={6} align="center" wrap="nowrap" className="app-update-window__history-title">
+                              <Text fw={800} className="app-update-window__history-version">{item.version}</Text>
+                              <Tooltip
+                                label={itemPackage
+                                  ? t(locale, 'appUpdate.historyDownload')
+                                  : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                withArrow
+                                openDelay={120}
+                              >
+                                <ActionIcon
+                                  type="button"
+                                  size="sm"
+                                  radius="xl"
+                                  variant={itemPackage ? 'light' : 'subtle'}
+                                  color={itemPackage ? 'blue' : 'gray'}
+                                  loading={openingHistoryDownloadVersion === item.version}
+                                  aria-label={itemPackage
+                                    ? t(locale, 'appUpdate.historyDownload')
+                                    : t(locale, 'appUpdate.historyDownloadUnavailable')}
+                                  onClick={() => {
+                                    if (itemPackage) {
+                                      void openHistoryPackageDownload(item.version, itemPackage);
+                                    } else {
+                                      showHistoryPackageDownloadUnavailable();
+                                    }
+                                  }}
+                                >
+                                  <IconDownload size={13} />
+                                </ActionIcon>
+                              </Tooltip>
+                            </Group>
+                            <Group gap="xs" justify="flex-end" wrap="nowrap" className="app-update-window__history-action">
+                              <Text size="xs" c="dimmed" ta="right">{formatTime(item.publishedAt, locale)}</Text>
+                            </Group>
                           </Group>
                           {itemNotes.length ? (
                             <ul className="app-update-window__history-notes">

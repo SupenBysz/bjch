@@ -50,6 +50,7 @@ export interface DesktopAppUpdateHistoryEntryV1 {
   publishedAt: string;
   releaseNotes: string[];
   minSupportedVersion?: string | null;
+  packages?: DesktopAppUpdatePackageV1[];
 }
 
 export interface DesktopAppUpdateHistoryManifestV1 {

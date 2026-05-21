@@ -69,6 +69,7 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
@@ -91,6 +92,8 @@ import type {
   DesktopValidContactPlatformAccountCandidateListRequestV1,
   DesktopValidContactPlatformAccountCandidateListResponseV1,
   DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactRuntimeContactSyncRecordV1,
+  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
@@ -216,6 +219,7 @@ import { registerSupportIpcHandlers } from './support-ipc';
 import { createSupportRuntime } from './support-runtime';
 import { createDuplicateFanRuntime } from './duplicate-fan-runtime';
 import { createDuplicateFanWorkbenchRuntime } from './duplicate-fan-workbench-runtime';
+import { createValidContactRuntimeContactSyncOutbox } from './valid-contact-runtime-sync-outbox';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -2253,6 +2257,10 @@ const duplicateFanRuntime = createDuplicateFanRuntime({
   authRuntime,
   serviceConfigured: Boolean(duplicateFanServiceBaseUrl),
   correlationIdFactory: buildCorrelationId
+});
+const validContactRuntimeContactSyncOutbox = createValidContactRuntimeContactSyncOutbox({
+  authRuntime,
+  duplicateFanRuntime
 });
 const duplicateFanWorkbenchRuntime = createDuplicateFanWorkbenchRuntime({
   authRuntime,
@@ -12133,6 +12141,184 @@ function scheduleRuntimeConversationProfileRecordsEnsure(
     });
 }
 
+
+const RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT = 100;
+const RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS = 10 * 60_000;
+const runtimeWhatsAppContactFactSyncMemo = new Map<string, { payloadHash: string; queuedAt: number }>();
+
+type RuntimeWhatsAppContactFactSyncBuildResult = {
+  eventId: string;
+  accountSnapshot: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1;
+  contacts: DesktopValidContactRuntimeContactSyncRecordV1[];
+};
+
+function buildRuntimeWhatsAppContactFactPayloadHash(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function normalizeRuntimeWhatsAppContactFactComparable(value: unknown) {
+  return normalizeRuntimeContactProfilePanelText(value).toLowerCase();
+}
+
+function isRuntimeWhatsAppContactFactUserChatId(value: unknown) {
+  const chatId = normalizeRuntimeWhatsAppDuplicateFanChatId(value).toLowerCase();
+  return Boolean(
+    chatId &&
+      chatId.includes('@') &&
+      !/@g\.us\b/.test(chatId) &&
+      !/@newsletter\b/.test(chatId) &&
+      !/@broadcast\b/.test(chatId)
+  );
+}
+
+function normalizeRuntimeWhatsAppContactFactAccountUid(request: RuntimeConversationListDecorationsRequestV1) {
+  const candidates = [
+    request.currentAccountUid,
+    request.currentAccountPhone,
+    request.accountId,
+    request.currentAccountDisplayName
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeRuntimeWhatsAppDuplicateFanChatId(candidate);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return '';
+}
+
+function buildRuntimeWhatsAppContactFactAccountSnapshot(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 | null {
+  const accountUid = normalizeRuntimeWhatsAppContactFactAccountUid(request);
+  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone || accountUid);
+  if (!accountUid && !phone) {
+    return null;
+  }
+  return {
+    eventId: `runtime-whatsapp-account-snapshot:${request.accountId}:${capturedAt}`,
+    platform: 'whatsapp',
+    instanceId: normalizeRuntimeContactProfilePanelText(request.accountId) || undefined,
+    accountUid: accountUid || undefined,
+    phone: phone || undefined,
+    displayName: normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) || accountUid || phone || undefined,
+    onlineStatus: 'online',
+    capturedAt
+  };
+}
+
+function buildRuntimeWhatsAppContactFactSyncRows(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimeContactSyncRecordV1[] {
+  const rows = Array.isArray(request.rows) ? request.rows : [];
+  const contactsByUid = new Map<string, DesktopValidContactRuntimeContactSyncRecordV1>();
+  for (const row of rows) {
+    const contactUid = normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
+    if (!contactUid || !isRuntimeWhatsAppContactFactUserChatId(contactUid)) {
+      continue;
+    }
+    const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(contactUid);
+    const displayName = normalizeRuntimeContactProfilePanelText(row.title);
+    const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
+    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const contactPayload = {
+      contactUid,
+      phone: phone || undefined,
+      displayName: displayName || undefined,
+      avatarUrl: avatarUrl || undefined,
+      firstSeenAt,
+      lastSeenAt: capturedAt
+    };
+    contactsByUid.set(contactUid, {
+      eventType: 'snapshot_contact_seen',
+      ...contactPayload,
+      payloadHash: buildRuntimeWhatsAppContactFactPayloadHash(contactPayload),
+      occurredAt: capturedAt,
+      timeSource: 'client_observed'
+    });
+  }
+  return Array.from(contactsByUid.values())
+    .sort((left, right) => left.contactUid.localeCompare(right.contactUid))
+    .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
+}
+
+function buildRuntimeWhatsAppContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  if (request.platform !== 'whatsapp') {
+    return null;
+  }
+  const capturedAt = new Date().toISOString();
+  const accountSnapshot = buildRuntimeWhatsAppContactFactAccountSnapshot(request, capturedAt);
+  if (!accountSnapshot) {
+    return null;
+  }
+  const contacts = buildRuntimeWhatsAppContactFactSyncRows(request, capturedAt);
+  if (!contacts.length) {
+    return null;
+  }
+  const stablePayload = {
+    accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
+    accountUid: accountSnapshot.accountUid,
+    accountPhone: accountSnapshot.phone,
+    contacts: contacts.map((contact) => ({
+      contactUid: contact.contactUid,
+      payloadHash: contact.payloadHash
+    }))
+  };
+  const hash = buildRuntimeWhatsAppContactFactPayloadHash(stablePayload);
+  return {
+    eventId: `runtime-whatsapp-contact-snapshot:${hash.slice(0, 32)}`,
+    accountSnapshot,
+    contacts
+  };
+}
+
+function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppContactFactSyncBuildResult) {
+  const now = Date.now();
+  const memoKey = `${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.phone)}:${payload.eventId}`;
+  const memo = runtimeWhatsAppContactFactSyncMemo.get(memoKey);
+  const payloadHash = buildRuntimeWhatsAppContactFactPayloadHash(payload.contacts.map((contact) => [contact.contactUid, contact.payloadHash]));
+  if (memo && memo.payloadHash === payloadHash && now - memo.queuedAt < RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS) {
+    return false;
+  }
+  runtimeWhatsAppContactFactSyncMemo.set(memoKey, { payloadHash, queuedAt: now });
+  if (runtimeWhatsAppContactFactSyncMemo.size > 1000) {
+    const expiredBefore = now - 60 * 60_000;
+    for (const [key, value] of runtimeWhatsAppContactFactSyncMemo.entries()) {
+      if (value.queuedAt < expiredBefore) {
+        runtimeWhatsAppContactFactSyncMemo.delete(key);
+      }
+    }
+  }
+  return true;
+}
+
+function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+  const payload = buildRuntimeWhatsAppContactFactSyncPayload(request);
+  if (!payload || !shouldQueueRuntimeWhatsAppContactFactSync(payload)) {
+    return;
+  }
+  void validContactRuntimeContactSyncOutbox.enqueue({
+    eventId: payload.eventId,
+    eventType: 'snapshot_contact_seen',
+    platform: 'whatsapp',
+    accountSnapshot: payload.accountSnapshot,
+    contacts: payload.contacts
+  }).catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/auth_required/i.test(message)) {
+      console.warn('[runtime-bridge] whatsapp contact fact sync enqueue failed', {
+        accountId: request.accountId,
+        rowCount: request.rows.length,
+        error: message
+      });
+    }
+  });
+}
+
 type RuntimeConversationListDuplicateFanDecoration = NonNullable<
   RuntimeConversationListDecorationsResultV1['decorations'][number]['duplicateFan']
 >;
@@ -17796,6 +17982,7 @@ ipcMain.handle(
         ? result
         : await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
       if (decorationMode !== 'duplicate_only') {
+        scheduleRuntimeWhatsAppContactFactSync(request);
         scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
       }
       return enrichedResult;
@@ -19416,6 +19603,39 @@ ipcMain.handle(
   }
 );
 
+function normalizeAppUpdatePackageDownloadTarget(value: unknown): DesktopAppUpdatePackageV1 {
+  if (!value || typeof value !== 'object') {
+    throw new Error('package is required');
+  }
+  const source = value as Partial<DesktopAppUpdatePackageV1>;
+  const platform = source.platform === 'darwin' || source.platform === 'win32' ? source.platform : null;
+  const arch = source.arch === 'x64' || source.arch === 'arm64' ? source.arch : null;
+  const downloadUrl = typeof source.downloadUrl === 'string' ? source.downloadUrl.trim() : '';
+  const fileName = typeof source.fileName === 'string' ? source.fileName.trim() : '';
+  const sha256 = typeof source.sha256 === 'string' ? source.sha256.trim() : '';
+  const size = Number(source.size);
+  if (!platform || !arch || !downloadUrl || !fileName || !sha256 || !Number.isFinite(size) || size <= 0) {
+    throw new Error('package is invalid');
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(downloadUrl);
+  } catch {
+    throw new Error('package downloadUrl is invalid');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error('package downloadUrl must use HTTPS');
+  }
+  return {
+    platform,
+    arch,
+    fileName,
+    downloadUrl,
+    sha256,
+    size
+  };
+}
+
 ipcMain.handle('kt4-desktop:get-app-update-state', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().getState();
 });
@@ -19430,6 +19650,14 @@ ipcMain.handle(
 ipcMain.handle('kt4-desktop:download-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().downloadUpdate();
 });
+
+ipcMain.handle(
+  'kt4-desktop:open-app-update-package-download',
+  async (_event, args?: { package?: DesktopAppUpdatePackageV1 | null }): Promise<void> => {
+    const packageInfo = normalizeAppUpdatePackageDownloadTarget(args?.package);
+    await shell.openExternal(packageInfo.downloadUrl);
+  }
+);
 
 ipcMain.handle('kt4-desktop:cancel-app-update-download', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().cancelDownload();

@@ -33,6 +33,7 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopSupportAddMessageRequestV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
@@ -1009,6 +1010,7 @@ export interface DesktopBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
+  openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
   openDownloadedAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreAppUpdateVersion(args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1>;
@@ -1812,6 +1814,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async downloadAppUpdate() {
     return invokeDesktopChannel('download-app-update');
+  },
+  async openAppUpdatePackageDownload(args) {
+    return invokeDesktopChannel('open-app-update-package-download', args);
   },
   async cancelAppUpdateDownload() {
     return invokeDesktopChannel('cancel-app-update-download');
