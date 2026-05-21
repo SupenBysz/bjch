@@ -59,6 +59,7 @@ import {
   IconBrandTiktok,
   IconBrandWhatsapp,
   IconBrain,
+  IconCircleCheck,
   IconCloudNetwork,
   IconLanguage,
   IconLifebuoy,
@@ -15059,10 +15060,11 @@ export function App() {
   const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
   const suppressStatusBarNonNetworkTooltips =
     selectedSection === 'platform' && Boolean(selectedInstance) && !TOOL_PLATFORM_IDS.has(selectedPlatform);
-  const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
+  const statusBarInjectionReady = coveredPlatforms.includes(selectedPlatform);
+  const statusBarInjectionValue = statusBarInjectionReady
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
-  const statusBarInjectionTooltip = coveredPlatforms.includes(selectedPlatform)
+  const statusBarInjectionTooltip = statusBarInjectionReady
     ? workspaceText(locale, 'status.injection.readyTooltip')
     : workspaceText(locale, 'status.injection.pendingTooltip');
 
@@ -24237,10 +24239,15 @@ export function App() {
                         >
                           <span
                             className="workspace-statusbar__meta-icon"
+                            data-ready={statusBarInjectionReady ? 'true' : undefined}
                             aria-hidden="true"
                             title={suppressStatusBarNonNetworkTooltips ? undefined : workspaceCopy.injection}
                           >
-                            <IconPlugConnected size={16} stroke={1.85} />
+                            {statusBarInjectionReady ? (
+                              <IconCircleCheck size={16} stroke={1.9} />
+                            ) : (
+                              <IconPlugConnected size={16} stroke={1.85} />
+                            )}
                           </span>
                           <Text span className="workspace-statusbar__value">
                             {statusBarInjectionValue}
