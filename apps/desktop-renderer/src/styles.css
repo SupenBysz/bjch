@@ -14285,15 +14285,20 @@ textarea.kt4-themed-field__input {
     linear-gradient(180deg, color-mix(in srgb, var(--kt4-window-surface) 94%, transparent), var(--kt4-window-surface-soft));
 }
 
+.team-workspace__hero-head > :first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .team-workspace__section-tabs {
   position: relative;
   isolation: isolate;
+  flex: 0 0 min(420px, 46%);
   display: grid;
   grid-template-columns: repeat(3, minmax(92px, 1fr));
   width: min(420px, 100%);
   max-width: 100%;
   min-height: 36px;
-  margin-top: 12px;
   padding: 4px;
   border: 1px solid var(--kt4-window-border);
   border-radius: 10px;
@@ -14684,9 +14689,14 @@ textarea.kt4-themed-field__input {
     grid-template-columns: 1fr;
   }
 
-  .team-workspace__create-row,
-  .team-workspace__hero-badges {
-    flex-wrap: wrap;
+  .team-workspace__hero-head,
+  .team-workspace__create-row {
+    flex-wrap: wrap !important;
+  }
+
+  .team-workspace__hero-head .team-workspace__section-tabs {
+    flex-basis: 100%;
+    width: 100%;
   }
 
   .team-workspace__member-row {

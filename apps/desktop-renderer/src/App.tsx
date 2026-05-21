@@ -18425,11 +18425,29 @@ export function App() {
     );
   }
 
+  function renderTeamSectionTabs() {
+    return (
+      <Box className="team-workspace__section-tabs" data-active-section={selectedTeamSection}>
+        {TEAM_NAV.map((item) => (
+          <UnstyledButton
+            key={item.id}
+            type="button"
+            className="team-workspace__section-tab"
+            data-active={selectedTeamSection === item.id ? 'true' : 'false'}
+            onClick={() => setSelectedTeamSection(item.id)}
+          >
+            {resolveTeamNavLabel(locale, item.id)}
+          </UnstyledButton>
+        ))}
+      </Box>
+    );
+  }
+
   function renderTeamWorkspaceContent() {
     return (
       <Box className="team-workspace">
         <Box className="team-workspace__hero">
-          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__hero-head">
             <Box>
               <MobileSectionTitle
                 className="mobile-section-title--page"
@@ -18440,27 +18458,8 @@ export function App() {
                 {teamWorkspaceText(locale, 'lead')}
               </Text>
             </Box>
-            <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
-              <Badge variant="light">
-                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
-              </Badge>
-              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
-            </Group>
+            {renderTeamSectionTabs()}
           </Group>
-
-          <Box className="team-workspace__section-tabs" data-active-section={selectedTeamSection}>
-            {TEAM_NAV.map((item) => (
-              <UnstyledButton
-                key={item.id}
-                type="button"
-                className="team-workspace__section-tab"
-                data-active={selectedTeamSection === item.id ? 'true' : 'false'}
-                onClick={() => setSelectedTeamSection(item.id)}
-              >
-                {resolveTeamNavLabel(locale, item.id)}
-              </UnstyledButton>
-            ))}
-          </Box>
 
           <Group mt="md" align="flex-end" className="team-workspace__create-row">
             <TextInput
@@ -23481,7 +23480,7 @@ export function App() {
                     {selectedSection === 'teams' ? (
                       <Box className="team-workspace">
                         <Box className="team-workspace__hero">
-                          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+                          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__hero-head">
                             <Box>
                               <MobileSectionTitle
                                 className="mobile-section-title--page"
@@ -23492,12 +23491,7 @@ export function App() {
                                 {teamWorkspaceText(locale, 'lead')}
                               </Text>
                             </Box>
-                            <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
-                              <Badge variant="light">
-                                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
-                              </Badge>
-                              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
-                            </Group>
+                            {renderTeamSectionTabs()}
                           </Group>
 
                           <Group mt="md" align="flex-end" className="team-workspace__create-row">
