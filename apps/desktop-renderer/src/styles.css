@@ -10161,7 +10161,7 @@ textarea.kt4-themed-field__input {
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
-  --home-top-divider: rgba(85, 85, 85, 0.4);
+  --home-top-divider: rgba(255, 212, 125, 0.4);
   --home-status-bg: var(--kt4-brand-status-bg, #212121);
   --home-status-border: rgba(255, 255, 255, 0.06);
   --home-tab-fg: #ffffff;
@@ -10203,7 +10203,7 @@ textarea.kt4-themed-field__input {
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
-  --home-top-divider: rgba(85, 85, 85, 0.4);
+  --home-top-divider: rgba(143, 98, 0, 0.4);
   --home-status-bg: #f0e5d5;
   --home-status-border: rgba(143, 109, 67, 0.12);
   --home-tab-fg: #4b3922;
@@ -13272,7 +13272,7 @@ textarea.kt4-themed-field__input {
   --home-toolbar-bg: rgba(255, 255, 255, 0.03);
   --home-toolbar-fg: rgba(255, 255, 255, 0.78);
   --home-toolbar-hover: rgba(255, 212, 125, 0.12);
-  --home-top-divider: rgba(85, 85, 85, 0.4);
+  --home-top-divider: rgba(255, 212, 125, 0.4);
   --home-status-bg: var(--kt4-brand-status-bg, #212121);
   --home-status-border: rgba(255, 255, 255, 0.06);
   --inner-secondary-bg: var(--kt4-brand-nav-shell-bg, rgba(18, 17, 17, 0.96));
@@ -13318,7 +13318,7 @@ textarea.kt4-themed-field__input {
   --home-toolbar-bg: rgba(212, 154, 61, 0.16);
   --home-toolbar-fg: rgba(82, 61, 34, 0.8);
   --home-toolbar-hover: rgba(212, 154, 61, 0.22);
-  --home-top-divider: rgba(85, 85, 85, 0.4);
+  --home-top-divider: rgba(143, 98, 0, 0.4);
   --home-status-bg: #f0e5d5;
   --home-status-border: rgba(143, 109, 67, 0.12);
   --inner-secondary-bg: rgba(255, 252, 247, 0.98);
