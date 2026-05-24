@@ -12604,6 +12604,104 @@ ${contactProfileInjectedPanelRuntime}
       return resolveTranslationPreviewSpecifiedSourceLang(context);
     }
 
+    const TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY = {
+      'zh-CN': {
+        label: '不翻译',
+        description: '按原文发送，不扣翻译字符',
+        title: '不翻译：按原文发送，不扣翻译字符',
+        readyText: '不翻译，按原文发送',
+        idleText: '输入内容后按原文发送',
+        meta: '原文发送，不扣翻译字符'
+      },
+      'zh-TW': {
+        label: '不翻譯',
+        description: '按原文傳送，不扣翻譯字元',
+        title: '不翻譯：按原文傳送，不扣翻譯字元',
+        readyText: '不翻譯，按原文傳送',
+        idleText: '輸入內容後按原文傳送',
+        meta: '原文傳送，不扣翻譯字元'
+      },
+      'en-US': {
+        label: 'No translation',
+        description: 'Send original text without using translation quota',
+        title: 'No translation: send original text without using translation quota',
+        readyText: 'No translation, send original text',
+        idleText: 'Type text to send original',
+        meta: 'Original text, no translation quota'
+      },
+      'ja-JP': {
+        label: '翻訳しない',
+        description: '原文で送信し、翻訳文字数を消費しません',
+        title: '翻訳しない：原文で送信し、翻訳文字数を消費しません',
+        readyText: '翻訳せず原文で送信',
+        idleText: '入力後、原文で送信',
+        meta: '原文送信、翻訳文字数は消費しません'
+      },
+      'ko-KR': {
+        label: '번역 안 함',
+        description: '원문으로 보내며 번역 글자 수를 차감하지 않음',
+        title: '번역 안 함: 원문으로 보내며 번역 글자 수를 차감하지 않음',
+        readyText: '번역하지 않고 원문 전송',
+        idleText: '입력 후 원문 전송',
+        meta: '원문 전송, 번역 글자 수 차감 없음'
+      },
+      'th-TH': {
+        label: 'ไม่แปล',
+        description: 'ส่งข้อความต้นฉบับโดยไม่ใช้โควตาแปล',
+        title: 'ไม่แปล: ส่งข้อความต้นฉบับโดยไม่ใช้โควตาแปล',
+        readyText: 'ไม่แปล ส่งข้อความต้นฉบับ',
+        idleText: 'พิมพ์ข้อความเพื่อส่งต้นฉบับ',
+        meta: 'ข้อความต้นฉบับ ไม่ใช้โควตาแปล'
+      },
+      'vi-VN': {
+        label: 'Không dịch',
+        description: 'Gửi nguyên văn, không trừ ký tự dịch',
+        title: 'Không dịch: gửi nguyên văn, không trừ ký tự dịch',
+        readyText: 'Không dịch, gửi nguyên văn',
+        idleText: 'Nhập nội dung để gửi nguyên văn',
+        meta: 'Gửi nguyên văn, không trừ ký tự dịch'
+      },
+      'id-ID': {
+        label: 'Jangan terjemahkan',
+        description: 'Kirim teks asli tanpa memakai kuota terjemahan',
+        title: 'Jangan terjemahkan: kirim teks asli tanpa memakai kuota terjemahan',
+        readyText: 'Jangan terjemahkan, kirim teks asli',
+        idleText: 'Ketik teks untuk mengirim asli',
+        meta: 'Teks asli, tanpa kuota terjemahan'
+      },
+      'es-ES': {
+        label: 'No traducir',
+        description: 'Enviar texto original sin usar cuota de traducción',
+        title: 'No traducir: enviar texto original sin usar cuota de traducción',
+        readyText: 'No traducir, enviar texto original',
+        idleText: 'Escribe texto para enviar el original',
+        meta: 'Texto original, sin cuota de traducción'
+      },
+      'pt-BR': {
+        label: 'Não traduzir',
+        description: 'Enviar texto original sem usar cota de tradução',
+        title: 'Não traduzir: enviar texto original sem usar cota de tradução',
+        readyText: 'Não traduzir, enviar texto original',
+        idleText: 'Digite texto para enviar o original',
+        meta: 'Texto original, sem cota de tradução'
+      }
+    };
+
+    function resolveTranslationPreviewUiLocale() {
+      return normalizeTranslationPreviewDesktopUiLocale(
+        window.__kt4DesktopUiLocale ||
+          window.__kt4MessageDisplayTranslationTargetLang ||
+          document.documentElement.lang ||
+          window.navigator.language
+      ) || 'zh-CN';
+    }
+
+    function resolveTranslationPreviewSourceOriginalCopy(key) {
+      const locale = resolveTranslationPreviewUiLocale();
+      const copy = TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY[locale] || TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY['zh-CN'];
+      return copy[key] || TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY['zh-CN'][key] || '';
+    }
+
     function resolveTranslationPreviewSourceModeMeta(context) {
       if (translationPreviewSourceMode === 'auto') {
         return '原文：自动检测';
@@ -12666,8 +12764,8 @@ ${contactProfileInjectedPanelRuntime}
           id: 'source-original',
           providerId: selectedProvider,
           channel: 'source-original',
-          label: '不翻译',
-          description: '按原文发送，不扣翻译字符',
+          label: resolveTranslationPreviewSourceOriginalCopy('label'),
+          description: resolveTranslationPreviewSourceOriginalCopy('description'),
           enabled: true
         });
       }
@@ -12684,9 +12782,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (resolveTranslationPreviewComposerChannel(context) === 'source-original') {
         return {
-          label: '不翻译',
+          label: resolveTranslationPreviewSourceOriginalCopy('label'),
           key: 'source-original',
-          title: '不翻译：按原文发送，不扣翻译字符'
+          title: resolveTranslationPreviewSourceOriginalCopy('title')
         };
       }
       const providerLabel =
@@ -13650,10 +13748,12 @@ ${contactProfileInjectedPanelRuntime}
         }
         setTranslationPreviewMessage(
           shell,
-          sourceText ? '不翻译，按原文发送' : '输入内容后按原文发送',
+          sourceText
+            ? resolveTranslationPreviewSourceOriginalCopy('readyText')
+            : resolveTranslationPreviewSourceOriginalCopy('idleText'),
           {
             state: sourceText ? 'ready' : 'idle',
-            meta: '原文发送，不扣翻译字符',
+            meta: resolveTranslationPreviewSourceOriginalCopy('meta'),
             renderFingerprint: sourceOriginalFingerprint
           }
         );
@@ -15366,11 +15466,24 @@ ${contactProfileInjectedPanelRuntime}
       if (!normalized || normalized === 'archive-source') {
         return null;
       }
-      if (normalized === 'source-original' || normalized === 'source_original' || normalized === 'not_required' || normalized.includes('source-original') || normalized.includes('不翻译')) {
+      const sourceOriginalLabel = normalizeTelegramMessageDisplayProviderKey(
+        resolveTranslationPreviewSourceOriginalCopy('label')
+      );
+      if (
+        normalized === 'source-original' ||
+        normalized === 'source_original' ||
+        normalized === 'not_required' ||
+        normalized.includes('source-original') ||
+        normalized.includes('不翻译') ||
+        normalized.includes('不翻譯') ||
+        normalized.includes('no translation') ||
+        normalized.includes('do not translate') ||
+        (sourceOriginalLabel && normalized.includes(sourceOriginalLabel))
+      ) {
         return {
           key: normalized,
           kind: 'source-original',
-          title: '不翻译',
+          title: resolveTranslationPreviewSourceOriginalCopy('label'),
           label: '原'
         };
       }
@@ -25347,8 +25460,8 @@ ${contactProfileInjectedPanelRuntime}
           id: 'source-original',
           providerId: selectedProvider,
           channel: 'source-original',
-          label: '不翻译',
-          description: '按原文发送，不扣翻译字符',
+          label: resolveWhatsAppTranslationPreviewSourceOriginalCopy('label'),
+          description: resolveWhatsAppTranslationPreviewSourceOriginalCopy('description'),
           enabled: true
         });
       }
@@ -25365,9 +25478,9 @@ ${contactProfileInjectedPanelRuntime}
       }
       if (resolveWhatsAppTranslationPreviewComposerChannel(context) === 'source-original') {
         return {
-          label: '不翻译',
+          label: resolveWhatsAppTranslationPreviewSourceOriginalCopy('label'),
           key: 'source-original',
-          title: '不翻译：按原文发送，不扣翻译字符'
+          title: resolveWhatsAppTranslationPreviewSourceOriginalCopy('title')
         };
       }
       const providerLabel =
@@ -25765,6 +25878,104 @@ ${contactProfileInjectedPanelRuntime}
         }
       }
       return resolveWhatsAppTranslationPreviewSpecifiedSourceLang(context);
+    }
+
+    const WHATSAPP_TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY = {
+      'zh-CN': {
+        label: '不翻译',
+        description: '按原文发送，不扣翻译字符',
+        title: '不翻译：按原文发送，不扣翻译字符',
+        readyText: '不翻译，按原文发送',
+        idleText: '输入内容后按原文发送',
+        meta: '原文发送，不扣翻译字符'
+      },
+      'zh-TW': {
+        label: '不翻譯',
+        description: '按原文傳送，不扣翻譯字元',
+        title: '不翻譯：按原文傳送，不扣翻譯字元',
+        readyText: '不翻譯，按原文傳送',
+        idleText: '輸入內容後按原文傳送',
+        meta: '原文傳送，不扣翻譯字元'
+      },
+      'en-US': {
+        label: 'No translation',
+        description: 'Send original text without using translation quota',
+        title: 'No translation: send original text without using translation quota',
+        readyText: 'No translation, send original text',
+        idleText: 'Type text to send original',
+        meta: 'Original text, no translation quota'
+      },
+      'ja-JP': {
+        label: '翻訳しない',
+        description: '原文で送信し、翻訳文字数を消費しません',
+        title: '翻訳しない：原文で送信し、翻訳文字数を消費しません',
+        readyText: '翻訳せず原文で送信',
+        idleText: '入力後、原文で送信',
+        meta: '原文送信、翻訳文字数は消費しません'
+      },
+      'ko-KR': {
+        label: '번역 안 함',
+        description: '원문으로 보내며 번역 글자 수를 차감하지 않음',
+        title: '번역 안 함: 원문으로 보내며 번역 글자 수를 차감하지 않음',
+        readyText: '번역하지 않고 원문 전송',
+        idleText: '입력 후 원문 전송',
+        meta: '원문 전송, 번역 글자 수 차감 없음'
+      },
+      'th-TH': {
+        label: 'ไม่แปล',
+        description: 'ส่งข้อความต้นฉบับโดยไม่ใช้โควตาแปล',
+        title: 'ไม่แปล: ส่งข้อความต้นฉบับโดยไม่ใช้โควตาแปล',
+        readyText: 'ไม่แปล ส่งข้อความต้นฉบับ',
+        idleText: 'พิมพ์ข้อความเพื่อส่งต้นฉบับ',
+        meta: 'ข้อความต้นฉบับ ไม่ใช้โควตาแปล'
+      },
+      'vi-VN': {
+        label: 'Không dịch',
+        description: 'Gửi nguyên văn, không trừ ký tự dịch',
+        title: 'Không dịch: gửi nguyên văn, không trừ ký tự dịch',
+        readyText: 'Không dịch, gửi nguyên văn',
+        idleText: 'Nhập nội dung để gửi nguyên văn',
+        meta: 'Gửi nguyên văn, không trừ ký tự dịch'
+      },
+      'id-ID': {
+        label: 'Jangan terjemahkan',
+        description: 'Kirim teks asli tanpa memakai kuota terjemahan',
+        title: 'Jangan terjemahkan: kirim teks asli tanpa memakai kuota terjemahan',
+        readyText: 'Jangan terjemahkan, kirim teks asli',
+        idleText: 'Ketik teks untuk mengirim asli',
+        meta: 'Teks asli, tanpa kuota terjemahan'
+      },
+      'es-ES': {
+        label: 'No traducir',
+        description: 'Enviar texto original sin usar cuota de traducción',
+        title: 'No traducir: enviar texto original sin usar cuota de traducción',
+        readyText: 'No traducir, enviar texto original',
+        idleText: 'Escribe texto para enviar el original',
+        meta: 'Texto original, sin cuota de traducción'
+      },
+      'pt-BR': {
+        label: 'Não traduzir',
+        description: 'Enviar texto original sem usar cota de tradução',
+        title: 'Não traduzir: enviar texto original sem usar cota de tradução',
+        readyText: 'Não traduzir, enviar texto original',
+        idleText: 'Digite texto para enviar o original',
+        meta: 'Texto original, sem cota de tradução'
+      }
+    };
+
+    function resolveWhatsAppTranslationPreviewUiLocale() {
+      return normalizeWhatsAppTranslationPreviewDesktopUiLocale(
+        window.__kt4DesktopUiLocale ||
+          window.__kt4MessageDisplayTranslationTargetLang ||
+          document.documentElement.lang ||
+          window.navigator.language
+      ) || 'zh-CN';
+    }
+
+    function resolveWhatsAppTranslationPreviewSourceOriginalCopy(key) {
+      const locale = resolveWhatsAppTranslationPreviewUiLocale();
+      const copy = WHATSAPP_TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY[locale] || WHATSAPP_TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY['zh-CN'];
+      return copy[key] || WHATSAPP_TRANSLATION_PREVIEW_SOURCE_ORIGINAL_COPY['zh-CN'][key] || '';
     }
 
     function resolveWhatsAppTranslationPreviewSourceModeMeta(context) {
@@ -26739,10 +26950,12 @@ ${contactProfileInjectedPanelRuntime}
         }
         setWhatsAppTranslationPreviewMessage(
           shell,
-          sourceText ? '不翻译，按原文发送' : '输入内容后按原文发送',
+          sourceText
+            ? resolveWhatsAppTranslationPreviewSourceOriginalCopy('readyText')
+            : resolveWhatsAppTranslationPreviewSourceOriginalCopy('idleText'),
           {
             state: sourceText ? 'ready' : 'idle',
-            meta: '原文发送，不扣翻译字符',
+            meta: resolveWhatsAppTranslationPreviewSourceOriginalCopy('meta'),
             renderFingerprint: sourceOriginalFingerprint
           }
         );
@@ -32110,6 +32323,9 @@ ${contactProfileInjectedPanelRuntime}
       if (!descriptor || !descriptor.kind) {
         return '';
       }
+      if (descriptor.kind === 'source-original') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5.5h7.5M7.75 3.75v1.75M9.25 5.5c-.6 1.85-1.72 3.38-3.25 4.55M6.25 7.75c.82 1 1.86 1.82 3.08 2.43M13 18.5l3.25-8h1.5l3.25 8M14.1 16h5.8" style="fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"></path><line x1="4" y1="20" x2="20" y2="4" style="stroke:#d81e06;stroke-width:2.2;stroke-linecap:round"></line></svg>';
+      }
       if (descriptor.kind === 'google') {
         return '<svg viewBox="0 0 1024 1024" aria-hidden="true" focusable="false"><path d="M853.333333 213.333333h-389.12L426.666667 85.333333H170.666667a85.589333 85.589333 0 0 0-85.333334 85.333334v554.666666a85.589333 85.589333 0 0 0 85.333334 85.333334h298.666666l42.666667 128h341.333333a85.589333 85.589333 0 0 0 85.333334-85.333334V298.666667a85.589333 85.589333 0 0 0-85.333334-85.333334zM305.92 622.506667a174.506667 174.506667 0 0 1 0-349.013334 168.490667 168.490667 0 0 1 116.906667 45.653334l2.986666 2.56-52.48 50.346666-2.56-2.133333a92.672 92.672 0 0 0-64.853333-25.173333 103.253333 103.253333 0 0 0 0 206.506666 87.424 87.424 0 0 0 90.453333-62.293333H302.08V422.826667h168.533333l0.426667 2.986666a133.973333 133.973333 0 0 1 2.133333 26.026667 161.749333 161.749333 0 0 1-167.253333 170.666667z m257.28-72.96a425.898667 425.898667 0 0 0 50.773333 72.533333l-23.04 22.613333-27.733333-95.146666z m32.853333-32.426667h-42.24l-13.226666-44.373333h170.24a327.722667 327.722667 0 0 1-66.56 116.906666 391.722667 391.722667 0 0 1-48.213334-72.533333zM896 853.333333a42.666667 42.666667 0 0 1-42.666667 42.666667h-298.666666l85.333333-85.333333-34.56-118.186667 39.253333-39.253333L759.04 768l31.146667-31.146667-115.626667-114.346666a372.522667 372.522667 0 0 0 81.92-149.76H810.666667v-44.373334h-155.306667V384h-44.373333v44.373333h-83.626667L477.013333 256H853.333333a42.666667 42.666667 0 0 1 42.666667 42.666667z"></path></svg>';
       }
@@ -32130,6 +32346,27 @@ ${contactProfileInjectedPanelRuntime}
       const normalized = normalizeWhatsAppMessageDisplayProviderKey(provider);
       if (!normalized || normalized === 'archive-source') {
         return null;
+      }
+      const sourceOriginalLabel = normalizeWhatsAppMessageDisplayProviderKey(
+        resolveWhatsAppTranslationPreviewSourceOriginalCopy('label')
+      );
+      if (
+        normalized === 'source-original' ||
+        normalized === 'source_original' ||
+        normalized === 'not_required' ||
+        normalized.includes('source-original') ||
+        normalized.includes('不翻译') ||
+        normalized.includes('不翻譯') ||
+        normalized.includes('no translation') ||
+        normalized.includes('do not translate') ||
+        (sourceOriginalLabel && normalized.includes(sourceOriginalLabel))
+      ) {
+        return {
+          key: normalized,
+          kind: 'source-original',
+          title: resolveWhatsAppTranslationPreviewSourceOriginalCopy('label'),
+          label: '原'
+        };
       }
       if (normalized.includes('google')) {
         return {

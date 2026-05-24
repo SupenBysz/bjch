@@ -1114,6 +1114,10 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /function buildWhatsAppTranslationPreviewProviderMenuOptions\(context\)/);
   assert.match(runtimeSnippet, /channel: 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(source, /function resolveWhatsAppTranslationPreviewSourceOriginalCopy\(key\)/);
+  assert.match(source, /label: resolveWhatsAppTranslationPreviewSourceOriginalCopy\('label'\)/);
+  assert.match(source, /descriptor\.kind === 'source-original'/);
+  assert.match(source, /normalized === 'source-original'/);
   assert.match(runtimeSnippet, /composerTranslationChannel/);
   assert.match(runtimeSnippet, /const useGptInputChannel = composerTranslationChannel === 'gpt-input-refine-translate'/);
   assert.match(runtimeSnippet, /if \(useGptInputChannel && translationPreviewMode !== 'forward'\)/);

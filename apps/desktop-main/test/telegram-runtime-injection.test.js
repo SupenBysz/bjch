@@ -834,6 +834,9 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /function buildTranslationPreviewProviderMenuOptions\(context\)/);
   assert.match(source, /channel: 'gpt-input-refine-translate'/);
   assert.match(source, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(source, /function resolveTranslationPreviewSourceOriginalCopy\(key\)/);
+  assert.match(source, /label: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
+  assert.match(source, /title: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
   assert.match(source, /composerTranslationChannel/);
   assert.match(source, /function resolveTelegramManagedComposerSendVisualState\(\)/);
   assert.match(source, /composerChannel === 'gpt-input-refine-translate'/);
