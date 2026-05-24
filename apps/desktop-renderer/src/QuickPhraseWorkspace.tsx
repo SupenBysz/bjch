@@ -7,6 +7,7 @@ import {
   Button,
   Divider,
   Group,
+  MultiSelect,
   Paper,
   ScrollArea,
   Select,
@@ -47,7 +48,7 @@ import type {
   QuickPhraseV1,
   UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
-import type { Locale } from './components/shared/platform-port-dialog';
+import { PORT_SOURCE_URLS, type Locale } from './components/shared/platform-port-dialog';
 import type { DesktopWindowTheme } from './components/shared/window-appearance';
 import {
   ThemedModal,
@@ -102,6 +103,31 @@ interface TreeSection {
 
 const QUICK_PHRASE_PAGE_LIMIT = 200;
 const UNCATEGORIZED_KEY = '__uncategorized__';
+const QUICK_PHRASE_PLATFORM_LABELS: Record<string, string> = {
+  whatsapp: 'WhatsApp',
+  facebook: 'Facebook',
+  messenger: 'Messenger',
+  telegram: 'Telegram',
+  'telegram-cn': '电报中文版',
+  line: 'Line',
+  tiktok: 'Tiktok',
+  'google-voice': 'Google Voice',
+  instagram: 'Instagram',
+  skype: 'Skype',
+  chatgpt: 'ChatGPT',
+  custom: 'Custom'
+};
+const QUICK_PHRASE_PLATFORM_IDS = Object.keys(PORT_SOURCE_URLS).filter(
+  (id) => id !== 'ip-check' && id !== 'group-create'
+);
+const QUICK_PHRASE_PLATFORM_VALUE_SET = new Set(['all', ...QUICK_PHRASE_PLATFORM_IDS]);
+const QUICK_PHRASE_PLATFORM_OPTIONS = [
+  { value: 'all', label: '全部平台' },
+  ...QUICK_PHRASE_PLATFORM_IDS.map((value) => ({
+    value,
+    label: QUICK_PHRASE_PLATFORM_LABELS[value] ?? value
+  }))
+];
 const quickPhraseModalClassNames = {
   overlay: 'quick-phrase-modal-overlay',
   content: 'quick-phrase-modal-content',
@@ -972,16 +998,16 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'pt-BR': 'Escopo da plataforma'
   },
   platformScopeDescription: {
-    'zh-CN': '逗号分隔，空值会归一为 all',
-    'en-US': 'Comma separated, empty value falls back to all',
-    'zh-TW': '逗號分隔，空值會歸一為 all',
-    'ja-JP': 'カンマ区切り。空の場合は all になります',
-    'ko-KR': '쉼표로 구분하며 비우면 all로 처리됩니다',
-    'th-TH': 'คั่นด้วยจุลภาค ถ้าว่างจะใช้ all',
-    'vi-VN': 'Phân tách bằng dấu phẩy, để trống sẽ là all',
-    'id-ID': 'Pisahkan dengan koma, kosong menjadi all',
-    'es-ES': 'Separado por comas; vacío usa all',
-    'pt-BR': 'Separado por vírgulas; vazio usa all'
+    'zh-CN': '从当前支持的平台中选择，选择全部平台则不限制',
+    'en-US': 'Choose from supported platforms. All platforms means no limit.',
+    'zh-TW': '從目前支援的平台中選擇，選擇全部平台則不限制',
+    'ja-JP': '対応済みプラットフォームから選択します。すべてを選ぶと制限しません',
+    'ko-KR': '지원 플랫폼에서 선택합니다. 전체 플랫폼은 제한 없음을 의미합니다',
+    'th-TH': 'เลือกจากแพลตฟอร์มที่รองรับ เลือกทั้งหมดคือไม่จำกัด',
+    'vi-VN': 'Chọn từ nền tảng hỗ trợ. Tất cả nghĩa là không giới hạn.',
+    'id-ID': 'Pilih dari platform yang didukung. Semua berarti tanpa batas.',
+    'es-ES': 'Elige plataformas compatibles. Todas significa sin límite.',
+    'pt-BR': 'Escolha plataformas compatíveis. Todas significa sem limite.'
   },
   variables: {
     'zh-CN': '变量',
@@ -1174,6 +1200,22 @@ function joinLooseList(value: string[] | undefined, fallback = '') {
   return Array.isArray(value) && value.length ? value.join(', ') : fallback;
 }
 
+function normalizePlatformScopeValues(value: string) {
+  const values = splitLooseList(value).filter((item) => QUICK_PHRASE_PLATFORM_VALUE_SET.has(item));
+  if (values.length === 0 || values.includes('all')) {
+    return ['all'];
+  }
+  return values;
+}
+
+function setPlatformScopeValues(values: string[]) {
+  const normalized = values.filter((item) => QUICK_PHRASE_PLATFORM_VALUE_SET.has(item));
+  if (normalized.length === 0 || normalized.includes('all')) {
+    return 'all';
+  }
+  return normalized.filter((item, index, array) => array.indexOf(item) === index).join(', ');
+}
+
 function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
   return {
     replyType: phrase.replyType ?? 'text',
@@ -1188,7 +1230,7 @@ function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
     durationSeconds: phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0,
     categoryId: phrase.categoryId ?? '',
     tagsText: joinLooseList(phrase.tags),
-    platformScopeText: joinLooseList(phrase.platformScope, 'all'),
+    platformScopeText: setPlatformScopeValues(phrase.platformScope),
     variablesText: joinLooseList(phrase.variables),
     status: phrase.status
   };
@@ -1208,7 +1250,7 @@ function normalizePhrasePayload(draft: QuickPhraseDraft): CreateQuickPhraseReque
     mediaFileSize: draft.mediaFileSize || undefined,
     durationSeconds: draft.durationSeconds || undefined,
     tags: splitLooseList(draft.tagsText),
-    platformScope: splitLooseList(draft.platformScopeText),
+    platformScope: normalizePlatformScopeValues(draft.platformScopeText),
     variables: splitLooseList(draft.variablesText),
     status: draft.status
   };
@@ -2358,13 +2400,26 @@ export function QuickPhraseWorkspace({
               onChange={(value) => setDraft((current) => ({ ...current, status: value === 'disabled' ? 'disabled' : 'enabled' }))}
             />
           </SimpleGrid>
-          <TextInput
-            classNames={themedFieldClassNames}
+          <MultiSelect
+            classNames={themedSelectClassNames}
+            comboboxProps={themedComboboxProps}
             label={quickPhraseText(locale, 'platformScope')}
             description={quickPhraseText(locale, 'platformScopeDescription')}
-            value={draft.platformScopeText}
+            value={normalizePlatformScopeValues(draft.platformScopeText)}
+            data={QUICK_PHRASE_PLATFORM_OPTIONS}
+            searchable
+            clearable={false}
             disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, platformScopeText: event.currentTarget.value }))}
+            onChange={(values) => setDraft((current) => {
+              const currentValues = normalizePlatformScopeValues(current.platformScopeText);
+              const nextValues =
+                values.includes('all') && currentValues.includes('all') && values.length > 1
+                  ? values.filter((value) => value !== 'all')
+                  : values.includes('all')
+                    ? ['all']
+                    : values;
+              return { ...current, platformScopeText: setPlatformScopeValues(nextValues) };
+            })}
           />
           <TextInput
             classNames={themedFieldClassNames}
