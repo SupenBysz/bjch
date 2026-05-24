@@ -38,6 +38,9 @@ const MSI_UPGRADE_CODES = {
   x64: '1B21ACA5-1CCB-4B39-AA27-D7267E2262FB',
   arm64: '620372E9-9F1B-4D28-8841-429852B0ED70'
 };
+const MSI_REGISTRY_ROOT = 'HKLM';
+const MSI_INSTALL_SCOPE = 'perMachine';
+const MSI_INSTALL_ROOT_ID = 'ProgramFiles64Folder';
 
 if (!fs.existsSync(sourceDir)) {
   throw new Error(`Windows app directory is missing: ${sourceDir}. Run package:win:${arch}:dir first.`);
@@ -55,26 +58,24 @@ const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="1033" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" />
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="${MSI_INSTALL_SCOPE}" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="WixUI_Minimal" />
     <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="LocalAppDataFolder">
-        <Directory Id="LocalProgramsFolder" Name="Programs">
+      <Directory Id="${MSI_INSTALL_ROOT_ID}">
           <Directory Id="INSTALLFOLDER" Name="${MSI_INSTALL_FOLDER_NAME}">
 ${indent(installTree, 10)}
           </Directory>
-        </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Directory Id="ApplicationProgramsFolder" Name="${MSI_PRODUCT_NAME}">
           <Component Id="ApplicationShortcut" Guid="${stableGuid(`shortcut:${arch}`)}" Win64="yes">
             <Shortcut Id="ApplicationStartMenuShortcut" Name="${MSI_PRODUCT_NAME}" Description="${MSI_PRODUCT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
             <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
-            <RegistryValue Root="HKCU" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
+            <RegistryValue Root="${MSI_REGISTRY_ROOT}" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>
