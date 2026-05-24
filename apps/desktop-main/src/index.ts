@@ -17595,7 +17595,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
         conversationId: conversation.conversationId,
         matchedContactId: created.profile.contact.id,
-        languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
+        languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang, updatedTargetLang)
       });
       await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
       setTimeout(() => {
@@ -17713,7 +17713,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
       conversationId: conversation.conversationId,
       matchedContactId: updated.profile.contact.id,
-      languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
+      languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang, updatedTargetLang)
     });
     await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
     setTimeout(() => {

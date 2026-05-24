@@ -1089,9 +1089,9 @@ test('local whatsapp runtime mounts translation preview overlay as footer child 
   assert.match(runtimeSnippet, /source === 'port_default'/);
   assert.match(runtimeSnippet, /source === 'user_default'/);
   assert.doesNotMatch(runtimeSnippet, /label \+ ' · ' \+ sourceLabel/);
-  assert.match(runtimeSnippet, /function formatWhatsAppTranslationPreviewLanguageDisplay\(label\)/);
+  assert.match(runtimeSnippet, /function formatWhatsAppTranslationPreviewLanguageDisplay\(label, languageCode\)/);
   assert.match(runtimeSnippet, /'美国': '🇺🇸'/);
-  assert.match(runtimeSnippet, /formatWhatsAppTranslationPreviewLanguageDisplay\(resolveWhatsAppTranslationPreviewTargetLanguageLabel\(context\)\)/);
+  assert.match(runtimeSnippet, /formatWhatsAppTranslationPreviewLanguageDisplay\(\n\s*resolveWhatsAppTranslationPreviewTargetLanguageLabel\(context\),\n\s*context && context\.targetLang\n\s*\)/);
   assert.match(runtimeSnippet, /来源：/);
   assert.doesNotMatch(runtimeSnippet, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(runtimeSnippet, /kt4-whatsapp-translation-preview-panel-provider/);

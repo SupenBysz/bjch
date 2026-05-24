@@ -51,6 +51,15 @@ const forcePathStyle = parseBoolean(
     getEnv('ASSET_S3_FORCE_PATH_STYLE') ??
     'true'
 );
+const packageUploadFilter = parsePackageUploadFilter(
+  getArgValue('--only-package') ||
+    getEnv('KT4_DESKTOP_UPDATE_ONLY_PACKAGE')
+);
+const preserveExistingPackages = parseBoolean(
+  getArgValue('--preserve-existing-packages') ??
+    getEnv('KT4_DESKTOP_UPDATE_PRESERVE_EXISTING_PACKAGES') ??
+    'false'
+);
 const prefix = normalizeObjectPrefix(
   getArgValue('--prefix') ||
     getEnv('KT4_DESKTOP_UPDATE_S3_PREFIX') ||
@@ -89,12 +98,23 @@ const packageUploads = collectInstallerUploads();
 if (packageUploads.length === 0) {
   throw new Error(`No desktop installer artifacts found in ${releaseDir}`);
 }
+const selectedPackageUploads = packageUploadFilter
+  ? packageUploads.filter((item) => packageUploadFilter.matches(item.manifestPackage))
+  : packageUploads;
+if (!manifestOnly && packageUploadFilter && selectedPackageUploads.length === 0) {
+  throw new Error(`No installer artifact matched --only-package=${packageUploadFilter.raw}`);
+}
 
 const publishedAt = new Date().toISOString();
 const versionedManifestFileName = `desktop-update-manifest-${version}.json`;
 const currentManifestFileName = 'desktop-update-manifest.json';
 const historyManifestFileName = 'desktop-update-history.json';
 const historyUrl = `${publicPrefixUrl}/${historyManifestFileName}`;
+const manifestPackages = await buildManifestPackages({
+  packageUploads,
+  selectedPackageUploads,
+  currentManifestUrl: `${publicPrefixUrl}/${currentManifestFileName}`
+});
 const manifest = {
   schemaVersion: 1,
   channel,
@@ -103,7 +123,7 @@ const manifest = {
   releaseNotes,
   minSupportedVersion: null,
   historyUrl,
-  packages: packageUploads.map((item) => item.manifestPackage)
+  packages: manifestPackages
 };
 const historyManifest = await buildUpdateHistoryManifest({
   current: {
@@ -147,7 +167,7 @@ const manifestUploads = [
     body: manifestBuffer
   }
 ];
-const packageArtifactUploads = packageUploads.map((item) => ({
+const packageArtifactUploads = selectedPackageUploads.map((item) => ({
   label: item.fileName,
   objectKey: item.objectKey,
   contentType: item.contentType,
@@ -158,6 +178,12 @@ const uploads = manifestOnly ? manifestUploads : [...packageArtifactUploads, ...
 printPlan({ uploads, manifestUrl: `${publicPrefixUrl}/${currentManifestFileName}` });
 if (manifestOnly) {
   console.log('Manifest-only mode. Installer artifacts are reused and will not be uploaded.');
+}
+if (packageUploadFilter && !manifestOnly) {
+  console.log(`Package upload filter: ${packageUploadFilter.raw}`);
+}
+if (preserveExistingPackages) {
+  console.log('Preserving non-selected packages from existing manifest.');
 }
 
 if (dryRun) {
@@ -196,6 +222,60 @@ async function buildUpdateHistoryManifest({ current, historyUrl }) {
     generatedAt: new Date().toISOString(),
     versions
   };
+}
+
+async function buildManifestPackages({ packageUploads, selectedPackageUploads, currentManifestUrl }) {
+  const localPackages = packageUploads.map((item) => item.manifestPackage);
+  if (!preserveExistingPackages || !packageUploadFilter) {
+    return localPackages;
+  }
+
+  const existingPackages = await loadExistingManifestPackages(currentManifestUrl);
+  const byKey = new Map();
+  for (const item of existingPackages) {
+    const key = buildManifestPackageKey(item);
+    if (key) {
+      byKey.set(key, item);
+    }
+  }
+  for (const item of selectedPackageUploads.map((upload) => upload.manifestPackage)) {
+    byKey.set(buildManifestPackageKey(item), item);
+  }
+  for (const item of localPackages) {
+    const key = buildManifestPackageKey(item);
+    if (key && !byKey.has(key)) {
+      byKey.set(key, item);
+    }
+  }
+  return Array.from(byKey.values())
+    .sort((left, right) => `${left.platform}:${left.arch}`.localeCompare(`${right.platform}:${right.arch}`));
+}
+
+async function loadExistingManifestPackages(currentManifestUrl) {
+  if (dryRun || !currentManifestUrl) {
+    return [];
+  }
+  try {
+    const response = await fetch(currentManifestUrl, {
+      method: 'GET',
+      headers: { accept: 'application/json' }
+    });
+    if (!response.ok) {
+      console.warn(`Skip existing update manifest packages: ${response.status} ${response.statusText}`);
+      return [];
+    }
+    const body = await response.json();
+    return Array.isArray(body?.packages) ? body.packages.filter(Boolean) : [];
+  } catch (error) {
+    console.warn(`Skip existing update manifest packages: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
+}
+
+function buildManifestPackageKey(item) {
+  const platform = String(item?.platform ?? '').trim();
+  const arch = String(item?.arch ?? '').trim();
+  return platform && arch ? `${platform}:${arch}` : '';
 }
 
 async function loadExistingUpdateHistory(historyUrl) {
@@ -292,7 +372,7 @@ function resolveReleaseNotes() {
 
 function collectInstallerUploads() {
   const files = fs.existsSync(releaseDir) ? fs.readdirSync(releaseDir) : [];
-  return files
+  const uploads = files
     .map((fileName) => {
       const match = fileName.match(new RegExp(`^${escapeRegExp(productName)}-${escapeRegExp(version)}-(darwin|win)-(x64|arm64)\\.(pkg|msi)$`));
       if (!match) {
@@ -302,28 +382,55 @@ function collectInstallerUploads() {
       const arch = match[2];
       const extension = match[3];
       const filePath = path.join(releaseDir, fileName);
-      const stat = fs.statSync(filePath);
-      if (!stat.isFile()) {
-        return null;
-      }
-      const objectKey = joinObjectKey(prefix, version, fileName);
-      return {
-        fileName,
-        filePath,
-        objectKey,
-        contentType: extension === 'pkg' ? 'application/octet-stream' : 'application/x-msi',
-        manifestPackage: {
-          platform,
-          arch,
-          fileName,
-          downloadUrl: `${publicPrefixUrl}/${encodePathSegment(version)}/${encodePathSegment(fileName)}`,
-          sha256: sha256File(filePath),
-          size: stat.size
-        }
-      };
+      return buildInstallerUpload({ filePath, fileName, platform, arch, extension });
     })
-    .filter(Boolean)
+    .filter(Boolean);
+
+  const existingKeys = new Set(uploads.map((item) => buildManifestPackageKey(item.manifestPackage)));
+  for (const arch of ['x64', 'arm64']) {
+    const internalMsiPath = path.join(releaseDir, 'msi', `bjch-${version}-win-${arch}.msi`);
+    const key = `win32:${arch}`;
+    if (existingKeys.has(key) || !fs.existsSync(internalMsiPath)) {
+      continue;
+    }
+    const localizedFileName = `${productName}-${version}-win-${arch}.msi`;
+    const upload = buildInstallerUpload({
+      filePath: internalMsiPath,
+      fileName: localizedFileName,
+      platform: 'win32',
+      arch,
+      extension: 'msi'
+    });
+    if (upload) {
+      uploads.push(upload);
+      existingKeys.add(key);
+    }
+  }
+
+  return uploads
     .sort((left, right) => `${left.manifestPackage.platform}:${left.manifestPackage.arch}`.localeCompare(`${right.manifestPackage.platform}:${right.manifestPackage.arch}`));
+}
+
+function buildInstallerUpload({ filePath, fileName, platform, arch, extension }) {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) {
+    return null;
+  }
+  const objectKey = joinObjectKey(prefix, version, fileName);
+  return {
+    fileName,
+    filePath,
+    objectKey,
+    contentType: extension === 'pkg' ? 'application/octet-stream' : 'application/x-msi',
+    manifestPackage: {
+      platform,
+      arch,
+      fileName,
+      downloadUrl: `${publicPrefixUrl}/${encodePathSegment(version)}/${encodePathSegment(fileName)}`,
+      sha256: sha256File(filePath),
+      size: stat.size
+    }
+  };
 }
 
 async function uploadS3Object(upload) {
@@ -660,6 +767,23 @@ function resolveMultipartPartSizeBytes() {
     throw new Error('KT4_DESKTOP_UPDATE_MULTIPART_PART_SIZE_MB must be an integer between 5 and 128');
   }
   return value * 1024 * 1024;
+}
+
+function parsePackageUploadFilter(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) {
+    return null;
+  }
+  const [platformRaw, archRaw] = raw.split(/[:/]/).map((part) => part.trim()).filter(Boolean);
+  if (!platformRaw || !archRaw) {
+    throw new Error('--only-package must be formatted as platform:arch, for example win32:x64');
+  }
+  const platform = platformRaw === 'win' ? 'win32' : platformRaw;
+  const arch = archRaw;
+  return {
+    raw,
+    matches: (item) => item.platform === platform && item.arch === arch
+  };
 }
 
 function normalizeEndpoint(value) {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type {
   DesktopAuthSnapshotV1,
   Kt4BrandProfileV1,
+  Kt4ClientEffectiveConfigV1,
   Kt4PrivateRuntimeContextV1,
   Kt4LoginResultV1,
   Kt4SessionRecordV1,
@@ -22,6 +23,7 @@ interface PersistedAuthState {
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   brand?: Kt4BrandProfileV1;
+  clientConfig?: Kt4ClientEffectiveConfigV1;
   lastLoginAt?: string;
   lastRefreshAt?: string;
 }
@@ -80,6 +82,7 @@ function buildSnapshot(
     session: overrides.session ?? state.session,
     privateRuntime: overrides.privateRuntime ?? state.privateRuntime,
     brand: overrides.brand ?? state.brand,
+    clientConfig: overrides.clientConfig ?? state.clientConfig,
     lastError: overrides.lastError,
     lastLoginAt: state.lastLoginAt,
     lastRefreshAt: state.lastRefreshAt
@@ -163,11 +166,38 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     });
   }
 
-  function applyLoginResult(result: Kt4LoginResultV1, username?: string) {
+  async function refreshClientEffectiveConfig(correlationId: string, version = authStateVersion) {
+    if (!state.accessToken) {
+      return false;
+    }
+    try {
+      const clientConfig = await authClient.getClientEffectiveConfig(state.accessToken, correlationId);
+      if (!isAuthStateVersionCurrent(version)) {
+        return false;
+      }
+      state = {
+        ...state,
+        clientConfig,
+        brand: clientConfig.brand ?? state.brand
+      };
+      return true;
+    } catch (error) {
+      console.warn('[auth] client effective config lookup failed', error);
+      return false;
+    }
+  }
+
+  function applyLoginResult(
+    result: Kt4LoginResultV1,
+    username?: string,
+    options: { preserveCachedConfig?: boolean } = {}
+  ) {
     invalidateAuthStateAsyncWork();
     const deviceId = state.deviceId;
     const previousBrand = state.brand;
+    const previousClientConfig = state.clientConfig;
     const previousLastLoginAt = state.lastLoginAt;
+    const preserveCachedConfig = options.preserveCachedConfig ?? true;
     state = {
       deviceId,
       username: username ?? result.session.username,
@@ -177,7 +207,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
       refreshToken: result.refreshToken,
       session: result.session,
       privateRuntime: result.privateRuntime,
-      brand: result.brand ?? previousBrand,
+      brand: result.brand ?? (preserveCachedConfig ? previousBrand : undefined),
+      clientConfig: preserveCachedConfig ? previousClientConfig : undefined,
       lastLoginAt: previousLastLoginAt,
       lastRefreshAt: new Date().toISOString()
     };
@@ -280,6 +311,10 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     }
     applyIntrospectionResult(result);
     try {
+      const clientConfigLoaded = await refreshClientEffectiveConfig('desktop-auth-client-effective-config-restore', version);
+      if (clientConfigLoaded) {
+        return true;
+      }
       const brand = await authClient.getBrandProfile(state.accessToken, 'desktop-auth-brand-profile');
       if (!isAuthStateVersionCurrent(version)) {
         return false;
@@ -319,7 +354,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
     if (!isAuthStateVersionCurrent(version)) {
       return false;
     }
-    applyLoginResult(result);
+    applyLoginResult(result, undefined, { preserveCachedConfig: true });
+    await refreshClientEffectiveConfig('desktop-auth-client-effective-config-refresh', authStateVersion);
     return true;
   }
 
@@ -430,7 +466,8 @@ export function createAuthRuntime(options: AuthRuntimeOptions): AuthRuntime {
           'desktop-auth-login'
         );
 
-        applyLoginResult(result, args.username);
+        applyLoginResult(result, args.username, { preserveCachedConfig: false });
+        await refreshClientEffectiveConfig('desktop-auth-client-effective-config-login', authStateVersion);
         state.lastLoginAt = new Date().toISOString();
         try {
           await refreshDeviceToken();

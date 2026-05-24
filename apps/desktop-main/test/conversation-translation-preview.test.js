@@ -8,6 +8,7 @@ const {
   buildConversationTranslationPreviewProviderOptions,
   formatPreviewLanguageLabelForCompactDisplay,
   normalizePreviewLanguageCode,
+  resolvePreviewLanguageCodeFlag,
   resolvePreviewLanguageRegionFlag,
   resolvePreviewLanguageLabel,
   resolveConversationTranslationPreviewContext,
@@ -27,15 +28,25 @@ test('normalizePreviewLanguageCode normalizes regional variants', () => {
 test('resolvePreviewLanguageLabel prefers localized labels with regional fallback', () => {
   assert.equal(resolvePreviewLanguageLabel('auto'), '自动检测');
   assert.equal(resolvePreviewLanguageLabel('en-US'), '英语（美国）');
+  assert.equal(resolvePreviewLanguageLabel('en'), '英语');
+  assert.equal(resolvePreviewLanguageLabel('fil'), '菲律宾语');
+  assert.equal(resolvePreviewLanguageLabel('tl'), '菲律宾语');
+  assert.equal(resolvePreviewLanguageLabel('jw'), '爪哇语');
+  assert.equal(resolvePreviewLanguageLabel('jv'), '爪哇语');
+  assert.equal(resolvePreviewLanguageLabel('ms-Arab'), '马来语（阿拉伯文）');
   assert.equal(resolvePreviewLanguageLabel('en-CA'), '英语');
   assert.equal(resolvePreviewLanguageLabel('xx-YY'), 'xx-yy');
 });
 
-test('formatPreviewLanguageLabelForCompactDisplay replaces supported regions with flags', () => {
+test('formatPreviewLanguageLabelForCompactDisplay prefixes compact labels with flags', () => {
   assert.equal(resolvePreviewLanguageRegionFlag('美国'), '🇺🇸');
   assert.equal(resolvePreviewLanguageRegionFlag('US'), '🇺🇸');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('英语（美国）'), '英语 🇺🇸');
-  assert.equal(formatPreviewLanguageLabelForCompactDisplay('English (US)'), 'English 🇺🇸');
+  assert.equal(resolvePreviewLanguageCodeFlag('fil'), '🇵🇭');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('英语（美国）'), '🇺🇸 英语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('English (US)'), '🇺🇸 English');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('日语', 'ja'), '🇯🇵 日语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('菲律宾语', 'fil'), '🇵🇭 菲律宾语');
+  assert.equal(formatPreviewLanguageLabelForCompactDisplay('🇯🇵 日语', 'ja'), '🇯🇵 日语');
   assert.equal(formatPreviewLanguageLabelForCompactDisplay('西语（拉美）'), '西语（拉美）');
 });
 

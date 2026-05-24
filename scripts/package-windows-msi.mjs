@@ -25,6 +25,7 @@ const outputDir = path.join(rootDir, 'release', 'msi');
 const wxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wxs`);
 const msiPath = path.join(outputDir, `bjch-${version}-win-${arch}.msi`);
 const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${version}-win-${arch}.msi`);
+const licenseRtfPath = path.join(outputDir, 'License.rtf');
 const wixlArch = arch === 'arm64' ? 'x64' : arch;
 
 const MSI_PRODUCT_NAME = 'BJCH';
@@ -54,6 +55,7 @@ const wxs = `<?xml version="1.0" encoding="UTF-8"?>
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${MSI_PRODUCT_NAME} is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <UIRef Id="WixUI_Minimal" />
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
         <Directory Id="LocalProgramsFolder" Name="Programs">
@@ -80,6 +82,17 @@ ${componentRefs.map((id) => `      <ComponentRef Id="${id}" />`).join('\n')}
 `;
 
 fs.writeFileSync(wxsPath, wxs);
+fs.writeFileSync(
+  licenseRtfPath,
+  [
+    '{\\rtf1\\ansi\\deff0',
+    '{\\fonttbl{\\f0 Tahoma;}}',
+    '\\fs18 BJCH Desktop Client\\par',
+    '\\par',
+    "By installing this software, you agree to use it according to your organization's license and usage rules.\\par",
+    '}'
+  ].join('\n')
+);
 fs.rmSync(msiPath, { force: true });
 fs.rmSync(localizedMsiPath, { force: true });
 
@@ -87,10 +100,11 @@ if (arch === 'arm64') {
   console.warn('wixl does not support native arm64 MSI templates; building an x64 MSI database with arm64 application files.');
 }
 
-const wixl = spawnSync('wixl', ['-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
-  cwd: rootDir,
+const wixl = spawnSync('wixl', ['--ext', 'ui', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
+  cwd: outputDir,
   stdio: 'inherit'
 });
+fs.rmSync(licenseRtfPath, { force: true });
 if (wixl.status !== 0) {
   process.exit(wixl.status ?? 1);
 }

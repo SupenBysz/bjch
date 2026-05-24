@@ -12327,16 +12327,109 @@ ${contactProfileInjectedPanelRuntime}
       return regionFlags[key] || '';
     }
 
-    function formatTranslationPreviewLanguageDisplay(label) {
+    const TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES = {
+      ab: 'GE', ace: 'ID', ach: 'UG', af: 'ZA', alz: 'UG', am: 'ET', ar: 'SA', as: 'IN', awa: 'IN', ay: 'BO',
+      ba: 'RU', ban: 'ID', bbc: 'ID', bem: 'ZM', bew: 'ID', bho: 'IN', bik: 'PH', bm: 'ML', bn: 'BD', br: 'FR',
+      btx: 'ID', bts: 'ID', bua: 'RU', ceb: 'PH', cgg: 'UG', chm: 'RU', ckb: 'IQ', cnh: 'MM', crh: 'UA', crs: 'SC',
+      cs: 'CZ', cv: 'RU', cy: 'GB', da: 'DK', de: 'DE', din: 'SS', doi: 'IN', dov: 'ZW', dv: 'MV', dz: 'BT',
+      ee: 'GH', el: 'GR', en: 'US', eo: 'UN', es: 'ES', eu: 'ES', fa: 'IR', ff: 'SN', fil: 'PH', fi: 'FI',
+      fj: 'FJ', fr: 'FR', fy: 'NL', gaa: 'GH', gd: 'GB', gl: 'ES', gn: 'PY', gom: 'IN', gu: 'IN', ha: 'NG',
+      haw: 'US', he: 'IL', hi: 'IN', hil: 'PH', hmn: 'CN', hrx: 'BR', ht: 'HT', hu: 'HU', hy: 'AM', ig: 'NG',
+      ilo: 'PH', it: 'IT', iw: 'IL', ja: 'JP', jw: 'ID', ka: 'GE', kk: 'KZ', km: 'KH', kn: 'IN', ko: 'KR', kri: 'SL',
+      ktu: 'CD', ku: 'TR', ky: 'KG', la: 'VA', lb: 'LU', lg: 'UG', li: 'NL', lij: 'IT', lmo: 'IT', ln: 'CD',
+      lo: 'LA', ltg: 'LV', luo: 'KE', lus: 'IN', mai: 'IN', mak: 'ID', mg: 'MG', mi: 'NZ', min: 'ID',
+      'mni-mtei': 'IN', mr: 'IN', 'ms-arab': 'MY', ms: 'MY', my: 'MM', ne: 'NP', new: 'NP', nl: 'NL', no: 'NO', nr: 'ZA', nso: 'ZA',
+      nus: 'SS', ny: 'MW', oc: 'FR', om: 'ET', or: 'IN', pa: 'IN', 'pa-arab': 'PK', pag: 'PH', pam: 'PH',
+      pap: 'CW', pl: 'PL', ps: 'AF', pt: 'PT', qu: 'PE', rn: 'BI', ro: 'RO', rom: 'RO', ru: 'RU', sa: 'IN',
+      scn: 'IT', sd: 'PK', sg: 'CF', shn: 'MM', si: 'LK', sm: 'WS', sn: 'ZW', so: 'SO', sq: 'AL', sr: 'RS',
+      ss: 'SZ', st: 'LS', su: 'ID', sv: 'SE', sw: 'KE', ta: 'IN', tg: 'TJ', te: 'IN', ti: 'ER', tk: 'TM',
+      tl: 'PH', tn: 'BW', ts: 'ZA', tt: 'RU', ug: 'CN', uk: 'UA', ur: 'PK', uz: 'UZ', vi: 'VN', xh: 'ZA',
+      yi: 'IL', yo: 'NG', yua: 'MX', yue: 'HK', zu: 'ZA'
+    };
+
+    function translationPreviewCountryCodeToFlag(countryCode) {
+      const normalized = String(countryCode || '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(normalized)) {
+        return '';
+      }
+      return normalized.replace(/[A-Z]/g, (char) => String.fromCodePoint(127397 + char.charCodeAt(0)));
+    }
+
+    function normalizeTranslationPreviewLanguageCodeForFlag(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (normalized === 'zh-hans') {
+        return 'zh-hans-cn';
+      }
+      if (normalized === 'iw') {
+        return 'he';
+      }
+      if (normalized === 'jv') {
+        return 'jw';
+      }
+      if (normalized === 'tl') {
+        return 'fil';
+      }
+      return normalized;
+    }
+
+    function stripLeadingTranslationPreviewLanguageFlag(value) {
+      const chars = Array.from(String(value || '').trim());
+      if (chars.length < 2) {
+        return chars.join('');
+      }
+      const first = chars[0].codePointAt(0) || 0;
+      const second = chars[1].codePointAt(0) || 0;
+      if (first >= 0x1f1e6 && first <= 0x1f1ff && second >= 0x1f1e6 && second <= 0x1f1ff) {
+        return chars.slice(2).join('').trim();
+      }
+      return chars.join('');
+    }
+
+    function resolveTranslationPreviewLanguageCodeFlag(languageCode) {
+      const normalized = normalizeTranslationPreviewLanguageCodeForFlag(languageCode);
+      if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
+        return '';
+      }
+      if (
+        normalized === 'zh' ||
+        normalized === 'zh-cn' ||
+        normalized.startsWith('zh-hans') ||
+        normalized === 'zh-tw' ||
+        normalized.startsWith('zh-hant')
+      ) {
+        return translationPreviewCountryCodeToFlag('CN');
+      }
+      const root = normalized.split('-')[0] || '';
+      const mappedCountry = TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES[normalized] || TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES[root];
+      if (mappedCountry) {
+        return translationPreviewCountryCodeToFlag(mappedCountry);
+      }
+      const segments = normalized.split('-');
+      const region = segments.length > 1 ? segments[segments.length - 1] : '';
+      return /^[a-z]{2}$/.test(region) ? translationPreviewCountryCodeToFlag(region) : '';
+    }
+
+    function formatTranslationPreviewLanguageDisplay(label, languageCode) {
       const text = String(label || '').trim() || '目标语言';
-      return text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+      let regionFlag = '';
+      const displayText = text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
         const flag = resolveTranslationPreviewLanguageRegionFlag(regionLabel);
-        return flag ? ' ' + flag : match;
-      });
+        if (flag) {
+          regionFlag = flag;
+          return '';
+        }
+        return match;
+      }).trim();
+      const flag = regionFlag || resolveTranslationPreviewLanguageCodeFlag(languageCode);
+      const cleanDisplayText = stripLeadingTranslationPreviewLanguageFlag(displayText);
+      return flag ? flag + ' ' + cleanDisplayText : cleanDisplayText;
     }
 
     function resolveTranslationPreviewTargetLanguageDisplay(context) {
-      return formatTranslationPreviewLanguageDisplay(resolveTranslationPreviewTargetLanguageLabel(context));
+      return formatTranslationPreviewLanguageDisplay(
+        resolveTranslationPreviewTargetLanguageLabel(context),
+        context && context.targetLang
+      );
     }
 
     function syncTranslationPreviewLanguagePill(shell, context) {
@@ -12367,7 +12460,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const languageDisplay = resolveTranslationPreviewTargetLanguageDisplay(context);
       const sourceLabel = resolveTranslationPreviewTargetLanguageSourceLabel(context);
-      pill.textContent = '译成' + languageDisplay;
+      pill.textContent = '译成 ' + languageDisplay;
       pill.title = '目标语言：' + resolveTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
       pill.classList.remove('is-disabled');
     }
@@ -25054,16 +25147,109 @@ ${contactProfileInjectedPanelRuntime}
       return regionFlags[key] || '';
     }
 
-    function formatWhatsAppTranslationPreviewLanguageDisplay(label) {
+    const WHATSAPP_TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES = {
+      ab: 'GE', ace: 'ID', ach: 'UG', af: 'ZA', alz: 'UG', am: 'ET', ar: 'SA', as: 'IN', awa: 'IN', ay: 'BO',
+      ba: 'RU', ban: 'ID', bbc: 'ID', bem: 'ZM', bew: 'ID', bho: 'IN', bik: 'PH', bm: 'ML', bn: 'BD', br: 'FR',
+      btx: 'ID', bts: 'ID', bua: 'RU', ceb: 'PH', cgg: 'UG', chm: 'RU', ckb: 'IQ', cnh: 'MM', crh: 'UA', crs: 'SC',
+      cs: 'CZ', cv: 'RU', cy: 'GB', da: 'DK', de: 'DE', din: 'SS', doi: 'IN', dov: 'ZW', dv: 'MV', dz: 'BT',
+      ee: 'GH', el: 'GR', en: 'US', eo: 'UN', es: 'ES', eu: 'ES', fa: 'IR', ff: 'SN', fil: 'PH', fi: 'FI',
+      fj: 'FJ', fr: 'FR', fy: 'NL', gaa: 'GH', gd: 'GB', gl: 'ES', gn: 'PY', gom: 'IN', gu: 'IN', ha: 'NG',
+      haw: 'US', he: 'IL', hi: 'IN', hil: 'PH', hmn: 'CN', hrx: 'BR', ht: 'HT', hu: 'HU', hy: 'AM', ig: 'NG',
+      ilo: 'PH', it: 'IT', iw: 'IL', ja: 'JP', jw: 'ID', ka: 'GE', kk: 'KZ', km: 'KH', kn: 'IN', ko: 'KR', kri: 'SL',
+      ktu: 'CD', ku: 'TR', ky: 'KG', la: 'VA', lb: 'LU', lg: 'UG', li: 'NL', lij: 'IT', lmo: 'IT', ln: 'CD',
+      lo: 'LA', ltg: 'LV', luo: 'KE', lus: 'IN', mai: 'IN', mak: 'ID', mg: 'MG', mi: 'NZ', min: 'ID',
+      'mni-mtei': 'IN', mr: 'IN', 'ms-arab': 'MY', ms: 'MY', my: 'MM', ne: 'NP', new: 'NP', nl: 'NL', no: 'NO', nr: 'ZA', nso: 'ZA',
+      nus: 'SS', ny: 'MW', oc: 'FR', om: 'ET', or: 'IN', pa: 'IN', 'pa-arab': 'PK', pag: 'PH', pam: 'PH',
+      pap: 'CW', pl: 'PL', ps: 'AF', pt: 'PT', qu: 'PE', rn: 'BI', ro: 'RO', rom: 'RO', ru: 'RU', sa: 'IN',
+      scn: 'IT', sd: 'PK', sg: 'CF', shn: 'MM', si: 'LK', sm: 'WS', sn: 'ZW', so: 'SO', sq: 'AL', sr: 'RS',
+      ss: 'SZ', st: 'LS', su: 'ID', sv: 'SE', sw: 'KE', ta: 'IN', tg: 'TJ', te: 'IN', ti: 'ER', tk: 'TM',
+      tl: 'PH', tn: 'BW', ts: 'ZA', tt: 'RU', ug: 'CN', uk: 'UA', ur: 'PK', uz: 'UZ', vi: 'VN', xh: 'ZA',
+      yi: 'IL', yo: 'NG', yua: 'MX', yue: 'HK', zu: 'ZA'
+    };
+
+    function whatsAppTranslationPreviewCountryCodeToFlag(countryCode) {
+      const normalized = String(countryCode || '').trim().toUpperCase();
+      if (!/^[A-Z]{2}$/.test(normalized)) {
+        return '';
+      }
+      return normalized.replace(/[A-Z]/g, (char) => String.fromCodePoint(127397 + char.charCodeAt(0)));
+    }
+
+    function normalizeWhatsAppTranslationPreviewLanguageCodeForFlag(value) {
+      const normalized = String(value || '').trim().replace(/_/g, '-').toLowerCase();
+      if (normalized === 'zh-hans') {
+        return 'zh-hans-cn';
+      }
+      if (normalized === 'iw') {
+        return 'he';
+      }
+      if (normalized === 'jv') {
+        return 'jw';
+      }
+      if (normalized === 'tl') {
+        return 'fil';
+      }
+      return normalized;
+    }
+
+    function stripLeadingWhatsAppTranslationPreviewLanguageFlag(value) {
+      const chars = Array.from(String(value || '').trim());
+      if (chars.length < 2) {
+        return chars.join('');
+      }
+      const first = chars[0].codePointAt(0) || 0;
+      const second = chars[1].codePointAt(0) || 0;
+      if (first >= 0x1f1e6 && first <= 0x1f1ff && second >= 0x1f1e6 && second <= 0x1f1ff) {
+        return chars.slice(2).join('').trim();
+      }
+      return chars.join('');
+    }
+
+    function resolveWhatsAppTranslationPreviewLanguageCodeFlag(languageCode) {
+      const normalized = normalizeWhatsAppTranslationPreviewLanguageCodeForFlag(languageCode);
+      if (!normalized || normalized === 'auto' || normalized === 'und' || normalized === 'unknown') {
+        return '';
+      }
+      if (
+        normalized === 'zh' ||
+        normalized === 'zh-cn' ||
+        normalized.startsWith('zh-hans') ||
+        normalized === 'zh-tw' ||
+        normalized.startsWith('zh-hant')
+      ) {
+        return whatsAppTranslationPreviewCountryCodeToFlag('CN');
+      }
+      const root = normalized.split('-')[0] || '';
+      const mappedCountry = WHATSAPP_TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES[normalized] || WHATSAPP_TRANSLATION_PREVIEW_LANGUAGE_FLAG_COUNTRIES[root];
+      if (mappedCountry) {
+        return whatsAppTranslationPreviewCountryCodeToFlag(mappedCountry);
+      }
+      const segments = normalized.split('-');
+      const region = segments.length > 1 ? segments[segments.length - 1] : '';
+      return /^[a-z]{2}$/.test(region) ? whatsAppTranslationPreviewCountryCodeToFlag(region) : '';
+    }
+
+    function formatWhatsAppTranslationPreviewLanguageDisplay(label, languageCode) {
       const text = String(label || '').trim() || '目标语言';
-      return text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
+      let regionFlag = '';
+      const displayText = text.replace(/\s*[（(]([^（）()]+)[）)]\s*$/, (match, regionLabel) => {
         const flag = resolveWhatsAppTranslationPreviewLanguageRegionFlag(regionLabel);
-        return flag ? ' ' + flag : match;
-      });
+        if (flag) {
+          regionFlag = flag;
+          return '';
+        }
+        return match;
+      }).trim();
+      const flag = regionFlag || resolveWhatsAppTranslationPreviewLanguageCodeFlag(languageCode);
+      const cleanDisplayText = stripLeadingWhatsAppTranslationPreviewLanguageFlag(displayText);
+      return flag ? flag + ' ' + cleanDisplayText : cleanDisplayText;
     }
 
     function resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context) {
-      return formatWhatsAppTranslationPreviewLanguageDisplay(resolveWhatsAppTranslationPreviewTargetLanguageLabel(context));
+      return formatWhatsAppTranslationPreviewLanguageDisplay(
+        resolveWhatsAppTranslationPreviewTargetLanguageLabel(context),
+        context && context.targetLang
+      );
     }
 
     function normalizeWhatsAppTranslationLanguageRoot(value) {
@@ -25251,7 +25437,7 @@ ${contactProfileInjectedPanelRuntime}
       }
       const languageDisplay = resolveWhatsAppTranslationPreviewTargetLanguageDisplay(context);
       const sourceLabel = resolveWhatsAppTranslationPreviewTargetLanguageSourceLabel(context);
-      const nextText = '译成' + languageDisplay;
+      const nextText = '译成 ' + languageDisplay;
       const nextTitle = '目标语言：' + resolveWhatsAppTranslationPreviewTargetLanguageLabel(context) + (sourceLabel ? '；来源：' + sourceLabel : '') + '，点击修改';
       if (pill.textContent !== nextText) {
         pill.textContent = nextText;

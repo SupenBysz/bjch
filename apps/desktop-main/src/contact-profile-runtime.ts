@@ -555,7 +555,7 @@ function resolveConversationLanguageLabel(value: unknown): string {
     return '';
   }
   const label = LEGACY_CONVERSATION_LANGUAGE_LABELS[normalized] ?? normalized;
-  return formatPreviewLanguageLabelForCompactDisplay(label);
+  return formatPreviewLanguageLabelForCompactDisplay(label, normalized);
 }
 
 const CONVERSATION_FIRST_CONTACT_FIELD_KEYS = [

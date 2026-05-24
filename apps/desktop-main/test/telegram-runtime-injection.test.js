@@ -731,9 +731,9 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /source === 'port_default'/);
   assert.match(source, /source === 'user_default'/);
   assert.doesNotMatch(source, /label \+ ' · ' \+ sourceLabel/);
-  assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label\)/);
+  assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label, languageCode\)/);
   assert.match(source, /'美国': '🇺🇸'/);
-  assert.match(source, /formatTranslationPreviewLanguageDisplay\(resolveTranslationPreviewTargetLanguageLabel\(context\)\)/);
+  assert.match(source, /formatTranslationPreviewLanguageDisplay\(\n\s*resolveTranslationPreviewTargetLanguageLabel\(context\),\n\s*context && context\.targetLang\n\s*\)/);
   assert.match(source, /来源：/);
   assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
