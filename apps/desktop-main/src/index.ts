@@ -1,7 +1,7 @@
 import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { Resolver } from 'node:dns/promises';
+import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -820,6 +820,102 @@ function normalizeConfiguredText(value: string | undefined | null) {
   return trimmed || undefined;
 }
 
+interface NetworkProbeDnsTarget {
+  dnsServer: string;
+  lookupHost: string;
+}
+
+interface NetworkProbeHttpTarget {
+  url: string;
+}
+
+function resolveUrlHostname(value: string | undefined | null) {
+  const normalized = normalizeConfiguredBaseUrl(value);
+  if (!normalized) {
+    return null;
+  }
+  try {
+    return new URL(normalized).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function uniqueNonEmptyValues(values: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(
+      values
+        .map((value) => `${value ?? ''}`.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function buildNetworkProbeSystemLookupHosts(authServiceBaseUrl: string) {
+  return uniqueNonEmptyValues([
+    resolveUrlHostname(authServiceBaseUrl),
+    'www.aliyun.com',
+    'www.qq.com',
+    'www.cloudflare.com'
+  ]);
+}
+
+function buildNetworkProbeHttpTargets(configuredTargets: string | undefined, authServiceBaseUrl: string): NetworkProbeHttpTarget[] {
+  const authHealthUrl = `${authServiceBaseUrl.replace(/\/$/, '')}/healthz`;
+  const rawTargets = `${configuredTargets ?? ''}`.trim()
+    ? `${configuredTargets ?? ''}`.split(/[,\n;，；|]/g)
+    : [
+        'https://www.aliyun.com',
+        'https://www.qq.com',
+        authHealthUrl,
+        'https://www.cloudflare.com/cdn-cgi/trace'
+      ];
+  const seen = new Set<string>();
+  return rawTargets
+    .map((item) => normalizeConfiguredBaseUrl(item))
+    .filter((item): item is string => Boolean(item))
+    .filter((url) => {
+      try {
+        return new URL(url).protocol === 'https:';
+      } catch {
+        return false;
+      }
+    })
+    .filter((url) => {
+      if (seen.has(url)) {
+        return false;
+      }
+      seen.add(url);
+      return true;
+    })
+    .map((url) => ({ url }));
+}
+
+function buildNetworkProbeDnsTargets(configuredTargets: string | undefined): NetworkProbeDnsTarget[] {
+  const rawTargets = `${configuredTargets ?? ''}`.trim()
+    ? `${configuredTargets ?? ''}`.split(/[,\n;，；|]/g)
+    : [
+        '223.5.5.5:www.aliyun.com',
+        '119.29.29.29:www.qq.com',
+        '1.1.1.1:one.one.one.one'
+      ];
+  const targets = rawTargets
+    .map((item) => {
+      const [dnsServer, lookupHost] = item.split(':').map((part) => part.trim());
+      return dnsServer && lookupHost ? { dnsServer, lookupHost } : null;
+    })
+    .filter((item): item is NetworkProbeDnsTarget => Boolean(item));
+  const seen = new Set<string>();
+  return targets.filter((target) => {
+    const key = `${target.dnsServer}|${target.lookupHost}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
 const DEFAULT_PUBLIC_BACKEND_BASE_URL = 'https://api.bjch.cc';
 const DEFAULT_PUBLIC_DEVICE_BASE_URL = 'https://device.bjch.cc';
 
@@ -896,9 +992,12 @@ const supportServiceBaseUrl =
   kt4BackendBaseUrl;
 const supportServiceConfigured = Boolean(supportServiceBaseUrl);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
-const networkProbeDnsServer = '1.1.1.1';
-const networkProbeLookupHost = 'one.one.one.one';
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
+const NETWORK_PROBE_HTTP_TIMEOUT_MS = 2_500;
+const NETWORK_PROBE_DNS_TIMEOUT_MS = 1_800;
+const networkProbeHttpTargets = buildNetworkProbeHttpTargets(process.env.KT4_NETWORK_PROBE_HTTP_TARGETS, authBaseUrl);
+const networkProbeSystemLookupHosts = buildNetworkProbeSystemLookupHosts(authBaseUrl);
+const networkProbeDnsTargets = buildNetworkProbeDnsTargets(process.env.KT4_NETWORK_PROBE_DNS_TARGETS);
 const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
@@ -3001,35 +3100,57 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
   }
 }
 
-async function measureDnsLatency(
-  probeId: 'network',
-  label: string,
-  dnsServer: string,
-  lookupHost: string
-): Promise<DesktopLoginNetworkProbeV1> {
-  const startedAt = Date.now();
-  const resolver = new Resolver();
-  resolver.setServers([dnsServer]);
+interface NetworkProbeAttemptResult {
+  status: DesktopLoginNetworkProbeV1['status'];
+  latencyMs: number;
+  error?: string;
+}
 
-  let timer: NodeJS.Timeout | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error('dns_probe_timeout'));
-    }, 4_000);
-  });
+async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NETWORK_PROBE_HTTP_TIMEOUT_MS);
 
   try {
-    await Promise.race([resolver.resolve4(lookupHost), timeoutPromise]);
+    await fetch(target.url, {
+      method: 'GET',
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'Cache-Control': 'no-cache'
+      }
+    });
+
     return {
-      probeId,
-      label,
       latencyMs: Date.now() - startedAt,
       status: 'ok'
     };
   } catch (error) {
     return {
-      probeId,
-      label,
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'network_http_probe_failed'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function measureSystemLookupProbe(lookupHost: string): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('dns_probe_timeout')), NETWORK_PROBE_DNS_TIMEOUT_MS);
+  });
+
+  try {
+    await Promise.race([lookup(lookupHost), timeoutPromise]);
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
       error: error instanceof Error ? error.message : 'dns_probe_failed'
@@ -3039,6 +3160,79 @@ async function measureDnsLatency(
       clearTimeout(timer);
     }
   }
+}
+
+async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  const resolver = new Resolver();
+  resolver.setServers([target.dnsServer]);
+  let timedOut = false;
+
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolver.cancel();
+      reject(new Error('dns_probe_timeout'));
+    }, NETWORK_PROBE_DNS_TIMEOUT_MS);
+  });
+
+  try {
+    await Promise.race([resolver.resolve4(target.lookupHost), timeoutPromise]);
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'dns_probe_failed'
+    };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    if (timedOut) {
+      resolver.cancel();
+    }
+  }
+}
+
+async function measureNetworkLatency(probeId: 'network', label: string): Promise<DesktopLoginNetworkProbeV1> {
+  const httpAttempts = await Promise.all(networkProbeHttpTargets.map((target) => measureNetworkHttpProbe(target)));
+  const successfulHttpLatencies = httpAttempts
+    .filter((attempt) => attempt.status === 'ok')
+    .map((attempt) => attempt.latencyMs)
+    .sort((left, right) => left - right);
+  const selectedHttpLatency = successfulHttpLatencies[Math.floor(Math.max(0, successfulHttpLatencies.length - 1) / 2)];
+  if (selectedHttpLatency != null) {
+    return {
+      probeId,
+      label,
+      latencyMs: Math.max(1, selectedHttpLatency),
+      status: 'ok'
+    };
+  }
+
+  const dnsAttempts = await Promise.all([
+    ...networkProbeSystemLookupHosts.map((lookupHost) => measureSystemLookupProbe(lookupHost)),
+    ...networkProbeDnsTargets.map((target) => measureDnsTargetProbe(target))
+  ]);
+  const successfulDnsAttempts = dnsAttempts
+    .filter((attempt) => attempt.status === 'ok')
+    .sort((left, right) => left.latencyMs - right.latencyMs);
+  const firstHttpAttempt = httpAttempts[0];
+  const bestDnsAttempt = successfulDnsAttempts[0];
+  const hasTimeout = httpAttempts.some((attempt) => attempt.status === 'timeout') || dnsAttempts.some((attempt) => attempt.status === 'timeout');
+
+  return {
+    probeId,
+    label,
+    latencyMs: firstHttpAttempt?.latencyMs ?? bestDnsAttempt?.latencyMs ?? NETWORK_PROBE_HTTP_TIMEOUT_MS,
+    status: hasTimeout ? 'timeout' : 'failed',
+    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed')
+  };
 }
 
 function resolveActiveNetworkInterfaceNames() {
@@ -3258,7 +3452,7 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 async function measureLoginDiagnostics() {
   const [probes, system] = await Promise.all([
     Promise.all([
-      measureDnsLatency('network', '网络延时', networkProbeDnsServer, networkProbeLookupHost),
+      measureNetworkLatency('network', '网络延时'),
       measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
     ]),
     buildDesktopSystemInfo().catch((error) => {

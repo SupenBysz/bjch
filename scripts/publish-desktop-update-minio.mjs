@@ -21,6 +21,7 @@ const channel = getArgValue('--channel') || getEnv('KT4_DESKTOP_UPDATE_CHANNEL')
 const releaseNotes = resolveReleaseNotes();
 const dryRun = hasArg('--dry-run');
 const manifestOnly = hasArg('--manifest-only');
+const packagesOnly = hasArg('--packages-only');
 const endpoint = normalizeEndpoint(
   getArgValue('--endpoint') ||
     getEnv('KT4_DESKTOP_UPDATE_S3_ENDPOINT') ||
@@ -77,6 +78,9 @@ const publicPrefixUrl = normalizePublicPrefixUrl(
 
 if (!version) {
   throw new Error('package.json version is required');
+}
+if (manifestOnly && packagesOnly) {
+  throw new Error('--manifest-only and --packages-only cannot be used together.');
 }
 if (!productName) {
   throw new Error('package.json productName is required');
@@ -140,7 +144,7 @@ const versionedManifestPath = path.join(releaseDir, versionedManifestFileName);
 const currentManifestPath = path.join(releaseDir, currentManifestFileName);
 const historyManifestPath = path.join(releaseDir, historyManifestFileName);
 
-if (!dryRun) {
+if (!dryRun && !packagesOnly) {
   fs.mkdirSync(releaseDir, { recursive: true });
   fs.writeFileSync(versionedManifestPath, manifestBuffer);
   fs.writeFileSync(currentManifestPath, manifestBuffer);
@@ -173,11 +177,14 @@ const packageArtifactUploads = selectedPackageUploads.map((item) => ({
   contentType: item.contentType,
   body: fs.readFileSync(item.filePath)
 }));
-const uploads = manifestOnly ? manifestUploads : [...packageArtifactUploads, ...manifestUploads];
+const uploads = packagesOnly ? packageArtifactUploads : manifestOnly ? manifestUploads : [...packageArtifactUploads, ...manifestUploads];
 
 printPlan({ uploads, manifestUrl: `${publicPrefixUrl}/${currentManifestFileName}` });
 if (manifestOnly) {
   console.log('Manifest-only mode. Installer artifacts are reused and will not be uploaded.');
+}
+if (packagesOnly) {
+  console.log('Packages-only mode. Update manifests are not written or uploaded.');
 }
 if (packageUploadFilter && !manifestOnly) {
   console.log(`Package upload filter: ${packageUploadFilter.raw}`);

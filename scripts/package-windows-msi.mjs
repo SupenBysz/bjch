@@ -21,9 +21,12 @@ const require = createRequire(import.meta.url);
 const rootPackage = require(path.join(rootDir, 'package.json'));
 const version = normalizeMsiVersion(rootPackage.version ?? '0.0.0');
 const sourceDir = path.join(rootDir, 'release', `bjch-win32-${arch}`);
-const outputDir = path.join(rootDir, 'release', 'msi');
+const outputDir = path.join(rootDir, 'release', `msi-build-${arch}`);
+const finalOutputDir = path.join(rootDir, 'release', 'msi');
 const wxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wxs`);
+const wixBuildWxsPath = path.join(outputDir, `bjch-${version}-win-${arch}.wix.wxs`);
 const msiPath = path.join(outputDir, `bjch-${version}-win-${arch}.msi`);
+const finalMsiPath = path.join(finalOutputDir, `bjch-${version}-win-${arch}.msi`);
 const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${version}-win-${arch}.msi`);
 const licenseRtfPath = path.join(outputDir, 'License.rtf');
 const wixlArch = arch === 'arm64' ? 'x64' : arch;
@@ -43,7 +46,9 @@ if (!fs.existsSync(path.join(sourceDir, 'bjch.exe'))) {
   throw new Error(`Windows app executable is missing: ${path.join(sourceDir, 'bjch.exe')}`);
 }
 
+fs.rmSync(outputDir, { recursive: true, force: true });
 fs.mkdirSync(outputDir, { recursive: true });
+fs.mkdirSync(finalOutputDir, { recursive: true });
 
 const componentRefs = ['ApplicationShortcut'];
 const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
@@ -94,24 +99,93 @@ fs.writeFileSync(
   ].join('\n')
 );
 fs.rmSync(msiPath, { force: true });
+fs.rmSync(finalMsiPath, { force: true });
 fs.rmSync(localizedMsiPath, { force: true });
 
 if (arch === 'arm64') {
   console.warn('wixl does not support native arm64 MSI templates; building an x64 MSI database with arm64 application files.');
 }
 
-const wixl = spawnSync('wixl', ['--ext', 'ui', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
-  cwd: outputDir,
-  stdio: 'inherit'
-});
-fs.rmSync(licenseRtfPath, { force: true });
-if (wixl.status !== 0) {
-  process.exit(wixl.status ?? 1);
+const wixlPath = findCommand('wixl');
+if (wixlPath) {
+  const wixl = spawnSync(wixlPath, ['--ext', 'ui', '-a', wixlArch, '-D', `SourceDir=${sourceDir}`, '-o', msiPath, wxsPath], {
+    cwd: outputDir,
+    stdio: 'inherit'
+  });
+  if (wixl.status !== 0) {
+    fs.rmSync(licenseRtfPath, { force: true });
+    process.exit(wixl.status ?? 1);
+  }
+} else {
+  const wixPath = findCommand('wix');
+  if (!wixPath) {
+    fs.rmSync(licenseRtfPath, { force: true });
+    throw new Error('Neither wixl nor WiX Toolset wix command is available for MSI packaging.');
+  }
+  fs.copyFileSync(wxsPath, wixBuildWxsPath);
+  const convert = spawnSync(wixPath, ['convert', wixBuildWxsPath], {
+    cwd: outputDir,
+    encoding: 'utf8'
+  });
+  if (convert.status !== 0 && !isWixConvertedSource(wixBuildWxsPath)) {
+    process.stdout.write(convert.stdout ?? '');
+    process.stderr.write(convert.stderr ?? '');
+    fs.rmSync(licenseRtfPath, { force: true });
+    process.exit(convert.status ?? 1);
+  }
+  if (convert.status !== 0) {
+    console.warn('WiX source conversion completed with informational diagnostics; continuing with WiX build.');
+  }
+  const wix = spawnSync(wixPath, [
+    'build',
+    '-ext',
+    'WixToolset.UI.wixext',
+    '-arch',
+    wixlArch,
+    '-d',
+    `SourceDir=${sourceDir}`,
+    '-intermediatefolder',
+    path.join(outputDir, 'obj'),
+    '-o',
+    msiPath,
+    wixBuildWxsPath
+  ], {
+    cwd: outputDir,
+    stdio: 'inherit'
+  });
+  if (wix.status !== 0) {
+    fs.rmSync(licenseRtfPath, { force: true });
+    process.exit(wix.status ?? 1);
+  }
 }
+fs.rmSync(licenseRtfPath, { force: true });
+fs.copyFileSync(msiPath, finalMsiPath);
 fs.copyFileSync(msiPath, localizedMsiPath);
 
 console.log(`Wrote Windows MSI to: ${path.relative(rootDir, msiPath)}`);
+console.log(`Wrote final Windows MSI copy to: ${path.relative(rootDir, finalMsiPath)}`);
 console.log(`Wrote localized Windows MSI copy to: ${path.relative(rootDir, localizedMsiPath)}`);
+
+function findCommand(command) {
+  const check = process.platform === 'win32' ? 'where' : 'command';
+  const args = process.platform === 'win32' ? [command] : ['-v', command];
+  const result = spawnSync(check, args, {
+    encoding: 'utf8',
+    shell: process.platform !== 'win32'
+  });
+  if (result.status !== 0) {
+    return null;
+  }
+  return String(result.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? null;
+}
+
+function isWixConvertedSource(filePath) {
+  if (!fs.existsSync(filePath)) {
+    return false;
+  }
+  const head = fs.readFileSync(filePath, 'utf8').slice(0, 512);
+  return head.includes('http://wixtoolset.org/schemas/v4/wxs');
+}
 
 function normalizeMsiVersion(value) {
   const parts = `${value}`.trim().split('.').map((part) => part.replace(/\D+/g, '') || '0');

@@ -11516,11 +11516,13 @@ export function App() {
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
+    let inFlight = false;
 
     async function loadDiagnostics() {
-      if (!bridge) {
+      if (!bridge || inFlight) {
         return;
       }
+      inFlight = true;
 
       try {
         const result = await bridge.getLoginDiagnostics();
@@ -11531,6 +11533,8 @@ export function App() {
         if (active) {
           setDiagnostics(null);
         }
+      } finally {
+        inFlight = false;
       }
     }
 

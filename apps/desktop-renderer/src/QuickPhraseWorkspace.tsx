@@ -1475,6 +1475,7 @@ export function QuickPhraseWorkspace({
   const readable = isQuickPhraseReadable(capability);
   const writable = isQuickPhraseWritable(capability);
   const cachedView = shouldUseQuickPhraseCachedView(capability);
+  const writeActionsDisabled = !writable || saving;
   const phrases = phraseList?.items ?? [];
   const treeSections = useMemo(
     () => buildTreeSections(categories, phrases, locale, { searching: Boolean(searchQuery) }),
@@ -2019,41 +2020,48 @@ export function QuickPhraseWorkspace({
                 }
               />
             </SimpleGrid>
-            <Group gap="xs" wrap="wrap" justify="flex-end">
-              <Button size="xs" variant="subtle" onClick={expandAll}>{quickPhraseText(locale, 'expandAll')}</Button>
-              <Button size="xs" variant="subtle" onClick={collapseAll}>{quickPhraseText(locale, 'collapseAll')}</Button>
-              <Button size="xs" variant="light" disabled={!readable || cachedView || saving} leftSection={<IconFileExport size={14} />} onClick={() => void handleExport('json')}>
-                JSON
-              </Button>
-              <Button size="xs" variant="light" disabled={!readable || cachedView || saving} onClick={() => void handleExport('csv')}>
-                CSV
-              </Button>
-              {writable ? (
-                <>
-                  <Button size="xs" variant="light" leftSection={<IconFolderPlus size={14} />} disabled={saving} onClick={openCategoryCreateModal}>
-                    {quickPhraseText(locale, 'newCategory')}
-                  </Button>
-                  <input
-                    ref={fileInputRef}
-                    hidden
-                    type="file"
-                    accept=".csv,.json,application/json,text/csv"
-                    onChange={(event) => void handleImportFile(event.currentTarget.files?.[0])}
-                  />
-                  <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={saving} onClick={() => fileInputRef.current?.click()}>
-                    {quickPhraseText(locale, 'import')}
-                  </Button>
-                  <Button size="xs" leftSection={<IconPlus size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'text')}>
-                    {quickPhraseText(locale, 'newText')}
-                  </Button>
-                  <Button size="xs" variant="light" leftSection={<IconPhoto size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'image')}>
-                    {quickPhraseText(locale, 'newImage')}
-                  </Button>
-                  <Button size="xs" variant="light" leftSection={<IconVolume size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'voice')}>
-                    {quickPhraseText(locale, 'newVoice')}
-                  </Button>
-                </>
-              ) : null}
+            <Group gap={8} wrap="wrap" justify="flex-start" className="quick-phrase-tree-toolbar-actions">
+              <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
+                <Button size="xs" variant="subtle" onClick={expandAll}>{quickPhraseText(locale, 'expandAll')}</Button>
+                <Button size="xs" variant="subtle" onClick={collapseAll}>{quickPhraseText(locale, 'collapseAll')}</Button>
+              </Group>
+              <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
+              <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
+                <Button size="xs" variant="light" disabled={!readable || cachedView || saving} leftSection={<IconFileExport size={14} />} onClick={() => void handleExport('json')}>
+                  JSON
+                </Button>
+                <Button size="xs" variant="light" disabled={!readable || cachedView || saving} onClick={() => void handleExport('csv')}>
+                  CSV
+                </Button>
+              </Group>
+              <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
+              <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
+                <Button size="xs" variant="light" leftSection={<IconFolderPlus size={14} />} disabled={writeActionsDisabled} onClick={openCategoryCreateModal}>
+                  {quickPhraseText(locale, 'newCategory')}
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  hidden
+                  type="file"
+                  accept=".csv,.json,application/json,text/csv"
+                  onChange={(event) => void handleImportFile(event.currentTarget.files?.[0])}
+                />
+                <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={writeActionsDisabled} onClick={() => fileInputRef.current?.click()}>
+                  {quickPhraseText(locale, 'import')}
+                </Button>
+              </Group>
+              <Divider orientation="vertical" className="quick-phrase-toolbar-divider" />
+              <Group gap={6} wrap="nowrap" className="quick-phrase-toolbar-action-group">
+                <Button size="xs" leftSection={<IconPlus size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'text')}>
+                  {quickPhraseText(locale, 'newText')}
+                </Button>
+                <Button size="xs" variant="light" leftSection={<IconPhoto size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'image')}>
+                  {quickPhraseText(locale, 'newImage')}
+                </Button>
+                <Button size="xs" variant="light" leftSection={<IconVolume size={14} />} disabled={writeActionsDisabled} onClick={() => beginCreatePhrase('', 'voice')}>
+                  {quickPhraseText(locale, 'newVoice')}
+                </Button>
+              </Group>
             </Group>
           </Group>
 
@@ -2093,17 +2101,20 @@ export function QuickPhraseWorkspace({
                           </Badge>
                         </UnstyledButton>
                         <Group gap={4} justify="flex-end" wrap="nowrap">
-                          {writable ? (
-                            <Button size="compact-xs" variant="subtle" onClick={() => beginCreatePhrase(section.key)}>
-                              {quickPhraseText(locale, 'addPhrase')}
-                            </Button>
-                          ) : null}
-                          {writable && section.category ? (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            disabled={writeActionsDisabled}
+                            onClick={() => beginCreatePhrase(section.key)}
+                          >
+                            {quickPhraseText(locale, 'addPhrase')}
+                          </Button>
+                          {section.category ? (
                             <>
-                              <ActionIcon size="sm" variant="subtle" onClick={() => openCategoryRenameModal(section.category!)}>
+                              <ActionIcon size="sm" variant="subtle" disabled={writeActionsDisabled} onClick={() => openCategoryRenameModal(section.category!)}>
                                 <IconEdit size={14} />
                               </ActionIcon>
-                              <ActionIcon size="sm" variant="subtle" color="red" onClick={() => void handleDeleteCategory(section.category!)}>
+                              <ActionIcon size="sm" variant="subtle" color="red" disabled={writeActionsDisabled} onClick={() => void handleDeleteCategory(section.category!)}>
                                 <IconTrash size={14} />
                               </ActionIcon>
                             </>
@@ -2210,11 +2221,9 @@ export function QuickPhraseWorkspace({
                                   >
                                     {quickPhraseText(locale, 'edit')}
                                   </Button>
-                                  {writable ? (
-                                    <ActionIcon size="sm" color="red" variant="subtle" disabled={saving} onClick={() => void handleDeletePhrase(phrase)}>
-                                      <IconTrash size={14} />
-                                    </ActionIcon>
-                                  ) : null}
+                                  <ActionIcon size="sm" color="red" variant="subtle" disabled={writeActionsDisabled} onClick={() => void handleDeletePhrase(phrase)}>
+                                    <IconTrash size={14} />
+                                  </ActionIcon>
                                 </Group>
                               </Box>
                             ))
