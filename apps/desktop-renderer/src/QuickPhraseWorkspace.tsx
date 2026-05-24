@@ -1142,9 +1142,9 @@ function summarizePhraseContent(phrase: QuickPhraseV1) {
   return phrase.content;
 }
 
-function buildEmptyDraft(categoryId = ''): QuickPhraseDraft {
+function buildEmptyDraft(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text'): QuickPhraseDraft {
   return {
-    replyType: 'text',
+    replyType,
     title: '',
     content: '',
     remark: '',
@@ -1627,13 +1627,13 @@ export function QuickPhraseWorkspace({
     }
   }
 
-  function beginCreatePhrase(categoryId = '') {
+  function beginCreatePhrase(categoryId = '', replyType: QuickPhraseReplyTypeV1 = 'text') {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
       return;
     }
     setSelectedPhraseId(null);
-    setDraft(buildEmptyDraft(categoryId === UNCATEGORIZED_KEY ? '' : categoryId));
+    setDraft(buildEmptyDraft(categoryId === UNCATEGORIZED_KEY ? '' : categoryId, replyType));
     setEditorMode('create');
   }
 
@@ -2001,8 +2001,14 @@ export function QuickPhraseWorkspace({
                   <Button size="xs" variant="light" leftSection={<IconFileImport size={14} />} disabled={saving} onClick={() => fileInputRef.current?.click()}>
                     {quickPhraseText(locale, 'import')}
                   </Button>
-                  <Button size="xs" leftSection={<IconPlus size={14} />} disabled={saving} onClick={() => beginCreatePhrase()}>
-                    {quickPhraseText(locale, 'newPhrase')}
+                  <Button size="xs" leftSection={<IconPlus size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'text')}>
+                    {quickPhraseText(locale, 'newText')}
+                  </Button>
+                  <Button size="xs" variant="light" leftSection={<IconPhoto size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'image')}>
+                    {quickPhraseText(locale, 'newImage')}
+                  </Button>
+                  <Button size="xs" variant="light" leftSection={<IconVolume size={14} />} disabled={saving} onClick={() => beginCreatePhrase('', 'voice')}>
+                    {quickPhraseText(locale, 'newVoice')}
                   </Button>
                 </>
               ) : null}
@@ -2227,7 +2233,16 @@ export function QuickPhraseWorkspace({
         opened={editorMode !== 'idle'}
         size="lg"
         centered
-        title={quickPhraseText(locale, editorMode === 'edit' ? 'editPhrase' : 'newPhrase')}
+        title={quickPhraseText(
+          locale,
+          editorMode === 'edit'
+            ? 'editPhrase'
+            : draft.replyType === 'image'
+              ? 'newImage'
+              : draft.replyType === 'voice'
+                ? 'newVoice'
+                : 'newText'
+        )}
         onClose={() => setEditorMode('idle')}
         classNames={quickPhraseModalClassNames}
       >
