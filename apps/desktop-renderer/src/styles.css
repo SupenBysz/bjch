@@ -10184,7 +10184,7 @@ textarea.kt4-themed-field__input {
   --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, #050505);
   --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(39, 38, 37, 0.6));
   --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #050505 0%, #050505 100%));
-  --home-scene-image: url('./assets/home/home-scene-bg-dark.png');
+  --home-scene-image: url('./assets/home/home-scene-bg-dark.jpg');
   --home-surface: var(--kt4-brand-surface, rgba(17, 17, 17, 0.92));
   --home-surface-soft: var(--kt4-brand-surface-soft, rgba(22, 22, 22, 0.92));
   --home-surface-strong: var(--kt4-brand-surface-strong, rgba(5, 5, 5, 0.94));
@@ -13303,7 +13303,7 @@ textarea.kt4-themed-field__input {
   --home-nav-shell-bg: var(--kt4-brand-nav-shell-bg, #050505);
   --home-right-shell-bg: var(--kt4-brand-right-shell-bg, rgba(39, 38, 37, 0.6));
   --home-scene-bg: var(--kt4-brand-hero-surface, linear-gradient(180deg, #050505 0%, #050505 100%));
-  --home-scene-image: url('./assets/home/home-scene-bg-dark.png');
+  --home-scene-image: url('./assets/home/home-scene-bg-dark.jpg');
   --home-border: var(--kt4-brand-border, rgba(255, 212, 125, 0.16));
   --home-divider: var(--kt4-brand-divider, rgba(255, 212, 125, 0.12));
   --home-accent: var(--kt4-brand-accent, #ffd47d);

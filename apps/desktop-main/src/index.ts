@@ -3277,7 +3277,7 @@ async function measureLoginDiagnostics() {
 }
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
-const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 8;
+const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 
 function resolveWorkspaceBrowserKeepaliveLimit() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();

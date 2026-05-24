@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -247,14 +249,23 @@ import {
   type Locale
 } from './components/shared/platform-port-dialog';
 import { ThemedWindowShell, type DesktopWindowTheme } from './components/shared/window-appearance';
-import { ProxyManagementPanel } from './ProxySettingsWindowApp';
-import { DuplicateFanDetectionPanel } from './DuplicateFanDetectionWindowApp';
 import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
 import {
   SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
   resolveLatestPublicReplyMessage,
   resolveSupportFeedbackSeenAt
 } from './support-feedback-state';
+
+const ProxyManagementPanel = lazy(() =>
+  import('./ProxySettingsWindowApp').then((module) => ({ default: module.ProxyManagementPanel }))
+);
+const DuplicateFanDetectionPanel = lazy(() =>
+  import('./DuplicateFanDetectionWindowApp').then((module) => ({ default: module.DuplicateFanDetectionPanel }))
+);
+
+function LazyWorkspaceToolFallback() {
+  return <Box className="workspace-tool-lazy-fallback">加载中...</Box>;
+}
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -21273,13 +21284,15 @@ export function App() {
                         </Box>
                       ) : selectedWorkbenchTool === 'duplicate-fan' ? (
                         <ThemedWindowShell className="home-duplicate-fan-workspace" kind="duplicate-fan-detection" theme={colorMode}>
-                          <DuplicateFanDetectionPanel
-                            bridge={bridge}
-                            locale={locale}
-                            theme={colorMode}
-                            initialContext={duplicateFanWorkspaceContext}
-                            embedded
-                          />
+                          <Suspense fallback={<LazyWorkspaceToolFallback />}>
+                            <DuplicateFanDetectionPanel
+                              bridge={bridge}
+                              locale={locale}
+                              theme={colorMode}
+                              initialContext={duplicateFanWorkspaceContext}
+                              embedded
+                            />
+                          </Suspense>
                         </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'proxy-management' ? (
                         <ThemedWindowShell className="home-proxy-workspace" kind="home-proxy" theme={colorMode}>
@@ -21310,14 +21323,16 @@ export function App() {
                             </Group>
                           </Paper>
                           <Box className="home-proxy-panel kt4-themed-scrollbar" ref={homeProxyPanelRef}>
-                            <ProxyManagementPanel
-                              bridge={bridge}
-                              embedded
-                              locale={locale}
-                              theme={colorMode}
-                              openAddProxySignal={homeProxyAddSignal}
-                              openDefaultStrategySignal={homeProxyStrategySignal}
-                            />
+                            <Suspense fallback={<LazyWorkspaceToolFallback />}>
+                              <ProxyManagementPanel
+                                bridge={bridge}
+                                embedded
+                                locale={locale}
+                                theme={colorMode}
+                                openAddProxySignal={homeProxyAddSignal}
+                                openDefaultStrategySignal={homeProxyStrategySignal}
+                              />
+                            </Suspense>
                           </Box>
                         </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'quick-phrase' ? (
