@@ -2580,7 +2580,7 @@ select {
 
 .quick-phrase-tree-head {
   display: grid;
-  grid-template-columns: minmax(320px, 1.6fr) minmax(120px, 0.55fr) minmax(120px, 0.55fr) 88px 156px;
+  grid-template-columns: minmax(280px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
   gap: 12px;
   padding: 8px 14px;
   border: 0;
@@ -2661,7 +2661,7 @@ select {
 
 .quick-phrase-tree-phrase-row {
   display: grid;
-  grid-template-columns: minmax(300px, 1.6fr) minmax(120px, 0.55fr) minmax(120px, 0.55fr) 88px 156px;
+  grid-template-columns: minmax(260px, 1.55fr) 116px minmax(110px, 0.5fr) minmax(110px, 0.5fr) 82px 150px;
   gap: 12px;
   align-items: center;
   min-height: 64px;
@@ -2707,6 +2707,17 @@ select {
 
 .quick-phrase-tree-phrase-copy:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--kt4-window-accent) 16%, transparent);
+}
+
+.quick-phrase-type-stack {
+  min-width: 0;
+}
+
+.quick-phrase-media-editor {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--kt4-window-accent-border) 60%, var(--kt4-window-divider));
+  border-radius: var(--quick-phrase-radius-sm);
+  background: color-mix(in srgb, var(--kt4-window-accent-soft) 34%, var(--kt4-window-surface));
 }
 
 .quick-phrase-tree-phrase-title {
@@ -8872,6 +8883,20 @@ textarea.kt4-themed-field__input {
   text-overflow: ellipsis;
 }
 
+.platform-quick-phrase-dock__item-type {
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 34%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--home-toolbar-active, #f5c77e) 10%, transparent);
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.74));
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
 .platform-quick-phrase-dock__item-tags {
   flex: 0 0 auto;
   min-width: 0;
@@ -8900,6 +8925,21 @@ textarea.kt4-themed-field__input {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.platform-quick-phrase-dock__voice {
+  margin-top: 5px;
+  color: var(--inner-text-muted, rgba(226, 232, 240, 0.68));
+}
+
+.platform-quick-phrase-dock__voice-time {
+  min-width: 0;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .platform-quick-phrase-dock__state {
@@ -8943,6 +8983,12 @@ textarea.kt4-themed-field__input {
   border-color: color-mix(in srgb, #16a34a 42%, transparent);
   background: color-mix(in srgb, #16a34a 12%, transparent);
   color: #15803d;
+}
+
+.workspace-shell-frame[data-workspace-theme='light'] .platform-quick-phrase-dock__item-type {
+  border-color: color-mix(in srgb, var(--home-toolbar-active, #b88721) 32%, transparent);
+  background: color-mix(in srgb, var(--home-toolbar-active, #b88721) 8%, transparent);
+  color: rgba(15, 23, 42, 0.68);
 }
 
 @media (max-width: 1060px) {

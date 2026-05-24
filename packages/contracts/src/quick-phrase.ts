@@ -34,14 +34,45 @@ export interface QuickPhraseCategoryV1 {
 }
 
 export type QuickPhraseStatusV1 = 'enabled' | 'disabled';
+export type QuickPhraseReplyTypeV1 = 'text' | 'image' | 'voice';
+
+export interface QuickPhraseMediaV1 {
+  assetId?: string;
+  objectKey?: string;
+  mimeType?: string;
+  fileName?: string;
+  fileSize?: number;
+  durationSeconds?: number;
+  previewUrl?: string;
+}
+
+export interface QuickPhraseMediaUploadResultV1 {
+  replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  mediaAssetId: string;
+  mediaObjectKey: string;
+  mediaMimeType: string;
+  mediaFileName: string;
+  mediaFileSize: number;
+  durationSeconds?: number;
+  previewUrl?: string;
+}
 
 export interface QuickPhraseV1 {
   id: string;
   owner: QuickPhraseOwnerV1;
   categoryId?: string;
   categoryName?: string;
+  replyType: QuickPhraseReplyTypeV1;
   title: string;
   content: string;
+  remark?: string;
+  mediaAssetId?: string;
+  mediaObjectKey?: string;
+  mediaMimeType?: string;
+  mediaFileName?: string;
+  mediaFileSize?: number;
+  durationSeconds?: number;
+  media?: QuickPhraseMediaV1;
   tags: string[];
   platformScope: string[];
   variables: string[];
@@ -58,6 +89,9 @@ export interface QuickPhraseListRequestV1 {
   categoryId?: string;
   status?: QuickPhraseStatusV1;
   platform?: string;
+  replyType?: QuickPhraseReplyTypeV1;
+  tag?: string;
+  ownerQuery?: string;
   limit?: number;
   offset?: number;
 }
@@ -89,8 +123,16 @@ export interface DeleteQuickPhraseCategoryResponseV1 {
 
 export interface CreateQuickPhraseRequestV1 {
   categoryId?: string | null;
+  replyType?: QuickPhraseReplyTypeV1;
   title: string;
   content: string;
+  remark?: string;
+  mediaAssetId?: string;
+  mediaObjectKey?: string;
+  mediaMimeType?: string;
+  mediaFileName?: string;
+  mediaFileSize?: number;
+  durationSeconds?: number;
   tags?: string[];
   platformScope?: string[];
   variables?: string[];
@@ -100,8 +142,16 @@ export interface CreateQuickPhraseRequestV1 {
 
 export interface UpdateQuickPhraseRequestV1 {
   categoryId?: string | null;
+  replyType?: QuickPhraseReplyTypeV1;
   title?: string;
   content?: string;
+  remark?: string;
+  mediaAssetId?: string;
+  mediaObjectKey?: string;
+  mediaMimeType?: string;
+  mediaFileName?: string;
+  mediaFileSize?: number;
+  durationSeconds?: number;
   tags?: string[];
   platformScope?: string[];
   variables?: string[];

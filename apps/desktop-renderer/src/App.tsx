@@ -67,10 +67,13 @@ import {
   IconHome2,
   IconMoon,
   IconPhone,
+  IconPhoto,
   IconPinned,
   IconPinnedOff,
   IconPackage,
   IconPaperclip,
+  IconPlayerPlay,
+  IconPlayerStop,
   IconPlugConnected,
   IconRefresh,
   IconSearch,
@@ -806,6 +809,7 @@ type DesktopBridgeApi = {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   listQuickPhraseCustomerSendStates(
     args: DesktopQuickPhraseCustomerSendStateListRequestV1
   ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
@@ -4375,6 +4379,38 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
     }
   }
   return text;
+}
+
+function formatQuickPhraseSeconds(seconds?: number | null) {
+  const value = Math.max(0, Math.floor(Number(seconds ?? 0)));
+  return `${value}s`;
+}
+
+function socialQuickPhraseReplyTypeLabel(locale: Locale, phrase: QuickPhraseV1) {
+  if (phrase.replyType === 'image') {
+    return isChineseDesktopUiLocale(locale) ? '图片' : 'Image';
+  }
+  if (phrase.replyType === 'voice') {
+    return isChineseDesktopUiLocale(locale) ? '语音' : 'Voice';
+  }
+  return isChineseDesktopUiLocale(locale) ? '话术' : 'Text';
+}
+
+function socialQuickPhraseMediaAssetId(phrase: QuickPhraseV1) {
+  return phrase.mediaAssetId || phrase.media?.assetId || '';
+}
+
+function socialQuickPhraseSummary(locale: Locale, phrase: QuickPhraseV1) {
+  if (phrase.replyType === 'image') {
+    return phrase.remark || phrase.mediaFileName || phrase.media?.fileName || (isChineseDesktopUiLocale(locale) ? '图片素材' : 'Image asset');
+  }
+  if (phrase.replyType === 'voice') {
+    const duration = phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0;
+    const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
+    const fallback = isChineseDesktopUiLocale(locale) ? '语音素材' : 'Voice asset';
+    return `${formatQuickPhraseSeconds(duration)} · ${phrase.remark || fileName || fallback}`;
+  }
+  return phrase.content || '';
 }
 
 const TEAM_WORKSPACE_TEXT = {
@@ -9951,6 +9987,13 @@ export function App() {
   const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
   const [socialQuickPhraseReplaceExisting, setSocialQuickPhraseReplaceExisting] = useState(false);
   const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
+  const socialQuickPhraseAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [socialQuickPhraseVoicePlayback, setSocialQuickPhraseVoicePlayback] = useState<{
+    phraseId: string;
+    current: number;
+    duration: number;
+    loading: boolean;
+  }>({ phraseId: '', current: 0, duration: 0, loading: false });
   const [contactsToolViewport, setContactsToolViewport] = useState({
     start: 0,
     count: CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT
@@ -13154,6 +13197,8 @@ export function App() {
         window.clearTimeout(socialQuickPhraseClickTimerRef.current);
         socialQuickPhraseClickTimerRef.current = null;
       }
+      socialQuickPhraseAudioRef.current?.pause();
+      socialQuickPhraseAudioRef.current = null;
     };
   }, []);
 
@@ -13185,9 +13230,110 @@ export function App() {
     [bridge]
   );
 
+  const stopSocialQuickPhraseVoicePreview = useCallback(() => {
+    socialQuickPhraseAudioRef.current?.pause();
+    socialQuickPhraseAudioRef.current = null;
+    setSocialQuickPhraseVoicePlayback({ phraseId: '', current: 0, duration: 0, loading: false });
+  }, []);
+
+  const toggleSocialQuickPhraseVoicePreview = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseVoicePlayback.phraseId === phrase.id) {
+        stopSocialQuickPhraseVoicePreview();
+        return;
+      }
+      stopSocialQuickPhraseVoicePreview();
+      const assetId = socialQuickPhraseMediaAssetId(phrase);
+      if (!bridge || !assetId) {
+        const message = isChineseDesktopUiLocale(locale) ? '语音素材暂不可用' : 'Voice asset unavailable';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      setSocialQuickPhraseVoicePlayback({
+        phraseId: phrase.id,
+        current: 0,
+        duration: phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0,
+        loading: true
+      });
+      try {
+        const preview = await bridge.getQuickPhraseMediaPreview({ assetId, ttlSeconds: 3600 });
+        const audio = new Audio(preview.url);
+        socialQuickPhraseAudioRef.current = audio;
+        audio.addEventListener('timeupdate', () => {
+          setSocialQuickPhraseVoicePlayback((current) =>
+            current.phraseId === phrase.id
+              ? {
+                  ...current,
+                  current: Math.floor(audio.currentTime),
+                  duration: Math.floor(audio.duration || current.duration || phrase.durationSeconds || 0),
+                  loading: false
+                }
+              : current
+          );
+        });
+        audio.addEventListener('ended', stopSocialQuickPhraseVoicePreview);
+        audio.addEventListener('error', () => {
+          const message = isChineseDesktopUiLocale(locale) ? '语音播放失败' : 'Voice playback failed';
+          setSocialQuickPhraseError(message);
+          stopSocialQuickPhraseVoicePreview();
+        });
+        await audio.play();
+        setSocialQuickPhraseVoicePlayback((current) =>
+          current.phraseId === phrase.id ? { ...current, loading: false } : current
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        stopSocialQuickPhraseVoicePreview();
+      }
+    },
+    [
+      bridge,
+      locale,
+      showAppMessage,
+      socialQuickPhraseVoicePlayback.phraseId,
+      stopSocialQuickPhraseVoicePreview
+    ]
+  );
+
+  const previewSocialQuickPhraseImage = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      const assetId = socialQuickPhraseMediaAssetId(phrase);
+      if (!bridge || !assetId) {
+        const message = isChineseDesktopUiLocale(locale) ? '图片素材暂不可用' : 'Image asset unavailable';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      try {
+        const preview = await bridge.getQuickPhraseMediaPreview({ assetId, ttlSeconds: 3600 });
+        window.open(preview.url, '_blank', 'noopener,noreferrer');
+        setSocialQuickPhraseFeedback(isChineseDesktopUiLocale(locale) ? '已打开图片预览' : 'Image preview opened');
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      }
+    },
+    [bridge, locale, showAppMessage]
+  );
+
   const handleInsertSocialQuickPhrase = useCallback(
     async (phrase: QuickPhraseV1) => {
-      if (!bridge || !selectedInstance || !phrase.id || !phrase.content) {
+      if (!bridge || !selectedInstance || !phrase.id) {
+        return;
+      }
+      if (phrase.replyType === 'voice') {
+        await toggleSocialQuickPhraseVoicePreview(phrase);
+        return;
+      }
+      if (phrase.replyType === 'image') {
+        await previewSocialQuickPhraseImage(phrase);
+        return;
+      }
+      if (!phrase.content) {
         return;
       }
       setSocialQuickPhraseInsertingId(phrase.id);
@@ -13227,7 +13373,9 @@ export function App() {
       selectedInstance,
       selectedPlatform,
       showAppMessage,
-      socialQuickPhraseReplaceExisting
+      previewSocialQuickPhraseImage,
+      socialQuickPhraseReplaceExisting,
+      toggleSocialQuickPhraseVoicePreview
     ]
   );
 
@@ -13236,9 +13384,19 @@ export function App() {
       if (
         !bridge ||
         !selectedInstance ||
-        !phrase.id ||
-        !phrase.content
+        !phrase.id
       ) {
+        return;
+      }
+      if (phrase.replyType === 'voice') {
+        await toggleSocialQuickPhraseVoicePreview(phrase);
+        return;
+      }
+      if (phrase.replyType === 'image') {
+        await previewSocialQuickPhraseImage(phrase);
+        return;
+      }
+      if (!phrase.content) {
         return;
       }
       if (!socialQuickPhraseConversationKey) {
@@ -13320,7 +13478,9 @@ export function App() {
       selectedInstance,
       selectedPlatform,
       showAppMessage,
+      previewSocialQuickPhraseImage,
       socialQuickPhraseConversationKey,
+      toggleSocialQuickPhraseVoicePreview,
       writeSocialQuickPhraseSendState
     ]
   );
@@ -19938,6 +20098,14 @@ export function App() {
                                     const sending = socialQuickPhraseSendingId === phrase.id;
                                     const sendState = phrase.id ? socialQuickPhraseSentStates[phrase.id] : undefined;
                                     const sent = sendState?.status === 'sent';
+                                    const summary = socialQuickPhraseSummary(locale, phrase);
+                                    const typeLabel = socialQuickPhraseReplyTypeLabel(locale, phrase);
+                                    const voicePlaying = socialQuickPhraseVoicePlayback.phraseId === phrase.id;
+                                    const voiceDuration =
+                                      socialQuickPhraseVoicePlayback.duration ||
+                                      phrase.durationSeconds ||
+                                      phrase.media?.durationSeconds ||
+                                      0;
                                     return (
                                       <UnstyledButton
                                         key={phrase.id}
@@ -19945,7 +20113,8 @@ export function App() {
                                         className="platform-quick-phrase-dock__item"
                                         disabled={Boolean(socialQuickPhraseInsertingId || socialQuickPhraseSendingId)}
                                         data-sent={sent ? 'true' : 'false'}
-                                        title={phrase.content || phrase.title}
+                                        data-reply-type={phrase.replyType || 'text'}
+                                        title={summary || phrase.title}
                                         onClick={() => {
                                           handleSocialQuickPhraseClick(phrase);
                                         }}
@@ -19973,6 +20142,9 @@ export function App() {
                                                 {isChineseDesktopUiLocale(locale) ? '已发送' : 'Sent'}
                                               </Text>
                                             ) : null}
+                                            <Text className="platform-quick-phrase-dock__item-type">
+                                              {typeLabel}
+                                            </Text>
                                             <Text className="platform-quick-phrase-dock__item-category">
                                               {resolveSocialQuickPhraseCategoryName(phrase.categoryId)}
                                             </Text>
@@ -19987,8 +20159,39 @@ export function App() {
                                               ? isChineseDesktopUiLocale(locale)
                                                 ? '发送中...'
                                                 : 'Sending...'
-                                            : phrase.content}
+                                            : summary}
                                         </Text>
+                                        {phrase.replyType === 'voice' ? (
+                                          <Group gap={6} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <ActionIcon
+                                              size={22}
+                                              radius={5}
+                                              variant="subtle"
+                                              color={voicePlaying ? 'red' : 'teal'}
+                                              loading={voicePlaying && socialQuickPhraseVoicePlayback.loading}
+                                              onClick={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                void toggleSocialQuickPhraseVoicePreview(phrase);
+                                              }}
+                                              aria-label={voicePlaying ? (isChineseDesktopUiLocale(locale) ? '停止' : 'Stop') : (isChineseDesktopUiLocale(locale) ? '播放' : 'Play')}
+                                            >
+                                              {voicePlaying ? <IconPlayerStop size={13} /> : <IconPlayerPlay size={13} />}
+                                            </ActionIcon>
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              {voicePlaying
+                                                ? `${formatQuickPhraseSeconds(socialQuickPhraseVoicePlayback.current)} / ${formatQuickPhraseSeconds(voiceDuration)}`
+                                                : formatQuickPhraseSeconds(voiceDuration)}
+                                            </Text>
+                                          </Group>
+                                        ) : phrase.replyType === 'image' ? (
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <IconPhoto size={13} />
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              {isChineseDesktopUiLocale(locale) ? '点击预览' : 'Click to preview'}
+                                            </Text>
+                                          </Group>
+                                        ) : null}
                                       </UnstyledButton>
                                     );
                                   })

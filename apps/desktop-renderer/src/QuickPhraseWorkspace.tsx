@@ -27,7 +27,12 @@ import {
   IconFileExport,
   IconFileImport,
   IconFolderPlus,
+  IconMessageCircle,
+  IconPhoto,
+  IconPlayerPlay,
+  IconPlayerStop,
   IconPlus,
+  IconVolume,
   IconTrash
 } from '@tabler/icons-react';
 import type {
@@ -37,6 +42,7 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseImportRowInputV1,
   QuickPhraseListResponseV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseStatusV1,
   QuickPhraseV1,
   UpdateQuickPhraseRequestV1
@@ -69,8 +75,16 @@ type QuickPhraseCategoryEditorMode = 'idle' | 'create' | 'rename';
 type TreeCategoryKey = string;
 
 interface QuickPhraseDraft {
+  replyType: QuickPhraseReplyTypeV1;
   title: string;
   content: string;
+  remark: string;
+  mediaAssetId: string;
+  mediaObjectKey: string;
+  mediaMimeType: string;
+  mediaFileName: string;
+  mediaFileSize: number;
+  durationSeconds: number;
   categoryId: string;
   tagsText: string;
   platformScopeText: string;
@@ -121,6 +135,10 @@ type QuickPhraseTextKey =
   | 'status.enabled'
   | 'status.disabled'
   | 'status.all'
+  | 'type.all'
+  | 'type.text'
+  | 'type.image'
+  | 'type.voice'
   | 'platformExample'
   | 'platformExampleWithValue'
   | 'expandAll'
@@ -128,7 +146,11 @@ type QuickPhraseTextKey =
   | 'newCategory'
   | 'import'
   | 'newPhrase'
+  | 'newText'
+  | 'newImage'
+  | 'newVoice'
   | 'table.nameContent'
+  | 'table.type'
   | 'table.platform'
   | 'table.tags'
   | 'table.status'
@@ -147,7 +169,13 @@ type QuickPhraseTextKey =
   | 'save'
   | 'editPhrase'
   | 'phraseTitle'
+  | 'replyType'
   | 'content'
+  | 'remark'
+  | 'selectImage'
+  | 'selectVoice'
+  | 'mediaSelected'
+  | 'voiceDuration'
   | 'category'
   | 'platformScope'
   | 'platformScopeDescription'
@@ -427,6 +455,54 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'es-ES': 'Todos los estados',
     'pt-BR': 'Todos os status'
   },
+  'type.all': {
+    'zh-CN': '全部类型',
+    'en-US': 'All types',
+    'zh-TW': '全部類型',
+    'ja-JP': 'すべての種類',
+    'ko-KR': '전체 유형',
+    'th-TH': 'ทุกประเภท',
+    'vi-VN': 'Tất cả loại',
+    'id-ID': 'Semua tipe',
+    'es-ES': 'Todos los tipos',
+    'pt-BR': 'Todos os tipos'
+  },
+  'type.text': {
+    'zh-CN': '话术',
+    'en-US': 'Text',
+    'zh-TW': '話術',
+    'ja-JP': 'テキスト',
+    'ko-KR': '문구',
+    'th-TH': 'ข้อความ',
+    'vi-VN': 'Văn bản',
+    'id-ID': 'Teks',
+    'es-ES': 'Texto',
+    'pt-BR': 'Texto'
+  },
+  'type.image': {
+    'zh-CN': '图片',
+    'en-US': 'Image',
+    'zh-TW': '圖片',
+    'ja-JP': '画像',
+    'ko-KR': '이미지',
+    'th-TH': 'รูปภาพ',
+    'vi-VN': 'Hình ảnh',
+    'id-ID': 'Gambar',
+    'es-ES': 'Imagen',
+    'pt-BR': 'Imagem'
+  },
+  'type.voice': {
+    'zh-CN': '语音',
+    'en-US': 'Voice',
+    'zh-TW': '語音',
+    'ja-JP': '音声',
+    'ko-KR': '음성',
+    'th-TH': 'เสียง',
+    'vi-VN': 'Giọng nói',
+    'id-ID': 'Suara',
+    'es-ES': 'Voz',
+    'pt-BR': 'Voz'
+  },
   platformExample: {
     'zh-CN': '平台范围，例如 telegram',
     'en-US': 'Platform, e.g. telegram',
@@ -511,6 +587,42 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'es-ES': 'Nueva frase',
     'pt-BR': 'Nova frase'
   },
+  newText: {
+    'zh-CN': '新增话术',
+    'en-US': 'New Text',
+    'zh-TW': '新增話術',
+    'ja-JP': '新規テキスト',
+    'ko-KR': '문구 추가',
+    'th-TH': 'เพิ่มข้อความ',
+    'vi-VN': 'Thêm văn bản',
+    'id-ID': 'Teks baru',
+    'es-ES': 'Nuevo texto',
+    'pt-BR': 'Novo texto'
+  },
+  newImage: {
+    'zh-CN': '新增图片',
+    'en-US': 'New Image',
+    'zh-TW': '新增圖片',
+    'ja-JP': '新規画像',
+    'ko-KR': '이미지 추가',
+    'th-TH': 'เพิ่มรูปภาพ',
+    'vi-VN': 'Thêm ảnh',
+    'id-ID': 'Gambar baru',
+    'es-ES': 'Nueva imagen',
+    'pt-BR': 'Nova imagem'
+  },
+  newVoice: {
+    'zh-CN': '新增语音',
+    'en-US': 'New Voice',
+    'zh-TW': '新增語音',
+    'ja-JP': '新規音声',
+    'ko-KR': '음성 추가',
+    'th-TH': 'เพิ่มเสียง',
+    'vi-VN': 'Thêm thoại',
+    'id-ID': 'Suara baru',
+    'es-ES': 'Nueva voz',
+    'pt-BR': 'Nova voz'
+  },
   'table.nameContent': {
     'zh-CN': '名称 / 内容',
     'en-US': 'Name / Content',
@@ -522,6 +634,18 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'id-ID': 'Nama / Isi',
     'es-ES': 'Nombre / Contenido',
     'pt-BR': 'Nome / Conteúdo'
+  },
+  'table.type': {
+    'zh-CN': '类型',
+    'en-US': 'Type',
+    'zh-TW': '類型',
+    'ja-JP': '種類',
+    'ko-KR': '유형',
+    'th-TH': 'ประเภท',
+    'vi-VN': 'Loại',
+    'id-ID': 'Tipe',
+    'es-ES': 'Tipo',
+    'pt-BR': 'Tipo'
   },
   'table.platform': {
     'zh-CN': '平台',
@@ -739,6 +863,18 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'es-ES': 'Título',
     'pt-BR': 'Título'
   },
+  replyType: {
+    'zh-CN': '类型',
+    'en-US': 'Type',
+    'zh-TW': '類型',
+    'ja-JP': '種類',
+    'ko-KR': '유형',
+    'th-TH': 'ประเภท',
+    'vi-VN': 'Loại',
+    'id-ID': 'Tipe',
+    'es-ES': 'Tipo',
+    'pt-BR': 'Tipo'
+  },
   content: {
     'zh-CN': '内容',
     'en-US': 'Content',
@@ -750,6 +886,66 @@ const QUICK_PHRASE_TEXT: Record<QuickPhraseTextKey, QuickPhraseLocalizedText> = 
     'id-ID': 'Isi',
     'es-ES': 'Contenido',
     'pt-BR': 'Conteúdo'
+  },
+  remark: {
+    'zh-CN': '备注',
+    'en-US': 'Remark',
+    'zh-TW': '備註',
+    'ja-JP': 'メモ',
+    'ko-KR': '비고',
+    'th-TH': 'หมายเหตุ',
+    'vi-VN': 'Ghi chú',
+    'id-ID': 'Catatan',
+    'es-ES': 'Nota',
+    'pt-BR': 'Observação'
+  },
+  selectImage: {
+    'zh-CN': '选择图片',
+    'en-US': 'Select image',
+    'zh-TW': '選擇圖片',
+    'ja-JP': '画像を選択',
+    'ko-KR': '이미지 선택',
+    'th-TH': 'เลือกรูปภาพ',
+    'vi-VN': 'Chọn ảnh',
+    'id-ID': 'Pilih gambar',
+    'es-ES': 'Elegir imagen',
+    'pt-BR': 'Selecionar imagem'
+  },
+  selectVoice: {
+    'zh-CN': '选择OGG',
+    'en-US': 'Select OGG',
+    'zh-TW': '選擇OGG',
+    'ja-JP': 'OGGを選択',
+    'ko-KR': 'OGG 선택',
+    'th-TH': 'เลือก OGG',
+    'vi-VN': 'Chọn OGG',
+    'id-ID': 'Pilih OGG',
+    'es-ES': 'Elegir OGG',
+    'pt-BR': 'Selecionar OGG'
+  },
+  mediaSelected: {
+    'zh-CN': '已选择 {name}',
+    'en-US': 'Selected {name}',
+    'zh-TW': '已選擇 {name}',
+    'ja-JP': '{name} を選択済み',
+    'ko-KR': '{name} 선택됨',
+    'th-TH': 'เลือก {name}',
+    'vi-VN': 'Đã chọn {name}',
+    'id-ID': 'Dipilih {name}',
+    'es-ES': 'Seleccionado {name}',
+    'pt-BR': '{name} selecionado'
+  },
+  voiceDuration: {
+    'zh-CN': '{seconds}s',
+    'en-US': '{seconds}s',
+    'zh-TW': '{seconds}s',
+    'ja-JP': '{seconds}s',
+    'ko-KR': '{seconds}s',
+    'th-TH': '{seconds}s',
+    'vi-VN': '{seconds}s',
+    'id-ID': '{seconds}s',
+    'es-ES': '{seconds}s',
+    'pt-BR': '{seconds}s'
   },
   category: {
     'zh-CN': '分类',
@@ -923,10 +1119,41 @@ function quickPhraseStatusLabel(locale: Locale, status: QuickPhraseStatusV1) {
   return quickPhraseText(locale, status === 'enabled' ? 'status.enabled' : 'status.disabled');
 }
 
+function quickPhraseReplyTypeLabel(locale: Locale, replyType?: QuickPhraseReplyTypeV1 | null) {
+  const normalized = replyType === 'image' || replyType === 'voice' ? replyType : 'text';
+  return quickPhraseText(locale, `type.${normalized}` as QuickPhraseTextKey);
+}
+
+function formatDurationSeconds(seconds?: number | null) {
+  const value = Math.max(0, Math.floor(Number(seconds ?? 0)));
+  return `${value}s`;
+}
+
+function summarizePhraseContent(phrase: QuickPhraseV1) {
+  const replyType = phrase.replyType ?? 'text';
+  if (replyType === 'image') {
+    return phrase.remark || phrase.mediaFileName || phrase.media?.fileName || '-';
+  }
+  if (replyType === 'voice') {
+    const duration = phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0;
+    const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
+    return `${formatDurationSeconds(duration)}${phrase.remark ? ` · ${phrase.remark}` : fileName ? ` · ${fileName}` : ''}`;
+  }
+  return phrase.content;
+}
+
 function buildEmptyDraft(categoryId = ''): QuickPhraseDraft {
   return {
+    replyType: 'text',
     title: '',
     content: '',
+    remark: '',
+    mediaAssetId: '',
+    mediaObjectKey: '',
+    mediaMimeType: '',
+    mediaFileName: '',
+    mediaFileSize: 0,
+    durationSeconds: 0,
     categoryId,
     tagsText: '',
     platformScopeText: 'all',
@@ -949,8 +1176,16 @@ function joinLooseList(value: string[] | undefined, fallback = '') {
 
 function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
   return {
+    replyType: phrase.replyType ?? 'text',
     title: phrase.title,
     content: phrase.content,
+    remark: phrase.remark ?? '',
+    mediaAssetId: phrase.mediaAssetId ?? phrase.media?.assetId ?? '',
+    mediaObjectKey: phrase.mediaObjectKey ?? phrase.media?.objectKey ?? '',
+    mediaMimeType: phrase.mediaMimeType ?? phrase.media?.mimeType ?? '',
+    mediaFileName: phrase.mediaFileName ?? phrase.media?.fileName ?? '',
+    mediaFileSize: phrase.mediaFileSize ?? phrase.media?.fileSize ?? 0,
+    durationSeconds: phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0,
     categoryId: phrase.categoryId ?? '',
     tagsText: joinLooseList(phrase.tags),
     platformScopeText: joinLooseList(phrase.platformScope, 'all'),
@@ -962,8 +1197,16 @@ function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
 function normalizePhrasePayload(draft: QuickPhraseDraft): CreateQuickPhraseRequestV1 {
   return {
     categoryId: draft.categoryId || null,
+    replyType: draft.replyType,
     title: draft.title.trim(),
     content: draft.content.trim(),
+    remark: draft.remark.trim(),
+    mediaAssetId: draft.mediaAssetId || undefined,
+    mediaObjectKey: draft.mediaObjectKey || undefined,
+    mediaMimeType: draft.mediaMimeType || undefined,
+    mediaFileName: draft.mediaFileName || undefined,
+    mediaFileSize: draft.mediaFileSize || undefined,
+    durationSeconds: draft.durationSeconds || undefined,
     tags: splitLooseList(draft.tagsText),
     platformScope: splitLooseList(draft.platformScopeText),
     variables: splitLooseList(draft.variablesText),
@@ -1161,6 +1404,8 @@ export function QuickPhraseWorkspace({
   const [categories, setCategories] = useState<QuickPhraseCategoryV1[]>([]);
   const [phraseList, setPhraseList] = useState<QuickPhraseListResponseV1 | null>(null);
   const [statusFilter, setStatusFilter] = useState<'enabled' | 'disabled' | 'all'>('enabled');
+  const [replyTypeFilter, setReplyTypeFilter] = useState<QuickPhraseReplyTypeV1 | 'all'>('all');
+  const [tagFilter, setTagFilter] = useState('');
   const [platformFilter, setPlatformFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1176,8 +1421,15 @@ export function QuickPhraseWorkspace({
   const [draft, setDraft] = useState<QuickPhraseDraft>(() => buildEmptyDraft());
   const [importPreview, setImportPreview] = useState<QuickPhraseImportPreviewV1 | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const requestSeqRef = useRef(0);
   const initialTreeAutoExpandedRef = useRef(false);
+  const [voicePlayback, setVoicePlayback] = useState<{ phraseId: string; current: number; duration: number; loading: boolean }>({
+    phraseId: '',
+    current: 0,
+    duration: 0,
+    loading: false
+  });
   const readable = isQuickPhraseReadable(capability);
   const writable = isQuickPhraseWritable(capability);
   const cachedView = shouldUseQuickPhraseCachedView(capability);
@@ -1187,7 +1439,7 @@ export function QuickPhraseWorkspace({
     [categories, locale, phrases, searchQuery]
   );
   const treeCategoryIds = treeSections.map((section) => section.key);
-  const canReorder = writable && !searchQuery && statusFilter === 'all' && !platformFilter && phrases.length > 1;
+  const canReorder = writable && !searchQuery && statusFilter === 'all' && replyTypeFilter === 'all' && !tagFilter && !platformFilter && phrases.length > 1;
   const categoryOptions = [
     { value: '', label: quickPhraseText(locale, 'uncategorized') },
     ...categories.map((category) => ({ value: category.id, label: category.name }))
@@ -1238,6 +1490,11 @@ export function QuickPhraseWorkspace({
     };
   }, []);
 
+  useEffect(() => () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+  }, []);
+
   useEffect(() => {
     const shouldAutoExpandInitialTree =
       !initialTreeAutoExpandedRef.current && treeSections.some((section) => section.phrases.length > 0);
@@ -1274,6 +1531,8 @@ export function QuickPhraseWorkspace({
         quickPhraseClient.listPhrases({
           q: searchQuery || undefined,
           status: statusFilter === 'all' ? undefined : statusFilter,
+          replyType: replyTypeFilter === 'all' ? undefined : replyTypeFilter,
+          tag: tagFilter.trim() || undefined,
           platform: platformFilter || undefined,
           limit: QUICK_PHRASE_PAGE_LIMIT,
           offset: 0
@@ -1301,7 +1560,7 @@ export function QuickPhraseWorkspace({
       return;
     }
     void loadData('filters');
-  }, [readable, searchQuery, statusFilter, platformFilter]);
+  }, [readable, searchQuery, statusFilter, replyTypeFilter, tagFilter, platformFilter]);
 
   function openCategoryCreateModal() {
     if (!writable) {
@@ -1384,13 +1643,93 @@ export function QuickPhraseWorkspace({
     setEditorMode('edit');
   }
 
+  async function handleSelectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+    if (!writable) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const media = await quickPhraseClient.selectMedia(replyType);
+      if (!media) {
+        return;
+      }
+      setDraft((current) => ({
+        ...current,
+        replyType,
+        mediaAssetId: media.mediaAssetId,
+        mediaObjectKey: media.mediaObjectKey,
+        mediaMimeType: media.mediaMimeType,
+        mediaFileName: media.mediaFileName,
+        mediaFileSize: media.mediaFileSize,
+        durationSeconds: media.durationSeconds ?? 0
+      }));
+    } catch (mediaError) {
+      setError(normalizeQuickPhraseError(mediaError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function stopVoicePlayback() {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setVoicePlayback({ phraseId: '', current: 0, duration: 0, loading: false });
+  }
+
+  async function toggleVoicePlayback(phrase: QuickPhraseV1) {
+    if (voicePlayback.phraseId === phrase.id) {
+      stopVoicePlayback();
+      return;
+    }
+    stopVoicePlayback();
+    const assetId = phrase.mediaAssetId ?? phrase.media?.assetId ?? '';
+    if (!assetId) {
+      setError('语音不可用');
+      return;
+    }
+    setVoicePlayback({
+      phraseId: phrase.id,
+      current: 0,
+      duration: phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0,
+      loading: true
+    });
+    try {
+      const preview = await quickPhraseClient.getMediaPreview(assetId, 3600);
+      const audio = new Audio(preview.url);
+      audioRef.current = audio;
+      audio.addEventListener('timeupdate', () => {
+        setVoicePlayback((current) => current.phraseId === phrase.id ? {
+          ...current,
+          current: Math.floor(audio.currentTime),
+          duration: Math.floor(audio.duration || current.duration || phrase.durationSeconds || 0),
+          loading: false
+        } : current);
+      });
+      audio.addEventListener('ended', stopVoicePlayback);
+      audio.addEventListener('error', () => {
+        setError('播放失败');
+        stopVoicePlayback();
+      });
+      await audio.play();
+      setVoicePlayback((current) => current.phraseId === phrase.id ? { ...current, loading: false } : current);
+    } catch (playError) {
+      setError(normalizeQuickPhraseError(playError) || '播放失败');
+      stopVoicePlayback();
+    }
+  }
+
   async function handleSavePhrase() {
     if (!writable) {
       setError(formatCapabilityHint(capability, locale));
       return;
     }
     const payload = normalizePhrasePayload(draft);
-    if (!payload.title || !payload.content) {
+    if (!payload.title || (draft.replyType === 'text' && !payload.content)) {
+      setError(quickPhraseText(locale, 'error.required'));
+      return;
+    }
+    if (draft.replyType !== 'text' && !payload.mediaAssetId && !payload.mediaObjectKey) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
     }
@@ -1591,12 +1930,24 @@ export function QuickPhraseWorkspace({
       <Paper withBorder p={0} className="quick-phrase-tree-panel">
         <Stack gap={0} h="100%">
           <Group justify="space-between" align="center" gap="sm" className="quick-phrase-tree-toolbar">
-            <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm" className="quick-phrase-tree-filters">
+            <SimpleGrid cols={{ base: 1, md: 5 }} spacing="sm" className="quick-phrase-tree-filters">
               <TextInput
                 classNames={themedFieldClassNames}
                 value={searchInput}
                 onChange={(event) => setSearchInput(event.currentTarget.value)}
                 placeholder={quickPhraseText(locale, 'searchPlaceholder')}
+              />
+              <Select
+                classNames={themedSelectClassNames}
+                comboboxProps={themedComboboxProps}
+                value={replyTypeFilter}
+                onChange={(value) => setReplyTypeFilter((value as QuickPhraseReplyTypeV1 | 'all') ?? 'all')}
+                data={[
+                  { value: 'all', label: quickPhraseText(locale, 'type.all') },
+                  { value: 'text', label: quickPhraseText(locale, 'type.text') },
+                  { value: 'image', label: quickPhraseText(locale, 'type.image') },
+                  { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
+                ]}
               />
               <Select
                 classNames={themedSelectClassNames}
@@ -1608,6 +1959,12 @@ export function QuickPhraseWorkspace({
                   { value: 'disabled', label: quickPhraseText(locale, 'status.disabled') },
                   { value: 'all', label: quickPhraseText(locale, 'status.all') }
                 ]}
+              />
+              <TextInput
+                classNames={themedFieldClassNames}
+                value={tagFilter}
+                onChange={(event) => setTagFilter(event.currentTarget.value)}
+                placeholder={quickPhraseText(locale, 'table.tags')}
               />
               <TextInput
                 classNames={themedFieldClassNames}
@@ -1654,6 +2011,7 @@ export function QuickPhraseWorkspace({
 
           <Box className="quick-phrase-tree-head" role="row">
             <Text>{quickPhraseText(locale, 'table.nameContent')}</Text>
+            <Text>{quickPhraseText(locale, 'table.type')}</Text>
             <Text>{quickPhraseText(locale, 'table.platform')}</Text>
             <Text>{quickPhraseText(locale, 'table.tags')}</Text>
             <Text>{quickPhraseText(locale, 'table.status')}</Text>
@@ -1727,8 +2085,43 @@ export function QuickPhraseWorkspace({
                                       {phrase.categoryName ?? resolveCategoryLabel(categories, phrase.categoryId, locale)}
                                     </Badge>
                                   </Group>
-                                  <Text className="quick-phrase-tree-phrase-content" lineClamp={2}>{phrase.content}</Text>
+                                  <Text className="quick-phrase-tree-phrase-content" lineClamp={2}>
+                                    {summarizePhraseContent(phrase)}
+                                  </Text>
                                 </Box>
+                                <Group gap={6} wrap="nowrap" className="quick-phrase-tree-cell">
+                                  {phrase.replyType === 'voice' ? (
+                                    <ActionIcon
+                                      size="sm"
+                                      variant="light"
+                                      color={voicePlayback.phraseId === phrase.id ? 'red' : 'teal'}
+                                      loading={voicePlayback.phraseId === phrase.id && voicePlayback.loading}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        void toggleVoicePlayback(phrase);
+                                      }}
+                                      aria-label={quickPhraseReplyTypeLabel(locale, 'voice')}
+                                    >
+                                      {voicePlayback.phraseId === phrase.id ? <IconPlayerStop size={14} /> : <IconPlayerPlay size={14} />}
+                                    </ActionIcon>
+                                  ) : phrase.replyType === 'image' ? (
+                                    <IconPhoto size={16} color="var(--kt4-window-accent)" />
+                                  ) : (
+                                    <IconMessageCircle size={16} color="var(--kt4-window-muted)" />
+                                  )}
+                                  <Stack gap={0} className="quick-phrase-type-stack">
+                                    <Badge size="xs" variant="light" color={phrase.replyType === 'voice' ? 'teal' : phrase.replyType === 'image' ? 'blue' : 'gray'}>
+                                      {quickPhraseReplyTypeLabel(locale, phrase.replyType)}
+                                    </Badge>
+                                    {phrase.replyType === 'voice' ? (
+                                      <Text size="xs" c="dimmed" truncate>
+                                        {voicePlayback.phraseId === phrase.id
+                                          ? `${formatDurationSeconds(voicePlayback.current)} / ${formatDurationSeconds(voicePlayback.duration || phrase.durationSeconds || phrase.media?.durationSeconds || 0)}`
+                                          : formatDurationSeconds(phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0)}
+                                      </Text>
+                                    ) : null}
+                                  </Stack>
+                                </Group>
                                 <Group gap={5} wrap="wrap" className="quick-phrase-tree-cell">
                                   {(phrase.platformScope.length ? phrase.platformScope : ['all']).slice(0, 3).map((item) => (
                                     <Badge key={item} size="xs" variant="light" color="blue">{item}</Badge>
@@ -1839,23 +2232,94 @@ export function QuickPhraseWorkspace({
         classNames={quickPhraseModalClassNames}
       >
         <Stack gap="sm" className="quick-phrase-modal-body">
-          <TextInput
-            classNames={themedFieldClassNames}
-            label={quickPhraseText(locale, 'phraseTitle')}
-            value={draft.title}
-            disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
-          />
-          <Textarea
-            classNames={themedFieldClassNames}
-            label={quickPhraseText(locale, 'content')}
-            minRows={3}
-            maxRows={10}
-            autosize
-            value={draft.content}
-            disabled={!writable}
-            onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
-          />
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+            <Select
+              classNames={themedSelectClassNames}
+              comboboxProps={themedComboboxProps}
+              label={quickPhraseText(locale, 'replyType')}
+              value={draft.replyType}
+              data={[
+                { value: 'text', label: quickPhraseText(locale, 'type.text') },
+                { value: 'image', label: quickPhraseText(locale, 'type.image') },
+                { value: 'voice', label: quickPhraseText(locale, 'type.voice') }
+              ]}
+              disabled={!writable}
+              onChange={(value) => {
+                const replyType = value === 'image' || value === 'voice' ? value : 'text';
+                setDraft((current) => ({
+                  ...current,
+                  replyType,
+                  content: replyType === 'text' ? current.content : '',
+                  mediaAssetId: replyType === current.replyType && replyType !== 'text' ? current.mediaAssetId : '',
+                  mediaObjectKey: replyType === current.replyType && replyType !== 'text' ? current.mediaObjectKey : '',
+                  mediaMimeType: replyType === current.replyType && replyType !== 'text' ? current.mediaMimeType : '',
+                  mediaFileName: replyType === current.replyType && replyType !== 'text' ? current.mediaFileName : '',
+                  mediaFileSize: replyType === current.replyType && replyType !== 'text' ? current.mediaFileSize : 0,
+                  durationSeconds: replyType === current.replyType && replyType === 'voice' ? current.durationSeconds : 0
+                }));
+              }}
+            />
+            <TextInput
+              classNames={themedFieldClassNames}
+              label={quickPhraseText(locale, 'phraseTitle')}
+              value={draft.title}
+              disabled={!writable}
+              onChange={(event) => setDraft((current) => ({ ...current, title: event.currentTarget.value }))}
+            />
+          </SimpleGrid>
+          {draft.replyType === 'text' ? (
+            <Textarea
+              classNames={themedFieldClassNames}
+              label={quickPhraseText(locale, 'content')}
+              minRows={3}
+              maxRows={10}
+              autosize
+              value={draft.content}
+              disabled={!writable}
+              onChange={(event) => setDraft((current) => ({ ...current, content: event.currentTarget.value }))}
+            />
+          ) : (
+            <Stack gap={8} className="quick-phrase-media-editor">
+              <Group justify="space-between" align="center" wrap="nowrap">
+                <Box miw={0}>
+                  <Text size="sm" fw={650}>
+                    {draft.mediaFileName || quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+                  </Text>
+                  <Text size="xs" c="dimmed" truncate>
+                    {draft.mediaFileName
+                      ? quickPhraseText(locale, 'mediaSelected', { name: draft.mediaFileName })
+                      : draft.replyType === 'voice'
+                        ? 'OGG'
+                        : 'JPG, PNG, WebP'}
+                  </Text>
+                  {draft.replyType === 'voice' && draft.durationSeconds ? (
+                    <Text size="xs" c="dimmed">
+                      {quickPhraseText(locale, 'voiceDuration', { seconds: formatDurationSeconds(draft.durationSeconds) })}
+                    </Text>
+                  ) : null}
+                </Box>
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={draft.replyType === 'voice' ? <IconVolume size={14} /> : <IconPhoto size={14} />}
+                  disabled={!writable || saving}
+                  onClick={() => void handleSelectMedia(draft.replyType === 'voice' ? 'voice' : 'image')}
+                >
+                  {quickPhraseText(locale, draft.replyType === 'voice' ? 'selectVoice' : 'selectImage')}
+                </Button>
+              </Group>
+              <Textarea
+                classNames={themedFieldClassNames}
+                label={quickPhraseText(locale, 'remark')}
+                minRows={2}
+                maxRows={5}
+                autosize
+                value={draft.remark}
+                disabled={!writable}
+                onChange={(event) => setDraft((current) => ({ ...current, remark: event.currentTarget.value }))}
+              />
+            </Stack>
+          )}
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <Select
               classNames={themedSelectClassNames}

@@ -82,6 +82,8 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseMediaUploadResultV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -954,6 +956,10 @@ export interface DesktopBridgeApi {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  selectQuickPhraseMedia(args: {
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  }): Promise<QuickPhraseMediaUploadResultV1 | null>;
+  getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   listQuickPhraseCustomerSendStates(
     args: DesktopQuickPhraseCustomerSendStateListRequestV1
   ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
@@ -1703,6 +1709,12 @@ const bridgeApi: DesktopBridgeApi = {
   async markQuickPhraseUsage(args) {
     return invokeDesktopChannel('quick-phrase-mark-usage', args);
   },
+  async selectQuickPhraseMedia(args) {
+    return invokeDesktopChannel('quick-phrase-select-media', args);
+  },
+  async getQuickPhraseMediaPreview(args) {
+    return invokeDesktopChannel('quick-phrase-media-preview', args);
+  },
   async listQuickPhraseCustomerSendStates(args) {
     return invokeDesktopChannel('quick-phrase-customer-send-state-list', args);
   },
@@ -2170,6 +2182,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       categoryId: args?.categoryId,
       status: args?.status,
       phrasePlatform: args?.platform,
+      replyType: args?.replyType,
+      tag: args?.tag,
+      ownerQuery: args?.ownerQuery,
       limit: args?.limit,
       offset: args?.offset
     });

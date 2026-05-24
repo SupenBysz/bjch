@@ -3,6 +3,8 @@ import type {
   CreateQuickPhraseRequestV1,
   DeleteQuickPhraseCategoryResponseV1,
   DeleteQuickPhraseResponseV1,
+  QuickPhraseMediaUploadResultV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseCapabilitySnapshotV1,
   QuickPhraseCapabilityStatusV1,
   QuickPhraseCategoryListResponseV1,
@@ -18,7 +20,10 @@ import type {
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
-import type { QuickPhraseAuthContext, QuickPhraseClient } from '@kt4/communication';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import type { AssetClient, AssetServiceAuthContext, QuickPhraseAuthContext, QuickPhraseClient } from '@kt4/communication';
 import { QuickPhraseClientError } from '@kt4/communication';
 import type { AuthRuntime } from './auth-runtime';
 import type { RuntimeIdentityRuntime } from './runtime-identity';
@@ -38,11 +43,14 @@ export interface QuickPhraseRuntime {
   previewImport(payload: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitImport(importId: string): Promise<QuickPhraseImportPreviewV1>;
   exportPhrases(): Promise<QuickPhraseExportResultV1>;
+  uploadMedia(input: { replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>; filePath: string }): Promise<QuickPhraseMediaUploadResultV1>;
+  getMediaPreview(input: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   onCapabilityChanged(listener: (snapshot: QuickPhraseCapabilitySnapshotV1) => void): () => void;
 }
 
 interface QuickPhraseRuntimeOptions {
   client: QuickPhraseClient;
+  assetClient: AssetClient;
   authRuntime: AuthRuntime;
   identityRuntime: RuntimeIdentityRuntime;
   initialStatus?: QuickPhraseCapabilityStatusV1;
@@ -50,6 +58,8 @@ interface QuickPhraseRuntimeOptions {
 }
 
 const QUICK_PHRASE_CAPABILITY_TTL_MS = 15_000;
+const QUICK_PHRASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const QUICK_PHRASE_MAX_VOICE_BYTES = 20 * 1024 * 1024;
 
 function buildCorrelationId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
@@ -102,6 +112,9 @@ function buildPhraseListCacheKey(args: QuickPhraseListRequestV1) {
     args.categoryId?.trim() ?? '',
     args.status ?? '',
     args.platform?.trim() ?? '',
+    args.replyType ?? '',
+    args.tag?.trim() ?? '',
+    args.ownerQuery?.trim() ?? '',
     String(args.limit ?? 50),
     String(args.offset ?? 0)
   ].join('|');
@@ -109,6 +122,68 @@ function buildPhraseListCacheKey(args: QuickPhraseListRequestV1) {
 
 function normalizeErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? '');
+}
+
+function inferMediaMimeType(filePath: string, replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+  const extension = path.extname(filePath).toLowerCase();
+  if (replyType === 'voice') {
+    return extension === '.ogg' ? 'audio/ogg' : 'application/octet-stream';
+  }
+  switch (extension) {
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.png':
+      return 'image/png';
+    case '.webp':
+      return 'image/webp';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+function validateMediaFile(filePath: string, replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>, size: number) {
+  const extension = path.extname(filePath).toLowerCase();
+  if (replyType === 'voice') {
+    if (extension !== '.ogg') {
+      throw new Error('quick_phrase_voice_ogg_required');
+    }
+    if (size <= 0 || size > QUICK_PHRASE_MAX_VOICE_BYTES) {
+      throw new Error('quick_phrase_voice_file_size_invalid');
+    }
+    return;
+  }
+  if (!['.jpg', '.jpeg', '.png', '.webp'].includes(extension)) {
+    throw new Error('quick_phrase_image_type_invalid');
+  }
+  if (size <= 0 || size > QUICK_PHRASE_MAX_IMAGE_BYTES) {
+    throw new Error('quick_phrase_image_file_size_invalid');
+  }
+}
+
+function readOggDurationSeconds(content: Buffer) {
+  let offset = 0;
+  let maxGranule = 0n;
+  while (offset + 14 < content.length) {
+    const pageOffset = content.indexOf('OggS', offset, 'ascii');
+    if (pageOffset < 0 || pageOffset + 14 >= content.length) {
+      break;
+    }
+    const granule = content.readBigUInt64LE(pageOffset + 6);
+    if (granule > maxGranule && granule !== 0xffffffffffffffffn) {
+      maxGranule = granule;
+    }
+    const segmentCount = content[pageOffset + 26] ?? 0;
+    let pageSize = 27 + segmentCount;
+    for (let index = 0; index < segmentCount; index += 1) {
+      pageSize += content[pageOffset + 27 + index] ?? 0;
+    }
+    offset = pageOffset + Math.max(pageSize, 27);
+  }
+  if (maxGranule <= 0n) {
+    return 0;
+  }
+  return Math.max(1, Math.ceil(Number(maxGranule) / 48_000));
 }
 
 function resolveCapabilityFromError(error: unknown): QuickPhraseCapabilitySnapshotV1 | null {
@@ -206,6 +281,20 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
       teamId: identity?.customerId ?? authSnapshot.privateRuntime?.customerId,
       employeeId: identity?.memberId ?? authSnapshot.privateRuntime?.memberId,
       tenantId: identity?.tenantId ?? authSnapshot.privateRuntime?.tenantId
+    };
+  }
+
+  async function buildAssetAuthContext(): Promise<AssetServiceAuthContext> {
+    const auth = await buildAuthContext();
+    return {
+      accessToken: auth.accessToken,
+      deviceId: auth.deviceId,
+      userId: auth.userId,
+      username: auth.username,
+      tenantId: auth.tenantId ?? auth.orgId,
+      institutionId: auth.orgId ?? auth.tenantId,
+      teamId: auth.teamId,
+      scopeType: 'member'
     };
   }
 
@@ -365,6 +454,9 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
         categoryId: args.categoryId?.trim() || undefined,
         status: args.status ?? 'enabled',
         platform: args.platform?.trim() || undefined,
+        replyType: args.replyType,
+        tag: args.tag?.trim() || undefined,
+        ownerQuery: args.ownerQuery?.trim() || undefined,
         limit: args.limit ?? 50,
         offset: args.offset ?? 0
       };
@@ -458,6 +550,109 @@ export function createQuickPhraseRuntime(options: QuickPhraseRuntimeOptions): Qu
           items: Array.from(phraseListCache.values()).flatMap((entry) => entry.items),
           total: Array.from(phraseListCache.values()).reduce((count, entry) => count + entry.items.length, 0)
         })
+      );
+    },
+    async uploadMedia(input) {
+      return requestWrite(async () => {
+        const replyType = input.replyType === 'voice' ? 'voice' : 'image';
+        const filePath = `${input.filePath ?? ''}`.trim();
+        if (!filePath) {
+          throw new Error('quick_phrase_media_file_required');
+        }
+        const fileStat = await stat(filePath);
+        if (!fileStat.isFile()) {
+          throw new Error('quick_phrase_media_file_invalid');
+        }
+        validateMediaFile(filePath, replyType, fileStat.size);
+        const content = await readFile(filePath);
+        const sha256 = createHash('sha256').update(content).digest('hex');
+        const mimeType = inferMediaMimeType(filePath, replyType);
+        const fileName = path.basename(filePath);
+        const durationSeconds = replyType === 'voice' ? readOggDurationSeconds(content) : undefined;
+        if (replyType === 'voice' && !durationSeconds) {
+          throw new Error('quick_phrase_voice_duration_unavailable');
+        }
+        const auth = await buildAssetAuthContext();
+        const uploadSession = await options.assetClient.createUploadSession(
+          {
+            platform: 'desktop',
+            instanceId: auth.deviceId ?? 'desktop',
+            accountId: auth.userId ?? 'desktop-user',
+            conversationId: 'quick-reply-media',
+            kind: replyType === 'voice' ? 'audio' : 'image',
+            purpose: 'quick_reply_media',
+            preferredUploadMode: 'auto',
+            businessRefType: 'quick_reply',
+            businessRefId: `quick-reply-${Date.now()}`,
+            mimeType,
+            fileName,
+            sizeBytes: fileStat.size,
+            sha256
+          },
+          auth,
+          buildCorrelationId('quick-phrase-media-session')
+        );
+        const uploadMode = uploadSession.uploadMode === 'direct' ? 'direct' : 'proxy';
+        await options.assetClient.uploadObject(
+          uploadSession.uploadSessionId,
+          {
+            uploadMode,
+            uploadUrl: uploadSession.uploadUrl,
+            uploadHeaders: uploadSession.uploadHeaders,
+            content: content as unknown as BodyInit,
+            contentType: mimeType,
+            contentLength: fileStat.size,
+            sha256
+          },
+          auth,
+          buildCorrelationId('quick-phrase-media-upload')
+        );
+        const completion = await options.assetClient.completeUploadSession(
+          uploadSession.uploadSessionId,
+          {
+            objectKey: uploadSession.objectKey ?? '',
+            sizeBytes: fileStat.size,
+            sha256
+          },
+          auth,
+          buildCorrelationId('quick-phrase-media-complete')
+        );
+        const preview = await options.assetClient.createDownloadUrl(
+          completion.assetId,
+          { ttlSeconds: 3600 },
+          auth,
+          buildCorrelationId('quick-phrase-media-preview')
+        ).catch(() => undefined);
+        return {
+          replyType,
+          mediaAssetId: completion.assetId,
+          mediaObjectKey: completion.objectKey,
+          mediaMimeType: mimeType,
+          mediaFileName: fileName,
+          mediaFileSize: fileStat.size,
+          durationSeconds,
+          previewUrl: preview?.url
+        };
+      });
+    },
+    async getMediaPreview(input) {
+      return requestRead(
+        async () => {
+          const assetId = `${input.assetId ?? ''}`.trim();
+          if (!assetId) {
+            throw new Error('quick_phrase_media_asset_id_required');
+          }
+          const auth = await buildAssetAuthContext();
+          return options.assetClient.createDownloadUrl(
+            assetId,
+            { ttlSeconds: input.ttlSeconds ?? 3600 },
+            auth,
+            buildCorrelationId('quick-phrase-media-preview')
+          );
+        },
+        () => {
+          throw new Error('quick_phrase_media_preview_unavailable');
+        }
       );
     },
     onCapabilityChanged(listener) {

@@ -2230,6 +2230,7 @@ const contactProfileRuntime = createContactProfileRuntime({
 });
 const quickPhraseRuntime = createQuickPhraseRuntime({
   client: quickPhraseClient,
+  assetClient,
   authRuntime,
   identityRuntime: runtimeIdentityRuntime,
   initialStatus: process.env.KT4_QUICK_PHRASE_CAPABILITY_STATUS as QuickPhraseCapabilityStatusV1 | undefined,
@@ -18295,6 +18296,9 @@ ipcMain.handle(
       categoryId: request.categoryId?.trim() || undefined,
       status: request.status ?? 'enabled',
       platform: phrasePlatform,
+      replyType: request.replyType,
+      tag: request.tag?.trim() || undefined,
+      ownerQuery: request.ownerQuery?.trim() || undefined,
       limit,
       offset
     });
