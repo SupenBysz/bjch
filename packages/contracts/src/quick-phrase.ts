@@ -122,7 +122,7 @@ export interface DeleteQuickPhraseCategoryResponseV1 {
 }
 
 export interface CreateQuickPhraseRequestV1 {
-  categoryId?: string | null;
+  categoryId?: string;
   replyType?: QuickPhraseReplyTypeV1;
   title: string;
   content: string;
@@ -141,7 +141,7 @@ export interface CreateQuickPhraseRequestV1 {
 }
 
 export interface UpdateQuickPhraseRequestV1 {
-  categoryId?: string | null;
+  categoryId?: string;
   replyType?: QuickPhraseReplyTypeV1;
   title?: string;
   content?: string;

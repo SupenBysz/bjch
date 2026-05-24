@@ -1236,9 +1236,13 @@ function buildDraftFromPhrase(phrase: QuickPhraseV1): QuickPhraseDraft {
   };
 }
 
-function normalizePhrasePayload(draft: QuickPhraseDraft): CreateQuickPhraseRequestV1 {
+function normalizePhrasePayload(
+  draft: QuickPhraseDraft,
+  options: { includeEmptyCategoryId?: boolean } = {}
+): CreateQuickPhraseRequestV1 {
+  const categoryId = draft.categoryId.trim();
   return {
-    categoryId: draft.categoryId || null,
+    categoryId: categoryId || (options.includeEmptyCategoryId ? '' : undefined),
     replyType: draft.replyType,
     title: draft.title.trim(),
     content: draft.content.trim(),
@@ -1767,7 +1771,9 @@ export function QuickPhraseWorkspace({
       setError(formatCapabilityHint(capability, locale));
       return;
     }
-    const payload = normalizePhrasePayload(draft);
+    const payload = normalizePhrasePayload(draft, {
+      includeEmptyCategoryId: editorMode === 'edit'
+    });
     if (!payload.title || (draft.replyType === 'text' && !payload.content)) {
       setError(quickPhraseText(locale, 'error.required'));
       return;
