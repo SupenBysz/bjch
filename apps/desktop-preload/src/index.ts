@@ -980,6 +980,18 @@ export interface DesktopBridgeApi {
     method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
     error?: string;
   }>;
+  sendWorkspaceQuickPhraseMedia(args: {
+    platform: string;
+    instanceId: string;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    assetId: string;
+    fileName?: string;
+    mimeType?: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    error?: string;
+  }>;
   openWorkspaceCustomerPortraitPanel(args: {
     platform: string;
     instanceId: string;
@@ -1758,6 +1770,21 @@ const bridgeApi: DesktopBridgeApi = {
       viewId: `${platform}-workspace-${instanceId}`,
       text: '',
       replaceExisting: true,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async sendWorkspaceQuickPhraseMedia(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-send-quick-phrase-media', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      replyType: args?.replyType === 'voice' ? 'voice' : 'image',
+      assetId: String(args?.assetId ?? '').trim(),
+      fileName: String(args?.fileName ?? '').trim(),
+      mimeType: String(args?.mimeType ?? '').trim(),
       occurredAt: new Date().toISOString()
     });
   },

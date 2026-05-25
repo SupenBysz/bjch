@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14991,6 +14991,473 @@ function resolveRuntimeWorkspaceBrowserViewHandle(target: {
   return handle;
 }
 
+type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
+
+interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  replyType: RuntimeQuickPhraseMediaReplyType;
+  assetId: string;
+  fileName?: string;
+  mimeType?: string;
+}
+
+interface RuntimeQuickPhraseMediaSendResult {
+  ok: boolean;
+  method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+  error?: string;
+}
+
+interface DownloadedQuickPhraseMediaFile {
+  filePath: string;
+  fileName: string;
+  mimeType: string;
+  replyType: RuntimeQuickPhraseMediaReplyType;
+}
+
+function normalizeQuickPhraseMediaReplyType(value: unknown): RuntimeQuickPhraseMediaReplyType {
+  return value === 'voice' ? 'voice' : 'image';
+}
+
+function resolveQuickPhraseMediaExtension(
+  replyType: RuntimeQuickPhraseMediaReplyType,
+  mimeType?: string | null
+) {
+  const normalizedMimeType = `${mimeType ?? ''}`.toLowerCase();
+  if (normalizedMimeType.includes('jpeg')) {
+    return '.jpg';
+  }
+  if (normalizedMimeType.includes('png')) {
+    return '.png';
+  }
+  if (normalizedMimeType.includes('webp')) {
+    return '.webp';
+  }
+  if (normalizedMimeType.includes('ogg')) {
+    return '.ogg';
+  }
+  if (normalizedMimeType.includes('mpeg')) {
+    return '.mp3';
+  }
+  return replyType === 'voice' ? '.ogg' : '.png';
+}
+
+function sanitizeQuickPhraseMediaFileName(
+  rawFileName: unknown,
+  replyType: RuntimeQuickPhraseMediaReplyType,
+  mimeType?: string | null
+) {
+  const fallback = replyType === 'voice' ? 'quick-phrase-voice' : 'quick-phrase-image';
+  const basename = path.basename(`${rawFileName ?? ''}`.trim() || fallback);
+  const sanitized = basename
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120) || fallback;
+  if (path.extname(sanitized)) {
+    return sanitized;
+  }
+  return `${sanitized}${resolveQuickPhraseMediaExtension(replyType, mimeType)}`;
+}
+
+function scheduleQuickPhraseMediaTempCleanup(filePath: string) {
+  const timer = setTimeout(() => {
+    void unlink(filePath).catch(() => undefined);
+  }, 120_000);
+  if (typeof timer === 'object' && typeof timer.unref === 'function') {
+    timer.unref();
+  }
+}
+
+async function downloadQuickPhraseMediaToTempFile(
+  request: RuntimeQuickPhraseMediaSendRequest
+): Promise<DownloadedQuickPhraseMediaFile> {
+  const replyType = normalizeQuickPhraseMediaReplyType(request.replyType);
+  const assetId = `${request.assetId ?? ''}`.trim();
+  if (!assetId) {
+    throw new Error('quick_phrase_media_asset_id_required');
+  }
+
+  const preview = await quickPhraseRuntime.getMediaPreview({ assetId, ttlSeconds: 600 });
+  const response = await fetch(preview.url);
+  if (!response.ok) {
+    throw new Error(`quick_phrase_media_download_failed:${response.status}`);
+  }
+  const responseMimeType = response.headers.get('content-type') || '';
+  const mimeType = `${request.mimeType ?? ''}`.trim() || responseMimeType || (replyType === 'voice' ? 'audio/ogg' : 'image/png');
+  const content = Buffer.from(await response.arrayBuffer());
+  if (content.length <= 0) {
+    throw new Error('quick_phrase_media_download_empty');
+  }
+
+  const fileName = sanitizeQuickPhraseMediaFileName(request.fileName, replyType, mimeType);
+  const tempDirectory = path.join(app.getPath('temp'), 'bjch-quick-phrase-media');
+  await mkdir(tempDirectory, { recursive: true });
+  const uniquePrefix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const filePath = path.join(tempDirectory, `${uniquePrefix}-${fileName}`);
+  await writeFile(filePath, content);
+  scheduleQuickPhraseMediaTempCleanup(filePath);
+
+  return {
+    filePath,
+    fileName,
+    mimeType,
+    replyType
+  };
+}
+
+async function sendRuntimeQuickPhraseMediaFile(
+  handle: WorkspaceBrowserViewHandle,
+  media: DownloadedQuickPhraseMediaFile
+): Promise<RuntimeQuickPhraseMediaSendResult> {
+  const contents = handle.view.webContents;
+  const debuggerApi = contents.debugger;
+  let attachedForMedia = false;
+
+  if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
+    primaryWindow.setTopBrowserView(handle.view);
+  }
+  contents.focus();
+
+  try {
+    if (!debuggerApi.isAttached()) {
+      debuggerApi.attach('1.3');
+      attachedForMedia = true;
+    }
+
+    const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const platform = handle.binding.platform;
+    const prepareResult = await contents.executeJavaScript(
+      `(() => {
+        const token = ${JSON.stringify(token)};
+        const replyType = ${JSON.stringify(media.replyType)};
+        const platform = ${JSON.stringify(platform)};
+        const scoreInput = (input) => {
+          if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.disabled) {
+            return -100;
+          }
+          if (input.webkitdirectory) {
+            return -100;
+          }
+          const accept = String(input.accept || '').toLowerCase();
+          const source = [
+            input.id || '',
+            input.name || '',
+            input.getAttribute('aria-label') || '',
+            input.getAttribute('title') || '',
+            input.getAttribute('data-testid') || '',
+            input.getAttribute('class') || ''
+          ].join(' ').toLowerCase();
+          let score = 0;
+          if (replyType === 'image') {
+            if (/image|photo|png|jpe?g|webp/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 3;
+            }
+            if (/audio|ogg|opus/.test(accept) && !/image|photo/.test(accept)) {
+              score -= 8;
+            }
+          } else {
+            if (/audio|voice|ogg|opus/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 6;
+            }
+            if (/image|photo|video|camera/.test(accept + ' ' + source) && !/audio|voice|ogg|opus|application|\\*/.test(accept)) {
+              score -= 10;
+            }
+          }
+          if (/attach|attachment|file|media|document|photo|image|audio|voice/.test(source)) {
+            score += 2;
+          }
+          if (input.multiple) {
+            score += 1;
+          }
+          if (platform === 'whatsapp' && /document|file|attach/.test(source)) {
+            score += replyType === 'voice' ? 4 : 1;
+          }
+          if (platform === 'telegram' && /file|media|attach|document/.test(source)) {
+            score += 2;
+          }
+          return score;
+        };
+        const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+          .map((input) => ({
+            input,
+            score: scoreInput(input),
+            accept: input instanceof HTMLInputElement ? String(input.accept || '') : ''
+          }))
+          .filter((entry) => entry.score >= 0)
+          .sort((left, right) => right.score - left.score);
+        const selected = candidates[0];
+        if (!selected || !(selected.input instanceof HTMLInputElement)) {
+          return {
+            ok: false,
+            error: 'media_file_input_not_found',
+            count: document.querySelectorAll('input[type="file"]').length
+          };
+        }
+        selected.input.setAttribute('data-kt4-quick-phrase-media-token', token);
+        return {
+          ok: true,
+          token,
+          score: selected.score,
+          accept: selected.accept,
+          count: candidates.length
+        };
+      })()`,
+      true
+    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string } | null;
+
+    if (!prepareResult?.ok) {
+      return {
+        ok: false,
+        method: 'host_media_file_input',
+        error: prepareResult?.error ?? 'media_file_input_not_found'
+      };
+    }
+
+    const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
+      depth: -1,
+      pierce: true
+    }) as { root?: { nodeId?: number } };
+    const rootNodeId = Number(documentResult?.root?.nodeId);
+    if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
+      throw new Error('media_dom_root_unavailable');
+    }
+    const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
+    const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
+      nodeId: rootNodeId,
+      selector
+    }) as { nodeId?: number };
+    const inputNodeId = Number(queryResult?.nodeId);
+    if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
+      throw new Error('media_file_input_node_unavailable');
+    }
+
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      nodeId: inputNodeId,
+      files: [media.filePath]
+    });
+
+    const changeResult = await contents.executeJavaScript(
+      `(() => {
+        const token = ${JSON.stringify(token)};
+        const input = document.querySelector('input[data-kt4-quick-phrase-media-token="' + token + '"]');
+        if (!(input instanceof HTMLInputElement)) {
+          return { ok: false, error: 'media_file_input_missing_after_set' };
+        }
+        try {
+          input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+        } catch (_error) {
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return { ok: true, valueLength: String(input.value || '').length, files: input.files ? input.files.length : 0 };
+      })()`,
+      true
+    ) as { ok?: boolean; error?: string } | null;
+    if (!changeResult?.ok) {
+      return {
+        ok: false,
+        method: 'host_media_file_input',
+        error: changeResult?.error ?? 'media_file_input_change_failed'
+      };
+    }
+
+    const sendResult = await contents.executeJavaScript(
+      `(async () => {
+        const platform = ${JSON.stringify(platform)};
+        const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement) || element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          const opacity = Number.parseFloat(style.opacity || '1');
+          return rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.isFinite(opacity) &&
+            opacity > 0.1;
+        };
+        const normalizeButton = (node) => {
+          if (!(node instanceof HTMLElement)) {
+            return null;
+          }
+          if (node.matches('button, [role="button"]')) {
+            return node;
+          }
+          const closest = node.closest('button, [role="button"]');
+          return closest instanceof HTMLElement ? closest : null;
+        };
+        const buttonSource = (button) => [
+          button.getAttribute('aria-label') || '',
+          button.getAttribute('title') || '',
+          button.getAttribute('data-testid') || '',
+          button.getAttribute('data-icon') || '',
+          button.getAttribute('id') || '',
+          button.getAttribute('class') || '',
+          String(button.textContent || '').replace(/\\s+/g, ' ').trim(),
+          Array.from(button.querySelectorAll('[data-icon], [data-testid], [aria-label], [title], [class*="send" i], .icon-send'))
+            .slice(0, 8)
+            .map((child) => [
+              child.getAttribute('aria-label') || '',
+              child.getAttribute('title') || '',
+              child.getAttribute('data-testid') || '',
+              child.getAttribute('data-icon') || '',
+              child.getAttribute('class') || ''
+            ].join(' '))
+            .join(' ')
+        ].join(' ').toLowerCase();
+        const hasVisibleSendIcon = (button) => {
+          const iconSelector = platform === 'telegram'
+            ? '.icon-send, [class*="icon-send"], [class*="send" i]'
+            : 'span[data-icon*="send" i], [data-icon*="send" i], [class*="send" i]';
+          return Array.from(button.querySelectorAll(iconSelector)).some(isVisibleElement);
+        };
+        const isSafeSendButton = (node) => {
+          const button = normalizeButton(node);
+          if (!(button instanceof HTMLElement) || !isVisibleElement(button)) {
+            return null;
+          }
+          if (button instanceof HTMLButtonElement && button.disabled) {
+            return null;
+          }
+          if (button.getAttribute('aria-disabled') === 'true') {
+            return null;
+          }
+          const source = buttonSource(button);
+          const explicitSend = /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
+          const sendIcon = hasVisibleSendIcon(button);
+          if (!explicitSend && !sendIcon) {
+            return null;
+          }
+          if (/search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !explicitSend && !sendIcon) {
+            return null;
+          }
+          return button;
+        };
+        const selectors = platform === 'telegram'
+          ? [
+              'button[aria-label*="Send" i]',
+              '[role="button"][aria-label*="Send" i]',
+              'button[aria-label*="发送"]',
+              '[role="button"][aria-label*="发送"]',
+              'button[title*="Send" i]',
+              '[role="button"][title*="Send" i]',
+              '.btn-send',
+              '[class*="btn-send"]',
+              'button:has(.icon-send)',
+              '.Button:has(.icon-send)',
+              'button[class*="send" i]',
+              '[role="button"][class*="send" i]'
+            ]
+          : [
+              'div[role="button"][aria-label*="Send" i]',
+              'button[aria-label*="Send" i]',
+              '[role="button"][aria-label*="发送"]',
+              'button[aria-label*="发送"]',
+              'div[role="button"]:has(span[data-icon*="send" i])',
+              'button:has(span[data-icon*="send" i])',
+              '[data-icon*="send" i]',
+              '[data-testid*="send" i]'
+            ];
+        const findButton = () => {
+          const scopedRoots = [
+            ...Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="media" i], [data-testid*="conversation" i]')),
+            document
+          ];
+          for (const root of scopedRoots) {
+            for (const selector of selectors) {
+              let nodes = [];
+              try {
+                nodes = Array.from(root.querySelectorAll(selector));
+              } catch (_error) {
+                nodes = [];
+              }
+              for (const node of nodes) {
+                const button = isSafeSendButton(node);
+                if (button) {
+                  return button;
+                }
+              }
+            }
+          }
+          return null;
+        };
+        const startedAt = Date.now();
+        let button = findButton();
+        while (!(button instanceof HTMLElement) && Date.now() - startedAt < 8000) {
+          await sleep(160);
+          button = findButton();
+        }
+        if (!(button instanceof HTMLElement)) {
+          return { ok: false, method: 'host_media_button', error: 'media_send_button_not_found' };
+        }
+        button.click();
+        await sleep(500);
+        return { ok: true, method: 'host_media_button' };
+      })()`,
+      true
+    ) as RuntimeQuickPhraseMediaSendResult | null;
+
+    return {
+      ok: sendResult?.ok === true,
+      method: sendResult?.method ?? 'host_quick_phrase_media_send',
+      ...(sendResult?.error ? { error: sendResult.error } : {})
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    if (attachedForMedia && !contents.isDestroyed()) {
+      try {
+        if (debuggerApi.isAttached()) {
+          debuggerApi.detach();
+        }
+      } catch (error) {
+        console.warn('[runtime-bridge] quick phrase media debugger detach failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+}
+
+async function triggerRuntimeQuickPhraseMediaSend(
+  request: RuntimeQuickPhraseMediaSendRequest
+): Promise<RuntimeQuickPhraseMediaSendResult> {
+  const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+  if (!handle) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: 'workspace_browser_handle_not_found'
+    };
+  }
+
+  try {
+    const media = await downloadQuickPhraseMediaToTempFile(request);
+    return sendRuntimeQuickPhraseMediaFile(handle, media);
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
 async function injectRuntimeComposerText(
   request: RuntimeComposerTextInjectionRequestV1
 ): Promise<RuntimeComposerTextInjectionResultV1> {
@@ -18691,6 +19158,30 @@ ipcMain.handle(
     }
 
     return triggerRuntimeQuickPhraseSend(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-send-quick-phrase-media',
+  async (
+    _event,
+    request: RuntimeQuickPhraseMediaSendRequest
+  ): Promise<RuntimeQuickPhraseMediaSendResult> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale quick phrase media send request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'runtime_controller_not_found'
+      };
+    }
+
+    return triggerRuntimeQuickPhraseMediaSend(request);
   }
 );
 
