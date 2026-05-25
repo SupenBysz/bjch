@@ -5281,6 +5281,88 @@ async function openWorkspaceCustomerPortraitPanel(args: {
   }
 }
 
+async function closeWorkspaceCustomerPortraitPanel(args: {
+  platform?: string;
+  instanceId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return { ok: false, error: 'missing_target' };
+  }
+
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
+    return { ok: false, error: 'unsupported_platform' };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'missing_handle' };
+  }
+
+  try {
+    const closed = await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        if (typeof window.__kt4CloseCustomerPortraitPanel === 'function') {
+          return window.__kt4CloseCustomerPortraitPanel();
+        }
+        return false;
+      })()`,
+      true
+    );
+    return closed === true ? { ok: true } : { ok: false, error: 'customer_portrait_panel_unavailable' };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function closeWorkspaceContactProfilePanel(args: {
+  platform?: string;
+  instanceId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return { ok: false, error: 'missing_target' };
+  }
+
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
+    return { ok: false, error: 'unsupported_platform' };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'missing_handle' };
+  }
+
+  try {
+    const closed = await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        if (typeof window.__kt4CloseContactProfileInjectedPanel === 'function') {
+          return window.__kt4CloseContactProfileInjectedPanel();
+        }
+        const root = document.getElementById('kt4-contact-profile-panel-root');
+        const targets = [document.documentElement, document.body].filter(Boolean);
+        targets.forEach((target) => {
+          target.classList.remove('kt4-contact-profile-dock-active');
+          target.style.removeProperty('--kt4-contact-profile-panel-toolbar-offset');
+          target.style.removeProperty('--kt4-contact-profile-panel-width');
+          target.style.removeProperty('--kt4-contact-profile-panel-dock-reserve');
+        });
+        if (root) {
+          root.remove();
+          return true;
+        }
+        return false;
+      })()`,
+      true
+    );
+    return closed === true ? { ok: true } : { ok: false, error: 'contact_profile_panel_unavailable' };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function forceWorkspaceRuntimeReinject(args: {
   platform: string;
   instanceId: string;
@@ -18616,6 +18698,20 @@ ipcMain.handle(
   'kt4-desktop:runtime-open-customer-portrait-panel',
   async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
     return openWorkspaceCustomerPortraitPanel(request ?? {});
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-close-customer-portrait-panel',
+  async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
+    return closeWorkspaceCustomerPortraitPanel(request ?? {});
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-close-contact-profile-panel',
+  async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
+    return closeWorkspaceContactProfilePanel(request ?? {});
   }
 );
 

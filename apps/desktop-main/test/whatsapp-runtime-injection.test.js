@@ -1219,7 +1219,7 @@ test('social quick toolbar anchors to webview viewport right edge', () => {
   assert.match(source, /function createPortraitIconMarkup\(\)/);
   assert.match(source, /portraitButton\.title = '客户画像'/);
   assert.match(source, /portraitIntent\.placeholder = '例如：判断成交可能性、价格敏感、下一步跟进策略'/);
-  assert.match(source, /kt4-social-quick-toolbar__panel--portrait\{width:min\(420px,calc\(100vw - 48px\)\);/);
+  assert.match(source, /kt4-social-quick-toolbar__panel--portrait\{width:var\(--kt4-social-portrait-panel-width,min\(420px,calc\(100vw - 48px\)\)\);/);
   assert.match(source, /chartType: chartType,/);
   assert.match(source, /mode: 'data_collection'/);
   assert.match(source, /status: 'pinned'/);

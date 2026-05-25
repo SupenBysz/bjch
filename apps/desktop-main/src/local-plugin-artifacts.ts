@@ -2199,6 +2199,10 @@ const contactProfileInjectedPanelRuntime = String.raw`
         window.__kt4RefreshContactProfileInjectedPanel = function(input) {
           void refreshPanel(input || {});
         };
+        window.__kt4CloseContactProfileInjectedPanel = function() {
+          closePanel();
+          return true;
+        };
       }
 
       return {

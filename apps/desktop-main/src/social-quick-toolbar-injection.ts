@@ -8,6 +8,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
     const styleId = 'kt4-social-quick-toolbar-style';
     const stateKey = '__kt4SocialQuickToolbar';
     const toolbarWidth = 48;
+    const portraitPanelWidth = 420;
     const composerReserveWidth = toolbarWidth + 4;
     const outgoingMessagePaddingRight = 86;
     const featureConfig = window.__kt4SocialQuickToolbarFeatures || {};
@@ -43,6 +44,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar-root{position:fixed;top:0;right:0;bottom:0;width:48px;height:100vh;z-index:2147483645;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;}',
         '.kt4-social-quick-toolbar-root[data-kt4-theme="light"]{color-scheme:light;}',
         '.kt4-social-quick-toolbar-root[data-kt4-rail="false"]{width:0;}',
+        'html.kt4-social-portrait-dock-active,html.kt4-social-portrait-dock-active body{overflow-x:hidden!important;}',
+        'html.kt4-social-portrait-dock-active #app,html.kt4-social-portrait-dock-active #root{box-sizing:border-box!important;width:calc(100vw - var(--kt4-social-portrait-dock-reserve,420px))!important;max-width:calc(100vw - var(--kt4-social-portrait-dock-reserve,420px))!important;min-width:0!important;transition:width 180ms cubic-bezier(.2,.8,.2,1),max-width 180ms cubic-bezier(.2,.8,.2,1);}',
         '.kt4-social-quick-toolbar{position:relative;width:48px;height:100%;display:flex;flex-direction:column;align-items:stretch;pointer-events:none;}',
         '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar{width:0;}',
         '.kt4-social-quick-toolbar__rail{width:48px;height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 2px 2px;background:#111;border-left:1px solid rgba(255,212,125,.16);box-shadow:-12px 0 30px rgba(0,0,0,.18);pointer-events:auto;}',
@@ -86,8 +89,8 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         '.kt4-social-quick-toolbar__phrase-category{flex:0 0 auto;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:620;color:#f3c86b;}',
         '.kt4-social-quick-toolbar__phrase-content{margin-top:4px;font-size:12px;line-height:1.42;color:rgba(226,232,240,.66);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}',
         '.kt4-social-quick-toolbar__feedback{padding:0 14px 12px;font-size:12px;line-height:1.4;color:#bdf7d8;}',
-        '.kt4-social-quick-toolbar__panel--portrait{width:min(420px,calc(100vw - 48px));}',
-        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar__panel--portrait{width:min(420px,100vw);}',
+        '.kt4-social-quick-toolbar__panel--portrait{width:var(--kt4-social-portrait-panel-width,min(420px,calc(100vw - 48px)));}',
+        '.kt4-social-quick-toolbar-root[data-kt4-rail="false"] .kt4-social-quick-toolbar__panel--portrait{width:var(--kt4-social-portrait-panel-width,min(420px,100vw));}',
         '.kt4-social-quick-toolbar__intent{width:100%;min-height:58px;box-sizing:border-box;margin-top:12px;border-radius:13px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:#fff;outline:0;padding:9px 11px;font:inherit;font-size:13px;line-height:1.45;resize:none;}',
         '.kt4-social-quick-toolbar__intent::placeholder{color:rgba(226,232,240,.48);}',
         '.kt4-social-quick-toolbar__intent:focus{border-color:rgba(213,168,79,.38);box-shadow:0 0 0 3px rgba(213,168,79,.11);}',
@@ -1304,6 +1307,34 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
       ensureOutgoingMessageOffset();
     }
 
+    function applyPortraitDockReserve() {
+      const offset = showRail ? toolbarWidth : 0;
+      const availableWidth = Math.max(0, window.innerWidth - offset);
+      const panelWidth = Math.min(portraitPanelWidth, availableWidth);
+      const reserveWidth = Math.min(window.innerWidth, panelWidth + offset);
+      const targets = [document.documentElement, document.body].filter(Boolean);
+      root.dataset.kt4PortraitOpen = 'true';
+      root.style.setProperty('--kt4-social-portrait-panel-width', panelWidth + 'px');
+      root.style.setProperty('--kt4-social-portrait-dock-reserve', reserveWidth + 'px');
+      targets.forEach(function(target) {
+        target.classList.add('kt4-social-portrait-dock-active');
+        target.style.setProperty('--kt4-social-portrait-panel-width', panelWidth + 'px');
+        target.style.setProperty('--kt4-social-portrait-dock-reserve', reserveWidth + 'px');
+      });
+    }
+
+    function clearPortraitDockReserve() {
+      const targets = [document.documentElement, document.body].filter(Boolean);
+      delete root.dataset.kt4PortraitOpen;
+      root.style.removeProperty('--kt4-social-portrait-panel-width');
+      root.style.removeProperty('--kt4-social-portrait-dock-reserve');
+      targets.forEach(function(target) {
+        target.classList.remove('kt4-social-portrait-dock-active');
+        target.style.removeProperty('--kt4-social-portrait-panel-width');
+        target.style.removeProperty('--kt4-social-portrait-dock-reserve');
+      });
+    }
+
     function ensureRootMounted() {
       const host = resolveToolbarHost();
       patchHostPosition(host);
@@ -2015,6 +2046,11 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
 
     function renderPortrait() {
       portraitPanel.hidden = !portraitState.open;
+      if (portraitState.open) {
+        applyPortraitDockReserve();
+      } else {
+        clearPortraitDockReserve();
+      }
       portraitButton.dataset.active = portraitState.open ? 'true' : 'false';
       portraitIntent.value = portraitState.intent;
       chartSegments.forEach(function(button) {
@@ -2903,6 +2939,7 @@ const SOCIAL_QUICK_TOOLBAR_INJECTION_SCRIPT = String.raw`
         if (root.parentElement) {
           root.parentElement.removeChild(root);
         }
+        clearPortraitDockReserve();
         restoreComposerOffset(composerOffsetHost);
         restorePreviewOffsets();
         restoreOutgoingMessageOffsets();

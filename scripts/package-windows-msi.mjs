@@ -31,16 +31,19 @@ const localizedMsiPath = path.join(rootDir, 'release', `宝金出海-${version}-
 const licenseRtfPath = path.join(outputDir, 'License.rtf');
 const wixlArch = arch === 'arm64' ? 'x64' : arch;
 
-const MSI_PRODUCT_NAME = 'BJCH';
+const MSI_LANGUAGE = '2052';
+const MSI_CULTURE = 'zh-CN';
+const MSI_PRODUCT_NAME = '宝金出海';
+const MSI_SHORTCUT_NAME = '宝金出海';
 const MSI_INSTALL_FOLDER_NAME = 'BJCH';
 const MSI_MANUFACTURER = 'KT4';
 const MSI_UPGRADE_CODES = {
-  x64: '1B21ACA5-1CCB-4B39-AA27-D7267E2262FB',
-  arm64: '620372E9-9F1B-4D28-8841-429852B0ED70'
+  x64: '58CFD5BF-50AC-5435-8589-B3EA96CEFE5D',
+  arm64: '7AC60D94-4902-5F46-A3C6-6435C34125F0'
 };
-const MSI_REGISTRY_ROOT = 'HKLM';
-const MSI_INSTALL_SCOPE = 'perMachine';
-const MSI_INSTALL_ROOT_ID = 'ProgramFiles64Folder';
+const MSI_REGISTRY_ROOT = 'HKCU';
+const MSI_INSTALL_SCOPE = 'perUser';
+const MSI_INSTALL_ROOT_ID = 'LocalAppDataFolder';
 
 if (!fs.existsSync(sourceDir)) {
   throw new Error(`Windows app directory is missing: ${sourceDir}. Run package:win:${arch}:dir first.`);
@@ -53,11 +56,11 @@ fs.rmSync(outputDir, { recursive: true, force: true });
 fs.mkdirSync(outputDir, { recursive: true });
 fs.mkdirSync(finalOutputDir, { recursive: true });
 
-const componentRefs = ['ApplicationShortcut'];
+const componentRefs = ['ApplicationShortcut', 'DesktopShortcut'];
 const installTree = renderDirectory(sourceDir, 'INSTALLFOLDER', '');
 const wxs = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="1033" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
+  <Product Id="*" Name="${MSI_PRODUCT_NAME}" Language="${MSI_LANGUAGE}" Version="${version}" Manufacturer="${MSI_MANUFACTURER}" UpgradeCode="${MSI_UPGRADE_CODES[arch]}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="${MSI_INSTALL_SCOPE}" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
@@ -66,18 +69,26 @@ const wxs = `<?xml version="1.0" encoding="UTF-8"?>
     <UIRef Id="WixUI_Minimal" />
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="${MSI_INSTALL_ROOT_ID}">
+        <Directory Id="LocalProgramsFolder" Name="Programs">
           <Directory Id="INSTALLFOLDER" Name="${MSI_INSTALL_FOLDER_NAME}">
 ${indent(installTree, 10)}
           </Directory>
+        </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
         <Directory Id="ApplicationProgramsFolder" Name="${MSI_PRODUCT_NAME}">
-          <Component Id="ApplicationShortcut" Guid="${stableGuid(`shortcut:${arch}`)}" Win64="yes">
-            <Shortcut Id="ApplicationStartMenuShortcut" Name="${MSI_PRODUCT_NAME}" Description="${MSI_PRODUCT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
+          <Component Id="ApplicationShortcut" Guid="${stableGuid(`start-menu-shortcut:${arch}`)}" Win64="yes">
+            <Shortcut Id="ApplicationStartMenuShortcut" Name="${MSI_SHORTCUT_NAME}" Description="${MSI_SHORTCUT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
             <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
             <RegistryValue Root="${MSI_REGISTRY_ROOT}" Key="Software\\KT4\\BJCH" Name="installed-${arch}" Type="integer" Value="1" KeyPath="yes" />
           </Component>
         </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="${stableGuid(`desktop-shortcut:${arch}`)}" Win64="yes">
+          <Shortcut Id="ApplicationDesktopShortcut" Name="${MSI_SHORTCUT_NAME}" Description="${MSI_SHORTCUT_NAME}" Target="[INSTALLFOLDER]bjch.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="${MSI_REGISTRY_ROOT}" Key="Software\\KT4\\BJCH" Name="desktop-shortcut-${arch}" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
       </Directory>
     </Directory>
     <Feature Id="DefaultFeature" Title="${MSI_PRODUCT_NAME}" Level="1">
@@ -93,7 +104,9 @@ fs.writeFileSync(
   [
     '{\\rtf1\\ansi\\deff0',
     '{\\fonttbl{\\f0 Tahoma;}}',
-    '\\fs18 BJCH Desktop Client\\par',
+    '\\fs18 宝金出海 / BJCH Desktop Client\\par',
+    '\\par',
+    '安装本软件即表示您同意按照所在组织的授权和使用规则使用本软件。\\par',
     '\\par',
     "By installing this software, you agree to use it according to your organization's license and usage rules.\\par",
     '}'
@@ -143,6 +156,8 @@ if (wixlPath) {
     'WixToolset.UI.wixext',
     '-arch',
     wixlArch,
+    '-culture',
+    MSI_CULTURE,
     '-d',
     `SourceDir=${sourceDir}`,
     '-intermediatefolder',

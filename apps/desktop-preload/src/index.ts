@@ -987,6 +987,20 @@ export interface DesktopBridgeApi {
     ok: boolean;
     error?: string;
   }>;
+  closeWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceContactProfilePanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -1751,6 +1765,28 @@ const bridgeApi: DesktopBridgeApi = {
     const platform = String(args?.platform ?? '').trim();
     const instanceId = String(args?.instanceId ?? '').trim();
     return invokeDesktopChannel('runtime-open-customer-portrait-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async closeWorkspaceCustomerPortraitPanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-close-customer-portrait-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async closeWorkspaceContactProfilePanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-close-contact-profile-panel', {
       platform,
       accountId: instanceId,
       instanceId,

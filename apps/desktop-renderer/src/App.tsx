@@ -848,6 +848,20 @@ type DesktopBridgeApi = {
     ok: boolean;
     error?: string;
   }>;
+  closeWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceContactProfilePanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -9983,6 +9997,7 @@ export function App() {
   const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
   const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
+  const [socialCustomerPortraitDockOpen, setSocialCustomerPortraitDockOpen] = useState(false);
   const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
   const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
   const [socialQuickPhraseCategoryId, setSocialQuickPhraseCategoryId] = useState('');
@@ -13204,6 +13219,7 @@ export function App() {
     setSocialQuickPhraseQuery('');
     setSocialQuickPhraseFeedback('');
     setSocialQuickPhraseSentStates({});
+    setSocialCustomerPortraitDockOpen(false);
   }, [selectedPlatform, selectedInstance?.instanceId, socialQuickPhraseConversationKey]);
 
   useEffect(() => {
@@ -16538,11 +16554,56 @@ export function App() {
     setIsPlatformAsideExpanded(false);
     setSocialContactProfileDockOpen(true);
     setSocialQuickPhraseDockOpen(false);
+    closeCustomerPortraitPanelFromWorkspace();
     setFloatingNav(null);
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
     void persistWorkspaceSection('platform');
   };
+
+  function closeCustomerPortraitPanelFromWorkspace() {
+    setSocialCustomerPortraitDockOpen(false);
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    void bridge
+      .closeWorkspaceCustomerPortraitPanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok && result.error !== 'customer_portrait_panel_unavailable' && result.error !== 'missing_handle') {
+          console.warn('customer_portrait_panel_close_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        console.warn('customer_portrait_panel_close_failed', error);
+      });
+  }
+
+  function closeContactProfilePanelFromWorkspace() {
+    setSocialContactProfileDockOpen(false);
+    setContactProfilePendingContextSwitch(null);
+    setContactProfileFocusRequest(null);
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    void bridge
+      .closeWorkspaceContactProfilePanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok && result.error !== 'contact_profile_panel_unavailable' && result.error !== 'missing_handle') {
+          console.warn('contact_profile_panel_close_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        console.warn('contact_profile_panel_close_failed', error);
+      });
+  }
 
   const handleOpenCustomerPortraitFromToolRail = () => {
     if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
@@ -16550,7 +16611,8 @@ export function App() {
     }
 
     setSocialQuickPhraseDockOpen(false);
-    setSocialContactProfileDockOpen(false);
+    closeContactProfilePanelFromWorkspace();
+    setSocialCustomerPortraitDockOpen(true);
     void bridge
       .openWorkspaceCustomerPortraitPanel({
         platform: selectedPlatform,
@@ -16558,10 +16620,12 @@ export function App() {
       })
       .then((result) => {
         if (!result.ok) {
+          setSocialCustomerPortraitDockOpen(false);
           console.warn('customer_portrait_panel_open_failed', result.error);
         }
       })
       .catch((error) => {
+        setSocialCustomerPortraitDockOpen(false);
         console.warn('customer_portrait_panel_open_failed', error);
       });
   };
@@ -16583,6 +16647,7 @@ export function App() {
       setIsPlatformAsideExpanded(false);
       setSocialContactProfileDockOpen(true);
       setSocialQuickPhraseDockOpen(false);
+      closeCustomerPortraitPanelFromWorkspace();
       setContactProfilePendingContextSwitch(null);
       setContactProfileFocusRequest(null);
       resetContactProfilePanelForContextSwitch(null);
@@ -20246,7 +20311,7 @@ export function App() {
                                   radius={8}
                                   variant="subtle"
                                   className="platform-tool-rail__button"
-                                  data-active="false"
+                                  data-active={socialCustomerPortraitDockOpen ? 'true' : 'false'}
                                   disabled={!canUseCustomerPortraitTool}
                                   aria-label={isChineseDesktopUiLocale(locale) ? '客户画像' : 'Customer portrait'}
                                   onClick={handleOpenCustomerPortraitFromToolRail}
@@ -20282,7 +20347,8 @@ export function App() {
                                     setSocialQuickPhraseDockOpen((current) => {
                                       const nextOpen = !current;
                                       if (nextOpen) {
-                                        setSocialContactProfileDockOpen(false);
+                                        closeContactProfilePanelFromWorkspace();
+                                        closeCustomerPortraitPanelFromWorkspace();
                                       }
                                       return nextOpen;
                                     });
