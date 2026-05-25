@@ -1,49 +1,45 @@
-# Changelog
+# 更新日志
 
-This changelog is maintained from repository iteration history.
+本文件根据仓库迭代历史维护，用于记录近期功能、修复、发布和文档治理情况。
 
-## 2026-05-25 - Recent Iteration Summary
+## 2026-05-25 - 近 7 天迭代汇总
 
-Source window: 2026-05-18 to 2026-05-25.
+统计范围：2026-05-18 至 2026-05-25。
 
-Repository role: KT4 desktop client for social platform workspaces, translation, customer profile side panels, quick replies, and release packaging.
+仓库职责：KT4 桌面客户端，支撑社交平台工作区、翻译、客户画像侧栏、快捷回复和版本发布。
 
-Highlights:
-- Released desktop versions 4.1.2, 4.1.5, 4.1.6, 4.2.0, and 4.2.1.
-- Improved startup assets, release packaging, MSI packaging rules, and update publishing.
-- Stabilized Telegram and WhatsApp conversation row decorations and customer profile side panels.
-- Added multimedia quick replies with image and OGG voice upload, preview, tag filtering, and media sending.
-- Localized translation channel labels and refined platform workspace chrome.
+更新重点：
+- 发布桌面端 4.1.2、4.1.5、4.1.6、4.2.0 和 4.2.1。
+- 优化启动资源、发布打包、MSI 打包规则和更新发布流程。
+- 稳定 Telegram 与 WhatsApp 会话行标记、客户画像侧栏和工作区外框。
+- 新增图片与 OGG 语音快捷回复，支持上传、预览、标签筛选和媒体发送。
+- 本地化翻译通道文案，并优化平台工作区交互。
 
-Commit log:
-- 2026-05-25 `134d48d` fix: improve social quick phrase media sending
-- 2026-05-25 `d3511bb` chore: release desktop 4.2.1
-- 2026-05-25 `3753b59` fix: avoid null quick phrase category id
-- 2026-05-25 `10952d1` fix: keep windows msi machine scoped
-- 2026-05-25 `06d57fc` release: publish desktop 4.2.0
-- 2026-05-25 `80aa2be` fix: localize desktop translation channel labels
-- 2026-05-25 `f7ffc3d` perf: optimize desktop startup assets and packaging
-- 2026-05-25 `ad7278a` fix: use supported platform selector for quick replies
-- 2026-05-25 `7bd277f` fix: expose quick reply media upload entry
-- 2026-05-25 `183e13e` feat: support multimedia quick replies
-- 2026-05-25 `3ff764d` Release desktop client 4.1.6
-- 2026-05-21 `f90fb82` chore(desktop): release 4.1.5
-- 2026-05-21 `2089d09` fix(desktop): tune home divider theme colors
-- 2026-05-21 `618e914` fix(desktop): align team tabs in header
-- 2026-05-21 `97a2976` fix(desktop): refine statusbar ready icon
-- 2026-05-21 `ac50294` feat(desktop): refine update window and workspace chrome
-- 2026-05-21 `bbdae54` fix(desktop): preserve telegram header height
-- 2026-05-21 `d1d1e36` feat(desktop): dock contact profile actions
-- 2026-05-21 `05fcd31` fix(desktop): stabilize telegram topic list decorations
-- 2026-05-20 `d255830` fix(desktop): speed up contact list tag decorations
-- 2026-05-20 `f8cc913` fix(desktop): restore contact profile injected form
-- 2026-05-20 `877d4e0` fix(desktop): optimize contact profile side dock form
-- 2026-05-20 `c8b9bb6` fix: stabilize whatsapp row decorations
-- 2026-05-20 `fcd2ad8` fix(desktop): stabilize telegram list decorations
-- 2026-05-20 `fe0f60c` feat(desktop): improve duplicate fan tickets and profile sync
-- 2026-05-19 `d546268` docs: add desktop client wiki
-- 2026-05-19 `d97eb28` fix(desktop): handle translation auth expiry once
-- 2026-05-18 `d981e08` chore(desktop): release 4.1.2
-- 2026-05-18 `50c69e2` fix(desktop): restore single customer portrait tool entry
-- 2026-05-18 `c414480` fix(desktop): align telegram list tag layout
-- 2026-05-18 `6b33742` fix: stabilize conversation display translations
+提交明细：
+- 2026-05-25 `134d48d` 修复：优化社交快捷话术媒体发送。
+- 2026-05-25 `d3511bb` 维护：发布桌面端 4.2.1。
+- 2026-05-25 `3753b59` 修复：避免快捷话术分类 ID 为空导致异常。
+- 2026-05-25 `10952d1` 修复：保持 Windows MSI 机器级安装范围。
+- 2026-05-25 `06d57fc` 发布：发布桌面端 4.2.0。
+- 2026-05-25 `80aa2be` 修复：本地化桌面端翻译通道文案。
+- 2026-05-25 `f7ffc3d` 性能：优化桌面端启动资源和打包流程。
+- 2026-05-25 `ad7278a` 修复：快捷回复使用受支持的平台选择器。
+- 2026-05-25 `7bd277f` 修复：显示快捷回复媒体上传入口。
+- 2026-05-25 `183e13e` 新增：支持多媒体快捷回复。
+- 2026-05-25 `3ff764d` 维护：发布桌面客户端 4.1.6。
+- 2026-05-21 `f90fb82` 维护：发布桌面端 4.1.5。
+- 2026-05-21 `2089d09` 修复：调整首页分隔线主题色。
+- 2026-05-21 `618e914` 修复：对齐头部团队标签。
+- 2026-05-21 `97a2976` 修复：优化状态栏就绪图标。
+- 2026-05-21 `ac50294` 新增：优化更新窗口和工作区外框。
+- 2026-05-21 `bbdae54` 修复：保留 Telegram 头部高度。
+- 2026-05-21 `d1d1e36` 新增：固定客户画像操作入口。
+- 2026-05-21 `05fcd31` 修复：稳定 Telegram 话题列表标记。
+- 2026-05-20 `d255830` 修复：加速联系人列表标签标记。
+- 2026-05-20 `f8cc913` 修复：恢复客户画像注入表单。
+- 2026-05-20 `877d4e0` 修复：优化客户画像侧边栏表单。
+- 2026-05-20 `c8b9bb6` 修复：稳定 WhatsApp 行标记。
+- 2026-05-20 `fcd2ad8` 修复：稳定 Telegram 列表标记。
+- 2026-05-20 `fe0f60c` 新增：优化重复粉丝工单和画像同步。
+- 2026-05-19 `d546268` 文档：补充桌面客户端 Wiki 文档。
+- 2026-05-19 `d97eb28` 修复：翻译授权过期时仅处理一次。
