@@ -19,16 +19,58 @@ import { t } from './i18n/t';
 type Locale = DesktopUiLocale;
 type LanguagePickerField = 'account' | 'customer' | 'defaultCustomer' | 'ui';
 
-const UI_LANGUAGE_GROUPS = [
-  {
-    id: 'asia',
-    items: DESKTOP_UI_LANGUAGE_OPTIONS.filter((item) => item.group === 'asia')
-  },
-  {
-    id: 'west',
-    items: DESKTOP_UI_LANGUAGE_OPTIONS.filter((item) => item.group === 'west')
+type UiLanguageOptionView = (typeof DESKTOP_UI_LANGUAGE_OPTIONS)[number];
+
+function parseUiLanguageOptions(value: string | null): UiLanguageOptionView[] {
+  if (!value) {
+    return DESKTOP_UI_LANGUAGE_OPTIONS;
   }
-] as const;
+  try {
+    const parsed = JSON.parse(value) as { languages?: unknown } | unknown[];
+    const rawItems = Array.isArray(parsed) ? parsed : Array.isArray(parsed.languages) ? parsed.languages : [];
+    const seen = new Set<DesktopUiLocale>();
+    const options = rawItems
+      .map((item) => {
+        if (!item || typeof item !== 'object') {
+          return null;
+        }
+        const record = item as Record<string, unknown>;
+        const locale = normalizeDesktopUiLocale(record.value ?? record.code);
+        if (!locale || seen.has(locale)) {
+          return null;
+        }
+        const local = DESKTOP_UI_LANGUAGE_OPTIONS.find((option) => option.value === locale);
+        if (!local) {
+          return null;
+        }
+        seen.add(locale);
+        return {
+          value: locale,
+          nativeName: typeof record.nativeName === 'string' && record.nativeName.trim() ? record.nativeName.trim() : local.nativeName,
+          zh: typeof record.zh === 'string' && record.zh.trim() ? record.zh.trim() : local.zh,
+          en: typeof record.en === 'string' && record.en.trim() ? record.en.trim() : local.en,
+          group: record.group === 'west' ? 'west' : 'asia'
+        } satisfies UiLanguageOptionView;
+      })
+      .filter((item): item is UiLanguageOptionView => Boolean(item));
+    return options.length > 0 ? options : DESKTOP_UI_LANGUAGE_OPTIONS;
+  } catch {
+    return DESKTOP_UI_LANGUAGE_OPTIONS;
+  }
+}
+
+function buildUiLanguageGroups(items: UiLanguageOptionView[]) {
+  return [
+    {
+      id: 'asia',
+      items: items.filter((item) => item.group === 'asia')
+    },
+    {
+      id: 'west',
+      items: items.filter((item) => item.group === 'west')
+    }
+  ] as const;
+}
 
 type LanguagePickerGroupView = {
   id: string;
@@ -87,16 +129,18 @@ export function LanguagePickerApp() {
   const locale = resolveLocale(params.get('locale'));
   const field = resolveField(params.get('field'));
   const selectedValue = params.get('selected') ?? '';
+  const uiLanguagesQuery = params.get('uiLanguages');
   const theme = resolveWindowThemeFromLocation();
   const bridge = (window as Window & { kt4Desktop?: LanguagePickerBridgeApi }).kt4Desktop;
   const [query, setQuery] = useState('');
+  const uiLanguageGroups = useMemo(() => buildUiLanguageGroups(parseUiLanguageOptions(uiLanguagesQuery)), [uiLanguagesQuery]);
 
   const title = t(locale, `languagePicker.title.${field}`);
   const subtitle = t(locale, `languagePicker.subtitle.${field}`);
 
   const filteredGroups = useMemo<LanguagePickerGroupView[]>(() => {
     if (field === 'ui') {
-      return UI_LANGUAGE_GROUPS.map((group) => ({
+      return uiLanguageGroups.map((group) => ({
         id: group.id,
         title: resolveDesktopUiGroupLabel(locale, group.id),
         items: group.items
@@ -120,7 +164,7 @@ export function LanguagePickerApp() {
           label: resolvePortLanguageLabel(locale, item.value)
         }))
     })).filter((group) => group.items.length > 0);
-  }, [field, locale, query]);
+  }, [field, locale, query, uiLanguageGroups]);
 
   const selectedFlag = resolvePortLanguageFlag(selectedValue);
   const selectedLabel = field === 'ui' ? resolveUiLanguageLabel(locale, selectedValue) : resolvePortLanguageLabel(locale, selectedValue);

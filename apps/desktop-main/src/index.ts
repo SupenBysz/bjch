@@ -203,6 +203,7 @@ import {
   type TranslationProvider
 } from '@kt4/translation';
 import { createAuthRuntime } from './auth-runtime';
+import { createClientLanguageRuntime } from './client-language-runtime';
 import { createAvatarCacheRuntime } from './avatar-cache-runtime';
 import {
   createContactProfileCacheRuntime,
@@ -303,7 +304,7 @@ const APP_VERSION = GENERATED_APP_VERSION;
 const execFileAsync = promisify(execFile);
 type DesktopBrandLocale = DesktopUiLocale;
 let desktopBrandLocaleOverride: DesktopBrandLocale | null = null;
-const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'es-ES', 'pt-BR'];
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'my', 'es-ES', 'pt-BR'];
 
 function toAnnouncementLocale(locale: DesktopBrandLocale): AnnouncementLocaleV1 {
   return locale === 'en-US' ? 'en-US' : 'zh-CN';
@@ -1123,6 +1124,20 @@ const authRuntime = createAuthRuntime({
   publicBrandInstitutionId
 });
 
+const clientLanguageRuntime = createClientLanguageRuntime({
+  authClient: createAuthClient({
+    authBaseUrl,
+    clientMode: runtimeContext.options.runtimeMode,
+    clientTag: 'kt4-desktop-client',
+    clientBranch: 'mainline',
+    contractMode: 'kt4',
+    clientType: 'desktop-client',
+    clientVersion: APP_VERSION
+  }),
+  appVersion: APP_VERSION,
+  cacheFilePath: () => path.join(app.getPath('userData'), 'state', 'client-ui-languages.json')
+});
+
 function isDesktopBrandRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -1195,15 +1210,23 @@ function normalizeDesktopBrandLocale(value: unknown): DesktopBrandLocale | null 
   return normalizeDesktopUiLocale(value);
 }
 
+function isDesktopBrandLocaleAvailable(locale: DesktopBrandLocale | null | undefined) {
+  if (!locale) {
+    return false;
+  }
+  return clientLanguageRuntime.snapshot().options.some((option) => option.value === locale);
+}
+
 function resolveDesktopBrandLocale(): DesktopBrandLocale {
-  if (desktopBrandLocaleOverride) {
+  if (desktopBrandLocaleOverride && isDesktopBrandLocaleAvailable(desktopBrandLocaleOverride)) {
     return desktopBrandLocaleOverride;
   }
-  try {
-    return resolveDesktopUiLocale(app.getLocale(), 'zh-CN');
-  } catch {
-    return 'zh-CN';
+  const snapshot = clientLanguageRuntime.snapshot();
+  const systemLocale = normalizeDesktopUiLocale(app.getLocale());
+  if (systemLocale && isDesktopBrandLocaleAvailable(systemLocale)) {
+    return systemLocale;
   }
+  return snapshot.defaultLocale || 'zh-CN';
 }
 
 function resolveLocalizedBrandText(value: Kt4LocalizedTextV1 | undefined, locale: DesktopBrandLocale) {
@@ -10920,6 +10943,16 @@ function buildThemedRendererQuery(query: Record<string, string>, theme?: Desktop
     : query;
 }
 
+function buildClientUiLanguagePickerQueryPayload() {
+  const snapshot = clientLanguageRuntime.snapshot();
+  return JSON.stringify({
+    defaultLocale: snapshot.defaultLocale,
+    source: snapshot.source,
+    configVersion: snapshot.configVersion,
+    languages: snapshot.options
+  });
+}
+
 function resolveDesktopStartupLogoUrl(): string | null {
   const candidates = [
     path.resolve(__dirname, '../../../resources/icons/bjch-logo-dark-rounded.png'),
@@ -16841,7 +16874,8 @@ async function openLanguagePickerWindow(
       modal: 'language-picker',
       locale: args.locale,
       field: args.field,
-      selected: args.selectedValue?.trim() ?? ''
+      selected: args.selectedValue?.trim() ?? '',
+      uiLanguages: isUiLanguagePicker ? buildClientUiLanguagePickerQueryPayload() : ''
     }, theme)).catch((error) => {
       if (!handle.settled) {
         handle.settled = true;
@@ -19573,7 +19607,7 @@ ipcMain.handle('kt4-desktop:get-auth-snapshot', async (): Promise<DesktopAuthSna
 
 ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: string } | string) => {
   const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
-  if (locale) {
+  if (locale && isDesktopBrandLocaleAvailable(locale)) {
     setDesktopBrandLocale(locale);
     void applyWorkspaceRuntimeUiLocaleToAll(locale);
   }
@@ -21248,6 +21282,12 @@ async function runDesktopStartupSequence(source = 'startup') {
   appStartupInFlight = (async () => {
     try {
       updateStartupStatus({ phase: 'starting', target: 'unknown' });
+      await clientLanguageRuntime.restore();
+      void clientLanguageRuntime.refresh('desktop-client-languages-startup').then(() => {
+        const locale = resolveDesktopBrandLocale();
+        syncDesktopBrandPresentation();
+        void applyWorkspaceRuntimeUiLocaleToAll(locale);
+      });
       await createStartupWindow();
       applyMacOSDockIcon();
       configureGeolocationPermissions();

@@ -7,6 +7,7 @@ export const SUPPORTED_DESKTOP_UI_LOCALES = [
   'th-TH',
   'vi-VN',
   'id-ID',
+  'my',
   'es-ES',
   'pt-BR'
 ] as const;
@@ -32,6 +33,7 @@ export const DESKTOP_UI_LANGUAGE_OPTIONS: DesktopUiLanguageOption[] = [
   { value: 'th-TH', nativeName: 'ไทย', zh: '泰语', en: 'Thai', group: 'asia' },
   { value: 'vi-VN', nativeName: 'Tiếng Việt', zh: '越南语', en: 'Vietnamese', group: 'asia' },
   { value: 'id-ID', nativeName: 'Bahasa Indonesia', zh: '印尼语', en: 'Indonesian', group: 'asia' },
+  { value: 'my', nativeName: 'မြန်မာ', zh: '缅甸语', en: 'Burmese', group: 'asia' },
   { value: 'es-ES', nativeName: 'Español', zh: '西班牙语', en: 'Spanish', group: 'west' },
   { value: 'pt-BR', nativeName: 'Português', zh: '葡萄牙语（巴西）', en: 'Portuguese (BR)', group: 'west' }
 ];
@@ -55,6 +57,9 @@ export function normalizeDesktopUiLocale(value: unknown): DesktopUiLocale | null
   }
   if (lowered === 'en' || lowered === 'en-us' || lowered === 'en-gb') {
     return 'en-US';
+  }
+  if (lowered === 'my' || lowered === 'my-mm' || lowered === 'burmese') {
+    return 'my';
   }
   return null;
 }
@@ -80,6 +85,7 @@ const DESKTOP_UI_DISPLAY_TRANSLATION_TARGET_LANG: Record<DesktopUiLocale, string
   'th-TH': 'th-TH',
   'vi-VN': 'vi-VN',
   'id-ID': 'id-ID',
+  'my': 'my',
   'es-ES': 'es-ES',
   'pt-BR': 'pt-BR'
 };

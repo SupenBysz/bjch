@@ -123,6 +123,30 @@ export interface Kt4ClientEffectiveConfigV1 {
   updatedAt?: string;
 }
 
+export interface Kt4ClientLanguageV1 {
+  code: string;
+  nameZh?: string;
+  nameEn?: string;
+  nativeName?: string;
+  flag?: string;
+  group?: 'asia' | 'west' | string;
+  enabled?: boolean;
+  isDefault?: boolean;
+  sortOrder?: number;
+  resourceStatus?: 'ready' | 'partial' | 'missing' | string;
+  minClientVersion?: string;
+  remark?: string;
+  updatedAt?: string;
+}
+
+export interface Kt4ClientLanguageConfigV1 {
+  languages: Kt4ClientLanguageV1[];
+  defaultLocale?: string;
+  configVersion?: string;
+  updatedAt?: string;
+  source?: string;
+}
+
 export interface Kt4ExchangeResultV1 {
   accessToken: string;
   refreshToken: string;

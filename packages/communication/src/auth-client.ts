@@ -4,6 +4,7 @@ import type {
   Kt4ClientThemeV1,
   Kt4DeviceTokenExchangeResultV1,
   Kt4ClientEffectiveConfigV1,
+  Kt4ClientLanguageConfigV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
   Kt4LocalizedTextV1,
@@ -43,6 +44,7 @@ export interface AuthClient extends ServiceClient {
   getPublicBrandProfile(correlationId: string, request?: PublicBrandProfileRequest): Promise<Kt4BrandProfileV1>;
   getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
   getClientEffectiveConfig(accessToken: string, correlationId: string): Promise<Kt4ClientEffectiveConfigV1>;
+  getClientLanguages(correlationId: string): Promise<Kt4ClientLanguageConfigV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   changePassword(
     accessToken: string,
@@ -275,6 +277,17 @@ function normalizeKt4ClientEffectiveConfig(value: unknown): Kt4ClientEffectiveCo
   return {
     ...normalized,
     brand: normalizeKt4BrandProfile(normalized.brand) ?? normalized.brand
+  };
+}
+
+function normalizeKt4ClientLanguageConfig(value: unknown): Kt4ClientLanguageConfigV1 | undefined {
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+  const normalized = value as unknown as Kt4ClientLanguageConfigV1;
+  return {
+    ...normalized,
+    languages: Array.isArray(normalized.languages) ? normalized.languages : []
   };
 }
 
@@ -569,6 +582,24 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       const config = normalizeKt4ClientEffectiveConfig(response.data);
       if (!config) {
         throw new Error('kt4_client_effective_config_invalid');
+      }
+      return config;
+    },
+    async getClientLanguages(correlationId) {
+      const response = await kt4Gateway.send<never, Kt4ClientLanguageConfigV1>({
+        method: 'GET',
+        endpoint: '/api/v1/client/languages',
+        correlationId,
+        timeoutMs: 3000
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_client_languages_failed');
+      }
+
+      const config = normalizeKt4ClientLanguageConfig(response.data);
+      if (!config) {
+        throw new Error('kt4_client_languages_invalid');
       }
       return config;
     },

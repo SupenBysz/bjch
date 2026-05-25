@@ -1501,7 +1501,7 @@ declare global {
   }
 }
 
-const LOGIN_COPY: Record<
+const LOGIN_COPY: Partial<Record<
   Locale,
   {
     eyebrow: string;
@@ -1564,7 +1564,7 @@ const LOGIN_COPY: Record<
     save: string;
     cancel: string;
   }
-> = {
+>> = {
   'zh-CN': {
     eyebrow: '业务作业端',
     title: '欢迎登录',
@@ -2189,7 +2189,7 @@ const DEBUG_QUICK_LOGIN_ACCOUNTS: Array<{
 
 const DEFAULT_DEBUG_LOGIN_ACCOUNT = DEBUG_QUICK_LOGIN_ACCOUNTS[0] ?? null;
 
-const LOGIN_SCENE_COPY: Record<
+const LOGIN_SCENE_COPY: Partial<Record<
   Locale,
   {
     title: string;
@@ -2203,7 +2203,7 @@ const LOGIN_SCENE_COPY: Record<
     register: string;
     version: string;
   }
-> = {
+>> = {
   'zh-CN': {
     title: '欢迎登录',
     leadLines: [
@@ -2859,6 +2859,7 @@ const WORKBENCH_SUGGESTION_ITEMS: Record<Locale, string[]> = {
   'th-TH': ['คำทักทายมาตรฐาน', 'ติดตามใบเสนอราคา', 'กระตุ้นให้ยืนยัน'],
   'vi-VN': ['Lời chào chuẩn', 'Phản hồi báo giá', 'Nhắc xác nhận'],
   'id-ID': ['Sapaan standar', 'Tindak lanjut harga', 'Pengingat konfirmasi'],
+  'my': ['စံနှုတ်ဆက်စာ', 'စျေးနှုန်းနောက်ဆက်တွဲ', 'အတည်ပြုရန် သတိပေးစာ'],
   'es-ES': ['Bienvenida estándar', 'Seguimiento de precio', 'Solicitud de confirmación'],
   'pt-BR': ['Boas-vindas padrão', 'Acompanhamento de preço', 'Pedido de confirmação']
 };
@@ -2872,6 +2873,7 @@ const WORKBENCH_QUICK_ACTION_ITEMS: Record<Locale, string[]> = {
   'th-TH': ['ฉีดใหม่', 'เปิดสรุปดีบัก', 'ดูตัวอย่างในหน้าต่าง'],
   'vi-VN': ['Chèn lại', 'Mở tóm tắt gỡ lỗi', 'Xem trước trong cửa sổ'],
   'id-ID': ['Suntik ulang', 'Buka ringkasan debug', 'Pratinjau di jendela'],
+  'my': ['runtime ပြန်ထည့်ရန်', 'debug အကျဉ်းချုပ် ဖွင့်ရန်', 'ပြတင်းပေါက်ဖြင့် ကြည့်ရန်'],
   'es-ES': ['Reinyectar runtime', 'Abrir resumen de depuración', 'Previsualizar en ventana'],
   'pt-BR': ['Reinjetar runtime', 'Abrir resumo de depuração', 'Pré-visualizar em janela']
 };
@@ -5775,7 +5777,7 @@ const DEFAULT_DESKTOP_BRAND_PROFILE: Kt4BrandProfileV1 = {
   clientTheme: DEFAULT_CLIENT_THEME,
   enabled: true
 };
-const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'es-ES', 'pt-BR'];
+const BRAND_LOCALIZED_FIELD_LOCALES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'th-TH', 'vi-VN', 'id-ID', 'my', 'es-ES', 'pt-BR'];
 
 function normalizeBrandText(value: unknown) {
   return `${value ?? ''}`.trim();
@@ -10181,8 +10183,8 @@ export function App() {
 
   const isAuthenticated = auth?.status === 'authenticated';
   const copyLocale: AnnouncementLocaleV1 = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
-  const copy = LOGIN_COPY[locale];
-  const loginSceneCopy = LOGIN_SCENE_COPY[locale];
+  const copy = LOGIN_COPY[locale] ?? LOGIN_COPY['en-US']!;
+  const loginSceneCopy = LOGIN_SCENE_COPY[locale] ?? LOGIN_SCENE_COPY['en-US']!;
   const loginSceneThemeToggleLabel =
     colorMode === 'light'
       ? resolveDesktopUiLocalizedText(locale, {
