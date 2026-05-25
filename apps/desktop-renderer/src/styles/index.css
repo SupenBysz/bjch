@@ -1,0 +1,22 @@
+@import '../styles.css';
+
+.desktop-modal-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  color: #6b7280;
+  background: transparent;
+  font-size: 13px;
+}
+
+.desktop-modal-loading--error {
+  color: #b42318;
+}
+
+.workspace-tool-lazy-fallback {
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  color: #6b7280;
+  font-size: 13px;
+}

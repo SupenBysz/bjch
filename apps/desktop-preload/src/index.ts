@@ -33,6 +33,7 @@ import type {
   AnnouncementOpenSourceV1,
   ClientAnnouncementSnapshotV1,
   ClientAnnouncementV1,
+  DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopSupportAddMessageRequestV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
@@ -46,6 +47,12 @@ import type {
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
   DesktopSupportAttachmentPreviewV1,
   Kt4InvitationAcceptRequestV1,
   Kt4InvitationAcceptResultV1,
@@ -75,6 +82,8 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseMediaUploadResultV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -92,6 +101,9 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopPlatformInstanceStatusV1,
   DesktopSocialProxyProtocolV1,
   DesktopTeamCreateRequestV1,
@@ -135,6 +147,14 @@ type DesktopConsumptionModeSwitchResult = {
 };
 
 type DesktopWindowTheme = 'light' | 'dark';
+
+export interface DesktopAuthSessionExpiredPayload {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+}
 
 export type DesktopStartupPhase =
   | 'starting'
@@ -611,6 +631,7 @@ export interface DesktopBridgeApi {
   retryStartup(): Promise<void>;
   exitStartup(): Promise<void>;
   onStartupStatusChanged(listener: (status: DesktopStartupStatusPayload) => void): () => void;
+  onAuthSessionExpired(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
   setUiLocale(args: { locale: DesktopUiLocale }): Promise<{ locale: DesktopUiLocale; appTitle: string }>;
   getLoginDiagnostics(): Promise<DesktopLoginDiagnosticsV1>;
@@ -757,6 +778,15 @@ export interface DesktopBridgeApi {
   applyDuplicateFanDecision(
     args: DesktopDuplicateFanApplyDecisionRequestV1
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1>;
+  listBindableValidContactTickets(
+    args: DesktopValidContactBindableTicketListRequestV1
+  ): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  listValidContactPlatformAccountCandidates(
+    args: DesktopValidContactPlatformAccountCandidateListRequestV1
+  ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  bindSelectedValidContactPlatformAccountToTicket(
+    args: DesktopValidContactBindSelectedPlatformAccountRequestV1
+  ): Promise<DesktopValidContactAccountBindingListResponseV1>;
   getDuplicateFanWorkbenchSnapshot(): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
   importDuplicateFanCurrentItems(
     args: DesktopDuplicateFanWorkbenchImportRequestV1
@@ -926,6 +956,63 @@ export interface DesktopBridgeApi {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  selectQuickPhraseMedia(args: {
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  }): Promise<QuickPhraseMediaUploadResultV1 | null>;
+  getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
+  listQuickPhraseCustomerSendStates(
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
+  upsertQuickPhraseCustomerSendState(
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1>;
+  injectWorkspaceComposerText(args: {
+    platform: string;
+    instanceId: string;
+    text: string;
+    replaceExisting?: boolean;
+  }): Promise<RuntimeComposerTextInjectionResultV1>;
+  sendWorkspaceQuickPhrase(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }>;
+  sendWorkspaceQuickPhraseMedia(args: {
+    platform: string;
+    instanceId: string;
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+    assetId: string;
+    fileName?: string;
+    mimeType?: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    error?: string;
+  }>;
+  openWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceContactProfilePanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -955,6 +1042,7 @@ export interface DesktopBridgeApi {
   getAppUpdateState(): Promise<DesktopAppUpdateStateV1>;
   checkForAppUpdate(args?: { manual?: boolean }): Promise<DesktopAppUpdateStateV1>;
   downloadAppUpdate(): Promise<DesktopAppUpdateStateV1>;
+  openAppUpdatePackageDownload(args: { package: DesktopAppUpdatePackageV1 }): Promise<void>;
   cancelAppUpdateDownload(): Promise<DesktopAppUpdateStateV1>;
   openDownloadedAppUpdate(): Promise<DesktopAppUpdateStateV1>;
   ignoreAppUpdateVersion(args?: { version?: string | null }): Promise<DesktopAppUpdateStateV1>;
@@ -1055,6 +1143,7 @@ export interface RuntimeBridgeApi {
     currentAccountUid?: string;
     currentAccountPhone?: string;
     force?: boolean;
+    decorationMode?: 'all' | 'contact_only' | 'duplicate_only';
   }): Promise<RuntimeConversationListDecorationsResultV1>;
   loadContactProfilePanel(
     args: Omit<RuntimeContactProfilePanelLoadRequestV1, 'platform' | 'viewId' | 'accountId' | 'occurredAt'> & {
@@ -1237,6 +1326,12 @@ const bridgeApi: DesktopBridgeApi = {
       listener(status);
     };
     return onDesktopChannel('startup-status-changed', handler);
+  },
+  onAuthSessionExpired(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, payload: DesktopAuthSessionExpiredPayload) => {
+      listener(payload);
+    };
+    return onDesktopChannel('auth-session-expired', handler);
   },
   async getAuthSnapshot() {
     return invokeDesktopChannel('get-auth-snapshot');
@@ -1436,6 +1531,15 @@ const bridgeApi: DesktopBridgeApi = {
   async applyDuplicateFanDecision(args) {
     return invokeDesktopChannel('duplicate-fan-apply-decision', args);
   },
+  async listBindableValidContactTickets(args) {
+    return invokeDesktopChannel('valid-contact-list-bindable-tickets', args);
+  },
+  async listValidContactPlatformAccountCandidates(args) {
+    return invokeDesktopChannel('valid-contact-list-platform-account-candidates', args);
+  },
+  async bindSelectedValidContactPlatformAccountToTicket(args) {
+    return invokeDesktopChannel('valid-contact-bind-selected-platform-account-to-ticket', args);
+  },
   async getDuplicateFanWorkbenchSnapshot() {
     return invokeDesktopChannel('duplicate-fan-workbench-snapshot');
   },
@@ -1631,6 +1735,92 @@ const bridgeApi: DesktopBridgeApi = {
   async markQuickPhraseUsage(args) {
     return invokeDesktopChannel('quick-phrase-mark-usage', args);
   },
+  async selectQuickPhraseMedia(args) {
+    return invokeDesktopChannel('quick-phrase-select-media', args);
+  },
+  async getQuickPhraseMediaPreview(args) {
+    return invokeDesktopChannel('quick-phrase-media-preview', args);
+  },
+  async listQuickPhraseCustomerSendStates(args) {
+    return invokeDesktopChannel('quick-phrase-customer-send-state-list', args);
+  },
+  async upsertQuickPhraseCustomerSendState(args) {
+    return invokeDesktopChannel('quick-phrase-customer-send-state-upsert', args);
+  },
+  async injectWorkspaceComposerText(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-inject-composer-text', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      text: String(args?.text ?? ''),
+      replaceExisting: args?.replaceExisting !== false,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async sendWorkspaceQuickPhrase(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-send-quick-phrase', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      text: '',
+      replaceExisting: true,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async sendWorkspaceQuickPhraseMedia(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-send-quick-phrase-media', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      replyType: args?.replyType === 'voice' ? 'voice' : 'image',
+      assetId: String(args?.assetId ?? '').trim(),
+      fileName: String(args?.fileName ?? '').trim(),
+      mimeType: String(args?.mimeType ?? '').trim(),
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async openWorkspaceCustomerPortraitPanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-open-customer-portrait-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async closeWorkspaceCustomerPortraitPanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-close-customer-portrait-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      occurredAt: new Date().toISOString()
+    });
+  },
+  async closeWorkspaceContactProfilePanel(args) {
+    const platform = String(args?.platform ?? '').trim();
+    const instanceId = String(args?.instanceId ?? '').trim();
+    return invokeDesktopChannel('runtime-close-contact-profile-panel', {
+      platform,
+      accountId: instanceId,
+      instanceId,
+      viewId: `${platform}-workspace-${instanceId}`,
+      occurredAt: new Date().toISOString()
+    });
+  },
   async previewQuickPhraseImport(args) {
     return invokeDesktopChannel('quick-phrase-import-preview', args);
   },
@@ -1699,6 +1889,9 @@ const bridgeApi: DesktopBridgeApi = {
   },
   async downloadAppUpdate() {
     return invokeDesktopChannel('download-app-update');
+  },
+  async openAppUpdatePackageDownload(args) {
+    return invokeDesktopChannel('open-app-update-package-download', args);
   },
   async cancelAppUpdateDownload() {
     return invokeDesktopChannel('cancel-app-update-download');
@@ -1898,7 +2091,11 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       currentAccountUid: typeof args?.currentAccountUid === 'string' ? args.currentAccountUid : undefined,
       currentAccountPhone: typeof args?.currentAccountPhone === 'string' ? args.currentAccountPhone : undefined,
       rows: Array.isArray(args?.rows) ? args.rows : [],
-      force: args?.force === true
+      force: args?.force === true,
+      decorationMode:
+        args?.decorationMode === 'contact_only' || args?.decorationMode === 'duplicate_only'
+          ? args.decorationMode
+          : 'all'
     });
   },
   async loadContactProfilePanel(args) {
@@ -2048,6 +2245,9 @@ const runtimeBridgeApi: RuntimeBridgeApi = {
       categoryId: args?.categoryId,
       status: args?.status,
       phrasePlatform: args?.platform,
+      replyType: args?.replyType,
+      tag: args?.tag,
+      ownerQuery: args?.ownerQuery,
       limit: args?.limit,
       offset: args?.offset
     });

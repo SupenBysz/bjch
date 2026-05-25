@@ -8,6 +8,26 @@ test('workspace browser opens external chat links in popup instead of current so
 
   assert.match(source, /function openWorkspaceExternalLinkPopup\(/);
   assert.match(source, /function handleWorkspaceExternalNavigation\(/);
+  assert.match(source, /function isSuppressedWorkspaceExternalNavigation\(/);
+  assert.match(source, /function recoverSuppressedWhatsAppLoginRedirect\(/);
+  assert.match(source, /wa_web_access_token/);
+  assert.match(source, /whatsapp stale access cookie cleared after login redirect/);
+  assert.match(source, /WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS/);
+  assert.match(source, /function configureManagedBrowserUserAgentFallback\(/);
+  assert.match(source, /app\.userAgentFallback = userAgent/);
+  assert.match(source, /function applyManagedBrowserUserAgentToWebContents\(/);
+  assert.match(source, /targetWebContents\.session\.setUserAgent\(userAgent\)/);
+  assert.match(source, /function ensureWorkspaceManagedBrowserRequestHeaderHook\(/);
+  assert.match(source, /urls: \['https:\/\/web\.whatsapp\.com\/\*'\]/);
+  assert.match(source, /details\.resourceType !== 'mainFrame'/);
+  assert.match(source, /mergeWorkspaceWhatsAppMainFrameRequestHeaders/);
+  assert.match(source, /headers\['Sec-Fetch-Mode'\] = 'navigate'/);
+  assert.match(source, /headers\['sec-ch-ua'\] = clientHints\['sec-ch-ua'\]/);
+  assert.match(source, /binding\.platform !== 'whatsapp'/);
+  assert.match(source, /host === 'facebook\.com'/);
+  assert.match(source, /parsed\.pathname === '\/login\.php'/);
+  assert.match(source, /\^https:\\\/\\\/web\\\.whatsapp\\\.com/);
+  assert.match(source, /suppressed workspace external navigation/);
   assert.match(source, /view\.webContents\.setWindowOpenHandler\(\(\{ url \}\) => \{/);
   assert.match(source, /handleWorkspaceExternalNavigation\(url, binding, 'window-open'\)/);
   assert.match(source, /view\.webContents\.on\('will-navigate', \(event, url\) => \{/);

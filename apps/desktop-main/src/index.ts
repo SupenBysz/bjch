@@ -1,9 +1,9 @@
-import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type WebContents } from 'electron';
+import { app, BrowserView, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, session, shell, webContents, type BrowserWindowConstructorOptions, type MessageBoxOptions, type Session, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { Resolver } from 'node:dns/promises';
+import { Resolver, lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, statfs, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,6 +69,7 @@ import type {
   PatchContactProfileRequestV1,
   ConversationEventV1,
   DesktopAuthSnapshotV1,
+  DesktopAppUpdatePackageV1,
   DesktopAppUpdateStateV1,
   DesktopSupportLocalAttachmentInputV1,
   DesktopDuplicateFanApplyDecisionRequestV1,
@@ -85,10 +86,21 @@ import type {
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
   DesktopDuplicateFanWorkbenchSnapshotV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1,
+  DesktopValidContactRuntimeContactSyncRecordV1,
+  DesktopValidContactRuntimePlatformAccountSnapshotRequestV1,
   DesktopConsumptionModePolicyV1,
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginNetworkProbeV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopSystemInfoV1,
   DesktopSystemNetworkTypeV1,
   DesktopPlatformInstanceV1,
@@ -173,7 +185,14 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1
 } from '@kt4/contracts';
-import { buildWhatsAppDirectChatUrl, isChineseDesktopUiLocale, normalizeDesktopUiLocale, normalizeWhatsAppPhoneInput, resolveDesktopUiLocale } from '@kt4/contracts';
+import {
+  buildWhatsAppDirectChatUrl,
+  isChineseDesktopUiLocale,
+  normalizeDesktopUiLocale,
+  normalizeWhatsAppPhoneInput,
+  resolveDesktopUiLocale,
+  resolveDisplayTranslationTargetLanguage
+} from '@kt4/contracts';
 import type { PluginLoadPlan, PluginPreparedArtifacts } from '@kt4/plugin-host';
 import type { PrivateMirrorIntentV1, PrivateNotificationIntentV1, PrivateRiskIntentV1 } from '@kt4/private-mode';
 import { createPrivateModeModuleSkeleton } from '@kt4/private-mode';
@@ -200,6 +219,7 @@ import { registerSupportIpcHandlers } from './support-ipc';
 import { createSupportRuntime } from './support-runtime';
 import { createDuplicateFanRuntime } from './duplicate-fan-runtime';
 import { createDuplicateFanWorkbenchRuntime } from './duplicate-fan-workbench-runtime';
+import { createValidContactRuntimeContactSyncOutbox } from './valid-contact-runtime-sync-outbox';
 import { createEntitlementRuntime } from './entitlement-runtime';
 import { createConsumptionModeRuntime } from './consumption-mode-runtime';
 import { buildConversationArchiveGapFillTranslationRequests } from './conversation-archive-gap-fill';
@@ -800,6 +820,102 @@ function normalizeConfiguredText(value: string | undefined | null) {
   return trimmed || undefined;
 }
 
+interface NetworkProbeDnsTarget {
+  dnsServer: string;
+  lookupHost: string;
+}
+
+interface NetworkProbeHttpTarget {
+  url: string;
+}
+
+function resolveUrlHostname(value: string | undefined | null) {
+  const normalized = normalizeConfiguredBaseUrl(value);
+  if (!normalized) {
+    return null;
+  }
+  try {
+    return new URL(normalized).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function uniqueNonEmptyValues(values: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(
+      values
+        .map((value) => `${value ?? ''}`.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function buildNetworkProbeSystemLookupHosts(authServiceBaseUrl: string) {
+  return uniqueNonEmptyValues([
+    resolveUrlHostname(authServiceBaseUrl),
+    'www.aliyun.com',
+    'www.qq.com',
+    'www.cloudflare.com'
+  ]);
+}
+
+function buildNetworkProbeHttpTargets(configuredTargets: string | undefined, authServiceBaseUrl: string): NetworkProbeHttpTarget[] {
+  const authHealthUrl = `${authServiceBaseUrl.replace(/\/$/, '')}/healthz`;
+  const rawTargets = `${configuredTargets ?? ''}`.trim()
+    ? `${configuredTargets ?? ''}`.split(/[,\n;，；|]/g)
+    : [
+        'https://www.aliyun.com',
+        'https://www.qq.com',
+        authHealthUrl,
+        'https://www.cloudflare.com/cdn-cgi/trace'
+      ];
+  const seen = new Set<string>();
+  return rawTargets
+    .map((item) => normalizeConfiguredBaseUrl(item))
+    .filter((item): item is string => Boolean(item))
+    .filter((url) => {
+      try {
+        return new URL(url).protocol === 'https:';
+      } catch {
+        return false;
+      }
+    })
+    .filter((url) => {
+      if (seen.has(url)) {
+        return false;
+      }
+      seen.add(url);
+      return true;
+    })
+    .map((url) => ({ url }));
+}
+
+function buildNetworkProbeDnsTargets(configuredTargets: string | undefined): NetworkProbeDnsTarget[] {
+  const rawTargets = `${configuredTargets ?? ''}`.trim()
+    ? `${configuredTargets ?? ''}`.split(/[,\n;，；|]/g)
+    : [
+        '223.5.5.5:www.aliyun.com',
+        '119.29.29.29:www.qq.com',
+        '1.1.1.1:one.one.one.one'
+      ];
+  const targets = rawTargets
+    .map((item) => {
+      const [dnsServer, lookupHost] = item.split(':').map((part) => part.trim());
+      return dnsServer && lookupHost ? { dnsServer, lookupHost } : null;
+    })
+    .filter((item): item is NetworkProbeDnsTarget => Boolean(item));
+  const seen = new Set<string>();
+  return targets.filter((target) => {
+    const key = `${target.dnsServer}|${target.lookupHost}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
 const DEFAULT_PUBLIC_BACKEND_BASE_URL = 'https://api.bjch.cc';
 const DEFAULT_PUBLIC_DEVICE_BASE_URL = 'https://device.bjch.cc';
 
@@ -876,9 +992,12 @@ const supportServiceBaseUrl =
   kt4BackendBaseUrl;
 const supportServiceConfigured = Boolean(supportServiceBaseUrl);
 const assetServiceBaseUrl = resolveKt4ServiceBaseUrl(process.env.KT4_ASSET_SERVICE_URL);
-const networkProbeDnsServer = '1.1.1.1';
-const networkProbeLookupHost = 'one.one.one.one';
 const businessProbeTargetUrl = `${authBaseUrl.replace(/\/$/, '')}/healthz`;
+const NETWORK_PROBE_HTTP_TIMEOUT_MS = 2_500;
+const NETWORK_PROBE_DNS_TIMEOUT_MS = 1_800;
+const networkProbeHttpTargets = buildNetworkProbeHttpTargets(process.env.KT4_NETWORK_PROBE_HTTP_TARGETS, authBaseUrl);
+const networkProbeSystemLookupHosts = buildNetworkProbeSystemLookupHosts(authBaseUrl);
+const networkProbeDnsTargets = buildNetworkProbeDnsTargets(process.env.KT4_NETWORK_PROBE_DNS_TARGETS);
 const PLATFORM_SOURCE_URLS: Record<string, string> = {
   whatsapp: 'https://web.whatsapp.com',
   facebook: 'https://www.facebook.com/messages',
@@ -1234,6 +1353,107 @@ function isTeamGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<un
   );
 }
 
+interface DesktopAuthSessionExpiredPayload {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+}
+
+const AUTH_SESSION_EXPIRED_SINGLEFLIGHT_COOLDOWN_MS = 30_000;
+let authSessionExpiredSingleflightState: {
+  prompted: boolean;
+  userId: string | null;
+  notifiedAt: number;
+  reason: string;
+  source: string;
+} = {
+  prompted: false,
+  userId: null,
+  notifiedAt: 0,
+  reason: '',
+  source: ''
+};
+
+function resetAuthSessionExpiredSingleflight() {
+  authSessionExpiredSingleflightState = {
+    prompted: false,
+    userId: null,
+    notifiedAt: 0,
+    reason: '',
+    source: ''
+  };
+}
+
+function broadcastAuthSessionExpiredOnce(reason: string, source: string, message?: string) {
+  const now = Date.now();
+  const authSnapshot = authRuntime.snapshot();
+  const userId = authSnapshot.userId ?? null;
+  const last = authSessionExpiredSingleflightState;
+  if (
+    last.prompted &&
+    last.userId === userId &&
+    last.reason === reason &&
+    now - last.notifiedAt < AUTH_SESSION_EXPIRED_SINGLEFLIGHT_COOLDOWN_MS
+  ) {
+    return false;
+  }
+
+  authSessionExpiredSingleflightState = {
+    prompted: true,
+    userId,
+    notifiedAt: now,
+    reason,
+    source
+  };
+
+  const payload: DesktopAuthSessionExpiredPayload = {
+    reason,
+    source,
+    occurredAt: new Date(now).toISOString(),
+    userId,
+    message
+  };
+
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      sendDesktopChannel(window.webContents, 'kt4-desktop:auth-session-expired', payload);
+    }
+  }
+  return true;
+}
+
+function isTranslationGatewayAuthFailure(response: Response, payload: Kt4ApiEnvelope<unknown>) {
+  const code = `${payload.code ?? ''}`.trim().toLowerCase();
+  const message = `${payload.message ?? ''}`.trim().toLowerCase();
+  const source = `${code} ${message}`;
+  return (
+    response.status === 401 ||
+    code.includes('gateway_auth_invalid') ||
+    code.includes('auth_invalid_token') ||
+    code.includes('invalid_token') ||
+    code.includes('unauthorized') ||
+    message.includes('authorization token is invalid') ||
+    message.includes('invalid token') ||
+    message.includes('token is invalid') ||
+    message.includes('unauthorized') ||
+    (response.status === 403 && (source.includes('auth') || source.includes('token') || source.includes('authorization')))
+  );
+}
+
+async function refreshTranslationGatewayAccessToken(reason: string) {
+  try {
+    return normalizeRuntimeText(await authRuntime.refreshAccessToken());
+  } catch (error) {
+    console.warn('[translation] gateway access token refresh failed', {
+      reason,
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return '';
+  }
+}
+
 async function sendTeamGatewayRequest<T>(args: {
   method?: 'GET' | 'POST' | 'PUT';
   endpoint: string;
@@ -1304,33 +1524,73 @@ async function sendTranslationGatewayRequest<T>(args: {
   payload?: unknown;
   tracePrefix?: string;
 }): Promise<T> {
-  const accessToken = authRuntime.getAccessToken();
+  const initialAccessToken = authRuntime.getAccessToken();
   const authSnapshot = authRuntime.snapshot();
-  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !accessToken) {
-    throw new Error('translation_client_execution_auth_unavailable');
+  if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId || !initialAccessToken) {
+    broadcastAuthSessionExpiredOnce(
+      'translation_gateway_auth_unavailable',
+      args.tracePrefix ?? 'desktop-translation',
+      'translation_client_execution_auth_unavailable'
+    );
+    throw new Error('auth_session_expired');
   }
+  const authUserId = authSnapshot.userId;
   const correlationId = buildCorrelationId(args.tracePrefix ?? 'desktop-translation');
-  const headers: Record<string, string> = sanitizeHttpHeaders({
+  const buildHeaders = (accessToken: string): Record<string, string> => sanitizeHttpHeaders({
     'Content-Type': 'application/json',
     Authorization: `Bearer ${accessToken}`,
     'X-Trace-ID': correlationId,
     'X-Correlation-Id': correlationId,
     'X-KTC-Device-Id': authSnapshot.deviceId,
-    'X-KT4-Actor-User-Id': authSnapshot.userId,
+    'X-KT4-Actor-User-Id': authUserId,
     ...(authSnapshot.username ? { 'X-KT4-Actor-Username': authSnapshot.username } : {})
   });
-  const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
-    method: args.method ?? 'POST',
-    headers,
-    body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
-  });
-  const text = await response.text();
-  let payload: Kt4ApiEnvelope<T>;
-  try {
-    payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
-  } catch {
-    payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+
+  const perform = async (accessToken: string) => {
+    const response = await fetch(`${gatewayBaseUrl.replace(/\/$/, '')}${args.endpoint}`, {
+      method: args.method ?? 'POST',
+      headers: buildHeaders(accessToken),
+      body: args.payload === undefined ? undefined : JSON.stringify(args.payload)
+    });
+    const text = await response.text();
+    let payload: Kt4ApiEnvelope<T>;
+    try {
+      payload = text.trim() ? (JSON.parse(text) as Kt4ApiEnvelope<T>) : ({} as Kt4ApiEnvelope<T>);
+    } catch {
+      payload = { message: text.trim() } as Kt4ApiEnvelope<T>;
+    }
+    return { response, payload };
+  };
+
+  let result = await perform(initialAccessToken);
+  let retriedAfterAuthFailure = false;
+  if (
+    (!result.response.ok || (result.payload.code && result.payload.code !== 'OK')) &&
+    isTranslationGatewayAuthFailure(result.response, result.payload as Kt4ApiEnvelope<unknown>)
+  ) {
+    const refreshedAccessToken = await refreshTranslationGatewayAccessToken(args.tracePrefix ?? 'desktop-translation');
+    if (refreshedAccessToken) {
+      result = await perform(refreshedAccessToken);
+      retriedAfterAuthFailure = true;
+    }
+
+    if (
+      !refreshedAccessToken ||
+      ((!result.response.ok || (result.payload.code && result.payload.code !== 'OK')) &&
+        isTranslationGatewayAuthFailure(result.response, result.payload as Kt4ApiEnvelope<unknown>))
+    ) {
+      const code = `${result.payload.code ?? ''}`.trim();
+      const message = result.payload.message || code || `${result.response.status} ${result.response.statusText}`;
+      broadcastAuthSessionExpiredOnce(
+        'translation_gateway_auth_expired',
+        args.tracePrefix ?? 'desktop-translation',
+        code ? `${code}:${message}` : message
+      );
+      throw new Error('auth_session_expired');
+    }
   }
+
+  const { response, payload } = result;
   if (!response.ok || (payload.code && payload.code !== 'OK')) {
     const code = `${payload.code ?? ''}`.trim();
     const message = payload.message || code || `${response.status} ${response.statusText}`;
@@ -1338,6 +1598,9 @@ async function sendTranslationGatewayRequest<T>(args: {
   }
   if (payload.data === undefined) {
     throw new Error('translation_client_execution_empty_response');
+  }
+  if (retriedAfterAuthFailure) {
+    resetAuthSessionExpiredSingleflight();
   }
   return payload.data;
 }
@@ -2066,6 +2329,7 @@ const contactProfileRuntime = createContactProfileRuntime({
 });
 const quickPhraseRuntime = createQuickPhraseRuntime({
   client: quickPhraseClient,
+  assetClient,
   authRuntime,
   identityRuntime: runtimeIdentityRuntime,
   initialStatus: process.env.KT4_QUICK_PHRASE_CAPABILITY_STATUS as QuickPhraseCapabilityStatusV1 | undefined,
@@ -2093,6 +2357,10 @@ const duplicateFanRuntime = createDuplicateFanRuntime({
   authRuntime,
   serviceConfigured: Boolean(duplicateFanServiceBaseUrl),
   correlationIdFactory: buildCorrelationId
+});
+const validContactRuntimeContactSyncOutbox = createValidContactRuntimeContactSyncOutbox({
+  authRuntime,
+  duplicateFanRuntime
 });
 const duplicateFanWorkbenchRuntime = createDuplicateFanWorkbenchRuntime({
   authRuntime,
@@ -2832,35 +3100,57 @@ async function probeDirectNetworkEgress(): Promise<DesktopNetworkEgressProbeV1> 
   }
 }
 
-async function measureDnsLatency(
-  probeId: 'network',
-  label: string,
-  dnsServer: string,
-  lookupHost: string
-): Promise<DesktopLoginNetworkProbeV1> {
-  const startedAt = Date.now();
-  const resolver = new Resolver();
-  resolver.setServers([dnsServer]);
+interface NetworkProbeAttemptResult {
+  status: DesktopLoginNetworkProbeV1['status'];
+  latencyMs: number;
+  error?: string;
+}
 
-  let timer: NodeJS.Timeout | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error('dns_probe_timeout'));
-    }, 4_000);
-  });
+async function measureNetworkHttpProbe(target: NetworkProbeHttpTarget): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NETWORK_PROBE_HTTP_TIMEOUT_MS);
 
   try {
-    await Promise.race([resolver.resolve4(lookupHost), timeoutPromise]);
+    await fetch(target.url, {
+      method: 'GET',
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'Cache-Control': 'no-cache'
+      }
+    });
+
     return {
-      probeId,
-      label,
       latencyMs: Date.now() - startedAt,
       status: 'ok'
     };
   } catch (error) {
     return {
-      probeId,
-      label,
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'network_http_probe_failed'
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function measureSystemLookupProbe(lookupHost: string): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('dns_probe_timeout')), NETWORK_PROBE_DNS_TIMEOUT_MS);
+  });
+
+  try {
+    await Promise.race([lookup(lookupHost), timeoutPromise]);
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
       latencyMs: Date.now() - startedAt,
       status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
       error: error instanceof Error ? error.message : 'dns_probe_failed'
@@ -2870,6 +3160,79 @@ async function measureDnsLatency(
       clearTimeout(timer);
     }
   }
+}
+
+async function measureDnsTargetProbe(target: NetworkProbeDnsTarget): Promise<NetworkProbeAttemptResult> {
+  const startedAt = Date.now();
+  const resolver = new Resolver();
+  resolver.setServers([target.dnsServer]);
+  let timedOut = false;
+
+  let timer: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolver.cancel();
+      reject(new Error('dns_probe_timeout'));
+    }, NETWORK_PROBE_DNS_TIMEOUT_MS);
+  });
+
+  try {
+    await Promise.race([resolver.resolve4(target.lookupHost), timeoutPromise]);
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: 'ok'
+    };
+  } catch (error) {
+    return {
+      latencyMs: Date.now() - startedAt,
+      status: error instanceof Error && error.message === 'dns_probe_timeout' ? 'timeout' : 'failed',
+      error: error instanceof Error ? error.message : 'dns_probe_failed'
+    };
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    if (timedOut) {
+      resolver.cancel();
+    }
+  }
+}
+
+async function measureNetworkLatency(probeId: 'network', label: string): Promise<DesktopLoginNetworkProbeV1> {
+  const httpAttempts = await Promise.all(networkProbeHttpTargets.map((target) => measureNetworkHttpProbe(target)));
+  const successfulHttpLatencies = httpAttempts
+    .filter((attempt) => attempt.status === 'ok')
+    .map((attempt) => attempt.latencyMs)
+    .sort((left, right) => left - right);
+  const selectedHttpLatency = successfulHttpLatencies[Math.floor(Math.max(0, successfulHttpLatencies.length - 1) / 2)];
+  if (selectedHttpLatency != null) {
+    return {
+      probeId,
+      label,
+      latencyMs: Math.max(1, selectedHttpLatency),
+      status: 'ok'
+    };
+  }
+
+  const dnsAttempts = await Promise.all([
+    ...networkProbeSystemLookupHosts.map((lookupHost) => measureSystemLookupProbe(lookupHost)),
+    ...networkProbeDnsTargets.map((target) => measureDnsTargetProbe(target))
+  ]);
+  const successfulDnsAttempts = dnsAttempts
+    .filter((attempt) => attempt.status === 'ok')
+    .sort((left, right) => left.latencyMs - right.latencyMs);
+  const firstHttpAttempt = httpAttempts[0];
+  const bestDnsAttempt = successfulDnsAttempts[0];
+  const hasTimeout = httpAttempts.some((attempt) => attempt.status === 'timeout') || dnsAttempts.some((attempt) => attempt.status === 'timeout');
+
+  return {
+    probeId,
+    label,
+    latencyMs: firstHttpAttempt?.latencyMs ?? bestDnsAttempt?.latencyMs ?? NETWORK_PROBE_HTTP_TIMEOUT_MS,
+    status: hasTimeout ? 'timeout' : 'failed',
+    error: firstHttpAttempt?.error ?? (bestDnsAttempt ? 'network_http_probe_failed_dns_ok' : 'network_probe_failed')
+  };
 }
 
 function resolveActiveNetworkInterfaceNames() {
@@ -3089,7 +3452,7 @@ async function captureSupportFeedbackScreenshot(): Promise<DesktopSupportLocalAt
 async function measureLoginDiagnostics() {
   const [probes, system] = await Promise.all([
     Promise.all([
-      measureDnsLatency('network', '网络延时', networkProbeDnsServer, networkProbeLookupHost),
+      measureNetworkLatency('network', '网络延时'),
       measureEndpointLatency('business', '业务延时', businessProbeTargetUrl, (rttMs) => Math.round(rttMs / 2))
     ]),
     buildDesktopSystemInfo().catch((error) => {
@@ -3108,7 +3471,7 @@ async function measureLoginDiagnostics() {
 }
 
 const PRIVATE_SESSION_CONTEXT_SYNC_TTL_MS = 30_000;
-const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 8;
+const DEFAULT_WORKSPACE_BROWSER_KEEPALIVE_LIMIT = 3;
 
 function resolveWorkspaceBrowserKeepaliveLimit() {
   const configured = process.env.KT4_WORKSPACE_BROWSER_KEEPALIVE_LIMIT?.trim();
@@ -3523,7 +3886,10 @@ const googleLocalTranslationProvider: TranslationProvider = {
 const remoteRuntimeTranslationProvider: TranslationProvider = createRemoteRuntimeTranslationProvider({
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
-  refreshAccessToken: () => authRuntime.refreshAccessToken()
+  refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+  }
 });
 
 const REMOTE_RUNTIME_CAPABILITIES_PATH = '/api/v1/translations/capabilities';
@@ -3532,6 +3898,9 @@ const aiContextTranslationProvider: TranslationProvider = createRemoteRuntimeTra
   gatewayBaseUrl,
   getAccessToken: () => authRuntime.getAccessToken(),
   refreshAccessToken: () => authRuntime.refreshAccessToken(),
+  onAuthSessionExpired: (event) => {
+    broadcastAuthSessionExpiredOnce(event.reason, event.source, event.message);
+  },
   providerHint: 'ai-context',
   modes: ['translate_with_context', 'refine_translate', 'reply_suggest'],
   supportsContext: true,
@@ -4054,7 +4423,11 @@ const workspaceBrowserViewHandles = new Map<string, WorkspaceBrowserViewHandle>(
 let workspaceBrowserGenerationCounter = 0;
 const workspaceBrowserRecoveryStates = new Map<string, WorkspaceBrowserRecoveryState>();
 const workspaceBrowserPhoneDirectNavigationExpiries = new Map<string, number>();
+const workspaceManagedBrowserRequestHeaderHookKeys = new Set<string>();
+const workspaceManagedBrowserRequestHeaderUserAgents = new Map<string, string>();
+const workspaceWhatsAppLoginRedirectRecoveryAttempts = new Map<string, number>();
 const WHATSAPP_DIRECT_CHAT_NAVIGATION_TTL_MS = 45_000;
+const WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS = 15_000;
 let activeWorkspaceBrowserInstanceId: string | null = null;
 let workspaceRuntimeTheme: DesktopWindowTheme = 'dark';
 const workspaceRuntimePreferredColorSchemeStates = new Map<string, WorkspaceRuntimePreferredColorSchemeState>();
@@ -4108,6 +4481,90 @@ function buildWorkspaceRuntimeThemeScript(theme: DesktopWindowTheme) {
       return false;
     }
   })()`;
+}
+
+function buildWorkspaceRuntimeUiLocaleScript(locale: DesktopUiLocale) {
+  const targetLang = resolveDisplayTranslationTargetLanguage(locale);
+  const serializedPayload = JSON.stringify({ locale, targetLang });
+  return `(() => {
+    try {
+      const payload = ${serializedPayload};
+      const applyLocale = () => {
+        window.__kt4DesktopUiLocale = payload.locale;
+        window.__kt4WorkspaceUiLocale = payload.locale;
+        window.__kt4MessageDisplayTranslationTargetLang = payload.targetLang;
+        if (document && document.documentElement) {
+          document.documentElement.setAttribute('data-kt4-desktop-ui-locale', payload.locale);
+          document.documentElement.setAttribute('data-kt4-message-display-target-lang', payload.targetLang);
+        }
+        if (document && document.body) {
+          document.body.setAttribute('data-kt4-desktop-ui-locale', payload.locale);
+          document.body.setAttribute('data-kt4-message-display-target-lang', payload.targetLang);
+        }
+        if (typeof window.__kt4SetMessageDisplayTranslationLocale === 'function') {
+          window.__kt4SetMessageDisplayTranslationLocale(payload);
+        }
+        if (typeof CustomEvent === 'function') {
+          const event = new CustomEvent('kt4-desktop-ui-locale-change', { detail: payload });
+          document.dispatchEvent(event);
+          window.dispatchEvent(new CustomEvent('kt4-desktop-ui-locale-change', { detail: payload }));
+        }
+      };
+      applyLocale();
+      if (document && document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyLocale, { once: true });
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  })()`;
+}
+
+async function applyWorkspaceRuntimeUiLocaleToWebContents(
+  targetWebContents: WebContents,
+  locale: DesktopUiLocale = resolveDesktopBrandLocale()
+) {
+  if (targetWebContents.isDestroyed()) {
+    return;
+  }
+  await targetWebContents.executeJavaScript(buildWorkspaceRuntimeUiLocaleScript(locale), true);
+}
+
+async function applyWorkspaceRuntimeUiLocaleToHandle(
+  handle: WorkspaceBrowserViewHandle,
+  locale: DesktopUiLocale = resolveDesktopBrandLocale()
+) {
+  if (handle.view.webContents.isDestroyed()) {
+    return;
+  }
+  try {
+    await applyWorkspaceRuntimeUiLocaleToWebContents(handle.view.webContents, locale);
+  } catch (error) {
+    console.warn('[workspace-browser] apply runtime ui locale failed', {
+      instanceId: handle.binding.instanceId,
+      platform: handle.binding.platform,
+      locale,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+async function applyWorkspaceRuntimeUiLocaleToAll(locale: DesktopUiLocale = resolveDesktopBrandLocale()) {
+  await Promise.all([
+    ...Array.from(workspaceBrowserViewHandles.values()).map((handle) => applyWorkspaceRuntimeUiLocaleToHandle(handle, locale)),
+    ...Array.from(runtimeWindowHandles.values()).map(async (handle) => {
+      try {
+        await applyWorkspaceRuntimeUiLocaleToWebContents(handle.window.webContents, locale);
+      } catch (error) {
+        console.warn('[runtime-window] apply runtime ui locale failed', {
+          platform: handle.binding.platform,
+          locale,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    })
+  ]);
 }
 
 async function applyWorkspaceRuntimeThemeToHandle(
@@ -4367,6 +4824,86 @@ function isWorkspaceMainFrameNavigationAllowed(url: string, binding: WorkspaceBr
   return isSameOriginWorkspaceNavigation(rawUrl, binding.sourceUrl);
 }
 
+function isSuppressedWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowserBinding) {
+  if (binding.platform !== 'whatsapp') {
+    return false;
+  }
+  const normalizedUrl = normalizeWorkspaceWebLink(url);
+  if (!normalizedUrl) {
+    return false;
+  }
+  try {
+    const parsed = new URL(normalizedUrl);
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const nextUrl = parsed.searchParams.get('next') || '';
+    return (
+      host === 'facebook.com' &&
+      parsed.pathname === '/login.php' &&
+      /^https:\/\/web\.whatsapp\.com(?:\/|$)/i.test(nextUrl)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function scheduleWhatsAppWorkspaceReloadAfterCookieRecovery(binding: WorkspaceBrowserBinding) {
+  setTimeout(() => {
+    const desiredState = latestWorkspaceBrowserDesiredState;
+    if (!desiredState || !desiredState.visible || desiredState.instanceId !== binding.instanceId) {
+      return;
+    }
+    const handle = workspaceBrowserViewHandles.get(binding.instanceId);
+    if (!handle || handle.view.webContents.isDestroyed()) {
+      return;
+    }
+    handle.navigationPromise = null;
+    handle.navigationTargetUrl = null;
+    navigateWorkspaceBrowserView(handle, handle.binding);
+  }, 260).unref?.();
+}
+
+async function recoverSuppressedWhatsAppLoginRedirect(binding: WorkspaceBrowserBinding, redirectUrl: string, reason: string) {
+  const now = Date.now();
+  const lastAttemptAt = workspaceWhatsAppLoginRedirectRecoveryAttempts.get(binding.instanceId) ?? 0;
+  if (now - lastAttemptAt < WHATSAPP_LOGIN_REDIRECT_RECOVERY_COOLDOWN_MS) {
+    console.warn('[workspace-browser] whatsapp login redirect recovery skipped', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      skippedReason: 'cooldown',
+      redirectUrl
+    });
+    return;
+  }
+
+  workspaceWhatsAppLoginRedirectRecoveryAttempts.set(binding.instanceId, now);
+  const handle = workspaceBrowserViewHandles.get(binding.instanceId);
+  const targetSession =
+    handle && !handle.view.webContents.isDestroyed()
+      ? handle.view.webContents.session
+      : session.fromPartition(binding.partitionKey);
+
+  try {
+    await targetSession.cookies.remove('https://web.whatsapp.com', 'wa_web_access_token');
+    console.warn('[workspace-browser] whatsapp stale access cookie cleared after login redirect', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      redirectUrl
+    });
+  } catch (error) {
+    console.warn('[workspace-browser] whatsapp stale access cookie cleanup failed', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      redirectUrl,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+
+  scheduleWhatsAppWorkspaceReloadAfterCookieRecovery(binding);
+}
+
 function openWorkspaceExternalLinkPopup(url: string, binding: WorkspaceBrowserBinding, ownerWindow?: BrowserWindow | null) {
   const normalizedUrl = normalizeWorkspaceWebLink(url);
   if (!normalizedUrl) {
@@ -4456,6 +4993,16 @@ function handleWorkspaceExternalNavigation(url: string, binding: WorkspaceBrowse
     });
     return;
   }
+  if (isSuppressedWorkspaceExternalNavigation(normalizedUrl, binding)) {
+    console.warn('[workspace-browser] suppressed workspace external navigation', {
+      instanceId: binding.instanceId,
+      platform: binding.platform,
+      reason,
+      url: normalizedUrl
+    });
+    void recoverSuppressedWhatsAppLoginRedirect(binding, normalizedUrl, reason);
+    return;
+  }
   console.info('[workspace-browser] opening external link in popup', {
     instanceId: binding.instanceId,
     platform: binding.platform,
@@ -4520,6 +5067,20 @@ function configureDevRemoteDebugging() {
     port: DESKTOP_REMOTE_DEBUGGING_PORT,
     inspectListUrl: `http://127.0.0.1:${DESKTOP_REMOTE_DEBUGGING_PORT}/json/list`
   });
+}
+
+function configureManagedBrowserUserAgentFallback() {
+  const userAgent = normalizeManagedBrowserUserAgent(null);
+  try {
+    app.userAgentFallback = userAgent;
+    console.info('[managed-browser] user-agent fallback configured', {
+      userAgent
+    });
+  } catch (error) {
+    console.warn('[managed-browser] user-agent fallback configuration failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
 }
 
 function clearWorkspaceBrowserRetryTimers() {
@@ -4682,6 +5243,123 @@ async function forceWorkspaceRuntimeProbe(args: {
       url: actualUrl,
       error: error instanceof Error ? error.message : String(error)
     };
+  }
+}
+
+async function openWorkspaceCustomerPortraitPanel(args: {
+  platform?: string;
+  instanceId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return { ok: false, error: 'missing_target' };
+  }
+
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
+    return { ok: false, error: 'unsupported_platform' };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'missing_handle' };
+  }
+
+  try {
+    const opened = await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        if (typeof window.__kt4OpenCustomerPortraitPanel === 'function') {
+          return window.__kt4OpenCustomerPortraitPanel();
+        }
+        return false;
+      })()`,
+      true
+    );
+    return opened === true ? { ok: true } : { ok: false, error: 'customer_portrait_panel_unavailable' };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function closeWorkspaceCustomerPortraitPanel(args: {
+  platform?: string;
+  instanceId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return { ok: false, error: 'missing_target' };
+  }
+
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
+    return { ok: false, error: 'unsupported_platform' };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'missing_handle' };
+  }
+
+  try {
+    const closed = await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        if (typeof window.__kt4CloseCustomerPortraitPanel === 'function') {
+          return window.__kt4CloseCustomerPortraitPanel();
+        }
+        return false;
+      })()`,
+      true
+    );
+    return closed === true ? { ok: true } : { ok: false, error: 'customer_portrait_panel_unavailable' };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function closeWorkspaceContactProfilePanel(args: {
+  platform?: string;
+  instanceId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const platform = typeof args.platform === 'string' ? args.platform.trim() : '';
+  const instanceId = typeof args.instanceId === 'string' ? args.instanceId.trim() : '';
+  if (!platform || !instanceId) {
+    return { ok: false, error: 'missing_target' };
+  }
+
+  if (platform !== 'whatsapp' && platform !== 'telegram') {
+    return { ok: false, error: 'unsupported_platform' };
+  }
+
+  const handle = workspaceBrowserViewHandles.get(instanceId);
+  if (!handle || handle.binding.platform !== platform || handle.view.webContents.isDestroyed()) {
+    return { ok: false, error: 'missing_handle' };
+  }
+
+  try {
+    const closed = await handle.view.webContents.executeJavaScript(
+      String.raw`(() => {
+        if (typeof window.__kt4CloseContactProfileInjectedPanel === 'function') {
+          return window.__kt4CloseContactProfileInjectedPanel();
+        }
+        const root = document.getElementById('kt4-contact-profile-panel-root');
+        const targets = [document.documentElement, document.body].filter(Boolean);
+        targets.forEach((target) => {
+          target.classList.remove('kt4-contact-profile-dock-active');
+          target.style.removeProperty('--kt4-contact-profile-panel-toolbar-offset');
+          target.style.removeProperty('--kt4-contact-profile-panel-width');
+          target.style.removeProperty('--kt4-contact-profile-panel-dock-reserve');
+        });
+        if (root) {
+          root.remove();
+          return true;
+        }
+        return false;
+      })()`,
+      true
+    );
+    return closed === true ? { ok: true } : { ok: false, error: 'contact_profile_panel_unavailable' };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -5410,16 +6088,29 @@ async function refreshWorkspaceConversationDecorations(
   );
 }
 
+
+function normalizeContactProfileSummaryVisibilityKey(rawKey: string) {
+  const normalizedKey = rawKey.trim();
+  if (!normalizedKey) {
+    return '';
+  }
+  if (normalizedKey.startsWith('profile:') || normalizedKey.startsWith('tag:')) {
+    return normalizedKey;
+  }
+  return `profile:${normalizedKey}`;
+}
+
 function normalizeContactProfileSummaryVisibilityOverrides(value?: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {};
   }
   const normalized: Record<string, boolean> = {};
   for (const [key, visible] of Object.entries(value as Record<string, unknown>)) {
-    const fieldKey = `${key}`.trim();
-    if (fieldKey) {
-      normalized[fieldKey] = visible !== false;
+    const summaryKey = normalizeContactProfileSummaryVisibilityKey(`${key}`);
+    if (!summaryKey) {
+      continue;
     }
+    normalized[summaryKey] = visible !== false;
   }
   return normalized;
 }
@@ -5428,6 +6119,26 @@ function resolveContactProfileSummaryVisibilityOverrides() {
   return normalizeContactProfileSummaryVisibilityOverrides(
     localPersistenceRuntime.snapshot().workspacePreference?.contactProfileSummaryVisibilityOverrides
   );
+}
+
+async function syncContactProfileSummaryVisibilityPreferenceFromServer(source: string) {
+  if (authRuntime.snapshot().status !== 'authenticated') {
+    return;
+  }
+  try {
+    const preference = await contactProfileRuntime.getSummaryVisibilityPreference();
+    await localPersistenceRuntime.setWorkspacePreference({
+      userId: authRuntime.snapshot().userId,
+      contactProfileSummaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(
+        preference.summaryVisibilityOverrides
+      )
+    });
+  } catch (error) {
+    console.warn('[contact-profile-preference] server summary visibility sync failed', {
+      source,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
 }
 
 async function patchRuntimeConversationLanguageDecoration(
@@ -6925,6 +7636,7 @@ async function hydrateAuthenticatedDesktopState(
   await localPersistenceRuntime.restore({
     userId: snapshot.userId
   });
+  await syncContactProfileSummaryVisibilityPreferenceFromServer(`desktop-${phase}`);
 
   if (snapshot.userId) {
     await conversationArchiveRuntime.open(snapshot.userId);
@@ -10479,6 +11191,96 @@ function normalizeManagedBrowserUserAgent(configuredUserAgent?: string | null) {
   return trimmed;
 }
 
+function applyManagedBrowserUserAgentToWebContents(targetWebContents: WebContents, configuredUserAgent?: string | null) {
+  const userAgent = normalizeManagedBrowserUserAgent(configuredUserAgent);
+  try {
+    targetWebContents.session.setUserAgent(userAgent);
+  } catch (error) {
+    console.warn('[managed-browser] session user-agent configuration failed', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  targetWebContents.setUserAgent(userAgent);
+  return userAgent;
+}
+
+function resolveManagedBrowserChromeMajorFromUserAgent(userAgent: string) {
+  const matched = userAgent.match(/\bChrome\/(\d+)/i);
+  const parsed = Number.parseInt(matched?.[1] ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : resolveManagedBrowserChromeMajorVersion();
+}
+
+function buildManagedBrowserClientHintHeaders(userAgent: string) {
+  const chromeMajor = resolveManagedBrowserChromeMajorFromUserAgent(userAgent);
+  const platformName =
+    process.platform === 'darwin'
+      ? 'macOS'
+      : process.platform === 'win32'
+        ? 'Windows'
+        : 'Linux';
+  return {
+    'sec-ch-ua': `"Chromium";v="${chromeMajor}", "Google Chrome";v="${chromeMajor}", "Not=A?Brand";v="24"`,
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': `"${platformName}"`
+  };
+}
+
+function mergeWorkspaceWhatsAppMainFrameRequestHeaders(
+  inputHeaders: Record<string, string>,
+  userAgent: string
+) {
+  const headers: Record<string, string> = {
+    ...inputHeaders
+  };
+  const clientHints = buildManagedBrowserClientHintHeaders(userAgent);
+  headers['User-Agent'] = userAgent;
+  headers.Accept =
+    typeof headers.Accept === 'string' && headers.Accept.trim()
+      ? headers.Accept
+      : 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
+  headers['Accept-Language'] =
+    typeof headers['Accept-Language'] === 'string' && headers['Accept-Language'].trim()
+      ? headers['Accept-Language']
+      : 'zh-CN,zh;q=0.9,en;q=0.8';
+  headers['Upgrade-Insecure-Requests'] = '1';
+  headers['Sec-Fetch-Site'] = 'none';
+  headers['Sec-Fetch-Mode'] = 'navigate';
+  headers['Sec-Fetch-User'] = '?1';
+  headers['Sec-Fetch-Dest'] = 'document';
+  headers['sec-ch-ua'] = clientHints['sec-ch-ua'];
+  headers['sec-ch-ua-mobile'] = clientHints['sec-ch-ua-mobile'];
+  headers['sec-ch-ua-platform'] = clientHints['sec-ch-ua-platform'];
+  return headers;
+}
+
+function ensureWorkspaceManagedBrowserRequestHeaderHook(targetSession: Session, binding: WorkspaceBrowserBinding) {
+  if (binding.platform !== 'whatsapp') {
+    return;
+  }
+  const hookKey = binding.partitionKey || binding.instanceId;
+  const normalizedUserAgent = normalizeManagedBrowserUserAgent(binding.userAgent);
+  workspaceManagedBrowserRequestHeaderUserAgents.set(hookKey, normalizedUserAgent);
+  if (workspaceManagedBrowserRequestHeaderHookKeys.has(hookKey)) {
+    return;
+  }
+  workspaceManagedBrowserRequestHeaderHookKeys.add(hookKey);
+  targetSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: ['https://web.whatsapp.com/*']
+    },
+    (details, callback) => {
+      if (details.resourceType !== 'mainFrame') {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      const userAgent = workspaceManagedBrowserRequestHeaderUserAgents.get(hookKey) ?? normalizedUserAgent;
+      callback({
+        requestHeaders: mergeWorkspaceWhatsAppMainFrameRequestHeaders(details.requestHeaders, userAgent)
+      });
+    }
+  );
+}
+
 function isRuntimePlatform(platform: string): platform is RuntimePlatform {
   return platform === 'telegram' || platform === 'whatsapp';
 }
@@ -11616,6 +12418,184 @@ function scheduleRuntimeConversationProfileRecordsEnsure(
     });
 }
 
+
+const RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT = 100;
+const RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS = 10 * 60_000;
+const runtimeWhatsAppContactFactSyncMemo = new Map<string, { payloadHash: string; queuedAt: number }>();
+
+type RuntimeWhatsAppContactFactSyncBuildResult = {
+  eventId: string;
+  accountSnapshot: DesktopValidContactRuntimePlatformAccountSnapshotRequestV1;
+  contacts: DesktopValidContactRuntimeContactSyncRecordV1[];
+};
+
+function buildRuntimeWhatsAppContactFactPayloadHash(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function normalizeRuntimeWhatsAppContactFactComparable(value: unknown) {
+  return normalizeRuntimeContactProfilePanelText(value).toLowerCase();
+}
+
+function isRuntimeWhatsAppContactFactUserChatId(value: unknown) {
+  const chatId = normalizeRuntimeWhatsAppDuplicateFanChatId(value).toLowerCase();
+  return Boolean(
+    chatId &&
+      chatId.includes('@') &&
+      !/@g\.us\b/.test(chatId) &&
+      !/@newsletter\b/.test(chatId) &&
+      !/@broadcast\b/.test(chatId)
+  );
+}
+
+function normalizeRuntimeWhatsAppContactFactAccountUid(request: RuntimeConversationListDecorationsRequestV1) {
+  const candidates = [
+    request.currentAccountUid,
+    request.currentAccountPhone,
+    request.accountId,
+    request.currentAccountDisplayName
+  ];
+  for (const candidate of candidates) {
+    const normalized = normalizeRuntimeWhatsAppDuplicateFanChatId(candidate);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return '';
+}
+
+function buildRuntimeWhatsAppContactFactAccountSnapshot(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 | null {
+  const accountUid = normalizeRuntimeWhatsAppContactFactAccountUid(request);
+  const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(request.currentAccountPhone || accountUid);
+  if (!accountUid && !phone) {
+    return null;
+  }
+  return {
+    eventId: `runtime-whatsapp-account-snapshot:${request.accountId}:${capturedAt}`,
+    platform: 'whatsapp',
+    instanceId: normalizeRuntimeContactProfilePanelText(request.accountId) || undefined,
+    accountUid: accountUid || undefined,
+    phone: phone || undefined,
+    displayName: normalizeRuntimeContactProfilePanelText(request.currentAccountDisplayName) || accountUid || phone || undefined,
+    onlineStatus: 'online',
+    capturedAt
+  };
+}
+
+function buildRuntimeWhatsAppContactFactSyncRows(
+  request: RuntimeConversationListDecorationsRequestV1,
+  capturedAt: string
+): DesktopValidContactRuntimeContactSyncRecordV1[] {
+  const rows = Array.isArray(request.rows) ? request.rows : [];
+  const contactsByUid = new Map<string, DesktopValidContactRuntimeContactSyncRecordV1>();
+  for (const row of rows) {
+    const contactUid = normalizeRuntimeWhatsAppDuplicateFanExternalUid(row);
+    if (!contactUid || !isRuntimeWhatsAppContactFactUserChatId(contactUid)) {
+      continue;
+    }
+    const phone = normalizeRuntimeWhatsAppDuplicateFanPhone(contactUid);
+    const displayName = normalizeRuntimeContactProfilePanelText(row.title);
+    const avatarUrl = normalizeRuntimeContactProfilePanelText(row.avatarUrl);
+    const firstSeenAt = normalizeRuntimeContactProfilePanelText(row.firstVisibleMessageDate) || undefined;
+    const contactPayload = {
+      contactUid,
+      phone: phone || undefined,
+      displayName: displayName || undefined,
+      avatarUrl: avatarUrl || undefined,
+      firstSeenAt,
+      lastSeenAt: capturedAt
+    };
+    contactsByUid.set(contactUid, {
+      eventType: 'snapshot_contact_seen',
+      ...contactPayload,
+      payloadHash: buildRuntimeWhatsAppContactFactPayloadHash(contactPayload),
+      occurredAt: capturedAt,
+      timeSource: 'client_observed'
+    });
+  }
+  return Array.from(contactsByUid.values())
+    .sort((left, right) => left.contactUid.localeCompare(right.contactUid))
+    .slice(0, RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_BATCH_LIMIT);
+}
+
+function buildRuntimeWhatsAppContactFactSyncPayload(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeWhatsAppContactFactSyncBuildResult | null {
+  if (request.platform !== 'whatsapp') {
+    return null;
+  }
+  const capturedAt = new Date().toISOString();
+  const accountSnapshot = buildRuntimeWhatsAppContactFactAccountSnapshot(request, capturedAt);
+  if (!accountSnapshot) {
+    return null;
+  }
+  const contacts = buildRuntimeWhatsAppContactFactSyncRows(request, capturedAt);
+  if (!contacts.length) {
+    return null;
+  }
+  const stablePayload = {
+    accountId: normalizeRuntimeContactProfilePanelText(request.accountId),
+    accountUid: accountSnapshot.accountUid,
+    accountPhone: accountSnapshot.phone,
+    contacts: contacts.map((contact) => ({
+      contactUid: contact.contactUid,
+      payloadHash: contact.payloadHash
+    }))
+  };
+  const hash = buildRuntimeWhatsAppContactFactPayloadHash(stablePayload);
+  return {
+    eventId: `runtime-whatsapp-contact-snapshot:${hash.slice(0, 32)}`,
+    accountSnapshot,
+    contacts
+  };
+}
+
+function shouldQueueRuntimeWhatsAppContactFactSync(payload: RuntimeWhatsAppContactFactSyncBuildResult) {
+  const now = Date.now();
+  const memoKey = `${normalizeRuntimeWhatsAppContactFactComparable(payload.accountSnapshot.accountUid || payload.accountSnapshot.phone)}:${payload.eventId}`;
+  const memo = runtimeWhatsAppContactFactSyncMemo.get(memoKey);
+  const payloadHash = buildRuntimeWhatsAppContactFactPayloadHash(payload.contacts.map((contact) => [contact.contactUid, contact.payloadHash]));
+  if (memo && memo.payloadHash === payloadHash && now - memo.queuedAt < RUNTIME_WHATSAPP_CONTACT_FACT_SYNC_MIN_INTERVAL_MS) {
+    return false;
+  }
+  runtimeWhatsAppContactFactSyncMemo.set(memoKey, { payloadHash, queuedAt: now });
+  if (runtimeWhatsAppContactFactSyncMemo.size > 1000) {
+    const expiredBefore = now - 60 * 60_000;
+    for (const [key, value] of runtimeWhatsAppContactFactSyncMemo.entries()) {
+      if (value.queuedAt < expiredBefore) {
+        runtimeWhatsAppContactFactSyncMemo.delete(key);
+      }
+    }
+  }
+  return true;
+}
+
+function scheduleRuntimeWhatsAppContactFactSync(request: RuntimeConversationListDecorationsRequestV1) {
+  const payload = buildRuntimeWhatsAppContactFactSyncPayload(request);
+  if (!payload || !shouldQueueRuntimeWhatsAppContactFactSync(payload)) {
+    return;
+  }
+  void validContactRuntimeContactSyncOutbox.enqueue({
+    eventId: payload.eventId,
+    eventType: 'snapshot_contact_seen',
+    platform: 'whatsapp',
+    accountSnapshot: payload.accountSnapshot,
+    contacts: payload.contacts
+  }).catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/auth_required/i.test(message)) {
+      console.warn('[runtime-bridge] whatsapp contact fact sync enqueue failed', {
+        accountId: request.accountId,
+        rowCount: request.rows.length,
+        error: message
+      });
+    }
+  });
+}
+
 type RuntimeConversationListDuplicateFanDecoration = NonNullable<
   RuntimeConversationListDecorationsResultV1['decorations'][number]['duplicateFan']
 >;
@@ -11840,6 +12820,21 @@ async function checkRuntimeWhatsAppDuplicateFanCandidates(
   return hits;
 }
 
+function buildRuntimeWhatsAppDuplicateFanOnlyBaselineResult(
+  request: RuntimeConversationListDecorationsRequestV1
+): RuntimeConversationListDecorationsResultV1 {
+  return {
+    decorations: (Array.isArray(request.rows) ? request.rows : [])
+      .map((row) => normalizeRuntimeContactProfilePanelText(row.conversationId))
+      .filter(Boolean)
+      .map((conversationId) => ({
+        conversationId,
+        chips: [],
+        duplicateFan: null
+      } as unknown as RuntimeConversationListDecorationsResultV1['decorations'][number]))
+  };
+}
+
 async function enrichRuntimeWhatsAppDuplicateFanDecorations(
   request: RuntimeConversationListDecorationsRequestV1,
   result: RuntimeConversationListDecorationsResultV1
@@ -11996,9 +12991,19 @@ async function saveRuntimeContactProfilePanel(
 
   const tagChanges = Array.isArray(request.tagChanges) ? request.tagChanges : [];
   if (tagChanges.length > 0) {
-    await contactProfileRuntime.patchContactTags(accountId, savedDetail.contact.id, {
+    const savedTags = await contactProfileRuntime.patchContactTags(accountId, savedDetail.contact.id, {
       changes: tagChanges
     });
+    const latestTagValues = Array.isArray(savedTags.values) ? savedTags.values : [];
+    savedDetail = {
+      ...savedDetail,
+      contact: {
+        ...savedDetail.contact,
+        tagSummary: latestTagValues
+      },
+      tagSchemaVersion: savedTags.version ?? savedDetail.tagSchemaVersion,
+      tagValues: latestTagValues
+    };
   }
 
   await persistRuntimeContactProfilePanelFieldColors(request.fieldColorChanges);
@@ -12208,12 +13213,16 @@ async function ensureRuntimeWindow(binding: RuntimeWindowBinding): Promise<Brows
     runtimeInjectionControllers.delete(buildRuntimeControllerKey(binding));
   });
 
-  if (binding.userAgent) {
-    runtimeWindow.webContents.setUserAgent(binding.userAgent);
-  }
+  applyManagedBrowserUserAgentToWebContents(runtimeWindow.webContents, binding.userAgent);
 
   await runtimeWindow.loadURL(createFixtureUrl(controller.fixtureHtml));
   await runtimeWindow.webContents.executeJavaScript(controller.buildInjectionScript(), true);
+  await applyWorkspaceRuntimeUiLocaleToWebContents(runtimeWindow.webContents).catch((error) => {
+    console.warn('[runtime-window] initial runtime ui locale apply failed', {
+      platform: binding.platform,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  });
 
   runtimeWindowHandles.set(binding.platform, {
     binding,
@@ -13306,6 +14315,7 @@ function maybeInjectWorkspacePageRuntimeWithOptions(
         lastError: ''
       });
       scheduleWorkspacePageRuntimeValidation(handle);
+      void applyWorkspaceRuntimeUiLocaleToHandle(handle);
       console.info('[workspace-runtime] injected', {
         instanceId: handle.binding.instanceId,
         platform: handle.binding.platform,
@@ -13558,6 +14568,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
         : binding;
     existingHandle.binding = preservedBinding;
     syncWorkspaceRuntimeController(existingHandle);
+    applyManagedBrowserUserAgentToWebContents(existingHandle.view.webContents, preservedBinding.userAgent);
+    ensureWorkspaceManagedBrowserRequestHeaderHook(existingHandle.view.webContents.session, preservedBinding);
     existingHandle.lastActivatedAt = Date.now();
     void applyWorkspaceRuntimeThemeToHandle(existingHandle);
     return existingHandle;
@@ -13600,9 +14612,8 @@ async function ensureWorkspaceBrowserView(binding: WorkspaceBrowserBinding): Pro
     }
   });
 
-  if (binding.userAgent) {
-    view.webContents.setUserAgent(binding.userAgent);
-  }
+  applyManagedBrowserUserAgentToWebContents(view.webContents, binding.userAgent);
+  ensureWorkspaceManagedBrowserRequestHeaderHook(view.webContents.session, binding);
   applyZoomFactorToWebContents(view.webContents, getCurrentWorkspaceZoomFactor());
   registerWorkspaceZoomShortcutHandler(view.webContents);
 
@@ -13980,6 +14991,473 @@ function resolveRuntimeWorkspaceBrowserViewHandle(target: {
   return handle;
 }
 
+type RuntimeQuickPhraseMediaReplyType = 'image' | 'voice';
+
+interface RuntimeQuickPhraseMediaSendRequest extends RuntimeBridgeTargetMetaV1 {
+  occurredAt: string;
+  replyType: RuntimeQuickPhraseMediaReplyType;
+  assetId: string;
+  fileName?: string;
+  mimeType?: string;
+}
+
+interface RuntimeQuickPhraseMediaSendResult {
+  ok: boolean;
+  method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+  error?: string;
+}
+
+interface DownloadedQuickPhraseMediaFile {
+  filePath: string;
+  fileName: string;
+  mimeType: string;
+  replyType: RuntimeQuickPhraseMediaReplyType;
+}
+
+function normalizeQuickPhraseMediaReplyType(value: unknown): RuntimeQuickPhraseMediaReplyType {
+  return value === 'voice' ? 'voice' : 'image';
+}
+
+function resolveQuickPhraseMediaExtension(
+  replyType: RuntimeQuickPhraseMediaReplyType,
+  mimeType?: string | null
+) {
+  const normalizedMimeType = `${mimeType ?? ''}`.toLowerCase();
+  if (normalizedMimeType.includes('jpeg')) {
+    return '.jpg';
+  }
+  if (normalizedMimeType.includes('png')) {
+    return '.png';
+  }
+  if (normalizedMimeType.includes('webp')) {
+    return '.webp';
+  }
+  if (normalizedMimeType.includes('ogg')) {
+    return '.ogg';
+  }
+  if (normalizedMimeType.includes('mpeg')) {
+    return '.mp3';
+  }
+  return replyType === 'voice' ? '.ogg' : '.png';
+}
+
+function sanitizeQuickPhraseMediaFileName(
+  rawFileName: unknown,
+  replyType: RuntimeQuickPhraseMediaReplyType,
+  mimeType?: string | null
+) {
+  const fallback = replyType === 'voice' ? 'quick-phrase-voice' : 'quick-phrase-image';
+  const basename = path.basename(`${rawFileName ?? ''}`.trim() || fallback);
+  const sanitized = basename
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120) || fallback;
+  if (path.extname(sanitized)) {
+    return sanitized;
+  }
+  return `${sanitized}${resolveQuickPhraseMediaExtension(replyType, mimeType)}`;
+}
+
+function scheduleQuickPhraseMediaTempCleanup(filePath: string) {
+  const timer = setTimeout(() => {
+    void unlink(filePath).catch(() => undefined);
+  }, 120_000);
+  if (typeof timer === 'object' && typeof timer.unref === 'function') {
+    timer.unref();
+  }
+}
+
+async function downloadQuickPhraseMediaToTempFile(
+  request: RuntimeQuickPhraseMediaSendRequest
+): Promise<DownloadedQuickPhraseMediaFile> {
+  const replyType = normalizeQuickPhraseMediaReplyType(request.replyType);
+  const assetId = `${request.assetId ?? ''}`.trim();
+  if (!assetId) {
+    throw new Error('quick_phrase_media_asset_id_required');
+  }
+
+  const preview = await quickPhraseRuntime.getMediaPreview({ assetId, ttlSeconds: 600 });
+  const response = await fetch(preview.url);
+  if (!response.ok) {
+    throw new Error(`quick_phrase_media_download_failed:${response.status}`);
+  }
+  const responseMimeType = response.headers.get('content-type') || '';
+  const mimeType = `${request.mimeType ?? ''}`.trim() || responseMimeType || (replyType === 'voice' ? 'audio/ogg' : 'image/png');
+  const content = Buffer.from(await response.arrayBuffer());
+  if (content.length <= 0) {
+    throw new Error('quick_phrase_media_download_empty');
+  }
+
+  const fileName = sanitizeQuickPhraseMediaFileName(request.fileName, replyType, mimeType);
+  const tempDirectory = path.join(app.getPath('temp'), 'bjch-quick-phrase-media');
+  await mkdir(tempDirectory, { recursive: true });
+  const uniquePrefix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const filePath = path.join(tempDirectory, `${uniquePrefix}-${fileName}`);
+  await writeFile(filePath, content);
+  scheduleQuickPhraseMediaTempCleanup(filePath);
+
+  return {
+    filePath,
+    fileName,
+    mimeType,
+    replyType
+  };
+}
+
+async function sendRuntimeQuickPhraseMediaFile(
+  handle: WorkspaceBrowserViewHandle,
+  media: DownloadedQuickPhraseMediaFile
+): Promise<RuntimeQuickPhraseMediaSendResult> {
+  const contents = handle.view.webContents;
+  const debuggerApi = contents.debugger;
+  let attachedForMedia = false;
+
+  if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
+    primaryWindow.setTopBrowserView(handle.view);
+  }
+  contents.focus();
+
+  try {
+    if (!debuggerApi.isAttached()) {
+      debuggerApi.attach('1.3');
+      attachedForMedia = true;
+    }
+
+    const token = `kt4-media-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const platform = handle.binding.platform;
+    const prepareResult = await contents.executeJavaScript(
+      `(() => {
+        const token = ${JSON.stringify(token)};
+        const replyType = ${JSON.stringify(media.replyType)};
+        const platform = ${JSON.stringify(platform)};
+        const scoreInput = (input) => {
+          if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.disabled) {
+            return -100;
+          }
+          if (input.webkitdirectory) {
+            return -100;
+          }
+          const accept = String(input.accept || '').toLowerCase();
+          const source = [
+            input.id || '',
+            input.name || '',
+            input.getAttribute('aria-label') || '',
+            input.getAttribute('title') || '',
+            input.getAttribute('data-testid') || '',
+            input.getAttribute('class') || ''
+          ].join(' ').toLowerCase();
+          let score = 0;
+          if (replyType === 'image') {
+            if (/image|photo|png|jpe?g|webp/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 3;
+            }
+            if (/audio|ogg|opus/.test(accept) && !/image|photo/.test(accept)) {
+              score -= 8;
+            }
+          } else {
+            if (/audio|voice|ogg|opus/.test(accept + ' ' + source)) {
+              score += 12;
+            }
+            if (!accept || /\\*|application|file|document/.test(accept)) {
+              score += 6;
+            }
+            if (/image|photo|video|camera/.test(accept + ' ' + source) && !/audio|voice|ogg|opus|application|\\*/.test(accept)) {
+              score -= 10;
+            }
+          }
+          if (/attach|attachment|file|media|document|photo|image|audio|voice/.test(source)) {
+            score += 2;
+          }
+          if (input.multiple) {
+            score += 1;
+          }
+          if (platform === 'whatsapp' && /document|file|attach/.test(source)) {
+            score += replyType === 'voice' ? 4 : 1;
+          }
+          if (platform === 'telegram' && /file|media|attach|document/.test(source)) {
+            score += 2;
+          }
+          return score;
+        };
+        const candidates = Array.from(document.querySelectorAll('input[type="file"]'))
+          .map((input) => ({
+            input,
+            score: scoreInput(input),
+            accept: input instanceof HTMLInputElement ? String(input.accept || '') : ''
+          }))
+          .filter((entry) => entry.score >= 0)
+          .sort((left, right) => right.score - left.score);
+        const selected = candidates[0];
+        if (!selected || !(selected.input instanceof HTMLInputElement)) {
+          return {
+            ok: false,
+            error: 'media_file_input_not_found',
+            count: document.querySelectorAll('input[type="file"]').length
+          };
+        }
+        selected.input.setAttribute('data-kt4-quick-phrase-media-token', token);
+        return {
+          ok: true,
+          token,
+          score: selected.score,
+          accept: selected.accept,
+          count: candidates.length
+        };
+      })()`,
+      true
+    ) as { ok?: boolean; error?: string; token?: string; count?: number; score?: number; accept?: string } | null;
+
+    if (!prepareResult?.ok) {
+      return {
+        ok: false,
+        method: 'host_media_file_input',
+        error: prepareResult?.error ?? 'media_file_input_not_found'
+      };
+    }
+
+    const documentResult = await debuggerApi.sendCommand('DOM.getDocument', {
+      depth: -1,
+      pierce: true
+    }) as { root?: { nodeId?: number } };
+    const rootNodeId = Number(documentResult?.root?.nodeId);
+    if (!Number.isFinite(rootNodeId) || rootNodeId <= 0) {
+      throw new Error('media_dom_root_unavailable');
+    }
+    const selector = `input[data-kt4-quick-phrase-media-token="${token}"]`;
+    const queryResult = await debuggerApi.sendCommand('DOM.querySelector', {
+      nodeId: rootNodeId,
+      selector
+    }) as { nodeId?: number };
+    const inputNodeId = Number(queryResult?.nodeId);
+    if (!Number.isFinite(inputNodeId) || inputNodeId <= 0) {
+      throw new Error('media_file_input_node_unavailable');
+    }
+
+    await debuggerApi.sendCommand('DOM.setFileInputFiles', {
+      nodeId: inputNodeId,
+      files: [media.filePath]
+    });
+
+    const changeResult = await contents.executeJavaScript(
+      `(() => {
+        const token = ${JSON.stringify(token)};
+        const input = document.querySelector('input[data-kt4-quick-phrase-media-token="' + token + '"]');
+        if (!(input instanceof HTMLInputElement)) {
+          return { ok: false, error: 'media_file_input_missing_after_set' };
+        }
+        try {
+          input.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+        } catch (_error) {
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return { ok: true, valueLength: String(input.value || '').length, files: input.files ? input.files.length : 0 };
+      })()`,
+      true
+    ) as { ok?: boolean; error?: string } | null;
+    if (!changeResult?.ok) {
+      return {
+        ok: false,
+        method: 'host_media_file_input',
+        error: changeResult?.error ?? 'media_file_input_change_failed'
+      };
+    }
+
+    const sendResult = await contents.executeJavaScript(
+      `(async () => {
+        const platform = ${JSON.stringify(platform)};
+        const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement) || element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          const opacity = Number.parseFloat(style.opacity || '1');
+          return rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            Number.isFinite(opacity) &&
+            opacity > 0.1;
+        };
+        const normalizeButton = (node) => {
+          if (!(node instanceof HTMLElement)) {
+            return null;
+          }
+          if (node.matches('button, [role="button"]')) {
+            return node;
+          }
+          const closest = node.closest('button, [role="button"]');
+          return closest instanceof HTMLElement ? closest : null;
+        };
+        const buttonSource = (button) => [
+          button.getAttribute('aria-label') || '',
+          button.getAttribute('title') || '',
+          button.getAttribute('data-testid') || '',
+          button.getAttribute('data-icon') || '',
+          button.getAttribute('id') || '',
+          button.getAttribute('class') || '',
+          String(button.textContent || '').replace(/\\s+/g, ' ').trim(),
+          Array.from(button.querySelectorAll('[data-icon], [data-testid], [aria-label], [title], [class*="send" i], .icon-send'))
+            .slice(0, 8)
+            .map((child) => [
+              child.getAttribute('aria-label') || '',
+              child.getAttribute('title') || '',
+              child.getAttribute('data-testid') || '',
+              child.getAttribute('data-icon') || '',
+              child.getAttribute('class') || ''
+            ].join(' '))
+            .join(' ')
+        ].join(' ').toLowerCase();
+        const hasVisibleSendIcon = (button) => {
+          const iconSelector = platform === 'telegram'
+            ? '.icon-send, [class*="icon-send"], [class*="send" i]'
+            : 'span[data-icon*="send" i], [data-icon*="send" i], [class*="send" i]';
+          return Array.from(button.querySelectorAll(iconSelector)).some(isVisibleElement);
+        };
+        const isSafeSendButton = (node) => {
+          const button = normalizeButton(node);
+          if (!(button instanceof HTMLElement) || !isVisibleElement(button)) {
+            return null;
+          }
+          if (button instanceof HTMLButtonElement && button.disabled) {
+            return null;
+          }
+          if (button.getAttribute('aria-disabled') === 'true') {
+            return null;
+          }
+          const source = buttonSource(button);
+          const explicitSend = /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
+          const sendIcon = hasVisibleSendIcon(button);
+          if (!explicitSend && !sendIcon) {
+            return null;
+          }
+          if (/search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source) && !explicitSend && !sendIcon) {
+            return null;
+          }
+          return button;
+        };
+        const selectors = platform === 'telegram'
+          ? [
+              'button[aria-label*="Send" i]',
+              '[role="button"][aria-label*="Send" i]',
+              'button[aria-label*="发送"]',
+              '[role="button"][aria-label*="发送"]',
+              'button[title*="Send" i]',
+              '[role="button"][title*="Send" i]',
+              '.btn-send',
+              '[class*="btn-send"]',
+              'button:has(.icon-send)',
+              '.Button:has(.icon-send)',
+              'button[class*="send" i]',
+              '[role="button"][class*="send" i]'
+            ]
+          : [
+              'div[role="button"][aria-label*="Send" i]',
+              'button[aria-label*="Send" i]',
+              '[role="button"][aria-label*="发送"]',
+              'button[aria-label*="发送"]',
+              'div[role="button"]:has(span[data-icon*="send" i])',
+              'button:has(span[data-icon*="send" i])',
+              '[data-icon*="send" i]',
+              '[data-testid*="send" i]'
+            ];
+        const findButton = () => {
+          const scopedRoots = [
+            ...Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-testid*="media" i], [data-testid*="conversation" i]')),
+            document
+          ];
+          for (const root of scopedRoots) {
+            for (const selector of selectors) {
+              let nodes = [];
+              try {
+                nodes = Array.from(root.querySelectorAll(selector));
+              } catch (_error) {
+                nodes = [];
+              }
+              for (const node of nodes) {
+                const button = isSafeSendButton(node);
+                if (button) {
+                  return button;
+                }
+              }
+            }
+          }
+          return null;
+        };
+        const startedAt = Date.now();
+        let button = findButton();
+        while (!(button instanceof HTMLElement) && Date.now() - startedAt < 8000) {
+          await sleep(160);
+          button = findButton();
+        }
+        if (!(button instanceof HTMLElement)) {
+          return { ok: false, method: 'host_media_button', error: 'media_send_button_not_found' };
+        }
+        button.click();
+        await sleep(500);
+        return { ok: true, method: 'host_media_button' };
+      })()`,
+      true
+    ) as RuntimeQuickPhraseMediaSendResult | null;
+
+    return {
+      ok: sendResult?.ok === true,
+      method: sendResult?.method ?? 'host_quick_phrase_media_send',
+      ...(sendResult?.error ? { error: sendResult.error } : {})
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: error instanceof Error ? error.message : String(error)
+    };
+  } finally {
+    if (attachedForMedia && !contents.isDestroyed()) {
+      try {
+        if (debuggerApi.isAttached()) {
+          debuggerApi.detach();
+        }
+      } catch (error) {
+        console.warn('[runtime-bridge] quick phrase media debugger detach failed', {
+          platform: handle.binding.platform,
+          instanceId: handle.binding.instanceId,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+}
+
+async function triggerRuntimeQuickPhraseMediaSend(
+  request: RuntimeQuickPhraseMediaSendRequest
+): Promise<RuntimeQuickPhraseMediaSendResult> {
+  const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+  if (!handle) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: 'workspace_browser_handle_not_found'
+    };
+  }
+
+  try {
+    const media = await downloadQuickPhraseMediaToTempFile(request);
+    return sendRuntimeQuickPhraseMediaFile(handle, media);
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_media_send',
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
 async function injectRuntimeComposerText(
   request: RuntimeComposerTextInjectionRequestV1
 ): Promise<RuntimeComposerTextInjectionResultV1> {
@@ -14097,19 +15575,23 @@ async function injectRuntimeComposerText(
             }
           }
         }
-        const candidates = [];
-        if (document.activeElement) {
-          candidates.push(document.activeElement);
-        }
         const fallbackSelectors = [
+          '#editable-message-text',
           '#editable-message-text[contenteditable="true"][role="textbox"]',
           '#editable-message-text[contenteditable="plaintext-only"][role="textbox"]',
+          '#editable-message-text[aria-label="Message"]',
           '#message-input-text [contenteditable="true"][role="textbox"]',
           '#message-input-text [contenteditable="plaintext-only"][role="textbox"]',
           '.Composer [contenteditable="true"][role="textbox"]',
           '.Composer [contenteditable="plaintext-only"][role="textbox"]',
+          '.input-message-input[contenteditable="true"]',
+          '.input-message-input[contenteditable="plaintext-only"]',
           '.input-message-input [contenteditable="true"][role="textbox"]',
           '.input-message-input [contenteditable="plaintext-only"][role="textbox"]',
+          '[aria-label="Message"][contenteditable="true"]',
+          '[aria-label="Message"][contenteditable="plaintext-only"]',
+          '[contenteditable="true"][role="textbox"]',
+          '[contenteditable="plaintext-only"][role="textbox"]',
           '#main footer [contenteditable="true"][role="textbox"]',
           '#main footer textarea',
           '#main footer input[type="text"]',
@@ -14117,22 +15599,40 @@ async function injectRuntimeComposerText(
           'footer textarea',
           'footer input[type="text"]'
         ];
-        for (const selector of fallbackSelectors) {
-          const match = document.querySelector(selector);
-          if (match) {
-            candidates.push(match);
+        const resolveEditable = () => {
+          const candidates = [];
+          if (document.activeElement) {
+            candidates.push(document.activeElement);
+          }
+          for (const selector of fallbackSelectors) {
+            const matches = Array.from(document.querySelectorAll(selector));
+            for (const match of matches) {
+              candidates.push(match);
+            }
+          }
+          return candidates.find((candidate) => {
+            if (!(candidate instanceof HTMLElement)) {
+              return false;
+            }
+            const rect = candidate.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) {
+              return false;
+            }
+            return (
+              candidate.isContentEditable ||
+              candidate instanceof HTMLTextAreaElement ||
+              candidate instanceof HTMLInputElement
+            );
+          });
+        };
+        let editable = resolveEditable();
+        if (!(editable instanceof HTMLElement) && platform === 'telegram') {
+          const startedAt = Date.now();
+          while (!(editable instanceof HTMLElement) && Date.now() - startedAt < 1600) {
+            await new Promise((resolve) => window.setTimeout(resolve, 80));
+            editable = resolveEditable();
           }
         }
-        const editable = candidates.find((candidate) => {
-          if (!(candidate instanceof HTMLElement)) {
-            return false;
-          }
-          return (
-            candidate.isContentEditable ||
-            candidate instanceof HTMLTextAreaElement ||
-            candidate instanceof HTMLInputElement
-          );
-        });
         if (!(editable instanceof HTMLElement)) {
           return {
             ok: false,
@@ -14263,6 +15763,272 @@ async function injectRuntimeComposerText(
       ok: false,
       method: 'host_insert_text',
       replaceExisting,
+      error: error instanceof Error ? error.message : String(error)
+    };
+  }
+}
+
+async function triggerRuntimeQuickPhraseSend(request: RuntimeComposerTextInjectionRequestV1): Promise<{
+  ok: boolean;
+  method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+  error?: string;
+}> {
+  const handle = resolveRuntimeWorkspaceBrowserViewHandle(request);
+  if (!handle) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_send',
+      error: 'workspace_browser_handle_not_found'
+    };
+  }
+
+  try {
+    if (primaryWindow && !primaryWindow.isDestroyed() && isWorkspaceBrowserViewActuallyAttached(handle)) {
+      primaryWindow.setTopBrowserView(handle.view);
+    }
+    handle.view.webContents.focus();
+
+    const platform = handle.binding.platform;
+    const result = await handle.view.webContents.executeJavaScript(
+      `(async () => {
+        const platform = ${JSON.stringify(platform)};
+        const managedInputSelector =
+          platform === 'telegram'
+            ? 'textarea[data-kt4-telegram-managed-composer-input="true"]'
+            : platform === 'whatsapp'
+              ? 'textarea[data-kt4-managed-composer-input="true"]'
+              : '';
+        const managedButtonSelector =
+          platform === 'telegram'
+            ? 'button[data-kt4-telegram-managed-composer-send="true"]'
+            : platform === 'whatsapp'
+              ? 'button[data-kt4-managed-composer-send="true"]'
+              : '';
+        const managedInput = managedInputSelector ? document.querySelector(managedInputSelector) : null;
+        if (managedInput instanceof HTMLTextAreaElement && String(managedInput.value || '').trim()) {
+          managedInput.focus();
+          const waitForManagedInputCleared = () =>
+            new Promise((resolve) => {
+              const startedAt = Date.now();
+              const poll = () => {
+                if (!document.contains(managedInput)) {
+                  resolve({ ok: true, method: 'managed_enter' });
+                  return;
+                }
+                if (!String(managedInput.value || '').trim()) {
+                  resolve({ ok: true, method: 'managed_enter' });
+                  return;
+                }
+                if (Date.now() - startedAt >= 4500) {
+                  resolve({
+                    ok: false,
+                    method: 'managed_enter',
+                    error: 'managed_composer_not_cleared_after_send'
+                  });
+                  return;
+                }
+                window.setTimeout(poll, 120);
+              };
+              poll();
+            });
+          const event = new KeyboardEvent('keydown', {
+            key: 'Enter',
+            code: 'Enter',
+            keyCode: 13,
+            which: 13,
+            bubbles: true,
+            cancelable: true
+          });
+          managedInput.dispatchEvent(event);
+          return await waitForManagedInputCleared();
+        }
+        const managedButton = managedButtonSelector ? document.querySelector(managedButtonSelector) : null;
+        if (
+          managedButton instanceof HTMLButtonElement &&
+          !managedButton.hidden &&
+          !managedButton.disabled
+        ) {
+          managedButton.click();
+          return { ok: true, method: 'managed_button' };
+        }
+        const isVisibleElement = (element) => {
+          if (!(element instanceof HTMLElement)) {
+            return false;
+          }
+          if (element.hidden) {
+            return false;
+          }
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+        const hasNonEmptyNativeComposer = () => {
+          const composerSelectors = platform === 'telegram'
+            ? [
+                '#editable-message-text[contenteditable="true"][role="textbox"]',
+                '#editable-message-text[contenteditable="plaintext-only"][role="textbox"]',
+                '#message-input-text [contenteditable="true"][role="textbox"]',
+                '#message-input-text [contenteditable="plaintext-only"][role="textbox"]',
+                '.Composer [contenteditable="true"][role="textbox"]',
+                '.Composer [contenteditable="plaintext-only"][role="textbox"]',
+                '.input-message-input [contenteditable="true"][role="textbox"]',
+                '.input-message-input [contenteditable="plaintext-only"][role="textbox"]'
+              ]
+            : [
+                '#main footer [contenteditable="true"][role="textbox"]',
+                '#main footer [contenteditable="plaintext-only"][role="textbox"]',
+                '#main footer [data-testid="conversation-compose-box-input"]',
+                'footer [contenteditable="true"][role="textbox"]',
+                'footer [contenteditable="plaintext-only"][role="textbox"]',
+                'footer [data-testid="conversation-compose-box-input"]'
+              ];
+          return composerSelectors
+            .map((selector) => document.querySelector(selector))
+            .some((composer) => {
+              if (!isVisibleElement(composer)) {
+                return false;
+              }
+              if (composer instanceof HTMLTextAreaElement || composer instanceof HTMLInputElement) {
+                return String(composer.value || '').trim().length > 0;
+              }
+              return String(composer.textContent || '').trim().length > 0;
+            });
+        };
+        const waitForNativeComposerCleared = () =>
+          new Promise((resolve) => {
+            const startedAt = Date.now();
+            const poll = () => {
+              if (!hasNonEmptyNativeComposer()) {
+                resolve({ ok: true, method: 'native_button' });
+                return;
+              }
+              if (Date.now() - startedAt >= 4500) {
+                resolve({
+                  ok: false,
+                  method: 'native_button',
+                  error: 'native_composer_not_cleared_after_send'
+                });
+                return;
+              }
+              window.setTimeout(poll, 120);
+            };
+            poll();
+          });
+        const normalizeNativeButtonSource = (button) => [
+          button && button.getAttribute ? button.getAttribute('aria-label') || '' : '',
+          button && button.getAttribute ? button.getAttribute('title') || '' : '',
+          button && button.getAttribute ? button.getAttribute('data-testid') || '' : '',
+          button && button.getAttribute ? button.getAttribute('id') || '' : '',
+          button instanceof HTMLElement ? String(button.getAttribute('class') || '') : '',
+          button instanceof HTMLElement ? String(button.textContent || '').replace(/\\s+/g, ' ').trim() : ''
+        ].join(' ').toLowerCase();
+        const hasVisibleSendIcon = (button) => {
+          if (!(button instanceof HTMLElement)) {
+            return false;
+          }
+          const iconSelector = platform === 'telegram'
+            ? '.icon-send, [class*="icon-send"]'
+            : 'span[data-icon*="send" i], [class*="send" i]';
+          return Array.from(button.querySelectorAll(iconSelector)).some((icon) => {
+            if (!(icon instanceof HTMLElement)) {
+              return false;
+            }
+            const rect = icon.getBoundingClientRect();
+            const style = window.getComputedStyle(icon);
+            const opacity = Number.parseFloat(style.opacity || '1');
+            return rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              Number.isFinite(opacity) &&
+              opacity > 0.5;
+          });
+        };
+        const isDisallowedNativeButtonSource = (source) =>
+          /search|attach|attachment|emoji|voice|record|microphone|mic|audio|camera|schedule|cancel|close|back|edit|sticker|plus|menu/.test(source);
+        const hasExplicitSendSource = (source) =>
+          /\\bsend\\b|发送|send-message|btn-send|paper-?plane|wds-ic-send-filled/.test(source);
+        const isSafeNativeSendButton = (button) => {
+          if (!(button instanceof HTMLElement) || !isVisibleElement(button)) {
+            return false;
+          }
+          if (button instanceof HTMLButtonElement && button.disabled) {
+            return false;
+          }
+          const source = normalizeNativeButtonSource(button);
+          if (isDisallowedNativeButtonSource(source)) {
+            return false;
+          }
+          if (hasExplicitSendSource(source)) {
+            return true;
+          }
+          return platform !== 'telegram' && hasVisibleSendIcon(button);
+        };
+        const waitForSafeNativeSendButton = () =>
+          new Promise((resolve) => {
+            const startedAt = Date.now();
+            const poll = () => {
+              if (!hasNonEmptyNativeComposer()) {
+                resolve(null);
+                return;
+              }
+              for (const selector of nativeButtonSelectors) {
+                const button = document.querySelector(selector);
+                if (isSafeNativeSendButton(button)) {
+                  resolve(button);
+                  return;
+                }
+              }
+              if (Date.now() - startedAt >= 1600) {
+                resolve(null);
+                return;
+              }
+              window.setTimeout(poll, 80);
+            };
+            poll();
+          });
+        const nativeButtonSelectors = platform === 'telegram'
+          ? [
+              'button[aria-label="Send Message"]',
+              'button[aria-label="Send"]',
+              'button[aria-label="发送"]',
+              '.btn-send',
+              'button[title="Send"]',
+              'button[title="发送"]',
+              'button:has([data-icon*="send" i])',
+              'button:has(.icon-send)',
+              '.Button:has(.icon-send)'
+            ]
+          : [
+              '#main footer button[aria-label="Send"]',
+              '#main footer button[aria-label="发送"]',
+              '#main footer button:has(span[data-icon="wds-ic-send-filled"])',
+              '#main footer button:has(span[data-icon*="send" i])',
+              '#main footer [role="button"][aria-label="Send"]',
+              '#main footer [role="button"][aria-label="发送"]',
+              'footer button[aria-label="Send"]',
+              'footer button[aria-label="发送"]',
+              'footer button:has(span[data-icon="wds-ic-send-filled"])',
+              'footer button:has(span[data-icon*="send" i])'
+            ];
+        const nativeButton = await waitForSafeNativeSendButton();
+        if (nativeButton instanceof HTMLElement) {
+          nativeButton.click();
+          return await waitForNativeComposerCleared();
+        }
+        return { ok: false, method: 'host_quick_phrase_send', error: 'composer_send_target_not_found' };
+      })()`,
+      true
+    ) as { ok?: boolean; method?: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send'; error?: string } | null;
+
+    return {
+      ok: result?.ok === true,
+      method: result?.method ?? 'host_quick_phrase_send',
+      ...(result?.error ? { error: result.error } : {})
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      method: 'host_quick_phrase_send',
       error: error instanceof Error ? error.message : String(error)
     };
   }
@@ -15443,11 +17209,30 @@ function normalizeWhatsAppDuplicateFanDetailWindowText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function maskWhatsAppDuplicateFanDetailWindowAccount(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailWindowText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const digitCount = (text.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return text;
+  }
+  const maskStart = Math.max(0, Math.floor((digitCount - 4) / 2));
+  let digitIndex = 0;
+  return text.replace(/\d/g, (digit) => {
+    const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+    digitIndex += 1;
+    return shouldMask ? '*' : digit;
+  });
+}
+
 function normalizeWhatsAppDuplicateFanDetailWindowRecord(
   record: WhatsAppDuplicateFanDetailRecordV1,
   index: number
 ): WhatsAppDuplicateFanDetailRecordV1 {
-  const businessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
+  const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailWindowText(record.businessAccount) || '-';
+  const businessAccount = maskWhatsAppDuplicateFanDetailWindowAccount(rawBusinessAccount) || '-';
   const customerName =
     normalizeWhatsAppDuplicateFanDetailWindowText(record.customerName) ||
     normalizeWhatsAppDuplicateFanDetailWindowText(record.phone) ||
@@ -15461,7 +17246,7 @@ function normalizeWhatsAppDuplicateFanDetailWindowRecord(
     normalizeWhatsAppDuplicateFanDetailWindowText(record.recent) ||
     '-';
   return {
-    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${businessAccount}|${phone}|${index}`,
+    key: normalizeWhatsAppDuplicateFanDetailWindowText(record.key) || `${rawBusinessAccount}|${phone}|${index}`,
     businessAccount,
     customerName,
     phone,
@@ -16554,7 +18339,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
       await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
         conversationId: conversation.conversationId,
         matchedContactId: created.profile.contact.id,
-        languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
+        languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang, updatedTargetLang)
       });
       await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
       setTimeout(() => {
@@ -16672,7 +18457,7 @@ async function updateConversationTranslationPreviewContactLanguage(input: {
     await patchRuntimeConversationLanguageDecoration(input.request.platform, input.request.accountId, {
       conversationId: conversation.conversationId,
       matchedContactId: updated.profile.contact.id,
-      languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang)
+      languageText: formatPreviewLanguageLabelForCompactDisplay(updatedTargetLangLabel || updatedTargetLang, updatedTargetLang)
     });
     await refreshWorkspaceConversationDecorations(input.request.platform, input.request.accountId);
     setTimeout(() => {
@@ -16923,19 +18708,27 @@ ipcMain.handle(
     }
 
     try {
+      const decorationMode = request.decorationMode ?? 'all';
       const accountId = buildContactProfileScopedAccountId(request.platform, request.accountId);
       const preferences = {
         summaryVisibilityOverrides: resolveContactProfileSummaryVisibilityOverrides()
       };
       const refreshOptions = request.force === true ? { bypassCache: true } : undefined;
-      const result = await contactProfileRuntime.resolveConversationListDecorations(
-        accountId,
-        request.rows,
-        preferences,
-        refreshOptions
-      );
-      const enrichedResult = await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
-      scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
+      const result = decorationMode === 'duplicate_only'
+        ? buildRuntimeWhatsAppDuplicateFanOnlyBaselineResult(request)
+        : await contactProfileRuntime.resolveConversationListDecorations(
+            accountId,
+            request.rows,
+            preferences,
+            refreshOptions
+          );
+      const enrichedResult = decorationMode === 'contact_only'
+        ? result
+        : await enrichRuntimeWhatsAppDuplicateFanDecorations(request, result);
+      if (decorationMode !== 'duplicate_only') {
+        scheduleRuntimeWhatsAppContactFactSync(request);
+        scheduleRuntimeConversationProfileRecordsEnsure(request, enrichedResult.decorations);
+      }
       return enrichedResult;
     } catch (error) {
       console.warn('[runtime-bridge] conversation decoration request failed', {
@@ -17246,6 +19039,9 @@ ipcMain.handle(
       categoryId: request.categoryId?.trim() || undefined,
       status: request.status ?? 'enabled',
       platform: phrasePlatform,
+      replyType: request.replyType,
+      tag: request.tag?.trim() || undefined,
+      ownerQuery: request.ownerQuery?.trim() || undefined,
       limit,
       offset
     });
@@ -17334,6 +19130,79 @@ ipcMain.handle(
     }
 
     return injectRuntimeComposerText(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-send-quick-phrase',
+  async (
+    _event,
+    request: RuntimeComposerTextInjectionRequestV1
+  ): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale quick phrase send request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        ok: false,
+        method: 'host_quick_phrase_send',
+        error: 'runtime_controller_not_found'
+      };
+    }
+
+    return triggerRuntimeQuickPhraseSend(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-send-quick-phrase-media',
+  async (
+    _event,
+    request: RuntimeQuickPhraseMediaSendRequest
+  ): Promise<RuntimeQuickPhraseMediaSendResult> => {
+    const controller = resolveRuntimeInjectionController(request);
+    if (!controller) {
+      console.warn('[runtime-bridge] stale quick phrase media send request ignored', {
+        platform: request.platform,
+        viewId: request.viewId,
+        accountId: request.accountId
+      });
+      return {
+        ok: false,
+        method: 'host_quick_phrase_media_send',
+        error: 'runtime_controller_not_found'
+      };
+    }
+
+    return triggerRuntimeQuickPhraseMediaSend(request);
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-open-customer-portrait-panel',
+  async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
+    return openWorkspaceCustomerPortraitPanel(request ?? {});
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-close-customer-portrait-panel',
+  async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
+    return closeWorkspaceCustomerPortraitPanel(request ?? {});
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:runtime-close-contact-profile-panel',
+  async (_event, request: { platform?: string; instanceId?: string }): Promise<{ ok: boolean; error?: string }> => {
+    return closeWorkspaceContactProfilePanel(request ?? {});
   }
 );
 
@@ -17706,6 +19575,7 @@ ipcMain.handle('kt4-desktop:set-ui-locale', async (_event, args: { locale?: stri
   const locale = normalizeDesktopBrandLocale(typeof args === 'string' ? args : args?.locale);
   if (locale) {
     setDesktopBrandLocale(locale);
+    void applyWorkspaceRuntimeUiLocaleToAll(locale);
   }
   return {
     locale: resolveDesktopBrandLocale(),
@@ -17804,6 +19674,40 @@ ipcMain.handle(
 ipcMain.handle('kt4-desktop:get-local-persistence-snapshot', async (): Promise<DesktopLocalPersistenceSnapshotV1> => {
   return localPersistenceRuntime.snapshot();
 });
+
+ipcMain.handle(
+  'kt4-desktop:quick-phrase-customer-send-state-list',
+  async (
+    _event,
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+    return localPersistenceRuntime.listQuickPhraseCustomerSendStates({
+      userId: authSnapshot.userId,
+      ...args
+    });
+  }
+);
+
+ipcMain.handle(
+  'kt4-desktop:quick-phrase-customer-send-state-upsert',
+  async (
+    _event,
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1> => {
+    const authSnapshot = authRuntime.snapshot();
+    if (authSnapshot.status !== 'authenticated' || !authSnapshot.userId) {
+      throw new Error('auth_required');
+    }
+    return localPersistenceRuntime.upsertQuickPhraseCustomerSendState({
+      userId: authSnapshot.userId,
+      ...args
+    });
+  }
+);
 
 ipcMain.handle('kt4-desktop:set-default-proxy-assignment-mode', async (_event, mode: 'direct' | 'auto') => {
   return localPersistenceRuntime.setWorkspacePreference({
@@ -18228,6 +20132,32 @@ ipcMain.handle(
   ): Promise<DesktopDuplicateFanApplyDecisionResponseV1> => duplicateFanRuntime.applyDecision(args)
 );
 
+
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-list-bindable-tickets',
+  async (
+    _event,
+    args: DesktopValidContactBindableTicketListRequestV1
+  ): Promise<DesktopValidContactBindableTicketListResponseV1> => duplicateFanRuntime.listBindableValidContactTickets(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-list-platform-account-candidates',
+  async (
+    _event,
+    args: DesktopValidContactPlatformAccountCandidateListRequestV1
+  ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1> => duplicateFanRuntime.listValidContactPlatformAccountCandidates(args)
+);
+
+ipcMain.handle(
+  'kt4-desktop:valid-contact-bind-selected-platform-account-to-ticket',
+  async (
+    _event,
+    args: DesktopValidContactBindSelectedPlatformAccountRequestV1
+  ): Promise<DesktopValidContactAccountBindingListResponseV1> => duplicateFanRuntime.bindSelectedPlatformAccountToTicket(args)
+);
+
 ipcMain.handle(
   'kt4-desktop:duplicate-fan-workbench-snapshot',
   async (): Promise<DesktopDuplicateFanWorkbenchSnapshotV1> => duplicateFanWorkbenchRuntime.getSnapshot()
@@ -18377,9 +20307,13 @@ ipcMain.handle('kt4-desktop:set-default-customer-language', async (_event, langu
 ipcMain.handle(
   'kt4-desktop:set-contact-profile-summary-visibility-overrides',
   async (_event, overrides: Record<string, boolean> | null) => {
+    const normalizedOverrides = normalizeContactProfileSummaryVisibilityOverrides(overrides);
+    await contactProfileRuntime.upsertSummaryVisibilityPreference({
+      summaryVisibilityOverrides: normalizedOverrides
+    });
     const snapshot = await localPersistenceRuntime.setWorkspacePreference({
       userId: authRuntime.snapshot().userId,
-      contactProfileSummaryVisibilityOverrides: normalizeContactProfileSummaryVisibilityOverrides(overrides)
+      contactProfileSummaryVisibilityOverrides: normalizedOverrides
     });
     await refreshWorkspaceConversationDecorations().catch((error) => {
       console.warn('[workspace-preference] contact profile summary refresh failed', {
@@ -18454,6 +20388,39 @@ ipcMain.handle(
   }
 );
 
+function normalizeAppUpdatePackageDownloadTarget(value: unknown): DesktopAppUpdatePackageV1 {
+  if (!value || typeof value !== 'object') {
+    throw new Error('package is required');
+  }
+  const source = value as Partial<DesktopAppUpdatePackageV1>;
+  const platform = source.platform === 'darwin' || source.platform === 'win32' ? source.platform : null;
+  const arch = source.arch === 'x64' || source.arch === 'arm64' ? source.arch : null;
+  const downloadUrl = typeof source.downloadUrl === 'string' ? source.downloadUrl.trim() : '';
+  const fileName = typeof source.fileName === 'string' ? source.fileName.trim() : '';
+  const sha256 = typeof source.sha256 === 'string' ? source.sha256.trim() : '';
+  const size = Number(source.size);
+  if (!platform || !arch || !downloadUrl || !fileName || !sha256 || !Number.isFinite(size) || size <= 0) {
+    throw new Error('package is invalid');
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(downloadUrl);
+  } catch {
+    throw new Error('package downloadUrl is invalid');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error('package downloadUrl must use HTTPS');
+  }
+  return {
+    platform,
+    arch,
+    fileName,
+    downloadUrl,
+    sha256,
+    size
+  };
+}
+
 ipcMain.handle('kt4-desktop:get-app-update-state', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().getState();
 });
@@ -18468,6 +20435,14 @@ ipcMain.handle(
 ipcMain.handle('kt4-desktop:download-app-update', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().downloadUpdate();
 });
+
+ipcMain.handle(
+  'kt4-desktop:open-app-update-package-download',
+  async (_event, args?: { package?: DesktopAppUpdatePackageV1 | null }): Promise<void> => {
+    const packageInfo = normalizeAppUpdatePackageDownloadTarget(args?.package);
+    await shell.openExternal(packageInfo.downloadUrl);
+  }
+);
 
 ipcMain.handle('kt4-desktop:cancel-app-update-download', async (): Promise<DesktopAppUpdateStateV1> => {
   return getAppUpdateRuntime().cancelDownload();
@@ -19107,6 +21082,7 @@ ipcMain.handle(
     const snapshot = await authRuntime.login(args);
     syncDesktopBrandPresentation(snapshot);
     if (snapshot.status === 'authenticated' && snapshot.userId) {
+      resetAuthSessionExpiredSingleflight();
       entitlementRuntime.clear();
       broadcastEntitlementStatusBarChanged('desktop-entitlement-login-reset', entitlementRuntime.snapshot());
       await hydrateAuthenticatedDesktopState(snapshot, 'login');
@@ -19392,6 +21368,7 @@ if (!hasSingleInstanceLock) {
   });
 
   configureDevRemoteDebugging();
+  configureManagedBrowserUserAgentFallback();
   registerAppActivateHandlerOnce();
 
   app.whenReady().then(() => {

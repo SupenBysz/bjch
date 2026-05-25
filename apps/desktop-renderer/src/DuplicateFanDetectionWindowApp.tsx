@@ -19,8 +19,11 @@ import {
 import {
   IconCopy,
   IconHistory,
+  IconLink,
   IconPlayerPlay,
+  IconRefresh,
   IconSearch,
+  IconTicket,
   IconTrash,
   IconUpload,
   IconUsersGroup,
@@ -35,7 +38,15 @@ import type {
   DesktopDuplicateFanWorkbenchItemV1,
   DesktopDuplicateFanWorkbenchRestoreBatchRequestV1,
   DesktopDuplicateFanWorkbenchRunRequestV1,
-  DesktopDuplicateFanWorkbenchSnapshotV1
+  DesktopDuplicateFanWorkbenchSnapshotV1,
+  DesktopValidContactAccountBindingListResponseV1,
+  DesktopValidContactBindableTicketListRequestV1,
+  DesktopValidContactBindableTicketListResponseV1,
+  DesktopValidContactBindableTicketV1,
+  DesktopValidContactPlatformAccountCandidateListRequestV1,
+  DesktopValidContactPlatformAccountCandidateListResponseV1,
+  DesktopValidContactPlatformAccountCandidateV1,
+  DesktopValidContactBindSelectedPlatformAccountRequestV1
 } from '@kt4/contracts';
 import {
   ThemedModal,
@@ -55,7 +66,7 @@ import {
 } from './duplicate-fan-batch-input';
 
 type Locale = import('./i18n/locales').DesktopUiLocale;
-type WorkbenchTab = 'current' | 'history';
+type WorkbenchTab = 'current' | 'history' | 'tickets';
 type CurrentFilter = 'all' | DesktopDuplicateFanWorkbenchItemStatusV1;
 
 export interface DuplicateFanDetectionBridgeApi {
@@ -72,17 +83,28 @@ export interface DuplicateFanDetectionBridgeApi {
   restoreDuplicateFanBatch?(
     args: DesktopDuplicateFanWorkbenchRestoreBatchRequestV1
   ): Promise<DesktopDuplicateFanWorkbenchSnapshotV1>;
+  listBindableValidContactTickets?(
+    args: DesktopValidContactBindableTicketListRequestV1
+  ): Promise<DesktopValidContactBindableTicketListResponseV1>;
+  listValidContactPlatformAccountCandidates?(
+    args: DesktopValidContactPlatformAccountCandidateListRequestV1
+  ): Promise<DesktopValidContactPlatformAccountCandidateListResponseV1>;
+  bindSelectedValidContactPlatformAccountToTicket?(
+    args: DesktopValidContactBindSelectedPlatformAccountRequestV1
+  ): Promise<DesktopValidContactAccountBindingListResponseV1>;
 }
 
 export interface DuplicateFanContextPayload {
   platform?: DesktopDuplicateFanPlatformV1 | null;
   instanceId?: string | null;
+  accountDisplayName?: string | null;
   accountUid?: string | null;
   conversationId?: string | null;
   peerId?: string | null;
   username?: string | null;
   phone?: string | null;
   externalUid?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface DuplicateFanDetectionPanelProps {
@@ -341,6 +363,7 @@ type DuplicateFanTextKey =
   | 'workbenchLead'
   | 'current'
   | 'history'
+  | 'tickets'
   | 'contact'
   | 'platformId'
   | 'all'
@@ -381,6 +404,38 @@ type DuplicateFanTextKey =
   | 'table.hits'
   | 'table.checked'
   | 'table.action'
+  | 'ticket.account'
+  | 'ticket.refresh'
+  | 'ticket.bind'
+  | 'ticket.bound'
+  | 'ticket.binding'
+  | 'ticket.unsupported'
+  | 'ticket.accountRequired'
+  | 'ticket.accountAmbiguous'
+  | 'ticket.loadFailed'
+  | 'ticket.bindFailed'
+  | 'ticket.bindSuccess'
+  | 'ticket.emptyTitle'
+  | 'ticket.emptyLead'
+  | 'ticket.no'
+  | 'ticket.name'
+  | 'ticket.status'
+  | 'ticket.ownerTeam'
+  | 'ticket.expiresAt'
+  | 'ticket.validCount'
+  | 'ticket.bindingStatus'
+  | 'ticket.selectAccount'
+  | 'ticket.selectAccountLead'
+  | 'ticket.accountCandidateLoadFailed'
+  | 'ticket.accountListEmpty'
+  | 'ticket.confirmBind'
+  | 'ticket.select'
+  | 'ticket.online'
+  | 'ticket.offline'
+  | 'ticket.unknown'
+  | 'ticket.unavailable'
+  | 'ticket.teamNotAllowed'
+  | 'ticket.alreadyBound'
   | 'delete'
   | 'empty.historyTitle'
   | 'empty.historyLead'
@@ -470,6 +525,7 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
     'es-ES': 'Historial',
     'pt-BR': 'Histórico'
   },
+  tickets: { 'zh-CN': '加粉工单', 'en-US': 'Contact tickets' },
   contact: {
     'zh-CN': '联系方式',
     'en-US': 'Contact',
@@ -752,6 +808,39 @@ const DUPLICATE_FAN_TEXT: Record<DuplicateFanTextKey, DuplicateFanLocalizedText>
   'table.hits': { 'zh-CN': '命中', 'en-US': 'Hits', 'zh-TW': '命中', 'ja-JP': '一致', 'ko-KR': '일치', 'th-TH': 'ตรงกัน', 'vi-VN': 'Trúng', 'id-ID': 'Hit', 'es-ES': 'Coincidencias', 'pt-BR': 'Acertos' },
   'table.checked': { 'zh-CN': '检测时间', 'en-US': 'Checked', 'zh-TW': '檢測時間', 'ja-JP': '確認日時', 'ko-KR': '검사 시간', 'th-TH': 'เวลาตรวจ', 'vi-VN': 'Đã kiểm tra', 'id-ID': 'Dicek', 'es-ES': 'Comprobado', 'pt-BR': 'Verificado' },
   'table.action': { 'zh-CN': '操作', 'en-US': 'Action', 'zh-TW': '操作', 'ja-JP': '操作', 'ko-KR': '작업', 'th-TH': 'การทำงาน', 'vi-VN': 'Thao tác', 'id-ID': 'Aksi', 'es-ES': 'Acción', 'pt-BR': 'Ação' },
+
+  'ticket.account': { 'zh-CN': '账号', 'en-US': 'Account' },
+  'ticket.refresh': { 'zh-CN': '刷新', 'en-US': 'Refresh' },
+  'ticket.bind': { 'zh-CN': '绑定', 'en-US': 'Bind' },
+  'ticket.bound': { 'zh-CN': '已绑定', 'en-US': 'Bound' },
+  'ticket.binding': { 'zh-CN': '绑定中', 'en-US': 'Binding' },
+  'ticket.unsupported': { 'zh-CN': '加粉工单仅支持 WhatsApp。', 'en-US': 'Contact tickets only support WhatsApp.' },
+  'ticket.accountRequired': { 'zh-CN': '请选择要绑定的在线 WhatsApp 账号。', 'en-US': 'Select an online WhatsApp account to bind.' },
+  'ticket.accountAmbiguous': { 'zh-CN': '当前账号匹配到多条记录，请先完成账号同步。', 'en-US': 'Current account matches multiple records. Sync it first.' },
+  'ticket.loadFailed': { 'zh-CN': '加粉工单加载失败，请稍后重试。', 'en-US': 'Failed to load contact tickets.' },
+  'ticket.bindFailed': { 'zh-CN': '绑定失败，请稍后重试。', 'en-US': 'Failed to bind ticket.' },
+  'ticket.bindSuccess': { 'zh-CN': '已绑定所选 WhatsApp 账号', 'en-US': 'Selected WhatsApp account bound.' },
+  'ticket.emptyTitle': { 'zh-CN': '暂无可绑定工单', 'en-US': 'No bindable tickets' },
+  'ticket.emptyLead': { 'zh-CN': '这里只展示当前业务用户可绑定、未过期的 WhatsApp 工单。', 'en-US': 'Only unexpired WhatsApp tickets available to the current business user are shown.' },
+  'ticket.no': { 'zh-CN': '工单号', 'en-US': 'Ticket no.' },
+  'ticket.name': { 'zh-CN': '工单', 'en-US': 'Ticket' },
+  'ticket.status': { 'zh-CN': '状态', 'en-US': 'Status' },
+  'ticket.ownerTeam': { 'zh-CN': '所属团队', 'en-US': 'Team' },
+  'ticket.expiresAt': { 'zh-CN': '有效期', 'en-US': 'Expires' },
+  'ticket.validCount': { 'zh-CN': '有效数', 'en-US': 'Valid' },
+  'ticket.bindingStatus': { 'zh-CN': '绑定状态', 'en-US': 'Binding' },
+  'ticket.selectAccount': { 'zh-CN': '选择在线账号', 'en-US': 'Select online account' },
+  'ticket.selectAccountLead': { 'zh-CN': '选择要绑定到该工单的在线 WhatsApp 账号。', 'en-US': 'Choose an online WhatsApp account to bind to this ticket.' },
+  'ticket.accountCandidateLoadFailed': { 'zh-CN': '在线账号加载失败，请刷新重试。', 'en-US': 'Failed to load online accounts.' },
+  'ticket.accountListEmpty': { 'zh-CN': '暂无可绑定的在线账号。', 'en-US': 'No online account is available.' },
+  'ticket.confirmBind': { 'zh-CN': '确认绑定', 'en-US': 'Bind account' },
+  'ticket.select': { 'zh-CN': '选择', 'en-US': 'Select' },
+  'ticket.online': { 'zh-CN': '在线', 'en-US': 'Online' },
+  'ticket.offline': { 'zh-CN': '离线', 'en-US': 'Offline' },
+  'ticket.unknown': { 'zh-CN': '未知', 'en-US': 'Unknown' },
+  'ticket.unavailable': { 'zh-CN': '不可用', 'en-US': 'Unavailable' },
+  'ticket.teamNotAllowed': { 'zh-CN': '不在工单团队范围', 'en-US': 'Outside ticket team scope' },
+  'ticket.alreadyBound': { 'zh-CN': '已绑定其它工单', 'en-US': 'Already bound' },
   delete: { 'zh-CN': '删除', 'en-US': 'Delete', 'zh-TW': '刪除', 'ja-JP': '削除', 'ko-KR': '삭제', 'th-TH': 'ลบ', 'vi-VN': 'Xóa', 'id-ID': 'Hapus', 'es-ES': 'Eliminar', 'pt-BR': 'Excluir' },
   'empty.historyTitle': { 'zh-CN': '暂无历史检测', 'en-US': 'No history', 'zh-TW': '暫無歷史檢測', 'ja-JP': '履歴はありません', 'ko-KR': '이력이 없습니다', 'th-TH': 'ไม่มีประวัติ', 'vi-VN': 'Chưa có lịch sử', 'id-ID': 'Belum ada riwayat', 'es-ES': 'Sin historial', 'pt-BR': 'Sem histórico' },
   'empty.historyLead': { 'zh-CN': '开始检测后会自动保存历史批次。', 'en-US': 'Detection batches are saved after runs.', 'zh-TW': '開始檢測後會自動保存歷史批次。', 'ja-JP': '実行後に履歴が自動保存されます。', 'ko-KR': '검사 후 이력 배치가 자동 저장됩니다.', 'th-TH': 'ระบบจะบันทึกประวัติหลังตรวจ', 'vi-VN': 'Các lô sẽ được lưu sau khi chạy.', 'id-ID': 'Batch disimpan setelah dijalankan.', 'es-ES': 'Los lotes se guardan después de ejecutar.', 'pt-BR': 'Lotes são salvos após a execução.' },
@@ -860,6 +949,133 @@ function countByStatus(items: DesktopDuplicateFanWorkbenchItemV1[]) {
   );
 }
 
+
+function resolveTicketErrorText(error: unknown, locale: Locale, fallbackKey: DuplicateFanTextKey = 'ticket.loadFailed') {
+  const normalized = normalizeDesktopBridgeError(error);
+  if (normalized.includes('valid_contact_account_not_synced') || normalized.includes('valid_contact_current_account_hint_required')) {
+    return duplicateFanText(locale, 'ticket.accountRequired');
+  }
+  if (normalized.includes('valid_contact_account_ambiguous')) {
+    return duplicateFanText(locale, 'ticket.accountAmbiguous');
+  }
+  if (normalized.includes('valid_contact_whatsapp_only')) {
+    return duplicateFanText(locale, 'ticket.unsupported');
+  }
+  return duplicateFanText(locale, fallbackKey);
+}
+
+function ticketAccountStatusLabel(status: DesktopValidContactPlatformAccountCandidateV1['onlineStatus'], locale: Locale) {
+  if (status === 'online') {
+    return duplicateFanText(locale, 'ticket.online');
+  }
+  if (status === 'offline') {
+    return duplicateFanText(locale, 'ticket.offline');
+  }
+  return duplicateFanText(locale, 'ticket.unknown');
+}
+
+function ticketAccountStatusColor(status: DesktopValidContactPlatformAccountCandidateV1['onlineStatus']) {
+  if (status === 'online') {
+    return 'green';
+  }
+  if (status === 'offline') {
+    return 'gray';
+  }
+  return 'yellow';
+}
+
+function isTicketCandidateWithinTicketScope(
+  ticket: DesktopValidContactBindableTicketV1 | null,
+  candidate: DesktopValidContactPlatformAccountCandidateV1
+) {
+  const effectiveTeamIds = ticket?.effectiveScope.effectiveTeamIds?.map((value) => value.trim()).filter(Boolean) ?? [];
+  if (effectiveTeamIds.length === 0) {
+    return true;
+  }
+  const candidateTeamId = candidate.teamId?.trim();
+  return Boolean(candidateTeamId && effectiveTeamIds.includes(candidateTeamId));
+}
+
+function isTicketCandidateSelectableForTicket(
+  ticket: DesktopValidContactBindableTicketV1 | null,
+  candidate: DesktopValidContactPlatformAccountCandidateV1
+) {
+  return candidate.addable
+    && candidate.bindable !== false
+    && candidate.onlineStatus === 'online'
+    && isTicketCandidateWithinTicketScope(ticket, candidate);
+}
+
+function ticketCandidateUnavailableLabel(
+  ticket: DesktopValidContactBindableTicketV1 | null,
+  candidate: DesktopValidContactPlatformAccountCandidateV1,
+  locale: Locale
+) {
+  if (!isTicketCandidateWithinTicketScope(ticket, candidate)) {
+    return duplicateFanText(locale, 'ticket.teamNotAllowed');
+  }
+  if (candidate.unavailableReason === 'team_not_allowed') {
+    return duplicateFanText(locale, 'ticket.teamNotAllowed');
+  }
+  if (candidate.unavailableReason === 'already_bound') {
+    return duplicateFanText(locale, 'ticket.alreadyBound');
+  }
+  if (candidate.unavailableReason === 'receiving_conflict') {
+    return duplicateFanText(locale, 'ticket.unavailable');
+  }
+  if (candidate.bindable === false || !candidate.addable) {
+    return duplicateFanText(locale, 'ticket.unavailable');
+  }
+  if (candidate.onlineStatus !== 'online') {
+    return ticketAccountStatusLabel(candidate.onlineStatus, locale);
+  }
+  return duplicateFanText(locale, 'ticket.unavailable');
+}
+
+function maskPhoneMiddleFour(value: string | undefined) {
+  const raw = (value ?? '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) {
+    return raw;
+  }
+  const prefix = raw.startsWith('+') ? '+' : '';
+  if (digits.length <= 4) {
+    return `${prefix}${'*'.repeat(digits.length)}`;
+  }
+  const headLength = digits.length <= 8 ? Math.max(1, digits.length - 6) : Math.min(4, digits.length - 8);
+  const tailLength = Math.min(4, digits.length - headLength - 1);
+  const head = digits.slice(0, headLength);
+  const tail = digits.slice(digits.length - tailLength);
+  return `${prefix}${head}****${tail}`;
+}
+
+function displayCandidateHandle(candidate: DesktopValidContactPlatformAccountCandidateV1) {
+  if (candidate.publicHandleType === 'phone') {
+    return maskPhoneMiddleFour(candidate.publicHandle);
+  }
+  return candidate.publicHandle;
+}
+
+function ticketCandidatePrimaryLabel(candidate: DesktopValidContactPlatformAccountCandidateV1) {
+  return candidate.displayName || displayCandidateHandle(candidate) || candidate.platformAccountUid || candidate.platformAccountId;
+}
+
+function ticketCandidateSecondaryLabel(candidate: DesktopValidContactPlatformAccountCandidateV1) {
+  return [displayCandidateHandle(candidate), candidate.platformAccountUid, candidate.teamName || candidate.teamId]
+    .filter(Boolean)
+    .join(' / ') || '—';
+}
+
+function ticketStatusColor(status: DesktopValidContactBindableTicketV1['status']) {
+  if (status === 'receiving') {
+    return 'green';
+  }
+  if (status === 'paused') {
+    return 'orange';
+  }
+  return 'gray';
+}
+
 function resolveRunErrorText(error: string | null, locale: Locale) {
   if (!error) {
     return '';
@@ -893,11 +1109,25 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
   const [actionState, setActionState] = useState<'idle' | 'loading'>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ticketList, setTicketList] = useState<DesktopValidContactBindableTicketListResponseV1>({ items: [], page: 1, pageSize: 20, total: 0 });
+  const [ticketState, setTicketState] = useState<'idle' | 'loading' | 'binding'>('idle');
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketBindTarget, setTicketBindTarget] = useState<DesktopValidContactBindableTicketV1 | null>(null);
+  const [ticketBindOpened, setTicketBindOpened] = useState(false);
+  const [ticketCandidates, setTicketCandidates] = useState<DesktopValidContactPlatformAccountCandidateListResponseV1>({ items: [], page: 1, pageSize: 50, total: 0 });
+  const [ticketCandidateState, setTicketCandidateState] = useState<'idle' | 'loading'>('idle');
+  const [ticketCandidateError, setTicketCandidateError] = useState<string | null>(null);
+  const [selectedTicketAccountId, setSelectedTicketAccountId] = useState('');
 
   const serviceReady = Boolean(
     bridge?.getDuplicateFanWorkbenchSnapshot &&
     bridge.importDuplicateFanCurrentItems &&
     bridge.runDuplicateFanCurrentBatch
+  );
+  const ticketServiceReady = Boolean(
+    bridge?.listBindableValidContactTickets &&
+    bridge.listValidContactPlatformAccountCandidates &&
+    bridge.bindSelectedValidContactPlatformAccountToTicket
   );
   const busy = actionState === 'loading' || snapshot.currentItems.some((item) => item.status === 'running');
   const statusCounts = useMemo(() => countByStatus(snapshot.currentItems), [snapshot.currentItems]);
@@ -1015,6 +1245,109 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
       setError(resolveRunErrorText(normalizeDesktopBridgeError(actionError), locale));
     } finally {
       setActionState('idle');
+    }
+  };
+
+
+  const loadBindableTickets = async () => {
+    if (!ticketServiceReady) {
+      setTicketError(duplicateFanText(locale, 'workbenchUnavailable'));
+      return;
+    }
+    setTicketState('loading');
+    setTicketError(null);
+    try {
+      const list = await bridge!.listBindableValidContactTickets!({
+        platform: 'whatsapp',
+        page: 1,
+        pageSize: 20
+      });
+      setTicketList(list);
+    } catch (err) {
+      setTicketList({ items: [], page: 1, pageSize: 20, total: 0 });
+      setTicketError(resolveTicketErrorText(err, locale));
+    } finally {
+      setTicketState('idle');
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'tickets') {
+      return;
+    }
+    void loadBindableTickets();
+  }, [activeTab, ticketServiceReady, locale]);
+
+  const loadTicketCandidates = async (ticket: DesktopValidContactBindableTicketV1 | null) => {
+    if (!bridge?.listValidContactPlatformAccountCandidates) {
+      setTicketCandidateError(duplicateFanText(locale, 'workbenchUnavailable'));
+      return;
+    }
+    setTicketCandidateState('loading');
+    setTicketCandidateError(null);
+    try {
+      const list = await bridge.listValidContactPlatformAccountCandidates({
+        platform: 'whatsapp',
+        ticketId: ticket?.id,
+        onlineOnly: true,
+        page: 1,
+        pageSize: 50
+      });
+      setTicketCandidates(list);
+      const selectable = list.items.filter((item) => isTicketCandidateSelectableForTicket(ticket, item));
+      setSelectedTicketAccountId((current) => {
+        if (current && selectable.some((item) => item.platformAccountId === current)) {
+          return current;
+        }
+        return selectable[0]?.platformAccountId ?? '';
+      });
+    } catch (err) {
+      setTicketCandidates({ items: [], page: 1, pageSize: 50, total: 0 });
+      setSelectedTicketAccountId('');
+      setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.accountCandidateLoadFailed'));
+    } finally {
+      setTicketCandidateState('idle');
+    }
+  };
+
+  const openBindTicketModal = (ticket: DesktopValidContactBindableTicketV1) => {
+    setTicketBindTarget(ticket);
+    setTicketBindOpened(true);
+    setSelectedTicketAccountId('');
+    void loadTicketCandidates(ticket);
+  };
+
+  const closeBindTicketModal = () => {
+    if (ticketState === 'binding') {
+      return;
+    }
+    setTicketBindOpened(false);
+    setTicketBindTarget(null);
+    setTicketCandidateError(null);
+  };
+
+  const handleBindTicket = async () => {
+    if (!ticketBindTarget || !selectedTicketAccountId || !bridge?.bindSelectedValidContactPlatformAccountToTicket) {
+      setTicketCandidateError(duplicateFanText(locale, 'ticket.accountRequired'));
+      return;
+    }
+    setTicketState('binding');
+    setTicketError(null);
+    setTicketCandidateError(null);
+    try {
+      await bridge.bindSelectedValidContactPlatformAccountToTicket({
+        ticketId: ticketBindTarget.id,
+        platform: 'whatsapp',
+        platformAccountId: selectedTicketAccountId
+      });
+      setMessage(duplicateFanText(locale, 'ticket.bindSuccess'));
+      setTicketBindOpened(false);
+      setTicketBindTarget(null);
+      await loadBindableTickets();
+    } catch (err) {
+      setTicketCandidateError(resolveTicketErrorText(err, locale, 'ticket.bindFailed'));
+    } finally {
+      setTicketState('idle');
     }
   };
 
@@ -1183,7 +1516,7 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
           </div>
           <Tabs
             value={activeTab}
-            onChange={(value) => setActiveTab(value === 'history' ? 'history' : 'current')}
+            onChange={(value) => setActiveTab(value === 'history' || value === 'tickets' ? value : 'current')}
             className="duplicate-fan-workbench-tabs"
           >
             <Tabs.List>
@@ -1192,6 +1525,9 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
               </Tabs.Tab>
               <Tabs.Tab value="history" leftSection={<IconHistory size={15} />}>
                 {duplicateFanText(locale, 'history')}
+              </Tabs.Tab>
+              <Tabs.Tab value="tickets" leftSection={<IconTicket size={15} />}>
+                {duplicateFanText(locale, 'tickets')}
               </Tabs.Tab>
             </Tabs.List>
 
@@ -1286,9 +1622,38 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
                 />
               </Stack>
             </Tabs.Panel>
+
+            <Tabs.Panel value="tickets" pt="sm">
+              <TicketBindingPanel
+                locale={locale}
+                list={ticketList}
+                loading={ticketState === 'loading'}
+                binding={ticketState === 'binding'}
+                error={ticketError}
+                onRefresh={() => void loadBindableTickets()}
+                onBind={(ticket) => openBindTicketModal(ticket)}
+              />
+            </Tabs.Panel>
+
           </Tabs>
         </Stack>
       </main>
+
+      <TicketAccountSelectionModal
+        locale={locale}
+        opened={ticketBindOpened}
+        ticket={ticketBindTarget}
+        candidates={ticketCandidates}
+        selectedAccountId={selectedTicketAccountId}
+        loading={ticketCandidateState === 'loading'}
+        binding={ticketState === 'binding'}
+        error={ticketCandidateError}
+        theme={theme}
+        onSelect={setSelectedTicketAccountId}
+        onRefresh={() => void loadTicketCandidates(ticketBindTarget)}
+        onClose={closeBindTicketModal}
+        onConfirm={() => void handleBindTicket()}
+      />
 
       <ImportModal
         locale={locale}
@@ -1310,6 +1675,214 @@ export function DuplicateFanDetectionPanel(props: DuplicateFanDetectionPanelProp
         onReplace={() => void handleImport('replace')}
       />
     </section>
+  );
+}
+
+
+function TicketBindingPanel(props: {
+  locale: Locale;
+  list: DesktopValidContactBindableTicketListResponseV1;
+  loading: boolean;
+  binding: boolean;
+  error: string | null;
+  onRefresh: () => void;
+  onBind: (ticket: DesktopValidContactBindableTicketV1) => void;
+}) {
+  return (
+    <Stack gap="sm">
+      <Group justify="space-between" align="center" gap="sm" className="duplicate-fan-toolbar">
+        <div className="duplicate-fan-ticket-account">
+          <Text size="sm" fw={600}>{duplicateFanText(props.locale, 'tickets')}</Text>
+          <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.emptyLead')}</Text>
+        </div>
+        <Button
+          variant="subtle"
+          leftSection={<IconRefresh size={15} />}
+          loading={props.loading}
+          onClick={props.onRefresh}
+        >
+          {duplicateFanText(props.locale, 'ticket.refresh')}
+        </Button>
+      </Group>
+      {props.error ? <div className="duplicate-fan-status-line" data-tone="danger">{props.error}</div> : null}
+      {props.list.items.length ? (
+        <div className="duplicate-fan-table-shell">
+          <Table stickyHeader highlightOnHover className="duplicate-fan-table">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.no')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.name')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.ownerTeam')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.expiresAt')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.validCount')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'ticket.bindingStatus')}</Table.Th>
+                <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {props.list.items.map((ticket) => {
+                const isBound = ticket.bindingStatus === 'bound';
+                const disabled = props.loading || props.binding || isBound || !ticket.canBind;
+                return (
+                  <Table.Tr key={ticket.id}>
+                    <Table.Td>{ticket.ticketNo || '—'}</Table.Td>
+                    <Table.Td>
+                      <div className="duplicate-fan-cell-main">
+                        <strong title={ticket.name}>{ticket.name || '—'}</strong>
+                        {ticket.remark ? <span title={ticket.remark}>{ticket.remark}</span> : null}
+                      </div>
+                    </Table.Td>
+                    <Table.Td><Badge variant="light" color={ticketStatusColor(ticket.status)}>{ticket.status}</Badge></Table.Td>
+                    <Table.Td>{ticket.ownerTeamName || ticket.ownerTeamId || '—'}</Table.Td>
+                    <Table.Td>{formatDateTime(ticket.expiresAt, props.locale).replace('-', '—')}</Table.Td>
+                    <Table.Td>{ticket.summary.valid}</Table.Td>
+                    <Table.Td>
+                      <Badge variant="light" color={isBound ? 'green' : ticket.canBind ? 'blue' : 'gray'}>
+                        {isBound ? duplicateFanText(props.locale, 'ticket.bound') : ticket.disabledReason || ticket.bindingStatus}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <Button
+                        size="xs"
+                        variant={isBound ? 'light' : 'filled'}
+                        leftSection={<IconLink size={14} />}
+                        loading={props.binding && !isBound}
+                        disabled={disabled}
+                        onClick={() => props.onBind(ticket)}
+                      >
+                        {isBound ? duplicateFanText(props.locale, 'ticket.bound') : duplicateFanText(props.locale, 'ticket.bind')}
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </div>
+      ) : !props.loading ? (
+        <div className="duplicate-fan-empty-state">
+          <strong>{duplicateFanText(props.locale, 'ticket.emptyTitle')}</strong>
+          <span>{duplicateFanText(props.locale, 'ticket.emptyLead')}</span>
+        </div>
+      ) : null}
+    </Stack>
+  );
+}
+
+function TicketAccountSelectionModal(props: {
+  locale: Locale;
+  opened: boolean;
+  ticket: DesktopValidContactBindableTicketV1 | null;
+  candidates: DesktopValidContactPlatformAccountCandidateListResponseV1;
+  selectedAccountId: string;
+  loading: boolean;
+  binding: boolean;
+  error: string | null;
+  theme: DesktopWindowTheme;
+  onSelect: (accountId: string) => void;
+  onRefresh: () => void;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const selectableCount = props.candidates.items.filter((item) => isTicketCandidateSelectableForTicket(props.ticket, item)).length;
+  return (
+    <ThemedModal
+      opened={props.opened}
+      onClose={props.onClose}
+      title={duplicateFanText(props.locale, 'ticket.selectAccount')}
+      centered
+      size="lg"
+      theme={props.theme}
+      classNames={{
+        root: 'duplicate-fan-import-modal',
+        content: 'duplicate-fan-import-modal__content',
+        header: 'duplicate-fan-import-modal__header',
+        title: 'duplicate-fan-import-modal__title',
+        close: 'duplicate-fan-import-modal__close',
+        body: 'duplicate-fan-import-modal__body'
+      }}
+    >
+      <Stack gap="sm">
+        <Group justify="space-between" align="flex-start" gap="sm">
+          <div className="duplicate-fan-ticket-account">
+            <Text size="sm" fw={600}>{props.ticket?.name || '—'}</Text>
+            <Text size="xs" c="dimmed">{duplicateFanText(props.locale, 'ticket.selectAccountLead')}</Text>
+          </div>
+          <Button
+            variant="subtle"
+            leftSection={<IconRefresh size={15} />}
+            loading={props.loading}
+            onClick={props.onRefresh}
+          >
+            {duplicateFanText(props.locale, 'ticket.refresh')}
+          </Button>
+        </Group>
+        {props.error ? <div className="duplicate-fan-status-line" data-tone="danger">{props.error}</div> : null}
+        {props.candidates.items.length ? (
+          <div className="duplicate-fan-table-shell" style={{ maxHeight: 360 }}>
+            <Table stickyHeader highlightOnHover className="duplicate-fan-table">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{duplicateFanText(props.locale, 'ticket.account')}</Table.Th>
+                  <Table.Th>{duplicateFanText(props.locale, 'ticket.status')}</Table.Th>
+                  <Table.Th>{duplicateFanText(props.locale, 'ticket.ownerTeam')}</Table.Th>
+                  <Table.Th>{duplicateFanText(props.locale, 'table.action')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {props.candidates.items.map((candidate) => {
+                  const canSelect = isTicketCandidateSelectableForTicket(props.ticket, candidate);
+                  const selected = candidate.platformAccountId === props.selectedAccountId;
+                  return (
+                    <Table.Tr key={candidate.platformAccountId} data-selected={selected ? 'true' : undefined}>
+                      <Table.Td>
+                        <div className="duplicate-fan-cell-main">
+                          <strong title={ticketCandidatePrimaryLabel(candidate)}>{ticketCandidatePrimaryLabel(candidate)}</strong>
+                          <span title={ticketCandidateSecondaryLabel(candidate)}>{ticketCandidateSecondaryLabel(candidate)}</span>
+                        </div>
+                      </Table.Td>
+                      <Table.Td>
+                        <Badge variant="light" color={ticketAccountStatusColor(candidate.onlineStatus)}>
+                          {ticketAccountStatusLabel(candidate.onlineStatus, props.locale)}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td>{candidate.teamName || candidate.teamId || '—'}</Table.Td>
+                      <Table.Td>
+                        <Button
+                          size="xs"
+                          variant={selected ? 'filled' : 'light'}
+                          disabled={!canSelect || props.binding}
+                          onClick={() => props.onSelect(candidate.platformAccountId)}
+                        >
+                          {canSelect ? duplicateFanText(props.locale, 'ticket.select') : ticketCandidateUnavailableLabel(props.ticket, candidate, props.locale)}
+                        </Button>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          </div>
+        ) : !props.loading ? (
+          <div className="duplicate-fan-empty-state">
+            <strong>{duplicateFanText(props.locale, 'ticket.accountListEmpty')}</strong>
+          </div>
+        ) : null}
+        <Group justify="flex-end" className="duplicate-fan-import-modal__actions">
+          <Button variant="default" disabled={props.binding} onClick={props.onClose}>
+            {duplicateFanText(props.locale, 'cancel')}
+          </Button>
+          <Button
+            disabled={!props.selectedAccountId || selectableCount === 0}
+            loading={props.binding}
+            onClick={props.onConfirm}
+          >
+            {duplicateFanText(props.locale, 'ticket.confirmBind')}
+          </Button>
+        </Group>
+      </Stack>
+    </ThemedModal>
   );
 }
 

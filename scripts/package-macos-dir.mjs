@@ -6,7 +6,6 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import packager from '@electron/packager';
 import { writeDesktopPackageEnvDefaults } from './desktop-package-env-defaults.mjs';
 
 const SUPPORTED_ARCHES = new Set(['x64', 'arm64']);
@@ -16,6 +15,26 @@ if (!SUPPORTED_ARCHES.has(arch)) {
   console.error(`Unsupported macOS package arch: ${arch}`);
   console.error(`Expected one of: ${Array.from(SUPPORTED_ARCHES).join(', ')}`);
   process.exit(1);
+}
+
+const currentNodeMajorVersion = Number.parseInt(process.versions.node.split('.')[0] ?? '0', 10);
+if (
+  currentNodeMajorVersion >= 24 &&
+  process.env.KT4_MACOS_PACKAGER_NODE22_REEXEC !== '1'
+) {
+  execFileSync('npx', [
+    '-y',
+    'node@22',
+    process.argv[1],
+    ...process.argv.slice(2)
+  ], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      KT4_MACOS_PACKAGER_NODE22_REEXEC: '1'
+    }
+  });
+  process.exit(0);
 }
 
 const rootDir = process.cwd();
@@ -137,24 +156,29 @@ fs.rmSync(path.join(rootDir, 'release', `${packagerName}-darwin-${arch}`), {
   force: true
 });
 
-const appPaths = await packager({
-  dir: stagingDir,
-  name: packagerName,
-  platform: 'darwin',
-  arch,
-  electronVersion,
-  ...(electronZipDir ? { electronZipDir } : {}),
-  out: path.join(rootDir, 'release'),
-  overwrite: true,
-  appBundleId: 'cc.ktyun.kt4desktopclient',
-  executableName,
-  prune: false,
-  ignore: []
+const packagerBin = require.resolve('@electron/packager/bin/electron-packager.js');
+const packagerArgs = [
+  packagerBin,
+  stagingDir,
+  packagerName,
+  '--platform=darwin',
+  `--arch=${arch}`,
+  `--electron-version=${electronVersion}`,
+  ...(electronZipDir ? [`--electron-zip-dir=${electronZipDir}`] : []),
+  `--out=${path.join(rootDir, 'release')}`,
+  '--overwrite',
+  '--app-bundle-id=cc.ktyun.kt4desktopclient',
+  `--executable-name=${executableName}`,
+  '--no-prune'
+];
+
+execFileSync(process.execPath, packagerArgs, {
+  stdio: 'inherit'
 });
 
-const outputDir = Array.isArray(appPaths) ? appPaths[0] : appPaths;
-if (!outputDir) {
-  throw new Error('electron-packager did not return a macOS output directory');
+const outputDir = path.join(rootDir, 'release', `${packagerName}-darwin-${arch}`);
+if (!fs.existsSync(outputDir)) {
+  throw new Error(`electron-packager did not write the expected macOS output directory: ${outputDir}`);
 }
 
 const generatedAppPath = path.join(outputDir, `${packagerName}.app`);

@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -59,6 +61,7 @@ import {
   IconBrandTiktok,
   IconBrandWhatsapp,
   IconBrain,
+  IconCircleCheck,
   IconCloudNetwork,
   IconLanguage,
   IconLifebuoy,
@@ -66,16 +69,21 @@ import {
   IconHome2,
   IconMoon,
   IconPhone,
+  IconPhoto,
   IconPinned,
   IconPinnedOff,
   IconPackage,
   IconPaperclip,
+  IconPlayerPlay,
+  IconPlayerStop,
   IconPlugConnected,
   IconRefresh,
+  IconSearch,
   IconSettings,
   IconSparkles,
   IconPlus,
   IconSunHigh,
+  IconTag,
   IconTrash,
   IconX,
   IconUserCircle,
@@ -128,6 +136,9 @@ import type {
   DesktopLocalPersistenceSnapshotV1,
   DesktopLoginDiagnosticsV1,
   DesktopNetworkEgressProbeV1,
+  DesktopQuickPhraseCustomerSendStateListRequestV1,
+  DesktopQuickPhraseCustomerSendStateUpsertRequestV1,
+  DesktopQuickPhraseCustomerSendStateV1,
   DesktopSystemInfoV1,
   DesktopPlatformPortDialogPayloadV1,
   DesktopPlatformPortDialogResultV1,
@@ -166,6 +177,7 @@ import type {
   QuickPhraseListResponseV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
+  RuntimeComposerTextInjectionResultV1,
   ReorderQuickPhrasesResponseV1,
   UpdateContactProfileResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
@@ -176,6 +188,7 @@ import {
   normalizeWhatsAppPhoneInput,
   sanitizeWhatsAppDirectChatPhoneInput
 } from '../../../packages/contracts/src/whatsapp-direct-chat';
+import { resolveDisplayTranslationTargetLanguage } from '../../../packages/contracts/src/desktop-ui-locale';
 import chatgptIcon from './assets/platform-icons/chatgpt.svg?raw';
 import facebookIcon from './assets/platform-icons/figma/facebook.png';
 import googleVoiceIcon from './assets/platform-icons/figma/google-voice.png';
@@ -237,14 +250,23 @@ import {
   type Locale
 } from './components/shared/platform-port-dialog';
 import { ThemedWindowShell, type DesktopWindowTheme } from './components/shared/window-appearance';
-import { ProxyManagementPanel } from './ProxySettingsWindowApp';
-import { DuplicateFanDetectionPanel } from './DuplicateFanDetectionWindowApp';
 import { isQuickPhraseVisible, quickPhraseClient } from './quickPhraseClient';
 import {
   SUPPORT_FEEDBACK_SEEN_STORAGE_KEY,
   resolveLatestPublicReplyMessage,
   resolveSupportFeedbackSeenAt
 } from './support-feedback-state';
+
+const ProxyManagementPanel = lazy(() =>
+  import('./ProxySettingsWindowApp').then((module) => ({ default: module.ProxyManagementPanel }))
+);
+const DuplicateFanDetectionPanel = lazy(() =>
+  import('./DuplicateFanDetectionWindowApp').then((module) => ({ default: module.DuplicateFanDetectionPanel }))
+);
+
+function LazyWorkspaceToolFallback() {
+  return <Box className="workspace-tool-lazy-fallback">加载中...</Box>;
+}
 
 interface ContactProfileCachedMatchRequest {
   accountId: string;
@@ -291,6 +313,7 @@ interface DuplicateFanWindowContextPayload {
   username?: string | null;
   phone?: string | null;
   externalUid?: string | null;
+  avatarUrl?: string | null;
 }
 
 type WhatsAppDuplicateFanBadgeState = {
@@ -361,6 +384,24 @@ function normalizeWhatsAppDuplicateFanDetailComparable(value: unknown) {
 function normalizeWhatsAppDuplicateFanDetailPhone(value: unknown) {
   const digits = normalizeWhatsAppDuplicateFanDetailComparable(value).replace(/\D/g, '');
   return digits.length >= 5 ? digits : '';
+}
+
+function maskWhatsAppDuplicateFanAccountDisplay(value: unknown) {
+  const text = normalizeWhatsAppDuplicateFanDetailText(value);
+  if (!text || /[*＊•]/.test(text)) {
+    return text;
+  }
+  const digitCount = (text.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return text;
+  }
+  const maskStart = Math.max(0, Math.floor((digitCount - 4) / 2));
+  let digitIndex = 0;
+  return text.replace(/\d/g, (digit) => {
+    const shouldMask = digitIndex >= maskStart && digitIndex < maskStart + 4;
+    digitIndex += 1;
+    return shouldMask ? '*' : digit;
+  });
 }
 
 function buildWhatsAppDuplicateFanSelfSets(selfContext: WhatsAppDuplicateFanSelfContext) {
@@ -463,7 +504,8 @@ function buildWhatsAppDuplicateFanDetailRecords(
   selfContext: WhatsAppDuplicateFanSelfContext
 ): WhatsAppDuplicateFanDetailRecord[] {
   return filterWhatsAppDuplicateFanMatches(matches, selfContext).map((match) => {
-    const businessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
+    const rawBusinessAccount = normalizeWhatsAppDuplicateFanDetailText(match.businessAccountDisplayName) || '-';
+    const businessAccount = maskWhatsAppDuplicateFanAccountDisplay(rawBusinessAccount) || '-';
     const customerName =
       normalizeWhatsAppDuplicateFanDetailText(match.customerName) ||
       normalizeWhatsAppDuplicateFanDetailText(match.socialAccountName) ||
@@ -475,7 +517,7 @@ function buildWhatsAppDuplicateFanDetailRecords(
       '-';
     const lastContactedAt = normalizeWhatsAppDuplicateFanDetailText(match.lastContactedAt);
     return {
-      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || businessAccount + '|' + phone,
+      key: normalizeWhatsAppDuplicateFanDetailText(match.matchId) || rawBusinessAccount + '|' + phone,
       businessAccount,
       customerName,
       phone,
@@ -489,6 +531,28 @@ function WhatsAppDuplicateFanIcon({ size = 16 }: { size?: number }) {
   return (
     <svg viewBox="0 0 1163 1024" width={size} height={size} aria-hidden="true" focusable="false">
       <path d="M477.090909 395.636364h69.818182v232.727272h-69.818182V395.636364z m0 279.272727h69.818182v69.864727h-69.818182V674.909091z m54.760727-570.600727L974.312727 850.385455a22.388364 22.388364 0 0 1-8.261818 30.906181 23.272727 23.272727 0 0 1-11.566545 3.072H69.515636A22.807273 22.807273 0 0 1 46.545455 861.765818c0-4.002909 1.070545-7.912727 3.118545-11.403636L492.148364 104.331636a23.179636 23.179636 0 0 1 39.703272 0z m-29.905454 145.640727L196.375273 773.771636a11.636364 11.636364 0 0 0 10.077091 17.501091h611.095272a11.636364 11.636364 0 0 0 10.053819-17.501091L522.030545 249.949091a11.636364 11.636364 0 0 0-20.084363 0z" fill="currentColor" />
+    </svg>
+  );
+}
+
+function SocialQuickPhraseToolIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 1128 1024" width={size} height={size} aria-hidden="true" focusable="false">
+      <path
+        d="M1076.570636 879.73348h-145.853242a12.672906 12.672906 0 0 0-12.965197 14.029971l1.398821 83.887537c1.858136 23.800844 1.294432 31.066365-16.86937 16.535323l-132.553999-105.183028h0.083512a47.559932 47.559932 0 0 0-26.36883-9.269803H450.858972c-19.437356 0.125268-35.283707 2.735009-35.408975-16.723225V853.093237c0-19.520868 15.449671-17.07815 35.7639-17.078149h309.891165c7.557812 0 17.955023 3.925051 24.448061 9.749994l58.437335 52.821172c17.600098 16.013375 30.00159 9.541216 27.642384-13.549779l-3.570127-16.514445c-0.772484-7.035864 4.279976-31.650947 11.336718-32.423431a12.109201 12.109201 0 0 1 1.503211-0.083511h189.884805c7.850103 0 14.259629-7.140253 14.259628-14.468408l0.855996-489.98422a14.906844 14.906844 0 0 0-14.176117-14.614553h-2.004282a28.665403 28.665403 0 0 1-28.602769-27.099557 27.537994 27.537994 0 0 1 27.976431-26.619366h22.360267c15.574938-0.020878 36.097947 12.485004 36.327604 28.059943v546.04147c-0.271413 23.696454-27.517116 42.674496-51.213571 42.403083z m-35.701266-591.075173c0 0.417559 0.229657 0.772484 0.250535 1.190043-0.020878 0.480192-0.250535 0.897751-0.250535 1.377943v-2.567986z m-182.055579 423.655025l-491.675332 0.271413a38.937346 38.937346 0 0 0-23.884356 9.979652l-151.907843 168.359655c-15.888107 17.391319-23.654699 12.338859-23.654699-11.461985v-153.536322h-0.062634a13.94646 13.94646 0 0 0-14.259628-13.612413H65.285298c-38.478031 0-64.679838-31.734459-64.679838-73.928762V90.42233c0-42.319571 26.139173-90.526719 64.76335-90.52672h793.444981c38.540665 0 59.522988 48.269782 59.522988 90.464086v547.96224c0 42.256937-20.898811 73.991396-59.522988 73.991396z m18.748384-640.242706a28.477501 28.477501 0 0 0-29.187351-27.788529H81.02726c-16.096887 0-39.647196 12.046568-39.647196 27.788529v582.473464c0 7.850103 16.848492 14.259629 24.698595 14.259629H189.780415c16.034253 0 29.062083 12.902563 29.062083 27.934675v77.519767c0 15.407915 8.622586 18.456093 19.165943 6.931473l81.319551-102.13485c6.430403-6.26338 14.969478-9.89614 23.926111-10.188431h505.809693c15.741962 0 28.498379-12.109201 28.498379-27.851163V72.070626zM175.374641 211.305564h600.052684v38.874712H175.374641v-38.874712zM595.438661 439.835423H175.374641v-44.094195h420.06402v44.094195z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function SocialCustomerPortraitToolIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
+      <path
+        d="M12 2.4l8.4 4.8v9.6L12 21.6l-8.4-4.8V7.2L12 2.4zm0 2.5L6 8.3v6.9l6 3.4 6-3.4V8.3l-6-3.4zm0 1.9l4.4 7.7H7.6L12 6.8zm0 4.1l-1.4 2.4h2.8L12 10.9zM7.2 8.8l3.1 5.4H7.2V8.8zm9.6 0v5.4h-3.1l3.1-5.4z"
+        fill="currentColor"
+      />
     </svg>
   );
 }
@@ -525,12 +589,24 @@ type DesktopConsumptionModeSwitchResult = {
   error?: string;
 };
 
+type DesktopAuthSessionExpiredPayload = {
+  reason: string;
+  source: string;
+  occurredAt: string;
+  userId?: string | null;
+  message?: string;
+};
+
 type DesktopBridgeApi = {
   version: string;
   ping(): string;
   getAuthSnapshot(): Promise<DesktopAuthSnapshotV1>;
+  onAuthSessionExpired?(listener: (payload: DesktopAuthSessionExpiredPayload) => void): () => void;
   setUiLocale?(args: { locale: Locale }): Promise<{ locale: Locale; appTitle: string }>;
   getLocalPersistenceSnapshot(): Promise<DesktopLocalPersistenceSnapshotV1>;
+  setContactProfileSummaryVisibilityOverrides?(
+    overrides: Record<string, boolean> | null
+  ): Promise<DesktopLocalPersistenceSnapshotV1>;
   getConversationArchiveSnapshot(): Promise<DesktopConversationArchiveSnapshot>;
   openConversationArchiveConversation(
     args: ConversationArchiveOpenConversationQueryInputV1
@@ -745,6 +821,60 @@ type DesktopBridgeApi = {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
+  listQuickPhraseCustomerSendStates(
+    args: DesktopQuickPhraseCustomerSendStateListRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1[]>;
+  upsertQuickPhraseCustomerSendState(
+    args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1
+  ): Promise<DesktopQuickPhraseCustomerSendStateV1>;
+  injectWorkspaceComposerText(args: {
+    platform: string;
+    instanceId: string;
+    text: string;
+    replaceExisting?: boolean;
+  }): Promise<RuntimeComposerTextInjectionResultV1>;
+  sendWorkspaceQuickPhrase(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'managed_enter' | 'managed_button' | 'native_button' | 'host_quick_phrase_send';
+    error?: string;
+  }>;
+  sendWorkspaceQuickPhraseMedia(args: {
+    platform: string;
+    instanceId: string;
+    replyType: 'image' | 'voice';
+    assetId: string;
+    fileName?: string;
+    mimeType?: string;
+  }): Promise<{
+    ok: boolean;
+    method: 'host_media_file_input' | 'host_media_button' | 'host_quick_phrase_media_send';
+    error?: string;
+  }>;
+  openWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceCustomerPortraitPanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
+  closeWorkspaceContactProfilePanel(args: {
+    platform: string;
+    instanceId: string;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+  }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -2287,7 +2417,7 @@ const WORKBENCH_COPY: Record<
     seamReady: '已就绪',
     seamPending: '未接入',
     replySuggestions: '推荐回复',
-    contactProfile: '客户画像',
+    contactProfile: '客户资料',
     quickActions: '快捷动作',
     sessionStatus: '会话状态',
     lifecycle: '生命周期',
@@ -2332,7 +2462,7 @@ const WORKBENCH_COPY: Record<
     seamReady: 'Ready',
     seamPending: 'Not connected',
     replySuggestions: 'Reply Suggestions',
-    contactProfile: 'Contact Profile',
+    contactProfile: 'Contact Data',
     quickActions: 'Quick Actions',
     sessionStatus: 'Session Status',
     lifecycle: 'Lifecycle',
@@ -2563,16 +2693,16 @@ const WORKBENCH_TEXT_LABELS: Partial<Record<WorkbenchTextKey, AppLocalizedText>>
     'pt-BR': 'Sugestões de resposta'
   },
   contactProfile: {
-    'zh-CN': '客户画像',
-    'en-US': 'Contact Profile',
-    'zh-TW': '客戶畫像',
-    'ja-JP': '顧客プロフィール',
-    'ko-KR': '고객 프로필',
-    'th-TH': 'โปรไฟล์ลูกค้า',
-    'vi-VN': 'Hồ sơ khách hàng',
-    'id-ID': 'Profil pelanggan',
-    'es-ES': 'Perfil de cliente',
-    'pt-BR': 'Perfil do cliente'
+    'zh-CN': '客户资料',
+    'en-US': 'Contact Data',
+    'zh-TW': '客戶資料',
+    'ja-JP': '顧客データ',
+    'ko-KR': '고객 자료',
+    'th-TH': 'ข้อมูลลูกค้า',
+    'vi-VN': 'Dữ liệu khách hàng',
+    'id-ID': 'Data pelanggan',
+    'es-ES': 'Datos del cliente',
+    'pt-BR': 'Dados do cliente'
   },
   quickActions: {
     'zh-CN': '快捷动作',
@@ -4289,6 +4419,67 @@ function workspaceText(locale: Locale, key: WorkspaceUiTextKey, values?: Record<
   return text;
 }
 
+function formatQuickPhraseSeconds(seconds?: number | null) {
+  const value = Math.max(0, Math.floor(Number(seconds ?? 0)));
+  return `${value}s`;
+}
+
+function socialQuickPhraseReplyTypeLabel(locale: Locale, phrase: QuickPhraseV1) {
+  if (phrase.replyType === 'image') {
+    return isChineseDesktopUiLocale(locale) ? '图片' : 'Image';
+  }
+  if (phrase.replyType === 'voice') {
+    return isChineseDesktopUiLocale(locale) ? '语音' : 'Voice';
+  }
+  return isChineseDesktopUiLocale(locale) ? '话术' : 'Text';
+}
+
+function socialQuickPhraseMediaAssetId(phrase: QuickPhraseV1) {
+  return phrase.mediaAssetId || phrase.media?.assetId || '';
+}
+
+function buildSocialQuickPhraseTagOptions(items: QuickPhraseV1[]) {
+  const tagMap = new Map<string, { value: string; count: number }>();
+  items.forEach((phrase) => {
+    (Array.isArray(phrase.tags) ? phrase.tags : []).forEach((rawTag) => {
+      const value = `${rawTag ?? ''}`.trim();
+      if (!value) {
+        return;
+      }
+      const key = value.toLowerCase();
+      const current = tagMap.get(key);
+      if (current) {
+        current.count += 1;
+        return;
+      }
+      tagMap.set(key, { value, count: 1 });
+    });
+  });
+  return Array.from(tagMap.values())
+    .sort((left, right) => right.count - left.count || left.value.localeCompare(right.value))
+    .slice(0, 16);
+}
+
+function socialQuickPhraseMediaRemark(phrase: QuickPhraseV1) {
+  if (phrase.replyType !== 'image' && phrase.replyType !== 'voice') {
+    return '';
+  }
+  return `${phrase.remark ?? ''}`.trim();
+}
+
+function socialQuickPhraseSummary(locale: Locale, phrase: QuickPhraseV1) {
+  if (phrase.replyType === 'image') {
+    return phrase.mediaFileName || phrase.media?.fileName || (isChineseDesktopUiLocale(locale) ? '图片素材' : 'Image asset');
+  }
+  if (phrase.replyType === 'voice') {
+    const duration = phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0;
+    const fileName = phrase.mediaFileName || phrase.media?.fileName || '';
+    const fallback = isChineseDesktopUiLocale(locale) ? '语音素材' : 'Voice asset';
+    return `${formatQuickPhraseSeconds(duration)} · ${fileName || fallback}`;
+  }
+  return phrase.content || '';
+}
+
 const TEAM_WORKSPACE_TEXT = {
   title: {
     'zh-CN': '团队管理',
@@ -5456,6 +5647,7 @@ type ContactTagDraftValues = Record<string, ContactTagDraftValue>;
 type ContactTagDraftColors = Record<string, string>;
 type ContactTagSchemaGovernanceOrigin = 'system' | 'custom' | 'unknown';
 type ContactTagSchemaLockLevel = 'readonly' | 'extendable' | 'editable' | 'unknown';
+const TAG_CENTER_DEFAULT_COLOR = '#64748b';
 type GovernedContactTagItem = ContactTagItemV1 & {
   origin?: string;
   definedScope?: string;
@@ -6099,6 +6291,21 @@ function normalizeContactTagDraftColor(color: string | undefined) {
   return (color ?? '').trim();
 }
 
+function normalizeContactTagColorInputValue(color: string | undefined, fallbackColor = TAG_CENTER_DEFAULT_COLOR) {
+  const normalized = normalizeContactTagDraftColor(color);
+  const fallback = normalizeContactTagDraftColor(fallbackColor) || TAG_CENTER_DEFAULT_COLOR;
+  const expandShortHex = (value: string) =>
+    /^#[0-9a-f]{3}$/i.test(value)
+      ? `#${value[1]}${value[1]}${value[2]}${value[2]}${value[3]}${value[3]}`
+      : value;
+  const expanded = expandShortHex(normalized);
+  if (/^#[0-9a-f]{6}$/i.test(expanded)) {
+    return expanded;
+  }
+  const expandedFallback = expandShortHex(fallback);
+  return /^#[0-9a-f]{6}$/i.test(expandedFallback) ? expandedFallback : TAG_CENTER_DEFAULT_COLOR;
+}
+
 function contactTagDraftColorEquals(left: string | undefined, right: string | undefined) {
   return normalizeContactTagDraftColor(left) === normalizeContactTagDraftColor(right);
 }
@@ -6450,6 +6657,9 @@ type ContactTagSectionListProps = {
   draftValues: ContactTagDraftValues;
   draftColors: ContactTagDraftColors;
   preview?: boolean;
+  summaryVisibilitySavingKey?: string | null;
+  resolveSummaryVisible?: (summaryKey: string) => boolean;
+  onSummaryVisibilityChange?: (summaryKey: string, checked: boolean) => void;
   onValueChange?: (item: ContactTagItemV1, value: ContactTagDraftValue) => void;
   onValueColorChange?: (item: ContactTagItemV1, color: string, implicitColor: string) => void;
   onMultiToggle?: (item: ContactTagItemV1, optionValue: string, checked: boolean) => void;
@@ -6462,6 +6672,9 @@ function ContactTagSectionList({
   draftValues,
   draftColors,
   preview = false,
+  summaryVisibilitySavingKey,
+  resolveSummaryVisible,
+  onSummaryVisibilityChange,
   onValueChange,
   onValueColorChange,
   onMultiToggle,
@@ -6475,8 +6688,37 @@ function ContactTagSectionList({
             {section.label}
           </Text>
           <Stack gap={8}>
-            {section.items.map((item) =>
-              item.itemType === 'divider' ? (
+            {section.items.map((item) => {
+              const canToggleSummaryVisibility = !preview && isContactProfileSummaryVisibilityTagItem(item);
+              const summaryKey = canToggleSummaryVisibility ? buildContactProfileSummaryTagKey(item.id) : '';
+              const summaryVisibilitySaving = Boolean(
+                summaryKey && (summaryVisibilitySavingKey === summaryKey || summaryVisibilitySavingKey === '__all__')
+              );
+              const visibilityControl = (
+                <Box className="workspace-contact-profile-inline-visibility">
+                  {canToggleSummaryVisibility && summaryKey ? (
+                    <label
+                      className="workspace-contact-profile-summary-toggle"
+                      title={
+                        isChineseDesktopUiLocale(locale)
+                          ? `${item.label} 是否显示`
+                          : `${item.label} show in summary`
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={resolveSummaryVisible ? resolveSummaryVisible(summaryKey) : true}
+                        disabled={summaryVisibilitySaving}
+                        onChange={(event) => onSummaryVisibilityChange?.(summaryKey, event.currentTarget.checked)}
+                      />
+                    </label>
+                  ) : (
+                    <span className="workspace-contact-profile-summary-placeholder" aria-hidden="true" />
+                  )}
+                </Box>
+              );
+
+              return item.itemType === 'divider' ? (
                 <Box
                   key={item.id}
                   className={preview ? 'tag-center-divider-preview workspace-contact-tag-divider' : 'workspace-contact-tag-divider'}
@@ -6492,6 +6734,7 @@ function ContactTagSectionList({
                   data-multiline={item.itemType === 'multi_select' ? 'true' : 'false'}
                   data-tone={item.color?.trim() ? 'accent' : 'default'}
                   data-preview={preview ? 'true' : 'false'}
+                  data-has-summary-visibility={canToggleSummaryVisibility ? 'true' : 'false'}
                   style={
                     item.color?.trim()
                       ? ({
@@ -6502,41 +6745,43 @@ function ContactTagSectionList({
                 >
                   <Text className="workspace-contact-profile-inline-label">{item.label}</Text>
                   {item.itemType === 'multi_select' ? (
-                    <Stack
-                      gap={6}
-                      className={`workspace-contact-tag-option-list${preview ? ' workspace-contact-tag-option-list--preview' : ''}`}
-                    >
-                      {getEnabledContactTagOptions(item).map((option) => {
-                        const selectedValues = normalizeContactTagMultiDraftValue(draftValues[item.id], item);
-                        const isSelected = selectedValues.includes(option.value);
-                        return (
-                          <label
-                            key={option.id}
-                            className="workspace-contact-tag-option"
-                            data-selected={isSelected ? 'true' : 'false'}
-                            style={
-                              {
-                                '--workspace-contact-tag-option-accent': resolveContactTagOptionColor(option, item)
-                              } as CSSProperties
-                            }
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(event) =>
-                                onMultiToggle?.(item, option.value, event.currentTarget.checked)
+                    <Box className="workspace-contact-profile-inline-control workspace-contact-profile-inline-control--stacked">
+                      <Stack
+                        gap={6}
+                        className={`workspace-contact-tag-option-list${preview ? ' workspace-contact-tag-option-list--preview' : ''}`}
+                      >
+                        {getEnabledContactTagOptions(item).map((option) => {
+                          const selectedValues = normalizeContactTagMultiDraftValue(draftValues[item.id], item);
+                          const isSelected = selectedValues.includes(option.value);
+                          return (
+                            <label
+                              key={option.id}
+                              className="workspace-contact-tag-option"
+                              data-selected={isSelected ? 'true' : 'false'}
+                              style={
+                                {
+                                  '--workspace-contact-tag-option-accent': resolveContactTagOptionColor(option, item)
+                                } as CSSProperties
                               }
-                            />
-                            <span>{option.label}</span>
-                          </label>
-                        );
-                      })}
-                      {item.placeholderText ? (
-                        <Text size="xs" c="dimmed">
-                          {item.placeholderText}
-                        </Text>
-                      ) : null}
-                    </Stack>
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(event) =>
+                                  onMultiToggle?.(item, option.value, event.currentTarget.checked)
+                                }
+                              />
+                              <span>{option.label}</span>
+                            </label>
+                          );
+                        })}
+                        {item.placeholderText ? (
+                          <Text size="xs" c="dimmed">
+                            {item.placeholderText}
+                          </Text>
+                        ) : null}
+                      </Stack>
+                    </Box>
                   ) : item.itemType === 'single_select' ? (
                     (() => {
                       const selectedValue = normalizeContactTagScalarDraftValue(draftValues[item.id]);
@@ -6545,39 +6790,41 @@ function ContactTagSectionList({
                       const resolvedValueColor = resolveContactTagValueColor(item, draftValues, draftColors);
                       const hasSelectedValue = selectedValue !== '';
                       return (
-                        <Box className="workspace-contact-tag-value-control">
-                          <select
-                            className="workspace-contact-profile-inline-input"
-                            value={selectedValue}
-                            onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
-                            style={
-                              hasSelectedValue
-                                ? ({
-                                    color: resolvedValueColor,
-                                    '--workspace-contact-tag-accent': resolvedValueColor
-                                  } as CSSProperties)
-                                : undefined
-                            }
-                          >
-                            <option value="">
-                              {item.placeholderText || (isChineseDesktopUiLocale(locale) ? '请选择' : 'Select one')}
-                            </option>
-                            {getEnabledContactTagOptions(item).map((option) => (
-                              <option key={option.id} value={option.value}>
-                                {option.label}
+                        <Box className="workspace-contact-profile-inline-control">
+                          <Box className="workspace-contact-tag-value-control">
+                            <select
+                              className="workspace-contact-profile-inline-input"
+                              value={selectedValue}
+                              onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
+                              style={
+                                hasSelectedValue
+                                  ? ({
+                                      color: resolvedValueColor,
+                                      '--workspace-contact-tag-accent': resolvedValueColor
+                                    } as CSSProperties)
+                                  : undefined
+                              }
+                            >
+                              <option value="">
+                                {item.placeholderText || (isChineseDesktopUiLocale(locale) ? '请选择' : 'Select one')}
                               </option>
-                            ))}
-                          </select>
-                          <input
-                            className="workspace-contact-tag-value-swatch"
-                            type="color"
-                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
-                            value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
-                            disabled={!hasSelectedValue}
-                            onChange={(event) =>
-                              onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
-                            }
-                          />
+                              {getEnabledContactTagOptions(item).map((option) => (
+                                <option key={option.id} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              className="workspace-contact-tag-value-swatch"
+                              type="color"
+                              aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
+                              value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
+                              disabled={!hasSelectedValue}
+                              onChange={(event) =>
+                                onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
+                              }
+                            />
+                          </Box>
                         </Box>
                       );
                     })()
@@ -6589,82 +6836,53 @@ function ContactTagSectionList({
                       const hasScalarValue = scalarValue !== '';
                       const resolvedValueColor = explicitValueColor || implicitValueColor;
                       return (
-                        <Box className="workspace-contact-tag-value-control">
-                          <input
-                            className="workspace-contact-profile-inline-input"
-                            type={item.itemType === 'date' ? 'date' : 'text'}
-                            value={scalarValue}
-                            readOnly={preview}
-                            onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
-                            onFocus={
-                              item.itemType === 'text'
-                                ? (event) => onTextInputFocus?.(event.currentTarget)
-                                : undefined
-                            }
-                            placeholder={item.itemType === 'date' ? undefined : item.placeholderText}
-                            style={
-                              hasScalarValue
-                                ? ({
-                                    color: resolvedValueColor,
-                                    caretColor: resolvedValueColor
-                                  } as CSSProperties)
-                                : undefined
-                            }
-                          />
-                          <input
-                            className="workspace-contact-tag-value-swatch"
-                            type="color"
-                            aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
-                            value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
-                            disabled={!hasScalarValue}
-                            onChange={(event) =>
-                              onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
-                            }
-                          />
+                        <Box className="workspace-contact-profile-inline-control">
+                          <Box className="workspace-contact-tag-value-control">
+                            <input
+                              className="workspace-contact-profile-inline-input"
+                              type={item.itemType === 'date' ? 'date' : 'text'}
+                              value={scalarValue}
+                              readOnly={preview}
+                              onChange={(event) => onValueChange?.(item, event.currentTarget.value)}
+                              onFocus={
+                                item.itemType === 'text'
+                                  ? (event) => onTextInputFocus?.(event.currentTarget)
+                                  : undefined
+                              }
+                              placeholder={item.itemType === 'date' ? undefined : item.placeholderText}
+                              style={
+                                hasScalarValue
+                                  ? ({
+                                      color: resolvedValueColor,
+                                      caretColor: resolvedValueColor
+                                    } as CSSProperties)
+                                  : undefined
+                              }
+                            />
+                            <input
+                              className="workspace-contact-tag-value-swatch"
+                              type="color"
+                              aria-label={isChineseDesktopUiLocale(locale) ? `${item.label}值颜色` : `${item.label} value color`}
+                              value={normalizeContactTagColorInputValue(explicitValueColor, implicitValueColor)}
+                              disabled={!hasScalarValue}
+                              onChange={(event) =>
+                                onValueColorChange?.(item, event.currentTarget.value, implicitValueColor)
+                              }
+                            />
+                          </Box>
                         </Box>
                       );
                     })()
                   )}
+                  {visibilityControl}
                 </Box>
-              )
-            )}
+              );
+            })}
           </Stack>
         </Stack>
       ))}
     </Stack>
   );
-}
-
-type SupportedPlatform = {
-  id: string;
-  label: string;
-  icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
-  brandAsset?: string;
-  brandAssetFit?: PlatformIconAssetFit;
-  brandColor?: string;
-};
-
-type PlatformIconAssetFit = {
-  offsetX?: number;
-  offsetY?: number;
-  radius?: number;
-  scale?: number;
-};
-
-const TAG_CENTER_DEFAULT_COLOR = '#94a3b8';
-const TAG_CENTER_LIVE_PREVIEW_TRANSITION_MS = 340;
-const CONTACT_TAG_COLOR_INPUT_PATTERN = /^#[0-9a-f]{6}$/i;
-
-function normalizeContactTagColorInputValue(color: string | undefined, fallback = TAG_CENTER_DEFAULT_COLOR) {
-  const normalizedColor = normalizeContactTagDraftColor(color);
-  if (CONTACT_TAG_COLOR_INPUT_PATTERN.test(normalizedColor)) {
-    return normalizedColor.toLowerCase();
-  }
-  const fallbackColor = normalizeContactTagDraftColor(fallback);
-  if (CONTACT_TAG_COLOR_INPUT_PATTERN.test(fallbackColor)) {
-    return fallbackColor.toLowerCase();
-  }
-  return TAG_CENTER_DEFAULT_COLOR;
 }
 
 function resolveImplicitContactTagValueColor(
@@ -6674,11 +6892,9 @@ function resolveImplicitContactTagValueColor(
   if (item.itemType === 'single_select') {
     const selectedValue = normalizeContactTagScalarDraftValue(draftValues[item.id]);
     const selectedOption = getEnabledContactTagOptions(item).find((option) => option.value === selectedValue);
-    if (selectedOption) {
-      return resolveContactTagOptionColor(selectedOption, item);
-    }
+    return resolveContactTagOptionColor(selectedOption ?? {}, item);
   }
-  return item.color?.trim() || TAG_CENTER_DEFAULT_COLOR;
+  return normalizeContactTagDraftColor(item.color) || TAG_CENTER_DEFAULT_COLOR;
 }
 
 function resolveContactTagValueColor(
@@ -6889,6 +7105,24 @@ function buildTagCenterSaveFeedback(
 
   return null;
 }
+
+type SupportedPlatform = {
+  id: string;
+  label: string;
+  icon: ComponentType<{ size?: number; stroke?: number; style?: CSSProperties }>;
+  brandAsset?: string;
+  brandAssetFit?: PlatformIconAssetFit;
+  brandColor?: string;
+};
+
+type PlatformIconAssetFit = {
+  offsetX?: number;
+  offsetY?: number;
+  radius?: number;
+  scale?: number;
+};
+
+const TAG_CENTER_LIVE_PREVIEW_TRANSITION_MS = 340;
 
 const PLATFORM_ICON_DESIGN_SIZE = 54;
 
@@ -8100,8 +8334,15 @@ type ContactProfileFormEntry = {
   color?: string;
   schemaEditable?: boolean;
   multiline?: boolean;
-  inputType: 'text' | 'date' | 'select';
-  options?: Array<{ value: string; label: string }>;
+  inputType: 'text' | 'date' | 'select' | 'multi_select';
+  options?: ContactProfileFieldOption[];
+};
+
+type ContactProfileFieldOption = {
+  value: string;
+  label: string;
+  sortOrder: number;
+  isEnabled: boolean;
 };
 
 type ContactProfileFormSection = {
@@ -8222,12 +8463,88 @@ function normalizeContactProfileDraftValue(fieldKey: string, value: unknown) {
   return normalized;
 }
 
+function normalizeContactProfileMultiDraftValue(value: string | undefined) {
+  return (value ?? '')
+    .split(/\s*(?:\/|,|;|，|；)\s*/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function serializeContactProfileMultiDraftValue(values: string[]) {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean))).join(' / ');
+}
+
+function readContactProfileFieldOptions(validationRule: unknown): ContactProfileFieldOption[] {
+  if (!validationRule || typeof validationRule !== 'object') {
+    return [];
+  }
+  const rawOptions = (validationRule as { options?: unknown }).options;
+  if (!Array.isArray(rawOptions)) {
+    return [];
+  }
+  return rawOptions
+    .map((option, index): ContactProfileFieldOption | null => {
+      if (typeof option === 'string' || typeof option === 'number') {
+        const value = String(option).trim();
+        return value
+          ? {
+              value,
+              label: value,
+              sortOrder: (index + 1) * 10,
+              isEnabled: true
+            }
+          : null;
+      }
+      if (!option || typeof option !== 'object') {
+        return null;
+      }
+      const optionRecord = option as {
+        value?: unknown;
+        label?: unknown;
+        sortOrder?: unknown;
+        isEnabled?: unknown;
+      };
+      const value = formatProfileValue(optionRecord.value);
+      const label = formatProfileValue(optionRecord.label) || value;
+      if (!value || !label) {
+        return null;
+      }
+      const sortOrder =
+        typeof optionRecord.sortOrder === 'number' && Number.isFinite(optionRecord.sortOrder)
+          ? optionRecord.sortOrder
+          : (index + 1) * 10;
+      return {
+        value,
+        label,
+        sortOrder,
+        isEnabled: optionRecord.isEnabled !== false
+      };
+    })
+    .filter((option): option is ContactProfileFieldOption => Boolean(option?.isEnabled))
+    .sort((left, right) => {
+      if (left.sortOrder === right.sortOrder) {
+        return left.value.localeCompare(right.value);
+      }
+      return left.sortOrder - right.sortOrder;
+    });
+}
+
 function resolveContactProfileFieldMeta(
-  field: Pick<ContactProfileFieldSchemaSetV1['fields'][number], 'fieldKey' | 'type'>
+  field: Pick<ContactProfileFieldSchemaSetV1['fields'][number], 'fieldKey' | 'type' | 'validationRule'>
 ): Pick<ContactProfileFormEntry, 'inputType' | 'multiline' | 'options'> {
   const type = field.type.trim().toLowerCase();
+  const options = readContactProfileFieldOptions(field.validationRule);
   if (type === 'date') {
     return { inputType: 'date' };
+  }
+  if (type === 'datetime' || type === 'datetime-local') {
+    return { inputType: 'date' };
+  }
+  if ((type === 'single_select' || type === 'select') && options.length) {
+    return { inputType: 'select', options };
+  }
+  if ((type === 'multi_select' || type === 'multi-select') && options.length) {
+    return { inputType: 'multi_select', options };
   }
   if (type === 'textarea' || type === 'long_text' || type === 'multiline') {
     return { inputType: 'text', multiline: true };
@@ -8312,6 +8629,63 @@ function buildContactProfileFormSections(
   }
 
   return [...sections.values()].filter((section) => section.entries.length > 0);
+}
+
+const CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS = new Set([
+  'avatarUrl',
+  'avatarAssetId',
+  'targetUid',
+  'peerId',
+  'conversationId',
+  'kind'
+]);
+
+const CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX = 'profile:';
+const CONTACT_PROFILE_SUMMARY_TAG_PREFIX = 'tag:';
+
+function buildContactProfileSummaryProfileKey(fieldKey: string) {
+  const normalizedFieldKey = fieldKey.trim();
+  return normalizedFieldKey ? `${CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX}${normalizedFieldKey}` : '';
+}
+
+function buildContactProfileSummaryTagKey(itemId: string) {
+  const normalizedItemId = itemId.trim();
+  return normalizedItemId ? `${CONTACT_PROFILE_SUMMARY_TAG_PREFIX}${normalizedItemId}` : '';
+}
+
+function normalizeContactProfileSummaryVisibilityKey(rawKey: string) {
+  const normalizedKey = rawKey.trim();
+  if (!normalizedKey) {
+    return '';
+  }
+  if (
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_PROFILE_PREFIX) ||
+    normalizedKey.startsWith(CONTACT_PROFILE_SUMMARY_TAG_PREFIX)
+  ) {
+    return normalizedKey;
+  }
+  return buildContactProfileSummaryProfileKey(normalizedKey);
+}
+
+function normalizeContactProfileSummaryVisibilityOverrides(value: Record<string, boolean> | null | undefined) {
+  if (!value || typeof value !== 'object') {
+    return {};
+  }
+  return Object.entries(value).reduce<Record<string, boolean>>((memo, [rawKey, rawValue]) => {
+    const summaryKey = normalizeContactProfileSummaryVisibilityKey(rawKey);
+    if (summaryKey) {
+      memo[summaryKey] = rawValue !== false;
+    }
+    return memo;
+  }, {});
+}
+
+function isContactProfileSummaryVisibilityField(fieldKey: string) {
+  return Boolean(fieldKey.trim() && !CONTACT_PROFILE_SUMMARY_PROTECTED_FIELD_KEYS.has(fieldKey.trim()));
+}
+
+function isContactProfileSummaryVisibilityTagItem(item: ContactTagItemV1) {
+  return Boolean(item.id.trim() && item.isEnabled !== false && isContactTagValueItemType(item.itemType));
 }
 
 function stableSerialize(value: unknown): string {
@@ -9561,6 +9935,8 @@ export function App() {
   const [quickLoginKey, setQuickLoginKey] = useState<string | null>(null);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const [isLogoutSubmitting, setIsLogoutSubmitting] = useState(false);
+  const [isAuthSessionExpiredOpen, setIsAuthSessionExpiredOpen] = useState(false);
+  const [isAuthSessionExpiredSubmitting, setIsAuthSessionExpiredSubmitting] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [changePasswordCurrent, setChangePasswordCurrent] = useState('');
   const [changePasswordNext, setChangePasswordNext] = useState('');
@@ -9635,6 +10011,8 @@ export function App() {
   const [contactProfileDraftTagValues, setContactProfileDraftTagValues] = useState<ContactTagDraftValues>({});
   const [contactProfileDraftTagValueColors, setContactProfileDraftTagValueColors] = useState<ContactTagDraftColors>({});
   const [contactProfileDraftDirty, setContactProfileDraftDirty] = useState(false);
+  const [contactProfileSummaryVisibilitySavingFieldKey, setContactProfileSummaryVisibilitySavingFieldKey] = useState<string | null>(null);
+  const [contactProfileSummaryVisibilitySaveError, setContactProfileSummaryVisibilitySaveError] = useState<string | null>(null);
   const [contactProfileSaving, setContactProfileSaving] = useState(false);
   const [contactProfileSaveError, setContactProfileSaveError] = useState<string | null>(null);
   const [contactProfileImporting, setContactProfileImporting] = useState(false);
@@ -9660,6 +10038,31 @@ export function App() {
   const [contactsToolImportError, setContactsToolImportError] = useState<string | null>(null);
   const [quickPhraseCapability, setQuickPhraseCapability] = useState<QuickPhraseCapabilitySnapshotV1 | null>(null);
   const [quickPhraseCapabilityError, setQuickPhraseCapabilityError] = useState<string | null>(null);
+  const [socialQuickPhraseDockOpen, setSocialQuickPhraseDockOpen] = useState(false);
+  const [socialCustomerPortraitDockOpen, setSocialCustomerPortraitDockOpen] = useState(false);
+  const [socialContactProfileDockOpen, setSocialContactProfileDockOpen] = useState(false);
+  const [socialQuickPhraseQuery, setSocialQuickPhraseQuery] = useState('');
+  const [socialQuickPhraseTag, setSocialQuickPhraseTag] = useState('');
+  const [socialQuickPhraseTagOptions, setSocialQuickPhraseTagOptions] = useState<Array<{ value: string; count: number }>>([]);
+  const [socialQuickPhraseCategories, setSocialQuickPhraseCategories] = useState<QuickPhraseCategoryV1[]>([]);
+  const [socialQuickPhraseItems, setSocialQuickPhraseItems] = useState<QuickPhraseV1[]>([]);
+  const [socialQuickPhraseLoading, setSocialQuickPhraseLoading] = useState(false);
+  const [socialQuickPhraseError, setSocialQuickPhraseError] = useState<string | null>(null);
+  const [socialQuickPhraseInsertingId, setSocialQuickPhraseInsertingId] = useState<string | null>(null);
+  const [socialQuickPhraseSendingId, setSocialQuickPhraseSendingId] = useState<string | null>(null);
+  const [socialQuickPhraseSentStates, setSocialQuickPhraseSentStates] = useState<
+    Record<string, DesktopQuickPhraseCustomerSendStateV1>
+  >({});
+  const [socialQuickPhraseFeedback, setSocialQuickPhraseFeedback] = useState('');
+  const [socialQuickPhraseReplaceExisting, setSocialQuickPhraseReplaceExisting] = useState(false);
+  const socialQuickPhraseClickTimerRef = useRef<number | null>(null);
+  const socialQuickPhraseAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [socialQuickPhraseVoicePlayback, setSocialQuickPhraseVoicePlayback] = useState<{
+    phraseId: string;
+    current: number;
+    duration: number;
+    loading: boolean;
+  }>({ phraseId: '', current: 0, duration: 0, loading: false });
   const [contactsToolViewport, setContactsToolViewport] = useState({
     start: 0,
     count: CONTACT_PROFILE_CANDIDATE_INITIAL_VISIBLE_COUNT
@@ -9678,6 +10081,10 @@ export function App() {
   const contactProfileDetailRef = useRef<ContactProfileDetailV1 | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>('telegram');
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
+  const [platformHomeQuery, setPlatformHomeQuery] = useState('');
+  const [platformHomeStatusFilter, setPlatformHomeStatusFilter] = useState<
+    'all' | 'logged-in' | 'not-logged-in' | 'expired'
+  >('all');
   const [expandedPrimaryPlatformMap, setExpandedPrimaryPlatformMap] = useState<Record<string, boolean>>({});
   const [selectedUserSection, setSelectedUserSection] = useState<UserSection>('profile');
   const [selectedSettingsSection, setSelectedSettingsSection] = useState<SettingsSection>('general');
@@ -9724,6 +10131,7 @@ export function App() {
   const workspaceBrowserRestoreKickKeyRef = useRef<string | null>(null);
   const platformWebviewHostRef = useRef<HTMLDivElement | null>(null);
   const workspaceBrowserStateRequestIdRef = useRef(0);
+  const authSessionExpiredPromptedRef = useRef(false);
   const tagCenterLivePreviewTimerRef = useRef<number | null>(null);
   const tagCenterSaveFeedbackTimerRef = useRef<number | null>(null);
   const [workspaceBrowserStateRefreshNonce, setWorkspaceBrowserStateRefreshNonce] = useState(0);
@@ -9818,6 +10226,9 @@ export function App() {
   const loginSceneLeadLines = effectiveLoginDescription ? [effectiveLoginDescription] : loginSceneCopy.leadLines;
   const effectiveLocalPersistence = summary?.localPersistence ?? restoredLocalPersistence;
   const effectiveWorkspacePreference = effectiveLocalPersistence?.workspacePreference;
+  const contactProfileSummaryVisibilityOverrides = normalizeContactProfileSummaryVisibilityOverrides(
+    effectiveWorkspacePreference?.contactProfileSummaryVisibilityOverrides ?? {}
+  );
   const defaultCustomerLanguage = effectiveWorkspacePreference?.defaultCustomerLanguage ?? '';
   const defaultCustomerLanguageLabel = resolvePortLanguageLabel(locale, defaultCustomerLanguage);
   const isLocalPersistenceRestoring = isAuthenticated && !effectiveLocalPersistence;
@@ -9936,6 +10347,17 @@ export function App() {
     setAppMessage(null);
   };
 
+  const openAuthSessionExpiredPrompt = () => {
+    if (authSessionExpiredPromptedRef.current) {
+      return;
+    }
+    authSessionExpiredPromptedRef.current = true;
+    clearAppMessageTimer();
+    setAppMessage(null);
+    setError(null);
+    setIsAuthSessionExpiredOpen(true);
+  };
+
   const supportTicketTypeOptions = useMemo(
     () => [
       { value: 'feedback', label: isChineseDesktopUiLocale(locale) ? '意见' : 'Feedback' },
@@ -10037,19 +10459,7 @@ export function App() {
     }
   };
 
-  const openAppUpdateEntry = async () => {
-    if (!bridge) {
-      showAppMessage('preload bridge unavailable', 'error');
-      return;
-    }
-    try {
-      await bridge.openAppUpdateWindow({ locale, theme: colorMode });
-    } catch (error) {
-      showAppMessage(normalizeDesktopBridgeError(error), 'error');
-    }
-  };
-
-  const handleManualAppUpdateCheck = async () => {
+  const runManualAppUpdateCheck = async () => {
     if (!bridge?.checkForAppUpdate) {
       showAppMessage('preload bridge unavailable', 'error');
       return;
@@ -10058,12 +10468,30 @@ export function App() {
     try {
       const nextState = await bridge.checkForAppUpdate({ manual: true });
       setAppUpdateState(nextState);
-      await openAppUpdateEntry();
     } catch (error) {
       showAppMessage(normalizeDesktopBridgeError(error), 'error');
     } finally {
       setAppUpdateCheckState('idle');
     }
+  };
+
+  const openAppUpdateEntry = async (options?: { checkForUpdates?: boolean }) => {
+    if (!bridge) {
+      showAppMessage('preload bridge unavailable', 'error');
+      return;
+    }
+    try {
+      await bridge.openAppUpdateWindow({ locale, theme: colorMode });
+      if (options?.checkForUpdates) {
+        await runManualAppUpdateCheck();
+      }
+    } catch (error) {
+      showAppMessage(normalizeDesktopBridgeError(error), 'error');
+    }
+  };
+
+  const handleManualAppUpdateCheck = async () => {
+    await openAppUpdateEntry({ checkForUpdates: true });
   };
 
   const handleToggleMainWindowAlwaysOnTop = async () => {
@@ -10096,10 +10524,65 @@ export function App() {
             externalUid:
               typeof selectedObservedIdentity?.uid === 'string'
                 ? selectedObservedIdentity.uid
-                : contactProfileObservedConversation?.peerId ?? null
+                : contactProfileObservedConversation?.peerId ?? null,
+            avatarUrl:
+              typeof selectedObservedIdentity?.avatarUrl === 'string'
+                ? selectedObservedIdentity.avatarUrl
+                : selectedInstance.cachedAvatarUrl ?? null
           }
         : undefined;
-    return duplicateFanContextPayload ?? null;
+    if (duplicateFanContextPayload) {
+      return duplicateFanContextPayload;
+    }
+
+    const lastPreference = summary?.localPersistence?.workspacePreference;
+    const lastWhatsAppInstanceId =
+      lastPreference?.lastPlatform === 'whatsapp' ? lastPreference.lastInstanceId ?? null : null;
+    const fallbackInstance =
+      summary?.localPersistence?.instances?.find(
+        (instance) => instance.platform === 'whatsapp' && instance.instanceId === lastWhatsAppInstanceId
+      ) ??
+      summary?.localPersistence?.instances?.find(
+        (instance) => instance.platform === 'whatsapp' && instance.status === 'authenticated'
+      ) ??
+      null;
+    if (!fallbackInstance) {
+      return null;
+    }
+    const fallbackObservedState =
+      summary?.pluginObserved?.platforms.find(
+        (platformState) =>
+          platformState.targetPlatform === 'whatsapp' &&
+          (!platformState.accountId || platformState.accountId === fallbackInstance.instanceId)
+      ) ?? null;
+    const fallbackIdentity = fallbackObservedState?.identity;
+    const fallbackUid =
+      fallbackIdentity?.uid ??
+      fallbackIdentity?.phone ??
+      fallbackIdentity?.username ??
+      fallbackInstance.cachedUid ??
+      null;
+    return {
+      platform: 'whatsapp',
+      instanceId: fallbackInstance.instanceId,
+      accountDisplayName:
+        fallbackIdentity?.displayName ??
+        fallbackIdentity?.username ??
+        fallbackInstance.cachedDisplayName ??
+        fallbackInstance.displayName ??
+        null,
+      accountUid: fallbackUid,
+      conversationId: null,
+      peerId: null,
+      conversationTitle: null,
+      username: typeof fallbackIdentity?.username === 'string' ? fallbackIdentity.username : null,
+      phone: typeof fallbackIdentity?.phone === 'string' ? fallbackIdentity.phone : fallbackUid,
+      externalUid: typeof fallbackIdentity?.uid === 'string' ? fallbackIdentity.uid : fallbackUid,
+      avatarUrl:
+        typeof fallbackIdentity?.avatarUrl === 'string'
+          ? fallbackIdentity.avatarUrl
+          : fallbackInstance.cachedAvatarUrl ?? null
+    };
   };
 
   const openDuplicateFanDetectionEntry = () => {
@@ -10366,6 +10849,24 @@ export function App() {
       unsubscribe?.();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (!bridge?.onAuthSessionExpired) {
+      return undefined;
+    }
+    return bridge.onAuthSessionExpired(() => {
+      openAuthSessionExpiredPrompt();
+    });
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return;
+    }
+    authSessionExpiredPromptedRef.current = false;
+    setIsAuthSessionExpiredOpen(false);
+    setIsAuthSessionExpiredSubmitting(false);
+  }, [isAuthenticated, auth?.userId]);
 
   useEffect(() => {
     return () => {
@@ -10736,7 +11237,7 @@ export function App() {
       return;
     }
 
-    const targetLang = isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US';
+    const targetLang = resolveDisplayTranslationTargetLanguage(locale);
     const mode = 'translate';
     const requestedAt = new Date().toISOString();
     setConversationArchiveReadback({
@@ -11073,11 +11574,13 @@ export function App() {
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
+    let inFlight = false;
 
     async function loadDiagnostics() {
-      if (!bridge) {
+      if (!bridge || inFlight) {
         return;
       }
+      inFlight = true;
 
       try {
         const result = await bridge.getLoginDiagnostics();
@@ -11088,6 +11591,8 @@ export function App() {
         if (active) {
           setDiagnostics(null);
         }
+      } finally {
+        inFlight = false;
       }
     }
 
@@ -11338,6 +11843,19 @@ export function App() {
       setIsLogoutConfirmOpen(false);
     } finally {
       setIsLogoutSubmitting(false);
+    }
+  }
+
+  async function handleConfirmAuthSessionExpired() {
+    if (isAuthSessionExpiredSubmitting) {
+      return;
+    }
+    setIsAuthSessionExpiredSubmitting(true);
+    try {
+      await handleLogout();
+      setIsAuthSessionExpiredOpen(false);
+    } finally {
+      setIsAuthSessionExpiredSubmitting(false);
     }
   }
 
@@ -12021,20 +12539,7 @@ export function App() {
     setPluginActionError(null);
     setPluginActionResult(null);
 
-    if (bridge) {
-      try {
-        const snapshot = await bridge.getAuthSnapshot();
-        if (snapshot.status === 'authenticated') {
-          await handleLogout();
-        } else {
-          commitAuth(snapshot);
-        }
-      } catch {
-        await handleLogout();
-      }
-    }
-
-    showAppError(authSessionExpiredMessage());
+    openAuthSessionExpiredPrompt();
     return true;
   }
 
@@ -12542,19 +13047,16 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (!primaryNavPlatformIds.length) {
-      return;
-    }
-    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform) || !primaryNavPlatformIdSet.has(selectedPlatform)) {
+    if (!SUPPORTED_PLATFORM_IDS.has(selectedPlatform) && primaryNavPlatformIds.length > 0) {
       setSelectedPlatform(primaryNavPlatformIds[0]);
     }
-  }, [primaryNavPlatformIdSet, primaryNavPlatformIds, selectedPlatform]);
+  }, [primaryNavPlatformIds, selectedPlatform]);
 
   useEffect(() => {
     if (selectedSection !== 'platform') {
       return;
     }
-    if (selectedPlatform && primaryNavPlatformIdSet.has(selectedPlatform)) {
+    if (selectedPlatform && SUPPORTED_PLATFORM_IDS.has(selectedPlatform)) {
       return;
     }
     if (primaryNavPlatformIds.length > 0) {
@@ -12583,6 +13085,530 @@ export function App() {
   const selectedInstance =
     selectedPlatformVisibleInstances.find((instance) => instance.instanceId === selectedInstanceId) ??
     null;
+  const socialQuickPhrasePlatformActive =
+    selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp';
+  const canUseContactProfileTool =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive;
+  const canUseCustomerPortraitTool =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive;
+  const canUseSocialQuickPhraseDock =
+    selectedSection === 'platform' &&
+    Boolean(selectedInstance) &&
+    socialQuickPhrasePlatformActive &&
+    isQuickPhraseVisible(quickPhraseCapability);
+  const socialQuickPhraseObservedPlatformState =
+    selectedSection === 'platform'
+      ? summary?.pluginObserved?.platforms.find(
+          (platformState) =>
+            platformState.targetPlatform === selectedPlatform &&
+            (!selectedInstance || !platformState.accountId || platformState.accountId === selectedInstance.instanceId)
+        ) ?? null
+      : null;
+  const socialQuickPhraseConversationKey = useMemo(() => {
+    if (!selectedInstance || !socialQuickPhrasePlatformActive) {
+      return '';
+    }
+    const currentConversation = (socialQuickPhraseObservedPlatformState?.currentConversation ?? null) as {
+      conversationId?: unknown;
+      peerId?: unknown;
+      chatId?: unknown;
+      uid?: unknown;
+      id?: unknown;
+      title?: unknown;
+    } | null;
+    const candidates = [
+      currentConversation?.peerId,
+      currentConversation?.chatId,
+      currentConversation?.conversationId,
+      socialQuickPhraseObservedPlatformState?.activeConversationId,
+      socialQuickPhraseObservedPlatformState?.conversationId,
+      currentConversation?.uid,
+      currentConversation?.id
+    ];
+    for (const candidate of candidates) {
+      const normalized = `${candidate ?? ''}`.trim();
+      if (normalized) {
+        return normalized;
+      }
+    }
+    return '';
+  }, [
+    selectedInstance,
+    socialQuickPhraseObservedPlatformState,
+    socialQuickPhrasePlatformActive
+  ]);
+
+  useEffect(() => {
+    if (canUseSocialQuickPhraseDock) {
+      return;
+    }
+    setSocialQuickPhraseDockOpen(false);
+    setSocialQuickPhraseFeedback('');
+    setSocialQuickPhraseError(null);
+    setSocialQuickPhraseSentStates({});
+  }, [canUseSocialQuickPhraseDock]);
+
+  useEffect(() => {
+    if (!socialQuickPhraseDockOpen || !canUseSocialQuickPhraseDock) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSocialQuickPhraseLoading(true);
+      setSocialQuickPhraseError(null);
+      const basePhraseRequest = {
+        q: socialQuickPhraseQuery.trim() || undefined,
+        status: 'enabled' as const,
+        platform: selectedPlatform,
+        limit: 80,
+        offset: 0
+      };
+      void Promise.all([
+        quickPhraseClient.listCategories(),
+        quickPhraseClient.listPhrases({
+          ...basePhraseRequest,
+          tag: socialQuickPhraseTag || undefined
+        }),
+        quickPhraseClient.listPhrases({
+          ...basePhraseRequest,
+          limit: 160
+        })
+      ])
+        .then(([categoryResult, phraseResult, tagSourceResult]) => {
+          if (cancelled) {
+            return;
+          }
+          setSocialQuickPhraseCategories(Array.isArray(categoryResult.items) ? categoryResult.items : []);
+          setSocialQuickPhraseItems(Array.isArray(phraseResult.items) ? phraseResult.items : []);
+          setSocialQuickPhraseTagOptions(buildSocialQuickPhraseTagOptions(Array.isArray(tagSourceResult.items) ? tagSourceResult.items : []));
+        })
+        .catch((error) => {
+          if (cancelled) {
+            return;
+          }
+          setSocialQuickPhraseItems([]);
+          setSocialQuickPhraseTagOptions([]);
+          setSocialQuickPhraseError(normalizeDesktopBridgeError(error));
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setSocialQuickPhraseLoading(false);
+          }
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    canUseSocialQuickPhraseDock,
+    selectedPlatform,
+    socialQuickPhraseDockOpen,
+    socialQuickPhraseQuery,
+    socialQuickPhraseTag
+  ]);
+
+  useEffect(() => {
+    if (
+      !bridge ||
+      !socialQuickPhraseDockOpen ||
+      !canUseSocialQuickPhraseDock ||
+      !selectedInstance ||
+      !socialQuickPhraseConversationKey ||
+      !socialQuickPhraseItems.length
+    ) {
+      setSocialQuickPhraseSentStates({});
+      return;
+    }
+
+    let cancelled = false;
+    void bridge
+      .listQuickPhraseCustomerSendStates({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId,
+        conversationKey: socialQuickPhraseConversationKey,
+        phraseIds: socialQuickPhraseItems.map((phrase) => phrase.id).filter(Boolean)
+      })
+      .then((states) => {
+        if (cancelled) {
+          return;
+        }
+        const nextStates: Record<string, DesktopQuickPhraseCustomerSendStateV1> = {};
+        states.forEach((state) => {
+          if (state.phraseId) {
+            nextStates[state.phraseId] = state;
+          }
+        });
+        setSocialQuickPhraseSentStates(nextStates);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSocialQuickPhraseSentStates({});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bridge,
+    canUseSocialQuickPhraseDock,
+    selectedInstance,
+    selectedPlatform,
+    socialQuickPhraseConversationKey,
+    socialQuickPhraseDockOpen,
+    socialQuickPhraseItems
+  ]);
+
+  useEffect(() => {
+    setSocialQuickPhraseQuery('');
+    setSocialQuickPhraseTag('');
+    setSocialQuickPhraseTagOptions([]);
+    setSocialQuickPhraseFeedback('');
+    setSocialQuickPhraseSentStates({});
+    setSocialCustomerPortraitDockOpen(false);
+  }, [selectedPlatform, selectedInstance?.instanceId, socialQuickPhraseConversationKey]);
+
+  useEffect(() => {
+    return () => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+        socialQuickPhraseClickTimerRef.current = null;
+      }
+      socialQuickPhraseAudioRef.current?.pause();
+      socialQuickPhraseAudioRef.current = null;
+    };
+  }, []);
+
+  const resolveSocialQuickPhraseCategoryName = useCallback(
+    (categoryId?: string | null) => {
+      if (!categoryId) {
+        return isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized';
+      }
+      return (
+        socialQuickPhraseCategories.find((category) => category.id === categoryId)?.name ??
+        (isChineseDesktopUiLocale(locale) ? '未分类' : 'Uncategorized')
+      );
+    },
+    [locale, socialQuickPhraseCategories]
+  );
+
+  const writeSocialQuickPhraseSendState = useCallback(
+    async (args: DesktopQuickPhraseCustomerSendStateUpsertRequestV1) => {
+      if (!bridge) {
+        return null;
+      }
+      const state = await bridge.upsertQuickPhraseCustomerSendState(args);
+      setSocialQuickPhraseSentStates((current) => ({
+        ...current,
+        [state.phraseId]: state
+      }));
+      return state;
+    },
+    [bridge]
+  );
+
+  const stopSocialQuickPhraseVoicePreview = useCallback(() => {
+    socialQuickPhraseAudioRef.current?.pause();
+    socialQuickPhraseAudioRef.current = null;
+    setSocialQuickPhraseVoicePlayback({ phraseId: '', current: 0, duration: 0, loading: false });
+  }, []);
+
+  const toggleSocialQuickPhraseVoicePreview = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseVoicePlayback.phraseId === phrase.id) {
+        stopSocialQuickPhraseVoicePreview();
+        return;
+      }
+      stopSocialQuickPhraseVoicePreview();
+      const assetId = socialQuickPhraseMediaAssetId(phrase);
+      if (!bridge || !assetId) {
+        const message = isChineseDesktopUiLocale(locale) ? '语音素材暂不可用' : 'Voice asset unavailable';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      setSocialQuickPhraseVoicePlayback({
+        phraseId: phrase.id,
+        current: 0,
+        duration: phrase.durationSeconds ?? phrase.media?.durationSeconds ?? 0,
+        loading: true
+      });
+      try {
+        const preview = await bridge.getQuickPhraseMediaPreview({ assetId, ttlSeconds: 3600 });
+        const audio = new Audio(preview.url);
+        socialQuickPhraseAudioRef.current = audio;
+        audio.addEventListener('timeupdate', () => {
+          setSocialQuickPhraseVoicePlayback((current) =>
+            current.phraseId === phrase.id
+              ? {
+                  ...current,
+                  current: Math.floor(audio.currentTime),
+                  duration: Math.floor(audio.duration || current.duration || phrase.durationSeconds || 0),
+                  loading: false
+                }
+              : current
+          );
+        });
+        audio.addEventListener('ended', stopSocialQuickPhraseVoicePreview);
+        audio.addEventListener('error', () => {
+          const message = isChineseDesktopUiLocale(locale) ? '语音播放失败' : 'Voice playback failed';
+          setSocialQuickPhraseError(message);
+          stopSocialQuickPhraseVoicePreview();
+        });
+        await audio.play();
+        setSocialQuickPhraseVoicePlayback((current) =>
+          current.phraseId === phrase.id ? { ...current, loading: false } : current
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        stopSocialQuickPhraseVoicePreview();
+      }
+    },
+    [
+      bridge,
+      locale,
+      showAppMessage,
+      socialQuickPhraseVoicePlayback.phraseId,
+      stopSocialQuickPhraseVoicePreview
+    ]
+  );
+
+  const previewSocialQuickPhraseImage = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      const assetId = socialQuickPhraseMediaAssetId(phrase);
+      if (!bridge || !assetId) {
+        const message = isChineseDesktopUiLocale(locale) ? '图片素材暂不可用' : 'Image asset unavailable';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+        return;
+      }
+      try {
+        const preview = await bridge.getQuickPhraseMediaPreview({ assetId, ttlSeconds: 3600 });
+        window.open(preview.url, '_blank', 'noopener,noreferrer');
+        setSocialQuickPhraseFeedback(isChineseDesktopUiLocale(locale) ? '已打开图片预览' : 'Image preview opened');
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      }
+    },
+    [bridge, locale, showAppMessage]
+  );
+
+  const handleInsertSocialQuickPhrase = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (!bridge || !selectedInstance || !phrase.id) {
+        return;
+      }
+      if (phrase.replyType === 'voice') {
+        await toggleSocialQuickPhraseVoicePreview(phrase);
+        return;
+      }
+      if (phrase.replyType === 'image') {
+        await previewSocialQuickPhraseImage(phrase);
+        return;
+      }
+      if (!phrase.content) {
+        return;
+      }
+      setSocialQuickPhraseInsertingId(phrase.id);
+      setSocialQuickPhraseFeedback('');
+      setSocialQuickPhraseError(null);
+      try {
+        const result = await bridge.injectWorkspaceComposerText({
+          platform: selectedPlatform,
+          instanceId: selectedInstance.instanceId,
+          text: phrase.content,
+          replaceExisting: socialQuickPhraseReplaceExisting
+        });
+        if (!result.ok) {
+          throw new Error(result.error || 'composer_not_ready');
+        }
+        try {
+          await bridge.markQuickPhraseUsage({ phraseId: phrase.id });
+        } catch {
+          // Usage metrics must not block phrase insertion.
+        }
+        setSocialQuickPhraseFeedback(
+          isChineseDesktopUiLocale(locale)
+            ? `已写入：${phrase.title || '快捷话术'}`
+            : `Inserted: ${phrase.title || 'Quick phrase'}`
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      } finally {
+        setSocialQuickPhraseInsertingId(null);
+      }
+    },
+    [
+      bridge,
+      locale,
+      selectedInstance,
+      selectedPlatform,
+      showAppMessage,
+      previewSocialQuickPhraseImage,
+      socialQuickPhraseReplaceExisting,
+      toggleSocialQuickPhraseVoicePreview
+    ]
+  );
+
+  const handleSendSocialQuickPhrase = useCallback(
+    async (phrase: QuickPhraseV1) => {
+      if (
+        !bridge ||
+        !selectedInstance ||
+        !phrase.id
+      ) {
+        return;
+      }
+      const isMediaPhrase = phrase.replyType === 'image' || phrase.replyType === 'voice';
+      if (!isMediaPhrase && !phrase.content) {
+        return;
+      }
+      if (!socialQuickPhraseConversationKey) {
+        const message = isChineseDesktopUiLocale(locale)
+          ? '请先打开具体客户对话后再直接发送。'
+          : 'Open a customer conversation before direct send.';
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'info');
+        return;
+      }
+      setSocialQuickPhraseSendingId(phrase.id);
+      setSocialQuickPhraseFeedback('');
+      setSocialQuickPhraseError(null);
+      if (phrase.replyType === 'voice') {
+        stopSocialQuickPhraseVoicePreview();
+      }
+      const stateBase = {
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId,
+        conversationKey: socialQuickPhraseConversationKey,
+        phraseId: phrase.id,
+        phraseTitleSnapshot: phrase.title || null
+      };
+      try {
+        await writeSocialQuickPhraseSendState({
+          ...stateBase,
+          status: 'sending',
+          occurredAt: new Date().toISOString()
+        });
+        if (isMediaPhrase) {
+          const assetId = socialQuickPhraseMediaAssetId(phrase);
+          if (!assetId) {
+            throw new Error(
+              phrase.replyType === 'voice'
+                ? 'quick_phrase_voice_asset_unavailable'
+                : 'quick_phrase_image_asset_unavailable'
+            );
+          }
+          const sendResult = await bridge.sendWorkspaceQuickPhraseMedia({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId,
+            replyType: phrase.replyType === 'voice' ? 'voice' : 'image',
+            assetId,
+            fileName: phrase.mediaFileName || phrase.media?.fileName || phrase.title || undefined,
+            mimeType: phrase.mediaMimeType || phrase.media?.mimeType || undefined
+          });
+          if (!sendResult.ok) {
+            throw new Error(sendResult.error || 'media_send_failed');
+          }
+        } else {
+          const injectResult = await bridge.injectWorkspaceComposerText({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId,
+            text: phrase.content,
+            replaceExisting: true
+          });
+          if (!injectResult.ok) {
+            throw new Error(injectResult.error || 'composer_not_ready');
+          }
+          const sendResult = await bridge.sendWorkspaceQuickPhrase({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId
+          });
+          if (!sendResult.ok) {
+            throw new Error(sendResult.error || 'composer_send_failed');
+          }
+        }
+        await writeSocialQuickPhraseSendState({
+          ...stateBase,
+          status: 'sent',
+          occurredAt: new Date().toISOString()
+        });
+        try {
+          await bridge.markQuickPhraseUsage({ phraseId: phrase.id });
+        } catch {
+          // Usage metrics must not block direct send.
+        }
+        setSocialQuickPhraseFeedback(
+          isChineseDesktopUiLocale(locale)
+            ? `已发送：${phrase.title || '快捷话术'}`
+            : `Sent: ${phrase.title || 'Quick phrase'}`
+        );
+      } catch (error) {
+        const message = normalizeDesktopBridgeError(error);
+        try {
+          await writeSocialQuickPhraseSendState({
+            ...stateBase,
+            status: 'failed',
+            error: message,
+            occurredAt: new Date().toISOString()
+          });
+        } catch {
+          // Keep the visible error as the source of truth if local persistence also fails.
+        }
+        setSocialQuickPhraseError(message);
+        showAppMessage(message, 'error');
+      } finally {
+        setSocialQuickPhraseSendingId(null);
+      }
+    },
+    [
+      bridge,
+      locale,
+      selectedInstance,
+      selectedPlatform,
+      showAppMessage,
+      socialQuickPhraseConversationKey,
+      stopSocialQuickPhraseVoicePreview,
+      writeSocialQuickPhraseSendState
+    ]
+  );
+
+  const handleSocialQuickPhraseClick = useCallback(
+    (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+      }
+      socialQuickPhraseClickTimerRef.current = window.setTimeout(() => {
+        socialQuickPhraseClickTimerRef.current = null;
+        void handleInsertSocialQuickPhrase(phrase);
+      }, 220);
+    },
+    [handleInsertSocialQuickPhrase]
+  );
+
+  const handleSocialQuickPhraseDoubleClick = useCallback(
+    (phrase: QuickPhraseV1) => {
+      if (socialQuickPhraseClickTimerRef.current !== null) {
+        window.clearTimeout(socialQuickPhraseClickTimerRef.current);
+        socialQuickPhraseClickTimerRef.current = null;
+      }
+      void handleSendSocialQuickPhrase(phrase);
+    },
+    [handleSendSocialQuickPhrase]
+  );
 
   useEffect(() => {
     let active = true;
@@ -13502,6 +14528,46 @@ export function App() {
   const selectedPlatformExpiredInstances = selectedPlatformAllInstances.filter(
     (instance) => isExpiredPlatformInstance(withEffectivePlatformInstanceStatus(instance))
   );
+  const platformHomeSearchTerm = platformHomeQuery.trim().toLowerCase();
+  const matchesPlatformHomeSearch = (instance: DesktopPlatformInstanceV1) => {
+    if (!platformHomeSearchTerm) {
+      return true;
+    }
+    const observedState = resolveObservedPlatformInstanceState(instance.platform, instance.instanceId);
+    const effectiveStatus = mapObservedAuthStateToInstanceStatus(observedState?.authState) ?? instance.status;
+    const identityDisplay = resolvePlatformAccountIdentityDisplay(instance, observedState, effectiveStatus);
+    const searchable = [
+      identityDisplay.title,
+      identityDisplay.subtitle,
+      identityDisplay.socialName,
+      identityDisplay.socialUserId,
+      instance.displayName,
+      instance.cachedDisplayName,
+      instance.cachedUid,
+      instance.instanceId,
+      resolveInstanceStatusLabel(effectiveStatus)
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return searchable.includes(platformHomeSearchTerm);
+  };
+  const selectedPlatformHomeGroups = ([
+    ['logged-in', selectedPlatformLoggedInInstances],
+    ['not-logged-in', selectedPlatformNotLoggedInInstances],
+    ['expired', selectedPlatformExpiredInstances]
+  ] as const)
+    .filter(([groupId]) => platformHomeStatusFilter === 'all' || platformHomeStatusFilter === groupId)
+    .map(([groupId, instances]) => ({
+      groupId,
+      instances: instances.filter(matchesPlatformHomeSearch)
+    }))
+    .filter(({ instances }) => instances.length > 0);
+  const selectedPlatformHomeFilteredCount = selectedPlatformHomeGroups.reduce(
+    (total, group) => total + group.instances.length,
+    0
+  );
+  const platformHomeIsFiltering = platformHomeSearchTerm.length > 0 || platformHomeStatusFilter !== 'all';
   const selectedObservedPlatformState =
     selectedSection === 'platform'
       ? summary?.pluginObserved?.platforms.find(
@@ -13761,6 +14827,11 @@ export function App() {
       ? contactProfileFocusRequest
       : null;
   const contactProfileObservedConversation = effectiveContactProfileFocusRequest?.conversation ?? null;
+  const isContactProfilePanelActive = Boolean(
+    selectedSection === 'platform' &&
+      selectedContactProfileAccountId &&
+      ((isPlatformAsideExpanded && selectedPlatformAsideTab === 'contactTags') || socialContactProfileDockOpen)
+  );
   const whatsappCurrentConversationDuplicateFanLookup = useMemo(() => {
     if (
       selectedSection !== 'platform' ||
@@ -14248,10 +15319,13 @@ export function App() {
   const homeSceneTitle = workspaceText(locale, 'home.scene.title', { day: wealthJourneyDay });
   const homeSceneRestoreHint = workspaceText(locale, 'home.scene.restoreHint');
   const showStatusBarInjection = selectedSection === 'platform' && !TOOL_PLATFORM_IDS.has(selectedPlatform);
-  const statusBarInjectionValue = coveredPlatforms.includes(selectedPlatform)
+  const suppressStatusBarNonNetworkTooltips =
+    selectedSection === 'platform' && Boolean(selectedInstance) && !TOOL_PLATFORM_IDS.has(selectedPlatform);
+  const statusBarInjectionReady = coveredPlatforms.includes(selectedPlatform);
+  const statusBarInjectionValue = statusBarInjectionReady
     ? workspaceCopy.seamReady
     : workspaceCopy.seamPending;
-  const statusBarInjectionTooltip = coveredPlatforms.includes(selectedPlatform)
+  const statusBarInjectionTooltip = statusBarInjectionReady
     ? workspaceText(locale, 'status.injection.readyTooltip')
     : workspaceText(locale, 'status.injection.pendingTooltip');
 
@@ -14400,7 +15474,7 @@ export function App() {
         messageLimit: 1000,
         translatedMessageLimit: 0,
         attachmentLimit: 0,
-        targetLang: isChineseDesktopUiLocale(locale) ? 'zh-CN' : 'en-US',
+        targetLang: resolveDisplayTranslationTargetLanguage(locale),
         mode: 'translate'
       });
       const messageDates = contextResult.messages
@@ -15447,6 +16521,7 @@ export function App() {
     contactProfileFieldSchemas,
     contactProfileDraftDirty,
     contactProfileSaving,
+    isContactProfilePanelActive,
     resolveObservedConversationFirstContactDate,
     selectedContactProfileAccountId,
     selectedInstance?.instanceId,
@@ -15526,10 +16601,7 @@ export function App() {
     setContactProfileLoading(
       Boolean(
         bridge &&
-          selectedSection === 'platform' &&
-          isPlatformAsideExpanded &&
-          selectedPlatformAsideTab === 'contactTags' &&
-          selectedContactProfileAccountId &&
+          isContactProfilePanelActive &&
           conversation
       )
     );
@@ -15549,11 +16621,153 @@ export function App() {
     setSelectedPlatform(request.platform);
     setSelectedInstanceId(request.instanceId);
     setSelectedPlatformAsideTab('contactTags');
-    setIsPlatformAsideExpanded(true);
+    setIsPlatformAsideExpanded(false);
+    setSocialContactProfileDockOpen(true);
+    setSocialQuickPhraseDockOpen(false);
+    closeCustomerPortraitPanelFromWorkspace();
     setFloatingNav(null);
     setContactProfileFocusRequest(request);
     resetContactProfilePanelForContextSwitch(request.conversation);
     void persistWorkspaceSection('platform');
+  };
+
+  function closeCustomerPortraitPanelFromWorkspace() {
+    setSocialCustomerPortraitDockOpen(false);
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    void bridge
+      .closeWorkspaceCustomerPortraitPanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok && result.error !== 'customer_portrait_panel_unavailable' && result.error !== 'missing_handle') {
+          console.warn('customer_portrait_panel_close_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        console.warn('customer_portrait_panel_close_failed', error);
+      });
+  }
+
+  function closeContactProfilePanelFromWorkspace() {
+    setSocialContactProfileDockOpen(false);
+    setContactProfilePendingContextSwitch(null);
+    setContactProfileFocusRequest(null);
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    void bridge
+      .closeWorkspaceContactProfilePanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok && result.error !== 'contact_profile_panel_unavailable' && result.error !== 'missing_handle') {
+          console.warn('contact_profile_panel_close_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        console.warn('contact_profile_panel_close_failed', error);
+      });
+  }
+
+  const handleOpenCustomerPortraitFromToolRail = () => {
+    if (!bridge || !selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    setSocialQuickPhraseDockOpen(false);
+    closeContactProfilePanelFromWorkspace();
+    setSocialCustomerPortraitDockOpen(true);
+    void bridge
+      .openWorkspaceCustomerPortraitPanel({
+        platform: selectedPlatform,
+        instanceId: selectedInstance.instanceId
+      })
+      .then((result) => {
+        if (!result.ok) {
+          setSocialCustomerPortraitDockOpen(false);
+          console.warn('customer_portrait_panel_open_failed', result.error);
+        }
+      })
+      .catch((error) => {
+        setSocialCustomerPortraitDockOpen(false);
+        console.warn('customer_portrait_panel_open_failed', error);
+      });
+  };
+
+  const handleOpenContactProfileFromToolRail = () => {
+    if (!selectedInstance || (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp')) {
+      return;
+    }
+
+    const observedConversation = selectedObservedPlatformState?.currentConversation as
+      | (Partial<DesktopContactProfileObservedConversation> & { chatId?: string })
+      | undefined;
+    const conversationId = String(observedConversation?.conversationId ?? '').trim();
+    const peerId = String(observedConversation?.peerId ?? observedConversation?.chatId ?? conversationId).trim();
+    const title = String(observedConversation?.title ?? '').trim();
+
+    if (!conversationId || !title) {
+      setSelectedPlatformAsideTab('contactTags');
+      setIsPlatformAsideExpanded(false);
+      setSocialContactProfileDockOpen(true);
+      setSocialQuickPhraseDockOpen(false);
+      closeCustomerPortraitPanelFromWorkspace();
+      setContactProfilePendingContextSwitch(null);
+      setContactProfileFocusRequest(null);
+      resetContactProfilePanelForContextSwitch(null);
+      return;
+    }
+
+    const rawKind = String(observedConversation?.kind ?? 'user').trim();
+    const kind: DesktopContactProfileObservedConversation['kind'] =
+      rawKind === 'group' ||
+      rawKind === 'channel' ||
+      rawKind === 'bot' ||
+      rawKind === 'community' ||
+      rawKind === 'broadcast'
+        ? rawKind
+        : 'user';
+    const conversation: DesktopContactProfileObservedConversation = {
+      conversationId,
+      peerId: peerId || conversationId,
+      title,
+      kind,
+      avatarUrl: typeof observedConversation?.avatarUrl === 'string' ? observedConversation.avatarUrl : undefined,
+      avatarInitials:
+        typeof observedConversation?.avatarInitials === 'string' ? observedConversation.avatarInitials : undefined,
+      avatarColor: typeof observedConversation?.avatarColor === 'string' ? observedConversation.avatarColor : undefined,
+      firstVisibleMessageDate:
+        typeof observedConversation?.firstVisibleMessageDate === 'string'
+          ? observedConversation.firstVisibleMessageDate
+          : undefined,
+      unreadCount: typeof observedConversation?.unreadCount === 'number' ? observedConversation.unreadCount : undefined,
+      pinned: typeof observedConversation?.pinned === 'boolean' ? observedConversation.pinned : undefined
+    };
+    const request: DesktopContactProfileFocusRequest = {
+      platform: selectedPlatform,
+      instanceId: selectedInstance.instanceId,
+      matchedContactId: null,
+      source: 'conversation-list-edit-button',
+      conversation
+    };
+    const nextConversationSignature = buildObservedConversationSignature(conversation);
+    if (contactProfileDraftDirtyRef.current && nextConversationSignature !== contactProfileObservedConversationSignature) {
+      setContactProfilePendingContextSwitch({
+        kind: 'focus',
+        request,
+        targetConversation: conversation
+      });
+      return;
+    }
+
+    setContactProfilePendingContextSwitch(null);
+    applyContactProfileFocusContext(request);
   };
 
   const platformAsideTabs: Array<{
@@ -15615,9 +16829,7 @@ export function App() {
 
   useEffect(() => {
     if (
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       (selectedPlatform !== 'telegram' && selectedPlatform !== 'whatsapp') ||
       !selectedInstance?.instanceId ||
       contactProfileDraftDirty ||
@@ -15702,7 +16914,7 @@ export function App() {
       if (!request || selectedPlatform !== request.platform || selectedInstance?.instanceId !== request.instanceId) {
         return;
       }
-      if (selectedSection !== 'platform' || !isPlatformAsideExpanded || selectedPlatformAsideTab !== 'contactTags') {
+      if (!isContactProfilePanelActive) {
         return;
       }
 
@@ -15734,6 +16946,7 @@ export function App() {
     contactProfileFocusedMatchedContactId,
     contactProfileMatchedContact?.id,
     contactProfileObservedConversationSignature,
+    isContactProfilePanelActive,
     isPlatformAsideExpanded,
     selectedInstance?.instanceId,
     selectedPlatform,
@@ -15784,6 +16997,72 @@ export function App() {
       setSelectedPlatformAsideTab('platformInfo');
     }
   }, [effectiveContactProfileFocusRequest, selectedPlatformAsideTab]);
+
+  const resolveContactProfileSummaryItemVisible = (summaryKey: string) => {
+    const normalizedSummaryKey = normalizeContactProfileSummaryVisibilityKey(summaryKey);
+    if (!normalizedSummaryKey) {
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(contactProfileSummaryVisibilityOverrides, normalizedSummaryKey)) {
+      return contactProfileSummaryVisibilityOverrides[normalizedSummaryKey] !== false;
+    }
+    return true;
+  };
+
+  const persistContactProfileSummaryVisibilityOverrides = async (
+    nextOverrides: Record<string, boolean>,
+    savingSummaryKey: string
+  ) => {
+    if (!bridge || typeof bridge.setContactProfileSummaryVisibilityOverrides !== 'function') {
+      setContactProfileSummaryVisibilitySaveError(
+        isChineseDesktopUiLocale(locale)
+          ? '当前客户端缺少显示设置保存能力。'
+          : 'The current client cannot save display settings.'
+      );
+      return;
+    }
+
+    setContactProfileSummaryVisibilitySavingFieldKey(savingSummaryKey);
+    setContactProfileSummaryVisibilitySaveError(null);
+    try {
+      const localPersistence = await bridge.setContactProfileSummaryVisibilityOverrides(
+        normalizeContactProfileSummaryVisibilityOverrides(nextOverrides)
+      );
+      applyLocalPersistenceSnapshot(localPersistence);
+      if ((selectedPlatform === 'telegram' || selectedPlatform === 'whatsapp') && selectedInstance?.instanceId) {
+        await bridge
+          .refreshContactProfileConversationDecorations({
+            platform: selectedPlatform,
+            instanceId: selectedInstance.instanceId
+          })
+          .catch((error) => {
+            console.warn('contact_profile_summary_visibility_refresh_failed', error);
+          });
+      }
+    } catch (error) {
+      setContactProfileSummaryVisibilitySaveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setContactProfileSummaryVisibilitySavingFieldKey(null);
+    }
+  };
+
+  const handleContactProfileSummaryVisibilityChange = (summaryKey: string, checked: boolean) => {
+    const normalizedSummaryKey = normalizeContactProfileSummaryVisibilityKey(summaryKey);
+    if (!normalizedSummaryKey) {
+      return;
+    }
+    void persistContactProfileSummaryVisibilityOverrides(
+      {
+        ...contactProfileSummaryVisibilityOverrides,
+        [normalizedSummaryKey]: checked
+      },
+      normalizedSummaryKey
+    );
+  };
+
+  const handleContactProfileSummaryVisibilityReset = () => {
+    void persistContactProfileSummaryVisibilityOverrides({}, '__all__');
+  };
 
   const handleContactProfileFieldChange = (fieldKey: string, value: string) => {
     setContactProfileDraftCore((current) => ({
@@ -16345,9 +17624,7 @@ export function App() {
 
       if (
         !bridge ||
-        selectedSection !== 'platform' ||
-        !isPlatformAsideExpanded ||
-        selectedPlatformAsideTab !== 'contactTags' ||
+        !isContactProfilePanelActive ||
         !selectedContactProfileAccountId
       ) {
         if (active) {
@@ -16662,9 +17939,7 @@ export function App() {
     void loadContactProfile();
     if (
       bridge &&
-      selectedSection === 'platform' &&
-      isPlatformAsideExpanded &&
-      selectedPlatformAsideTab === 'contactTags' &&
+      isContactProfilePanelActive &&
       selectedContactProfileAccountId
     ) {
       timer = window.setInterval(() => {
@@ -16685,6 +17960,7 @@ export function App() {
     isPlatformAsideExpanded,
     selectedPlatformAsideTab,
     contactProfileExternalRefreshNonce,
+    isContactProfilePanelActive,
     selectedContactProfileAccountId,
     selectedEffectiveInstanceStatus,
     selectedInstanceIdentityName,
@@ -16705,9 +17981,7 @@ export function App() {
   useEffect(() => {
     if (
       !bridge ||
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       !selectedContactProfileAccountId ||
       !contactProfileDetail?.contact.id
     ) {
@@ -16760,6 +18034,7 @@ export function App() {
     bridge,
     contactProfileDetail?.contact.id,
     contactTagPreviewSchema.version,
+    isContactProfilePanelActive,
     isPlatformAsideExpanded,
     selectedContactProfileAccountId,
     selectedPlatformAsideTab,
@@ -16769,9 +18044,7 @@ export function App() {
   useEffect(() => {
     if (
       !bridge ||
-      selectedSection !== 'platform' ||
-      !isPlatformAsideExpanded ||
-      selectedPlatformAsideTab !== 'contactTags' ||
+      !isContactProfilePanelActive ||
       !selectedContactProfileAccountId ||
       !contactProfileSyncStatus ||
       contactProfileImporting ||
@@ -16796,6 +18069,7 @@ export function App() {
     selectedPlatformAsideTab,
     selectedContactProfileAccountId,
     contactProfileSyncStatus,
+    isContactProfilePanelActive,
     contactProfileImporting,
     isEffectiveContactProfileServiceUnavailable,
     contactProfileHasPendingTasks,
@@ -17461,11 +18735,29 @@ export function App() {
     );
   }
 
+  function renderTeamSectionTabs() {
+    return (
+      <Box className="team-workspace__section-tabs" data-active-section={selectedTeamSection}>
+        {TEAM_NAV.map((item) => (
+          <UnstyledButton
+            key={item.id}
+            type="button"
+            className="team-workspace__section-tab"
+            data-active={selectedTeamSection === item.id ? 'true' : 'false'}
+            onClick={() => setSelectedTeamSection(item.id)}
+          >
+            {resolveTeamNavLabel(locale, item.id)}
+          </UnstyledButton>
+        ))}
+      </Box>
+    );
+  }
+
   function renderTeamWorkspaceContent() {
     return (
       <Box className="team-workspace">
         <Box className="team-workspace__hero">
-          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__hero-head">
             <Box>
               <MobileSectionTitle
                 className="mobile-section-title--page"
@@ -17476,27 +18768,8 @@ export function App() {
                 {teamWorkspaceText(locale, 'lead')}
               </Text>
             </Box>
-            <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
-              <Badge variant="light">
-                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
-              </Badge>
-              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
-            </Group>
+            {renderTeamSectionTabs()}
           </Group>
-
-          <Box className="team-workspace__section-tabs" data-active-section={selectedTeamSection}>
-            {TEAM_NAV.map((item) => (
-              <UnstyledButton
-                key={item.id}
-                type="button"
-                className="team-workspace__section-tab"
-                data-active={selectedTeamSection === item.id ? 'true' : 'false'}
-                onClick={() => setSelectedTeamSection(item.id)}
-              >
-                {resolveTeamNavLabel(locale, item.id)}
-              </UnstyledButton>
-            ))}
-          </Box>
 
           <Group mt="md" align="flex-end" className="team-workspace__create-row">
             <TextInput
@@ -18658,8 +19931,8 @@ export function App() {
                     >
                       {!selectedInstance ? (
                         <Box p="md" className="platform-home">
-                          <Group justify="space-between" align="center" className="platform-home__header">
-                            <Box>
+                          <Group justify="space-between" align="flex-start" className="platform-home__header">
+                            <Box className="platform-home__heading">
                               <Text className="platform-home__title">
                                 {isChineseDesktopUiLocale(locale) ? `${selectedRuntimePlatformLabel} 平台主页` : `${selectedRuntimePlatformLabel} Home`}
                               </Text>
@@ -18669,13 +19942,59 @@ export function App() {
                                   : 'Double-click not-signed-in or expired ports to add them into secondary navigation and open the login page.'}
                               </Text>
                             </Box>
-                            <button
-                              className="primary-button"
-                              type="button"
-                              onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
-                            >
-                              {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
-                            </button>
+                            <Box className="platform-home__header-actions">
+                              <Box className="platform-home__header-control-column">
+                                <TextInput
+                                  size="xs"
+                                  value={platformHomeQuery}
+                                  placeholder={isChineseDesktopUiLocale(locale) ? '搜索账号、端口、UID' : 'Search account, port, UID'}
+                                  leftSection={<IconSearch size={14} stroke={1.8} />}
+                                  rightSection={
+                                    platformHomeQuery ? (
+                                      <ActionIcon
+                                        size={20}
+                                        radius="xl"
+                                        variant="subtle"
+                                        color="gray"
+                                        aria-label={isChineseDesktopUiLocale(locale) ? '清空搜索' : 'Clear search'}
+                                        onClick={() => setPlatformHomeQuery('')}
+                                      >
+                                        <IconX size={13} stroke={1.8} />
+                                      </ActionIcon>
+                                    ) : null
+                                  }
+                                  className="platform-home__search"
+                                  classNames={themedFieldClassNames}
+                                  onChange={(event) => setPlatformHomeQuery(event.currentTarget.value)}
+                                />
+                                <Group gap={6} wrap="nowrap" className="platform-home__filters">
+                                  {([
+                                    ['all', isChineseDesktopUiLocale(locale) ? '全部' : 'All', selectedPlatformAllInstances.length],
+                                    ['logged-in', resolvePortGroupLabel('logged-in'), selectedPlatformLoggedInInstances.length],
+                                    ['not-logged-in', resolvePortGroupLabel('not-logged-in'), selectedPlatformNotLoggedInInstances.length],
+                                    ['expired', resolvePortGroupLabel('expired'), selectedPlatformExpiredInstances.length]
+                                  ] as const).map(([filterId, label, count]) => (
+                                    <UnstyledButton
+                                      key={filterId}
+                                      type="button"
+                                      className="platform-home__filter-chip"
+                                      data-active={platformHomeStatusFilter === filterId ? 'true' : 'false'}
+                                      onClick={() => setPlatformHomeStatusFilter(filterId)}
+                                    >
+                                      <span>{label}</span>
+                                      <strong>{count}</strong>
+                                    </UnstyledButton>
+                                  ))}
+                                </Group>
+                              </Box>
+                              <button
+                                className="primary-button"
+                                type="button"
+                                onClick={() => openCreatePlatformPortDialog(selectedPlatform)}
+                              >
+                                {isChineseDesktopUiLocale(locale) ? '新增端口' : 'Add port'}
+                              </button>
+                            </Box>
                           </Group>
 
                           {!selectedPlatformAllInstances.length ? (
@@ -18694,21 +20013,15 @@ export function App() {
                               </Card>
                             </Box>
                           ) : (
-                            <Stack gap="md" className="platform-home__groups">
-                              {([
-                                ['logged-in', selectedPlatformLoggedInInstances],
-                                ['not-logged-in', selectedPlatformNotLoggedInInstances],
-                                ['expired', selectedPlatformExpiredInstances]
-                              ] as const).map(([groupId, instances]) => (
-                                <Box key={groupId} className="platform-home__group">
-                                  <Group justify="space-between" align="center" className="platform-home__group-header">
-                                    <Text className="platform-home__group-title">
-                                      {resolvePortGroupLabel(groupId)}
-                                    </Text>
-                                    <Badge variant="light">{instances.length}</Badge>
-                                  </Group>
-                                  {instances.length ? (
-                                    <SimpleGrid cols={3} spacing="sm" className="platform-home__card-grid">
+                            <Stack gap="sm" className="platform-home__groups">
+                              {selectedPlatformHomeFilteredCount > 0 ? (
+                                selectedPlatformHomeGroups.map(({ groupId, instances }) => (
+                                  <Box key={groupId} className="platform-home__group">
+                                    <Group justify="flex-start" align="center" className="platform-home__group-header">
+                                      <Text className="platform-home__group-title">{resolvePortGroupLabel(groupId)}</Text>
+                                      <Badge variant="light">{instances.length}</Badge>
+                                    </Group>
+                                    <Box className="platform-home__compact-grid">
                                       {instances.map((instance) => {
                                         const observedState = resolveObservedPlatformInstanceState(
                                           instance.platform,
@@ -18726,7 +20039,7 @@ export function App() {
                                         const identityName = identityDisplay.title;
                                         const identityUid =
                                           identityDisplay.socialUserId ?? (isChineseDesktopUiLocale(locale) ? '暂无 UID' : 'UID unavailable');
-                                        const cardActionHint = isLoggedIn
+                                        const itemActionHint = isLoggedIn
                                           ? isChineseDesktopUiLocale(locale)
                                             ? '点击打开'
                                             : 'Click to open'
@@ -18735,11 +20048,12 @@ export function App() {
                                             : 'Double-click to add and sign in';
 
                                         return (
-                                          <Card
+                                          <UnstyledButton
                                             key={instance.instanceId}
-                                            withBorder
-                                            className={`platform-home__card${!isLoggedIn ? ' is-dimmed' : ''}${isExpired ? ' is-expired' : ''}`}
-                                            title={cardActionHint}
+                                            type="button"
+                                            className="platform-home__instance-row"
+                                            data-status={isLoggedIn ? 'logged-in' : isExpired ? 'expired' : 'not-logged-in'}
+                                            title={itemActionHint}
                                             onClick={() => {
                                               if (!isLoggedIn) {
                                                 return;
@@ -18756,85 +20070,365 @@ export function App() {
                                               void promotePlatformInstanceToNav(instance);
                                             }}
                                           >
-                                            <Group justify="space-between" align="flex-start" wrap="nowrap">
-                                              <Group gap="sm" wrap="nowrap" align="flex-start">
-                                                <Box className={`platform-home__card-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
-                                                  {renderPlatformInstanceAvatarContent({
-                                                    platformId: instance.platform,
-                                                    platformLabel: selectedRuntimePlatformLabel,
-                                                    avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
-                                                    fallbackLetters: identityDisplay.avatarLetters,
-                                                    identityName,
-                                                    identityUid,
-                                                    accountId: instance.instanceId,
-                                                    loggedIn: isLoggedIn,
-                                                    size: 70
-                                                  })}
-                                                </Box>
-                                                <Box className="platform-home__card-copy">
-                                                  <Text className="platform-home__card-title">{identityName}</Text>
-                                                  <Text className="platform-home__card-subtitle">{instance.displayName}</Text>
-                                                  <Text className="platform-home__card-meta">{identityUid}</Text>
-                                                </Box>
-                                              </Group>
-                                              <Box className="platform-home__card-side">
-                                                <Group gap={4} wrap="nowrap" className="platform-home__card-actions">
-                                                  <ActionIcon
-                                                    size={22}
-                                                    radius={3}
-                                                    variant="subtle"
-                                                    color="gray"
-                                                    title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                                                    aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
-                                                    onClick={(event) => {
-                                                      event.stopPropagation();
-                                                      openEditPlatformPortDialog(instance);
-                                                    }}
-                                                  >
-                                                    <IconSettings size={14} stroke={1.7} />
-                                                  </ActionIcon>
-                                                  <ActionIcon
-                                                    size={22}
-                                                    radius={3}
-                                                    variant="subtle"
-                                                    color="red"
-                                                    title={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
-                                                    aria-label={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
-                                                    onClick={(event) => {
-                                                      event.stopPropagation();
-                                                      void archivePlatformInstanceFromHomepage(instance);
-                                                    }}
-                                                  >
-                                                    <IconTrash size={14} stroke={1.7} />
-                                                  </ActionIcon>
-                                                </Group>
-                                              </Box>
-                                            </Group>
-                                          </Card>
+                                            <Box className={`platform-home__instance-avatar${!isLoggedIn ? ' is-dimmed' : ''}`}>
+                                              {renderPlatformInstanceAvatarContent({
+                                                platformId: instance.platform,
+                                                platformLabel: selectedRuntimePlatformLabel,
+                                                avatarUrl: observedState?.identity?.avatarUrl ?? instance.cachedAvatarUrl,
+                                                fallbackLetters: identityDisplay.avatarLetters,
+                                                identityName,
+                                                identityUid,
+                                                accountId: instance.instanceId,
+                                                loggedIn: isLoggedIn,
+                                                size: 42
+                                              })}
+                                            </Box>
+                                            <Box className="platform-home__instance-copy">
+                                              <Text className="platform-home__instance-title">{identityName}</Text>
+                                              <Text className="platform-home__instance-subtitle">{instance.displayName}</Text>
+                                              <Text className="platform-home__instance-meta">{identityUid}</Text>
+                                            </Box>
+                                            <Box className="platform-home__instance-actions">
+                                              <ActionIcon
+                                                size={22}
+                                                radius={3}
+                                                variant="subtle"
+                                                color="gray"
+                                                title={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '端口设置' : 'Port settings'}
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  openEditPlatformPortDialog(instance);
+                                                }}
+                                              >
+                                                <IconSettings size={14} stroke={1.7} />
+                                              </ActionIcon>
+                                              <ActionIcon
+                                                size={22}
+                                                radius={3}
+                                                variant="subtle"
+                                                color="red"
+                                                title={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
+                                                aria-label={isChineseDesktopUiLocale(locale) ? '删除端口' : 'Delete port'}
+                                                onClick={(event) => {
+                                                  event.stopPropagation();
+                                                  void archivePlatformInstanceFromHomepage(instance);
+                                                }}
+                                              >
+                                                <IconTrash size={14} stroke={1.7} />
+                                              </ActionIcon>
+                                            </Box>
+                                          </UnstyledButton>
                                         );
                                       })}
-                                    </SimpleGrid>
-                                  ) : (
-                                    <Box className="platform-home__group-empty">
-                                      <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale) ? '暂无端口' : 'No ports'}
-                                      </Text>
                                     </Box>
-                                  )}
+                                  </Box>
+                                ))
+                              ) : (
+                                <Box className="platform-home__group-empty" data-filtered={platformHomeIsFiltering ? 'true' : 'false'}>
+                                  <Text size="sm" c="dimmed">
+                                    {platformHomeIsFiltering
+                                      ? isChineseDesktopUiLocale(locale)
+                                        ? '没有匹配的端口实例'
+                                        : 'No matching ports'
+                                      : isChineseDesktopUiLocale(locale)
+                                        ? '暂无端口'
+                                        : 'No ports'}
+                                  </Text>
                                 </Box>
-                              ))}
+                              )}
                             </Stack>
                           )}
                         </Box>
                       ) : null}
                       {selectedInstance ? (
-                        <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--fill">
-                          <Box className="native-stage__placeholder">
-                            <Text size="sm" c="dimmed">
-                              {isChineseDesktopUiLocale(locale)
-                                ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
-                                : `Opening ${selectedRuntimePlatformLabel} homepage...`}
-                            </Text>
+                        <Box
+                          className="platform-browser-dock-layout"
+                          data-quick-phrase-open={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                        >
+                          <Box ref={platformWebviewHostRef} className="native-stage__viewport native-stage__viewport--dock">
+                            <Box className="native-stage__placeholder">
+                              <Text size="sm" c="dimmed">
+                                {isChineseDesktopUiLocale(locale)
+                                  ? `正在打开 ${selectedRuntimePlatformLabel} 平台主页...`
+                                  : `Opening ${selectedRuntimePlatformLabel} homepage...`}
+                              </Text>
+                            </Box>
+                          </Box>
+                          <Box className="platform-side-dock-slot">
+                            <Box
+                              component="aside"
+                              className="platform-quick-phrase-dock"
+                            aria-label={isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                            aria-hidden={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'false' : 'true'}
+                          >
+                            <Box className="platform-quick-phrase-dock__header">
+                              <Box>
+                                <Text className="platform-quick-phrase-dock__title">
+                                  {isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                                </Text>
+                                <Text className="platform-quick-phrase-dock__subtitle">
+                                  {isChineseDesktopUiLocale(locale) ? '点击后写入当前聊天输入框' : 'Click to insert into the current chat'}
+                                </Text>
+                              </Box>
+                              <ActionIcon
+                                size={28}
+                                radius={6}
+                                variant="subtle"
+                                color="gray"
+                                aria-label={isChineseDesktopUiLocale(locale) ? '关闭快捷输入' : 'Close quick input'}
+                                onClick={() => setSocialQuickPhraseDockOpen(false)}
+                              >
+                                <IconX size={16} stroke={1.8} />
+                              </ActionIcon>
+                            </Box>
+                            <Box className="platform-quick-phrase-dock__controls">
+                              <TextInput
+                                size="xs"
+                                value={socialQuickPhraseQuery}
+                                placeholder={isChineseDesktopUiLocale(locale) ? '搜索标题/话术/备注' : 'Search title, text, remark'}
+                                leftSection={<IconSearch size={14} stroke={1.8} />}
+                                classNames={themedFieldClassNames}
+                                onChange={(event) => setSocialQuickPhraseQuery(event.currentTarget.value)}
+                              />
+                              <Select
+                                size="xs"
+                                value={socialQuickPhraseTag || '__all__'}
+                                data={[
+                                  {
+                                    value: '__all__',
+                                    label: isChineseDesktopUiLocale(locale) ? '全部标签' : 'All tags'
+                                  },
+                                  ...socialQuickPhraseTagOptions.map((tag) => ({
+                                    value: tag.value,
+                                    label: `${tag.value} (${tag.count})`
+                                  }))
+                                ]}
+                                leftSection={<IconTag size={14} stroke={1.8} />}
+                                className="platform-quick-phrase-dock__tag-select"
+                                classNames={themedFieldClassNames}
+                                allowDeselect={false}
+                                disabled={!socialQuickPhraseTagOptions.length && !socialQuickPhraseTag}
+                                onChange={(value) => setSocialQuickPhraseTag(value && value !== '__all__' ? value : '')}
+                              />
+                              <Group justify="space-between" gap="xs" wrap="nowrap" className="platform-quick-phrase-dock__switch-row">
+                                <Box>
+                                  <Text className="platform-quick-phrase-dock__switch-title">
+                                    {isChineseDesktopUiLocale(locale) ? '插入前清空' : 'Replace draft'}
+                                  </Text>
+                                  <Text className="platform-quick-phrase-dock__switch-hint">
+                                    {isChineseDesktopUiLocale(locale) ? '开启后替换当前输入内容' : 'Replace current composer text'}
+                                  </Text>
+                                </Box>
+                                <Switch
+                                  size="xs"
+                                  checked={socialQuickPhraseReplaceExisting}
+                                  onChange={(event) => setSocialQuickPhraseReplaceExisting(event.currentTarget.checked)}
+                                />
+                              </Group>
+                            </Box>
+                            <ScrollArea className="platform-quick-phrase-dock__body">
+                              <Stack gap={4} className="platform-quick-phrase-dock__list">
+                                {socialQuickPhraseLoading ? (
+                                  <Text className="platform-quick-phrase-dock__state">
+                                    {isChineseDesktopUiLocale(locale) ? '正在加载快捷话术...' : 'Loading quick phrases...'}
+                                  </Text>
+                                ) : socialQuickPhraseError ? (
+                                  <Text className="platform-quick-phrase-dock__state" data-tone="error">
+                                    {socialQuickPhraseError}
+                                  </Text>
+                                ) : socialQuickPhraseItems.length ? (
+                                  socialQuickPhraseItems.map((phrase) => {
+                                    const inserting = socialQuickPhraseInsertingId === phrase.id;
+                                    const sending = socialQuickPhraseSendingId === phrase.id;
+                                    const sendState = phrase.id ? socialQuickPhraseSentStates[phrase.id] : undefined;
+                                    const sent = sendState?.status === 'sent';
+                                    const summary = socialQuickPhraseSummary(locale, phrase);
+                                    const mediaRemark = socialQuickPhraseMediaRemark(phrase);
+                                    const typeLabel = socialQuickPhraseReplyTypeLabel(locale, phrase);
+                                    const voicePlaying = socialQuickPhraseVoicePlayback.phraseId === phrase.id;
+                                    const voiceDuration =
+                                      socialQuickPhraseVoicePlayback.duration ||
+                                      phrase.durationSeconds ||
+                                      phrase.media?.durationSeconds ||
+                                      0;
+                                    return (
+                                      <UnstyledButton
+                                        key={phrase.id}
+                                        type="button"
+                                        className="platform-quick-phrase-dock__item"
+                                        disabled={Boolean(socialQuickPhraseInsertingId || socialQuickPhraseSendingId)}
+                                        data-sent={sent ? 'true' : 'false'}
+                                        data-reply-type={phrase.replyType || 'text'}
+                                        title={[phrase.title, summary, mediaRemark].filter(Boolean).join('\n')}
+                                        onClick={() => {
+                                          handleSocialQuickPhraseClick(phrase);
+                                        }}
+                                        onDoubleClick={() => {
+                                          handleSocialQuickPhraseDoubleClick(phrase);
+                                        }}
+                                      >
+                                        <Group justify="space-between" gap={8} wrap="nowrap">
+                                          <Text className="platform-quick-phrase-dock__item-title">
+                                            {phrase.title || (isChineseDesktopUiLocale(locale) ? '未命名话术' : 'Untitled phrase')}
+                                          </Text>
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__item-tags">
+                                            {sent ? (
+                                              <Text
+                                                component="span"
+                                                className="platform-quick-phrase-dock__item-sent"
+                                                title={
+                                                  sendState?.sentAt
+                                                    ? isChineseDesktopUiLocale(locale)
+                                                      ? `当前客户已发送：${sendState.sentAt}`
+                                                      : `Sent to this customer: ${sendState.sentAt}`
+                                                    : undefined
+                                                }
+                                              >
+                                                {isChineseDesktopUiLocale(locale) ? '已发送' : 'Sent'}
+                                              </Text>
+                                            ) : null}
+                                            <Text className="platform-quick-phrase-dock__item-type">
+                                              {typeLabel}
+                                            </Text>
+                                            <Text className="platform-quick-phrase-dock__item-category">
+                                              {resolveSocialQuickPhraseCategoryName(phrase.categoryId)}
+                                            </Text>
+                                          </Group>
+                                        </Group>
+                                        <Text className="platform-quick-phrase-dock__item-content">
+                                          {inserting
+                                            ? isChineseDesktopUiLocale(locale)
+                                              ? '写入中...'
+                                              : 'Inserting...'
+                                            : sending
+                                              ? isChineseDesktopUiLocale(locale)
+                                                ? '发送中...'
+                                                : 'Sending...'
+                                            : summary}
+                                        </Text>
+                                        {mediaRemark ? (
+                                          <Text className="platform-quick-phrase-dock__item-remark" title={mediaRemark}>
+                                            {isChineseDesktopUiLocale(locale) ? `备注：${mediaRemark}` : `Remark: ${mediaRemark}`}
+                                          </Text>
+                                        ) : null}
+                                        {phrase.replyType === 'voice' ? (
+                                          <Group gap={6} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <ActionIcon
+                                              size={22}
+                                              radius={5}
+                                              variant="subtle"
+                                              color={voicePlaying ? 'red' : 'teal'}
+                                              loading={voicePlaying && socialQuickPhraseVoicePlayback.loading}
+                                              onClick={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                                void toggleSocialQuickPhraseVoicePreview(phrase);
+                                              }}
+                                              aria-label={voicePlaying ? (isChineseDesktopUiLocale(locale) ? '停止' : 'Stop') : (isChineseDesktopUiLocale(locale) ? '播放' : 'Play')}
+                                            >
+                                              {voicePlaying ? <IconPlayerStop size={13} /> : <IconPlayerPlay size={13} />}
+                                            </ActionIcon>
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              {voicePlaying
+                                                ? `${formatQuickPhraseSeconds(socialQuickPhraseVoicePlayback.current)} / ${formatQuickPhraseSeconds(voiceDuration)}`
+                                                : formatQuickPhraseSeconds(voiceDuration)}
+                                            </Text>
+                                          </Group>
+                                        ) : phrase.replyType === 'image' ? (
+                                          <Group gap={5} wrap="nowrap" className="platform-quick-phrase-dock__voice">
+                                            <IconPhoto size={13} />
+                                            <Text className="platform-quick-phrase-dock__voice-time">
+                                              {isChineseDesktopUiLocale(locale) ? '点击预览' : 'Click to preview'}
+                                            </Text>
+                                          </Group>
+                                        ) : null}
+                                      </UnstyledButton>
+                                    );
+                                  })
+                                ) : (
+                                  <Text className="platform-quick-phrase-dock__state">
+                                    {isChineseDesktopUiLocale(locale) ? '暂无可用快捷话术' : 'No quick phrases available'}
+                                  </Text>
+                                )}
+                              </Stack>
+                            </ScrollArea>
+                            {socialQuickPhraseFeedback ? (
+                              <Text className="platform-quick-phrase-dock__feedback">{socialQuickPhraseFeedback}</Text>
+                            ) : null}
+                          </Box>
+                          </Box>
+                          <Box
+                            component="nav"
+                            className="platform-tool-rail"
+                            aria-label={isChineseDesktopUiLocale(locale) ? '社交工具栏' : 'Social tools'}
+                          >
+                            <Tooltip
+                              label={
+                                canUseCustomerPortraitTool
+                                  ? isChineseDesktopUiLocale(locale)
+                                    ? '客户画像'
+                                    : 'Customer portrait'
+                                  : isChineseDesktopUiLocale(locale)
+                                    ? '客户画像不可用'
+                                    : 'Customer portrait unavailable'
+                              }
+                              position="left"
+                              withArrow
+                            >
+                              <span>
+                                <ActionIcon
+                                  size={40}
+                                  radius={8}
+                                  variant="subtle"
+                                  className="platform-tool-rail__button"
+                                  data-active={socialCustomerPortraitDockOpen ? 'true' : 'false'}
+                                  disabled={!canUseCustomerPortraitTool}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '客户画像' : 'Customer portrait'}
+                                  onClick={handleOpenCustomerPortraitFromToolRail}
+                                >
+                                  <SocialCustomerPortraitToolIcon size={23} />
+                                </ActionIcon>
+                              </span>
+                            </Tooltip>
+                            <Tooltip
+                              label={
+                                canUseSocialQuickPhraseDock
+                                  ? isChineseDesktopUiLocale(locale)
+                                    ? '快捷输入'
+                                    : 'Quick input'
+                                  : quickPhraseCapabilityError || (isChineseDesktopUiLocale(locale) ? '快捷话术不可用' : 'Quick phrases unavailable')
+                              }
+                              position="left"
+                              withArrow
+                            >
+                              <span>
+                                <ActionIcon
+                                  size={40}
+                                  radius={8}
+                                  variant="subtle"
+                                  className="platform-tool-rail__button"
+                                  data-active={socialQuickPhraseDockOpen && canUseSocialQuickPhraseDock ? 'true' : 'false'}
+                                  disabled={!canUseSocialQuickPhraseDock}
+                                  aria-label={isChineseDesktopUiLocale(locale) ? '快捷输入' : 'Quick input'}
+                                  onClick={() => {
+                                    if (!canUseSocialQuickPhraseDock) {
+                                      return;
+                                    }
+                                    setSocialQuickPhraseDockOpen((current) => {
+                                      const nextOpen = !current;
+                                      if (nextOpen) {
+                                        closeContactProfilePanelFromWorkspace();
+                                        closeCustomerPortraitPanelFromWorkspace();
+                                      }
+                                      return nextOpen;
+                                    });
+                                  }}
+                                >
+                                  <SocialQuickPhraseToolIcon size={23} />
+                                </ActionIcon>
+                              </span>
+                            </Tooltip>
                           </Box>
                         </Box>
                       ) : null}
@@ -19831,13 +21425,15 @@ export function App() {
                         </Box>
                       ) : selectedWorkbenchTool === 'duplicate-fan' ? (
                         <ThemedWindowShell className="home-duplicate-fan-workspace" kind="duplicate-fan-detection" theme={colorMode}>
-                          <DuplicateFanDetectionPanel
-                            bridge={bridge}
-                            locale={locale}
-                            theme={colorMode}
-                            initialContext={duplicateFanWorkspaceContext}
-                            embedded
-                          />
+                          <Suspense fallback={<LazyWorkspaceToolFallback />}>
+                            <DuplicateFanDetectionPanel
+                              bridge={bridge}
+                              locale={locale}
+                              theme={colorMode}
+                              initialContext={duplicateFanWorkspaceContext}
+                              embedded
+                            />
+                          </Suspense>
                         </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'proxy-management' ? (
                         <ThemedWindowShell className="home-proxy-workspace" kind="home-proxy" theme={colorMode}>
@@ -19868,14 +21464,16 @@ export function App() {
                             </Group>
                           </Paper>
                           <Box className="home-proxy-panel kt4-themed-scrollbar" ref={homeProxyPanelRef}>
-                            <ProxyManagementPanel
-                              bridge={bridge}
-                              embedded
-                              locale={locale}
-                              theme={colorMode}
-                              openAddProxySignal={homeProxyAddSignal}
-                              openDefaultStrategySignal={homeProxyStrategySignal}
-                            />
+                            <Suspense fallback={<LazyWorkspaceToolFallback />}>
+                              <ProxyManagementPanel
+                                bridge={bridge}
+                                embedded
+                                locale={locale}
+                                theme={colorMode}
+                                openAddProxySignal={homeProxyAddSignal}
+                                openDefaultStrategySignal={homeProxyStrategySignal}
+                              />
+                            </Suspense>
                           </Box>
                         </ThemedWindowShell>
                       ) : selectedWorkbenchTool === 'quick-phrase' ? (
@@ -22241,7 +23839,7 @@ export function App() {
                     {selectedSection === 'teams' ? (
                       <Box className="team-workspace">
                         <Box className="team-workspace__hero">
-                          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap">
+                          <Group justify="space-between" align="flex-start" gap="md" wrap="nowrap" className="team-workspace__hero-head">
                             <Box>
                               <MobileSectionTitle
                                 className="mobile-section-title--page"
@@ -22252,12 +23850,7 @@ export function App() {
                                 {teamWorkspaceText(locale, 'lead')}
                               </Text>
                             </Box>
-                            <Group gap="xs" wrap="nowrap" className="team-workspace__hero-badges">
-                              <Badge variant="light">
-                                {teamWorkspaceText(locale, 'teamsCount', { count: teamOverviewTotalCount })}
-                              </Badge>
-                              {teamReadOnly ? <Badge variant="light">{teamWorkspaceText(locale, 'readOnly')}</Badge> : null}
-                            </Group>
+                            {renderTeamSectionTabs()}
                           </Group>
 
                           <Group mt="md" align="flex-end" className="team-workspace__create-row">
@@ -22524,386 +24117,7 @@ export function App() {
                   <Box className="workspace-aside-tab-panel" style={{ display: isPlatformAsideExpanded ? 'block' : 'none' }}>
                     <ScrollArea h="100%">
                       <Box className="workspace-aside-panel-box">
-                        {selectedPlatformAsideTab === 'contactTags' ? (
-                          <Stack gap="sm">
-                            {selectedInstance ? (
-                              <Box className="workspace-contact-profile-shell">
-                                <Stack gap="sm">
-                                  {contactProfileMatchedContact || contactProfileObservedConversation ? (
-                                    <Group justify="space-between" align="flex-start" wrap="nowrap" className="workspace-contact-profile-header">
-                                      <Group gap="sm" wrap="nowrap" align="center" className="workspace-contact-profile-header__identity">
-                                        <Box
-                                          className={`platform-home__card-avatar${!isLoggedInPlatformInstance(selectedInstance) ? ' is-dimmed' : ''}`}
-                                        >
-                                          {renderPlatformInstanceAvatarContent({
-                                            platformId: selectedPlatform,
-                                            platformLabel: selectedRuntimePlatformLabel,
-                                            avatarUrl: contactPanelAvatarUrl,
-                                            fallbackLetters: contactPanelAvatarLetters,
-                                            fallbackColor: contactPanelAvatarColor,
-                                            identityName: contactPanelIdentityName,
-                                            identityUid: contactPanelIdentityUid,
-                                            accountId: contactProfileMatchedContact?.id ?? contactPanelIdentityUid,
-                                            loggedIn: true,
-                                            size: 28
-                                          })}
-                                        </Box>
-                                        <Box className="workspace-aside-identity-copy">
-                                          <Text className="workspace-aside-identity-title">
-                                            {contactPanelIdentityName}
-                                          </Text>
-                                          <Text className="workspace-aside-identity-subtitle">
-                                            {contactPanelIdentityUid}
-                                          </Text>
-                                        </Box>
-	                                      </Group>
-	                                      <Stack gap={6} align="flex-end">
-	                                        {contactPanelDayLabel ? (
-	                                          <Badge color="violet" variant="light">
-	                                            {contactPanelDayLabel}
-	                                          </Badge>
-	                                        ) : null}
-	                                        {contactProfileSyncBadge ? (
-	                                          <Badge
-                                            className="workspace-contact-profile-sync-badge"
-                                            color={contactProfileSyncBadge.color}
-                                            variant="light"
-                                          >
-                                            {contactProfileSyncBadge.label}
-                                          </Badge>
-                                        ) : null}
-                                        {contactProfileCanTriggerLegacyImport && (!contactProfileHasImported || contactProfileHasFailedTasks) ? (
-                                          <Button
-                                            size="compact-xs"
-                                            variant="subtle"
-                                            onClick={() => {
-                                              void handleTriggerContactProfileLegacyImport('manual');
-                                            }}
-                                          >
-                                            {contactProfileImportActionLabel}
-                                          </Button>
-                                        ) : null}
-                                      </Stack>
-                                    </Group>
-                                  ) : null}
-
-                                  {contactProfileServiceGuardMessage ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileServiceGuardMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileLoading && !contactProfileMatchedContact && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="dimmed">
-                                      {contactProfileObservedConversation
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '正在识别并加载当前客户资料…'
-                                          : 'Resolving and loading the current customer profile...'
-                                        : isChineseDesktopUiLocale(locale)
-                                          ? '正在加载当前客户资料…'
-                                          : 'Loading current customer profile...'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileError && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileError}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileError && contactProfileSyncErrorMessage && !isEffectiveContactProfileServiceUnavailable ? (
-                                    <Text size="sm" c="red">
-                                      {contactProfileSyncErrorMessage}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileRefreshFeedback ? (
-                                    <Group
-                                      justify="space-between"
-                                      align="flex-start"
-                                      wrap="nowrap"
-                                      className="workspace-contact-profile-refresh-note"
-                                      data-tone={contactProfileRefreshFeedback.tone}
-                                    >
-                                      <Text size="sm" c={contactProfileRefreshFeedback.color}>
-                                        {contactProfileRefreshFeedback.label}
-                                      </Text>
-                                      {contactProfileRefreshStatus === 'updates-available' ? (
-                                        <Button
-                                          size="compact-xs"
-                                          variant="light"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={contactProfileSaving}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '载入最新' : 'Load latest'}
-                                        </Button>
-                                      ) : null}
-                                    </Group>
-                                  ) : null}
-
-                                  {!contactProfileLoading && !contactProfileError && !contactProfileObservedConversation ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isChineseDesktopUiLocale(locale)
-                                        ? '当前没有识别到会话客户。先进入一个聊天，再在这里展示客户标签和资料。'
-                                        : 'No active customer conversation is detected yet. Open a chat first to load tags and profile details here.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {!contactProfileLoading &&
-                                  !contactProfileError &&
-                                  contactProfileObservedConversation &&
-                                  !contactProfileMatchedContact ? (
-                                    <Text size="sm" c="dimmed">
-                                      {isEffectiveContactProfileServiceUnavailable
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '当前会话已识别，但 contact-profile 服务不可用，无法继续匹配或加载客户资料。'
-                                          : 'The current conversation is detected, but the contact-profile service is unavailable, so the customer profile cannot be resolved yet.'
-                                        : contactProfileHasPendingTasks
-                                        ? isChineseDesktopUiLocale(locale)
-                                          ? '已识别当前会话，联系人快照仍在后台同步，先显示空结果。'
-                                          : 'The current conversation is detected. Contact snapshots are still syncing, so the panel may stay empty for now.'
-                                        : contactProfileHasFailedTasks
-                                          ? isChineseDesktopUiLocale(locale)
-                                            ? '联系人同步失败，稍后再尝试匹配当前客户。'
-                                            : 'Contact sync failed. Retry before matching the current conversation again.'
-                                          : !contactProfileHasImported
-                                            ? isChineseDesktopUiLocale(locale)
-                                              ? '当前账号还没完成联系人快照同步。'
-                                              : 'This account has not completed contact snapshot sync yet.'
-                                            : isChineseDesktopUiLocale(locale)
-                                              ? '已识别当前会话，但还没在 contact-profile 中匹配到该客户。你现在可以直接补标签和资料，保存后会新建客户档案。'
-                                              : 'The current conversation is detected, but no matching contact profile was found yet. You can still fill in tags and profile data now, and saving will create a new contact profile.'}
-                                    </Text>
-                                  ) : null}
-
-                                  {contactProfileMatchedContact && !contactProfileError && !isResolvedContactProfileDetailReady ? (
-                                    <Stack gap={8} className="workspace-contact-profile-loading-shell">
-                                      <Text size="sm" c="dimmed">
-                                        {isChineseDesktopUiLocale(locale)
-                                          ? '已命中当前客户，正在同步最新资料…'
-                                          : 'Matched the current customer and syncing the latest profile...'}
-                                      </Text>
-                                      <Box className="workspace-contact-profile-loading-card">
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--short" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--full" />
-                                        <Box className="workspace-contact-profile-loading-line workspace-contact-profile-loading-line--medium" />
-                                      </Box>
-                                    </Stack>
-                                  ) : null}
-
-                                  {shouldRenderContactProfileForm ? (
-                                    <Stack gap={10}>
-                                      {canCreateContactProfileForCurrentConversation ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale)
-                                            ? '当前会话还没建档。补充标签或资料后点保存，会自动为这个 UID 新建客户档案。'
-                                            : 'The current conversation has not been added yet. Fill in tags or profile fields and save to create a contact profile for this UID.'}
-                                        </Text>
-                                      ) : null}
-
-                                      <Stack gap={8}>
-                                        <Group justify="flex-end" align="center" wrap="nowrap">
-                                          <Badge color={isContactTagSchemaFromService ? 'teal' : 'gray'} variant="light">
-                                            {isContactTagSchemaFromService
-                                              ? isChineseDesktopUiLocale(locale)
-                                                ? '服务端 schema'
-                                                : 'Service schema'
-                                              : isChineseDesktopUiLocale(locale)
-                                                ? '本地 fallback'
-                                                : 'Local fallback'}
-                                          </Badge>
-                                        </Group>
-                                        {contactProfileTagValuesLoading && contactProfileDetail ? (
-                                          <Text size="sm" c="dimmed">
-                                            {isChineseDesktopUiLocale(locale)
-                                              ? '正在加载这个客户的标签值…'
-                                              : 'Loading customer tag values...'}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileTagValuesError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileTagValuesError}
-                                          </Text>
-                                        ) : null}
-                                        {contactTagServiceGuardMessage ? (
-                                          <Text size="sm" c={contactTagServiceGuardColor ?? 'orange'}>
-                                            {contactTagServiceGuardMessage}
-                                          </Text>
-                                        ) : null}
-                                        {contactProfileFieldSchemaSaveError ? (
-                                          <Text size="sm" c="red">
-                                            {contactProfileFieldSchemaSaveError}
-                                          </Text>
-                                        ) : null}
-                                      </Stack>
-
-                                      {contactPanelFormSections.map((section) => (
-                                        <Stack key={section.id} gap={8}>
-                                          <Text size="sm" fw={700} className="workspace-contact-profile-section-title">
-                                            {section.label}
-                                          </Text>
-                                          <Stack gap={8}>
-                                            {section.entries.map((entry) => (
-                                              <Box
-                                                key={entry.fieldKey}
-                                                className="workspace-contact-profile-inline-field"
-                                                data-multiline={entry.multiline ? 'true' : 'false'}
-                                              >
-                                                <Text className="workspace-contact-profile-inline-label">
-                                                  {entry.label}
-                                                </Text>
-                                                <Box className="workspace-contact-profile-inline-control">
-                                                  {entry.multiline ? (
-                                                    <textarea
-                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--textarea"
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                      onFocus={(event) => handleInlineTextFieldFocus(event.currentTarget)}
-                                                      rows={3}
-                                                    />
-                                                  ) : entry.inputType === 'select' ? (
-                                                    <select
-                                                      className="workspace-contact-profile-inline-input"
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                    >
-                                                      <option value="">
-                                                        {isChineseDesktopUiLocale(locale) ? '请选择' : 'Select'}
-                                                      </option>
-                                                      {(entry.options ?? []).map((option) => (
-                                                        <option key={option.value} value={option.value}>
-                                                          {option.label}
-                                                        </option>
-                                                      ))}
-                                                    </select>
-                                                  ) : entry.fieldKey === 'language' ? (
-                                                    <button
-                                                      type="button"
-                                                      className="workspace-contact-profile-inline-input workspace-contact-profile-inline-input--picker"
-                                                      onClick={() => {
-                                                        void handleOpenContactProfileLanguagePicker();
-                                                      }}
-                                                      title={isChineseDesktopUiLocale(locale) ? '选择语种' : 'Select language'}
-                                                    >
-                                                      {entry.value
-                                                        ? resolvePortLanguageLabel(locale, entry.value)
-                                                        : isChineseDesktopUiLocale(locale)
-                                                          ? '请选择'
-                                                          : 'Select'}
-                                                    </button>
-                                                  ) : (
-                                                    <input
-                                                      className="workspace-contact-profile-inline-input"
-                                                      type={entry.inputType === 'date' ? 'date' : 'text'}
-                                                      value={entry.value}
-                                                      onChange={(event) =>
-                                                        handleContactProfileFieldChange(entry.fieldKey, event.currentTarget.value)
-                                                      }
-                                                      onFocus={(event) => {
-                                                        if (event.currentTarget.type === 'text') {
-                                                          handleInlineTextFieldFocus(event.currentTarget);
-                                                        }
-                                                      }}
-                                                    />
-                                                  )}
-                                                </Box>
-                                                <Box
-                                                  className="workspace-contact-profile-inline-swatch-shell"
-                                                >
-                                                  <input
-                                                    className="workspace-contact-profile-inline-swatch"
-                                                    type="color"
-                                                    aria-label={
-                                                      isChineseDesktopUiLocale(locale)
-                                                        ? `${entry.label}字段颜色`
-                                                        : `${entry.label} field color`
-                                                    }
-                                                    value={normalizeContactTagColorInputValue(
-                                                      entry.color,
-                                                      TAG_CENTER_DEFAULT_COLOR
-                                                    )}
-                                                    disabled={
-                                                      !entry.schemaEditable ||
-                                                      contactProfileFieldSchemaSavingFieldKey === entry.fieldKey
-                                                    }
-                                                    onInput={(event) => {
-                                                      void handleContactProfileFieldColorChange(
-                                                        entry.fieldKey,
-                                                        event.currentTarget.value
-                                                      );
-                                                    }}
-                                                    onChange={(event) => {
-                                                      void handleContactProfileFieldColorChange(
-                                                        entry.fieldKey,
-                                                        event.currentTarget.value
-                                                      );
-                                                    }}
-                                                  />
-                                                </Box>
-                                              </Box>
-                                            ))}
-                                          </Stack>
-                                        </Stack>
-                                      ))}
-
-                                      <ContactTagSectionList
-                                        sections={contactPanelTagSections}
-                                        locale={locale}
-                                        draftValues={contactProfileDraftTagValues}
-                                        draftColors={contactProfileDraftTagValueColors}
-                                        onValueChange={handleContactTagValueChange}
-                                        onValueColorChange={handleContactTagValueColorChange}
-                                        onMultiToggle={handleContactTagMultiSelectToggle}
-                                        onTextInputFocus={handleInlineTextFieldFocus}
-                                      />
-
-                                      {!contactPanelHasTagValues &&
-                                      !contactPanelFormSections.some((section) => section.entries.some((entry) => entry.value)) ? (
-                                        <Text size="sm" c="dimmed">
-                                          {isChineseDesktopUiLocale(locale) ? '暂无标签或资料' : 'No tags or profile data yet'}
-                                        </Text>
-                                      ) : null}
-
-                                      {contactProfileSaveError ? (
-                                        <Text size="sm" c="red">
-                                          {contactProfileSaveError}
-                                        </Text>
-                                      ) : null}
-
-                                      <Group justify="flex-end">
-                                        <Button
-                                          variant="default"
-                                          onClick={resetContactProfileDraft}
-                                          disabled={!contactProfileDraftDirty || contactProfileSaving}
-                                        >
-                                          {contactProfileResetActionLabel}
-                                        </Button>
-                                        <Button
-                                          onClick={handleContactProfileSave}
-                                          loading={contactProfileSaving}
-                                          disabled={!contactProfileDraftDirty || shouldBlockIncompatibleContactTagSave}
-                                        >
-                                          {isChineseDesktopUiLocale(locale) ? '保存' : 'Save'}
-                                        </Button>
-                                      </Group>
-                                    </Stack>
-                                  ) : null}
-                                </Stack>
-                              </Box>
-                            ) : (
-                              <Text size="sm" c="dimmed">
-                                {isChineseDesktopUiLocale(locale)
-                                  ? '先选择一个端口和当前客户，右侧再挂当前客户的标签与画像。'
-                                  : 'Select a port and customer first, then the right panel will mount customer tags and profile details.'}
-                              </Text>
-                            )}
-                          </Stack>
-                        ) : null}
+                        {/* Customer extra info is rendered by the social side dock; avoid mounting a hidden duplicate form here. */}
 
                         {selectedPlatformAsideTab === 'platformInfo' ? (
                           <Stack gap="sm">
@@ -23241,7 +24455,7 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Tooltip label={currentStatusBarUserTooltip} withArrow openDelay={120}>
+                  <Tooltip label={currentStatusBarUserTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
                     <Box
                       className="workspace-statusbar__account"
                       data-authenticated={isAuthenticated ? 'true' : 'false'}
@@ -23256,34 +24470,60 @@ export function App() {
                     </Box>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Tooltip label={isChineseDesktopUiLocale(locale) ? '点击配置代理' : 'Click to configure proxy'} withArrow openDelay={120}>
+                  <Tooltip
+                    label={isChineseDesktopUiLocale(locale) ? '点击配置代理' : 'Click to configure proxy'}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
+                  >
                     <button
                       type="button"
                       className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__proxy"
                       aria-label={isChineseDesktopUiLocale(locale) ? '打开代理设置' : 'Open proxy settings'}
                       onClick={() => openWorkbenchTool('proxy-management')}
                     >
-                      <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={isChineseDesktopUiLocale(locale) ? '代理' : 'Proxy'}>
+                      <span
+                        className="workspace-statusbar__meta-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : (isChineseDesktopUiLocale(locale) ? '代理' : 'Proxy')}
+                      >
                         <IconCloudNetwork size={16} stroke={1.85} />
                       </span>
                       <Text span className="workspace-statusbar__value">{proxyModeDisplay}</Text>
                     </button>
                   </Tooltip>
                   <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                  <Text
-                    className="workspace-statusbar__item workspace-statusbar__version"
-                    size="sm"
-                    aria-label={`${copy.version} ${diagnostics?.appVersion ?? bridge.version}`}
+                  <Tooltip
+                    label={isChineseDesktopUiLocale(locale) ? '点击查看版本信息' : 'Click to view version information'}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
                   >
-                    <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={copy.version}>
-                      <IconPackage size={16} stroke={1.85} />
-                    </span>
-                    <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
-                  </Text>
+                    <button
+                      type="button"
+                      className="workspace-statusbar__item workspace-statusbar__button workspace-statusbar__version"
+                      aria-label={`${copy.version} ${diagnostics?.appVersion ?? bridge.version}`}
+                      onClick={() => void openAppUpdateEntry({ checkForUpdates: true })}
+                    >
+                      <span
+                        className="workspace-statusbar__meta-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : copy.version}
+                      >
+                        <IconPackage size={16} stroke={1.85} />
+                      </span>
+                      <Text span className="workspace-statusbar__value">{diagnostics?.appVersion ?? bridge.version}</Text>
+                    </button>
+                  </Tooltip>
                 </Group>
 
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
-                  <Tooltip label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>} withArrow openDelay={120}>
+                  <Tooltip
+                    label={<span style={{ whiteSpace: 'pre-line' }}>{quotaStatusBarInteractiveTooltip}</span>}
+                    withArrow
+                    openDelay={120}
+                    disabled={suppressStatusBarNonNetworkTooltips}
+                  >
                     <button
                       type="button"
                       className="workspace-statusbar__quota"
@@ -23296,7 +24536,11 @@ export function App() {
                         void refreshQuotaStatusBar('manual');
                       }}
                     >
-                      <span className="workspace-statusbar__quota-scope-icon" aria-hidden="true" title={quotaStatusBarScopeLabel}>
+                      <span
+                        className="workspace-statusbar__quota-scope-icon"
+                        aria-hidden="true"
+                        title={suppressStatusBarNonNetworkTooltips ? undefined : quotaStatusBarScopeLabel}
+                      >
                         {quotaStatusBarScopeIcon}
                       </span>
                       <Text span className="workspace-statusbar__value workspace-statusbar__quota-value">
@@ -23312,7 +24556,12 @@ export function App() {
                   {whatsappCurrentConversationDuplicateFanVisibleCount > 0 ? (
                     <>
                       <Text className="workspace-statusbar__separator" size="sm">|</Text>
-                      <Tooltip label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`} withArrow openDelay={120}>
+                      <Tooltip
+                        label={`查看 ${whatsappCurrentConversationDuplicateFanVisibleCount} 条重粉记录`}
+                        withArrow
+                        openDelay={120}
+                        disabled={suppressStatusBarNonNetworkTooltips}
+                      >
                         <button
                           type="button"
                           className="workspace-statusbar__item workspace-statusbar__duplicate-fan"
@@ -23335,14 +24584,23 @@ export function App() {
                 <Group gap={10} wrap="nowrap" className="workspace-statusbar__segment">
                   {showStatusBarInjection ? (
                     <>
-                      <Tooltip label={statusBarInjectionTooltip} withArrow openDelay={120}>
+                      <Tooltip label={statusBarInjectionTooltip} withArrow openDelay={120} disabled={suppressStatusBarNonNetworkTooltips}>
                         <Text
                           className="workspace-statusbar__item workspace-statusbar__injection"
                           size="sm"
                           aria-label={`${workspaceCopy.injection} ${statusBarInjectionValue}: ${statusBarInjectionTooltip}`}
                         >
-                          <span className="workspace-statusbar__meta-icon" aria-hidden="true" title={workspaceCopy.injection}>
-                            <IconPlugConnected size={16} stroke={1.85} />
+                          <span
+                            className="workspace-statusbar__meta-icon"
+                            data-ready={statusBarInjectionReady ? 'true' : undefined}
+                            aria-hidden="true"
+                            title={suppressStatusBarNonNetworkTooltips ? undefined : workspaceCopy.injection}
+                          >
+                            {statusBarInjectionReady ? (
+                              <IconCircleCheck size={16} stroke={1.9} />
+                            ) : (
+                              <IconPlugConnected size={16} stroke={1.85} />
+                            )}
                           </span>
                           <Text span className="workspace-statusbar__value">
                             {statusBarInjectionValue}
@@ -24017,6 +25275,29 @@ export function App() {
             </Button>
             <Button loading={changePasswordSubmitting} onClick={() => void handleChangePasswordSubmit()}>
               {isChineseDesktopUiLocale(locale) ? '保存新密码' : 'Save password'}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal
+        opened={isAuthSessionExpiredOpen}
+        onClose={() => undefined}
+        title={isChineseDesktopUiLocale(locale) ? '登录状态已过期' : 'Session expired'}
+        centered
+        withCloseButton={false}
+        closeOnClickOutside={false}
+        closeOnEscape={false}
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {authSessionExpiredMessage()}
+          </Text>
+          <Group justify="flex-end" gap="sm">
+            <Button
+              loading={isAuthSessionExpiredSubmitting}
+              onClick={() => void handleConfirmAuthSessionExpired()}
+            >
+              {isChineseDesktopUiLocale(locale) ? '重新登录' : 'Sign in again'}
             </Button>
           </Group>
         </Stack>

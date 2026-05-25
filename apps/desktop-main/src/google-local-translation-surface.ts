@@ -57,6 +57,35 @@ const GOOGLE_TRANSLATE_BASE_URL = 'https://translate.google.com/';
 const DEFAULT_LOAD_TIMEOUT_MS = 12_000;
 const DEFAULT_EXECUTION_TIMEOUT_MS = 8_000;
 
+const GOOGLE_TRANSLATE_VARIANT_LANGUAGE_CODES = new Set([
+  'fr-CA',
+  'mni-Mtei',
+  'ms-Arab',
+  'pa-Arab',
+  'pt-BR',
+  'pt-PT',
+  'zh-CN',
+  'zh-TW'
+]);
+
+const GOOGLE_TRANSLATE_LANGUAGE_CODE_ALIASES: Record<string, string> = {
+  fil: 'fil',
+  he: 'he',
+  iw: 'he',
+  jv: 'jw',
+  jw: 'jw',
+  tl: 'fil',
+  zh: 'zh-CN',
+  'zh-cn': 'zh-CN',
+  'zh-hans': 'zh-CN',
+  'zh-hans-cn': 'zh-CN',
+  'zh-hant': 'zh-TW',
+  'zh-hant-hk': 'zh-TW',
+  'zh-hant-tw': 'zh-TW',
+  'zh-hk': 'zh-TW',
+  'zh-tw': 'zh-TW'
+};
+
 function createTimeoutError(code: string) {
   const error = new Error(code);
   error.name = 'TimeoutError';
@@ -96,28 +125,36 @@ export function normalizeGoogleTranslateLanguageCode(input?: string | null) {
     return 'auto';
   }
 
-  if (normalized === 'zh-hans' || normalized === 'zh-hans-cn' || normalized === 'zh-cn') {
-    return 'zh-CN';
+  const alias = GOOGLE_TRANSLATE_LANGUAGE_CODE_ALIASES[normalized];
+  if (alias) {
+    return alias;
   }
 
-  if (normalized === 'zh-hant' || normalized === 'zh-hant-tw' || normalized === 'zh-tw') {
-    return 'zh-TW';
-  }
-
-  if (normalized === 'en-us' || normalized === 'en-gb' || normalized === 'en-ca' || normalized === 'en-au') {
-    return 'en';
-  }
-
-  const [language, region] = normalized.split('-');
+  const segments = normalized.split('-').filter(Boolean);
+  const [language] = segments;
   if (!language) {
     return null;
   }
 
-  if (!region) {
+  if (segments.length === 1) {
     return language;
   }
 
-  return `${language}-${region.toUpperCase()}`;
+  const formattedSegments = segments.map((segment, index) => {
+    if (index === 0) {
+      return segment;
+    }
+    if (segment.length === 4) {
+      return `${segment.charAt(0).toUpperCase()}${segment.slice(1).toLowerCase()}`;
+    }
+    return segment.toUpperCase();
+  });
+  const formattedCode = formattedSegments.join('-');
+  if (GOOGLE_TRANSLATE_VARIANT_LANGUAGE_CODES.has(formattedCode)) {
+    return formattedCode;
+  }
+
+  return language;
 }
 
 export function buildGoogleTranslateRuntimeUrl(pair: GoogleLocalTranslationSurfaceLanguagePair) {

@@ -52,7 +52,14 @@ function createFakeWindow(options = {}) {
 test('normalizeGoogleTranslateLanguageCode keeps Google-compatible language codes', () => {
   assert.equal(normalizeGoogleTranslateLanguageCode('zh-Hans-CN'), 'zh-CN');
   assert.equal(normalizeGoogleTranslateLanguageCode('en-US'), 'en');
-  assert.equal(normalizeGoogleTranslateLanguageCode('hi-IN'), 'hi-IN');
+  assert.equal(normalizeGoogleTranslateLanguageCode('hi-IN'), 'hi');
+  assert.equal(normalizeGoogleTranslateLanguageCode('ja-JP'), 'ja');
+  assert.equal(normalizeGoogleTranslateLanguageCode('es-MX'), 'es');
+  assert.equal(normalizeGoogleTranslateLanguageCode('pt-BR'), 'pt-BR');
+  assert.equal(normalizeGoogleTranslateLanguageCode('ms-Arab'), 'ms-Arab');
+  assert.equal(normalizeGoogleTranslateLanguageCode('mni-Mtei'), 'mni-Mtei');
+  assert.equal(normalizeGoogleTranslateLanguageCode('tl'), 'fil');
+  assert.equal(normalizeGoogleTranslateLanguageCode('jv'), 'jw');
   assert.equal(normalizeGoogleTranslateLanguageCode('auto'), 'auto');
   assert.equal(normalizeGoogleTranslateLanguageCode(''), null);
 });

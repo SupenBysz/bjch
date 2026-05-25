@@ -1,0 +1,198 @@
+export type DesktopValidContactPlatformV1 = 'whatsapp';
+
+export type DesktopValidContactTicketStatusV1 =
+  | 'draft'
+  | 'receiving'
+  | 'paused'
+  | 'stopped'
+  | 'closed'
+  | 'cancelled';
+
+export type DesktopValidContactScopeTypeV1 = 'team' | 'org' | 'platform';
+
+export type DesktopValidContactBindingStatusV1 = 'unbound' | 'bound' | 'disabled';
+
+export interface DesktopValidContactEffectiveScopeV1 {
+  selectedScopeType: DesktopValidContactScopeTypeV1;
+  selectedScopeRefId?: string;
+  effectiveScopeType: DesktopValidContactScopeTypeV1;
+  effectiveScopeRefId: string;
+  effectiveTeamIds?: string[];
+}
+
+export interface DesktopValidContactTicketSummaryV1 {
+  total: number;
+  valid: number;
+  invalid: number;
+  duplicateInTicket: number;
+  duplicateExistingContact: number;
+  previouslyCountedValid: number;
+  error: number;
+}
+
+export interface DesktopValidContactResolveCurrentPlatformAccountRequestV1 {
+  platform: DesktopValidContactPlatformV1;
+  instanceId?: string;
+  accountUid?: string;
+  phone?: string;
+  displayName?: string;
+}
+
+export interface DesktopValidContactResolveCurrentPlatformAccountResponseV1 {
+  platformAccountId: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountUid?: string;
+  displayName: string;
+  phoneE164?: string;
+  onlineStatus: 'online' | 'offline' | 'unknown';
+  lastOnlineAt?: string;
+  lastSyncedAt?: string;
+}
+
+export interface DesktopValidContactRuntimePlatformAccountSnapshotRequestV1 {
+  eventId?: string;
+  platform: DesktopValidContactPlatformV1;
+  instanceId?: string;
+  accountUid?: string;
+  phone?: string;
+  displayName?: string;
+  username?: string;
+  avatarUrl?: string;
+  onlineStatus?: 'online' | 'offline' | 'unknown';
+  capturedAt?: string;
+}
+
+export type DesktopValidContactRuntimeContactEventTypeV1 =
+  | 'snapshot_contact_seen'
+  | 'new_contact_observed';
+
+export interface DesktopValidContactRuntimeContactSyncRecordV1 {
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+  contactUid: string;
+  contactId?: string;
+  phone?: string;
+  displayName?: string;
+  remarkName?: string;
+  avatarUrl?: string;
+  isDeleted?: boolean;
+  payloadHash?: string;
+  institutionId?: string;
+  teamId?: string;
+  memberId?: string;
+  firstSeenAt?: string;
+  occurredAt?: string;
+  lastSeenAt: string;
+  timeSource?: 'client_first_seen' | 'client_observed' | 'server_received_fallback';
+}
+
+export interface DesktopValidContactRuntimeContactSyncEventsRequestV1 {
+  eventId: string;
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId: string;
+  contacts: DesktopValidContactRuntimeContactSyncRecordV1[];
+}
+
+export interface DesktopValidContactRuntimeContactSyncEventsResponseV1 {
+  processed: boolean;
+  eventType?: DesktopValidContactRuntimeContactEventTypeV1;
+}
+
+export interface DesktopValidContactBindableTicketV1 {
+  id: string;
+  ticketNo: string;
+  name: string;
+  remark?: string;
+  platform: DesktopValidContactPlatformV1;
+  status: DesktopValidContactTicketStatusV1;
+  ownerTeamId?: string;
+  ownerTeamName?: string;
+  includeChildTeams?: boolean;
+  teamScopeSource?: string;
+  effectiveScope: DesktopValidContactEffectiveScopeV1;
+  validityWindowDays: number;
+  expiresAt?: string;
+  summary: DesktopValidContactTicketSummaryV1;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  bindingStatus: DesktopValidContactBindingStatusV1;
+  currentAccountBindingId?: string;
+  canBind: boolean;
+  disabledReason?: string;
+}
+
+export interface DesktopValidContactBindableTicketListRequestV1 {
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DesktopValidContactBindableTicketListResponseV1 {
+  items: DesktopValidContactBindableTicketV1[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface DesktopValidContactPlatformAccountCandidateV1 {
+  platformAccountId: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountUid?: string;
+  displayName: string;
+  avatarUrl?: string;
+  publicHandle?: string;
+  publicHandleType?: 'phone' | 'username' | 'deeplink' | 'unknown';
+  addUrl?: string;
+  addable: boolean;
+  bindable: boolean;
+  unavailableReason?: string;
+  existingBindingId?: string;
+  onlineStatus: 'online' | 'offline' | 'unknown';
+  lastOnlineAt?: string;
+  teamId?: string;
+  teamName?: string;
+  employeeId?: string;
+  employeeName?: string;
+}
+
+export interface DesktopValidContactPlatformAccountCandidateListRequestV1 {
+  platform: DesktopValidContactPlatformV1;
+  ticketId?: string;
+  keyword?: string;
+  onlineOnly?: boolean;
+  addableOnly?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DesktopValidContactPlatformAccountCandidateListResponseV1 {
+  items: DesktopValidContactPlatformAccountCandidateV1[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface DesktopValidContactBindSelectedPlatformAccountRequestV1 {
+  ticketId: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId: string;
+}
+
+export type DesktopValidContactBindCurrentPlatformAccountRequestV1 = DesktopValidContactBindSelectedPlatformAccountRequestV1;
+
+export interface DesktopValidContactAccountBindingV1 {
+  id?: string;
+  platform: DesktopValidContactPlatformV1;
+  platformAccountId: string;
+  employeeId?: string;
+  teamId?: string;
+  status?: 'enabled' | 'disabled';
+  onlineStatus?: 'online' | 'offline' | 'unknown';
+  lastOnlineAt?: string;
+}
+
+export interface DesktopValidContactAccountBindingListResponseV1 {
+  items: DesktopValidContactAccountBindingV1[];
+}

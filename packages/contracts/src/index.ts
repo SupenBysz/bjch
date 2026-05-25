@@ -30,3 +30,4 @@ export * from './network-log';
 export * from './support';
 export * from './duplicate-fan';
 export * from './app-update';
+export * from './valid-contact';

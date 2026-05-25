@@ -30,6 +30,41 @@ export interface DesktopSocialProxyConfigV1 {
   updatedAt: string;
 }
 
+export type DesktopQuickPhraseCustomerSendStatusV1 = 'sending' | 'sent' | 'failed';
+
+export interface DesktopQuickPhraseCustomerSendStateV1 {
+  id: string;
+  platform: string;
+  instanceId: string;
+  conversationKey: string;
+  phraseId: string;
+  phraseTitleSnapshot?: string | null;
+  status: DesktopQuickPhraseCustomerSendStatusV1;
+  sentAt?: string | null;
+  failedAt?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DesktopQuickPhraseCustomerSendStateListRequestV1 {
+  platform: string;
+  instanceId: string;
+  conversationKey: string;
+  phraseIds?: string[];
+}
+
+export interface DesktopQuickPhraseCustomerSendStateUpsertRequestV1 {
+  platform: string;
+  instanceId: string;
+  conversationKey: string;
+  phraseId: string;
+  phraseTitleSnapshot?: string | null;
+  status: DesktopQuickPhraseCustomerSendStatusV1;
+  error?: string | null;
+  occurredAt?: string | null;
+}
+
 export interface DesktopNetworkEgressProbeV1 {
   status: 'ok' | 'failed';
   egressIp?: string | null;

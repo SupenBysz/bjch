@@ -159,6 +159,9 @@ function normalizeQuickPhraseListQuery(args: QuickPhraseListRequestV1) {
     categoryId: args.categoryId?.trim() || undefined,
     status: args.status,
     platform: args.platform?.trim() || undefined,
+    replyType: args.replyType,
+    tag: args.tag?.trim() || undefined,
+    ownerQuery: args.ownerQuery?.trim() || undefined,
     limit: args.limit,
     offset: args.offset
   };

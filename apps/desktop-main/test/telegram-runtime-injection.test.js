@@ -627,7 +627,10 @@ test('local telegram shared contact profile panel uses complex field layout and 
   assert.match(source, /kt4-contact-profile-panel__textarea:focus/);
   assert.match(source, /data-summary-visibility-checked/);
   assert.match(source, /const summaryDirty = isSummaryVisibilityDirty\(\);/);
-  assert.match(source, /await bridge\.setContactProfileSummaryVisibilityOverrides\(nextSummaryVisibilityOverrides\)/);
+  assert.match(
+    source,
+    /await callPanelBridgeMethod\('setContactProfileSummaryVisibilityOverrides', nextSummaryVisibilityOverrides\)/
+  );
   assert.match(source, /requestConversationDecorationRefresh\(\);/);
   assert.match(source, /commitPanelSummaryVisibilityInputs\(root\)/);
   assert.match(source, /updatePanelSummaryVisibilityDraft\(nextOverrides, root\)/);
@@ -669,6 +672,49 @@ test('local telegram runtime forces conversation tags refresh immediately after 
   assert.match(runtimeSnippet, /conversationListDecorationRenderCache\.clear\(\);/);
 });
 
+test('local telegram runtime translates visible conversation list last-message summaries on UI locale changes', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /const TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT = '翻译中…'/);
+  assert.match(runtimeSnippet, /window\.__kt4TelegramConversationPreviewTranslationCache = telegramConversationPreviewTranslationCache/);
+  assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduled = false/);
+  assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduledAt = undefined/);
+  assert.match(runtimeSnippet, /function findTelegramConversationPreviewSummaryNode\(rowHost\) \{/);
+  assert.match(runtimeSnippet, /function collectTelegramConversationPreviewRowsFromSummaryNodes\(\) \{/);
+  assert.match(runtimeSnippet, /\.ListItem-button\[href\] \.subtitle \.last-message \.last-message-summary/);
+  assert.match(runtimeSnippet, /const rowNode = normalizeConversationRowNode\(summaryNode\)/);
+  assert.match(runtimeSnippet, /currentText === TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT/);
+  assert.match(runtimeSnippet, /function restoreStaleTelegramConversationPreviewPendingNodes\(maxAgeMs\) \{/);
+  assert.match(runtimeSnippet, /summaryNode\.getAttribute\('aria-busy'\) === 'true'/);
+  assert.match(runtimeSnippet, /nodeTargetLangKey && nodeTargetLangKey !== targetLangKey/);
+  assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.restoredStaleCount/);
+  assert.match(runtimeSnippet, /function shouldSkipTelegramConversationPreviewTranslationForText\(sourceText, targetLang\) \{/);
+  assert.match(runtimeSnippet, /\^@\[\\w\.\]\{2,\}\$/);
+  assert.match(runtimeSnippet, /\[A-Za-z0-9\._%\+-\]\+@\[A-Za-z0-9\._%\+-\]\*/);
+  assert.match(runtimeSnippet, /setElementTextContent\(summaryNode, TELEGRAM_CONVERSATION_PREVIEW_PENDING_TEXT\)/);
+  assert.match(runtimeSnippet, /applyTelegramConversationPreviewTranslationsFromCache\(rows\)/);
+  assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(8000\)/);
+  assert.match(runtimeSnippet, /restoreStaleTelegramConversationPreviewPendingNodes\(0\)/);
+  assert.match(runtimeSnippet, /const fallbackRows = collectTelegramConversationPreviewRowsFromSummaryNodes\(\)/);
+  assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.lastFallbackRowCount = fallbackRows\.length/);
+  assert.match(runtimeSnippet, /conversation preview translation skipped: conversation id unavailable/);
+  assert.match(runtimeSnippet, /const hasFreshPendingPreview =/);
+  assert.match(runtimeSnippet, /if \(!hasFreshPendingPreview\) \{[\s\S]*renderTelegramConversationPreviewTranslation\(row, 'pending'/);
+  assert.doesNotMatch(runtimeSnippet, /dataset\.kt4PreviewState === 'pending' && nowMs - requestedAt < 1200\) \{\s*continue;/);
+  assert.match(runtimeSnippet, /const resolvedRecords = new Set\(\)/);
+  assert.match(runtimeSnippet, /reasonCode: 'missing_result'/);
+  assert.match(runtimeSnippet, /scheduleTelegramConversationPreviewTranslationUpdate\('conversation_rows_rendered', 220\)/);
+  assert.match(runtimeSnippet, /Date\.now\(\) - scheduledAt < 5000/);
+  assert.match(runtimeSnippet, /telegramConversationPreviewTranslationState\.scheduledAt = Date\.now\(\)/);
+  assert.match(runtimeSnippet, /renderVisibleConversationDecorationsFromCache\(\);[\s\S]*scheduleTelegramConversationPreviewTranslationUpdate\('ui_locale_changed', 0\)/);
+  assert.match(runtimeSnippet, /bridge\.resolveMessageDisplayTranslations\(\{[\s\S]*conversationId,[\s\S]*targetLang,[\s\S]*mode: 'translate'/);
+});
+
 test('local telegram runtime keeps translation preview language pill selectable through KT4 state', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
   const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
@@ -685,9 +731,9 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /source === 'port_default'/);
   assert.match(source, /source === 'user_default'/);
   assert.doesNotMatch(source, /label \+ ' · ' \+ sourceLabel/);
-  assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label\)/);
+  assert.match(source, /function formatTranslationPreviewLanguageDisplay\(label, languageCode\)/);
   assert.match(source, /'美国': '🇺🇸'/);
-  assert.match(source, /formatTranslationPreviewLanguageDisplay\(resolveTranslationPreviewTargetLanguageLabel\(context\)\)/);
+  assert.match(source, /formatTranslationPreviewLanguageDisplay\(\n\s*resolveTranslationPreviewTargetLanguageLabel\(context\),\n\s*context && context\.targetLang\n\s*\)/);
   assert.match(source, /来源：/);
   assert.doesNotMatch(source, /当前会话未匹配到客户，暂时无法修改/);
   assert.match(source, /\.kt4-telegram-translation-preview-pill\[data-kt4-preview-role="language"\]\.is-disabled \{/);
@@ -713,6 +759,23 @@ test('local telegram runtime keeps translation preview language pill selectable 
   assert.match(source, /\.composer-wrapper:has\(\.ComposerEmbeddedMessage\.open\.shown\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*top: -82px;/);
   assert.match(source, /body:has\(\.AttachMenu \.bubble\.menu-container\.open\) \.kt4-telegram-translation-preview-toolbar \{[\s\S]*visibility: hidden !important;/);
   assert.match(source, /firstVisibleMessageDate: snapshot\.firstVisibleMessageDate \|\| undefined/);
+});
+
+test('local telegram translation preview specified source follows desktop UI locale', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const runtimeStart = source.indexOf('const telegramAdapterRuntime = String.raw`');
+  const runtimeEnd = source.indexOf('const whatsappAdapterRuntime = String.raw`');
+  assert.notEqual(runtimeStart, -1);
+  assert.notEqual(runtimeEnd, -1);
+  const runtimeSnippet = source.slice(runtimeStart, runtimeEnd);
+
+  assert.match(runtimeSnippet, /TRANSLATION_PREVIEW_UI_SOURCE_LANGUAGES/);
+  assert.match(runtimeSnippet, /'ko-KR': \{ lang: 'ko-KR', label: '한국어' \}/);
+  assert.match(runtimeSnippet, /window\.__kt4DesktopUiLocale \|\|/);
+  assert.match(runtimeSnippet, /function resolveTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /return resolveTranslationPreviewSpecifiedSourceLang\(context\)/);
+  assert.match(runtimeSnippet, /__kt4TranslationPreviewSourceLocaleListenerInstalled/);
+  assert.doesNotMatch(runtimeSnippet, /data-kt4-preview-source-mode="specified">简体中文<\/button>/);
 });
 
 test('main process opens customer language picker before deciding contact persistence', () => {
@@ -771,6 +834,9 @@ test('local telegram runtime exposes provider and AI actions in the translation 
   assert.match(source, /function buildTranslationPreviewProviderMenuOptions\(context\)/);
   assert.match(source, /channel: 'gpt-input-refine-translate'/);
   assert.match(source, /description: 'AI 润色翻译，不读取上下文'/);
+  assert.match(source, /function resolveTranslationPreviewSourceOriginalCopy\(key\)/);
+  assert.match(source, /label: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
+  assert.match(source, /title: resolveTranslationPreviewSourceOriginalCopy\('label'\)/);
   assert.match(source, /composerTranslationChannel/);
   assert.match(source, /function resolveTelegramManagedComposerSendVisualState\(\)/);
   assert.match(source, /composerChannel === 'gpt-input-refine-translate'/);
@@ -1152,8 +1218,14 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(source, /opacity > 0\.5/);
   assert.match(source, /function isDisallowedTelegramNativeActionButtonSource\(source\) \{/);
   assert.match(source, /voice\|record\|microphone\|mic\|audio\|camera/);
-  assert.match(source, /isDisallowedTelegramNativeActionButtonSource\(source\) && !hasVisibleSendIcon/);
-  assert.match(source, /!hasVisibleSendIcon && !\/\\bsend\\b\|发送\|send-message\|btn-send\|paper-\?plane\|submit\/\.test\(source\)/);
+  assert.match(source, /if \(isDisallowedTelegramNativeActionButtonSource\(source\)\) \{[\s\S]*return false;/);
+  assert.match(source, /function hasExplicitTelegramNativeSendButtonSource\(source\) \{/);
+  assert.match(source, /hasExplicitTelegramNativeSendButtonSource\(source\)/);
+  assert.match(source, /const isActionElement =[\s\S]*node instanceof HTMLButtonElement[\s\S]*node\.getAttribute\('role'\) === 'button'[\s\S]*\/\\bButton\\b\/\.test\(className\)/);
+  assert.doesNotMatch(source, /isDisallowedTelegramNativeActionButtonSource\(source\) && !hasVisibleSendIcon/);
+  assert.doesNotMatch(source, /node instanceof HTMLButtonElement && node\.type === 'submit'/);
+  assert.match(source, /'button\[class\*="send" i\]'/);
+  assert.doesNotMatch(source, /paper-\?plane\|submit/);
   assert.match(source, /isLikelyTelegramSendButton\(telegramManagedComposerNativeSendButton, inputNode\)/);
   assert.match(source, /isLikelyTelegramSendButton\(sendButton, nativeInput\)/);
   assert.doesNotMatch(source, /const isNativeMainActionButton = \/\\bmain-button\\b\/\.test\(source\);/);
@@ -1168,6 +1240,10 @@ test('local telegram native composer mode disables proxy input by default', () =
   assert.match(mainSource, /updateComposerInjectionDebug\('native', requestedSource\)/);
   assert.match(mainSource, /typeof window\.__kt4ForceTranslationPreviewProbe === 'function'/);
   assert.match(mainSource, /typeof window\.__kt4ForceOutgoingSendProbe === 'function'/);
+  assert.match(mainSource, /const isSafeNativeSendButton = \(button\) => \{/);
+  assert.match(mainSource, /isDisallowedNativeButtonSource\(source\)/);
+  assert.match(mainSource, /const waitForSafeNativeSendButton = \(\) =>/);
+  assert.doesNotMatch(mainSource, /button\.click\(\);\n\s*return await waitForNativeComposerCleared\(\);\n\s*}\n\s*if \(\n\s*button instanceof HTMLElement/);
 });
 
 test('local telegram live composer extraction ignores placeholder and clone nodes', () => {
@@ -1272,7 +1348,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.notEqual(fixtureObserveStart, -1);
   assert.notEqual(mutationStart, -1);
 
-  const collectSnippet = source.slice(collectStart, collectStart + 3600);
+  const collectSnippet = source.slice(collectStart, collectStart + 4400);
   const bubbleContentSnippet = source.slice(bubbleContentStart, bubbleContentStart + 1400);
   const messageContentWrapperSnippet = source.slice(messageContentWrapperStart, messageContentWrapperStart + 1200);
   const nativeMessageSnippet = source.slice(nativeMessageStart, nativeMessageStart + 1500);
@@ -1312,8 +1388,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /isMessageNodeNearViewport\(node\)/);
   assert.match(collectSnippet, /peekPendingEchoResolution: true/);
   assert.match(collectSnippet, /allowUnconfirmedPendingEchoDirection: true/);
-  assert.doesNotMatch(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
-  assert.match(collectSnippet, /slot: existingSlot instanceof HTMLElement \? existingSlot : null/);
+  assert.match(collectSnippet, /ensureMessageDisplayTranslationSlot\(node\)/);
+  assert.match(collectSnippet, /renderMessageDisplayTranslationSlot\(pendingSlot, 'pending', '翻译中…'/);
+  assert.match(collectSnippet, /reasonCode: .*'translation_pending'/s);
+  assert.match(collectSnippet, /slot: pendingSlot instanceof HTMLElement \? pendingSlot : null/);
   assert.match(source, /function resolveMessageDisplayTranslationRecordSlot\(record\) \{/);
   assert.match(source, /ensureMessageDisplayTranslationSlot\(record\.node\)/);
   assert.match(source, /function normalizeMessageDisplayText\(value\) \{/);
@@ -1335,6 +1413,8 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(collectSnippet, /same_language_or_same_text/);
   assert.match(sameLanguageSnippet, /normalizeMessageDisplayLanguageFamily\(targetLang\)/);
   assert.match(sameLanguageSnippet, /normalizeMessageDisplayLanguageFamily\(sourceLang\)/);
+  assert.match(source, /Script=Hiragana/);
+  assert.match(sameLanguageSnippet, /targetFamily === 'zh'/);
   assert.match(sameLanguageSnippet, /isLikelyChineseMessageDisplayText\(text\)/);
   assert.match(bubbleContentSnippet, /node\.closest\('\.bubble-content'\)/);
   assert.match(bubbleContentSnippet, /node\.closest\('\.message-content-wrapper'\)/);
@@ -1388,6 +1468,7 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.doesNotMatch(ensureSnippet, /createElementNS/);
   assert.doesNotMatch(ensureSnippet, /createElement\('svg'\)/);
   assert.match(renderSnippet, /ensureMessageDisplayTextNode\(slot\)/);
+  assert.match(renderSnippet, /renderMessageDisplayTranslationSlot\(slot, 'pending', '翻译中…', metadata\)/);
   assert.match(renderSnippet, /setElementDatasetValue\(slot, 'kt4Direction', metadata\.direction\)/);
   assert.match(renderSnippet, /setElementTextContent\(textNode, displayText\)/);
   assert.match(renderSnippet, /removeMessageDisplayTranslationSlot\(slot, 'empty_ready'\)/);
@@ -1423,6 +1504,10 @@ test('local telegram runtime overlays message display translations without re-ob
   assert.match(applySnippet, /item\.status === 'ready'/);
   assert.match(applySnippet, /item\.status === 'failed'/);
   assert.match(applySnippet, /const slot = resolveMessageDisplayTranslationRecordSlot\(record\)/);
+  assert.match(source, /function normalizeMessageDisplayTranslationTargetLangForCompare\(value\) \{/);
+  assert.match(source, /const currentTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare\(currentTargetLang\)/);
+  assert.match(source, /const requestedTargetLangKey = normalizeMessageDisplayTranslationTargetLangForCompare\(itemTargetLang \|\| record\.targetLang \|\| ''\)/);
+  assert.doesNotMatch(source, /requestedTargetLang && requestedTargetLang !== currentTargetLang/);
   assert.match(applySnippet, /renderMessageDisplayTranslationSlot\(slot, 'skipped', ''/);
   assert.match(applySnippet, /scheduleMessageDisplayTranslationOverlay\(1400, 'pending_retry'\)/);
   assert.match(shouldRequestSnippet, /currentState === 'ready'/);
@@ -1655,7 +1740,12 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.match(source, /setElementDatasetValue\(root, 'kt4Owned', 'true'\)/);
   assert.match(source, /root\.dataset\.kt4OverlayCurrent = 'true'/);
   assert.match(source, /button\.dataset\.kt4ConversationId = row\.conversationId/);
-  assert.doesNotMatch(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+  assert.match(source, /setElementDatasetValue\(button, 'kt4RowId', rowId\)/);
+  assert.match(source, /function rowHasConversationTagDecoration\(rowHost\)/);
+  assert.match(source, /\.ListItem-button\[href\] \.info-row \.LastMessageMeta span/);
+  assert.match(source, /mountInfo\.anchor\.insertAdjacentElement\('afterend', button\)/);
+  assert.match(source, /rowHasConversationTagDecoration\(row \&\& row\.node\) \? 'tagged' : 'plain'/);
+  assert.match(source, /if \(!row \|\| rowHasConversationTagDecoration\(row\.node\)\) \{/);
 
   assert.match(
     source,
@@ -1671,22 +1761,58 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
   assert.notEqual(renderTagEnd, -1);
   const renderTagSnippet = source.slice(renderTagStart, renderTagEnd);
   assert.match(renderTagSnippet, /inlineMode:\s*'floating-list'/);
-  assert.match(renderTagSnippet, /scope\.classList\.add\('kt4-telegram-conversation-tag-row'\)/);
-  assert.match(renderTagSnippet, /resolveConversationTagSafeLeft\(scope, host\)/);
-  assert.match(renderTagSnippet, /strip\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.match(renderTagSnippet, /ensureTelegramConversationDecorationPart\(conversationRow, null, 'tags'\)/);
+  assert.match(renderTagSnippet, /scope\.classList\.add\('kt4-telegram-conversation-tag-layer'\)/);
+  assert.match(renderTagSnippet, /conversationRow instanceof HTMLElement \? conversationRow : scope/);
+  assert.match(renderTagSnippet, /scope\.style\.setProperty\('--kt4-contact-list-tags-left', safeLeft \+ 'px'\)/);
+  assert.match(renderTagSnippet, /hideConversationTitleForTagRow\(conversationRow\)/);
+  assert.match(renderTagSnippet, /hideConversationLastMessagePrefixForTagRow\(conversationRow\)/);
+  assert.match(renderTagSnippet, /restoreConversationLastMessagePrefixForTagRow\(conversationRow\)/);
+  assert.doesNotMatch(renderTagSnippet, /setProperty\('--kt4-contact-list-row-height'/);
   assert.match(renderTagSnippet, /const conversationScroller = null;/);
   assert.match(source, /function resolveConversationTagSafeLeft\(row, host\)/);
   assert.match(source, /function resolveVisibleElementRightOffset\(row, selectors\)/);
+  assert.match(source, /const fallbackLeft = 68;/);
+  assert.match(source, /const minLeft = 68;/);
+  assert.match(source, /Math\.max\(avatarRight \+ 2, minLeft\)/);
+  const safeLeftStart = source.indexOf('function resolveConversationTagSafeLeft(row, host)');
+  const safeLeftEnd = source.indexOf('function resolveConversationTagSafeTop(row)', safeLeftStart);
+  assert.notEqual(safeLeftStart, -1);
+  assert.notEqual(safeLeftEnd, -1);
+  const safeLeftSnippet = source.slice(safeLeftStart, safeLeftEnd);
+  assert.doesNotMatch(safeLeftSnippet, /findConversationTitleNode\(row\)/);
+  assert.match(source, /function resolveConversationTagSafeTop\(row\) \{\s*return 4;/);
+  assert.match(source, /function hideConversationTitleForTagRow\(row\)/);
+  assert.match(source, /function hideConversationLastMessagePrefixForTagRow\(row\)/);
+  assert.match(source, /function restoreConversationLastMessagePrefixForTagRow\(row\)/);
+  assert.match(source, /\.ListItem-button\[href\] \.last-message \.sender-name/);
+  assert.match(source, /\.ListItem-button\[href\] \.last-message \.colon/);
+  assert.match(source, /kt4LastMessagePrefixHiddenForTags = 'true'/);
+  assert.match(source, /kt4TitleRole = 'customer-name'/);
+  assert.match(source, /data-kt4-title-role="customer-name"/);
+  assert.match(source, /kt4HiddenConversationTitle/);
+  assert.doesNotMatch(source, /resolveVisibleElementRightOffset\(row, \[\s*'img',\s*'canvas'/);
   const tagStyleStart = source.indexOf('.kt4-telegram-conversation-tags {');
   const tagStyleEnd = source.indexOf('.kt4-telegram-native-chat-tag-row > .kt4-telegram-conversation-tags,');
   assert.notEqual(tagStyleStart, -1);
   assert.notEqual(tagStyleEnd, -1);
   const tagStyle = source.slice(tagStyleStart, tagStyleEnd);
   assert.match(tagStyle, /position:\s*absolute !important;/);
-  assert.match(tagStyle, /left:\s*var\(--kt4-contact-list-tags-left, 72px\);/);
+  assert.match(tagStyle, /left:\s*var\(--kt4-contact-list-tags-left, 68px\);/);
   assert.match(tagStyle, /flex-wrap:\s*wrap;/);
   assert.match(tagStyle, /pointer-events:\s*none;/);
+  assert.doesNotMatch(source, /\.kt4-telegram-conversation-decoration-row \{\s*position:/);
+  assert.match(source, /\.kt4-telegram-conversation-decoration-layer \{[\s\S]*inset:\s*0 !important;/);
+  assert.match(source, /\.kt4-telegram-conversation-tag-layer \{[\s\S]*right:\s*var\(--kt4-contact-list-tags-right, 54px\) !important;/);
+  assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*height:\s*18px !important;/);
+  assert.match(source, /\.kt4-telegram-native-chat-tag \{[\s\S]*font-size:\s*12px !important;/);
+  assert.match(source, /\.kt4-telegram-conversation-tag-chip \{[\s\S]*border-radius:\s*4px;/);
   assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-tag-row\s*\{\s*position:\s*relative !important;/);
+  assert.doesNotMatch(source, /\.ListItem\.Chat \.kt4-telegram-tag-host[\s\S]*display:\s*flex !important;/);
+  assert.match(source, /\.kt4-telegram-conversation-tag-layer \{[\s\S]*left:\s*var\(--kt4-contact-list-tags-left, 68px\) !important;/);
+  assert.doesNotMatch(source, /\.kt4-telegram-tag-host > \.subtitle[\s\S]*display:\s*block !important;/);
+  assert.match(source, /\.kt4-telegram-header-host\.kt4-telegram-tag-host[\s\S]*display:\s*flex !important;/);
+  assert.match(source, /\.kt4-telegram-header-host > \.subtitle[\s\S]*display:\s*block !important;/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(strip, 'kt4Owned', 'true'\)/);
   assert.match(source, /setElementDatasetValue\(tooltip, 'kt4Owned', 'true'\)/);
@@ -1695,6 +1821,13 @@ test('telegram list edit button and tag strips keep KT4 canonical markers with K
 
 test('telegram list edit button hover visibility keeps layout geometry stable', () => {
   const source = fs.readFileSync(path.join(__dirname, '../src/local-plugin-artifacts.ts'), 'utf8');
+  const inlineStyleStart = source.indexOf('.ListItem.Chat .kt4-telegram-conversation-edit-button {');
+  const inlineRevealStyleStart = source.indexOf(
+    '.ListItem.Chat.kt4-telegram-conversation-edit-row:hover .kt4-telegram-conversation-edit-button'
+  );
+  const inlineHoverStyleStart = source.indexOf(
+    '.ListItem.Chat.kt4-telegram-conversation-edit-row .kt4-telegram-conversation-edit-button:hover'
+  );
   const overlayStyleStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root {');
   const revealStyleStart = source.indexOf(
     '.kt4-telegram-conversation-edit-overlay-root.is-visible'
@@ -1703,12 +1836,17 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
   const buttonHoverStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:hover {');
   const buttonFocusStart = source.indexOf('.kt4-telegram-conversation-edit-overlay-root .kt4-telegram-conversation-edit-button:focus-visible {');
 
+  assert.notEqual(inlineStyleStart, -1);
+  assert.notEqual(inlineRevealStyleStart, -1);
+  assert.notEqual(inlineHoverStyleStart, -1);
   assert.notEqual(overlayStyleStart, -1);
   assert.notEqual(revealStyleStart, -1);
   assert.notEqual(buttonStyleStart, -1);
   assert.notEqual(buttonHoverStart, -1);
   assert.notEqual(buttonFocusStart, -1);
 
+  const inlineStyle = source.slice(inlineStyleStart, inlineRevealStyleStart);
+  const inlineRevealStyle = source.slice(inlineRevealStyleStart, inlineHoverStyleStart);
   const overlayStyle = source.slice(overlayStyleStart, revealStyleStart);
   const revealStyle = source.slice(revealStyleStart, buttonStyleStart);
   const buttonStyle = source.slice(buttonStyleStart, buttonHoverStart);
@@ -1717,6 +1855,13 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
   assert.match(source, /function ensureConversationEditButtonOverlay\(\) \{/);
   assert.match(source, /document\.body\.appendChild\(root\)/);
   assert.match(source, /document\.addEventListener\('pointermove'/);
+  assert.match(source, /let conversationEditButtonHoveredRow = null;/);
+  assert.match(source, /function clearConversationEditButtonHoveredRow\(\)/);
+  assert.match(source, /function setConversationEditButtonHoveredRow\(rowHost\)/);
+  assert.match(source, /function resolveInlineConversationEditButtonHoverRow\(node\)/);
+  assert.match(source, /document\.elementFromPoint\(event\.clientX, event\.clientY\)/);
+  assert.match(source, /setConversationEditButtonHoveredRow\(inlineHoverRow\)/);
+  assert.match(source, /clearConversationEditButtonHoveredRow\(\)/);
   assert.match(source, /document\.addEventListener\('pointerleave'/);
   assert.match(source, /document\.documentElement\.contains\(event\.relatedTarget\)/);
   assert.match(source, /removeConversationEditButton\(rowHost\)/);
@@ -1729,17 +1874,33 @@ test('telegram list edit button hover visibility keeps layout geometry stable', 
   assert.match(buttonStyle, /flex:\s*0 0 44px;/);
   assert.match(buttonStyle, /visibility:\s*inherit;/);
   assert.match(buttonStyle, /pointer-events:\s*inherit;/);
-  assert.match(buttonStyle, /border:\s*1px solid rgba\(245, 199, 126, 0\.58\)/);
-  assert.match(buttonStyle, /background:\s*rgba\(245, 199, 126, 0\.18\)/);
-  assert.match(buttonStyle, /color:\s*#F5C77E/);
+  assert.match(buttonStyle, /border:\s*1px solid #F5C77E/);
+  assert.match(buttonStyle, /background:\s*rgba\(245, 199, 126, 0\.34\)/);
+  assert.match(buttonStyle, /color:\s*#6B4200/);
   assert.match(buttonStyle, /font-weight:\s*600;/);
+  assert.match(inlineStyle, /width:\s*0;/);
+  assert.match(inlineStyle, /visibility:\s*hidden;/);
+  assert.match(inlineStyle, /pointer-events:\s*none;/);
+  assert.match(inlineStyle, /flex:\s*0 0 0;/);
+  assert.match(inlineRevealStyle, /width:\s*38px;/);
+  assert.match(inlineRevealStyle, /margin-left:\s*6px;/);
+  assert.match(inlineRevealStyle, /border-color:\s*#F5C77E;/);
+  assert.match(inlineRevealStyle, /background:\s*rgba\(245, 199, 126, 0\.34\);/);
+  assert.match(inlineRevealStyle, /color:\s*#6B4200;/);
+  assert.match(inlineRevealStyle, /pointer-events:\s*auto;/);
+  assert.match(inlineRevealStyle, /flex-basis:\s*38px;/);
   assert.match(revealStyle, /opacity:\s*1;/);
   assert.match(revealStyle, /visibility:\s*visible;/);
   assert.doesNotMatch(
     revealStyle,
     /\b(?:width|min-width|max-width|height|margin|margin-left|padding|flex|right|top|transform):/
   );
-  assert.doesNotMatch(source, /\.kt4-telegram-conversation-edit-row:hover \.kt4-telegram-conversation-edit-button/);
+  assert.match(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row:hover \.kt4-telegram-conversation-edit-button/);
+  assert.match(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row-hover \.kt4-telegram-conversation-edit-button/);
+  assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row\.selected \.kt4-telegram-conversation-edit-button/);
+  assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row\.selected-forum \.kt4-telegram-conversation-edit-button/);
+  assert.doesNotMatch(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row\[aria-selected="true"\] \.kt4-telegram-conversation-edit-button/);
+  assert.match(source, /\.ListItem\.Chat\.kt4-telegram-conversation-edit-row \.kt4-telegram-conversation-edit-button:hover/);
   assert.match(buttonHoverStyle, /background:\s*#F5C77E/);
   assert.match(buttonHoverStyle, /color:\s*#201403/);
 });

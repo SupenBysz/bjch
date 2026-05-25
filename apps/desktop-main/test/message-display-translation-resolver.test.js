@@ -147,6 +147,155 @@ test('message display resolver queues incoming translations and reuses persisted
   }
 });
 
+test('message display resolver stops queued batch after auth session expires', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    for (let index = 0; index < 3; index += 1) {
+      await runtime.append({
+        eventId: `incoming-display-auth-expired-${index}`,
+        conversationId: 'conversation-display-auth-expired',
+        platform: 'telegram',
+        accountId: 'instance-display-resolver',
+        eventType: 'message.incoming',
+        direction: 'incoming',
+        messageId: `incoming-message-auth-expired-${index}`,
+        seq: index + 1,
+        occurredAt: '2026-04-15T14:00:00.000Z',
+        payload: {
+          text: `auth expired source ${index}`,
+          sourceLangDetected: 'en'
+        }
+      });
+    }
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      maxConcurrency: 1,
+      translate: async (request) => {
+        translateCalls.push(request);
+        throw new Error('auth_session_expired');
+      }
+    });
+
+    const result = await resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T14:00:01.000Z',
+      conversationId: 'conversation-display-auth-expired',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: Array.from({ length: 3 }, (_, index) => ({
+        messageId: `incoming-message-auth-expired-${index}`,
+        direction: 'incoming',
+        observedText: `auth expired source ${index}`
+      }))
+    }, { awaitQueued: true });
+
+    assert.equal(translateCalls.length, 1);
+    assert.equal(result.summary.failedCount, 3);
+    assert.deepEqual(result.items.map((item) => item.reasonCode), [
+      'auth_session_expired',
+      'auth_session_expired',
+      'auth_session_expired'
+    ]);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('message display resolver keeps unlimited concurrency for non-auth pending batches', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const messageCount = 6;
+  const translateCalls = [];
+  let activeCount = 0;
+  let peakActiveCount = 0;
+  let releaseTranslation = () => {};
+  const translationGate = new Promise((resolve) => {
+    releaseTranslation = resolve;
+  });
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    for (let index = 0; index < messageCount; index += 1) {
+      await runtime.append({
+        eventId: `incoming-display-auth-circuit-unlimited-${index}`,
+        conversationId: 'conversation-display-auth-circuit-unlimited',
+        platform: 'telegram',
+        accountId: 'instance-display-resolver',
+        eventType: 'message.incoming',
+        direction: 'incoming',
+        messageId: `incoming-message-auth-circuit-unlimited-${index}`,
+        seq: index + 1,
+        occurredAt: '2026-04-15T14:05:00.000Z',
+        payload: {
+          text: `unlimited auth circuit source ${index}`,
+          sourceLangDetected: 'en'
+        }
+      });
+    }
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      maxConcurrency: 0,
+      translate: async (request) => {
+        translateCalls.push(request);
+        activeCount += 1;
+        peakActiveCount = Math.max(peakActiveCount, activeCount);
+        try {
+          await translationGate;
+          return createTranslationResult(request, `译文 ${request.text}`);
+        } finally {
+          activeCount -= 1;
+        }
+      }
+    });
+
+    const resolvePromise = resolver.resolve({
+      platform: 'telegram',
+      viewId: 'telegram-view-1',
+      accountId: 'instance-display-resolver',
+      occurredAt: '2026-04-15T14:05:01.000Z',
+      conversationId: 'conversation-display-auth-circuit-unlimited',
+      targetLang: 'zh-CN',
+      mode: 'translate',
+      items: Array.from({ length: messageCount }, (_, index) => ({
+        messageId: `incoming-message-auth-circuit-unlimited-${index}`,
+        direction: 'incoming',
+        observedText: `unlimited auth circuit source ${index}`
+      }))
+    }, { awaitQueued: true });
+
+    const deadline = Date.now() + 1000;
+    while (translateCalls.length < messageCount && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal(translateCalls.length, messageCount);
+    assert.equal(peakActiveCount, messageCount);
+
+    releaseTranslation();
+    const result = await resolvePromise;
+    assert.equal(result.summary.readyCount, messageCount);
+    assert.equal(activeCount, 0);
+  } finally {
+    releaseTranslation();
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver can run display translations without a concurrency cap', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
@@ -392,6 +541,71 @@ test('message display resolver skips incoming text already in the display target
     } finally {
       db.close();
     }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('message display resolver does not skip incoming Japanese text with stale Chinese source language', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'incoming-display-source-stale-zh-1',
+      conversationId: 'conversation-display-resolver-stale-zh-source',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.incoming',
+      direction: 'incoming',
+      messageId: 'incoming-message-stale-zh-1',
+      seq: 1,
+      occurredAt: '2026-04-12T01:15:00.000Z',
+      payload: {
+        text: '何してるの。',
+        sourceLangDetected: 'zh-CN'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '你在做什么。');
+      }
+    });
+
+    const result = await resolver.resolve(
+      {
+        platform: 'whatsapp',
+        viewId: 'whatsapp-view-1',
+        accountId: 'instance-display-resolver',
+        occurredAt: '2026-04-12T01:15:01.000Z',
+        conversationId: 'conversation-display-resolver-stale-zh-source',
+        targetLang: 'zh-CN',
+        mode: 'translate',
+        items: [
+          {
+            messageId: 'incoming-message-stale-zh-1',
+            direction: 'incoming',
+            observedText: '何してるの。'
+          }
+        ]
+      },
+      { awaitQueued: true }
+    );
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].displayText, '你在做什么。');
+    assert.equal(result.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls[0].text, '何してるの。');
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }
@@ -692,6 +906,79 @@ test('message display resolver translates outgoing archived source when visible 
   }
 });
 
+test('message display resolver clears stale Chinese source language for non-Chinese archived outgoing text', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-archived-source-stale-zh-lang-1',
+      conversationId: 'conversation-display-resolver-archived-stale-lang',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-archived-stale-lang-message-1',
+      clientMessageId: 'outgoing-archived-stale-lang-client-1',
+      seq: 1,
+      occurredAt: '2026-04-12T02:40:00.000Z',
+      payload: {
+        sourceText: 'Capelli spaziali simili',
+        deliveredText: 'Capelli spaziali simili',
+        sourceLangDetected: 'zh-hans-cn',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      now: () => '2026-04-12T02:40:01.000Z',
+      nextSeq: () => 190,
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '类似太空的头发');
+      }
+    });
+
+    const result = await resolver.resolve(
+      {
+        platform: 'whatsapp',
+        viewId: 'whatsapp-view-1',
+        accountId: 'instance-display-resolver',
+        occurredAt: '2026-04-12T02:40:01.000Z',
+        conversationId: 'conversation-display-resolver-archived-stale-lang',
+        targetLang: 'zh-CN',
+        mode: 'translate',
+        items: [
+          {
+            messageId: 'outgoing-archived-stale-lang-message-1',
+            clientMessageId: 'outgoing-archived-stale-lang-client-1',
+            direction: 'outgoing',
+            observedText: 'Capelli spaziali simili'
+          }
+        ]
+      },
+      { awaitQueued: true }
+    );
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].status, 'ready');
+    assert.equal(result.items[0].displayText, '类似太空的头发');
+    assert.equal(result.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls[0].text, 'Capelli spaziali simili');
+    assert.equal(translateCalls[0].sourceLang, undefined);
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
 test('message display resolver translates outgoing delivered text when original source is missing', async () => {
   const userDataPath = await createTempUserDataPath();
   const userId = '2033502878064312321';
@@ -785,6 +1072,77 @@ test('message display resolver translates outgoing delivered text when original 
     } finally {
       db.close();
     }
+  } finally {
+    await fsp.rm(userDataPath, { recursive: true, force: true });
+  }
+});
+
+test('message display resolver does not reuse stale source language for outgoing observed delivered text', async () => {
+  const userDataPath = await createTempUserDataPath();
+  const userId = '2033502878064312321';
+  const runtime = createConversationArchiveRuntime({ userDataPath });
+  const translateCalls = [];
+
+  try {
+    await runtime.init();
+    await runtime.open(userId);
+    await runtime.append({
+      eventId: 'outgoing-observed-stale-source-lang-1',
+      conversationId: 'conversation-display-resolver-observed-stale-lang',
+      platform: 'whatsapp',
+      accountId: 'instance-display-resolver',
+      eventType: 'message.outgoing.sent',
+      direction: 'outgoing',
+      messageId: 'outgoing-observed-stale-source-lang-message-1',
+      clientMessageId: 'outgoing-observed-stale-source-lang-client-1',
+      seq: 1,
+      occurredAt: '2026-04-12T03:10:00.000Z',
+      payload: {
+        deliveredText: 'Capelli spaziali simili',
+        sourceLangDetected: 'zh-hans-cn',
+        deliveryStatus: 'sent'
+      }
+    });
+
+    const resolver = createMessageDisplayTranslationResolver({
+      archiveRuntime: runtime,
+      appendEvent: (event) => runtime.append(event).then(() => undefined),
+      provider: 'google-local',
+      now: () => '2026-04-12T03:10:01.000Z',
+      nextSeq: () => 210,
+      translate: async (request) => {
+        translateCalls.push(request);
+        return createTranslationResult(request, '类似太空的头发');
+      }
+    });
+
+    const result = await resolver.resolve(
+      {
+        platform: 'whatsapp',
+        viewId: 'whatsapp-view-1',
+        accountId: 'instance-display-resolver',
+        occurredAt: '2026-04-12T03:10:01.000Z',
+        conversationId: 'conversation-display-resolver-observed-stale-lang',
+        targetLang: 'zh-CN',
+        mode: 'translate',
+        items: [
+          {
+            messageId: 'outgoing-observed-stale-source-lang-message-1',
+            clientMessageId: 'outgoing-observed-stale-source-lang-client-1',
+            direction: 'outgoing',
+            observedText: 'Capelli spaziali simili'
+          }
+        ]
+      },
+      { awaitQueued: true }
+    );
+
+    assert.equal(result.summary.readyCount, 1);
+    assert.equal(result.items[0].displayText, '类似太空的头发');
+    assert.equal(result.items[0].reasonCode, 'translated_message_display');
+    assert.equal(translateCalls.length, 1);
+    assert.equal(translateCalls[0].text, 'Capelli spaziali simili');
+    assert.equal(translateCalls[0].sourceLang, undefined);
   } finally {
     await fsp.rm(userDataPath, { recursive: true, force: true });
   }

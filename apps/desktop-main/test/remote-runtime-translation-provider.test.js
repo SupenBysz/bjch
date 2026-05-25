@@ -138,6 +138,54 @@ test('remote-runtime provider refreshes access token once on gateway auth failur
   assert.equal(result.translatedText, 'hello');
 });
 
+test('remote-runtime provider notifies auth session expiry when gateway auth refresh cannot recover', async () => {
+  let refreshCount = 0;
+  let authExpiredEvent = null;
+
+  const provider = createRemoteRuntimeTranslationProvider({
+    gatewayBaseUrl: 'http://127.0.0.1:18080',
+    providerHint: 'ai-context',
+    getAccessToken: () => 'expired-access-token',
+    refreshAccessToken: async () => {
+      refreshCount += 1;
+      return undefined;
+    },
+    onAuthSessionExpired: (event) => {
+      authExpiredEvent = event;
+    },
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      async json() {
+        return {
+          code: 'gateway_auth_invalid',
+          message: 'authorization token is invalid',
+          data: null,
+          trace_id: 'trace-ai-auth-expired'
+        };
+      }
+    })
+  });
+
+  await assert.rejects(
+    provider.translate(createRequest({
+      requestId: 'req-ai-auth-expired',
+      mode: 'translate_with_context'
+    })),
+    (error) => {
+      assert.equal(error.message, 'auth_session_expired');
+      return true;
+    }
+  );
+
+  assert.equal(refreshCount, 1);
+  assert.deepEqual(authExpiredEvent, {
+    reason: 'translation_gateway_auth_expired',
+    source: 'remote-runtime:ai-context',
+    message: 'gateway_auth_invalid:authorization token is invalid'
+  });
+});
+
 test('remote-runtime provider fails explicitly when KT4 gateway base url is missing', async () => {
   const provider = createRemoteRuntimeTranslationProvider();
 

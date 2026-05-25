@@ -268,6 +268,18 @@ export interface ContactProfileSyncStatusV1 {
   lastError?: string;
 }
 
+export interface ContactProfileSummaryVisibilityPreferenceV1 {
+  userId: string;
+  institutionId?: string;
+  summaryVisibilityOverrides: Record<string, boolean>;
+  source: string;
+  updatedAt?: string;
+}
+
+export interface PatchContactProfileSummaryVisibilityPreferenceRequestV1 {
+  summaryVisibilityOverrides: Record<string, boolean>;
+}
+
 export interface ContactProfileListRequestV1 {
   accountId: string;
   keyword?: string;

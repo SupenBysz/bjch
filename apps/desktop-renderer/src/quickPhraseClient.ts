@@ -9,6 +9,8 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseMediaUploadResultV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
@@ -34,6 +36,10 @@ export interface QuickPhraseDesktopBridge {
   deleteQuickPhrase(args: { phraseId: string }): Promise<{ id: string }>;
   reorderQuickPhrases(args: ReorderQuickPhrasesRequestV1): Promise<ReorderQuickPhrasesResponseV1>;
   markQuickPhraseUsage(args: { phraseId: string }): Promise<QuickPhraseV1>;
+  selectQuickPhraseMedia(args: {
+    replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>;
+  }): Promise<QuickPhraseMediaUploadResultV1 | null>;
+  getQuickPhraseMediaPreview(args: { assetId: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }>;
   previewQuickPhraseImport(args: QuickPhraseImportPreviewRequestV1): Promise<QuickPhraseImportPreviewV1>;
   commitQuickPhraseImport(args: { importId: string }): Promise<QuickPhraseImportPreviewV1>;
   exportQuickPhrases(): Promise<QuickPhraseExportResultV1>;
@@ -120,6 +126,12 @@ export const quickPhraseClient = {
   },
   reorderPhrases(payload: ReorderQuickPhrasesRequestV1) {
     return getQuickPhraseBridge().reorderQuickPhrases(payload);
+  },
+  selectMedia(replyType: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'>) {
+    return getQuickPhraseBridge().selectQuickPhraseMedia({ replyType });
+  },
+  getMediaPreview(assetId: string, ttlSeconds?: number) {
+    return getQuickPhraseBridge().getQuickPhraseMediaPreview({ assetId, ttlSeconds });
   },
   previewImport(payload: QuickPhraseImportPreviewRequestV1) {
     return getQuickPhraseBridge().previewQuickPhraseImport(payload);

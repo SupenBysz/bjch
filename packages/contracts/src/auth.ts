@@ -101,6 +101,28 @@ export interface Kt4BrandProfileV1 {
   version?: string;
 }
 
+export interface Kt4ClientRuntimePolicyV1 {
+  mode?: string;
+  [key: string]: unknown;
+}
+
+export interface Kt4ClientEffectiveConfigV1 {
+  scopeType?: string;
+  institutionId?: string;
+  institutionName?: string;
+  tenant?: {
+    id?: string;
+    name?: string;
+    scopeType?: string;
+    code?: string;
+    roleKeys?: string[];
+  };
+  brand?: Kt4BrandProfileV1;
+  configVersion?: string;
+  runtimePolicy?: Kt4ClientRuntimePolicyV1;
+  updatedAt?: string;
+}
+
 export interface Kt4ExchangeResultV1 {
   accessToken: string;
   refreshToken: string;
@@ -204,6 +226,7 @@ export interface DesktopAuthSnapshotV1 {
   session?: Kt4SessionRecordV1;
   privateRuntime?: Kt4PrivateRuntimeContextV1;
   brand?: Kt4BrandProfileV1;
+  clientConfig?: Kt4ClientEffectiveConfigV1;
   lastError?: string;
   lastLoginAt?: string;
   lastRefreshAt?: string;

@@ -3,6 +3,7 @@ import type {
   Kt4BrandScopeTypeV1,
   Kt4ClientThemeV1,
   Kt4DeviceTokenExchangeResultV1,
+  Kt4ClientEffectiveConfigV1,
   Kt4ExchangeResultV1,
   Kt4IntrospectionResultV1,
   Kt4LocalizedTextV1,
@@ -41,6 +42,7 @@ export interface AuthClient extends ServiceClient {
   refresh(refreshToken: string, deviceId: string, correlationId: string): Promise<Kt4ExchangeResultV1>;
   getPublicBrandProfile(correlationId: string, request?: PublicBrandProfileRequest): Promise<Kt4BrandProfileV1>;
   getBrandProfile(accessToken: string, correlationId: string): Promise<Kt4BrandProfileV1>;
+  getClientEffectiveConfig(accessToken: string, correlationId: string): Promise<Kt4ClientEffectiveConfigV1>;
   exchangeDeviceToken(accessToken: string, deviceId: string, correlationId: string): Promise<Kt4DeviceTokenExchangeResultV1>;
   changePassword(
     accessToken: string,
@@ -262,6 +264,18 @@ function normalizeKt4BrandProfile(value: unknown): Kt4BrandProfileV1 | undefined
   }
 
   return normalized;
+}
+
+function normalizeKt4ClientEffectiveConfig(value: unknown): Kt4ClientEffectiveConfigV1 | undefined {
+  if (!isBrandProfileRecord(value)) {
+    return undefined;
+  }
+
+  const normalized = value as Kt4ClientEffectiveConfigV1;
+  return {
+    ...normalized,
+    brand: normalizeKt4BrandProfile(normalized.brand) ?? normalized.brand
+  };
 }
 
 function mapKt4SessionRecord(
@@ -536,6 +550,27 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
       }
 
       return brand;
+    },
+    async getClientEffectiveConfig(accessToken, correlationId) {
+      const response = await kt4Gateway.send<never, Kt4ClientEffectiveConfigV1>({
+        method: 'GET',
+        endpoint: '/api/v1/client/effective-config',
+        correlationId,
+        headers: {
+          Authorization: `Bearer ${accessToken}`
+        },
+        timeoutMs: 5000
+      });
+
+      if (!response.success || !response.data) {
+        throw new Error(response.error ?? response.code ?? 'kt4_client_effective_config_failed');
+      }
+
+      const config = normalizeKt4ClientEffectiveConfig(response.data);
+      if (!config) {
+        throw new Error('kt4_client_effective_config_invalid');
+      }
+      return config;
     },
     async exchangeDeviceToken(accessToken, deviceId, correlationId) {
       const response = await kt4Gateway.send<

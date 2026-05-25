@@ -89,6 +89,9 @@ function isLikelyChineseText(input: unknown) {
   if (!text) {
     return false;
   }
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)) {
+    return false;
+  }
   return /\p{Script=Han}/u.test(text);
 }
 
@@ -100,6 +103,9 @@ function shouldSkipDisplayTranslationForTarget(input: {
   const targetFamily = normalizeLanguageFamily(input.targetLang);
   const sourceFamily = normalizeLanguageFamily(input.sourceLang);
   if (sourceFamily && sourceFamily === targetFamily) {
+    if (targetFamily === 'zh') {
+      return isLikelyChineseText(input.sourceText);
+    }
     return true;
   }
   if (targetFamily === 'zh' && !sourceFamily && isLikelyChineseText(input.sourceText)) {
@@ -108,8 +114,57 @@ function shouldSkipDisplayTranslationForTarget(input: {
   return false;
 }
 
+function normalizeTrustedSourceLangForText(input: {
+  sourceText: string;
+  sourceLang?: string;
+}) {
+  const sourceLang = normalizeText(input.sourceLang);
+  if (!sourceLang) {
+    return undefined;
+  }
+  const sourceFamily = normalizeLanguageFamily(sourceLang);
+  if (sourceFamily === 'zh' && !isLikelyChineseText(input.sourceText)) {
+    return undefined;
+  }
+  return sourceLang;
+}
+
 function normalizeMode(input?: string | null): TranslationModeV1 {
   return input === 'translate_with_context' || input === 'reply_suggest' ? input : 'translate';
+}
+
+function isAuthSessionExpiredTranslationError(error: unknown) {
+  const message = normalizeText(error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    message.includes('auth_session_expired') ||
+    message.includes('gateway_auth_invalid') ||
+    message.includes('auth_invalid_token') ||
+    message.includes('authorization token is invalid') ||
+    message.includes('invalid token') ||
+    message.includes('token is invalid') ||
+    message.includes('unauthorized')
+  );
+}
+
+function isAuthSessionExpiredResult(item: RuntimeMessageDisplayTranslationResultItemV1 | null | undefined) {
+  return item?.status === 'failed' && item.reasonCode === 'auth_session_expired';
+}
+
+function buildAuthSessionExpiredResult(
+  item: RuntimeMessageDisplayTranslationRequestItemV1,
+  targetLang: string
+): RuntimeMessageDisplayTranslationResultItemV1 {
+  const messageId = normalizeText(item.messageId);
+  const clientMessageId = normalizeText(item.clientMessageId);
+  const sourceText = normalizeText(item.sourceText) || normalizeText(item.observedText) || undefined;
+  return {
+    messageId: messageId || undefined,
+    clientMessageId: clientMessageId || undefined,
+    status: 'failed',
+    sourceText,
+    targetLang,
+    reasonCode: 'auth_session_expired'
+  };
 }
 
 function normalizeMaxConcurrency(input?: number | null) {
@@ -123,6 +178,16 @@ function normalizeMaxConcurrency(input?: number | null) {
     return 3;
   }
   return Math.max(1, Math.floor(input));
+}
+
+function normalizeCircuitBreakerWorkerCount(maxConcurrency: number, itemCount: number) {
+  if (itemCount <= 0) {
+    return 0;
+  }
+  if (maxConcurrency === Number.POSITIVE_INFINITY) {
+    return itemCount;
+  }
+  return Math.max(1, Math.min(itemCount, Math.floor(maxConcurrency)));
 }
 
 function normalizeDirection(
@@ -228,11 +293,26 @@ function resolveDisplaySource(input: {
   const clientMessageId = normalizeText(archivedMessage?.clientMessageId || item.clientMessageId) || undefined;
   const observedText = normalizeText(item.observedText);
   const archivedSourceText = normalizeText(archivedMessage?.sourceText);
-  const archivedDeliveredText = normalizeText(archivedMessage?.deliveredText);
   const itemSourceText = normalizeText(item.sourceText);
-  const itemDeliveredText = normalizeText(item.deliveredText || item.translatedText);
   const direction = normalizeDirection(item, archivedMessage);
-  const sourceLang = normalizeText(archivedMessage?.sourceLangDetected || item.detectedSourceLang || item.sourceLang) || undefined;
+  const archivedSourceLang = normalizeText(archivedMessage?.sourceLangDetected) || undefined;
+  const runtimeSourceLang = normalizeText(item.detectedSourceLang || item.sourceLang) || undefined;
+  const incomingSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: observedText || archivedSourceText || itemSourceText,
+    sourceLang: archivedSourceLang || runtimeSourceLang
+  });
+  const outgoingArchivedSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: archivedSourceText || observedText || itemSourceText,
+    sourceLang: archivedSourceLang || runtimeSourceLang
+  });
+  const outgoingRuntimeSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: itemSourceText || observedText || archivedSourceText,
+    sourceLang: runtimeSourceLang || archivedSourceLang
+  });
+  const outgoingObservedSourceLang = normalizeTrustedSourceLangForText({
+    sourceText: observedText || archivedSourceText || itemSourceText,
+    sourceLang: normalizeText(archivedMessage?.deliveredLang || item.deliveredLang) || undefined
+  });
 
   if (!messageId) {
     return null;
@@ -247,7 +327,7 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: archivedSourceText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingArchivedSourceLang,
         directDisplayText: canReuseArchivedSourceAsDisplay ? archivedSourceText : undefined,
         directProvider: canReuseArchivedSourceAsDisplay ? 'archive-source' : undefined,
         reasonCode: canReuseArchivedSourceAsDisplay
@@ -263,32 +343,12 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: itemSourceText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingRuntimeSourceLang,
         directDisplayText: canReuseRuntimeSourceAsDisplay ? itemSourceText : undefined,
         directProvider: canReuseRuntimeSourceAsDisplay ? 'runtime-source' : undefined,
         reasonCode: canReuseRuntimeSourceAsDisplay
           ? 'runtime_outgoing_source'
           : 'runtime_outgoing_source_needs_translation'
-      };
-    }
-    if (archivedDeliveredText) {
-      return {
-        messageId,
-        clientMessageId,
-        sourceText: archivedDeliveredText,
-        visibleText: observedText,
-        sourceLang,
-        reasonCode: 'archived_outgoing_delivered'
-      };
-    }
-    if (itemDeliveredText) {
-      return {
-        messageId,
-        clientMessageId,
-        sourceText: itemDeliveredText,
-        visibleText: observedText,
-        sourceLang,
-        reasonCode: 'runtime_outgoing_delivered'
       };
     }
     if (observedText) {
@@ -297,7 +357,7 @@ function resolveDisplaySource(input: {
         clientMessageId,
         sourceText: observedText,
         visibleText: observedText,
-        sourceLang,
+        sourceLang: outgoingObservedSourceLang,
         reasonCode: 'observed_outgoing_text'
       };
     }
@@ -310,7 +370,7 @@ function resolveDisplaySource(input: {
       clientMessageId,
       sourceText: archivedSourceText,
       visibleText: observedText,
-      sourceLang,
+      sourceLang: incomingSourceLang,
       reasonCode: 'archived_incoming_source'
     };
   }
@@ -320,7 +380,7 @@ function resolveDisplaySource(input: {
       clientMessageId,
       sourceText: observedText,
       visibleText: observedText,
-      sourceLang,
+      sourceLang: incomingSourceLang,
       reasonCode: 'observed_incoming_text'
     };
   }
@@ -514,7 +574,7 @@ export function createMessageDisplayTranslationResolver(
         sourceText: input.source.sourceText,
         targetLang: input.targetLang,
         provider: input.provider,
-        reasonCode: 'translation_failed'
+        reasonCode: isAuthSessionExpiredTranslationError(error) ? 'auth_session_expired' : 'translation_failed'
       };
     }
   }
@@ -728,15 +788,67 @@ export function createMessageDisplayTranslationResolver(
     };
   }
 
+  async function resolveItemsWithAuthExpiredCircuitBreaker(
+    request: RuntimeMessageDisplayTranslationResolveRequestV1,
+    items: RuntimeMessageDisplayTranslationRequestItemV1[],
+    targetLang: string,
+    mode: TranslationModeV1,
+    awaitQueued: boolean
+  ) {
+    if (items.length === 0) {
+      return [];
+    }
+
+    const resolvedItems = new Array<RuntimeMessageDisplayTranslationResultItemV1>(items.length);
+    const workerCount = normalizeCircuitBreakerWorkerCount(maxConcurrency, items.length);
+    let nextIndex = 0;
+    let authSessionExpired = false;
+
+    async function runWorker() {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const item = items[index];
+        if (!item) {
+          continue;
+        }
+        if (authSessionExpired) {
+          resolvedItems[index] = buildAuthSessionExpiredResult(item, targetLang);
+          continue;
+        }
+        const result = await resolveItem(request, item, targetLang, mode, awaitQueued);
+        resolvedItems[index] = result;
+        if (isAuthSessionExpiredResult(result)) {
+          authSessionExpired = true;
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    return resolvedItems.map((item, index): RuntimeMessageDisplayTranslationResultItemV1 => {
+      if (item) {
+        return item;
+      }
+      const sourceItem = items[index];
+      return sourceItem
+        ? buildAuthSessionExpiredResult(sourceItem, targetLang)
+        : {
+            status: 'failed',
+            targetLang,
+            reasonCode: 'auth_session_expired'
+          };
+    });
+  }
+
   return {
     async resolve(request, resolveOptions) {
       const targetLang = normalizeText(request.targetLang) || defaultTargetLang;
       const mode = normalizeMode(request.mode ?? defaultMode);
       const items = Array.isArray(request.items) ? request.items : [];
       const awaitQueued = Boolean(resolveOptions?.awaitQueued);
-      const resolvedItems = await Promise.all(
-        items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued))
-      );
+      const resolvedItems = awaitQueued
+        ? await resolveItemsWithAuthExpiredCircuitBreaker(request, items, targetLang, mode, awaitQueued)
+        : await Promise.all(items.map((item) => resolveItem(request, item, targetLang, mode, awaitQueued)));
 
       return {
         platform: request.platform,

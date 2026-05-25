@@ -11,12 +11,15 @@ import type {
   QuickPhraseImportPreviewV1,
   QuickPhraseListRequestV1,
   QuickPhraseListResponseV1,
+  QuickPhraseMediaUploadResultV1,
+  QuickPhraseReplyTypeV1,
   QuickPhraseV1,
   ReorderQuickPhrasesRequestV1,
   ReorderQuickPhrasesResponseV1,
   UpdateQuickPhraseCategoryRequestV1,
   UpdateQuickPhraseRequestV1
 } from '@kt4/contracts';
+import { BrowserWindow, dialog } from 'electron';
 import type { QuickPhraseRuntime } from './quick-phrase-runtime';
 
 export interface IpcMainHandleLike {
@@ -126,6 +129,44 @@ export function registerQuickPhraseIpcHandlers(
     'kt4-desktop:quick-phrase-mark-usage',
     async (_event, args: { phraseId: string }): Promise<QuickPhraseV1> => {
       return runtime.markUsage(args.phraseId);
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-select-media',
+    async (
+      event,
+      args?: { replyType?: Extract<QuickPhraseReplyTypeV1, 'image' | 'voice'> }
+    ): Promise<QuickPhraseMediaUploadResultV1 | null> => {
+      const replyType = args?.replyType === 'voice' ? 'voice' : 'image';
+      const dialogOptions = {
+        properties: ['openFile'] as Array<'openFile'>,
+        filters: [
+          replyType === 'voice'
+            ? { name: 'OGG voice', extensions: ['ogg'] }
+            : { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }
+        ]
+      };
+      const ownerWindow = BrowserWindow.fromWebContents(event.sender);
+      const result = ownerWindow
+        ? await dialog.showOpenDialog(ownerWindow, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      if (result.canceled || !result.filePaths[0]) {
+        return null;
+      }
+      return runtime.uploadMedia({ replyType, filePath: result.filePaths[0] });
+    }
+  );
+
+  registerQuickPhraseHandle(
+    ipcMain,
+    'kt4-desktop:quick-phrase-media-preview',
+    async (_event, args?: { assetId?: string; ttlSeconds?: number }): Promise<{ url: string; expiresAt: string }> => {
+      return runtime.getMediaPreview({
+        assetId: args?.assetId ?? '',
+        ttlSeconds: args?.ttlSeconds
+      });
     }
   );
 
