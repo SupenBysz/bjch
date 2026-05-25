@@ -167,3 +167,25 @@ npm run publish:desktop-update:minio -- --manifest-only --release-notes-file <re
 - [docs/local-development.md](docs/local-development.md)
 - [docs/development-plan.md](docs/development-plan.md)
 - [docs/device-runtime-env-init.md](docs/device-runtime-env-init.md)
+
+<!-- KT4_RECENT_ITERATION_START -->
+## Recent Iteration Summary
+
+_Last updated: 2026-05-25. Source window: 2026-05-18 to 2026-05-25._
+
+Repository role: KT4 desktop client for social platform workspaces, translation, customer profile side panels, quick replies, and release packaging.
+
+Current baseline: `main`.
+
+Recent commit count: 31.
+
+Recent focus:
+- Released desktop versions 4.1.2, 4.1.5, 4.1.6, 4.2.0, and 4.2.1.
+- Improved startup assets, release packaging, MSI packaging rules, and update publishing.
+- Stabilized Telegram and WhatsApp conversation row decorations and customer profile side panels.
+- Added multimedia quick replies with image and OGG voice upload, preview, tag filtering, and media sending.
+- Localized translation channel labels and refined platform workspace chrome.
+
+Documentation:
+- See `CHANGELOG.md` for the commit-level iteration log.
+<!-- KT4_RECENT_ITERATION_END -->
