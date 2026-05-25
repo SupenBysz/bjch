@@ -24880,8 +24880,11 @@ ${contactProfileInjectedPanelRuntime}
       const providerPill = shell.querySelector('.kt4-whatsapp-translation-preview-pill[data-kt4-preview-role="provider"]');
 
       if (forwardTab instanceof HTMLButtonElement && forwardTab.hidden) {
+        const providerDisplay = resolveWhatsAppTranslationPreviewProviderDisplay(translationPreviewContext);
         entries.push({
-          label: forwardTab.textContent || '译文',
+          label: forwardTab.querySelector('[data-kt4-preview-role="forward-label"]')?.textContent || '译文',
+          iconProviderKey: providerDisplay.key,
+          iconProviderLabel: providerDisplay.label,
           active: translationPreviewMode === 'forward',
           disabled: false,
           onSelect() {
@@ -24926,8 +24929,11 @@ ${contactProfileInjectedPanelRuntime}
         });
       }
       if (providerPill instanceof HTMLButtonElement && providerPill.hidden) {
+        const providerDisplay = resolveWhatsAppTranslationPreviewProviderDisplay(translationPreviewContext);
         entries.push({
-          label: providerPill.textContent || 'Google',
+          label: providerDisplay.label || providerPill.textContent || 'Google',
+          iconProviderKey: providerDisplay.key,
+          iconProviderLabel: providerDisplay.label,
           active: false,
           disabled: providerPill.classList.contains('is-disabled'),
           onSelect() {
@@ -24941,7 +24947,19 @@ ${contactProfileInjectedPanelRuntime}
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'kt4-whatsapp-translation-preview-overflow-option';
-          button.textContent = entry.label;
+          if (entry.iconProviderKey || entry.iconProviderLabel) {
+            const icon = createWhatsAppTranslationPreviewProviderIcon(
+              entry.iconProviderKey,
+              entry.iconProviderLabel || entry.label,
+              'kt4-whatsapp-translation-preview-overflow-option-icon'
+            );
+            const label = document.createElement('span');
+            label.className = 'kt4-whatsapp-translation-preview-overflow-option-label';
+            label.textContent = entry.label;
+            button.replaceChildren(icon, label);
+          } else {
+            button.textContent = entry.label;
+          }
           button.disabled = !!entry.disabled;
           button.classList.toggle('is-active', !!entry.active);
           button.addEventListener('click', (event) => {
@@ -25502,6 +25520,22 @@ ${contactProfileInjectedPanelRuntime}
       };
     }
 
+    function createWhatsAppTranslationPreviewProviderIcon(providerKey, providerLabel, className) {
+      const descriptor = resolveWhatsAppMessageDisplayProviderDescriptor(providerKey) ||
+        resolveWhatsAppMessageDisplayProviderDescriptor(providerLabel);
+      const icon = document.createElement('span');
+      icon.className = className || 'kt4-whatsapp-translation-preview-provider-option-icon';
+      if (descriptor) {
+        icon.innerHTML = buildWhatsAppMessageDisplayProviderBadgeMarkup(descriptor);
+        icon.dataset.kt4ProviderKind = descriptor.kind;
+        icon.title = descriptor.title;
+      } else {
+        icon.textContent = (providerLabel || providerKey || '译').slice(0, 1);
+        delete icon.dataset.kt4ProviderKind;
+      }
+      return icon;
+    }
+
     function syncWhatsAppTranslationPreviewLanguagePill(shell, context) {
       if (!(shell instanceof HTMLElement)) {
         return;
@@ -25596,8 +25630,20 @@ ${contactProfileInjectedPanelRuntime}
         return;
       }
       const nextTitle = '当前翻译通道：' + providerDisplay.label;
-      if (pill.textContent !== providerDisplay.label) {
-        pill.textContent = providerDisplay.label;
+      if (
+        pill.textContent !== providerDisplay.label ||
+        !pill.querySelector('.kt4-whatsapp-translation-preview-pill-provider-icon')
+      ) {
+        const icon = createWhatsAppTranslationPreviewProviderIcon(
+          providerDisplay.key,
+          providerDisplay.label,
+          'kt4-whatsapp-translation-preview-pill-provider-icon'
+        );
+        const label = document.createElement('span');
+        label.className = 'kt4-whatsapp-translation-preview-pill-provider-label';
+        label.dataset.kt4PreviewRole = 'provider-label';
+        label.textContent = providerDisplay.label;
+        pill.replaceChildren(icon, label);
       }
       if (pill.title !== nextTitle) {
         pill.title = nextTitle;
@@ -25813,17 +25859,11 @@ ${contactProfileInjectedPanelRuntime}
           button.dataset.kt4ProviderId = option.providerId;
           button.dataset.kt4PreviewChannel = option.channel;
           button.title = option.description || option.label;
-          const descriptor = resolveWhatsAppMessageDisplayProviderDescriptor(
-            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.channel === 'source-original' ? 'source-original' : option.providerId
-          ) || resolveWhatsAppMessageDisplayProviderDescriptor(option.label);
-          const icon = document.createElement('span');
-          icon.className = 'kt4-whatsapp-translation-preview-provider-option-icon';
-          if (descriptor) {
-            icon.innerHTML = buildWhatsAppMessageDisplayProviderBadgeMarkup(descriptor);
-            icon.dataset.kt4ProviderKind = descriptor.kind;
-          } else {
-            icon.textContent = (option.label || '译').slice(0, 1);
-          }
+          const icon = createWhatsAppTranslationPreviewProviderIcon(
+            option.channel === 'gpt-input-refine-translate' ? 'gpt-input-refine-translate' : option.channel === 'source-original' ? 'source-original' : option.providerId,
+            option.label,
+            'kt4-whatsapp-translation-preview-provider-option-icon'
+          );
           const label = document.createElement('span');
           label.className = 'kt4-whatsapp-translation-preview-provider-option-label';
           label.textContent = option.label;
@@ -35276,6 +35316,9 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
 
 .kt4-whatsapp-translation-preview-overflow-option {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.02);
@@ -35287,6 +35330,52 @@ body[data-kt4-whatsapp-composer-avoidance="quote-active-compact"] .kt4-social-qu
   line-height: 16px;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon,
+.kt4-whatsapp-translation-preview-pill-provider-icon {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  overflow: hidden;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon svg,
+.kt4-whatsapp-translation-preview-pill-provider-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon path,
+.kt4-whatsapp-translation-preview-pill-provider-icon path {
+  fill: currentColor;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon[data-kt4-provider-kind="google"],
+.kt4-whatsapp-translation-preview-pill-provider-icon[data-kt4-provider-kind="google"] {
+  color: #5f6368;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon[data-kt4-provider-kind="gpt"],
+.kt4-whatsapp-translation-preview-pill-provider-icon[data-kt4-provider-kind="gpt"] {
+  color: #13227a;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-icon[data-kt4-provider-kind="source-original"],
+.kt4-whatsapp-translation-preview-pill-provider-icon[data-kt4-provider-kind="source-original"] {
+  color: #515151;
+}
+
+.kt4-whatsapp-translation-preview-overflow-option-label,
+.kt4-whatsapp-translation-preview-pill-provider-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kt4-whatsapp-translation-preview-provider-option:hover,
