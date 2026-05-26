@@ -2,6 +2,26 @@
 
 本文件按版本维护，不再按日期段落记录。桌面客户端版本以根目录 `package.json` 为准。
 
+## v4.2.3
+
+- 更新时间：2026-05-26 19:35:34 +08:00（Asia/Shanghai）。
+
+变更内容：
+- 补齐客户端缅甸语本地默认语言包，减少离线或服务端语言包未命中时回退英文的问题。
+- 完善客户端界面语言从服务端获取、缓存和覆盖本地语言的链路。
+- 修复 WhatsApp 客户对话翻译通道和提供商菜单缺少图标的问题，保持与 Telegram 交互一致。
+- 发布桌面端 4.2.3 更新包和稳定版更新清单。
+
+验证方式：
+- `npm run verify:desktop-shell`
+- `npm run build:desktop-shell`
+- `KT4_DESKTOP_PACKAGE_RELEASE=1 node scripts/package-macos-dir.mjs arm64`
+- `KT4_DESKTOP_PACKAGE_RELEASE=1 node scripts/package-macos-dir.mjs x64`
+- `node scripts/package-windows-dir.mjs x64`
+- `node scripts/package-windows-msi.mjs x64`
+- `node scripts/package-windows-dir.mjs arm64`
+- `node scripts/package-windows-msi.mjs arm64`
+
 ## v4.2.2
 
 - 更新时间：2026-05-25 22:21:26 +08:00（Asia/Shanghai）。
